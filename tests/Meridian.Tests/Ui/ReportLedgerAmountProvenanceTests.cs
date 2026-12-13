@@ -23,7 +23,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class ReportLedgerAmountProvenanceTests
+public sealed partial class ReportLedgerAmountProvenanceTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 

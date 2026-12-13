@@ -255,34 +255,19 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var orderedHistory = records
             .OrderBy(static record => record.GlobalSequence)
             .ThenBy(static record => record.Entry.JournalEntryId)
-            .ToArray();
+            .ToImmutableArray();
         var statementControl = isStatementControl
             ? await ResolveStatementControlScopeAsync(parameters, book, period, cutoffUtc, orderedHistory,
                 tenantId, companyId, cancellationToken).ConfigureAwait(false)
             : null;
-        var ordered = orderedHistory.Where(record => record.PeriodId == period.PeriodId).ToArray();
-        var completeJournals = ordered;
-        ordered = FilterToCertifiedDimensions(
-            ordered,
-            period,
-            book,
-            basis,
-            cutoffUtc,
-            requiredDimensions);
-        ValidateRecords(
-            ordered,
-            period,
-            book,
-            basis,
-            cutoffUtc,
-            requiredDimensions);
-
-        var rows = BuildRows(ordered, book, period, fundId, organization.OrganizationId);
-        rows = RetainOpenLotSuccessorEvidence(
-            rows, completeJournals, ordered, book, period, tenantId, companyId, fundId, retainedSuccessorHistory);
+        var (ledger, journalCount, activityRows, successorJournals) = PreparePopulation(
+            orderedHistory, period, book, basis, cutoffUtc, requiredDimensions, retainedSuccessorHistory, cancellationToken);
+        var (rows, corporateActionLotReports) = RetainOpenLotSuccessorEvidence(
+            activityRows, successorJournals, book, period, tenantId, companyId, fundId, retainedSuccessorHistory);
         if (isCapitalCallNotice)
             CapitalCallNoticeSourceValidator.ValidateRows(parameters, rows);
         if (parameters.Finality == ReportingFinalityDto.Final
@@ -299,16 +284,22 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         {
             populationSnapshot = BuildLedgerPopulationSnapshot(
                 parameters, new LedgerAmountScopeDto(tenantId, companyId, fundId, book.LedgerBookId, period.PeriodId),
-                book, period, basis, cutoffUtc, requiredDimensions, orderedHistory, retainedTaxHistory,
-                retainedSuccessorHistory, statementControl, cancellationToken);
+                book, period, cutoffUtc, requiredDimensions, orderedHistory, retainedTaxHistory,
+                corporateActionLotReports, statementControl, cancellationToken);
+            // Every capture binds report amounts, even when its format has no document
+            // presentation. Use the ledger validated from this exact history for both.
+            var pack = LedgerReportPackBuilder.Build(ledger, populationSnapshot.Request,
+                taxLotReliefProjections: populationSnapshot.TaxLotReliefProjections,
+                corporateActionLotReports: populationSnapshot.CorporateActionLotReports,
+                priorStatementControl: populationSnapshot.ReplayComparativeClose());
             canonicalReportPack = ReportingCertifiedLedgerPresentationBinding.IsRequired(intent, parameters.OutputFormat)
-                ? populationSnapshot.Replay()
+                ? pack
                 : null;
             populationSnapshot = populationSnapshot with
             {
                 PeriodVersion = period.Version,
                 DatasetRows = rows,
-                ReportAmounts = ReportAmountBindingBuilder.Build(populationSnapshot, canonicalReportPack)
+                ReportAmounts = ReportAmountBindingBuilder.Build(populationSnapshot, pack)
             };
             retainedPopulation = populationSnapshot.Retain();
         }
@@ -322,7 +313,7 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         var checkpoint = new ReportingAuthoritativeSourceCheckpoint(
             SourceKind, sourceId, tenantId, organization.OrganizationId.ToString("D"), companyId,
             fundId, book.LedgerBookId.ToString("D"), period.PeriodId.ToString("D"), basis.ToString(),
-            parameters.AsOfDate, cutoffUtc, highestSequence, ordered.Length, rows.Length,
+            parameters.AsOfDate, cutoffUtc, highestSequence, journalCount, rows.Length,
             "", "", capturedAtUtc, [])
         {
             LedgerPopulation = retainedPopulation
@@ -359,61 +350,20 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         return new ReportingAuthoritativeSourceCapture(checkpoint, rows, presentation);
     }
 
-    private ReportingLedgerPopulationSnapshot BuildLedgerPopulationSnapshot(
+    private static ReportingLedgerPopulationSnapshot BuildLedgerPopulationSnapshot(
         ReportingRunParametersDto parameters,
         LedgerAmountScopeDto scope,
         LedgerBookRecord book,
         LedgerAccountingPeriod period,
-        AccountingBasisKindDto basis,
         DateTimeOffset cutoffUtc,
         LedgerLineDimensionSet selectedDimensions,
-        LedgerJournalEntryRecord[] orderedHistory,
+        ImmutableArray<LedgerJournalEntryRecord> orderedHistory,
         IReadOnlyList<LedgerTaxLotDisposalHistoryRecord>? retainedTaxHistory,
-        IReadOnlyList<AtomicTaxLotJournalResult>? retainedSuccessorHistory,
+        ImmutableArray<CanonicalCorporateActionLotReport> corporateActionLotReports,
         StatementControlScope? statementControl,
         CancellationToken cancellationToken)
     {
         var fundId = scope.FundProfileId;
-        var baseDimensions = new LedgerLineDimensionSet(
-            FundId: fundId,
-            OrganizationId: selectedDimensions.OrganizationId,
-            BookId: book.LedgerBookId.ToString("D"));
-        var sequences = new HashSet<long>();
-        var ledger = new Meridian.Ledger.Ledger();
-        foreach (var record in orderedHistory)
-        {
-            if (record.AccountingBasis != basis
-                || record.Entry.Timestamp > cutoffUtc
-                || record.PeriodId == Guid.Empty
-                || record.GlobalSequence <= 0
-                || !sequences.Add(record.GlobalSequence))
-            {
-                throw Unavailable(
-                    $"Ledger journal record '{record.Entry.JournalEntryId:D}' is outside the canonical book/basis/as-of presentation checkpoint or has an invalid sequence.");
-            }
-
-            foreach (var line in record.Entry.Lines)
-            {
-                var dimensions = line.Dimensions
-                    ?? throw Unavailable(
-                        $"Ledger line '{line.EntryId:D}' lacks the immutable dimensional scope required for the canonical client presentation.");
-                EnsureDimensionsMatch(dimensions, baseDimensions, line.EntryId);
-                if (line.Currency is { } currency
-                    && !string.Equals(currency.FunctionalCurrency, book.BaseCurrency.Trim(), StringComparison.OrdinalIgnoreCase))
-                    throw Unavailable($"Ledger line '{line.EntryId:D}' uses functional currency '{currency.FunctionalCurrency}', not certified book currency '{book.BaseCurrency}'.");
-            }
-
-            try
-            {
-                ledger.Post(record.Entry);
-            }
-            catch (LedgerValidationException exception)
-            {
-                throw Unavailable(
-                    $"Ledger journal record '{record.Entry.JournalEntryId:D}' cannot be replayed into the canonical client presentation: {exception.Message}");
-            }
-        }
-
         var periodStart = StartOfUtcDate(statementControl?.PeriodStart ?? period.StartDate);
         var periodEnd = EndOfUtcDate(period.EndDate);
         var lockedPeriod = parameters.Finality == ReportingFinalityDto.Final
@@ -455,12 +405,10 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
                 retainedTaxHistory,
                 cancellationToken);
 
-        var corporateActionLotReports = BuildCorporateActionLotReports(
-                book.LedgerBookId, orderedHistory, book.BaseCurrency, selectedDimensions, retainedSuccessorHistory);
         return new ReportingLedgerPopulationSnapshot(scope, reportRequest,
-            orderedHistory.ToImmutableArray(), taxLotReliefProjections.ToImmutableArray())
+            orderedHistory, taxLotReliefProjections.ToImmutableArray())
         {
-            CorporateActionLotReports = corporateActionLotReports.ToImmutableArray(),
+            CorporateActionLotReports = corporateActionLotReports,
             ComparativeClose = statementControl?.ComparativeClose
         };
     }
@@ -497,9 +445,7 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
             return [];
         }
 
-        var journalsById = journals
-            .GroupBy(static record => record.Entry.JournalEntryId)
-            .ToDictionary(static group => group.Key, static group => group.First().Entry);
+        var journalsById = journals.ToDictionary(static record => record.Entry.JournalEntryId, static record => record.Entry);
 
         var projections = new List<LedgerTaxLotReliefProjection>(disposals.Count);
         foreach (var disposal in disposals)
@@ -821,60 +767,43 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         };
     }
 
-    private static void ValidateRecords(
-        IReadOnlyList<LedgerJournalEntryRecord> records,
+    // The complete as-of journals establish balances and provenance. Only matching lines of
+    // the selected period become dataset rows, never a partial journal posted to the ledger.
+    private static (IReadOnlyLedger Ledger, int JournalCount,
+        ImmutableArray<IReadOnlyDictionary<string, string>> Rows,
+        IReadOnlyDictionary<Guid, LedgerJournalEntryRecord> SuccessorJournals) PreparePopulation(
+        ImmutableArray<LedgerJournalEntryRecord> orderedHistory,
         LedgerAccountingPeriod period,
         LedgerBookRecord book,
         AccountingBasisKindDto basis,
         DateTimeOffset cutoffUtc,
-        LedgerLineDimensionSet requiredDimensions)
+        LedgerLineDimensionSet requiredDimensions,
+        IReadOnlyList<AtomicTaxLotJournalResult>? retainedSuccessorHistory,
+        CancellationToken cancellationToken)
     {
-        var sequences = new HashSet<long>();
-        foreach (var record in records)
+        var ledger = new Meridian.Ledger.Ledger();
+        var journalCount = 0;
+        var successorJournals = new Dictionary<Guid, LedgerJournalEntryRecord>();
+        var receiptIds = retainedSuccessorHistory is { Count: > 0 }
+            ? retainedSuccessorHistory.Select(static batch => batch.Journal.Entry.JournalEntryId).ToHashSet()
+            : null;
+        var rows = ImmutableArray.CreateBuilder<IReadOnlyDictionary<string, string>>();
+        var selectedLines = new List<LedgerEntry>();
+        var baseCurrency = book.BaseCurrency.Trim();
+        long previousSequence = 0;
+        foreach (var record in orderedHistory)
         {
-            if (record.PeriodId != period.PeriodId
-                || record.AccountingBasis != basis
-                || record.Entry.Timestamp > cutoffUtc
-                || record.GlobalSequence <= 0
-                || !sequences.Add(record.GlobalSequence))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (record.AccountingBasis != basis || record.Entry.Timestamp > cutoffUtc
+                || record.PeriodId == Guid.Empty || record.GlobalSequence <= previousSequence)
             {
                 throw Unavailable(
-                    $"Ledger journal record '{record.Entry.JournalEntryId:D}' is outside the exact period/basis/as-of checkpoint or has an invalid sequence.");
+                    $"Ledger journal record '{record.Entry.JournalEntryId:D}' is outside the canonical book/basis/as-of presentation checkpoint or has an invalid sequence.");
             }
+            previousSequence = record.GlobalSequence;
+            var currentPeriod = record.PeriodId == period.PeriodId;
+            var isSuccessor = record.Entry.Metadata.Tags?.ContainsKey(CanonicalOpenLotSuccessorEvidence.InstructionFingerprintTag) == true;
 
-            foreach (var line in record.Entry.Lines)
-            {
-                var dimensions = line.Dimensions
-                    ?? throw Unavailable(
-                        $"Ledger line '{line.EntryId:D}' lacks the immutable dimensional scope required for certified reporting.");
-                EnsureDimensionsMatch(dimensions, requiredDimensions, line.EntryId);
-            }
-        }
-    }
-
-    private static LedgerJournalEntryRecord[] FilterToCertifiedDimensions(
-        IReadOnlyList<LedgerJournalEntryRecord> records,
-        LedgerAccountingPeriod period,
-        LedgerBookRecord book,
-        AccountingBasisKindDto basis,
-        DateTimeOffset cutoffUtc,
-        LedgerLineDimensionSet requiredDimensions)
-    {
-        var sequences = new HashSet<long>();
-        var filtered = new List<LedgerJournalEntryRecord>(records.Count);
-        foreach (var record in records)
-        {
-            if (record.PeriodId != period.PeriodId
-                || record.AccountingBasis != basis
-                || record.Entry.Timestamp > cutoffUtc
-                || record.GlobalSequence <= 0
-                || !sequences.Add(record.GlobalSequence))
-            {
-                throw Unavailable(
-                    $"Ledger journal record '{record.Entry.JournalEntryId:D}' is outside the exact period/basis/as-of checkpoint or has an invalid sequence.");
-            }
-
-            var matchingLines = new List<LedgerEntry>(record.Entry.Lines.Count);
             foreach (var line in record.Entry.Lines)
             {
                 var dimensions = line.Dimensions
@@ -883,29 +812,45 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
                 EnsureRequiredMatches(dimensions.FundId, requiredDimensions.FundId!, line.EntryId, "fund");
                 EnsureRequiredMatches(dimensions.OrganizationId, requiredDimensions.OrganizationId!, line.EntryId, "organization");
                 EnsureRequiredMatches(dimensions.BookId, requiredDimensions.BookId!, line.EntryId, "book");
-                if (MatchesSelectedDimensions(dimensions, requiredDimensions))
-                {
-                    matchingLines.Add(line);
-                }
+                if (line.Currency is { } currency
+                    && !string.Equals(currency.FunctionalCurrency, baseCurrency, StringComparison.OrdinalIgnoreCase))
+                    throw Unavailable($"Ledger line '{line.EntryId:D}' uses functional currency '{currency.FunctionalCurrency}', not certified book currency '{book.BaseCurrency}'.");
+
+                if ((currentPeriod || isSuccessor) && MatchesSelectedDimensions(dimensions, requiredDimensions))
+                    selectedLines.Add(line);
             }
 
-            if (matchingLines.Count == 0)
+            try
             {
+                ledger.Post(record.Entry);
+            }
+            catch (LedgerValidationException exception)
+            {
+                throw Unavailable(
+                    $"Ledger journal record '{record.Entry.JournalEntryId:D}' cannot be replayed into the canonical client presentation: {exception.Message}");
+            }
+
+            if (selectedLines.Count == 0)
                 continue;
-            }
 
-            filtered.Add(record with
+            // Report evidence spans periods and requires the whole transfer. Also check any
+            // receipt attached to an untagged activity journal so it cannot be silently ignored.
+            if (isSuccessor && selectedLines.Count != record.Entry.Lines.Count)
+                throw Unavailable("A corporate-action journal crosses the selected report-pack dimensions.");
+            if (isSuccessor || receiptIds?.Contains(record.Entry.JournalEntryId) == true)
+                successorJournals.Add(record.Entry.JournalEntryId, record);
+
+            if (currentPeriod)
             {
-                Entry = new JournalEntry(
-                    record.Entry.JournalEntryId,
-                    record.Entry.Timestamp,
-                    record.Entry.Description,
-                    matchingLines,
-                    record.Entry.Metadata)
-            });
+                journalCount++;
+                selectedLines.Sort(static (left, right) => left.EntryId.CompareTo(right.EntryId));
+                foreach (var line in selectedLines)
+                    rows.Add(BuildRow(record, line, book, period, requiredDimensions));
+            }
+            selectedLines.Clear();
         }
 
-        return filtered.ToArray();
+        return (ledger, journalCount, rows.ToImmutable(), successorJournals);
     }
 
     private static bool MatchesSelectedDimensions(
@@ -936,150 +881,75 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         string.IsNullOrWhiteSpace(expected)
         || string.Equals(actual?.Trim(), expected.Trim(), StringComparison.Ordinal);
 
-    private static void EnsureDimensionsMatch(
-        LedgerLineDimensionSet actual,
-        LedgerLineDimensionSet expected,
-        Guid lineId)
-    {
-        EnsureOptionalRequiredMatch(actual.FundId, expected.FundId, lineId, "fund");
-        EnsureOptionalRequiredMatch(actual.EntityId, expected.EntityId, lineId, "entity");
-        EnsureOptionalRequiredMatch(actual.SleeveId, expected.SleeveId, lineId, "sleeve");
-        EnsureOptionalRequiredMatch(actual.StrategyId, expected.StrategyId, lineId, "strategy");
-        EnsureOptionalRequiredMatch(actual.InvestorId, expected.InvestorId, lineId, "investor");
-        EnsureOptionalRequiredMatch(actual.CapitalAccountId, expected.CapitalAccountId, lineId, "capital account");
-        EnsureOptionalRequiredMatch(actual.TaxLotId, expected.TaxLotId, lineId, "tax lot");
-        EnsureOptionalRequiredMatch(actual.CostCenterId, expected.CostCenterId, lineId, "cost center");
-        EnsureOptionalRequiredMatch(actual.CounterpartyId, expected.CounterpartyId, lineId, "counterparty");
-        EnsureOptionalRequiredMatch(actual.OrganizationId, expected.OrganizationId, lineId, "organization");
-        EnsureOptionalRequiredMatch(actual.PortfolioId, expected.PortfolioId, lineId, "portfolio");
-        EnsureOptionalRequiredMatch(actual.BookId, expected.BookId, lineId, "book");
-        EnsureOptionalRequiredMatch(actual.AccountId, expected.AccountId, lineId, "account");
-        EnsureOptionalRequiredMatch(actual.CustomerId, expected.CustomerId, lineId, "customer");
-        EnsureOptionalRequiredMatch(actual.VendorId, expected.VendorId, lineId, "vendor");
-        EnsureOptionalRequiredMatch(actual.ProjectId, expected.ProjectId, lineId, "project");
-        if (expected.InstrumentId is not null && actual.InstrumentId != expected.InstrumentId)
-        {
-            throw Unavailable(
-                $"Ledger line '{lineId:D}' instrument dimension '{actual.InstrumentId?.ToString("D") ?? "<missing>"}' does not match certified value '{expected.InstrumentId.Value:D}'.");
-        }
-        if (expected.PositionId is not null && actual.PositionId != expected.PositionId)
-        {
-            throw Unavailable(
-                $"Ledger line '{lineId:D}' position dimension '{actual.PositionId?.ToString("D") ?? "<missing>"}' does not match certified value '{expected.PositionId.Value:D}'.");
-        }
-        if ((expected.IntercompanyAgreementId.HasValue && actual.IntercompanyAgreementId != expected.IntercompanyAgreementId)
-            || (expected.IntercompanyAgreementVersion.HasValue && actual.IntercompanyAgreementVersion != expected.IntercompanyAgreementVersion))
-            throw Unavailable($"Ledger line '{lineId:D}' agreement provenance does not match the certified scope.");
-        foreach (var pair in expected.ExternalGlDimensions)
-        {
-            if (!actual.ExternalGlDimensions.TryGetValue(pair.Key, out var value)
-                || !string.Equals(value?.Trim(), pair.Value?.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                throw Unavailable(
-                    $"Ledger line '{lineId:D}' external GL dimension '{pair.Key}' does not match the certified value.");
-            }
-        }
-    }
-
-    private static void EnsureOptionalRequiredMatch(
-        string? actual,
-        string? expected,
-        Guid lineId,
-        string label)
-    {
-        if (!string.IsNullOrWhiteSpace(expected))
-        {
-            EnsureRequiredMatches(actual, expected.Trim(), lineId, label);
-        }
-    }
-
-    private static ImmutableArray<IReadOnlyDictionary<string, string>> BuildRows(
-        IReadOnlyList<LedgerJournalEntryRecord> records,
+    private static IReadOnlyDictionary<string, string> BuildRow(
+        LedgerJournalEntryRecord record,
+        LedgerEntry line,
         LedgerBookRecord book,
         LedgerAccountingPeriod period,
-        string fundId,
-        Guid organizationId)
+        LedgerLineDimensionSet scope)
     {
-        var rows = ImmutableArray.CreateBuilder<IReadOnlyDictionary<string, string>>();
-        foreach (var record in records)
+        var dimensions = line.Dimensions!;
+        var row = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            foreach (var line in record.Entry.Lines.OrderBy(static line => line.EntryId))
-            {
-                if (line.Currency is not null
-                    && !string.Equals(line.Currency.FunctionalCurrency, book.BaseCurrency.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    throw Unavailable(
-                        $"Ledger line '{line.EntryId:D}' uses functional currency '{line.Currency.FunctionalCurrency}', not certified book currency '{book.BaseCurrency}'.");
-                }
-
-                var dimensions = line.Dimensions!;
-                var row = new SortedDictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["account"] = line.Account.Name,
-                    ["accountType"] = line.Account.AccountType.ToString(),
-                    ["accountingBasis"] = record.AccountingBasis.ToString(),
-                    ["accountingPeriodId"] = period.PeriodId.ToString("D"),
-                    ["aggregateId"] = record.AggregateId.ToString("D"),
-                    ["bookId"] = book.LedgerBookId.ToString("D"),
-                    ["companyFundId"] = fundId,
-                    ["credit"] = line.Credit.ToString("G29", CultureInfo.InvariantCulture),
-                    // The monetary columns are functional amounts, even when the originating
-                    // transaction used another currency. Legacy legs inherit the certified book.
-                    ["currency"] = line.Currency?.FunctionalCurrency ?? book.BaseCurrency.Trim().ToUpperInvariant(),
-                    ["debit"] = line.Debit.ToString("G29", CultureInfo.InvariantCulture),
-                    ["description"] = record.Entry.Description,
-                    ["entryId"] = line.EntryId.ToString("D"),
-                    ["fundId"] = fundId,
-                    ["globalSequence"] = record.GlobalSequence.ToString(CultureInfo.InvariantCulture),
-                    ["journalEntryId"] = record.Entry.JournalEntryId.ToString("D"),
-                    ["netAmount"] = (line.Debit - line.Credit).ToString("G29", CultureInfo.InvariantCulture),
-                    ["organizationId"] = organizationId.ToString("D"),
-                    ["periodId"] = period.PeriodId.ToString("D"),
-                    ["postingKind"] = record.PostingKind.ToString(),
-                    ["recordedAtUtc"] = record.CreatedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
-                    ["timestampUtc"] = record.Entry.Timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)
-                };
-                AddOptional(row, "symbol", line.Account.Symbol);
-                AddOptional(row, "financialAccountId", line.Account.FinancialAccountId);
-                AddOptional(row, "accountId", dimensions.AccountId);
-                AddOptional(row, "activityType", record.Entry.Metadata.ActivityType);
-                AddOptional(row, "accountingPolicyId", record.AccountingPolicyId);
-                AddOptional(row, "accountingPolicyVersion", record.AccountingPolicyVersion);
-                if (line.Currency is { } currency)
-                {
-                    row["transactionCurrency"] = currency.TransactionCurrency;
-                    row["transactionDebit"] = currency.TransactionDebit.ToString("G29", CultureInfo.InvariantCulture);
-                    row["transactionCredit"] = currency.TransactionCredit.ToString("G29", CultureInfo.InvariantCulture);
-                    row["fxRateToFunctional"] = currency.FxRateToFunctional.ToString("G29", CultureInfo.InvariantCulture);
-                }
-                AddOptional(row, "entityId", dimensions.EntityId);
-                AddOptional(row, "portfolioId", dimensions.PortfolioId);
-                AddOptional(row, "investorId", dimensions.InvestorId);
-                AddOptional(row, "sleeveId", dimensions.SleeveId);
-                AddOptional(row, "strategyId", dimensions.StrategyId);
-                AddOptional(row, "capitalAccountId", dimensions.CapitalAccountId);
-                AddOptional(row, "instrumentId", dimensions.InstrumentId?.ToString("D"));
-                AddOptional(row, "positionId", dimensions.PositionId?.ToString("D"));
-                AddOptional(row, "intercompanyAgreementId", dimensions.IntercompanyAgreementId?.ToString("D"));
-                AddOptional(row, "intercompanyAgreementVersion", dimensions.IntercompanyAgreementVersion?.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                AddOptional(row, "taxLotId", dimensions.TaxLotId);
-                AddOptional(row, "costCenterId", dimensions.CostCenterId);
-                AddOptional(row, "counterpartyId", dimensions.CounterpartyId);
-                AddOptional(row, "sourceEventId", record.SourceEventId?.ToString("D"));
-                AddOptional(row, "sourceJournalEntryId", record.SourceJournalEntryId?.ToString("D"));
-                AddOptional(row, "ruleId", record.RuleId);
-                AddOptional(row, "ruleVersion", record.RuleVersion);
-                foreach (var external in dimensions.ExternalGlDimensions.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
-                {
-                    row[$"externalGl.{external.Key}"] = external.Value;
-                }
-                rows.Add(row);
-            }
+            ["account"] = line.Account.Name,
+            ["accountType"] = line.Account.AccountType.ToString(),
+            ["accountingBasis"] = record.AccountingBasis.ToString(),
+            ["accountingPeriodId"] = period.PeriodId.ToString("D"),
+            ["aggregateId"] = record.AggregateId.ToString("D"),
+            ["bookId"] = scope.BookId!,
+            ["companyFundId"] = scope.FundId!,
+            ["credit"] = line.Credit.ToString("G29", CultureInfo.InvariantCulture),
+            // The monetary columns are functional amounts, even when the originating
+            // transaction used another currency. Legacy legs inherit the certified book.
+            ["currency"] = line.Currency?.FunctionalCurrency ?? book.BaseCurrency.Trim().ToUpperInvariant(),
+            ["debit"] = line.Debit.ToString("G29", CultureInfo.InvariantCulture),
+            ["description"] = record.Entry.Description,
+            ["entryId"] = line.EntryId.ToString("D"),
+            ["fundId"] = scope.FundId!,
+            ["globalSequence"] = record.GlobalSequence.ToString(CultureInfo.InvariantCulture),
+            ["journalEntryId"] = record.Entry.JournalEntryId.ToString("D"),
+            ["netAmount"] = (line.Debit - line.Credit).ToString("G29", CultureInfo.InvariantCulture),
+            ["organizationId"] = scope.OrganizationId!,
+            ["periodId"] = period.PeriodId.ToString("D"),
+            ["postingKind"] = record.PostingKind.ToString(),
+            ["recordedAtUtc"] = record.CreatedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            ["timestampUtc"] = record.Entry.Timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)
+        };
+        AddOptional(row, "symbol", line.Account.Symbol);
+        AddOptional(row, "financialAccountId", line.Account.FinancialAccountId);
+        AddOptional(row, "accountId", dimensions.AccountId);
+        AddOptional(row, "activityType", record.Entry.Metadata.ActivityType);
+        AddOptional(row, "accountingPolicyId", record.AccountingPolicyId);
+        AddOptional(row, "accountingPolicyVersion", record.AccountingPolicyVersion);
+        if (line.Currency is { } currency)
+        {
+            row["transactionCurrency"] = currency.TransactionCurrency;
+            row["transactionDebit"] = currency.TransactionDebit.ToString("G29", CultureInfo.InvariantCulture);
+            row["transactionCredit"] = currency.TransactionCredit.ToString("G29", CultureInfo.InvariantCulture);
+            row["fxRateToFunctional"] = currency.FxRateToFunctional.ToString("G29", CultureInfo.InvariantCulture);
         }
-        // The builder is created without a fixed capacity and filled dynamically, so its Capacity
-        // over-allocates and does not equal Count; MoveToImmutable would throw. ToImmutable freezes
-        // the exact contents regardless of capacity.
-        return rows.ToImmutable();
+        AddOptional(row, "entityId", dimensions.EntityId);
+        AddOptional(row, "portfolioId", dimensions.PortfolioId);
+        AddOptional(row, "investorId", dimensions.InvestorId);
+        AddOptional(row, "sleeveId", dimensions.SleeveId);
+        AddOptional(row, "strategyId", dimensions.StrategyId);
+        AddOptional(row, "capitalAccountId", dimensions.CapitalAccountId);
+        AddOptional(row, "instrumentId", dimensions.InstrumentId?.ToString("D"));
+        AddOptional(row, "positionId", dimensions.PositionId?.ToString("D"));
+        AddOptional(row, "intercompanyAgreementId", dimensions.IntercompanyAgreementId?.ToString("D"));
+        AddOptional(row, "intercompanyAgreementVersion", dimensions.IntercompanyAgreementVersion?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        AddOptional(row, "taxLotId", dimensions.TaxLotId);
+        AddOptional(row, "costCenterId", dimensions.CostCenterId);
+        AddOptional(row, "counterpartyId", dimensions.CounterpartyId);
+        AddOptional(row, "sourceEventId", record.SourceEventId?.ToString("D"));
+        AddOptional(row, "sourceJournalEntryId", record.SourceJournalEntryId?.ToString("D"));
+        AddOptional(row, "ruleId", record.RuleId);
+        AddOptional(row, "ruleVersion", record.RuleVersion);
+        foreach (var external in dimensions.ExternalGlDimensions.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+        {
+            row[$"externalGl.{external.Key}"] = external.Value;
+        }
+        return row;
     }
 
     private static void ValidateParameterEnums(ReportingRunParametersDto parameters)
