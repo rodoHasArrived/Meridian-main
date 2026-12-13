@@ -12,6 +12,7 @@
         env-capture env-diff impact bisect \
         metrics history \
         dev-db-up dev-db-down dev-db-status fixtures defects gated-tests \
+        worktrees worktree-add clean-generated \
         health status app-metrics version
 
 doctor: ## Run environment health check (PROFILE selects workflow prerequisites)
@@ -161,3 +162,12 @@ defects: ## List pinned KnownDefect tests: make defects Q=SCH-DEF-007
 
 gated-tests: ## Database/Docker-gated tests covering your branch and whether they run here: make gated-tests BASE=origin/main
 	@$(BUILDCTL) gated-tests $(if $(BASE),--base $(BASE),)
+
+worktrees: ## Linked worktrees: changes, base position, locks, dev-db; SIZES=1 adds reclaimable output (read-only)
+	@$(BUILDCTL) worktrees $(if $(SIZES),--sizes,)
+
+worktree-add: ## New task worktree beside this checkout: make worktree-add TOPIC=ledger-fix [PREFIX=codex]
+	@$(BUILDCTL) worktrees add $(TOPIC) $(if $(PREFIX),--prefix $(PREFIX),)
+
+clean-generated: ## Preview regenerable build output; EXECUTE=1 removes it (refused during a build/test run)
+	@$(BUILDCTL) clean $(if $(EXECUTE),--execute,)

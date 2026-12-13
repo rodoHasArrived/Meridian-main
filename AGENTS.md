@@ -32,7 +32,10 @@ GitHub repository rules allow, use the pull-request workflow:
 
 1. Begin from the latest `origin/main`.
 2. Create or use a branch named `codex/<short-task-name>` or `claude/<short-task-name>`; either agent
-   prefix is accepted.
+   prefix is accepted. When the checkout already holds another task's work, start in a separate
+   worktree instead of switching branches: `python build/python/cli/buildctl.py worktrees add <topic>`
+   creates `claude/<topic>` (or `--prefix codex`) from `origin/main` beside the checkout and leaves
+   the current one untouched; `buildctl.py worktrees` lists every worktree read-only.
 3. Make only changes that are required for the assigned task.
 4. Add or update appropriate automated tests.
 5. Run the checks for the change's Level 1/2/3 tier in `docs/ai/solo-developer-workflow.md#verification-tiers` (routine, financial/architectural, sensitive/destructive); attempt `bash scripts/ci.sh` when proportionate or required, and state precisely if it was not run.

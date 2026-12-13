@@ -1,8 +1,9 @@
 # Local Development Tools
 
-Four `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
+These `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
 suites without Docker, knowing which of those suites your change needs, finding an existing
-synthetic fixture, and reproducing a pinned financial defect. All are plain Python in the existing
+synthetic fixture, reproducing a pinned financial defect, keeping several tasks apart in linked
+worktrees, and reclaiming build output on any platform. All are plain Python in the existing
 tooling; nothing new to install.
 
 | Job | Command | Side effects |
@@ -13,9 +14,13 @@ tooling; nothing new to install.
 | Gated tests for a change | `python build/python/cli/buildctl.py gated-tests --base origin/main` | Read-only (runs `docker info` unless `--no-docker-probe`) |
 | Find a fixture | `python build/python/cli/buildctl.py fixtures accrual 30/360` | Read-only |
 | Reproduce a pinned defect | `python build/python/cli/buildctl.py defects SCH-DEF-007 [--run]` | Read-only; `--run` runs `buildctl test` |
+| See all task worktrees | `python build/python/cli/buildctl.py worktrees [--sizes]` | Read-only; never rewrites another worktree's index |
+| Start a task in its own worktree | `python build/python/cli/buildctl.py worktrees add ledger-fix` | Creates `claude/ledger-fix` and a worktree beside the checkout; current checkout untouched |
+| Reclaim build output | `python build/python/cli/buildctl.py clean [--execute]` | Preview by default; `--execute` deletes regenerable output only |
 
 Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
-`make defects Q=...`, `make gated-tests BASE=origin/main`.
+`make defects Q=...`, `make gated-tests BASE=origin/main`, `make worktrees [SIZES=1]`,
+`make worktree-add TOPIC=... [PREFIX=codex]`, `make clean-generated [EXECUTE=1]`.
 
 ## Isolated PostgreSQL without Docker (`dev-db`)
 
@@ -139,6 +144,80 @@ CA-DEF-001  Meridian.Backtesting.Tests.CorporateActionKnownDefectTests.DividendF
 while the defect is present; a fix makes it fail, and the fixing PR flips the assertion to the TARGET
 and updates the registry. These are focused reproductions, not a replacement for the test roster or
 the hosted `Meridian CI / quality-gate`.
+
+## Parallel tasks in linked worktrees (`worktrees`)
+
+Running several tasks at once (yours or agents') usually means several linked worktrees, each with
+its own `bin`/`obj`, `artifacts/bin` profile outputs, a `dev-db` cluster and maybe uncommitted work.
+`worktrees` shows them together:
+
+```text
+$ python build/python/cli/buildctl.py worktrees --sizes
+3 worktree(s); base origin/main
+
+/src/Meridian-main  [main, current]
+  main  +0/-0 vs base
+  verdict: keep - main checkout; current worktree
+
+/src/Meridian-main.worktrees/ledger-fix
+  claude/ledger-fix  +2/-14 vs base  upstream origin/claude/ledger-fix [gone]
+  dev-db: default:55731 stopped
+  `buildctl clean` would free 1.84 GB
+  verdict: review - 2 commit(s) not in origin/main; upstream branch deleted (often a merged PR)
+
+/src/Meridian-main.worktrees/old-spike
+  claude/old-spike  +0/-40 vs base
+  verdict: removable - clean, unlocked, HEAD contained in origin/main
+    to remove (you run it): git worktree remove /src/Meridian-main.worktrees/old-spike
+```
+
+- Uncommitted changes are counted with `GIT_OPTIONAL_LOCKS=0`, so listing never refreshes or locks
+  another worktree's index while a task is running there.
+- `keep` means the main or current checkout, a locked worktree, a live `buildctl` validation lock, a
+  running `dev-db` cluster (stop it with `dev-db down` there first) or conflicts. `review` means
+  uncommitted work, commits not in the base, a stale lock, or a stopped `dev-db` cluster whose data
+  `git worktree remove` would delete along with other ignored files. `removable` needs a clean tree, no
+  live lock or cluster, and HEAD contained in the base. `stale` means the directory is gone and only
+  Git's record remains.
+- The command prints `git worktree remove` / `git worktree prune` for you to run and changes
+  nothing itself. A squash-merged branch is not "contained"; the `[gone]` upstream hint is shown
+  instead, so check the PR before removing it. `git worktree remove` also deletes ignored files
+  in that worktree (local settings, logs), so look before you run it.
+- `--sizes` measures what `buildctl clean` would free in each worktree; `--json` gives the whole
+  inventory.
+
+`worktrees add <topic>` creates `claude/<topic>` (`--prefix codex`, or an exact `--branch`) from
+`origin/main` (or `main`, or `--base`) in `<parent>/<checkout>.worktrees/<topic>` (or `--path`),
+outside every tree the repository's scanners walk. It uses `--no-track`, so the first
+`git push -u origin <branch>` sets the upstream. It refuses `main`/`master`, a branch that already
+exists, and a path that is not an empty directory, and it never changes the current checkout;
+rerunning it for the worktree it created reports that worktree and changes nothing. It prints the
+hooks setting the new worktree inherits (the shared `core.hooksPath`, see [git-hooks.md](git-hooks.md))
+and the distinct `dev-db` port it will get. `--fetch` runs `git fetch origin main` first.
+
+## Reclaiming build output on any platform (`clean`)
+
+`scripts/dev/cleanup-generated.ps1` needs PowerShell, so on a Linux checkout or container without
+`pwsh` there was no supported way to reclaim `bin`/`obj` and `artifacts/bin` profile output short of
+`rm -rf`. `clean` selects the same categories, and `tests/scripts/test_buildctl_clean.py` fails if
+the two lists drift:
+
+```bash
+python build/python/cli/buildctl.py clean                     # preview, largest first
+python build/python/cli/buildctl.py clean --execute           # remove what the preview listed
+python build/python/cli/buildctl.py clean --include-node-modules --include-temp --include-logs --include-visual-studio
+```
+
+- Default: `bin`, `obj`, `TestResults`, `BenchmarkDotNet.Artifacts` outside `docs/`, `artifacts/`,
+  `.claude/` and the other skipped roots; children of `artifacts/bin`, `artifacts/obj` and
+  `artifacts/publish`; stale `*_wpftmp.csproj` files. Everything else is opt-in by flag.
+- A directory that holds any tracked file, a symbolic link, or a nested Git checkout (for example a
+  worktree placed inside this tree) is kept, never followed. `artifacts/dev-db`,
+  `artifacts/provider-validation` and `.ai/validation-runs` are never candidates.
+- `--execute` exits 3 and deletes nothing while `.ai/locks/validation.lock` exists, because removing
+  outputs under a running `buildctl build`/`test` corrupts it. `buildctl validation-status` shows the
+  holder. Rerunning after a partial or interrupted removal finishes the job; exit 1 lists failures.
+- `--json` prints the plan or result. Builds and restores recreate everything it removes.
 
 ## Related
 
