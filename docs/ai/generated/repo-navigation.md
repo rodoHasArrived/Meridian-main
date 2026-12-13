@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-10-21T15:53:39Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-13T06:24:26Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -134,19 +134,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Contracts/SecurityMaster/FaceValueLot.cs` | Host and Composition | `468399d31` (2026-10-21T05:33:44Z) | 10 |
-| `src/Meridian.FinancialOperations/Ledger/AccountingPostingCandidateService.cs` | Unmapped | `468399d31` (2026-10-21T05:33:44Z) | 5 |
-| `src/Meridian.Application/SecurityMaster/AlternativeAssetLotExtensions.cs` | Host and Composition | `468399d31` (2026-10-21T05:33:44Z) | 2 |
-| `src/Meridian.Contracts/SecurityMaster/NotionalLot.cs` | Host and Composition | `468399d31` (2026-10-21T05:33:44Z) | 1 |
-| `src/Meridian.Contracts/SecurityMaster/SecurityLotModel.cs` | Host and Composition | `468399d31` (2026-10-21T05:33:44Z) | 1 |
-| `src/Meridian.Contracts/SecurityMaster/SecurityAssetClassCatalog.cs` | Host and Composition | `0bd7b0bc4` (2026-10-20T20:28:18Z) | 16 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterDataQualityService.cs` | Host and Composition | `0bd7b0bc4` (2026-10-20T20:28:18Z) | 7 |
-| `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.cs` | Desktop and UI Workflows | `0bd7b0bc4` (2026-10-20T20:28:18Z) | 3 |
-| `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.CorporateActions.cs` | Desktop and UI Workflows | `7d276fc6d` (2026-10-20T20:14:06Z) | 5 |
-| `src/Meridian.Instruments/AssetOperations/AssetObligationProjectionService.cs` | Unmapped | `7d276fc6d` (2026-10-20T20:14:06Z) | 2 |
-| `src/Meridian.Contracts/Workstation/BrokerageSyncDtos.cs` | Host and Composition | `7d276fc6d` (2026-10-20T20:14:06Z) | 1 |
-| `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.SecurityCoverage.cs` | Desktop and UI Workflows | `7d276fc6d` (2026-10-20T20:14:06Z) | 1 |
-| `src/Meridian.Contracts/SecurityMaster/CorporateActionTypeDescriptorCatalog.cs` | Host and Composition | `53223bf3b` (2026-10-20T19:34:19Z) | 2 |
-| `src/Meridian.Ui/dashboard/src/screens/settings-screen.tsx` | Desktop and UI Workflows | `0aa3eeb19` (2026-10-20T19:26:20Z) | 3 |
-| `src/Meridian.Ui/dashboard/src/screens/settings-screen.operations-control.ts` | Desktop and UI Workflows | `0aa3eeb19` (2026-10-20T19:26:20Z) | 2 |
+| `src/Meridian.Contracts/README.md` | Host and Composition | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Contracts/Workstation/BrokerageSyncDtos.cs` | Host and Composition | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Contracts/Workstation/WorkstationBootstrapDtos.cs` | Host and Composition | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Contracts/Workstation/WorkstationFinancialValueDto.cs` | Host and Composition | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Trading.cs` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui.Shared/README.md` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.cs` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui/dashboard/README.md` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui/dashboard/src/hooks/use-workstation-data.test.ts` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui/dashboard/src/lib/financial-value-format.test.ts` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui/dashboard/src/lib/financial-value-format.ts` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui/dashboard/src/lib/financial-value.test.ts` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui/dashboard/src/lib/financial-value.ts` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
+| `src/Meridian.Ui/dashboard/src/scenarios/financial-integrity.test.ts` | Desktop and UI Workflows | `c35dafd4e2` (2026-12-13T06:24:26Z) | 1 |
 
