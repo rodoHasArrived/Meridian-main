@@ -231,6 +231,8 @@ public sealed class CommandModeRunnerTests
             // An owner that does not accept the arguments keeps the generic handler, which refuses,
             // instead of leaving no handler and starting the host.
             dryRun.CanHandle(["--dry-run", "--runbook-run"]).Should().BeTrue();
+            // The --check-config alias always stays with configuration validation.
+            dryRun.CanHandle(["--check-config", "--wal-repair"]).Should().BeTrue();
         }
         finally
         {

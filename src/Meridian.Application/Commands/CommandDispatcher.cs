@@ -56,7 +56,7 @@ internal sealed class CommandDispatcher
                 return (true, CliResult.Fail(ErrorCode.ValidationFailed));
             }
 
-            if (operations.Length == 1 && (DryRunCommand.CommandOwnsDryRun(args) || operations[0] == "--simulate-execution"))
+            if (operations.Length == 1 && (DryRunCommand.RequestsOwnerDryRun(args) || operations[0] == "--simulate-execution"))
                 commands = _commands.Where(c => c.Triggers.Contains(operations[0], StringComparer.OrdinalIgnoreCase)).ToArray();
             else
                 commands = _commands.Where(c => c is DryRunCommand).ToArray();
