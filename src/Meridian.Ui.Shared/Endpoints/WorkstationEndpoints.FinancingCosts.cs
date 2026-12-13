@@ -25,6 +25,7 @@ public static partial class WorkstationEndpoints
             HttpContext context,
             [FromQuery] string? from,
             [FromQuery] string? to,
+            [FromQuery] bool? includeEvents,
             [FromServices] FinancingCostReadService? financingCosts) =>
         {
             if (financingCosts is null)
@@ -40,6 +41,7 @@ public static partial class WorkstationEndpoints
                 return EndpointHelpers.Forbidden();
 
             var result = await financingCosts.GetAsync(
+                includeEvents == true,
                 fromDate,
                 toDate,
                 owner => IsMarginEvidenceVisible(
