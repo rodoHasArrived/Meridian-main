@@ -219,18 +219,8 @@ public static class AssetLiabilityEngine
             .Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray();
 
         var ladders = currencies.Select(c => Ladder(inputs, c)).ToArray();
-        var positions = currencies.Select(c =>
-        {
-            var position = Economic(inputs, c, liabilities, down1, up1, scenarioLiabilities);
-            var rates = KeyRateProfile(inputs, c, keyRateLiabilities);
-            if (rates?.Any(rate => rate.NetDv01 is null) == true)
-                position = position with
-                {
-                    IsComplete = false,
-                    Issues = [.. position.Issues, "At least one requested key-rate exposure is unavailable."]
-                };
-            return position with { KeyRates = rates };
-        }).ToArray();
+        var positions = currencies.Select(c => WithKeyRates(Economic(inputs, c, liabilities, down1, up1, scenarioLiabilities),
+            KeyRateProfile(inputs, c, keyRateLiabilities))).ToArray();
         var checks = currencies.SelectMany(c => Immunization(inputs, c,
             ladders.Single(l => l.Currency == c), positions.Single(p => p.Currency == c))).ToArray();
 
@@ -338,6 +328,20 @@ public static class AssetLiabilityEngine
             Money(firstOrder, currency), rows, issues.Count == 0 && surplus is not null && netDv01 is not null, issues);
     }
 
+    /// <summary>A requested key-rate profile with an unavailable vertex leaves the position incomplete.</summary>
+    private static AlmEconomicPositionDto WithKeyRates(AlmEconomicPositionDto position, IReadOnlyList<AlmKeyRateExposureDto>? keyRates)
+    {
+        var missing = keyRates?.Where(k => k.NetDv01 is null).Select(k => k.Tenor).ToArray() ?? [];
+        return missing.Length == 0
+            ? position with { KeyRates = keyRates }
+            : position with
+            {
+                KeyRates = keyRates,
+                IsComplete = false,
+                Issues = [.. position.Issues, $"Key-rate DV01 is unavailable at {string.Join(", ", missing)} for {position.Currency}; the key-rate profile is incomplete."]
+            };
+    }
+
     private static IReadOnlyList<AlmKeyRateExposureDto>? KeyRateProfile(AlmEngineInputs inputs, string currency,
         IReadOnlyList<(IReadOnlyList<AlmLiabilityValuationFlowDto> Down, IReadOnlyList<AlmLiabilityValuationFlowDto> Up)> liabilities)
     {
@@ -420,7 +424,7 @@ public static class AssetLiabilityEngine
                 var movement = movements[movementIndex++];
                 if (reinvestment is not null)
                 {
-                    bucketIncome += Accrue(movement.Date);
+                    bucketIncome += Accrue(movement.Date, beforeMovement: true);
                     reinvested = movement.MissingPayments == 0
                         ? reinvested + movement.Contractual + movement.Forecast - movement.KnownPayments : null;
                     CheckReinvested(movement.Date);
@@ -439,7 +443,7 @@ public static class AssetLiabilityEngine
             }
             if (reinvestment is not null)
             {
-                bucketIncome += Accrue(end);
+                bucketIncome += Accrue(end, beforeMovement: false);
                 CheckReinvested(end);
             }
             decimal? net = unavailable == 0 && assetFlowsComplete ? contractual + forecast - known : null;
@@ -471,26 +475,45 @@ public static class AssetLiabilityEngine
         };
 
         // Accrues the declared rate on the end-of-day balance from the last accrual date to the given date.
-        decimal Accrue(DateOnly date)
+        // Before a movement, the last untouched end-of-day balance is the day before that movement.
+        decimal Accrue(DateOnly date, bool beforeMovement)
         {
-            var days = date.DayNumber - reinvestedFrom.DayNumber;
+            var from = reinvestedFrom;
+            var days = date.DayNumber - from.DayNumber;
+            reinvestedFrom = date;
             if (reinvested is not { } balance)
                 return 0m;
-            // A later receipt can hide a shortfall during negative accrual. Observe
-            // intervening day ends without changing the compounding schedule.
-            if (balance > 0m && reinvestment!.AnnualEffectiveRate < 0m)
-            {
-                for (var day = 1; day < days; day++)
-                {
-                    reinvested = balance + AlmEconomics.ReinvestmentIncome(balance, reinvestment.AnnualEffectiveRate, day);
-                    CheckReinvested(reinvestedFrom.AddDays(day));
-                }
-            }
-            reinvestedFrom = date;
+            CheckDecay(balance, from, beforeMovement ? days - 1 : days);
             var income = AlmEconomics.ReinvestmentIncome(balance, reinvestment!.AnnualEffectiveRate, days);
             reinvested = balance + income;
             reinvestmentIncome += income;
             return income;
+        }
+
+        // A negative rate shrinks a positive balance monotonically between movements, so a reserve breach
+        // can start and end between sampled dates. Find the first breached day and the lowest balance.
+        void CheckDecay(decimal balance, DateOnly from, int lastDays)
+        {
+            var rate = reinvestment!.AnnualEffectiveRate;
+            if (rate >= 0m || balance <= 0m || lastDays <= 0)
+                return;
+            var lowest = balance + AlmEconomics.ReinvestmentIncome(balance, rate, lastDays);
+            if (lowest >= minimum)
+                return;
+            // Search with the same decimal balance used for the ledger comparison.
+            // A day that closes exactly on the reserve is still funded.
+            var firstDay = 1;
+            var high = lastDays;
+            while (firstDay < high)
+            {
+                var mid = firstDay + (high - firstDay) / 2;
+                if (balance + AlmEconomics.ReinvestmentIncome(balance, rate, mid) < minimum)
+                    high = mid;
+                else
+                    firstDay = mid + 1;
+            }
+            reinvestedFirstShortfall ??= from.AddDays(firstDay);
+            reinvestedLargest = Math.Max(reinvestedLargest ?? 0m, minimum - lowest);
         }
 
         void CheckReinvested(DateOnly date)
