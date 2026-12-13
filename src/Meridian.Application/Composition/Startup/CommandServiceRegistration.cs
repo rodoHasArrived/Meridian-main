@@ -112,6 +112,8 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<CommandServicePaths>().ConfigPath,
             sp.GetRequiredService<ConfigurationService>(),
             sp.GetRequiredService<ILogger>()));
+        services.AddSingleton<ICliCommand>(sp => new SetupReadinessCommand(
+            sp.GetRequiredService<CommandServicePaths>().ConfigPath));
         services.AddSingleton<ICliCommand>(sp => new SchemaCheckCommand(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<ILogger>()));

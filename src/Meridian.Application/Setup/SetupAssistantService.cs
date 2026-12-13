@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
+using Meridian.Contracts.Lifecycle;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Storage.Archival;
@@ -28,6 +29,8 @@ public sealed class SetupAssistantService
     private readonly Func<PersistenceStatusSnapshot> _persistence;
     private readonly TimeSpan _readinessTimeout;
     private readonly TimeProvider _time;
+    private readonly Func<IReadOnlyDictionary<string, SetupLifecycleCheckEvidence>>? _localChecks;
+    private readonly string _evaluatedBy;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -57,7 +60,9 @@ public sealed class SetupAssistantService
         Func<PersistenceStatusSnapshot> persistence,
         TimeSpan readinessTimeout,
         TimeProvider time,
-        Func<CancellationToken, Task<IReadOnlyList<SetupProviderEvidence>>>? providers = null)
+        Func<CancellationToken, Task<IReadOnlyList<SetupProviderEvidence>>>? providers = null,
+        Func<IReadOnlyDictionary<string, SetupLifecycleCheckEvidence>>? localChecks = null,
+        string evaluatedBy = SetupAssistantPlanner.HostEvaluator)
     {
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         _services = services ?? throw new ArgumentNullException(nameof(services));
@@ -67,6 +72,98 @@ public sealed class SetupAssistantService
         _persistence = persistence ?? throw new ArgumentNullException(nameof(persistence));
         _readinessTimeout = readinessTimeout;
         _time = time ?? TimeProvider.System;
+        _localChecks = localChecks;
+        _evaluatedBy = evaluatedBy;
+    }
+
+    /// <summary>
+    /// Creates an assessment that runs on this machine without a running host, for
+    /// <c>--setup-readiness</c> and installer scripts. It reads the configuration file, the
+    /// configured data directory (through the host's own <see cref="DataRootReadiness"/> rule),
+    /// database configuration and the brokerage posture. It never connects to a database or a
+    /// provider, so runtime checks stay unverified, and it never reads or writes personal progress.
+    /// </summary>
+    public static SetupAssistantService CreateOfflineAssessment(
+        ConfigStore configStore,
+        Func<SetupBrokerageEvidence?>? brokerage = null)
+    {
+        ArgumentNullException.ThrowIfNull(configStore);
+        return CreateOfflineAssessment(configStore, brokerage, PersistenceConfigurationStatus.Evaluate, TimeProvider.System);
+    }
+
+    internal static SetupAssistantService CreateOfflineAssessment(
+        ConfigStore configStore,
+        Func<SetupBrokerageEvidence?>? brokerage,
+        Func<PersistenceStatusSnapshot> persistence,
+        TimeProvider time) =>
+        new(
+            configStore,
+            EmptyServices.Instance,
+            brokerage,
+            completedStarterKit: null,
+            persistence,
+            DefaultReadinessTimeout,
+            time,
+            providers: null,
+            localChecks: () => LocalChecks(configStore),
+            evaluatedBy: SetupAssistantPlanner.OfflineEvaluator);
+
+    /// <summary>
+    /// Evaluates readiness for a goal and capability selection without reading or writing any
+    /// operator's stored progress. Use it to preview what a profile or an added capability would
+    /// need before choosing it. Unknown ids are rejected with <see cref="ArgumentException"/>.
+    /// </summary>
+    public async Task<SetupAssistantPlanDto> EvaluateSelectionAsync(
+        string? profileId,
+        IReadOnlyList<string>? additionalCapabilityIds,
+        CancellationToken ct = default)
+    {
+        string? profile = null;
+        if (!string.IsNullOrWhiteSpace(profileId))
+        {
+            if (!SetupAssistantPlanner.IsKnownProfile(profileId.Trim()))
+                throw new ArgumentException($"Unknown setup profile '{profileId}'.", nameof(profileId));
+            profile = SetupAssistantPlanner.CanonicalProfileId(profileId.Trim());
+        }
+
+        var capabilities = Canonicalize(additionalCapabilityIds, SetupAssistantPlanner.IsKnownCapability,
+            SetupAssistantPlanner.CanonicalCapabilityId, "capability") ?? [];
+        var evidence = await CollectEvidenceAsync(ct).ConfigureAwait(false);
+        var progress = SetupAssistantProgress.Empty with { ProfileId = profile, AdditionalCapabilityIds = capabilities };
+        return SetupAssistantPlanner.Build(evidence, progress, _time.GetUtcNow());
+    }
+
+    /// <summary>
+    /// The lifecycle checks this machine can evaluate without a host: the configuration file and
+    /// the data directory. Nothing is written; no probe file is created.
+    /// </summary>
+    private static IReadOnlyDictionary<string, SetupLifecycleCheckEvidence> LocalChecks(ConfigStore configStore)
+    {
+        var checks = new Dictionary<string, SetupLifecycleCheckEvidence>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["configuration"] = File.Exists(configStore.ConfigPath)
+                ? new(LifecycleCheckStatus.Passing, "Configuration file is present.")
+                : new(LifecycleCheckStatus.Failing, "Configuration file is unavailable.")
+        };
+
+        try
+        {
+            var result = DataRootReadiness.Evaluate(Path.GetFullPath(configStore.GetDataRoot()));
+            checks["data-root"] = new(result.Status, result.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            checks["data-root"] = new(LifecycleCheckStatus.Skipped, $"The configured data directory could not be read ({ex.GetType().Name}).");
+        }
+
+        return checks;
+    }
+
+    private sealed class EmptyServices : IServiceProvider
+    {
+        public static EmptyServices Instance { get; } = new();
+
+        public object? GetService(Type serviceType) => null;
     }
 
     /// <summary>Evaluates readiness for the operator without changing any stored state.</summary>
@@ -235,7 +332,8 @@ public sealed class SetupAssistantService
             marketDataSource,
             brokerage,
             marketDataProvider,
-            brokerageProvider);
+            brokerageProvider,
+            _evaluatedBy);
     }
 
     /// <summary>
@@ -267,6 +365,12 @@ public sealed class SetupAssistantService
 
     private async Task<(IReadOnlyDictionary<string, SetupLifecycleCheckEvidence>? Checks, string? Reason)> ReadLifecycleChecksAsync(CancellationToken ct)
     {
+        if (_localChecks is not null)
+        {
+            ct.ThrowIfCancellationRequested();
+            return (_localChecks(), null);
+        }
+
         var readiness = _services.GetService<IRuntimeReadinessService>();
         if (readiness is null)
         {
