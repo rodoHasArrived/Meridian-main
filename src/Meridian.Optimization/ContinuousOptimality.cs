@@ -31,9 +31,10 @@ internal static class ContinuousOptimality
             return Refuse("Continuous dual evidence contains a non-finite value.");
 
         var issues = new List<string>();
-        var linear = 0d;
-        var quadratic = 0d;
-        var boundValue = 0d;
+        // The two sides encounter costs in different orders. Preserve small contributions
+        // even when much larger signed terms cancel across rows, columns or quadratic terms.
+        var primalSum = new CompensatedSum();
+        var dualSum = new CompensatedSum();
         var stationarity = 0d;
         var complementarity = 0d;
         var maxSlack = 0d;
@@ -48,11 +49,11 @@ internal static class ContinuousOptimality
             var bound = multiplier > 0 ? lower : upper;
             if (!double.IsFinite(bound))
                 return false;
-            boundValue += multiplier * bound;
+            dualSum.Add(multiplier * bound);
             var product = Math.Abs(multiplier * (value - bound));
             complementarity = Math.Max(complementarity, product);
             maxSlack = Math.Max(maxSlack, Math.Abs(value - bound) / Math.Max(1, Math.Abs(bound)));
-            return double.IsFinite(boundValue) && double.IsFinite(product);
+            return double.IsFinite(dualSum.Value) && double.IsFinite(product);
         }
 
         for (var i = 0; i < m; i++)
@@ -71,14 +72,14 @@ internal static class ContinuousOptimality
                 return Refuse($"Invalid dual sign or non-finite dual contribution for variable '{variable.Name}'.");
 
             var c = problem.LinearObjective[j];
-            var qx = 0d;
+            var qx = new CompensatedSum();
             var magnitude = Math.Abs(c);
             if (problem.Quadratic is { } q)
             {
                 for (var k = 0; k < n; k++)
                 {
                     var term = (0.5 * q[j, k] + 0.5 * q[k, j]) * x[k];
-                    qx += term;
+                    qx.Add(term);
                     magnitude += Math.Abs(term);
                 }
             }
@@ -93,7 +94,7 @@ internal static class ContinuousOptimality
                 dualGradient.Add(term);
                 largestDualTerm = Math.Max(largestDualTerm, Math.Abs(term));
             }
-            var residual = c + qx - dualGradient.Value;
+            var residual = c + qx.Value - dualGradient.Value;
             if (!double.IsFinite(magnitude) || !double.IsFinite(residual))
                 return Refuse($"Non-finite stationarity arithmetic for '{variable.Name}'.");
             // A zero-cost carry variable may have a zero gradient and opposing row
@@ -107,15 +108,17 @@ internal static class ContinuousOptimality
             if (scaled > tolerances.VerificationFeasibility)
                 issues.Add($"Stationarity failed for '{variable.Name}' (scaled residual {scaled:R}).");
 
-            linear += c * x[j];
-            quadratic += 0.5 * qx * x[j];
+            var halfQuadratic = 0.5 * qx.Value * x[j];
+            primalSum.Add(c * x[j]);
+            primalSum.Add(halfQuadratic);
+            dualSum.Add(-halfQuadratic);
         }
 
         // Evaluate the gap without the constant offset, which could mask a material error.
         // Avoid a unit floor so changing the objective's units preserves the verdict.
-        var dual = boundValue - quadratic;
-        var scale = Math.Max(Math.Abs(linear + quadratic), Math.Abs(dual));
-        var gap = Relative(Math.Abs((linear + quadratic) - dual), scale);
+        var dual = dualSum.Value;
+        var scale = Math.Max(Math.Abs(primalSum.Value), Math.Abs(dual));
+        var gap = Relative(Math.Abs(primalSum.Value - dual), scale);
         var slack = Math.Max(maxSlack, Relative(complementarity, scale));
         var dualObjective = dual + problem.ObjectiveOffset;
         if (!double.IsFinite(scale) || !double.IsFinite(dualObjective) || !double.IsFinite(gap) || !double.IsFinite(slack))

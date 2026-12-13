@@ -101,6 +101,24 @@ public sealed class ContinuousOptimalityTests
     }
 
     [Fact]
+    public void CancellingCosts_PreserveSmallEqualityContributionInDualObjective()
+    {
+        var problem = new OptimizationProblem("fixed-costs",
+            [new("x", 1, 1), new("y", 1, 1), new("z", 0, 2)], [1e16, -1e16, 1],
+            [LinearConstraint.Equal("fixed-z", [0, 0, 1], 1)]);
+        // The single feasible point costs exactly one. Its dual adds the unit term first.
+        var engine = new OptimizationEngine(new OptimizationEngineTests.ScriptedBackend(_ =>
+            new BackendRun(BackendTermination.Optimal, [1, 1, 1], 1, "exact", 0)
+            { Duals = new([1], [1e16, -1e16, 0]) }));
+
+        var result = engine.Solve(problem);
+
+        result.IsUsable.Should().BeTrue(string.Join(", ", result.Diagnostics));
+        result.Verification!.Optimality!.DualObjective.Should().Be(1);
+        result.Verification.Optimality.RelativeGap.Should().Be(0);
+    }
+
+    [Fact]
     public void CancellingCosts_CannotHideInactiveBound()
     {
         var problem = new OptimizationProblem("cancellation", [new("x", 1, 1), new("y", 1, 1), new("z", 0, 1)],

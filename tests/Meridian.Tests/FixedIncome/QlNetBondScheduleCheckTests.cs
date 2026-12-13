@@ -250,6 +250,23 @@ public sealed class QlNetBondScheduleCheckTests
     }
 
     [Fact]
+    public async Task IsdaFebruaryException_UsesAdjustedTerminationBeforePaymentLag()
+    {
+        var bond = Bond(issue: "2024-03-01", maturity: "2025-03-01", basis: "DayCount",
+            dayCount: "30E/360 ISDA", adjustment: "Preceding", adjusted: true, lag: 2);
+        var context = new BondCalculationContext(new DateTimeOffset(2024, 10, 1, 0, 0, 0, TimeSpan.Zero));
+        var result = (await Service(bond).CalculateAsync(new(SecurityId, context, Yield: 0.05m)
+        { IncludeIndependentCheck = true }))!;
+
+        result.Blockers.Should().BeEmpty();
+        var check = result.IndependentScheduleCheck!;
+        // Aug 30 to Feb 28 counts 178 days because February month-end is the final accrual end.
+        check.CashFlows.Single().IndependentInterest.Should().BeApproximately(5m * 178 / 360, 0.000000001m);
+        check.CashFlows.Single().IndependentPaymentDate.Should().Be(new DateOnly(2025, 3, 4));
+        check.Status.Should().Be(BondPricingIndependentCheckStatus.Agreed, Describe(check));
+    }
+
+    [Fact]
     public async Task LaggedZeroCoupon_RedeemsOnBusinessDay()
     {
         var bond = Bond(kind: "ZeroCoupon", coupon: null, frequency: "AtMaturity", maturity: "2028-01-15",

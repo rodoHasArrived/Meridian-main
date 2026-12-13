@@ -67,8 +67,10 @@ public sealed partial class QlNetBondScheduleCheck
         var raw = plan.Grid;
         var count = raw is null ? 1 : raw.Count - 1;
         var start = Adjust(ToQl(input.IssueDate), spec.EffectiveDateAdjustment ?? spec.AccrualAdjustment);
+        // The February exception in 30E/360 ISDA uses the last accrual end, before payment lag.
+        var termination = Adjust(ToQl(input.MaturityDate), spec.TerminationDateAdjustment ?? spec.AccrualAdjustment);
         var actual = new Actual365Fixed();
-        var dc = raw is null ? null : MapDayCount(input.DayCount, input.MaturityDate, raw);
+        var dc = raw is null ? null : MapDayCount(input.DayCount, ToDateOnly(termination), raw);
         var ratio = raw is null ? null : new CouponPeriodRatioDayCounter(dc!, spec.Tenor.PeriodsPerYear!.Value);
         var contractual = raw is null ? [] : plan.BuildBond().cashflows().OfType<Coupon>().ToArray();
         var amounts = new SortedDictionary<DateOnly, (decimal Interest, decimal Principal)>();
@@ -80,8 +82,7 @@ public sealed partial class QlNetBondScheduleCheck
         {
             ct.ThrowIfCancellationRequested();
             var final = i == count;
-            var end = final ? Adjust(ToQl(input.MaturityDate), spec.TerminationDateAdjustment ?? spec.AccrualAdjustment)
-                : Adjust(raw![i], spec.AccrualAdjustment);
+            var end = final ? termination : Adjust(raw![i], spec.AccrualAdjustment);
             if (end <= start)
                 throw new ArgumentException("Adjusted accrual boundaries collapse.");
             var pay = spec.PaymentLagBusinessDays == 0 ? Adjust(end, spec.PaymentAdjustment)
