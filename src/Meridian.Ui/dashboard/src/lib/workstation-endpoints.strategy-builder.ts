@@ -38,7 +38,8 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   discoverySavedScreenRun: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenRun,
   populations: UI_API_ROUTES.WorkstationStrategyBuilderPopulations,
   populationById: UI_API_ROUTES.WorkstationStrategyBuilderPopulationById,
-  populationScan: UI_API_ROUTES.WorkstationStrategyBuilderPopulationScan
+  populationScan: UI_API_ROUTES.WorkstationStrategyBuilderPopulationScan,
+  populationReadiness: UI_API_ROUTES.WorkstationStrategyBuilderPopulationReadiness
 } as const;
 
 /** One saved strategy definition; `revision` names the revision a delete applies to. */
@@ -98,9 +99,11 @@ export function strategyBuilderDiscoverySavedScreenRunEndpoint(screenId: string,
   return `${path}${queryString({ asOf })}`;
 }
 
-/** One research population, or its backtest action. */
-export function strategyBuilderPopulationEndpoint(populationId: string, action?: "scan"): string {
-  const template = action === "scan" ? STRATEGY_BUILDER_API_ENDPOINTS.populationScan : STRATEGY_BUILDER_API_ENDPOINTS.populationById;
+/** One research population, or its backtest or readiness action. */
+export function strategyBuilderPopulationEndpoint(populationId: string, action?: "scan" | "readiness"): string {
+  const template = action === "scan" ? STRATEGY_BUILDER_API_ENDPOINTS.populationScan
+    : action === "readiness" ? STRATEGY_BUILDER_API_ENDPOINTS.populationReadiness
+    : STRATEGY_BUILDER_API_ENDPOINTS.populationById;
   return template.replace("{populationId}", pathSegment(populationId, "populationId"));
 }
 

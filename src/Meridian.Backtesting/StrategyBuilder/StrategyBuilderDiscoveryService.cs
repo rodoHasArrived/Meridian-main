@@ -553,14 +553,14 @@ public sealed class StrategyBuilderDiscoveryService(
     //  Stored bars                                                         //
     // ------------------------------------------------------------------ //
 
-    private sealed record History(
+    internal sealed record History(
         IReadOnlyList<StrategyBuilderDiscoveryBar> Bars,
         StrategyBuilderDiscoveryDataQuality Quality,
         string? PriceProblem,
         string? StaleProblem,
         bool SecurityMasterAvailable);
 
-    private async Task<History> LoadAsync(
+    internal async Task<History> LoadAsync(
         string symbol, DateOnly asOf, StrategyBuilderDiscoveryPriceBasis basis, string? barSource, int staleAfterDays, CancellationToken ct)
     {
         var available = _references.IsAvailable;

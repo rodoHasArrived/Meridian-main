@@ -1685,6 +1685,62 @@ export interface StrategyBuilderResearchPopulation {
 export interface StrategyBuilderPopulationScanRequest {
   backtest: StrategyBuilderBacktestRequest;
   objective?: StrategyBuilderObjective;
+  /** Check members' as-traded history against the backtest window first and leave out those not ready, with reasons. */
+  excludeNotReady?: boolean;
+  /** Bars the readiness check requires before the window's first day. */
+  warmupBars?: number;
+}
+
+/** Whether a population member's stored history can support research over a window. */
+export type StrategyBuilderReadinessVerdict = "Ready" | "Limited" | "NotReady";
+export type StrategyBuilderReadinessEffect = "Note" | "Limits" | "Blocks";
+
+export interface StrategyBuilderPopulationReadinessRequest {
+  from: string;
+  to: string;
+  warmupBars?: number;
+  priceBasis?: StrategyBuilderDiscoveryPriceBasis;
+  barSource?: string | null;
+  edgeToleranceDays?: number;
+  minSessionCoverage?: number;
+  maxGapDays?: number;
+}
+
+export interface StrategyBuilderReadinessFinding {
+  code: string;
+  effect: StrategyBuilderReadinessEffect;
+  detail: string;
+}
+
+export interface StrategyBuilderPopulationMemberReadiness {
+  identityKey: string;
+  symbol: string;
+  securityId?: string | null;
+  verdict: StrategyBuilderReadinessVerdict;
+  findings: StrategyBuilderReadinessFinding[];
+  firstBar?: string | null;
+  lastBar?: string | null;
+  barsInWindow: number;
+  warmupBarsAvailable: number;
+  sessionCoverage?: number | null;
+  longestGapDays?: number | null;
+  sources: string[];
+  priceBases: StrategyBuilderHistoricalPriceBasis[];
+}
+
+export interface StrategyBuilderPopulationReadinessResponse {
+  populationId: string;
+  contentHash: string;
+  request: StrategyBuilderPopulationReadinessRequest;
+  referenceSessions: number;
+  members?: StrategyBuilderPopulationMemberReadiness[] | null;
+  ready: number;
+  limited: number;
+  notReady: number;
+  complete: boolean;
+  warnings?: string[] | null;
+  limitations?: string[] | null;
+  error?: string | null;
 }
 
 export interface StrategyBuilderPopulationScanResponse {

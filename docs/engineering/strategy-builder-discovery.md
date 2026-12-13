@@ -103,6 +103,42 @@ definition and backtest settings. A member whose symbol names a different securi
 the backtest window than the one selected is left out and reported, never swapped. The response
 names the population's content hash.
 
+### Research readiness
+
+`StrategyBuilderPopulationReadiness.CheckAsync` judges, member by member, whether the stored
+history supports a research window before anything is backtested. It reads the same stored bars the
+screen reads (`StrategyBuilderDiscoveryService.LoadAsync`), up to the window's end, and returns
+`Ready`, `Limited` or `NotReady` with coded findings:
+
+| Code | Effect | Meaning |
+| --- | --- | --- |
+| `IdentityChanged`, `IdentityUnconfirmed` | blocks | The symbol does not name the frozen security on the window's first or last day. |
+| `IdentityByTickerOnly` | limits | The member was frozen without a Security Master id. |
+| `PriceBasisMismatch` | blocks | The stored bars are not of the asked-for basis. As-traded is the default because backtests replay raw bars; adjusted bars are never counted towards it. |
+| `SourceNotChosen`, `SourceMissing` | blocks | Several sources store the member and none was named, or the named one stores nothing. |
+| `NoBars`, `NoBarsInWindow`, `Unreadable` | blocks | Nothing usable is stored. `Unreadable` also makes the result incomplete. |
+| `StartsLate`, `EndsEarly` | blocks | The first or last bar in the window is more than `EdgeToleranceDays` (7) from its edge. |
+| `InsufficientWarmup` | blocks | Fewer than `WarmupBars` bars precede the window. |
+| `LongGap` | limits | Consecutive bars are more than `MaxGapDays` (10) calendar days apart. |
+| `LowSessionCoverage` | limits | The member has bars on less than `MinSessionCoverage` (95%) of the reference sessions. |
+| `RevisedSessions` | note | Sessions were stored more than once; the latest record is read. |
+
+Reference sessions are the dates in the window on which any member has a usable bar; coverage is
+not judged when fewer than two members have one. This is a proxy, not an exchange calendar, and the
+result says so. A window that starts on or before the population's selection date is flagged as
+re-testing the period that chose the members. A window ending after today is refused. Cancellation
+throws; no partial result is returned.
+
+`StrategyBuilderPopulationScanRequest.ExcludeNotReady` runs the same check on as-traded bars over
+the backtest window (and the backtest's one bar source, when named) before the scan. Not-ready
+members are left out with their blocking findings; limited members still run and are named in a
+scan warning. The gate refuses to run when any member's bars could not be read, and refuses more
+than one bar source. The ordinary scan is unchanged when the flag is not set.
+
+The browser discovery panel offers **Check readiness for the backtest window** on each population,
+using the Strategy Builder's backtest settings and an optional warm-up count, and then **Backtest
+the N members that are not blocked**.
+
 ## Does the shortlist depend on the provider?
 
 `source-stability` runs one screen once per source that stores the candidates' bars (two to four;
@@ -162,6 +198,7 @@ same account-scoped filter as the portfolio exposure view (`/api/portfolio/expos
 | `/api/workstation/strategy/builder/discovery/saved-screens/{screenId}/run?asOf=` | POST | manage |
 | `/api/workstation/strategy/builder/discovery/populations` | GET / POST | view or manage / manage |
 | `/api/workstation/strategy/builder/discovery/populations/{populationId}` | GET | view or manage |
+| `/api/workstation/strategy/builder/discovery/populations/{populationId}/readiness` | POST | view or manage (non-mutating) |
 | `/api/workstation/strategy/builder/discovery/populations/{populationId}/scan` | POST | manage |
 
 Saved screens and populations are stored as JSON under
