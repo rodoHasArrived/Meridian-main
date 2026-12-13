@@ -7558,6 +7558,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateDefaults"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateValueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLadderBucketDto"
     },
     {
@@ -7595,6 +7619,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentAssumptionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto"
     },
     {
       "kind": "contract-set-member",
@@ -47050,6 +47086,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmAssetPositionDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateValueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmAssetPositionDto",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioValue"
     },
     {
@@ -47057,6 +47099,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmCurrencyLadderDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLadderBucketDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmCurrencyLadderDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmEconomicPositionDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto"
     },
     {
       "kind": "contract-reference",
@@ -47117,6 +47171,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentAssumptionDto"
     },
     {
       "kind": "contract-reference",
@@ -81046,7 +81106,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "88a8d36d507c27aad72dedf941e9b3c5906160d09a5ec70e5954bff05aacc160",
+  "fingerprint": "3ffc3ed606dcebab0653e06f30b496065d9cd9b12296bfd5d81ae66286a34738",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88654,6 +88714,30 @@
       "label": "Meridian.Contracts.FixedIncome.AlmImmunizationCheckDto"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateDefaults",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmKeyRateDefaults"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmKeyRateDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateValueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmKeyRateValueDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.FixedIncome.AlmLadderBucketDto",
       "kind": "contract-type",
@@ -88694,6 +88778,18 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentAssumptionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmReinvestmentAssumptionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto"
     },
     {
       "classification": "dto",
@@ -119133,11 +119229,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4982,
-    "contract_set_memberships": 6636,
-    "edges": 13467,
+    "contract_references": 4986,
+    "contract_set_memberships": 6642,
+    "edges": 13477,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6610
+    "nodes": 6616
   }
 }
