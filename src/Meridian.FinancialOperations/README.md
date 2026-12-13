@@ -11,6 +11,10 @@ last_reviewed: 2026-12-09
 
 # src/Meridian.FinancialOperations
 
+`FinancingCostReadService` can retain the latest 50 events per visible account and currency
+from the same population as the full-period totals. Only charged events affect charged net.
+The limit is independent of statement paging and the borrow fee check. This read makes no posting.
+
 The posted-balance explanation engine composes the exact retained comparison operands and
 journal support into recorded activity drivers, unclassified movement and an explicit arithmetic
 residual. It uses the ledger's normal-balance convention, preserves canonical instrument and

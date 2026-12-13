@@ -4,6 +4,8 @@ using Meridian.Contracts.Integrity;
 using Meridian.Core.IO;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 
 namespace Meridian.Storage.Services;
@@ -27,6 +29,8 @@ public sealed class TierMigrationService : ITierMigrationService
     private readonly StorageOptions _options;
     private readonly ISourceRegistry? _sourceRegistry;
     private readonly RootedPathGuard _sourceGuard;
+    private readonly MarketDataTierTransitionLog _transitions;
+    private readonly JsonlStoragePolicy _pathPolicy;
     private static StringComparison PathComparison => OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -35,6 +39,8 @@ public sealed class TierMigrationService : ITierMigrationService
         _options = options;
         _sourceRegistry = sourceRegistry;
         _sourceGuard = new RootedPathGuard(options.RootPath);
+        _transitions = new MarketDataTierTransitionLog(options.RootPath);
+        _pathPolicy = new JsonlStoragePolicy(options);
     }
 
     public async Task<MigrationResult> MigrateAsync(
@@ -92,6 +98,9 @@ public sealed class TierMigrationService : ITierMigrationService
             if (!resolvedSourcePath.StartsWith(storageRootPrefix, PathComparison)
                 && !string.Equals(resolvedSourcePath, storageRoot, PathComparison))
                 return RefusedSource("Refusing migration: source path resolves outside the storage root.");
+
+            if (IsLifecycleState(resolvedSourcePath) || IsLifecycleState(tierConfig.Path))
+                return RefusedSource("Refusing migration through system directories. Lifecycle receipts must remain in the lifecycle directory.");
 
             files = GetFilesToMigrate(resolvedSourcePath);
         }
@@ -206,7 +215,7 @@ public sealed class TierMigrationService : ITierMigrationService
                 continue;
 
             var eligibleFiles = Directory.EnumerateFiles(sourceTier.Path, "*", SearchOption.AllDirectories)
-                .Where(IsDataFile)
+                .Where(path => IsDataFile(path) && !IsLifecycleState(path))
                 .Select(f => new FileInfo(f))
                 .Where(f => f.LastWriteTimeUtc < planCutoff)
                 .ToList();
@@ -301,26 +310,11 @@ public sealed class TierMigrationService : ITierMigrationService
         ));
     }
 
-    /// <summary>
-    /// The most specific configured tier folder that contains <paramref name="sourcePath"/>, or
-    /// <see langword="null"/> when the file is in no tier folder. Most specific, because a hot tier
-    /// configured as the storage root itself also contains every other tier's folder.
-    /// </summary>
-    private string? GetContainingTierRoot(string sourcePath)
+    private bool IsLifecycleState(string path)
     {
-        string? best = null;
-        foreach (var tier in _options.Tiering?.Tiers ?? [])
-        {
-            if (string.IsNullOrWhiteSpace(tier.Path))
-                continue;
-
-            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tier.Path));
-            var prefix = root + Path.DirectorySeparatorChar;
-            if (sourcePath.StartsWith(prefix, PathComparison) && (best is null || root.Length > best.Length))
-                best = root;
-        }
-
-        return best;
+        var root = Path.Combine(_sourceGuard.RootPath, MarketDataLifecyclePaths.DirectoryName);
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return string.Equals(full, root, PathComparison) || full.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
     }
 
     private TierConfig? GetTierConfig(StorageTier tier)
@@ -369,11 +363,19 @@ public sealed class TierMigrationService : ITierMigrationService
             _sourceGuard.EnsurePath(directory);
             foreach (var entry in Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.TopDirectoryOnly))
             {
+                if (IsLifecycleState(entry))
+                    continue;
                 var attributes = File.GetAttributes(entry);
                 if (attributes.HasFlag(FileAttributes.ReparsePoint))
                     files.Add(entry); // Refuse this entry per-file; retain safe sibling results.
                 else if (attributes.HasFlag(FileAttributes.Directory))
-                    pending.Push(entry);
+                {
+                    // System directories (a leading underscore or dot, such as _lifecycle or _wal)
+                    // hold lifecycle evidence and write-ahead state, not market data. Moving and
+                    // deleting them would destroy the receipts that record this migration.
+                    if (!MarketDataDispositionAssessor.IsUnderSystemDirectory(_sourceGuard.RootPath, Path.Combine(entry, "_")))
+                        pending.Push(entry);
+                }
                 else if (IsDataFile(entry))
                     files.Add(entry);
             }
@@ -384,7 +386,29 @@ public sealed class TierMigrationService : ITierMigrationService
     private static bool IsDataFile(string path)
         => DataExtensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// Migrates one file and retains a tier-transition receipt for it: <c>Moved</c> or
+    /// <c>Copied*</c> when the target was written, <c>Failed</c> otherwise. A move's receipt is
+    /// written before the source is deleted, so a source is never removed without retained evidence.
+    /// </summary>
     private async Task<FileMigrationResult> MigrateFileAsync(
+        string sourcePath,
+        TierConfig targetTier,
+        MigrationOptions options,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await MigrateFileCoreAsync(sourcePath, targetTier, options, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await TryRecordFailedTransitionAsync(sourcePath, targetTier, ex).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<FileMigrationResult> MigrateFileCoreAsync(
         string sourcePath,
         TierConfig targetTier,
         MigrationOptions options,
@@ -405,6 +429,11 @@ public sealed class TierMigrationService : ITierMigrationService
                 $"Refusing to migrate '{sourcePath}': the file escapes the storage root.");
         }
         _sourceGuard.EnsurePath(sourcePath);
+        if (MarketDataDispositionAssessor.IsUnderSystemDirectory(storageRoot, sourcePath))
+        {
+            throw new InvalidOperationException(
+                $"Refusing to migrate '{sourcePath}': files in system directories (such as {MarketDataLifecyclePaths.DirectoryName}) are lifecycle metadata, not market data.");
+        }
 
         // With DeleteSource, events a sink appends after the copy would be deleted with the
         // source. Hold both writer fences from before the copy until the delete, in the same
@@ -437,9 +466,11 @@ public sealed class TierMigrationService : ITierMigrationService
         // The migrated file must land inside the target tier's root: a source outside the storage
         // root produces ".." segments, and writing (or later deleting) through such a path would
         // escape the tier directory.
-        var relativePath = Path.GetRelativePath(GetContainingTierRoot(sourcePath) ?? storageRoot, sourcePath);
+        var relativePath = MarketDataStorageLocation.Resolve(_options, sourcePath).TierRelativePath;
         var tierRoot = Path.GetFullPath(targetTier.Path);
         var targetPath = Path.GetFullPath(Path.Combine(tierRoot, relativePath));
+        if (IsLifecycleState(targetPath))
+            throw new InvalidOperationException("Refusing to write market data into the lifecycle receipt directory.");
         var tierPrefix = Path.EndsInDirectorySeparator(tierRoot) ? tierRoot : tierRoot + Path.DirectorySeparatorChar;
         if (!targetPath.StartsWith(tierPrefix, PathComparison)
             && !string.Equals(targetPath, tierRoot, PathComparison))
@@ -485,9 +516,10 @@ public sealed class TierMigrationService : ITierMigrationService
         targetGuard.EnsurePath(targetPath);
 
         // Copy and optionally compress
+        string? payloadSha256 = null;
         if (options.VerifyChecksum || options.DeleteSource)
         {
-            await CopyWithVerificationAsync(sourcePath, targetPath, targetTier, targetGuard, ct);
+            payloadSha256 = await CopyWithVerificationAsync(sourcePath, targetPath, targetTier, targetGuard, ct);
         }
         else
         {
@@ -496,6 +528,13 @@ public sealed class TierMigrationService : ITierMigrationService
 
         targetGuard.EnsurePath(targetPath);
         var targetInfo = new FileInfo(targetPath);
+
+        if (!options.DeleteSource)
+        {
+            await RecordTransitionAsync(sourcePath, originalSize, targetTier, targetPath, targetInfo.Length, payloadSha256,
+                payloadSha256 is null ? MarketDataTierTransitionOutcome.CopiedUnverified : MarketDataTierTransitionOutcome.CopiedVerified,
+                sourceRetained: true, detail: null, ct).ConfigureAwait(false);
+        }
 
         // Delete source if requested
         if (options.DeleteSource)
@@ -515,6 +554,18 @@ public sealed class TierMigrationService : ITierMigrationService
                 throw new IOException(
                     $"Refusing to delete source '{sourcePath}': migrated file '{targetPath}' is missing or empty.");
             }
+
+            // Evidence first: if the receipt cannot be retained, the source stays and the verified
+            // copy is left beside it, which is a duplicate, never a loss.
+            await RecordTransitionAsync(sourcePath, originalSize, targetTier, targetPath, targetInfo.Length, payloadSha256,
+                MarketDataTierTransitionOutcome.Moved, sourceRetained: true,
+                detail: "Verified copy written; the source is deleted after this receipt.", ct).ConfigureAwait(false);
+
+            // The append fsyncs the receipt's bytes, but only best-effort syncs the directory entry
+            // of a newly created log. Confirm the log's directory and its parent (the entry for a
+            // newly created _lifecycle) are durable before removing the only other copy.
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(DirectoryOfOrCurrent(_transitions.LogPath), ct).ConfigureAwait(false);
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(storageRoot, ct).ConfigureAwait(false);
 
             _sourceGuard.EnsurePath(sourcePath);
             targetGuard.EnsurePath(targetPath);
@@ -576,7 +627,7 @@ public sealed class TierMigrationService : ITierMigrationService
         }, ct);
     }
 
-    private async Task CopyWithVerificationAsync(string source, string target, TierConfig tierConfig,
+    private async Task<string> CopyWithVerificationAsync(string source, string target, TierConfig tierConfig,
         RootedPathGuard targetGuard, CancellationToken ct)
     {
         var sourceHash = await ComputeLogicalPayloadHashAsync(source, _sourceGuard, ct).ConfigureAwait(false);
@@ -590,6 +641,61 @@ public sealed class TierMigrationService : ITierMigrationService
             targetGuard.EnsurePath(target);
             File.Delete(target);
             throw new IOException($"Checksum verification failed while migrating '{source}' to '{target}'.");
+        }
+
+        return Convert.ToHexStringLower(sourceHash);
+    }
+
+    private Task RecordTransitionAsync(
+        string sourcePath,
+        long sourceBytes,
+        TierConfig targetTier,
+        string? targetPath,
+        long? targetBytes,
+        string? payloadSha256,
+        string outcome,
+        bool sourceRetained,
+        string? detail,
+        CancellationToken ct)
+    {
+        var location = MarketDataStorageLocation.Resolve(_options, sourcePath);
+        var receipt = new MarketDataTierTransitionReceipt(
+            MarketDataTierTransitionLog.SchemaVersion,
+            Guid.NewGuid().ToString("N"),
+            DateTimeOffset.UtcNow,
+            location.LogicalPath,
+            MarketDataPartitionScope.FromPath(_options, _pathPolicy, sourcePath),
+            location.TierName,
+            _transitions.DisplayPath(sourcePath),
+            targetTier.Name,
+            targetPath is null ? null : _transitions.DisplayPath(targetPath),
+            sourceBytes,
+            targetBytes,
+            payloadSha256,
+            sourceRetained,
+            outcome,
+            detail);
+        return _transitions.AppendAsync(receipt, ct);
+    }
+
+    /// <summary>
+    /// Best effort: a failure receipt that cannot be written must not mask the original failure.
+    /// Whatever the target holds after a failure is not a verified archive.
+    /// </summary>
+    private async Task TryRecordFailedTransitionAsync(string sourcePath, TierConfig targetTier, Exception failure)
+    {
+        try
+        {
+            var full = Path.GetFullPath(sourcePath);
+            var exists = File.Exists(full);
+            await RecordTransitionAsync(full, exists ? new FileInfo(full).Length : 0, targetTier, targetPath: null, targetBytes: null,
+                payloadSha256: null, MarketDataTierTransitionOutcome.Failed, sourceRetained: exists,
+                detail: failure is OperationCanceledException ? "Cancelled before the move completed." : $"{failure.GetType().Name}: {failure.Message}",
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // The migration result still reports the original failure.
         }
     }
 

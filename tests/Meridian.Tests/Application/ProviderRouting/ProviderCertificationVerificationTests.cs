@@ -178,7 +178,7 @@ public sealed class ProviderCertificationVerificationTests : IDisposable
         ProviderSafetyModes.IsOverrideAllowed(ProviderCapabilityKind.BankStatements, ProviderSafetyMode.ManualApprovalRequired, ProviderSafetyMode.NoAutomaticFailover)
             .Should().BeFalse();
         ProviderSafetyModes.IsOverrideAllowed(ProviderCapabilityKind.OrderExecution, ProviderSafetyMode.NoAutomaticFailover, ProviderSafetyMode.SameInstitutionOnly)
-            .Should().BeTrue("SameInstitutionOnly routes like NoAutomaticFailover");
+            .Should().BeFalse("SameInstitutionOnly can activate a same-institution backup, which NoAutomaticFailover never does");
         ProviderSafetyModes.IsOverrideAllowed(ProviderCapabilityKind.RealtimeMarketData, ProviderSafetyMode.NoAutomaticFailover, ProviderSafetyMode.HealthAwareFailover)
             .Should().BeTrue();
     }

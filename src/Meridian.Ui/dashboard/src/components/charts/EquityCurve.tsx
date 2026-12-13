@@ -39,6 +39,10 @@ export interface EquityCurveProps extends ChartA11yProps {
   onPointActivate?: (index: number) => void;
   /** Approx. number of value gridlines. @default 6 */
   valueTicks?: number;
+  /** Keep the domain wider than the displayed precision on nearly flat paths. */
+  minValuePadding?: number;
+  /** Accessible name for this chart's keyboard cursor when multiple plots are linked. */
+  crosshairLabel?: string;
   /** Approx. number of time labels. @default 7 */
   timeTicks?: number;
   /** Show the legend row. @default true */
@@ -64,6 +68,8 @@ export function EquityCurve({
   onCrosshairChange,
   onPointActivate,
   valueTicks = 6,
+  minValuePadding = 0,
+  crosshairLabel = "Move crosshair across equity points; activate to drill into the selected point",
   timeTicks = 7,
   showLegend = true,
   fill = true,
@@ -94,7 +100,7 @@ export function EquityCurve({
   const allV = series.flatMap((s) => s.points);
   let max = allV.length ? Math.max(...allV) : 1;
   let min = allV.length ? Math.min(...allV) : 0;
-  const pv = (max - min) * 0.08 || 1;
+  const pv = Math.max((max - min) * 0.08, minValuePadding) || 1;
   max += pv;
   min -= pv;
 
@@ -164,7 +170,8 @@ export function EquityCurve({
               crosshairIndex={crosshairIndex}
               onCrosshairChange={onCrosshairChange}
               onPointActivate={onPointActivate}
-              ariaLabel="Move crosshair across equity points; activate to drill into the selected point"
+              ariaLabel={crosshairLabel}
+              valueText={crosshairIndex == null ? undefined : labels[crosshairIndex]}
             />
           ) : null
         }

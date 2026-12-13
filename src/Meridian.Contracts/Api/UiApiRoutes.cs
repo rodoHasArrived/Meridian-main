@@ -151,6 +151,8 @@ public static class UiApiRoutes
     public const string ProviderRoutingConnectionCredentialRollback = "/api/provider-routing/connections/{connectionId}/credentials/rollback";
     public const string ProviderRoutingConnectionCredentialFinalize = "/api/provider-routing/connections/{connectionId}/credentials/finalize";
     public const string ProviderRoutingConnectionCapabilities = "/api/provider-routing/connection-capabilities";
+    public const string ProviderRoutingInstitutions = "/api/provider-routing/institutions";
+    public const string ProviderRoutingConnectionInstitution = "/api/provider-routing/connections/{connectionId}/institution";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
@@ -258,6 +260,7 @@ public static class UiApiRoutes
     public const string StorageLifecycleHoldRelease = "/api/storage/lifecycle/holds/{holdId}/release";
     public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
     public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
+    public const string StorageLifecycleArchiveIntegrity = "/api/storage/lifecycle/archive-integrity";
     public const string StorageWorkingSets = "/api/storage/working-sets";
     public const string StorageWorkingSetById = "/api/storage/working-sets/{workingSetId}";
     public const string StorageWorkingSetVerify = "/api/storage/working-sets/{workingSetId}/verify";
