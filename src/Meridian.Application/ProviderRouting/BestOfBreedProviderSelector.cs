@@ -127,7 +127,9 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
             .ThenBy(static c => c.ConnectionId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var selected = rankedCandidates.FirstOrDefault(static candidate => ProviderRouteEligibility.IsSelectable(candidate));
+        // Scoring never promotes a same-institution backup over its healthy primary.
+        var selected = rankedCandidates.FirstOrDefault(candidate => ProviderRouteEligibility.IsSelectable(candidate) &&
+            !ProviderRouteEligibility.IsStandbyForHealthyPrimary(candidate, rankedCandidates));
         var gate = selected is null
             ? rankedCandidates.Select(static c => c.PolicyGate).FirstOrDefault(static g => !string.IsNullOrWhiteSpace(g)) ?? routeResult.PolicyGate
             : null;

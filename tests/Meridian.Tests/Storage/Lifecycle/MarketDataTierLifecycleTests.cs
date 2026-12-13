@@ -135,6 +135,21 @@ public sealed class MarketDataTierLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task RootSweepAndExplicitMigration_LeaveReceiptHistoryInPlace()
+    {
+        var receipts = MarketDataLifecyclePaths.TierTransitionReceiptsPath(_root);
+        Directory.CreateDirectory(Path.GetDirectoryName(receipts)!);
+        await File.WriteAllTextAsync(receipts, "retained evidence");
+        var options = new MigrationOptions(DeleteSource: true, VerifyChecksum: true);
+        var migration = Migration();
+
+        (await migration.MigrateAsync(receipts, StorageTier.Warm, options)).Success.Should().BeFalse();
+        (await migration.MigrateAsync(_root, StorageTier.Warm, options)).FilesProcessed.Should().Be(0);
+        (await File.ReadAllTextAsync(receipts)).Should().Be("retained evidence");
+        Directory.Exists(Path.Combine(_warm, MarketDataLifecyclePaths.DirectoryName)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task VerifiedMove_RetainsAReceipt_AndTheArchiveReproducesTheOriginalValues()
     {
         // Fixture C: archive, verify, retrieve, compare representative financial values.

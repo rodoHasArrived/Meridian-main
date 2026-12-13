@@ -25,6 +25,34 @@ public static class ProviderCredentialOwnershipEndpoints
                     context.RequestAborted).ConfigureAwait(false), jsonOptions)))
             .WithName("CreateOwnedProviderConnection").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        // Changes the institution label only. The label decides which connections may back each other
+        // up under SameInstitutionOnly, so it takes the same permissions as creating the connection.
+        group.MapPut("/{connectionId}/institution", (string connectionId, SetProviderConnectionInstitutionRequest request,
+            HttpContext context, [FromServices] ProviderConnectionService service) => ExecuteAsync(context, async (tenant, actor) =>
+            {
+                ProviderConnectionDto? updated;
+                try
+                {
+                    updated = await service.SetInstitutionForTenantAsync(connectionId, tenant, request.InstitutionId,
+                        context.RequestAborted).ConfigureAwait(false);
+                }
+                catch (ArgumentException)
+                {
+                    return Results.BadRequest(new
+                    {
+                        code = "InstitutionLabelInvalid",
+                        error = "An institution label is at most 120 characters and cannot contain control or invisible characters."
+                    });
+                }
+
+                return updated is null
+                    ? Results.NotFound(new { code = "ConnectionNotFound", error = "No connection with that identity is retained for this tenant." })
+                    : Results.Json(updated, jsonOptions);
+            }))
+            .WithName("SetProviderConnectionInstitution").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .WithDescription("States, corrects or clears the institution label on one owned connection. Nothing else on the connection changes.")
+            .Produces<ProviderConnectionDto>(StatusCodes.Status200OK);
+
         group.MapPut("/{connectionId}/runtime-credentials", (string connectionId, BindProviderRuntimeCredentialRequest request,
             HttpContext context, [FromServices] ProviderRuntimeCredentialService service) => ExecuteAsync(context, async (tenant, actor) =>
                 Results.Json(await service.BindAsync(request.ProviderId, connectionId, tenant, context.RequestAborted, actor)

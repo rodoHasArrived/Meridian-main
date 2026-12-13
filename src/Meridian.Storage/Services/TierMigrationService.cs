@@ -99,6 +99,9 @@ public sealed class TierMigrationService : ITierMigrationService
                 && !string.Equals(resolvedSourcePath, storageRoot, PathComparison))
                 return RefusedSource("Refusing migration: source path resolves outside the storage root.");
 
+            if (IsLifecycleState(resolvedSourcePath) || IsLifecycleState(tierConfig.Path))
+                return RefusedSource("Lifecycle receipts must remain in the storage root's lifecycle directory.");
+
             files = GetFilesToMigrate(resolvedSourcePath);
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException
@@ -212,7 +215,7 @@ public sealed class TierMigrationService : ITierMigrationService
                 continue;
 
             var eligibleFiles = Directory.EnumerateFiles(sourceTier.Path, "*", SearchOption.AllDirectories)
-                .Where(IsDataFile)
+                .Where(path => IsDataFile(path) && !IsLifecycleState(path))
                 .Select(f => new FileInfo(f))
                 .Where(f => f.LastWriteTimeUtc < planCutoff)
                 .ToList();
@@ -307,26 +310,11 @@ public sealed class TierMigrationService : ITierMigrationService
         ));
     }
 
-    /// <summary>
-    /// The most specific configured tier folder that contains <paramref name="sourcePath"/>, or
-    /// <see langword="null"/> when the file is in no tier folder. Most specific, because a hot tier
-    /// configured as the storage root itself also contains every other tier's folder.
-    /// </summary>
-    private string? GetContainingTierRoot(string sourcePath)
+    private bool IsLifecycleState(string path)
     {
-        string? best = null;
-        foreach (var tier in _options.Tiering?.Tiers ?? [])
-        {
-            if (string.IsNullOrWhiteSpace(tier.Path))
-                continue;
-
-            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tier.Path));
-            var prefix = root + Path.DirectorySeparatorChar;
-            if (sourcePath.StartsWith(prefix, PathComparison) && (best is null || root.Length > best.Length))
-                best = root;
-        }
-
-        return best;
+        var root = Path.Combine(_sourceGuard.RootPath, MarketDataLifecyclePaths.DirectoryName);
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return string.Equals(full, root, PathComparison) || full.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
     }
 
     private TierConfig? GetTierConfig(StorageTier tier)
@@ -375,6 +363,8 @@ public sealed class TierMigrationService : ITierMigrationService
             _sourceGuard.EnsurePath(directory);
             foreach (var entry in Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.TopDirectoryOnly))
             {
+                if (IsLifecycleState(entry))
+                    continue;
                 var attributes = File.GetAttributes(entry);
                 if (attributes.HasFlag(FileAttributes.ReparsePoint))
                     files.Add(entry); // Refuse this entry per-file; retain safe sibling results.
@@ -465,9 +455,11 @@ public sealed class TierMigrationService : ITierMigrationService
         // The migrated file must land inside the target tier's root: a source outside the storage
         // root produces ".." segments, and writing (or later deleting) through such a path would
         // escape the tier directory.
-        var relativePath = Path.GetRelativePath(GetContainingTierRoot(sourcePath) ?? storageRoot, sourcePath);
+        var relativePath = MarketDataStorageLocation.Resolve(_options, sourcePath).TierRelativePath;
         var tierRoot = Path.GetFullPath(targetTier.Path);
         var targetPath = Path.GetFullPath(Path.Combine(tierRoot, relativePath));
+        if (IsLifecycleState(targetPath))
+            throw new InvalidOperationException("Refusing to write market data into the lifecycle receipt directory.");
         var tierPrefix = Path.EndsInDirectorySeparator(tierRoot) ? tierRoot : tierRoot + Path.DirectorySeparatorChar;
         if (!targetPath.StartsWith(tierPrefix, PathComparison)
             && !string.Equals(targetPath, tierRoot, PathComparison))
