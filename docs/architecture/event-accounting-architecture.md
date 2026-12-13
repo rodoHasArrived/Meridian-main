@@ -137,6 +137,26 @@ accounting-policy id and version, periods, close status and postings.
   permanent non-recognition, so neither is assumed). Postings without an economic-event identity stay
   an explicit unexplained residual. The books are never forced to agree. Each result records the
   policy versions the included postings were made under and a deterministic content hash.
+- **Economic-event coverage across books.** `LedgerEconomicEventCoverage` and
+  `LedgerEconomicEventCoverageService` (in `Meridian.Storage.Ledger`, served at
+  `GET /api/ledger/economic-event-coverage?fundProfileId=&fundStructureNodeId=&asOf=&requiredBookId=…`)
+  list every economic event posted in any book of one reporting entity at a cutoff, with each
+  book-specific posting's journal, source event, posting kind and the policy id/version it was made
+  under. Event identity is resolved exactly as the basis reconciliation resolves it; postings with no
+  event identity are counted per book as unattributed. The caller may declare the books that must
+  have posted each event (`requiredBookId`, repeatable). With no declaration every event is
+  `NotEvaluated`, because a basis may legitimately never recognize an event; with one, an event that
+  any required book has not posted by the cutoff is `Incomplete`, so a posting set that committed in
+  one book and failed in another stays visible instead of passing. Coverage compares which books
+  posted, never amounts, so books in different functional currencies are covered without
+  translation. Period-close `ClosingEntry` postings finalize one book's own period, so they are counted
+  per book and never reported as an event another book missed. Dedicated consolidation books on the
+  node (`consolidation-v1`…`v4`) are left out and named in `ExcludedConsolidationBookIds`; the endpoint
+  authorizes every book of the entity before reading and refuses the whole entity if any is
+  inaccessible. Required books outside the entity are refused, a population that changes between the
+  bracketed reads is `Unavailable`, and each result carries a deterministic content hash. The ledger
+  does not retain which books an event requires; that declaration remains the caller's (for example,
+  the targets of an `AccountingBasisProjectionSetService` request), and no output is blocked on it yet.
 
 ## Instrument-to-Journal Boundary
 
