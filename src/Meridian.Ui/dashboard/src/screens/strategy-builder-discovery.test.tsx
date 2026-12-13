@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Link, MemoryRouter } from "react-router-dom";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -110,7 +111,7 @@ function Harness({ seam }: { seam: DiscoverySeam }) {
 
 function renderPanel() {
   const seam = { checkedBacktestRequest: vi.fn(() => backtest), listInUniverseScan: vi.fn() };
-  const view = render(<Harness seam={seam} />);
+  const view = render(<MemoryRouter><Harness seam={seam} /></MemoryRouter>);
   return { seam, ...view };
 }
 
@@ -120,6 +121,28 @@ describe("StrategyBuilderDiscoveryPanel", () => {
     vi.mocked(getStrategyBuilderDiscoverySavedScreens).mockResolvedValue([]);
     vi.mocked(getStrategyBuilderPopulations).mockResolvedValue([]);
     vi.mocked(runStrategyBuilderDiscoveryScreen).mockResolvedValue(result);
+  });
+
+  it("refreshes a background run when a notification opens the mounted builder", async () => {
+    const user = userEvent.setup();
+    const seam = { checkedBacktestRequest: vi.fn(() => backtest), listInUniverseScan: vi.fn() };
+    render(
+      <MemoryRouter initialEntries={["/strategy/builder"]}>
+        <Link to="#discovery-saved-screens">Review discovery screen</Link>
+        <Harness seam={seam} />
+      </MemoryRouter>
+    );
+    await screen.findByText("No saved screens yet.");
+    await user.type(screen.getByLabelText("Symbols"), "RISE");
+    vi.mocked(getStrategyBuilderDiscoverySavedScreens).mockResolvedValue([{
+      screenId: "daily", name: "Daily", savedAt: "", savedBy: "", screen: {},
+      history: [{ trigger: "Manual", ranAt: "2026-12-12T00:00:00Z", asOf: "2016-03-04", shortlisted: 0,
+        complete: false, firstRun: false, entered: [], left: [], unresolved: [], error: "Nothing to screen." }]
+    }]);
+
+    await user.click(screen.getByRole("link", { name: "Review discovery screen" }));
+    expect(await screen.findByText("1 run to review")).toBeInTheDocument();
+    expect(screen.getByLabelText("Symbols")).toHaveValue("RISE");
   });
 
   it("sends the typed criteria, shows each candidate's standing with its reason, and explains the ranking", async () => {

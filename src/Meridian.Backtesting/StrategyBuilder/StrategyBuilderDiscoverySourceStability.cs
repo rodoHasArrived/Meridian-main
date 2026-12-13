@@ -97,9 +97,9 @@ public static class StrategyBuilderDiscoverySourceStability
     {
         ArgumentNullException.ThrowIfNull(check);
         ArgumentNullException.ThrowIfNull(screened);
-        var rows = (check.Rows ?? []).ToDictionary(row => row.IdentityKey, StringComparer.Ordinal);
+        var rows = (check.Rows ?? []).ToDictionary(row => (row.IdentityKey, row.Symbol));
         var members = (screened.Rows ?? []).Where(row => row.Shortlisted)
-            .Select(row => rows.TryGetValue(row.IdentityKey, out var found)
+            .Select(row => rows.TryGetValue((row.IdentityKey, row.Symbol), out var found)
                 ? new StrategyBuilderPopulationMemberStability(row.IdentityKey, row.Symbol, found.Stability, found.Differences)
                 : new StrategyBuilderPopulationMemberStability(row.IdentityKey, row.Symbol, StrategyBuilderDiscoveryStability.NotCovered,
                     ["The cross-check did not screen this security, so its standing across sources is unknown."]))
