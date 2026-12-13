@@ -20494,6 +20494,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferBankConflictDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.CashTransferCaseOutcome"
     },
     {
@@ -60052,6 +60058,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CashTransferTraceDto",
+      "target": "contract:Meridian.Contracts.Workstation.CashTransferBankConflictDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashTransferTraceDto",
       "target": "contract:Meridian.Contracts.Workstation.CashTransferCurrencyPositionDto"
     },
     {
@@ -81046,7 +81058,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "88a8d36d507c27aad72dedf941e9b3c5906160d09a5ec70e5954bff05aacc160",
+  "fingerprint": "7b6ac0f27be7eaef2ac76ce0a33b2ad2ca3518a09b5a92278edd23c6eef8d0a5",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -101590,6 +101602,12 @@
       "label": "Meridian.Contracts.Workstation.CashTransferAccountCoverageDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CashTransferBankConflictDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CashTransferBankConflictDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.CashTransferCaseOutcome",
       "kind": "contract-type",
@@ -119133,11 +119151,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4982,
-    "contract_set_memberships": 6636,
-    "edges": 13467,
+    "contract_references": 4983,
+    "contract_set_memberships": 6637,
+    "edges": 13469,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6610
+    "nodes": 6611
   }
 }
