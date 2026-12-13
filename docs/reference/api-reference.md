@@ -416,6 +416,19 @@ Inaccessible ownership returns `403`. A source returning no matching captured pe
 PostgreSQL validation of an absent or incompatible period, and other invalid or inconsistent
 captured financial evidence, returns `409`.
 
+### Investor capital posting workpaper
+
+`GET /api/ledger/private-capital/posting-workpaper?ledgerBookId={guid}` returns a
+`CapitalPostingWorkpaperDto` for one legal entity's ledger book. The service resolves the
+fund and entity from the book and checks the caller's tenant and company against the fund's
+registered owner. It requires `AdminMaintenance` or `ManageDirectLending`.
+
+Inspect the draft and journal identifiers, status, evidenced currency and issue on each row.
+Currency totals report signed pending activity, posted activity, posted equity movement and
+the difference between posted equity movement and posted activity. Decimal amounts are JSON
+strings. Review `isComplete` and the row exceptions before using a subtotal.
+[Operator procedure](../operators/capital-posting-workpaper.md)
+
 ### Fiscal-year close plan
 
 `GET /api/ledger/books/{ledgerBookId:guid}/fiscal-years/{fiscalYear:int}/close-plan` returns a
@@ -1945,9 +1958,9 @@ Source: [src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs](../..
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/portfolio/cash-ladder` | GET | `async (HttpContext context, CancellationToken ct) => …` | `Produces<PortfolioCashLadderDto>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPortfolioCashLadder")` | [L34](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L34) |
-| `/api/portfolio/cash-ladder/comparison` | GET | `async (HttpContext context, CancellationToken ct) => …` | `Produces<PeriodComparisonDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.Problem`; `Results.Json` | `WithName("GetPortfolioCashLadderComparison")` | [L57](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L57) |
-| `/api/portfolio/cash-ladder/scenarios` | GET | `(HttpContext _) => …` | `Produces<IReadOnlyList<PortfolioCashScenarioDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPortfolioCashLadderScenarios")` | [L98](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L98) |
+| `/api/portfolio/cash-ladder` | GET | `async (HttpContext context, CancellationToken ct) => …` | `Produces<PortfolioCashLadderDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("GetPortfolioCashLadder")` | [L34](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L34) |
+| `/api/portfolio/cash-ladder/comparison` | GET | `async (HttpContext context, CancellationToken ct) => …` | `Produces<PeriodComparisonDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.Problem`; `Results.Json` | `WithName("GetPortfolioCashLadderComparison")` | [L61](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L61) |
+| `/api/portfolio/cash-ladder/scenarios` | GET | `(HttpContext _) => …` | `Produces<IReadOnlyList<PortfolioCashScenarioDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPortfolioCashLadderScenarios")` | [L105](../../src/Meridian.Ui.Shared/Endpoints/PortfolioCashLadderEndpoints.cs#L105) |
 
 ### PortfolioImportEndpoints
 

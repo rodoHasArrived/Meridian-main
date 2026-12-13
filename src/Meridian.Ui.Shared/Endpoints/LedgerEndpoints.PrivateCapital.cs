@@ -30,6 +30,18 @@ public static partial class LedgerEndpoints
         var json = new JsonSerializerOptions(options);
         json.Converters.Insert(0, new AccountOversightDecimalJsonConverter());
 
+        CapitalRead(app.MapGet(UiApiRoutes.LedgerPrivateCapitalPostingWorkpaper, (Guid ledgerBookId, HttpContext context) =>
+            ExecuteScopedCapitalAsync<CapitalPostingWorkpaperService>(context, ledgerBookId, async (scope, service, _) =>
+            {
+                var workpaper = await service.GetAsync(scope, context.RequestAborted).ConfigureAwait(false);
+                return workpaper is null ? Results.NotFound() : Results.Json(workpaper, json);
+            })).WithName("GetPrivateCapitalPostingWorkpaper")
+            .Produces<CapitalPostingWorkpaperDto>()
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict)
+            .Produces(StatusCodes.Status503ServiceUnavailable));
+
         CapitalRead(app.MapGet(PrivateCapitalRoute + "/workbench", async (Guid ledgerBookId, HttpContext context) =>
             await ExecutePrivateCapitalAsync(context, ledgerBookId, false, async (scope, service, actor) =>
             {
@@ -210,15 +222,19 @@ public static partial class LedgerEndpoints
         .RequireWorkstationTenantCompanyScope()
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
-    private static async Task<IResult> ExecutePrivateCapitalAsync(HttpContext context, Guid bookId, bool mutation,
+    private static Task<IResult> ExecutePrivateCapitalAsync(HttpContext context, Guid bookId, bool mutation,
         Func<PrivateCapitalScopeDto, PrivateCapitalLifecycleService, string, Task<IResult>> execute)
+        => ExecuteScopedCapitalAsync(context, bookId, execute);
+
+    private static async Task<IResult> ExecuteScopedCapitalAsync<TService>(HttpContext context, Guid bookId,
+        Func<PrivateCapitalScopeDto, TService, string, Task<IResult>> execute) where TService : class
     {
         if (!EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending))
             return EndpointHelpers.Forbidden();
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         if (!HasAccountingPackageTenantScope(tenant) || !EndpointAuthorization.TryResolveActor(context, out var actor))
             return EndpointHelpers.Forbidden();
-        var service = context.RequestServices.GetService<PrivateCapitalLifecycleService>();
+        var service = context.RequestServices.GetService<TService>();
         var books = context.RequestServices.GetService<ILedgerBookService>();
         var registry = context.RequestServices.GetService<IFundProfileTenancyRegistry>();
         if (service is null || books is null || registry is null)
@@ -226,7 +242,7 @@ public static partial class LedgerEndpoints
         try
         {
             var book = await books.GetBookAsync(bookId, context.RequestAborted).ConfigureAwait(false);
-            if (book is null)
+            if (book is null || book.LedgerBookId != bookId)
                 return Results.NotFound();
             var owner = await registry.ResolveAsync(book.FundProfileId, context.RequestAborted).ConfigureAwait(false);
             if (owner is null || !string.Equals(owner.FundProfileId, book.FundProfileId, StringComparison.OrdinalIgnoreCase)

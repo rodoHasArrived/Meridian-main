@@ -547,9 +547,9 @@ public class AnalysisExportServiceTests : IDisposable
         symbols.GetString(0).Should().Be("SPY");
         symbols.GetString(1).Should().Be("SPY");
 
-        var prices = (DoubleArray)batch.Column("Price");
-        prices.GetValue(0).Should().Be(450.25d);
-        prices.GetValue(1).Should().Be(450.50d);
+        var prices = (Decimal128Array)batch.Column("Price");
+        prices.GetValue(0).Should().Be(450.25m);
+        prices.GetValue(1).Should().Be(450.50m);
     }
 
     [Fact]
