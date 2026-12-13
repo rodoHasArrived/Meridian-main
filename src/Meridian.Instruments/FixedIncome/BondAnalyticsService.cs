@@ -253,7 +253,8 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
         var independentCheck = IndependentCheck(request, priceFlows, convention.Value, paymentsPerYear, yield, measures, ct);
         var scheduleCheck = IndependentScheduleCheck(request, () => new(issue, maturity, settlement, annualRate.Value, zeroCoupon,
             DayCountConventions.Parse(terms.DayCountConvention), declared.Conventions.CouponCashBasis, declared.Spec!,
-            convention.Value, paymentsPerYear, yield, accrued, clean, measures, flows), ct);
+            convention.Value, paymentsPerYear, yield, accrued, clean, measures, flows)
+        { Compatibility = model.Compatibility }, ct);
         return new(security.SecurityId, security.Currency, model.Version, context, convention,
             clean, measures.DirtyPrice, accrued, yield, annualRate * 100m / clean,
             measures.MacaulayDuration, measures.ModifiedDuration, measures.Convexity, measures.Dv01,

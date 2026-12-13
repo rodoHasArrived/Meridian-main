@@ -100,6 +100,9 @@ public sealed record VerificationReport(
     IReadOnlyList<ConstraintCheck> Checks,
     IReadOnlyList<string> Issues)
 {
+    /// <summary>Numerical KKT evidence when continuous verification reached the dual checks.</summary>
+    public OptimalityReport? Optimality { get; init; }
+
     public IEnumerable<ConstraintCheck> Violations => Checks.Where(static c => !c.Satisfied);
 }
 
@@ -121,11 +124,14 @@ public sealed record OptimizationResult(
     /// <summary>Scale, spectral tolerance and pinned numerical-engine evidence for quadratic admission.</summary>
     public QuadraticMatrixAnalysis? MatrixAnalysis { get; init; }
 
-    /// <summary>
-    /// Meridian verifies feasibility and objective arithmetic. Global optimality remains the backend's
-    /// claim; no independent dual, KKT, branch-and-bound, or exact-arithmetic certificate is supplied.
-    /// </summary>
-    public string VerificationScope => "Independent finite-arithmetic, bound, row, integrality and objective checks; optimality is solver-reported.";
+    /// <summary>Only continuous LP and convex QP results can carry numerical KKT evidence.</summary>
+    public string VerificationScope => Verification?.Optimality switch
+    {
+        { Passed: true } => "Independent primal feasibility, objective and numerical KKT optimality checks for a continuous model.",
+        { Passed: false } => "Continuous optimality verification failed. No solution is certified.",
+        _ when Verification?.Passed == true => "Independent bound, row, integrality and objective checks. Integer optimality is solver-reported.",
+        _ => "No independently verified solution."
+    };
 
     /// <summary>True only for a solver-optimal solution that passed independent verification.</summary>
     public bool IsUsable => Status == OptimizationStatus.Optimal && Solution is not null;
