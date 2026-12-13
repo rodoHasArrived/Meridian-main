@@ -5,9 +5,15 @@
 **Reviewed:** 2026-12-13
 
 Use this guide to run a backtest that reads only a sealed, hash-identified copy of stored market
-data. You can then rerun it later and know that any difference in results came from the strategy
-or the engine, not from changed data. Meridian calls this sealed selection a **research working
-set**.
+data. If you rerun it later, the market-data files it reads are guaranteed to be the same bytes.
+Meridian calls this sealed selection a **research working set**.
+
+The seal covers market-data partitions only. The run also reads corporate actions, stored
+dividends and Security Master records (identities and tick sizes), and those are **not** sealed.
+A difference between two runs on the same working set can still come from those inputs. Use the
+Strategy Builder **Reproduce** result, which names them, or set `useStoredDividends` and
+`corporateActions` the same way and compare the reference data before attributing a difference to
+the strategy or the engine.
 
 ## Current state
 
@@ -38,12 +44,15 @@ below. Backtests started from the Strategy Builder or Designer screens read the 
   "symbols": ["AAPL", "MSFT"],
   "from": "2024-01-02",
   "to": "2024-06-28",
-  "eventTypes": ["Trade"],
   "purpose": "Momentum study baseline"
 }
 ```
 
-`eventTypes` and `purpose` are optional. Dates are `yyyy-MM-dd`. The rules are:
+`purpose` is optional. Leave `eventTypes` out for a working set you will backtest against. The run
+check verifies every event type stored for the symbols and dates, so a set sealed for one event
+type (for example `["Trade"]`) is refused as unsealed when bars or other types are also stored.
+If only bars are stored, a trade-only seal fails outright because nothing matches. Dates are
+`yyyy-MM-dd`. The rules are:
 - the name has at most 120 characters;
 - there are between 1 and 500 symbols;
 - `from` is not after `to`, and the window is at most 3,660 days;
@@ -114,7 +123,9 @@ and can no longer be used for a run. Retiring a set that is already retired retu
 
 ## What this establishes
 
-A run against an intact working set read exactly the sealed bytes. It does not establish:
+A run against an intact working set read exactly the sealed market-data bytes. It does not
+establish:
+- that corporate actions, dividends or Security Master records were the same as in an earlier run;
 - that the data is correct or complete;
 - that a corporate-action adjustment is right;
 - that you have the rights to use the data (`usageRights` is `NotEstablished`).

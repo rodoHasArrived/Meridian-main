@@ -65,7 +65,7 @@ internal sealed class DryRunCommand : ICliCommand
     /// </summary>
     internal bool DefersToOwner(string[] args)
     {
-        if (_otherCommands is null || !CommandOwnsDryRun(args))
+        if (_otherCommands is null || !RequestsOwnerDryRun(args))
             return false;
 
         var flags = CommandFlagsPresent(args);
@@ -76,6 +76,16 @@ internal sealed class DryRunCommand : ICliCommand
             command.Triggers.Contains(flags[0], StringComparer.OrdinalIgnoreCase));
         return owner is not null && owner.CanHandle(args);
     }
+
+    /// <summary>
+    /// True when a literal --dry-run is combined with an owning command. The --check-config alias never
+    /// defers: owners read only the literal --dry-run flag, so deferring the alias would run the real
+    /// repair or runbook instead of configuration validation.
+    /// </summary>
+    internal static bool RequestsOwnerDryRun(string[] args)
+        => CliArguments.HasFlag(args, "--dry-run")
+            && !CliArguments.HasFlag(args, "--check-config")
+            && CommandOwnsDryRun(args);
 
     private IEnumerable<ICliCommand> OtherCommands()
         => (_otherCommands?.Invoke() ?? []).Where(command => !ReferenceEquals(command, this));
@@ -114,12 +124,12 @@ internal sealed class DryRunCommand : ICliCommand
     public async Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
     {
         var refusal = UnsupportedDryRunCombination(args);
-        if (refusal is null && CommandOwnsDryRun(args) && CommandFlagsPresent(args) is { Count: > 1 } flags)
+        if (refusal is null && RequestsOwnerDryRun(args) && CommandFlagsPresent(args) is { Count: > 1 } flags)
         {
             refusal = $"--dry-run applies to one command at a time; found {string.Join(", ", flags)}.";
         }
 
-        if (refusal is null && CommandOwnsDryRun(args) && _otherCommands is not null && !DefersToOwner(args)
+        if (refusal is null && RequestsOwnerDryRun(args) && _otherCommands is not null && !DefersToOwner(args)
             && CommandFlagsPresent(args).Count == 1)
         {
             refusal = "the command combined with --dry-run is missing a required value; for example "
