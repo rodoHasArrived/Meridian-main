@@ -1,6 +1,7 @@
 using Meridian.Contracts.Api;
 using Meridian.Core.Config;
 using Meridian.ProviderSdk;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Application.ProviderRouting;
 
@@ -132,8 +133,8 @@ public sealed class ProviderInstitutionRelationshipService
                 connection.ConnectionMode.ToString(),
                 connection.Enabled,
                 connection.ProductionReady,
-                Blank(connection.ExternalAccountId),
-                Blank(connection.CredentialEnvironment),
+                NormalizeOptional(connection.ExternalAccountId),
+                NormalizeOptional(connection.CredentialEnvironment),
                 ProviderInstitutionIdentity.NormalizeLabel(connection.InstitutionId)))
             .ToArray();
 
@@ -141,9 +142,9 @@ public sealed class ProviderInstitutionRelationshipService
         var accounts = !stated
             ? []
             : members
-                .Where(connection => Blank(connection.ExternalAccountId) is not null)
+                .Where(connection => NormalizeOptional(connection.ExternalAccountId) is not null)
                 .GroupBy(connection => (Account: connection.ExternalAccountId!.Trim(),
-                    Environment: Blank(connection.CredentialEnvironment)?.ToLowerInvariant()))
+                    Environment: NormalizeOptional(connection.CredentialEnvironment)?.ToLowerInvariant()))
                 .OrderBy(group => group.Key.Account, StringComparer.Ordinal)
                 .ThenBy(group => group.Key.Environment, StringComparer.Ordinal)
                 .Select(group => new ProviderInstitutionAccountDto(
@@ -163,7 +164,7 @@ public sealed class ProviderInstitutionRelationshipService
                 if (!capabilitySources.TryGetValue(capability, out var sources))
                     capabilitySources[capability] = sources = [];
                 sources.Add(new ProviderInstitutionCapabilitySourceDto(
-                    connection.ConnectionId, Blank(connection.ExternalAccountId), row.Support, row.State));
+                    connection.ConnectionId, NormalizeOptional(connection.ExternalAccountId), row.Support, row.State));
             }
         }
 
@@ -204,7 +205,7 @@ public sealed class ProviderInstitutionRelationshipService
             if (paper && live)
                 observations.Add("Paper and live connections are both configured here. They are never backups for each other.");
 
-            var unnamed = members.Count(connection => Blank(connection.ExternalAccountId) is null);
+            var unnamed = members.Count(connection => NormalizeOptional(connection.ExternalAccountId) is null);
             if (unnamed > 0)
             {
                 observations.Add(unnamed == 1
@@ -318,6 +319,4 @@ public sealed class ProviderInstitutionRelationshipService
                 reason);
         }
     }
-
-    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

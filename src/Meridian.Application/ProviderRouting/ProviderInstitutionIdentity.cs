@@ -1,4 +1,5 @@
 using Meridian.Core.Config;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Application.ProviderRouting;
 
@@ -102,8 +103,8 @@ public static class ProviderInstitutionIdentity
                 $"Backup connection '{backup.ConnectionId}' is at '{NormalizeLabel(backup.InstitutionId)}', not '{NormalizeLabel(primary.InstitutionId)}'.");
         }
 
-        var primaryAccount = NormalizeAccount(primary.ExternalAccountId);
-        var backupAccount = NormalizeAccount(backup.ExternalAccountId);
+        var primaryAccount = NormalizeOptional(primary.ExternalAccountId);
+        var backupAccount = NormalizeOptional(backup.ExternalAccountId);
         // Account identifiers are compared exactly: institutions issue case-sensitive identifiers.
         if (!string.Equals(primaryAccount, backupAccount, StringComparison.Ordinal))
         {
@@ -138,8 +139,8 @@ public static class ProviderInstitutionIdentity
         if ((firstPaper && secondLive) || (firstLive && secondPaper))
             return false;
 
-        var firstEnvironment = NormalizeAccount(first.CredentialEnvironment);
-        var secondEnvironment = NormalizeAccount(second.CredentialEnvironment);
+        var firstEnvironment = NormalizeOptional(first.CredentialEnvironment);
+        var secondEnvironment = NormalizeOptional(second.CredentialEnvironment);
         if (firstEnvironment is null && secondEnvironment is null)
             return firstPaper == secondPaper;
 
@@ -167,7 +168,4 @@ public static class ProviderInstitutionIdentity
             throw new ArgumentException("The institution label contains a control or invisible character.", nameof(institutionId));
         return label;
     }
-
-    private static string? NormalizeAccount(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
