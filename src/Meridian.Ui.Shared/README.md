@@ -11,6 +11,10 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Ui.Shared
 
+The financing costs GET accepts `includeEvents=true` under the existing margin visibility
+and account ownership checks. Inclusive UTC event dates apply to the totals and their
+bounded evidence. Omit the option for the previous summary response.
+
 The research-lineage read on a retained Security Master impact preview requires both
 Security Master and Strategy access in the receipt's tenant and company. It returns matched
 backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
