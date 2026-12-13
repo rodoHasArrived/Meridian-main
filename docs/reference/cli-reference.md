@@ -75,6 +75,7 @@ Topic help: `--help demo`.
 | `--list-presets`, `--preset <name>` | List or apply configuration presets. A preset backs up the existing file first. |
 | `--show-config` | Print the effective configuration summary. |
 | `--validate-config [--config <path>]` | Validate configuration without starting. |
+| `--setup-readiness [--setup-profile <id>] [--setup-capabilities <id,id>] [--json]` | The [Setup Assistant](../operators/setup-assistant.md) plan for this installation, evaluated from its configuration without starting the host: capability statuses, ordered setup steps with the setting and guide for each, and the goals and capabilities you can add. Read-only; it never writes configuration or personal setup progress and never connects to a database or provider. Exit `0` when nothing selected is blocked by configuration (runtime checks may still be unverified), `3` when a selected capability needs configuration, `2` for an unknown profile or capability id. |
 | `--dry-run [--offline]` | Startup validation without starting collection. `--offline` disables provider connectivity checks. |
 
 Topic help: `--help config`. Variable names and precedence: [Environment Variables](environment-variables.md).

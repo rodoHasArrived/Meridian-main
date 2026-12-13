@@ -2,7 +2,7 @@
 title: Setup Assistant
 status: active
 owner: core-team
-reviewed: 2026-12-07
+reviewed: 2026-12-13
 audience: operators
 ---
 
@@ -16,7 +16,9 @@ installation you are looking at:
 3. What is the next thing to configure, and where is it configured?
 
 It stays useful after first-run onboarding: open it whenever you add a capability, after an
-upgrade, or when something that used to work stops working.
+upgrade, or when something that used to work stops working. The same plan is available
+[from the command line](#from-the-command-line) before the host starts, and to an assistant
+through the read-only [`get_setup_readiness`](#from-an-assistant-mcp) MCP tool.
 
 ## Goals (profiles)
 
@@ -50,6 +52,10 @@ changing anything you already set up.
 | Dependency unavailable | Configured, but missing or unreachable now (for example, the data directory). |
 | Unverified | A check could not run, timed out, or is still running. Never treated as ready. |
 | Governed separately | Needs authorization that setup cannot grant. Live trading is always in this state. |
+
+A missing configuration file is **Not configured**, not a failure: Meridian runs on built-in
+defaults until you save settings once. An existing file the host cannot load is **Dependency
+unavailable**.
 
 A database **connection** and its **schema** are separate prerequisites. A configured
 connection string is configuration; only the host's startup migration receipt proves the
@@ -122,6 +128,53 @@ that your backups exist or restore, so recovery is always yours to confirm. The 
 never runs an upgrade, a migration, a backup, or a restore. The Windows installer keeps the data
 directory in place and keeps the previous application version for rollback, but rolling the
 application back does not roll a database back.
+
+## From the command line
+
+`Meridian --setup-readiness` prints the same plan for the installation whose configuration it
+reads (`--config <path>`, then `MDC_CONFIG_PATH`, then the default path), without starting the
+host. Use it on a headless server, in an installer or deployment script, or before the first
+start.
+
+```bash
+Meridian --setup-readiness --setup-profile strategy-research
+Meridian --setup-readiness --setup-profile minimal-offline --setup-capabilities investment-accounting
+Meridian --setup-readiness --setup-profile accounting-reconciliation --json
+```
+
+| Option | Effect |
+| --- | --- |
+| `--setup-profile <id>` | Evaluate one goal (ids in the table above, for example `market-data`, `fund-operations`). Without it, only the local workstation is selected and every goal is listed. |
+| `--setup-capabilities <id,id>` | Add capabilities to the goal, for example `security-master,portfolio-records`. |
+| `--json` | Print one JSON document: `outcome`, `blockedCapabilityIds`, `notVerifiedCapabilityIds`, `governedCapabilityIds`, and the full `plan` (the same shape as `GET /api/workstation/setup-assistant`). |
+
+What it can and cannot tell you:
+
+- It reads the configuration file, the data directory (existence and free space, by the same rule
+  the host's `data-root` check uses), which database connections are configured, the market-data
+  source and the `Execution:Brokerage` gateway. The plan says `evaluatedBy: offline-cli`.
+- It does not start the host, connect to a database or a provider, or check the workstation bundle.
+  Those prerequisites are **Unverified** — never ready — until the running host checks them. A
+  database schema in particular is confirmed only when the host migrates it at startup.
+- It evaluates the goal you pass, not an operator's saved plan, so personal deferrals do not apply.
+- It is read-only: it runs before the host's startup preparation, so it writes no configuration,
+  setup progress, or logs under the data directory.
+
+| Exit code | Outcome | Meaning |
+| --- | --- | --- |
+| `0` | `ready` or `not-verified` | Nothing selected is blocked by configuration. `not-verified` lists what only the running host can confirm. |
+| `3` | `setup-blocked` | A selected capability is not configured, incomplete, rejected, or missing a dependency (for example, the data directory does not exist). |
+| `2` | — | Unknown goal or capability id; the valid ids are printed. |
+
+Live trading never affects the exit code: it is always **Governed separately**, and setup cannot
+establish it.
+
+## From an assistant (MCP)
+
+The Meridian MCP server's `get_setup_readiness` tool reads `GET /api/workstation/setup-assistant`
+with the configured operator session, so an assistant sees exactly the host-evaluated plan that
+operator sees in Settings. It changes nothing. A refused or unavailable read is reported as such,
+never as readiness.
 
 ## What the Setup Assistant never does
 
