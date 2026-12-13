@@ -46,6 +46,16 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         if (pillars.Count > 50 || pillars.Any(p => p is null || p.ShiftBps is < -1000m or > 1000m))
             throw new ArgumentException("At most 50 steepening pillars within ±1000bp are supported.", nameof(request));
 
+        var tenors = request.KeyRateTenorsYears ?? AlmKeyRateDefaults.TenorsYears;
+        if (tenors.Count > 10 || tenors.Any(t => t is < 1 or > 50) || tenors.Distinct().Count() != tenors.Count)
+            throw new ArgumentException("At most 10 distinct key-rate tenors between 1 and 50 years are supported.", nameof(request));
+        var keyRates = AlmEconomics.KeyRates(start, tenors);
+        var reinvestment = request.Reinvestment ?? [];
+        if (reinvestment.Any(r => r is null || r.Currency is not { Length: 3 } || !r.Currency.All(char.IsAsciiLetterUpper)
+                || r.AnnualEffectiveRate is <= -1m or > 1m || string.IsNullOrWhiteSpace(r.Label))
+            || reinvestment.GroupBy(r => r.Currency, StringComparer.Ordinal).Any(g => g.Count() > 1))
+            throw new ArgumentException("Each reinvestment assumption needs an ISO currency, a rate above -100% and at most 100%, a stated label and at most one row per currency.", nameof(request));
+
         var issues = new List<string>();
         var discount = await ResolveDiscountAsync(request.LiabilityDiscount, start, knownAt, issues, ct).ConfigureAwait(false);
 
@@ -85,11 +95,14 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
                         local.Add("Some receipts are projected from forward or index curves and are labelled forecast.");
                 }
             }
+            var keyRateDv01s = curveDiscounted && position.PresentValue is not null && position.CalculationRequest is { } calculation
+                ? await AssetKeyRatesAsync(calculation, sign, keyRates, local, ct).ConfigureAwait(false)
+                : null;
             if (cashFlowsUnavailable)
                 issues.Add($"Security {position.SecurityId}: scheduled receipts are unavailable; its currency ladder is incomplete.");
             assets.Add(new(position.SecurityId, position.Currency, position.SignedOriginalFace, position.PresentValue, position.Dv01,
                 position.Scenarios, flows, optional, curveDiscounted, local)
-            { CashFlowsUnavailable = cashFlowsUnavailable });
+            { CashFlowsUnavailable = cashFlowsUnavailable, KeyRateDv01s = keyRateDv01s });
         }
 
         var runId = string.IsNullOrWhiteSpace(request.RunId) ? Guid.NewGuid().ToString("D") : request.RunId.Trim();
@@ -99,9 +112,37 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         {
             // Portfolio-level issues identify excluded or unreconciled holdings; position-level
             // pricing and scenario warnings alone do not invalidate an otherwise known schedule.
-            HoldingsPopulationIncomplete = portfolio.HoldingsBatchId is null || portfolio.Issues.Count > 0
+            HoldingsPopulationIncomplete = portfolio.HoldingsBatchId is null || portfolio.Issues.Count > 0,
+            KeyRates = keyRates,
+            Reinvestment = reinvestment
         });
         return result with { ArrangementLiability = arrangement };
+    }
+
+    /// <summary>
+    /// Fully reprices one holding under ±1bp triangular key-rate bumps with the same retained calculation
+    /// request as its baseline. A blocked repricing leaves that key rate unavailable rather than zero.
+    /// </summary>
+    private async Task<IReadOnlyList<AlmKeyRateValueDto>?> AssetKeyRatesAsync(BondWorkflowRequest calculation, int sign,
+        IReadOnlyList<AlmKeyRateDto> keyRates, List<string> issues, CancellationToken ct)
+    {
+        if (keyRates.Count == 0)
+            return null;
+        var values = new List<AlmKeyRateValueDto>(keyRates.Count);
+        for (var index = 0; index < keyRates.Count; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var down = await bonds.CalculateAsync(calculation with
+            { RatePillars = AlmEconomics.KeyRatePillars(keyRates, index, -AssetLiabilityEngine.KeyRateBumpBps) }, ct).ConfigureAwait(false);
+            var up = await bonds.CalculateAsync(calculation with
+            { RatePillars = AlmEconomics.KeyRatePillars(keyRates, index, AssetLiabilityEngine.KeyRateBumpBps) }, ct).ConfigureAwait(false);
+            decimal? dv01 = down is { IsBlocked: false, PresentValue: { } downValue } && up is { IsBlocked: false, PresentValue: { } upValue }
+                ? sign * (downValue - upValue) / (2m * AssetLiabilityEngine.KeyRateBumpBps) : null;
+            if (dv01 is null)
+                issues.Add($"Key rate {keyRates[index].Tenor}: complete repricing is unavailable.");
+            values.Add(new(keyRates[index].Tenor, dv01));
+        }
+        return values;
     }
 
     private static AlmArrangementLiabilityEvidenceDto ProjectBorrowerLiabilities(
