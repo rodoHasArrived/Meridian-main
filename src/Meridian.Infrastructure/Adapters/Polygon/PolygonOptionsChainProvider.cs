@@ -159,7 +159,7 @@ public sealed partial class PolygonOptionsChainProvider : IOptionsChainProvider
                 || resolved.Multiplier != contract.Multiplier || resolved.InstrumentType != contract.InstrumentType
                 || !string.Equals(resolved.Currency, contract.Currency, StringComparison.Ordinal))
                 throw Failure(0, "requested-terms-mismatch");
-            return MapQuote(resolved, new(result, page.ReceivedAt, page.Value.Status!));
+            return MapQuote(resolved, new(result, page.ReceivedAt, page.Value.Status!, page.Value.RequestId));
         }
         catch (OptionsDataUnavailableException ex)
         {

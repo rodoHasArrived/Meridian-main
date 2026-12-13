@@ -202,6 +202,17 @@ Use [IB API Compatibility](interactive-brokers-api-compatibility.md) for the sup
 release-evidence contract, and the [IB onboarding runbook](../operators/provider-onboarding-interactive-brokers.md)
 for session and entitlement validation.
 
+### Polygon options observation admission
+
+The provider verifies the native contract identity and terms before publishing an option.
+An incomplete page walk or a quote missing a required side, size or timestamp prevents
+publication. A measured zero is distinct from an absent observation. The quote retains
+its own source times, feed labels, acquisition time and the provider request ID of its
+snapshot page when supplied in a supported format. Daily close and previous close remain
+separate from the last trade. No daily close supplies a missing trade price.
+
+The Polygon options tests use synthetic responses. Live conformance remains unverified.
+
 ## Live execution manual override routes
 
 This is the canonical route reference for the retired
