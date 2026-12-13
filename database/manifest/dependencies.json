@@ -7576,30 +7576,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateDefaults"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateValueDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLadderBucketDto"
     },
     {
@@ -7637,18 +7613,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentAssumptionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto"
     },
     {
       "kind": "contract-set-member",
@@ -13301,6 +13265,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -34852,6 +34840,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventKeyKindDto"
     },
     {
@@ -47158,12 +47170,6 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmAssetPositionDto",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateValueDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.FixedIncome.AlmAssetPositionDto",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPortfolioScenarioValue"
     },
     {
@@ -47171,18 +47177,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmCurrencyLadderDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLadderBucketDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.FixedIncome.AlmCurrencyLadderDto",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.FixedIncome.AlmEconomicPositionDto",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto"
     },
     {
       "kind": "contract-reference",
@@ -47243,12 +47237,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
-      "target": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentAssumptionDto"
     },
     {
       "kind": "contract-reference",
@@ -53729,6 +53717,48 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerPostingKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingBasisKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventKeyKindDto"
     },
     {
       "kind": "contract-reference",
@@ -81202,7 +81232,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "5656e734ecf6efb20a6d3ee239d3b5f936c669fbaa12ad70ebdcf37a89dbea24",
+  "fingerprint": "bf400a94e685d69a68a00d452d980ddf6ad5fbd9cabf3d33e46eccb1ff2f7a01",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88828,30 +88858,6 @@
       "label": "Meridian.Contracts.FixedIncome.AlmImmunizationCheckDto"
     },
     {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateDefaults",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.FixedIncome.AlmKeyRateDefaults"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.FixedIncome.AlmKeyRateDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateValueDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.FixedIncome.AlmKeyRateValueDto"
-    },
-    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.FixedIncome.AlmLadderBucketDto",
       "kind": "contract-type",
@@ -88892,18 +88898,6 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmOpeningLiquidityDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentAssumptionDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.FixedIncome.AlmReinvestmentAssumptionDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto"
     },
     {
       "classification": "dto",
@@ -94556,6 +94550,30 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventCoverageBookDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
     },
     {
       "classification": "enum",
@@ -119373,11 +119391,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4993,
-    "contract_set_memberships": 6651,
-    "edges": 13493,
+    "contract_references": 4996,
+    "contract_set_memberships": 6653,
+    "edges": 13498,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6624
+    "nodes": 6622
   }
 }
