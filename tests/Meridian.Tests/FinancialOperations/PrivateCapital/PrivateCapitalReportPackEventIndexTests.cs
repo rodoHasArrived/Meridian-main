@@ -191,7 +191,7 @@ public sealed class PrivateCapitalReportPackEventIndexTests
             var fundAccountId = random.Next(3) switch
             {
                 0 => string.Empty,
-                1 => " capital-account:" + (i % 3) + " ",
+                1 => " capital-account:" + (k % 3) + " ",
                 _ => "capital-account:9"
             };
             records.Add(CreateRecord(random.Next(5) == 0 ? null : lines, publication, fundAccountId) with
