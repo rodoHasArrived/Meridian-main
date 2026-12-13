@@ -4,6 +4,8 @@ using Meridian.Contracts.Integrity;
 using Meridian.Core.IO;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 
 namespace Meridian.Storage.Services;
@@ -27,6 +29,8 @@ public sealed class TierMigrationService : ITierMigrationService
     private readonly StorageOptions _options;
     private readonly ISourceRegistry? _sourceRegistry;
     private readonly RootedPathGuard _sourceGuard;
+    private readonly MarketDataTierTransitionLog _transitions;
+    private readonly JsonlStoragePolicy _pathPolicy;
     private static StringComparison PathComparison => OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -35,6 +39,8 @@ public sealed class TierMigrationService : ITierMigrationService
         _options = options;
         _sourceRegistry = sourceRegistry;
         _sourceGuard = new RootedPathGuard(options.RootPath);
+        _transitions = new MarketDataTierTransitionLog(options.RootPath);
+        _pathPolicy = new JsonlStoragePolicy(options);
     }
 
     public async Task<MigrationResult> MigrateAsync(
@@ -384,7 +390,29 @@ public sealed class TierMigrationService : ITierMigrationService
     private static bool IsDataFile(string path)
         => DataExtensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// Migrates one file and retains a tier-transition receipt for it: <c>Moved</c> or
+    /// <c>Copied*</c> when the target was written, <c>Failed</c> otherwise. A move's receipt is
+    /// written before the source is deleted, so a source is never removed without retained evidence.
+    /// </summary>
     private async Task<FileMigrationResult> MigrateFileAsync(
+        string sourcePath,
+        TierConfig targetTier,
+        MigrationOptions options,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await MigrateFileCoreAsync(sourcePath, targetTier, options, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await TryRecordFailedTransitionAsync(sourcePath, targetTier, ex).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<FileMigrationResult> MigrateFileCoreAsync(
         string sourcePath,
         TierConfig targetTier,
         MigrationOptions options,
@@ -485,9 +513,10 @@ public sealed class TierMigrationService : ITierMigrationService
         targetGuard.EnsurePath(targetPath);
 
         // Copy and optionally compress
+        string? payloadSha256 = null;
         if (options.VerifyChecksum || options.DeleteSource)
         {
-            await CopyWithVerificationAsync(sourcePath, targetPath, targetTier, targetGuard, ct);
+            payloadSha256 = await CopyWithVerificationAsync(sourcePath, targetPath, targetTier, targetGuard, ct);
         }
         else
         {
@@ -496,6 +525,13 @@ public sealed class TierMigrationService : ITierMigrationService
 
         targetGuard.EnsurePath(targetPath);
         var targetInfo = new FileInfo(targetPath);
+
+        if (!options.DeleteSource)
+        {
+            await RecordTransitionAsync(sourcePath, originalSize, targetTier, targetPath, targetInfo.Length, payloadSha256,
+                payloadSha256 is null ? MarketDataTierTransitionOutcome.CopiedUnverified : MarketDataTierTransitionOutcome.CopiedVerified,
+                sourceRetained: true, detail: null, ct).ConfigureAwait(false);
+        }
 
         // Delete source if requested
         if (options.DeleteSource)
@@ -515,6 +551,12 @@ public sealed class TierMigrationService : ITierMigrationService
                 throw new IOException(
                     $"Refusing to delete source '{sourcePath}': migrated file '{targetPath}' is missing or empty.");
             }
+
+            // Evidence first: if the receipt cannot be retained, the source stays and the verified
+            // copy is left beside it, which is a duplicate, never a loss.
+            await RecordTransitionAsync(sourcePath, originalSize, targetTier, targetPath, targetInfo.Length, payloadSha256,
+                MarketDataTierTransitionOutcome.Moved, sourceRetained: true,
+                detail: "Verified copy written; the source is deleted after this receipt.", ct).ConfigureAwait(false);
 
             _sourceGuard.EnsurePath(sourcePath);
             targetGuard.EnsurePath(targetPath);
@@ -576,7 +618,7 @@ public sealed class TierMigrationService : ITierMigrationService
         }, ct);
     }
 
-    private async Task CopyWithVerificationAsync(string source, string target, TierConfig tierConfig,
+    private async Task<string> CopyWithVerificationAsync(string source, string target, TierConfig tierConfig,
         RootedPathGuard targetGuard, CancellationToken ct)
     {
         var sourceHash = await ComputeLogicalPayloadHashAsync(source, _sourceGuard, ct).ConfigureAwait(false);
@@ -590,6 +632,61 @@ public sealed class TierMigrationService : ITierMigrationService
             targetGuard.EnsurePath(target);
             File.Delete(target);
             throw new IOException($"Checksum verification failed while migrating '{source}' to '{target}'.");
+        }
+
+        return Convert.ToHexStringLower(sourceHash);
+    }
+
+    private Task RecordTransitionAsync(
+        string sourcePath,
+        long sourceBytes,
+        TierConfig targetTier,
+        string? targetPath,
+        long? targetBytes,
+        string? payloadSha256,
+        string outcome,
+        bool sourceRetained,
+        string? detail,
+        CancellationToken ct)
+    {
+        var location = MarketDataStorageLocation.Resolve(_options, sourcePath);
+        var receipt = new MarketDataTierTransitionReceipt(
+            MarketDataTierTransitionLog.SchemaVersion,
+            Guid.NewGuid().ToString("N"),
+            DateTimeOffset.UtcNow,
+            location.LogicalPath,
+            MarketDataPartitionScope.FromPath(_options, _pathPolicy, sourcePath),
+            location.TierName,
+            _transitions.DisplayPath(sourcePath),
+            targetTier.Name,
+            targetPath is null ? null : _transitions.DisplayPath(targetPath),
+            sourceBytes,
+            targetBytes,
+            payloadSha256,
+            sourceRetained,
+            outcome,
+            detail);
+        return _transitions.AppendAsync(receipt, ct);
+    }
+
+    /// <summary>
+    /// Best effort: a failure receipt that cannot be written must not mask the original failure.
+    /// Whatever the target holds after a failure is not a verified archive.
+    /// </summary>
+    private async Task TryRecordFailedTransitionAsync(string sourcePath, TierConfig targetTier, Exception failure)
+    {
+        try
+        {
+            var full = Path.GetFullPath(sourcePath);
+            var exists = File.Exists(full);
+            await RecordTransitionAsync(full, exists ? new FileInfo(full).Length : 0, targetTier, targetPath: null, targetBytes: null,
+                payloadSha256: null, MarketDataTierTransitionOutcome.Failed, sourceRetained: exists,
+                detail: failure is OperationCanceledException ? "Cancelled before the move completed." : $"{failure.GetType().Name}: {failure.Message}",
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // The migration result still reports the original failure.
         }
     }
 

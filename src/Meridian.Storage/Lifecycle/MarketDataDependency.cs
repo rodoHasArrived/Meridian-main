@@ -14,6 +14,10 @@ public static class MarketDataLifecyclePaths
     /// <summary>Append-only disposition receipts written by the retention sweep.</summary>
     public static string DispositionReceiptsPath(string storageRoot) =>
         Path.Combine(Path.GetFullPath(storageRoot), DirectoryName, "market-data-disposition-receipts.jsonl");
+
+    /// <summary>Append-only receipts for market-data files moved or copied between storage tiers.</summary>
+    public static string TierTransitionReceiptsPath(string storageRoot) =>
+        Path.Combine(Path.GetFullPath(storageRoot), DirectoryName, "market-data-tier-transitions.jsonl");
 }
 
 /// <summary>
@@ -38,10 +42,17 @@ public sealed record MarketDataPartitionScope(
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(policy);
 
+        // A partition moved into a storage tier (root/warm/AAPL/...) keeps the identity it had in the
+        // root layout: parse the path inside the tier, not the tier folder as if it were a symbol.
+        var location = MarketDataStorageLocation.Resolve(options, fullPath);
+        var parsePath = location.TierName is null || string.IsNullOrWhiteSpace(options.RootPath)
+            ? fullPath
+            : Path.Combine(options.RootPath, location.TierRelativePath);
+
         ParsedPathMetadata? parsed;
         try
         {
-            parsed = policy.TryParsePath(fullPath);
+            parsed = policy.TryParsePath(parsePath);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or IndexOutOfRangeException)
         {
@@ -84,6 +95,89 @@ public sealed record MarketDataPartitionScope(
         var startsBeforeRangeEnds = rangeTo is null || partitionStart is null || partitionStart.Value <= rangeTo.Value;
         var endsAfterRangeStarts = rangeFrom is null || partitionEnd is null || partitionEnd.Value >= rangeFrom.Value;
         return startsBeforeRangeEnds && endsAfterRangeStarts;
+    }
+}
+
+/// <summary>
+/// Where a stored market-data file sits: the configured storage tier that contains it (if any), its
+/// path inside that tier, and the tier-independent logical path that names the same partition in
+/// every tier.
+/// </summary>
+/// <remarks>
+/// Tier migration copies <c>{tier}/AAPL/Trade/2024-01-02.jsonl</c> to
+/// <c>{next tier}/AAPL/Trade/2024-01-02.jsonl.gz</c>. Both are one logical partition,
+/// <c>AAPL/Trade/2024-01-02.jsonl</c>. Every configured tier path counts, whether or not tiering is
+/// currently enabled, because files a past migration moved stay in their tier folders.
+/// </remarks>
+public sealed record MarketDataStorageLocation(string? TierName, string TierRelativePath, string LogicalPath)
+{
+    private static readonly string[] CompressionSuffixes = [".gzip", ".gz", ".zst", ".lz4", ".br"];
+
+    private static StringComparison PathComparison => OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    /// <summary>
+    /// Resolves the tier that most specifically contains <paramref name="fullPath"/>. A file in no
+    /// configured tier is located relative to the storage root with a null tier name.
+    /// </summary>
+    public static MarketDataStorageLocation Resolve(StorageOptions options, string fullPath)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fullPath);
+
+        var file = Path.GetFullPath(fullPath);
+        string? tierName = null;
+        string? tierRoot = null;
+        foreach (var tier in options.Tiering?.Tiers ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(tier.Path))
+                continue;
+
+            string candidate;
+            try
+            {
+                candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tier.Path));
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                continue;
+            }
+
+            if (file.StartsWith(candidate + Path.DirectorySeparatorChar, PathComparison) &&
+                (tierRoot is null || candidate.Length > tierRoot.Length))
+            {
+                tierRoot = candidate;
+                tierName = tier.Name;
+            }
+        }
+
+        // The storage root wins over a tier folder configured above it, so a tier path that is a
+        // parent of the root never shifts the layout of files written directly under the root.
+        var storageRoot = string.IsNullOrWhiteSpace(options.RootPath)
+            ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.RootPath));
+        if (tierRoot is not null && storageRoot is not null && storageRoot.Length > tierRoot.Length &&
+            file.StartsWith(storageRoot + Path.DirectorySeparatorChar, PathComparison))
+        {
+            tierRoot = null;
+            tierName = null;
+        }
+
+        var baseRoot = tierRoot ?? storageRoot;
+        var relative = (baseRoot is null ? file : Path.GetRelativePath(baseRoot, file)).Replace('\\', '/');
+        return new MarketDataStorageLocation(tierName, relative, StripCompression(relative));
+    }
+
+    /// <summary>The path without a trailing compression suffix, so the plain and compressed copies match.</summary>
+    public static string StripCompression(string path)
+    {
+        foreach (var suffix in CompressionSuffixes)
+        {
+            if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return path[..^suffix.Length];
+        }
+
+        return path;
     }
 }
 
