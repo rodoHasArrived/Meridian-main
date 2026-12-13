@@ -135,6 +135,14 @@ public sealed record Order(
     /// <summary>True when the order has no remaining quantity to execute.</summary>
     public bool IsComplete => RemainingQuantity == 0;
 
+    /// <summary>
+    /// True when the order was cancelled, expired or rejected: it stopped working with quantity
+    /// still open. A method rather than a property so the record's printed and serialized shape
+    /// is unchanged.
+    /// </summary>
+    public bool HasEndedUnfilled() =>
+        Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected;
+
     /// <summary>Signed quantity still open, retaining the original side of the order.</summary>
     public long RemainingSignedQuantity => RemainingQuantity == 0 ? 0 : Math.Sign(Quantity) * RemainingQuantity;
 }

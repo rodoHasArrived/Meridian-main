@@ -4408,6 +4408,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.CashFlowRequestScenarioConverter"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowAttestationContextDto"
     },
     {
@@ -7276,7 +7282,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Export.ExportSourceUsageRights"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Export.ExportTemplate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Export.ExportUsageRightsAssessment"
     },
     {
       "kind": "contract-set-member",
@@ -19450,6 +19468,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenarios"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScheduleEntry"
     },
     {
@@ -25240,6 +25264,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityAccrualWindow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityAffectedLedgerBooksResult"
     },
     {
@@ -25276,6 +25306,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowTiming"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowWindow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityClassificationSummaryDto"
     },
     {
@@ -25283,6 +25325,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityEconomicDefinitionSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityFactorInputChange"
     },
     {
       "kind": "contract-set-member",
@@ -39700,6 +39748,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenarios"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScheduleEntry"
     },
     {
@@ -44409,6 +44463,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.CashFlowRequestScenarioConverter",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowAttestationContextDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
     },
@@ -46761,6 +46821,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Export.ExportAnalysisApiResponse",
+      "target": "contract:Meridian.Contracts.Export.ExportUsageRightsAssessment"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Export.ExportFormatsResponse",
       "target": "contract:Meridian.Contracts.Export.ExportFormatInfo"
     },
@@ -46811,6 +46877,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Export.ExportTemplate",
       "target": "contract:Meridian.Contracts.Export.DataAggregation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Export.ExportUsageRightsAssessment",
+      "target": "contract:Meridian.Contracts.Export.ExportSourceUsageRights"
     },
     {
       "kind": "contract-reference",
@@ -66526,6 +66598,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityAccrualWindow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff",
       "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange"
     },
     {
@@ -66539,6 +66617,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
       "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowTiming"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowTiming",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowWindow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowTiming",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityFactorInputChange"
     },
     {
       "kind": "contract-reference",
@@ -81136,7 +81232,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "62f7bfaa03523e1f8234e7ce77688f2083cf203d06daa8a4a31f736eb7f409a2",
+  "fingerprint": "bf400a94e685d69a68a00d452d980ddf6ad5fbd9cabf3d33e46eccb1ff2f7a01",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -85594,6 +85690,12 @@
       "label": "Meridian.Contracts.CashFlows.CashFlowRecastPolicy"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.CashFlows.CashFlowRequestScenarioConverter",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.CashFlowRequestScenarioConverter"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowAttestationContextDto",
       "kind": "contract-type",
@@ -88462,10 +88564,22 @@
       "label": "Meridian.Contracts.Export.ExportProgressEventArgs"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Export.ExportSourceUsageRights",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Export.ExportSourceUsageRights"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.Export.ExportTemplate",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Export.ExportTemplate"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Export.ExportUsageRightsAssessment",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Export.ExportUsageRightsAssessment"
     },
     {
       "classification": "class",
@@ -100636,6 +100750,12 @@
       "label": "Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenarios",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.StructuredCashFlowScenarios"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScheduleEntry",
       "kind": "contract-type",
@@ -106426,6 +106546,12 @@
       "label": "Meridian.Contracts.Workstation.SampleWorkspaceDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityAccrualWindow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityAccrualWindow"
+    },
+    {
       "classification": "result",
       "id": "contract:Meridian.Contracts.Workstation.SecurityAffectedLedgerBooksResult",
       "kind": "contract-type",
@@ -106462,6 +106588,18 @@
       "label": "Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiffCalculator"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowTiming",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowTiming"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowWindow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowWindow"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.SecurityClassificationSummaryDto",
       "kind": "contract-type",
@@ -106472,6 +106610,12 @@
       "id": "contract:Meridian.Contracts.Workstation.SecurityEconomicDefinitionSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SecurityEconomicDefinitionSummaryDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityFactorInputChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityFactorInputChange"
     },
     {
       "classification": "dto",
@@ -119247,11 +119391,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4989,
-    "contract_set_memberships": 6644,
-    "edges": 13482,
+    "contract_references": 4996,
+    "contract_set_memberships": 6653,
+    "edges": 13498,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6614
+    "nodes": 6622
   }
 }

@@ -66,6 +66,9 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         return id;
     }
 
+    /// <summary>Resolves an additional ticker to an existing security.</summary>
+    public void AddTickerAlias(string ticker, string alias) => _tickers.Add(alias, _tickers[ticker]);
+
     /// <summary>Records preferred terms for a security.</summary>
     public FakeSecurityMaster WithPreferredTerms(
         Guid id, decimal dividendRate, DateOnly? callable = null, decimal? redemptionPrice = 25m, bool cumulative = true, long version = 1)

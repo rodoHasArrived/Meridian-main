@@ -1082,7 +1082,7 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
         if (state is not ("queued" or "unconfirmed" or "confirmed" or "partially_filled" or "filled"
             or "cancelled" or "canceled" or "pending_cancel" or "expired" or "failed" or "rejected"))
             return false;
-        if (!IsTerminal(candidate.Status)
+        if (!OrderStatusFacts.IsTerminal(candidate.Status)
             && (candidate.LimitPrice != request.LimitPrice || candidate.StopPrice != request.StopPrice))
             return false;
         if (!IsOptionOrderRequest(request))
@@ -1113,7 +1113,7 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
             return (chain.Snapshot, "Cannot confirm the current order state; no cancellation or replacement was submitted.");
         snapshot = MergeObservation(chain.Snapshot, snapshot);
         chain.Snapshot = snapshot;
-        if (IsTerminal(snapshot.Status))
+        if (OrderStatusFacts.IsTerminal(snapshot.Status))
             return (snapshot, null);
 
         var segment = snapshot.Option is null ? "orders" : "options/orders";
@@ -1139,7 +1139,7 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
                 continue;
             snapshot = MergeObservation(snapshot, observed);
             chain.Snapshot = snapshot;
-            if (IsTerminal(snapshot.Status))
+            if (OrderStatusFacts.IsTerminal(snapshot.Status))
                 return (snapshot, null);
         }
 
@@ -1176,7 +1176,7 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
             return observed;
         if (previous.FilledQuantity is { } filled && observed.FilledQuantity is { } current && current < filled)
             observed = observed with { FilledQuantity = filled, AverageFillPrice = previous.AverageFillPrice };
-        if (IsTerminal(previous.Status) && !IsTerminal(observed.Status))
+        if (OrderStatusFacts.IsTerminal(previous.Status) && !OrderStatusFacts.IsTerminal(observed.Status))
             observed = observed with { Status = previous.Status };
         return observed;
     }
@@ -1195,9 +1195,6 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
             OrderLimitPrice = null,
             OrderStopPrice = null
         };
-
-    private static bool IsTerminal(OrderStatus status)
-        => status is OrderStatus.Cancelled or OrderStatus.Filled or OrderStatus.Rejected or OrderStatus.Expired;
 
     private static ExecutionReport BuildOrderReport(
         OrderChain chain, OrderSnapshot snapshot, ExecutionReportType? type = null, string? error = null) => new()

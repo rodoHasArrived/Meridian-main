@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
+import { actionLabelForOperatorWorkItem, routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { appendOperatingScopeToRoute, buildOperatingScopeFromSearch, carryOperatingScopeIntoSearch } from "@/app-shell.operating-scope";
 import type { OperatorWorkItem } from "@/types";
 
@@ -37,6 +37,15 @@ describe("operator attention routes", () => {
       kind: "RunEvidenceGap", runId: "paper-1", targetRoute: "/api/workstation/runs/paper-1/fills"
     }));
     expect(route).toBe("/strategy/promotions?runId=paper-1");
+  });
+
+  it("opens a changed discovery screen in the Strategy Builder's saved screens, not its API route", () => {
+    const route = routeForOperatorWorkItem(workItem({
+      kind: "DiscoveryMembershipChange", auditReference: "0123456789abcdef",
+      targetRoute: "/api/workstation/strategy/builder/discovery/saved-screens"
+    }));
+    expect(route).toBe("/strategy/builder#discovery-saved-screens");
+    expect(actionLabelForOperatorWorkItem(workItem({ kind: "DiscoveryMembershipChange" }))).toBe("Review discovery screen");
   });
 
   it("requires the brokerage gap target to match its retained account", () => {
