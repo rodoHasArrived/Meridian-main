@@ -87,7 +87,7 @@ public sealed class BrokerageExecutionReconciliationService
                 // A terminal local order is absent from both open books, so a missing lookup
                 // cannot be represented by open-order discrepancies. Keep synchronization
                 // explicitly blocked until the broker can prove its cumulative executions.
-                if (order.Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected or OrderStatus.Filled)
+                if (OrderStatusFacts.IsTerminal(order.Status))
                     throw new InvalidDataException("Broker could not verify a retained terminal order; late-fill recovery remains unresolved.");
                 continue;
             }

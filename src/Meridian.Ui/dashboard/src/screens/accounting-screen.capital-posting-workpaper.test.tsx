@@ -35,7 +35,9 @@ describe("Capital posting workpaper", () => {
     expect(getEntityOperation).toHaveBeenNthCalledWith(1, `${UI_API_ROUTES.LedgerBooks}?fundProfileId=${capitalBook.fundProfileId}`, { signal: expect.any(AbortSignal) });
     const totals = within(screen.getByRole("table", { name: "Capital posting totals by currency" }));
     expect(totals.getByText(formatted)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Draft draft-a" }).getAttribute("href")).toContain(`ledgerBookId=${capitalBook.ledgerBookId}`);
+    const draft = new URL(screen.getByRole("link", { name: "Draft draft-a" }).getAttribute("href")!, "https://local.test");
+    expect(draft.pathname).toBe("/accounting/journal-entries/detail");
+    expect(Object.fromEntries(draft.searchParams)).toEqual({ fundProfileId: capitalBook.fundProfileId, ledgerBookId: capitalBook.ledgerBookId, journalEntryId: "draft-a", periodId: "period-a" });
     fireEvent.click(screen.getByRole("button", { name: "Refresh posting evidence" }));
     await screen.findByText("Posted", { exact: true });
     expect(screen.queryByText("Pending", { exact: true })).toBeNull();
@@ -43,8 +45,21 @@ describe("Capital posting workpaper", () => {
     expect(cells.map(cell => cell.textContent)).toEqual(["0.00 USD", formatted, formatted, "0.00 USD"]);
     const href = new URL(screen.getByRole("link", { name: "Journal journal-a" }).getAttribute("href")!, "https://local.test");
     expect(href.pathname).toBe("/accounting/journal-entries/detail");
-    expect(Object.fromEntries(href.searchParams)).toEqual({ ledgerBookId: capitalBook.ledgerBookId, journalEntryId: "journal-a", periodId: "period-a" });
+    expect(Object.fromEntries(href.searchParams)).toEqual({ fundProfileId: capitalBook.fundProfileId, ledgerBookId: capitalBook.ledgerBookId, journalEntryId: "journal-a", periodId: "period-a" });
     expect(getEntityOperation).toHaveBeenLastCalledWith(`${UI_API_ROUTES.LedgerPrivateCapitalPostingWorkpaper}?ledgerBookId=${capitalBook.ledgerBookId}`, { signal: expect.any(AbortSignal) });
+  });
+
+  it("retains the evidence identifiers without routing to an unscoped period", async () => {
+    const result = workpaper(true);
+    vi.mocked(getEntityOperation).mockResolvedValueOnce([capitalBook]).mockResolvedValueOnce({
+      ...result, rows: [{ ...result.rows[0], periodId: null }]
+    });
+    render(panel());
+    fireEvent.click(screen.getByRole("button", { name: "Review posting workpaper" }));
+    const sources = within(await screen.findByRole("table", { name: "Capital posting sources" }));
+    expect(sources.getByText("Draft draft-a")).toBeInTheDocument();
+    expect(sources.getByText("Journal journal-a")).toBeInTheDocument();
+    expect(sources.queryByRole("link")).toBeNull();
   });
 
   it("shows an incomplete ledger tie with its exception and preserves missing activity evidence", async () => {
