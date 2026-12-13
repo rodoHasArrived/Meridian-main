@@ -119,7 +119,10 @@ def _expand(root: Path, base: Path, spec: str, warnings: list[str], origin: str)
         matches = [anchor] if static == len(parts) else anchor.glob("/".join(parts[static:]))
         for match in matches:
             if match.is_file() and match.suffix in SOURCE_SUFFIXES:
-                relative = match.resolve().relative_to(root)
+                resolved = match.resolve()
+                if not resolved.is_relative_to(root):
+                    continue
+                relative = resolved.relative_to(root)
                 if not _SKIP_PARTS.intersection(relative.parts):
                     found.add(relative.as_posix())
     return found
@@ -161,6 +164,10 @@ def compile_ownership(root: Path) -> tuple[dict[str, set[str]], dict[str, set[st
                             all(target != doc for doc, _ in documents):
                         documents.append((target, path))
                     continue
+                # Shared lists can remove files after an earlier glob adds them.
+                # Keep these tests in the original project, just like an Exclude.
+                if tag in items and element.get("Remove"):
+                    items[tag].difference_update(_expand(root, path.parent, element.get("Remove"), warnings, relative))
                 include = element.get("Include")
                 if tag in {"Compile", "PackageReference", "ProjectReference", "None", "Content", "Reference",
                            "EmbeddedResource", "Using", "InternalsVisibleTo", "Folder"} or not include:

@@ -196,7 +196,8 @@ class CompileOwnershipTests(SyntheticRepository):
         super().setUp()
         self.write("tests/Synthetic.Storage.Tests/StorageSources.props",
                    '<Project><ItemGroup><StorageSource Include="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/*Store*Tests.cs" '
-                   'Exclude="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/KeptStoreTests.cs" /></ItemGroup></Project>\n')
+                   'Exclude="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/KeptStoreTests.cs" />'
+                   '<StorageSource Remove="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/RemovedStoreTests.cs" /></ItemGroup></Project>\n')
         self.write("tests/Synthetic.Storage.Tests/Synthetic.Storage.Tests.csproj",
                    '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="xunit" /></ItemGroup>'
                    '<Import Project="StorageSources.props" /><ItemGroup>'
@@ -212,6 +213,11 @@ class CompileOwnershipTests(SyntheticRepository):
                    '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="xunit" />'
                    '<Compile Include="..\\Synthetic.Tests\\Storage\\AccrualStoreTests.cs" Link="Shared/AccrualStoreTests.cs" />'
                    '</ItemGroup></Project>\n')
+
+    def test_manifest_remove_keeps_a_glob_match_in_its_original_project(self) -> None:
+        path = "tests/Synthetic.Tests/Storage/RemovedStoreTests.cs"
+        self.write(path, "namespace Synthetic.Tests.Storage;\npublic class RemovedStoreTests { }")
+        self.assertEqual(list(self.runs(path)), ["tests/Synthetic.Tests/Synthetic.Tests.csproj"])
 
     def test_moved_sources_are_filtered_in_the_project_that_compiles_them(self) -> None:
         runs = self.runs("src/Synthetic.Ledger/AccrualSchedule.cs")
