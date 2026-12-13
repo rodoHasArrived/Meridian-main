@@ -151,6 +151,7 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
       // The server accepts an identical retry of the same source, time and value, so only the
       // unchanged request may be resent while the first outcome is unknown.
       if (!isApiError(failure) || failure.status === 0 || failure.status >= 500) setRecordUncertain(true);
+      else { setRecordUncertain(false); pendingRecord.current = null; } // A definitive refusal settles an unknown outcome; unlock editing.
     } finally { finish(active); }
     if (retained) await loadLatest(true);
   }
