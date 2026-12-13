@@ -1,11 +1,11 @@
 {
-  "total_files": 1156,
+  "total_files": 1157,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:1a17320048030cb59478048ba66fff890ce1b2184549386ae7e471c2cf7c0cbf",
+  "signal_digest": "sha256:7db5517a8b0d6c017b7f96d9f394f482b755ff48530674fc489987b1a01a678f",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2980,6 +2980,13 @@
     },
     {
       "path": "docs/engineering/plans/financial-scenario-resilience.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/financial-technology-reuse.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
