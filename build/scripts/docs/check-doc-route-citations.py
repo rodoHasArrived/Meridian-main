@@ -94,7 +94,7 @@ _VERB_ROUTE_REFERENCE = re.compile(
 _VERB_LITERAL_MAP = re.compile(r'\.Map(Get|Post|Put|Delete|Patch)\(\s*"(/api/[^"]*)"')
 _HELPER_MAP = re.compile(r'\.Map(?!(?:Get|Post|Put|Delete|Patch|Methods|Group)\b)\w+\(\s*"(/[^"]*)"')
 _INLINE_METHOD = re.compile(
-    r"(?<![\w-])(GET|POST|PUT|PATCH|DELETE)`?\s+`?(/api/[A-Za-z0-9_\-/{}.:]*[A-Za-z0-9_}])"
+    r"(?<![\w-])(GET|POST|PUT|PATCH|DELETE)`?\s+`?(/api/[A-Za-z0-9_\-/{}.:*<>…]*[A-Za-z0-9_}*>….])"
 )
 _METHOD_CELL = re.compile(
     r"^`?(?:GET|POST|PUT|PATCH|DELETE)`?(?:\s*[,/·]\s*`?(?:GET|POST|PUT|PATCH|DELETE)`?)*$"

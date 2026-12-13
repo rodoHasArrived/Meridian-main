@@ -171,6 +171,15 @@ class CheckDocRouteCitationsTests(unittest.TestCase):
         self._doc("`GET /api/orders/{orderId}/cancel`\n")
         self.assertEqual(self._method_findings(), ["GET /api/orders/{orderId}/cancel"])
 
+    def test_inline_wildcard_family_is_not_method_checked_as_a_truncated_prefix(self) -> None:
+        # The path check skips family citations; the method check must not check their prefix.
+        self._doc(
+            "`POST /api/strategies/{strategyId}/status/*`, `DELETE /api/strategies/{strategyId}/status/<x>` "
+            "and PUT /api/strategies/{strategyId}/status/...\n"
+        )
+        self.assertEqual(self._new(), [])
+        self.assertEqual(self._method_findings(), [])
+
     def test_method_baseline_accepts_known_mismatch(self) -> None:
         self._doc("`DELETE /api/strategies/{strategyId}/status`\n")
         findings, _ = check.scan(self.root, include_declarations=False)
