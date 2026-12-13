@@ -75,7 +75,9 @@ preflight above) writes no receipt. Every mode also needs a commit identity: wit
 `-SourceCommit`, `GITHUB_SHA` or a git checkout, the run fails (see
 [Recovery Drill And Objectives](#recovery-drill-and-objectives)).
 
-The script refuses these combinations before touching either store:
+The checks below run at different stages. A fresh drill can publish a backup and apply retention
+before the restore step checks `-AllowDatabaseOverwrite`. Verify the source and both targets before
+starting the drill.
 
 | Refusal | Why |
 | --- | --- |
@@ -84,7 +86,7 @@ The script refuses these combinations before touching either store:
 | `-Mode Backup` with `-BackupPath` | Backup always creates a new archive. |
 | `-Mode Restore` without `-BackupPath` | Restore needs a named archive. |
 | `-Mode Restore` with `-LastVerifiedRecoverablePointAtUtc` or `-RecoverablePointEvidence` | Recoverable-point assertions belong to the backup that created the archive. |
-| `-Mode Drill` without both `-RestoreConnectionString` and `-RestoreDataRoot` | A drill never restores over its source. |
+| `-Mode Drill` without both `-RestoreConnectionString` and `-RestoreDataRoot` | Drill mode requires explicit targets. It does not check that they differ from the source. |
 | Restore or drill without `-AllowDatabaseOverwrite` | `pg_restore` runs with `--clean`. |
 
 ## Backup
@@ -129,7 +131,9 @@ is deliberately mandatory.
 > `-ConnectionString`, and an omitted `-RestoreDataRoot` means it extracts into `-DataRoot`.
 > `pg_restore` runs with `--clean --if-exists`, so with `-AllowDatabaseOverwrite` that replaces the
 > source database's objects. Always pass both restore targets unless replacing the live unit is the
-> intended, approved action. (`-Mode Drill` refuses to run without both.)
+> intended, approved action. In drill mode, independently confirm the target database and data
+> directory are isolated from the source. Different connection strings can identify the same
+> database, and different paths can resolve to the same directory.
 
 The target database must already exist; the script does not create it. After `pg_restore`, the
 script's only database check is `SELECT 1`. The business checks after the example below are the
