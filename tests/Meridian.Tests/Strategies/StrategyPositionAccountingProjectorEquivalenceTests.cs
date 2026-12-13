@@ -17,6 +17,8 @@ namespace Meridian.Tests.Strategies;
 /// account, valuation marks, unsupported and mismatched evidence, account ids and symbols that
 /// differ only by case, and receipts with no account id, a related symbol, either side and
 /// missing versioned evidence. <see cref="ReferenceProjector"/> is the unchanged pre-index code.
+/// Account ids rotate deterministically through every variant instead of being drawn from the
+/// seeded generator, so each population covers every case-variant and missing account id.
 /// </remarks>
 public sealed class StrategyPositionAccountingProjectorEquivalenceTests
 {
@@ -42,10 +44,12 @@ public sealed class StrategyPositionAccountingProjectorEquivalenceTests
         {
             var at = start.AddHours(index);
             timestamps.Add(at);
-            PostRandomJournal(ledger, random, at);
+            PostRandomJournal(ledger, random, at, AccountIds[(index * 5 + seed) % (AccountIds.Length - 1)]!);
         }
 
-        var receipts = Enumerable.Range(0, 40).Select(_ => RandomReceipt(random, timestamps)).ToArray();
+        var receipts = Enumerable.Range(0, 40)
+            .Select(index => RandomReceipt(random, timestamps, AccountIds[(index * 3 + seed) % AccountIds.Length]))
+            .ToArray();
         var journals = ledger.Journal;
 
         var expected = ReferenceProjector.Project(journals, receipts);
@@ -76,9 +80,8 @@ public sealed class StrategyPositionAccountingProjectorEquivalenceTests
             .Should().BeEquivalentTo(ReferenceProjector.Project(ledger.Journal, []), options => options.WithStrictOrdering());
     }
 
-    private static void PostRandomJournal(Meridian.Ledger.Ledger ledger, Random random, DateTimeOffset at)
+    private static void PostRandomJournal(Meridian.Ledger.Ledger ledger, Random random, DateTimeOffset at, string account)
     {
-        var account = AccountIds[random.Next(AccountIds.Length - 1)]!;
         var symbol = Symbols[random.Next(Symbols.Length)];
         switch (random.Next(8))
         {
@@ -132,7 +135,7 @@ public sealed class StrategyPositionAccountingProjectorEquivalenceTests
                 LedgerSecurityKey.From(null, symbol), account)
             .First(static line => line.Debit > 0m).Account;
 
-    private static AssetEventCashFlow RandomReceipt(Random random, IReadOnlyList<DateTimeOffset> timestamps)
+    private static AssetEventCashFlow RandomReceipt(Random random, IReadOnlyList<DateTimeOffset> timestamps, string? account)
     {
         var symbol = Symbols[random.Next(Symbols.Length)];
         var related = random.Next(3) == 0 ? Symbols[random.Next(Symbols.Length)] : null;
@@ -141,7 +144,7 @@ public sealed class StrategyPositionAccountingProjectorEquivalenceTests
         return new AssetEventCashFlow(timestamps[random.Next(timestamps.Count)], 0m, symbol, AssetEventType.Split,
             units, 0m, RelatedSymbol: related, PositionFactor: 2m)
         {
-            AccountId = AccountIds[random.Next(AccountIds.Length)],
+            AccountId = account,
             PositionEvidenceVersion = versioned ? 1 : 0,
             QuantityUnit = versioned ? SecurityLotUnitKind.Shares : null,
             LotMultiplier = versioned ? 1m : null,
