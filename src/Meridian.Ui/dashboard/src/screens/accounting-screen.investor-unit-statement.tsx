@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { describeApiError } from "@/lib/api-errors";
-import { formatNumber, formatRatioAsPercent } from "@/lib/format";
+import { VALUE_STATE_LABELS, formatNumber, formatRatioAsPercent } from "@/lib/format";
 import { formatTaxDecimal as formatDecimalText } from "@/lib/ledger-tax-results-format";
 import {
   parseDecimalInput,
@@ -190,7 +190,7 @@ function InvestorUnitStatementForm() {
   </div>;
 }
 
-const UNAVAILABLE = "Unavailable";
+const UNAVAILABLE = VALUE_STATE_LABELS.unavailable;
 
 function show(value: DecimalValue | null | undefined, currency?: string): string {
   if (value === null || value === undefined) return UNAVAILABLE;

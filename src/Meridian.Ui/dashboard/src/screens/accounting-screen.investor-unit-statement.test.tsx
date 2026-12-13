@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiPostJson } from "@/lib/api";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { parseUnitMovementsCsv } from "@/lib/api/fund-capital.api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { InvestorUnitStatementPanel } from "./accounting-screen.investor-unit-statement";
@@ -115,7 +116,7 @@ describe("Investor unit statement", () => {
     expect(vi.mocked(apiPostJson).mock.calls[0][1]).toMatchObject({ closingNavPerUnit: null });
     expect(screen.getByText("No closing NAV per unit was supplied.")).toBeInTheDocument();
     const row = within(screen.getByRole("table", { name: "Investor capital rollforward" })).getByText("investor-a").closest("tr")!;
-    expect(within(row).getAllByText("Unavailable").length).toBeGreaterThanOrEqual(3);
+    expect(within(row).getAllByText(VALUE_STATE_LABELS.unavailable).length).toBeGreaterThanOrEqual(3);
   });
 
   it("reports a malformed register before calling the host", async () => {
