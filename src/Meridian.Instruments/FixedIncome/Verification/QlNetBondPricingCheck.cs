@@ -37,6 +37,12 @@ public sealed class QlNetBondPricingCheck : IBondPricingIndependentCheck
     public BondPricingIndependentCheckResult Check(BondPricingIndependentCheckInput input, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
+        return Reprice(input, input.MeridianMeasures.DirtyPrice, ct);
+    }
+
+    internal static BondPricingIndependentCheckResult Reprice(BondPricingIndependentCheckInput input,
+        decimal yieldTargetDirty, CancellationToken ct)
+    {
         if (ct.IsCancellationRequested)
             return BondPricingIndependentCheckResult.Unavailable(EngineName, EngineVersion, "The independent check was cancelled.");
         if (!TryMapConvention(input.Convention, input.PaymentsPerYear, out var compounding, out var frequency, out var reason)
@@ -61,7 +67,7 @@ public sealed class QlNetBondPricingCheck : IBondPricingIndependentCheck
             var dv01 = modified * price * 0.0001d;
 
             ct.ThrowIfCancellationRequested();
-            var solvedYield = SolveYield(flows, (double)input.MeridianMeasures.DirtyPrice, y, compounding, frequency);
+            var solvedYield = SolveYield(flows, (double)yieldTargetDirty, y, compounding, frequency);
 
             var meridian = input.MeridianMeasures;
             var convexityTolerance = Math.Max(0.000001m, Math.Abs(meridian.Convexity) * ConvexityRelativeTolerance);
