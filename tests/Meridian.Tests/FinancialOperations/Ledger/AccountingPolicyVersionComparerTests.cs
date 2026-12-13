@@ -236,6 +236,58 @@ public sealed class AccountingPolicyVersionComparerTests
         candidate.RulePack.Rules.Should().Equal(candidateRules);
     }
 
+    [Fact]
+    public void CasingChangeOfAnAutoPostingSource_ReportsTheGrantAndTheWithdrawalPerExactSpelling()
+    {
+        // Automatic-posting authority matches source spellings exactly; rule selection does not.
+        var baseline = Policy("v1", Jan1, Jun30, [Rule("fill", "EXECUTION.TRADE-FILL", requiresApproval: false, autoPost: true)]);
+        var candidate = Policy("v2", Jul1, null, [Rule("fill", TradeFill, version: "v2", requiresApproval: false, autoPost: true)]);
+
+        var comparison = AccountingPolicyVersionComparer.Compare(baseline, candidate);
+
+        comparison.Routing.Select(static r => r.SourceEventType).Should().BeEquivalentTo("EXECUTION.TRADE-FILL", TradeFill);
+        var lower = Routing(comparison, TradeFill);
+        lower.BaselineAuthorizesAutomaticPosting.Should().BeFalse();
+        lower.CandidateAuthorizesAutomaticPosting.Should().BeTrue();
+        var upper = Routing(comparison, "EXECUTION.TRADE-FILL");
+        upper.BaselineAuthorizesAutomaticPosting.Should().BeTrue();
+        upper.CandidateAuthorizesAutomaticPosting.Should().BeFalse();
+        comparison.Findings.Should().Contain(static f => f.Code == "automatic-posting-granted" && f.SourceEventType == TradeFill);
+        comparison.Findings.Should().Contain(static f => f.Code == "automatic-posting-withdrawn" && f.SourceEventType == "EXECUTION.TRADE-FILL");
+    }
+
+    [Fact]
+    public void DifferentButIntersectingScopesOfEqualSpecificity_AreACriticalResolutionTie()
+    {
+        // Fund-only and instrument-only policies both apply to an XYZ posting for fund-a, each with
+        // one scoped dimension, the same default flag and the same effective-from date.
+        var fundScoped = Policy("v1", Jan1, null, [Rule("fill", TradeFill)]);
+        var instrumentScoped = Policy("v2", Jan1, null, [Rule("fill", TradeFill)]) with { FundProfileId = null, InstrumentId = "XYZ" };
+
+        var comparison = AccountingPolicyVersionComparer.Compare(fundScoped, instrumentScoped);
+
+        comparison.Findings.Should().ContainSingle(static f => f.Code == "effective-window-tie")
+            .Which.Severity.Should().Be(AccountingPolicyComparisonSeverityDto.Critical);
+        comparison.Findings.Should().Contain(static f => f.Code == "scope-differs");
+        comparison.HasCriticalFindings.Should().BeTrue();
+    }
+
+    [Fact]
+    public void IntersectingScopesOfDifferentSpecificity_OverlapWithoutATie_AndDisjointScopesSkipWindowChecks()
+    {
+        var fundScoped = Policy("v1", Jan1, null, [Rule("fill", TradeFill)]);
+        var fundAndInstrument = Policy("v2", Jan1, null, [Rule("fill", TradeFill)]) with { InstrumentId = "XYZ" };
+        var otherFund = Policy("v3", Jan1, null, [Rule("fill", TradeFill)]) with { FundProfileId = "fund-b" };
+
+        var nested = AccountingPolicyVersionComparer.Compare(fundScoped, fundAndInstrument);
+        var disjoint = AccountingPolicyVersionComparer.Compare(fundScoped, otherFund);
+
+        nested.Findings.Should().ContainSingle(static f => f.Code == "effective-window-overlap");
+        nested.Findings.Should().NotContain(static f => f.Code == "effective-window-tie", "the instrument-scoped version is more specific");
+        disjoint.Findings.Should().ContainSingle(static f => f.Code == "scope-differs");
+        disjoint.Findings.Should().NotContain(static f => f.Code.StartsWith("effective-window"));
+    }
+
     private static AccountingPolicyRoutingImpactDto Routing(AccountingPolicyComparisonDto comparison, string sourceEventType)
         => comparison.Routing.Single(r => r.SourceEventType == sourceEventType);
 
