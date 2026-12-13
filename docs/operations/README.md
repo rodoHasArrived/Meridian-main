@@ -2,7 +2,7 @@
 
 **Status:** transitional-compatibility
 **Owner:** core-team
-**Reviewed:** 2026-11-12
+**Reviewed:** 2026-12-13
 
 This folder is a compatibility lane. Active operational guidance is in
 [Operators](../operators/README.md), but a small set of paths remains for existing documentation, prompts, and historical links.
@@ -23,10 +23,10 @@ table in [Operators](../operators/README.md) maps old paths to canonical replace
 
 The retained files route older links to their current owners:
 
-- [operator-runbook.md](operator-runbook.md) and
-  [service-level-objectives.md](service-level-objectives.md) redirect to `docs/operators/`.
-  Monitoring registries, deployment alert rules, and documentation rules now use those canonical
-  operator paths.
+- [operator-runbook.md](operator-runbook.md) redirects to `docs/operators/`. Monitoring
+  registries, deployment alert rules, and documentation rules use the canonical operator paths.
+  The former `service-level-objectives.md` redirect was removed on 2026-12-13 after its last
+  in-repository link moved; use [operators/service-level-objectives.md](../operators/service-level-objectives.md).
 - [live-execution-controls.md](live-execution-controls.md) routes historical links to the
   [canonical manual-override reference](../reference/provider-capability-matrix.md#live-execution-manual-override-routes).
   The route-consistency test reads that reference directly.

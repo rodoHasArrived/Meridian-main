@@ -54,6 +54,34 @@ beforeEach(() => {
 });
 
 describe("Entity operations", () => {
+  it("opens the profiles perimeter an agreement-overview link names instead of the graph's first organization", async () => {
+    window.history.pushState({}, "", "/accounting/consolidation?entityTab=profiles&profileOrganizationId=org-b");
+    try {
+      renderWithRouter(<EntityAccountingArrangements scope={{ ...scope, graph: { ...scope.graph!, organizations: [...scope.graph!.organizations, { organizationId: "org-b", name: "Organization B" }] } }} />);
+      await waitFor(() => expect(vi.mocked(getEntityOperation).mock.calls.some(([path]) => path.includes("intercompany-accounting-arrangements?organizationId=org-b"))).toBe(true));
+      expect(vi.mocked(getEntityOperation).mock.calls.some(([path]) => path.includes("organizationId=org-a"))).toBe(false);
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  it("ages breaks on the date an agreement-overview link carries and says so", async () => {
+    window.history.pushState({}, "", "/accounting/consolidation?entityTab=proposals&breaksAsOf=2026-06-30");
+    try {
+      renderWithRouter(<EntityCounterpartProposals scope={scope} />);
+      expect(await screen.findByText("Breaks aged as of 2026-06-30, the agreement overview date.")).toBeVisible();
+      expect(vi.mocked(getEntityOperation)).toHaveBeenCalledWith("/api/ledger/intercompany/breaks?sourceBookId=book-a&asOf=2026-06-30", expect.anything());
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  it("keeps the server's default break date without a carried date", async () => {
+    renderWithRouter(<EntityCounterpartProposals scope={scope} />);
+    await waitFor(() => expect(vi.mocked(getEntityOperation).mock.calls.some(([path]) => path === "/api/ledger/intercompany/breaks?sourceBookId=book-a")).toBe(true));
+    expect(screen.queryByText(/Breaks aged as of/)).toBeNull();
+  });
+
   it("uses server permission capabilities and keeps accounting profile mutation unavailable to ledger-only readers", async () => {
     vi.mocked(getEntityOperation).mockResolvedValue({ canManageAgreements: false, canManageLedger: false, canManageLifecycle: false, canViewLedger: true });
     renderWithRouter(<EntityOperationsPanel book={book} />);

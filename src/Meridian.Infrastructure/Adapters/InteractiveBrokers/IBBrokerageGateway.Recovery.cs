@@ -266,7 +266,7 @@ public sealed partial class IBBrokerageGateway
         // completed order as working, so evidence that advanced past the row stays unresolved
         // until the next snapshot describes the order consistently.
         if (latest is not null && (latest.FilledQuantity != order.FilledQuantity
-            || IsTerminalOrderStatus(latest.OrderStatus) != IsTerminalOrderStatus(order.Status)))
+            || OrderStatusFacts.IsTerminal(latest.OrderStatus) != OrderStatusFacts.IsTerminal(order.Status)))
             return Current(null);
         var filled = Math.Max(order.FilledQuantity, latest?.FilledQuantity ?? 0m);
         var fillPrice = latest?.FillPrice;

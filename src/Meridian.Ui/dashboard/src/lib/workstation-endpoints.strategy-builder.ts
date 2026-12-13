@@ -36,6 +36,8 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   discoverySavedScreens: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreens,
   discoverySavedScreenById: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenById,
   discoverySavedScreenRun: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenRun,
+  discoverySavedScreenMonitor: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenMonitor,
+  discoverySavedScreenReview: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySavedScreenReview,
   populations: UI_API_ROUTES.WorkstationStrategyBuilderPopulations,
   populationById: UI_API_ROUTES.WorkstationStrategyBuilderPopulationById,
   populationScan: UI_API_ROUTES.WorkstationStrategyBuilderPopulationScan
@@ -96,6 +98,14 @@ export function strategyBuilderDiscoverySavedScreenEndpoint(screenId: string): s
 export function strategyBuilderDiscoverySavedScreenRunEndpoint(screenId: string, asOf?: string): string {
   const path = STRATEGY_BUILDER_API_ENDPOINTS.discoverySavedScreenRun.replace("{screenId}", pathSegment(screenId, "screenId"));
   return `${path}${queryString({ asOf })}`;
+}
+
+/** Turns a saved discovery screen's daily monitoring on or off, or marks its runs reviewed. */
+export function strategyBuilderDiscoverySavedScreenActionEndpoint(screenId: string, action: "monitor" | "review"): string {
+  const template = action === "monitor"
+    ? STRATEGY_BUILDER_API_ENDPOINTS.discoverySavedScreenMonitor
+    : STRATEGY_BUILDER_API_ENDPOINTS.discoverySavedScreenReview;
+  return template.replace("{screenId}", pathSegment(screenId, "screenId"));
 }
 
 /** One research population, or its backtest action. */

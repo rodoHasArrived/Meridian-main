@@ -59,6 +59,7 @@ import { isApiError } from "@/lib/api-errors";
 import {
   STRATEGY_BUILDER_API_ENDPOINTS,
   strategyBuilderDefinitionEndpoint,
+  strategyBuilderDiscoverySavedScreenActionEndpoint,
   strategyBuilderDiscoverySavedScreenEndpoint,
   strategyBuilderDiscoverySavedScreenRunEndpoint,
   strategyBuilderDividendsEndpoint,
@@ -364,6 +365,16 @@ export function runStrategyBuilderDiscoverySavedScreen(screenId: string, asOf?: 
   return postJson<StrategyBuilderDiscoverySavedRun>(strategyBuilderDiscoverySavedScreenRunEndpoint(screenId, asOf), null, options);
 }
 
+/** Turns daily monitoring on or off. The monitor reruns the screen and records changes; it never orders anything. */
+export function setStrategyBuilderDiscoveryMonitor(screenId: string, enabled: boolean, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderDiscoverySavedScreen>(strategyBuilderDiscoverySavedScreenActionEndpoint(screenId, "monitor"), { enabled }, options);
+}
+
+/** Marks runs up to `through` (the newest run seen) as reviewed; later runs stay unreviewed. */
+export function reviewStrategyBuilderDiscoveryScreenRuns(screenId: string, through?: string, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderDiscoverySavedScreen>(strategyBuilderDiscoverySavedScreenActionEndpoint(screenId, "review"), { through: through ?? null }, options);
+}
+
 export async function deleteStrategyBuilderDiscoverySavedScreen(screenId: string, options: ApiRequestOptions = {}) {
   await deleteJson<null>(strategyBuilderDiscoverySavedScreenEndpoint(screenId), options);
 }
@@ -373,8 +384,16 @@ export function getStrategyBuilderPopulations(options: ApiRequestOptions = {}) {
 }
 
 /** Freezes the screen's shortlist, screened again on the server, as a research population. */
-export function createStrategyBuilderPopulation(name: string, screen: StrategyBuilderDiscoveryRequest, options: ApiRequestOptions = {}) {
-  return postJson<StrategyBuilderResearchPopulation>(STRATEGY_BUILDER_API_ENDPOINTS.populations, { name, screen }, options);
+export function createStrategyBuilderPopulation(
+  name: string,
+  screen: StrategyBuilderDiscoveryRequest,
+  options: ApiRequestOptions & { crossCheckSources?: boolean; sources?: string[] } = {}
+) {
+  const { crossCheckSources = false, sources, ...request } = options;
+  return postJson<StrategyBuilderResearchPopulation>(
+    STRATEGY_BUILDER_API_ENDPOINTS.populations,
+    { name, screen, crossCheckSources, ...(crossCheckSources && sources && sources.length > 0 ? { sources } : {}) },
+    request);
 }
 
 export function scanStrategyBuilderPopulation(populationId: string, request: StrategyBuilderPopulationScanRequest, options: ApiRequestOptions = {}) {

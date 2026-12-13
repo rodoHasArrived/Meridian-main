@@ -55,6 +55,13 @@ UI_PLATFORM_POLICY_MARKERS = (
 ACTIVE_OPERATOR_SURFACE_EXTRA_FILES = (
     ".codex/environments/README.md",
 )
+# Skill reference files are loaded on demand by agents but are not inventory items, so they are
+# scanned separately. A stale deferral claim survived in a code-review reference for months.
+SKILL_REFERENCE_GLOBS = (
+    ".claude/skills/*/references/**/*.md",
+    ".agents/skills/*/references/**/*.md",
+    ".codex/skills/*/references/**/*.md",
+)
 # As of the v0.25 design-charter reactivation, the WPF desktop workstation is an active co-equal
 # operator UI lane alongside the browser workstation. The now-stale wording is the earlier deferral
 # framing; these patterns flag AI-policy files that still describe WPF product/UI work as deferred.
@@ -686,6 +693,8 @@ def check_stale_operator_surface_language(root: Path, inventory: Sequence[Invent
     }
     scanned_paths.update(UI_PLATFORM_POLICY_FILES)
     scanned_paths.update(ACTIVE_OPERATOR_SURFACE_EXTRA_FILES)
+    for pattern in SKILL_REFERENCE_GLOBS:
+        scanned_paths.update(path.relative_to(root).as_posix() for path in root.glob(pattern))
 
     for rel_path in sorted(scanned_paths):
         path = root / rel_path
