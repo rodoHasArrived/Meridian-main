@@ -157,17 +157,51 @@ public sealed class DryRunCommandTests
         }
     }
 
-    // A representative slice of the registered command triggers, including the three dry-run owners.
-    private static readonly string[] CommandTriggers =
+    // Stand-ins for the registered commands, including the three dry-run owners. The runbook stand-in
+    // mirrors RunbookCommands.CanHandle, which needs a value after --runbook-create or --runbook-run.
+    private static readonly ICliCommand[] OtherCommands =
     [
-        "--help", "--wal-repair", "--runbook-list", "--runbook-create", "--runbook-run",
-        "--security-master-ingest", "--security-master-normalize-corporate-actions", "--package",
-        "--import-bars-csv", "--statement-import",
+        new StubCommand(["--help"]),
+        new StubCommand(["--wal-repair"]),
+        new StubCommand(["--runbook-list", "--runbook-create", "--runbook-run"], args =>
+            CliArguments.HasFlag(args, "--runbook-list")
+            || CliArguments.GetValue(args, "--runbook-create") is not null
+            || CliArguments.GetValue(args, "--runbook-run") is not null),
+        new StubCommand(["--security-master-ingest", "--security-master-normalize-corporate-actions"]),
+        new StubCommand(["--package"]),
+        new StubCommand(["--import-bars-csv"]),
+        new StubCommand(["--statement-import"]),
     ];
+
+    [Fact]
+    public async Task RunbookRunWithoutId_IsRefused_InsteadOfFallingThroughToStartup()
+    {
+        // RunbookCommands does not accept --runbook-run without an id. Deferring would leave no handler,
+        // and the host would continue into normal startup despite --dry-run.
+        string[] args = ["--dry-run", "--runbook-run"];
+        var cmd = CreateCommand();
+        cmd.DefersToOwner(args).Should().BeFalse();
+        cmd.CanHandle(args).Should().BeTrue();
+
+        var result = await cmd.ExecuteAsync(args);
+
+        result.Error.Should().Be(Meridian.Platform.Results.ErrorCode.ValidationFailed);
+    }
 
     private static DryRunCommand CreateCommand()
     {
         var configService = new Meridian.Application.Services.ConfigurationService(Logger);
-        return new DryRunCommand(TestConfig, configService, Logger, () => CommandTriggers);
+        return new DryRunCommand(TestConfig, configService, Logger, () => OtherCommands);
+    }
+
+    private sealed class StubCommand(string[] triggers, Func<string[], bool>? canHandle = null) : ICliCommand
+    {
+        public IReadOnlyList<string> Triggers => triggers;
+
+        public bool CanHandle(string[] args)
+            => canHandle?.Invoke(args) ?? CliArguments.MatchesAnyFlag(args, Triggers);
+
+        public Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
+            => Task.FromResult(CliResult.Ok());
     }
 }
