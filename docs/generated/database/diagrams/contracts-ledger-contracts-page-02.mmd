@@ -414,6 +414,24 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_AccountingPolicyCandidateStatusDto["AccountingPolicyCandidateStatusDto"] {
     }
+    class Meridian_Contracts_Ledger_AccountingPolicyComparisonDto["AccountingPolicyComparisonDto"] {
+        +AccountingPolicyVersionReferenceDto Baseline
+        +AccountingPolicyVersionReferenceDto Candidate
+        +IReadOnlyList~AccountingPolicyComparisonFindingDto~ Findings
+        +IReadOnlyList~AccountingPolicyFieldChangeDto~ PolicyChanges
+        +IReadOnlyList~AccountingPolicyRoutingImpactDto~ Routing
+        +IReadOnlyList~AccountingPolicyRuleComparisonDto~ Rules
+        +string Statement
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyComparisonFindingDto["AccountingPolicyComparisonFindingDto"] {
+        +string Code
+        +string Message
+        +string? RuleId
+        +AccountingPolicyComparisonSeverityDto Severity
+        +string? SourceEventType
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyComparisonSeverityDto["AccountingPolicyComparisonSeverityDto"] {
+    }
     class Meridian_Contracts_Ledger_AccountingPolicyDto["AccountingPolicyDto"] {
         +AccountingBasisKindDto AccountingBasis
         +DateTimeOffset CreatedAt
@@ -427,6 +445,13 @@ classDiagram
         +string PolicyId
         +AccountingPolicyRulePackDto? RulePack
         +string RulesJson
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyFieldChangeDto["AccountingPolicyFieldChangeDto"] {
+        +string? Baseline
+        +string? Candidate
+        +string Field
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyGovernanceEffectDto["AccountingPolicyGovernanceEffectDto"] {
     }
     class Meridian_Contracts_Ledger_AccountingPolicyQuery["AccountingPolicyQuery"] {
         +AccountingBasisKindDto AccountingBasis
@@ -465,6 +490,28 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_AccountingPolicyResolutionOutcomeDto["AccountingPolicyResolutionOutcomeDto"] {
     }
+    class Meridian_Contracts_Ledger_AccountingPolicyRoutingChangeDto["AccountingPolicyRoutingChangeDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyRoutingImpactDto["AccountingPolicyRoutingImpactDto"] {
+        +AccountingPolicyRuleSelectionDto Baseline
+        +bool BaselineAuthorizesAutomaticPosting
+        +AccountingPolicyRuleSelectionDto Candidate
+        +bool CandidateAuthorizesAutomaticPosting
+        +AccountingPolicyRoutingChangeDto Change
+        +string Explanation
+        +string SourceEventType
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyRuleChangeKindDto["AccountingPolicyRuleChangeKindDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto["AccountingPolicyRuleComparisonDto"] {
+        +AccountingPolicyRuleDto? Baseline
+        +AccountingPolicyRuleDto? Candidate
+        +AccountingPolicyRuleChangeKindDto Change
+        +IReadOnlyList~AccountingPolicyFieldChangeDto~ FieldChanges
+        +IReadOnlyList~string~ GovernanceChanges
+        +AccountingPolicyGovernanceEffectDto GovernanceEffect
+        +string RuleId
+    }
     class Meridian_Contracts_Ledger_AccountingPolicyRuleDto["AccountingPolicyRuleDto"] {
         +bool AllowsAutoPosting
         +string? Description
@@ -496,54 +543,6 @@ classDiagram
         +AccountingPolicyRuleDto? Rule
         +string? RulePackId
         +string? RulePackVersion
-    }
-    class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionOutcomeDto["AccountingPolicyRuleSelectionOutcomeDto"] {
-    }
-    class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto["AccountingPolicyRuleSelectionRequestDto"] {
-        +string? RuleId
-        +bool RuleIdFromValidatedRulePackReference
-        +string? SourceEventType
-        +AccountingTreatmentKindDto? TreatmentKind
-    }
-    class Meridian_Contracts_Ledger_AccountingPolicySelectionReportDto["AccountingPolicySelectionReportDto"] {
-        +AccountingPolicyResolutionExplanationDto Resolution
-        +AccountingPolicyRuleSelectionDto? RuleSelection
-    }
-    class Meridian_Contracts_Ledger_AccountingPostingApprovalStateDto["AccountingPostingApprovalStateDto"] {
-    }
-    class Meridian_Contracts_Ledger_AccountingPostingCommandDto["AccountingPostingCommandDto"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string? Actor
-        +Guid AggregateId
-        +string? ApprovalId
-        +AccountingPostingApprovalStateDto ApprovalState
-        +AutomatedPostingGrantReferenceDto? AutomationGrant
-        +Meridian_Contracts_Accounting_Lots_BondCouponRecognitionInstructionDto? BondCouponRecognition
-        +AccountingBookContextDto? BookContext
-        +Guid? BookPositionId
-        +AssetAccountingPreparerAttestationDto? CashDividendAttestation
-        +Guid? CausationId
-        +Guid CommandId
-    }
-    class Meridian_Contracts_Ledger_AccountingPostingEvidenceKindDto["AccountingPostingEvidenceKindDto"] {
-    }
-    class Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto["AccountingPostingEvidenceReferenceDto"] {
-        +string? ContentHash
-        +string? Description
-        +DateOnly? EffectiveDate
-        +string EvidenceId
-        +long? EvidenceVersion
-        +AccountingPostingEvidenceKindDto Kind
-        +DateTimeOffset RetainedAtUtc
-        +string RetainedBy
-        +DateTimeOffset? ReviewedAtUtc
-        +string? Reviewer
-        +string? ReviewStatus
-        +string? SourceReference
-    }
-    class Meridian_Contracts_Ledger_AccountingPostingIntentDto["AccountingPostingIntentDto"] {
-    }
-    class Meridian_Contracts_Ledger_AccountingReadinessStateDto["AccountingReadinessStateDto"] {
     }
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
@@ -583,7 +582,6 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingChartAccountChangeDto --> Meridian_Contracts_Ledger_AccountingChartAccountChangeKindDto
     Meridian_Contracts_Ledger_AccountingChartAccountChangeDto --> Meridian_Contracts_Ledger_AccountingChartBindingDto
     Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
-    Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingReadinessStateDto
     Meridian_Contracts_Ledger_AccountingConfigurationImpactDto --> Meridian_Contracts_Ledger_AccountingChartAccountChangeDto
     Meridian_Contracts_Ledger_AccountingConfigurationImpactDto --> Meridian_Contracts_Ledger_AccountingConfigurationRevisionSummaryDto
     Meridian_Contracts_Ledger_AccountingConfigurationImpactDto --> Meridian_Contracts_Ledger_AccountingConfigurationStatusDto
@@ -596,6 +594,11 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingConfigurationWorkspaceDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingJournalTemplatePreviewDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingJournalTemplatePreviewDto --> Meridian_Contracts_Ledger_AccountingJournalPreviewLineDto
+    Meridian_Contracts_Ledger_AccountingPolicyComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyComparisonFindingDto
+    Meridian_Contracts_Ledger_AccountingPolicyComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyFieldChangeDto
+    Meridian_Contracts_Ledger_AccountingPolicyComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRoutingImpactDto
+    Meridian_Contracts_Ledger_AccountingPolicyComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto
+    Meridian_Contracts_Ledger_AccountingPolicyComparisonFindingDto --> Meridian_Contracts_Ledger_AccountingPolicyComparisonSeverityDto
     Meridian_Contracts_Ledger_AccountingPolicyDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingPolicyDto --> Meridian_Contracts_Ledger_AccountingPolicyRulePackDto
     Meridian_Contracts_Ledger_AccountingPolicyQuery --> Meridian_Contracts_Ledger_AccountingBasisKindDto
@@ -604,15 +607,12 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingPolicyResolutionExplanationDto --> Meridian_Contracts_Ledger_AccountingPolicyQuery
     Meridian_Contracts_Ledger_AccountingPolicyResolutionExplanationDto --> Meridian_Contracts_Ledger_AccountingPolicyResolutionCandidateDto
     Meridian_Contracts_Ledger_AccountingPolicyResolutionExplanationDto --> Meridian_Contracts_Ledger_AccountingPolicyResolutionOutcomeDto
+    Meridian_Contracts_Ledger_AccountingPolicyRoutingImpactDto --> Meridian_Contracts_Ledger_AccountingPolicyRoutingChangeDto
+    Meridian_Contracts_Ledger_AccountingPolicyRoutingImpactDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto
+    Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyFieldChangeDto
+    Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyGovernanceEffectDto
+    Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleChangeKindDto
+    Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
     Meridian_Contracts_Ledger_AccountingPolicyRulePackDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionBasisDto
-    Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionOutcomeDto
-    Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto
-    Meridian_Contracts_Ledger_AccountingPolicySelectionReportDto --> Meridian_Contracts_Ledger_AccountingPolicyResolutionExplanationDto
-    Meridian_Contracts_Ledger_AccountingPolicySelectionReportDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto
-    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingBookContextDto
-    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingApprovalStateDto
-    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto
-    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingIntentDto
-    Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto --> Meridian_Contracts_Ledger_AccountingPostingEvidenceKindDto

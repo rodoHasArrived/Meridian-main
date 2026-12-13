@@ -123,6 +123,29 @@ public sealed class LedgerApiClient
         return SendReadAsync("api/ledger/accounting-policies/resolution?" + string.Join('&', pairs), ct, MaximumResponseCharacters);
     }
 
+    /// <summary>
+    /// Reads the read-only comparison of two retained accounting-policy versions for a fund. The route
+    /// is fixed and only known query keys are forwarded; it cannot create, activate or post anything.
+    /// </summary>
+    public Task<string> ReadAccountingPolicyComparisonAsync(IReadOnlyDictionary<string, string?> query, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!query.TryGetValue("fundProfileId", out var fund) || string.IsNullOrWhiteSpace(fund))
+            throw new ArgumentException("A fund profile is required.", nameof(query));
+        var unknown = query.Keys.Where(key => !AccountingPolicyComparisonQueryKeys.Contains(key)).ToArray();
+        if (unknown.Length > 0)
+            throw new ArgumentException($"Unsupported accounting-policy comparison key '{unknown[0]}'.", nameof(query));
+        var pairs = query.Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+            .Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value!.Trim())}");
+        return SendReadAsync("api/ledger/accounting-policies/comparison?" + string.Join('&', pairs), ct, MaximumResponseCharacters);
+    }
+
+    internal static readonly IReadOnlySet<string> AccountingPolicyComparisonQueryKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "fundProfileId", "accountingBasis", "baselinePolicyId", "baselineVersion", "candidatePolicyId", "candidateVersion",
+        "candidateAccountingBasis", "sourceEventTypes"
+    };
+
     internal static readonly IReadOnlySet<string> AccountingPolicyResolutionQueryKeys = new HashSet<string>(StringComparer.Ordinal)
     {
         "fundProfileId", "accountingBasis", "effectiveDate", "policyId", "policyVersion", "fundStructureNodeId",
