@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { getSecurityCashFlowDiff, type SecurityAccrualWindow, type SecurityCashFlowTiming, type SecurityCashFlowWindow, type SecurityCashFlowPeriodDiff, type SecurityCashFlowReceiptDiff } from "@/lib/api/security-impact-preview.api";
 import { formatEnumLabel } from "@/lib/display-labels";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 
 const amount = (value: number | null | undefined) => formatNumber(value ?? null, { minimumFractionDigits: 2, maximumFractionDigits: 12 });
 const delta = (value: number) => formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 12, signed: value !== 0 });
 
 function accruals(windows?: SecurityAccrualWindow[]) {
-  return windows?.map(w => w.start || w.end ? `${w.start ?? "?"} – ${w.end ?? "?"}` : "Unknown").join(", ") || "—";
+  return windows?.map(w => w.start || w.end ? `${w.start ?? "?"} – ${w.end ?? "?"}` : "Unknown").join(", ") || VALUE_STATE_LABELS.unavailable;
 }
 
 function ScheduleTiming({ timing }: { timing: SecurityCashFlowTiming }) {
@@ -48,7 +48,7 @@ const columns: DenseDataTableColumn<SecurityCashFlowPeriodDiff>[] = [
   { id: "afterInterest", label: "New interest", numeric: true, render: row => amount(row.afterInterest) },
   { id: "interestDelta", label: "Interest change", numeric: true, render: row => delta(row.interestDelta) },
   { id: "principalDelta", label: "Principal change", numeric: true, render: row => delta(row.principalDelta) },
-  { id: "running", label: "Cumulative principal change", numeric: true, render: row => row.cumulativePrincipalDelta == null ? "—" : delta(row.cumulativePrincipalDelta) },
+  { id: "running", label: "Cumulative principal change", numeric: true, render: row => row.cumulativePrincipalDelta == null ? VALUE_STATE_LABELS.unavailable : delta(row.cumulativePrincipalDelta) },
   { id: "change", label: "Change", render: row => formatEnumLabel(row.change) }
 ];
 

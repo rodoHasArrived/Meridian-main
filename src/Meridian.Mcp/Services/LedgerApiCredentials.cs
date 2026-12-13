@@ -16,7 +16,7 @@ public sealed class LedgerApiCredentials(string? username = null, string? passwo
         var password = Environment.GetEnvironmentVariable("MDC_LEDGER_PASSWORD");
         var sessionToken = Environment.GetEnvironmentVariable("MDC_LEDGER_SESSION_TOKEN");
         if (string.IsNullOrEmpty(sessionToken) && (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password)))
-            throw new InvalidOperationException("Set MDC_LEDGER_SESSION_TOKEN to an issued Meridian operator session, or configure MDC_LEDGER_USERNAME and MDC_LEDGER_PASSWORD for sign-in. An API key does not establish the tenant-scoped session required by ledger reads.");
+            throw new WorkstationSessionConfigurationException("Set MDC_LEDGER_SESSION_TOKEN to an issued Meridian operator session, or configure MDC_LEDGER_USERNAME and MDC_LEDGER_PASSWORD for sign-in. An API key does not establish the tenant-scoped session required by ledger reads.");
         return new(username, password, sessionToken, Environment.GetEnvironmentVariable("MDC_API_KEY"));
     }
 
