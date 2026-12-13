@@ -6,7 +6,7 @@ module_id: SRC-BACKTESTING
 path: src/Meridian.Backtesting
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-12
 ---
 
 # src/Meridian.Backtesting
@@ -378,13 +378,16 @@ definition model) to the workstation:
     (default 10, measured against the average of the two closes), the days only one has, and the
     widest difference with its date and both closes; the trades only one run entered, each with
     what the two sources' bars show on the entry day (`PriceDisputedThatDay`,
-    `BarMissingThatDay`, or `EarlierDifference` when that day's closes agree); and whether net
+    `BarMissingThatDay`, or `EarlierDifference` when no same-day discrepancy was flagged); and whether net
     P&L or the rule contribution changes sign. `agreement` is `Identical`,
     `SameTradesDifferentResult` or `DifferentTrades`. Only closes are compared, so a difference
     in a day's open, high, low or volume shows up in the result and not in the disputed-day
     count. Sources that hold different days are named in a warning, since
     their runs then cover different histories. Two sources that agree can share the same error. At most six sources are compared;
-    `sources` names which.
+    `sources` names which. When the unrestricted replay succeeds but the selection exceeds
+    the limit or names an absent source, the refusal also carries `storedSources`. Clients can
+    offer those names for a new request. The service checks availability again on every run.
+    An empty restriction remains invalid and omission requests all sources.
   - **Periods** (`/periods`): one run split by calendar month, quarter or year
     (`PortfolioStudyStatistics.SplitByPeriod`). Each period reports its change in value, the
     rules-off baseline's change, the difference (what the rules added), its return, the largest

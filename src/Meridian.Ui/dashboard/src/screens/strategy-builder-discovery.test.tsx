@@ -290,7 +290,7 @@ describe("StrategyBuilderDiscoveryPanel monitoring and cross-checked populations
         criteriaHash: "abc123",
         sources: ["feed-a", "feed-b"],
         members: [
-          { identityKey: "id-RISE", symbol: "RISE", stability: "ShortlistedUnderEverySource", differences: [] },
+          { identityKey: "id-RISE", symbol: "RISE", stability: "ShortlistedUnderNoSource", differences: [] },
           { identityKey: "id-FLAT", symbol: "FLAT", stability: "DependsOnSource", differences: ["Total return: feed-a 0 (met), feed-b -0.04 (not met)."] }
         ],
         warnings: []
@@ -309,7 +309,8 @@ describe("StrategyBuilderDiscoveryPanel monitoring and cross-checked populations
     await waitFor(() => expect(createStrategyBuilderPopulation).toHaveBeenCalledWith("", expect.objectContaining({ symbols: ["RISE", "FLAT"] }), { crossCheckSources: true }));
     expect(await screen.findByText(/Cross-checked against feed-a, feed-b: 1 member depends on the source/)).toBeInTheDocument();
     const summary = await screen.findByTestId("discovery-population-source-check");
-    expect(summary).toHaveTextContent("1 of 2 members shortlisted under every source, 1 depends on the source");
+    expect(summary).toHaveTextContent("0 of 2 members shortlisted under every source, 1 depends on the source, 1 shortlisted under no source");
+    expect(within(summary).getByText("RISE").closest("li")).toHaveTextContent("Shortlisted under no source");
     expect(within(summary).getByText(/feed-b -0.04 \(not met\)/)).toBeInTheDocument();
   });
 });

@@ -657,6 +657,10 @@ public sealed record PortfolioSummary(
     string? SourceEventId = null,
     Guid? SourceJournalEntryId = null)
 {
+    /// <summary>Bound ledger denomination declared by the snapshot, independent of position quote currency.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LedgerCurrency { get; init; }
+
     public IReadOnlyList<StrategyPositionAccountingEvidence> AccountingPositions { get; init; } = [];
 
     /// <summary>An explicitly retained empty population is authoritative; legacy absence is not.</summary>
@@ -686,7 +690,12 @@ public sealed record PortfolioPositionSummary(
     [property: JsonPropertyName("sleeveScopeDisplayName")] string? SleeveScopeDisplayName = null,
     [property: JsonPropertyName("vehicleScopeId")] string? VehicleScopeId = null,
     [property: JsonPropertyName("vehicleScopeDisplayName")] string? VehicleScopeDisplayName = null,
-    MarkFreshnessAssessmentDto? MarkFreshness = null);
+    MarkFreshnessAssessmentDto? MarkFreshness = null)
+{
+    /// <summary>Unrounded position size when retained by the producing snapshot.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactQuantity { get; init; }
+}
 
 /// <summary>
 /// Shared ledger rollup for workstation Accounting and audit surfaces.
@@ -977,6 +986,9 @@ public sealed record StrategyRunDiff(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetStrategyArtifactId { get; init; }
 
+    /// <summary>Retained rows whose symbol or financial basis prevents a unique comparison.</summary>
+    public IReadOnlyList<UnresolvedPositionComparison> UnresolvedPositions { get; init; } = [];
+
     /// <summary>
     /// Cost, fill, and corporate-action settings that differ between the two runs, in display order.
     /// Empty when both runs used the same assumptions; null when either run has none recorded or
@@ -1004,7 +1016,26 @@ public sealed record PositionDiffEntry(
     long TargetQuantity,
     decimal BasePnl,
     decimal TargetPnl,
-    string ChangeType);
+    string ChangeType)
+{
+    public PositionDiffObservation? BaseObservation { get; init; }
+    public PositionDiffObservation? TargetObservation { get; init; }
+    public IReadOnlyList<string> ChangedFields { get; init; } = [];
+}
+
+/// <summary>Reported snapshot values. Price and profit denominations are not established by this receipt.</summary>
+[JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
+public sealed record PositionDiffObservation(
+    decimal Quantity, decimal AverageCostBasis, decimal RealizedPnl, decimal UnrealizedPnl,
+    DateTimeOffset AsOf, string? LedgerCurrency, string? QuantityUnit)
+{
+    public decimal TotalPnl => RealizedPnl + UnrealizedPnl;
+}
+
+/// <summary>Unpaired observations, preserved without selecting a candidate or computing a delta.</summary>
+public sealed record UnresolvedPositionComparison(
+    string Symbol, string Reason,
+    IReadOnlyList<PositionDiffObservation> BaseObservations, IReadOnlyList<PositionDiffObservation> TargetObservations);
 
 /// <summary>A single parameter change between two runs.</summary>
 public sealed record ParameterDiff(

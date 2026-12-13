@@ -4,6 +4,8 @@ import {
   agreementSummary,
   describeRunStatus,
   parsePriceTolerance,
+  planSources,
+  priceFindings,
   sourceStudyHeadline
 } from "@/screens/strategy-builder-source-study.view-model";
 
@@ -13,7 +15,7 @@ function comparison(patch: Partial<StrategyBuilderProviderComparison> = {}): Str
   return {
     first: "ALPHA", second: "BETA", agreement: "Identical", sharedEntries: 3, onlyInFirst: 0, onlyInSecond: 0, exitDifferences: 0,
     netPnlDifference: 0, totalReturnDifference: 0, netPnlSignDiffers: false, ruleContributionSignDiffers: false,
-    prices: [], entryDifferences: [],
+    prices: [{ alias: "X", symbol: "DIP", sharedDays: 30, disputedDays: 0, onlyInFirst: 0, onlyInSecond: 0 }], entryDifferences: [],
     impact: {
       firstRepeatedSessions: false, secondRepeatedSessions: false, sharedDates: 30, firstOnlyDates: 0, secondOnlyDates: 0, ambiguousDates: 0, differentDates: 0,
       firstDifference: null, widestDifference: null, lastShared: { date: "2025-01-03", firstEquity: 100, secondEquity: 100, difference: 0 },
@@ -30,6 +32,27 @@ function run(source: string, patch: Partial<StrategyBuilderProviderRun> = {}): S
 function response(patch: Partial<StrategyBuilderProviderSensitivityResponse>): StrategyBuilderProviderSensitivityResponse {
   return { validation, priceToleranceBasisPoints: 10, runs: [], comparisons: [], ...patch };
 }
+
+describe("source selection and coverage", () => {
+  it("only omits the restriction in all-source mode", () => {
+    expect(planSources(null)).toEqual({ error: null });
+    expect(planSources(" Alpha Feed \r\n\nBETA ")).toEqual({ sources: ["Alpha Feed", "BETA"], error: null });
+    expect(planSources("A\nB\nC\nD\nE\nF").error).toBeNull();
+    for (const input of ["", "A", "A\n a ", "A\nB\nC\nD\nE\nF\nG"]) {
+      expect(planSources(input).error).toBeTruthy();
+    }
+  });
+
+  it("does not treat matching decisions as evidence of matching closes", () => {
+    const price = comparison().prices[0]!;
+    for (const prices of [[], [{ ...price, sharedDays: 0 }], [{ ...price, onlyInSecond: 1 }], [{ ...price, disputedDays: 1 }]]) {
+      const pair = comparison({ prices, netPnlDifference: 0.009 });
+      expect(sourceStudyHeadline(response({ runs: [run("ALPHA"), run("BETA")], comparisons: [pair] })))
+        .toMatchObject({ tone: "warning", title: "Matching decisions, check the price evidence" });
+      expect(priceFindings(pair).disputed).toBe(prices[0]?.disputedDays === 1);
+    }
+  });
+});
 
 describe("parsePriceTolerance", () => {
   it("accepts zero and the upper bound and refuses text and values outside them", () => {
@@ -53,10 +76,19 @@ describe("describeRunStatus", () => {
 });
 
 describe("agreementSummary", () => {
-  it("says identical runs made the same trades and ended level", () => {
+  it("states the decision match and the engine threshold", () => {
     const summary = agreementSummary(comparison());
-    expect(summary).toMatchObject({ label: "Same trades, same result", tone: "success" });
+    expect(summary).toMatchObject({ label: "Matching decisions, similar P&L", tone: "success" });
     expect(summary.detail).toContain("the same 3 trades");
+    expect(summary.detail).toContain("less than 0.01");
+  });
+
+  it("calls out opposite signs even when entry and exit decisions match", () => {
+    const pair = comparison({ ruleContributionSignDiffers: true });
+    expect(agreementSummary(pair).tone).toBe("danger");
+    expect(agreementSummary(pair).detail).toContain("The rules added value");
+    expect(agreementSummary({ ...pair, agreement: "SameTradesDifferentResult", netPnlSignDiffers: true }).detail)
+      .toContain("One run made money");
   });
 
   it("states the difference as the second source against the first", () => {
@@ -85,7 +117,9 @@ describe("sourceStudyHeadline", () => {
     expect(sourceStudyHeadline(response({ runs: [run("ALPHA")] }))).toMatchObject({ tone: "info", title: "Nothing to compare" });
     const partial = sourceStudyHeadline(response({ runs: [run("ALPHA"), run("BETA", { status: "IncompleteCoverage", missingSymbols: ["HOLD"] })] }));
     expect(partial.title).toBe("Nothing to compare");
-    expect(partial.detail).toContain("only one holds every instrument");
+    expect(partial.detail).toContain("1 of 2 source runs completed");
+    expect(sourceStudyHeadline(response({ runs: [run("BETA", { status: "Failed" })] })).detail).toContain("0 of 1");
+    expect(sourceStudyHeadline(response({ runs: [] })).detail).toContain("0 of 0");
   });
 
   it("ranks a change of sign above different trades above different prices above agreement", () => {

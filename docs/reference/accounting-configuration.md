@@ -22,6 +22,16 @@ The impact endpoint associates used account type and binding changes with indivi
 
 Impact assessment evaluates retained configuration and the draft using the installed evaluator. It describes a rehearsal. Original journals and their recorded evidence remain the authority for historical postings.
 
+## Approving the resolved accounts
+
+The candidate preview returns `resolvedAccounts` in journal line order. Each item identifies the generated line, chart node and path, configured instrument and financial-account restrictions, resulting ledger account, security and owner, debit, credit, currency and dimensions. A reviewer can inspect these values in the browser or WPF Accounting Rules Studio.
+
+For a generic candidate, the authorized reviewer submits the preview's complete ordered array as `expectedResolvedAccounts` with the existing approval ID and evidence at `/api/ledger/accounting-configuration/posting-rules/candidates/post`. The service rebuilds the candidate and compares the submitted effects with the proposed write. A valid change from one interest revenue account to another requires a fresh preview and approval even if both credits are USD 125.44. The HTTP endpoint returns a conflict when the submitted binding is missing or stale. The caller should display the new candidate for review before resubmission. Existing preparer separation, authorization and accounting-period checks still apply.
+
+Canonical asset postings use the retained Drafted candidate as their reviewed account authority. The workbench writes a version 2 approval receipt whose canonical bytes include the fingerprint of that exact candidate result. Browser and WPF compare the receipt with the selected draft. Previously retained version 1 receipts remain readable for recovery of their original posting intents. New journal metadata retains the ordered account evidence under `posting.resolvedAccounts.v1`. A generic posting's approval evidence also carries a SHA-256 digest of that exact stored JSON. Historical inspection should read the retained journal. A legacy journal without this evidence has unknown original chart bindings. A legacy asset draft lacking bindings requires fresh governed preparation before a first posting. An exact retry of an already posted historical event uses the existing replay controls.
+
+This comparison covers the resolved posting effects. A configuration change affecting only an unrelated chart node does not require a new generic approval. Read-only preview and impact assessment do not reserve the chart or post a journal.
+
 ## Shared Contract Families
 
 The shared ledger contract family is defined in `Meridian.Contracts.Ledger`:

@@ -261,6 +261,14 @@ public sealed class StrategyBuilderDiscoveryMonitorEndpointsTests : IDisposable
         var reread = await client.GetFromJsonAsync<StrategyBuilderResearchPopulation>($"{Base}/discovery/populations/{checkedPopulation.PopulationId}", Json);
         reread!.SourceCheck.Should().BeEquivalentTo(check);
         reread.ContentHash.Should().Be(checkedPopulation.ContentHash);
+
+        // A modified cross-check must fail both the detail and list integrity checks.
+        var path = Directory.EnumerateFiles(_dataRoot, $"{checkedPopulation.PopulationId}.json", SearchOption.AllDirectories).Single();
+        var altered = checkedPopulation with { SourceCheck = check with { Warnings = ["changed after freezing"] } };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(altered, StrategyBuilderJsonContext.Default.StrategyBuilderResearchPopulation));
+        (await client.GetAsync($"{Base}/discovery/populations/{checkedPopulation.PopulationId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var intact = await client.GetFromJsonAsync<List<StrategyBuilderResearchPopulation>>($"{Base}/discovery/populations", Json);
+        intact!.Should().ContainSingle().Which.PopulationId.Should().Be(plain.PopulationId);
     }
 
     [Fact]

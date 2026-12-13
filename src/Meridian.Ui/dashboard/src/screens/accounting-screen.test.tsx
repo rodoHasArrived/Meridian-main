@@ -2044,6 +2044,14 @@ describe("AccountingScreen", () => {
       validationIssues: []
     };
     const journalCandidateResult: PostingRuleJournalCandidateResult = {
+      resolvedAccounts: [
+        { lineId: "generated-investment", accountPath: "1200.Investments", chartAccountNodeId: "coa-investment",
+          accountName: "Investments", accountType: "Asset", financialAccountId: "custody-alpha",
+          symbol: "AAPL", configuredSymbol: "aapl", debit: "250000.0000", credit: "0", currency: "USD" },
+        { lineId: "generated-cash", accountPath: "1000.Cash", chartAccountNodeId: "coa-cash",
+          accountName: "Cash", accountType: "Asset", financialAccountId: "cash-alpha",
+          debit: 0, credit: 250000, currency: "USD" }
+      ],
       dryRunResult,
       selectedRuleId: "rule-trade-buy",
       selectedRuleVersion: "v3",
@@ -2655,6 +2663,8 @@ describe("AccountingScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Build journal candidate" }));
     const candidate = await screen.findByRole("region", { name: "Accounting rule journal draft candidate" });
     expect(within(candidate).getByText("Journal draft candidate")).toBeInTheDocument();
+    expect(within(candidate).getByText("generated-investment | Debit 250,000.0000 USD | Credit 0.00 USD | 1200.Investments → Investments (Asset) | Chart node coa-investment | Account custody-alpha | AAPL | Chart symbol constraint aapl")).toBeInTheDocument();
+    expect(within(candidate).getByText("generated-cash | Debit 0.00 USD | Credit 250,000.00 USD | 1000.Cash → Cash (Asset) | Chart node coa-cash | Account cash-alpha")).toBeInTheDocument();
     expect(within(candidate).getByText("Selected rule rule-trade-buy version v3")).toBeInTheDocument();
     expect(within(candidate).getByText("Balanced 250,000.00 USD / 250,000.00 USD")).toBeInTheDocument();
     expect(within(candidate).getByText(/Draft command 00000000-0000-4000-8000-000000000101 is pending and remains lifecycle-gated/)).toBeInTheDocument();

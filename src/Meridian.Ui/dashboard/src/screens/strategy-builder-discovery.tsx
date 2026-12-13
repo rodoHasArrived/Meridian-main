@@ -547,7 +547,14 @@ function Populations({ discovery }: { discovery: StrategyBuilderDiscoveryState }
           {(populationScan.scan.warnings ?? []).map((warning) => <p key={warning} className="text-xs text-warning">{warning}</p>)}
           <ol className="list-decimal pl-5 text-xs">
             {(populationScan.scan.rows ?? []).map((row) => (
-              <li key={row.label}><span className="font-mono">{row.label}</span>: {row.run.objective !== null && row.run.objective !== undefined ? fixed(row.run.objective, 2) : row.run.error ?? "did not run"}</li>
+              <li key={row.label}>
+                <span className="font-mono">{row.label}</span>: {row.run.objective !== null && row.run.objective !== undefined ? fixed(row.run.objective, 2) : row.run.error ?? "did not run"}
+                {(row.economicInputs ?? []).map(input => (
+                  <p key={input.seriesName} className="break-all text-muted-foreground">
+                    {input.seriesName}: receipt <code>{input.receiptSha256}</code> · {input.unavailableDays} of {input.tradingDays} sessions unavailable · admission <code>{input.admissionSha256}</code>
+                  </p>
+                ))}
+              </li>
             ))}
           </ol>
         </div>
@@ -558,17 +565,19 @@ function Populations({ discovery }: { discovery: StrategyBuilderDiscoveryState }
 
 function PopulationSourceCheck({ population }: { population: StrategyBuilderResearchPopulation }) {
   const check = population.sourceCheck!;
+  const confirmed = check.members.filter((member) => member.stability === "ShortlistedUnderEverySource");
+  const rejected = check.members.filter((member) => member.stability === "ShortlistedUnderNoSource");
   const dependent = check.members.filter((member) => member.stability === "DependsOnSource");
   const unchecked = check.members.filter((member) => member.stability === "OneSourceOnly" || member.stability === "NotCovered");
   return (
     <div className="text-xs" data-testid="discovery-population-source-check">
       <p>
-        Cross-checked when frozen against {check.sources.join(", ")}: {check.members.length - dependent.length - unchecked.length} of {check.members.length} members
-        shortlisted under every source{dependent.length > 0 ? `, ${dependent.length} ${dependent.length === 1 ? "depends" : "depend"} on the source` : ""}{unchecked.length > 0 ? `, ${unchecked.length} not cross-checked` : ""}.
+        Cross-checked when frozen against {check.sources.join(", ")}: {confirmed.length} of {check.members.length} members
+        shortlisted under every source{dependent.length > 0 ? `, ${dependent.length} ${dependent.length === 1 ? "depends" : "depend"} on the source` : ""}{rejected.length > 0 ? `, ${rejected.length} shortlisted under no source` : ""}{unchecked.length > 0 ? `, ${unchecked.length} not cross-checked` : ""}.
       </p>
-      {dependent.length > 0 || unchecked.length > 0 ? (
+      {dependent.length > 0 || rejected.length > 0 || unchecked.length > 0 ? (
         <ul className="list-disc pl-5">
-          {[...dependent, ...unchecked].map((member) => (
+          {[...dependent, ...rejected, ...unchecked].map((member) => (
             <li key={member.identityKey} className={member.stability === "DependsOnSource" ? "text-warning" : undefined}>
               <span className="font-mono">{member.symbol}</span>: {STABILITY_LABELS[member.stability]}{member.differences.length > 0 ? ` — ${member.differences.join(" ")}` : ""}
             </li>

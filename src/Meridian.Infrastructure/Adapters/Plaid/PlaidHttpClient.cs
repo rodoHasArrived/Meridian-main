@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Plaid;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.ReferenceData;
 using Meridian.Infrastructure.Utilities;
 
@@ -113,10 +114,27 @@ public sealed class PlaidHttpClient : IPlaidClient
         return (response.ItemId, response.AccessToken, response.RequestId);
     }
 
-    public async Task<IReadOnlyList<PlaidBalanceDto>> GetBalancesAsync(
+    public Task<IReadOnlyList<PlaidBalanceDto>> GetBalancesAsync(
         PlaidClientCredentials credentials,
         string accessToken,
+        CancellationToken ct = default) => ReadBalancesAsync(credentials, accessToken, expectedItemId: null, ct);
+
+    /// <summary>Reads balances only when the response belongs to the expected Plaid item.</summary>
+    public Task<IReadOnlyList<PlaidBalanceDto>> GetBalancesForItemAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
         CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(itemId);
+        return ReadBalancesAsync(credentials, accessToken, itemId, ct);
+    }
+
+    private async Task<IReadOnlyList<PlaidBalanceDto>> ReadBalancesAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string? expectedItemId,
+        CancellationToken ct)
     {
         var response = await PostAsync<AccountsGetResponse>(
                 credentials,
@@ -124,14 +142,24 @@ public sealed class PlaidHttpClient : IPlaidClient
                 AuthenticatedPayload(credentials, accessToken),
                 ct)
             .ConfigureAwait(false);
+        if (expectedItemId is not null && !string.Equals(response.Item?.ItemId, expectedItemId, StringComparison.Ordinal))
+            throw new InvalidDataException("Plaid balance response does not match the requested item.");
         var asOf = DateTimeOffset.UtcNow;
-        return response.Accounts.Select(account => new PlaidBalanceDto(
-            account.AccountId,
-            account.Balances.Available,
-            account.Balances.Current,
-            account.Balances.IsoCurrencyCode ?? account.Balances.UnofficialCurrencyCode ?? "USD",
-            asOf,
-            IsFresh: true)).ToArray();
+        var accounts = response.Accounts ?? throw new InvalidDataException("Plaid did not return a balance account list.");
+        return accounts.Select(account =>
+        {
+            if (account is null || string.IsNullOrWhiteSpace(account.AccountId))
+                throw new InvalidDataException("Plaid returned a balance without an account identifier.");
+
+            var balances = account.Balances;
+            var currency = balances is { UnofficialCurrencyCode: null } && CurrencyCodeCatalog.IsRecognized(balances.IsoCurrencyCode)
+                ? balances.IsoCurrencyCode!.ToUpperInvariant()
+                : null;
+            return new PlaidBalanceDto(account.AccountId, ExactBalance(balances?.Available), ExactBalance(balances?.Current), currency, asOf, IsFresh: true)
+            {
+                AccountType = account.Type
+            };
+        }).ToArray();
     }
 
     public async Task<PlaidTransactionsSyncResult> SyncTransactionsAsync(
@@ -435,16 +463,29 @@ public sealed class PlaidHttpClient : IPlaidClient
         [property: JsonPropertyName("logo")] string? Logo);
 
     private sealed record AccountsGetResponse(
-        [property: JsonPropertyName("accounts")] PlaidAccountResponse[] Accounts);
+        [property: JsonPropertyName("accounts")] PlaidAccountResponse?[]? Accounts,
+        [property: JsonPropertyName("item")] PlaidBalanceItemResponse? Item);
+
+    private sealed record PlaidBalanceItemResponse([property: JsonPropertyName("item_id")] string? ItemId);
 
     private sealed record PlaidAccountResponse(
         [property: JsonPropertyName("account_id")] string AccountId,
-        [property: JsonPropertyName("balances")] PlaidBalanceResponse Balances,
+        [property: JsonPropertyName("type")] string? Type,
+        [property: JsonPropertyName("balances")] PlaidBalanceResponse? Balances,
         [property: JsonPropertyName("owners")] PlaidOwnerResponse[] Owners);
 
+    private static decimal? ExactBalance(JsonElement? field)
+    {
+        if (field is null || field.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return null;
+        if (field.Value.ValueKind == JsonValueKind.Number && SecurityScheduleDecimal.TryRead(field.Value, out var amount))
+            return amount;
+        throw new InvalidDataException("Plaid returned a balance outside the exact decimal range.");
+    }
+
     private sealed record PlaidBalanceResponse(
-        [property: JsonPropertyName("available")] decimal? Available,
-        [property: JsonPropertyName("current")] decimal? Current,
+        [property: JsonPropertyName("available")] JsonElement? Available,
+        [property: JsonPropertyName("current")] JsonElement? Current,
         [property: JsonPropertyName("iso_currency_code")] string? IsoCurrencyCode,
         [property: JsonPropertyName("unofficial_currency_code")] string? UnofficialCurrencyCode);
 

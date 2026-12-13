@@ -79,10 +79,28 @@ public sealed class PostedBalanceExplanationServiceTests
         Assert.Equal(100m, explanation.ClassifiedChange);
         Assert.Equal(20m, explanation.UnclassifiedChange);
         Assert.Equal(comparison.PopulationHash, explanation.PopulationHash);
-        // Two bracketed reads of each side. The explanation does not query a second source cut.
-        _ = fixture.Journals.Received(4).QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+        // Each observation supplies both windows. The explanation uses the verified pair.
+        _ = fixture.Journals.Received(2).QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+        _ = fixture.Journals.Received(2).QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: BookId), Arg.Any<CancellationToken>());
         Assert.All(fixture.Journals.ReceivedCalls(), call => Assert.Contains(call.GetMethodInfo().Name,
             new[] { nameof(ILedgerJournalStore.GetPeriodAsync), nameof(ILedgerJournalStore.ListPeriodsAsync), nameof(ILedgerJournalStore.QueryAsync) }));
+    }
+
+    [Fact]
+    public async Task ProjectionCannotSubstituteRuleEvidenceUnderTheVerifiedFingerprint()
+    {
+        var fixture = new Fixture([Record(100m), Record(50m, prior: true)]);
+        var comparison = await fixture.Compare();
+
+        var result = await fixture.Compare(AccountKey(comparison), comparison.PopulationHash, projection: rows =>
+        {
+            if (rows is IList<LedgerJournalEntryRecord> list)
+                Assert.Throws<NotSupportedException>(() => list[0] = rows[0] with { RuleVersion = "substituted" });
+            return Project(rows);
+        });
+
+        Assert.Equal("Ready", result.Explanation!.Status);
+        Assert.Equal("1", Assert.Single(result.Explanation.Entries).RuleVersion);
     }
 
     [Theory]

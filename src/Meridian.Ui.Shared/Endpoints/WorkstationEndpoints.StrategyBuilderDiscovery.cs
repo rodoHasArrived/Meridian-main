@@ -327,7 +327,7 @@ public static partial class WorkstationEndpoints
                 // Same screen, same date, read once per source. The population keeps what each
                 // member's standing depended on; it does not choose a source.
                 var check = await StrategyBuilderDiscoverySourceStability.CheckAsync(
-                    service, new StrategyBuilderDiscoveryStabilityRequest(request.Screen with { AsOf = result.AsOf }, request.Sources), ct).ConfigureAwait(false);
+                    service, new StrategyBuilderDiscoveryStabilityRequest(effective, request.Sources), ct).ConfigureAwait(false);
                 if (check.Rows is null)
                     return StrategyBuilderProblem(StatusCodes.Status409Conflict, $"The shortlist could not be cross-checked against each source, so it was not frozen: {check.Error}");
                 if (!check.Complete)
@@ -370,6 +370,13 @@ public static partial class WorkstationEndpoints
             if (await store.GetPopulationAsync(scope.TenantId!, scope.CompanyId!, populationId, ct).ConfigureAwait(false) is not { } population)
                 return StrategyBuilderProblem(StatusCodes.Status404NotFound, "The research population was not found.");
 
+            // Economic-qualified research must not select a cohort using observations from the future.
+            // The ordinary retrospective comparison remains available, but it is not PIT qualification.
+            if (request.Backtest.Definition.Series.Any(series => series.EconomicInput is not null)
+                && (population.Screen.AsOf is not { } selectedAsOf || request.Backtest.From <= selectedAsOf))
+                return StrategyBuilderProblem(StatusCodes.Status409Conflict,
+                    "Economic-qualified population scans must start after the frozen screen date; a retrospective cohort cannot qualify as point-in-time research.");
+
             // A member is run under its symbol only while that symbol still names the security
             // that was selected; a reassigned ticker would silently backtest something else.
             var excluded = new List<StrategyBuilderPopulationExclusion>();
@@ -396,6 +403,9 @@ public static partial class WorkstationEndpoints
 
             var scan = await scans.ScanUniverseAsync(
                 new StrategyBuilderUniverseScanRequest(request.Backtest, new StrategyBuilderScanUniverse(Symbols: symbols), request.Objective), ct).ConfigureAwait(false);
+            if (population.Screen.AsOf is { } screenDate && request.Backtest.From <= screenDate)
+                scan = scan with { Warnings = [.. scan.Warnings ?? [], "The cohort was selected on or after the first replay date. This retrospective comparison is not prospective point-in-time qualification."] };
+            scan = scan with { Warnings = [.. scan.Warnings ?? [], .. population.Limitations] };
             return Results.Json(
                 new StrategyBuilderPopulationScanResponse(population.PopulationId, population.ContentHash, scan, excluded),
                 StrategyBuilderJsonContext.Default.StrategyBuilderPopulationScanResponse,

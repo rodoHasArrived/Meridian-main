@@ -108,6 +108,15 @@ XLSX, Parquet or Arrow. It owns format IO, formula-safe spreadsheet escaping and
 interpreting accounting records. Ledger-backed `ExportLedgerAsync` projections are extension methods
 compiled by `Meridian.Storage.Accounting`, keeping the primitives assembly independent of Ledger.
 
+The `arrow-feather` analysis profile preserves signed Int64 values and exactly admitted CLR
+decimals through Apache.Arrow 23.0.0 Decimal128/Decimal256 arrays. Numeric precision and scale
+are inferred from the complete column; a later unknown column or incompatible type fails the
+staged export instead of dropping or coercing values. Missing known fields remain null. The
+generated PyArrow loader checks schema/component attribution, widens compatible decimal columns
+and preserves nullable integers in pandas. Invariant text-table exports retain their supplied
+string schema. See the [exact Arrow acquisition assessment](../../docs/engineering/open-source-acquisition-2026-12-11/README.md)
+for supported ranges, consumer requirements and executed conformance evidence.
+
 The business adapters in the linked business folders (see the assembly-boundary paragraph above)
 compile into `Meridian.Storage.Accounting`; generic storage primitives remain in `Meridian.Storage`.
 
@@ -1885,9 +1894,14 @@ cash transactions, allocations, fees, projected cash flows, workflow audit, jour
 records, servicer reports, outbox records, and checkpoints use that connection and schema unless a
 legacy `MERIDIAN_DIRECT_LENDING_*` override is explicitly supplied.
 
-Direct-lending saves can also include projected ledger journals in the same database transaction as
-the loan event append. If the ledger append fails, the loan state, event, projection, and outbox
-write roll back together instead of leaving the books and loan record out of sync.
+Direct-lending saves can include projected journals in the loan transaction.
+For a remittance, the same transaction validates and consumes the current claim, applies
+the loan change and persists the event, journal, outbox and owner-unique receipt. A failed
+journal append rolls these writes back together. Migration 013 adds the versioned statement
+snapshot, claim and receipt tables and two compatibility views for the historical 005 keys.
+Do not write new statements into the separate 006 import tables. Reconcile competing history
+and confirm the original file digest before an explicit cutover.
+
 Direct-lending outbox polling claims pending messages with a PostgreSQL `FOR UPDATE SKIP LOCKED`
 update and moves `visible_after` forward as a short lease before returning work to a dispatcher.
 That keeps multiple hosted workers from processing the same message concurrently while still

@@ -45,7 +45,7 @@ const signed = (value: number | null) => formatDecimal(value, 2, { signed: true 
 const toneOf = (value: number | null | undefined) => (typeof value !== "number" || value === 0 ? "neutral" : value > 0 ? "success" : "danger");
 
 /** The parts every study response shares: why it did not run, what the service found, and what to weigh. */
-export function StudyNotices({ subject, error, validation, completed, stale, warnings, staleDetail = STUDY_STALE_DETAIL }: {
+export function StudyNotices({ subject, error, validation, completed, stale, warnings, staleTitle = STUDY_STALE_TITLE, staleDetail = STUDY_STALE_DETAIL }: {
   /** Names the study in headings, e.g. "sweep". */
   subject: string;
   error: string | null | undefined;
@@ -55,6 +55,7 @@ export function StudyNotices({ subject, error, validation, completed, stale, war
   stale: boolean;
   warnings: readonly string[] | null | undefined;
   /** What changed, when the study depends on more than the definition. */
+  staleTitle?: string;
   staleDetail?: string;
 }) {
   const blocking = validation.diagnostics.filter((diagnostic) => diagnostic.severity === "Error");
@@ -71,7 +72,7 @@ export function StudyNotices({ subject, error, validation, completed, stale, war
           {blocking.map((finding) => (finding.path ? `${finding.path}: ${finding.message}` : finding.message)).join(" ")}
         </Callout>
       ) : null}
-      {stale ? <Callout tone="warning" title={STUDY_STALE_TITLE}>{staleDetail}</Callout> : null}
+      {stale ? <Callout tone="warning" title={staleTitle}>{staleDetail}</Callout> : null}
       {validation.securityMasterAvailable === false ? (
         <Callout tone="warning" title={SECURITY_MASTER_UNAVAILABLE_TITLE}>
           This study did not check instruments against the Security Master and applied no recorded dividends or splits.

@@ -358,12 +358,7 @@ public sealed class StrategyBuilderDiscoveryStore
         var members = (result.Rows ?? []).Where(row => row.Shortlisted)
             .Select(row => new StrategyBuilderPopulationMember(row.IdentityKey, row.Symbol, row.SecurityId, row.Status, row.Rank.Position, row.Metrics))
             .ToArray();
-        var screenJson = JsonSerializer.Serialize(effectiveScreen, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryRequest);
-        var membersJson = string.Join("\n", members.Select(m => JsonSerializer.Serialize(m, StrategyBuilderJsonContext.Default.StrategyBuilderPopulationMember)));
-        // A population frozen without a cross-check hashes exactly as before; one with a check
-        // binds it to the hash, so the recorded check cannot be swapped without changing it.
-        if (sourceCheck is not null)
-            membersJson += "\n" + JsonSerializer.Serialize(sourceCheck, StrategyBuilderJsonContext.Default.StrategyBuilderPopulationSourceCheck);
+        var contentHash = PopulationContentHash(effectiveScreen, members, sourceCheck);
         var directory = Scope(_populations, tenantId, companyId);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -373,9 +368,7 @@ public sealed class StrategyBuilderDiscoveryStore
             var population = new StrategyBuilderResearchPopulation(
                 NewId(), Name(name, $"Population as of {result.AsOf:yyyy-MM-dd}"), _clock.GetUtcNow(), Actor(actor),
                 effectiveScreen, result.CriteriaHash, members,
-                Sha256Digest.ComputeUtf8(screenJson + "\n" + membersJson),
-                result.Limitations ?? [],
-                sourceCheck);
+                contentHash, result.Limitations ?? [], sourceCheck);
             await WriteAsync(directory, population.PopulationId, population, StrategyBuilderJsonContext.Default.StrategyBuilderResearchPopulation, ct).ConfigureAwait(false);
             return population;
         }
@@ -389,14 +382,35 @@ public sealed class StrategyBuilderDiscoveryStore
     public async Task<IReadOnlyList<StrategyBuilderResearchPopulation>> ListPopulationsAsync(string tenantId, string companyId, CancellationToken ct = default)
     {
         var populations = await ReadAllAsync(Scope(_populations, tenantId, companyId), StrategyBuilderJsonContext.Default.StrategyBuilderResearchPopulation, ct).ConfigureAwait(false);
-        return [.. populations.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.PopulationId, StringComparer.Ordinal)];
+        return [.. populations.Where(IsIntactPopulation).OrderByDescending(p => p.CreatedAt).ThenBy(p => p.PopulationId, StringComparer.Ordinal)];
     }
 
     /// <summary>One research population, or null.</summary>
-    public Task<StrategyBuilderResearchPopulation?> GetPopulationAsync(string tenantId, string companyId, string populationId, CancellationToken ct = default) =>
-        IsValidId(populationId)
-            ? ReadAsync(Path.Combine(Scope(_populations, tenantId, companyId), $"{populationId}.json"), StrategyBuilderJsonContext.Default.StrategyBuilderResearchPopulation, ct)
-            : Task.FromResult<StrategyBuilderResearchPopulation?>(null);
+    public async Task<StrategyBuilderResearchPopulation?> GetPopulationAsync(string tenantId, string companyId, string populationId, CancellationToken ct = default)
+    {
+        if (!IsValidId(populationId))
+            return null;
+        var population = await ReadAsync(Path.Combine(Scope(_populations, tenantId, companyId), $"{populationId}.json"),
+            StrategyBuilderJsonContext.Default.StrategyBuilderResearchPopulation, ct).ConfigureAwait(false);
+        return population is not null && population.PopulationId == populationId && IsIntactPopulation(population)
+            ? population : null;
+    }
+
+    private static bool IsIntactPopulation(StrategyBuilderResearchPopulation population) =>
+        population.Screen is not null && population.Members is not null && population.Limitations is not null
+        && Sha256Digest.FixedEquals(PopulationContentHash(population.Screen, population.Members, population.SourceCheck), population.ContentHash);
+
+    private static string PopulationContentHash(StrategyBuilderDiscoveryRequest screen, IReadOnlyList<StrategyBuilderPopulationMember> members,
+        StrategyBuilderPopulationSourceCheck? sourceCheck)
+    {
+        var screenJson = JsonSerializer.Serialize(screen, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryRequest);
+        var membersJson = string.Join("\n", members.Select(member => JsonSerializer.Serialize(member, StrategyBuilderJsonContext.Default.StrategyBuilderPopulationMember)));
+        // A population frozen without a cross-check hashes exactly as before; one with a check
+        // binds it to the hash, so the recorded check cannot be swapped without changing it.
+        if (sourceCheck is not null)
+            membersJson += "\n" + JsonSerializer.Serialize(sourceCheck, StrategyBuilderJsonContext.Default.StrategyBuilderPopulationSourceCheck);
+        return Sha256Digest.ComputeUtf8(screenJson + "\n" + membersJson);
+    }
 
     // ------------------------------------------------------------------ //
     //  Files                                                               //

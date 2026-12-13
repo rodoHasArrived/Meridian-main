@@ -198,6 +198,9 @@ public sealed partial class FundOperationsWorkspaceReadService
             accountSummaries,
             reconciliation,
             ct).ConfigureAwait(false);
+        var accountHeadline = await BuildAccountHeadlineAsync(
+            query, normalizedFundProfileId, selectedLedgerIds.Count, baseCurrency, asOf, accountProjections, ct)
+            .ConfigureAwait(false);
         var workspace = BuildWorkspaceSummary(
             normalizedFundProfileId,
             displayName,
@@ -206,7 +209,8 @@ public sealed partial class FundOperationsWorkspaceReadService
             accountSummaries,
             cashFinancing,
             reconciliation,
-            ledger);
+            ledger,
+            accountHeadline);
 
         return new FundOperationsWorkspaceDto(
             FundProfileId: normalizedFundProfileId,
@@ -243,12 +247,9 @@ public sealed partial class FundOperationsWorkspaceReadService
         IReadOnlyList<FundAccountSummary> accounts,
         CashFinancingSummary cashFinancing,
         ReconciliationSummary reconciliation,
-        FundLedgerSummary ledger)
+        FundLedgerSummary ledger,
+        FundAccountHeadlineDto accountHeadline)
     {
-        var totalEquity = cashFinancing.TotalEquity != 0m
-            ? cashFinancing.TotalEquity
-            : accounts.Sum(static account => account.NetAssetValue);
-
         var securityResolvedCount = ledger.TrialBalance.Count(static line => line.Security is not null);
         var securityMissingCount = ledger.TrialBalance.Count(static line =>
             !string.IsNullOrWhiteSpace(line.Symbol) &&
@@ -266,7 +267,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             TotalCash: cashFinancing.TotalCash,
             GrossExposure: cashFinancing.GrossExposure,
             NetExposure: cashFinancing.NetExposure,
-            TotalEquity: totalEquity,
+            TotalEquity: null,
             FinancingCost: cashFinancing.FinancingCost,
             PendingSettlement: cashFinancing.PendingSettlement,
             OpenReconciliationBreaks: reconciliation.OpenBreakCount,
@@ -275,7 +276,8 @@ public sealed partial class FundOperationsWorkspaceReadService
             TrialBalanceLineCount: ledger.TrialBalance.Count,
             SecurityResolvedCount: securityResolvedCount,
             SecurityMissingCount: securityMissingCount,
-            SecurityCoverageIssues: reconciliation.SecurityCoverageIssueCount);
+            SecurityCoverageIssues: reconciliation.SecurityCoverageIssueCount,
+            AccountHeadline: accountHeadline);
     }
 
     private async Task<GovernanceLifecycleProjectionDto> BuildGovernanceLifecycleProjectionAsync(

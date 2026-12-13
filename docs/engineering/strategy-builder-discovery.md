@@ -224,3 +224,14 @@ Saved screens and populations are stored as JSON under
 - Holdings joined into the screen itself as a restriction: the context is a separate read today.
 - Fixed-income and fund candidates in one cross-asset comparison: bonds stay in the bond
   workflow's contractual screen.
+
+## Receipt-bound economic research integration (Batch N)
+
+Frozen populations can be backtested with a composed definition containing an immutable economic
+series binding. The server verifies the population content hash and scope and uses the same
+receipt admission and universe qualification services as direct strategy scans. Incomplete economic
+coverage does not produce a qualifying rank. An economic-qualified scan must begin strictly after
+the retained screen date. An ordinary retrospective scan is labeled as such; the retained screen's
+limitations travel with its result. Copying symbols into an ordinary universe is not a retained
+population replay. Historical stored market bars still do not establish original knowledge-time
+availability, and a complete research scan grants no trading authority.
