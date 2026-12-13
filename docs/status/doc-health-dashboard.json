@@ -1,11 +1,11 @@
 {
-  "total_files": 1148,
+  "total_files": 1156,
   "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:c1e8eb3ab366718e2cbeb774a704f215cc052e9fb7af7fa0c2914e565f3ab279",
+  "signal_digest": "sha256:c62beb54fa0b1c5c1cfd9a9fb92b78fdf3e3353254dc87de3d2a5757e859def9",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -949,6 +949,13 @@
     },
     {
       "path": "benchmarks/BOTTLENECK_REPORT.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/Meridian.ArrowExport.Probe/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2838,6 +2845,41 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/acquisition-register.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/evidence/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/opportunity-portfolio.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/open-source-acquisition-2026-12-11/validation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/open-source-financial-technology-assessment-2026-12-07.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2930,6 +2972,13 @@
     },
     {
       "path": "docs/engineering/plans/financial-scenario-resilience.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/financial-technology-reuse.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3791,6 +3840,13 @@
     },
     {
       "path": "docs/operators/business-day-calendar-files.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/capital-posting-workpaper.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

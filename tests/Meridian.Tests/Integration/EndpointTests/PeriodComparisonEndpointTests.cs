@@ -104,4 +104,40 @@ public sealed class PeriodComparisonEndpointTests
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
+
+    [Theory]
+    [InlineData("/api/portfolio/cash-ladder?minimumCash=bad")]
+    [InlineData("/api/portfolio/cash-ladder/comparison?minimumCash=1e99")]
+    [InlineData("/api/portfolio/cash-ladder/comparison?minimumCash=0&minimumCash=500")]
+    public async Task CashLadder_InvalidThresholdCannotDefaultToZero(string route)
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewTrades, RegisterLedgerBackedLadder);
+        using var response = await app.GetTestClient().GetAsync(route);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CashLadder_UsesDeclaredThresholdAndSendsExactFundingAmount()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewTrades, RegisterLedgerBackedLadder);
+        var client = app.GetTestClient();
+        var ladder = await client.GetFromJsonAsync<JsonElement>("/api/portfolio/cash-ladder?minimumCash=1250.0001");
+        var summary = ladder.GetProperty("liquidity");
+        summary.GetProperty("additionalFundingRequired").GetString().Should().Be("0.0001");
+        summary.GetProperty("firstBreachDate").GetString().Should().Be(ladder.GetProperty("asOfDate").GetString());
+
+        var comparison = await client.GetFromJsonAsync<PeriodComparisonDto>("/api/portfolio/cash-ladder/comparison?minimumCash=1250.0001");
+        comparison!.Lines.Single(line => line.Key == "funding-gap").Current.Should().Be(0.0001m);
+    }
+
+    [Fact]
+    public async Task CashLadder_UnsupportedScopeSuppressesAllComparisonAmounts()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewTrades, RegisterLedgerBackedLadder);
+        var comparison = await app.GetTestClient().GetFromJsonAsync<PeriodComparisonDto>(
+            "/api/portfolio/cash-ladder/comparison?fundAccountId=synthetic");
+        comparison!.Status.Should().Be(PeriodComparisonStatus.Unavailable);
+        comparison.Lines.Should().BeEmpty();
+        comparison.Reason.Should().Contain("not fund-account scoped");
+    }
 }

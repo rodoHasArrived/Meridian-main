@@ -82,7 +82,7 @@ public sealed partial class AnalysisExportService
                 if (orderedRows.Count == 0)
                     await WriteEmptyTextArrowAsync(path, names, ct).ConfigureAwait(false);
                 else
-                    await WriteArrowFileAsync(path, orderedRows, new TimestampSettings(), ct).ConfigureAwait(false);
+                    await WriteArrowFileAsync(path, orderedRows, new TimestampSettings(), ct, preserveTextTypes: true).ConfigureAwait(false);
                 break;
         }
         return new ExportedFile
@@ -108,8 +108,8 @@ public sealed partial class AnalysisExportService
 
     private static async Task WriteEmptyTextArrowAsync(string path, string[] columns, CancellationToken ct)
     {
-        var schema = new Apache.Arrow.Schema(columns.Select(column => new Apache.Arrow.Field(column,
-            Apache.Arrow.Types.StringType.Default, nullable: true)), null);
+        var schema = CreateArrowSchema(columns.Select(column => new Apache.Arrow.Field(column,
+            Apache.Arrow.Types.StringType.Default, nullable: true)), preserveTextTypes: true);
         var arrays = columns.Select(_ => (Apache.Arrow.IArrowArray)new Apache.Arrow.StringArray.Builder().Build()).ToArray();
         using var batch = new Apache.Arrow.RecordBatch(schema, arrays, 0);
         await using var stream = File.Create(path);

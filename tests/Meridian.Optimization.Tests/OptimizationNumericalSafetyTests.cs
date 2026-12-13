@@ -30,7 +30,8 @@ public sealed class OptimizationNumericalSafetyTests
         (result.Variance!.Value / scale).Should().BeApproximately(0.8, 1e-12);
         result.Optimization.MatrixAnalysis!.Passed.Should().BeTrue();
         result.Optimization.MatrixAnalysis.RuntimeAssemblyVersion.Should().Be("5.0.0.0");
-        result.Optimization.VerificationScope.Should().Contain("optimality is solver-reported");
+        result.Optimization.Verification!.Optimality!.Passed.Should().BeTrue();
+        result.Optimization.VerificationScope.Should().Contain("numerical KKT");
     }
 
     [Theory]

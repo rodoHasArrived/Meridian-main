@@ -236,7 +236,7 @@ public sealed class OptimizationEngineTests
     public void ToleranceWithinVerificationBudget_IsAccepted()
     {
         var engine = new OptimizationEngine(new ScriptedBackend(_ =>
-            new BackendRun(BackendTermination.Optimal, [0.5, 0.5 + 1e-9], 0.0, "scripted-optimal", 1)));
+            new BackendRun(BackendTermination.Optimal, [0.5, 0.5 + 1e-9], 0.0, "scripted-optimal", 1) { Duals = new([0], [0, 0]) }));
         var problem = new OptimizationProblem(
             "within-tolerance",
             [new DecisionVariable("A", 0, 1), new DecisionVariable("B", 0, 1)],
