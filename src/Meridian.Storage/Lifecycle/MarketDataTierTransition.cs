@@ -100,6 +100,10 @@ public sealed class MarketDataTierTransitionLog
         try
         {
             await JsonlAppendWriter.AppendLinesAsync(_path, [line], ct).ConfigureAwait(false);
+            // A move can delete the original as soon as this append returns. Confirm both
+            // the log entry and the lifecycle directory, including after an interrupted creation.
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(Path.GetDirectoryName(_path)!, ct).ConfigureAwait(false);
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(_storageRoot, ct).ConfigureAwait(false);
         }
         finally
         {

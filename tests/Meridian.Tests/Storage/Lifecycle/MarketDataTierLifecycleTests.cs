@@ -4,6 +4,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage;
+using Meridian.Storage.Archival;
 using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Maintenance;
 using Meridian.Storage.Policies;
@@ -211,6 +212,27 @@ public sealed class MarketDataTierLifecycleTests : IDisposable
         report.ArchivedPartitionCount.Should().Be(0);
         report.Items.Should().BeEmpty();
         report.FailedTransitions.Should().ContainSingle(failed => failed.LogicalPath == "IBM/Trade/2024-01-02.jsonl" && failed.SourceRetained);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Move_WhenReceiptDirectorySyncFails_RetainsSource(bool lifecycle)
+    {
+        var source = WriteHotPartition("IBM", "{}\n");
+        var directory = lifecycle ? Path.Combine(_root, MarketDataLifecyclePaths.DirectoryName) : _root;
+        var previous = AtomicFileWriter.DirectorySyncFaultInjector.Value;
+        try
+        {
+            AtomicFileWriter.DirectorySyncFaultInjector.Value = path => path == directory ? ("fsync", 5) : null;
+            var result = await Migration().MigrateAsync(source, StorageTier.Warm, new MigrationOptions(DeleteSource: true, VerifyChecksum: true));
+            result.Success.Should().BeFalse();
+            File.Exists(source).Should().BeTrue();
+        }
+        finally
+        {
+            AtomicFileWriter.DirectorySyncFaultInjector.Value = previous;
+        }
     }
 
     [Fact]
