@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Ledger;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ledger;
@@ -38,6 +39,29 @@ public sealed class LedgerPeriodStatementsTests
             BuildFundLedger(),
             new DateTimeOffset(2025, 12, 31, 0, 0, 0, TimeSpan.Zero),
             new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(365)]
+    public void PeriodBuild_ReadsJournalOnceAndEachDistinctScopedBalanceOnce(int days)
+    {
+        var start = new DateTimeOffset(2025, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var end = start.AddDays(days);
+        var dimensions = new LedgerLineDimensionSet(EntityId: "entity-a");
+        var ledger = Substitute.For<IReadOnlyLedger>();
+        ledger.Journal.Returns(Array.Empty<JournalEntry>());
+        ledger.TrialBalanceAsOf(Arg.Any<DateTimeOffset>(), "account-a", dimensions)
+            .Returns(new Dictionary<LedgerAccount, decimal>());
+
+        var result = LedgerFinancialStatementBuilder.BuildForPeriod(ledger, start, end,
+            financialAccountId: "account-a", lineDimensions: dimensions);
+
+        _ = ledger.Received(1).Journal;
+        ledger.Received(1).TrialBalanceAsOf(start, "account-a", dimensions);
+        ledger.Received(1).TrialBalanceAsOf(end, "account-a", dimensions);
+        result.CashFlow!.NetCashFlow.Should().Be(0m);
+        result.PartnersCapital!.EndingCapital.Should().Be(0m);
+    }
 
     [Fact]
     public void CashFlow_ReconcilesBeginningToEndingCash()

@@ -1,5 +1,51 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms["SecurityAssetSpecificTerms"] {
+        +JsonElement Payload
+        +int SchemaVersion
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterChain["SecurityAssetSpecificTermsUpcasterChain"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline["SecurityAssetSpecificTermsUpcasterPipeline"] {
+        +SecurityAssetSpecificTermsUpcasterPipeline Instance
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster["SecurityAssetSpecificTermsV0ToCurrentUpcaster"] {
+        +SecurityAssetSpecificTermsV0ToCurrentUpcaster Instance
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind["SecurityAssetTermEditorKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermField["SecurityAssetTermField"] {
+        +string? AbsentReadDefault
+        +IReadOnlyList~string~ Aliases
+        +IReadOnlyList~string~ AllowedValues
+        +bool AuthoringEnabled
+        +bool CarriesUndeclaredValueVerbatim
+        +SecurityTermConventionKind Convention
+        +SecurityAssetTermVocabularyEscape? Escape
+        +string Key
+        +bool Required
+        +SecurityAssetTermRole Role
+        +int SinceTermsVersion
+        +SecurityAssetTermFieldType Type
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto["SecurityAssetTermFieldDefinitionDto"] {
+        +IReadOnlyList~string~ Aliases
+        +IReadOnlyList~string~ Choices
+        +SecurityAssetTermEditorKind Editor
+        +string FieldPath
+        +string Group
+        +string Key
+        +string Label
+        +int Order
+        +bool Required
+        +SecurityAssetTermRole Role
+        +bool ScalarEditable
+        +string Type
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldType["SecurityAssetTermFieldType"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFormModel["SecurityAssetTermFormModel"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityAssetTermRole["SecurityAssetTermRole"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityAssetTermUiHint["SecurityAssetTermUiHint"] {
@@ -377,58 +423,14 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityIdentifierNormalizer["SecurityIdentifierNormalizer"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityIdentityClaim["SecurityIdentityClaim"] {
-        +bool IsActive
-        +Guid SecurityId
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow["SecurityIncomeCashFlow"] {
-        +decimal AmountPerUnit
-        +SecurityIncomeComponent Component
-        +Guid CorpActId
-        +string Currency
-        +string EventType
-        +DateOnly ExDate
-        +bool IsIncome
-        +SecurityIncomeCashFlowKind Kind
-        +DateOnly PaymentDate
-        +DateOnly? RecordDate
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowGap["SecurityIncomeCashFlowGap"] {
-        +Guid CorpActId
-        +string EventType
-        +DateOnly ExDate
-        +string Reason
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowKind["SecurityIncomeCashFlowKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowProjector["SecurityIncomeCashFlowProjector"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto["SecurityIncomeCashFlowScheduleDto"] {
-        +DateTimeOffset AsOf
-        +string AssetClass
-        +SecurityCashFlowBehavior CashFlowBehavior
-        +IReadOnlyList~SecurityIncomeCashFlow~ Flows
-        +IReadOnlyList~SecurityIncomeCashFlowGap~ Gaps
-        +Guid SecurityId
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityIncomeComponent["SecurityIncomeComponent"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityInstrumentTermDto["SecurityInstrumentTermDto"] {
-        +IReadOnlyList~SecurityInstrumentTermDto~ Children
-        +string? DeclaredType
-        +string Group
-        +bool IsDeclared
-        +string JsonType
-        +string Key
-        +string Label
-        +string Path
-        +string? RawJson
-        +bool Required
-        +string? Role
-        +SecurityInstrumentTermState State
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityInstrumentTermState["SecurityInstrumentTermState"] {
-    }
+    Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
+    Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldType
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermRole
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermVocabularyEscape
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermRole
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermUiHint --> Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind
     Meridian_Contracts_SecurityMaster_SecurityAssetTermsCodecBindings --> Meridian_Contracts_SecurityMaster_SecurityClassCodecBinding
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityDetailDto
@@ -451,6 +453,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityDetailDto --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition --> Meridian_Contracts_SecurityMaster_SecurityEconomicDispositionKind
+    Meridian_Contracts_SecurityMaster_SecurityEconomicTermsV2ToAssetSpecificTermsUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
     Meridian_Contracts_SecurityMaster_SecurityFactorDriftReport --> Meridian_Contracts_SecurityMaster_SecurityFactorDriftRow
     Meridian_Contracts_SecurityMaster_SecurityFactorDriftRow --> Meridian_Contracts_SecurityMaster_SecurityFactorDriftDate
     Meridian_Contracts_SecurityMaster_SecurityFactorHistoryConflict --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
@@ -459,9 +462,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint --> Meridian_Contracts_SecurityMaster_SecurityFactorSource
     Meridian_Contracts_SecurityMaster_SecurityForwardCurve --> Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint
     Meridian_Contracts_SecurityMaster_SecurityIdentifierDto --> Meridian_Contracts_SecurityMaster_SecurityIdentifierKind
-    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowKind
-    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow --> Meridian_Contracts_SecurityMaster_SecurityIncomeComponent
-    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto --> Meridian_Contracts_SecurityMaster_SecurityCashFlowBehavior
-    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow
-    Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowGap
-    Meridian_Contracts_SecurityMaster_SecurityInstrumentTermDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermState

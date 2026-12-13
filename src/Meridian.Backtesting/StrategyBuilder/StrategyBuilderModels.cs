@@ -237,7 +237,8 @@ public sealed record StrategyBuilderBacktestResponse(
     ComposedTradeSignificance? TradeSignificance = null,
     IReadOnlyList<StrategyBuilderRegimeResult>? Regimes = null,
     IReadOnlyList<StrategyBuilderDataSource>? DataSources = null,
-    ResearchWorkingSetEvidence? WorkingSet = null)
+    ResearchWorkingSetEvidence? WorkingSet = null,
+    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null)
 {
     internal IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
     // The replay can see more bars than the journal has sessions. Never infer this from warning text.

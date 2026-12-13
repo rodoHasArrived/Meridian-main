@@ -40,7 +40,8 @@ public sealed record StrategyBuilderUniverseScanRow(
     IReadOnlyDictionary<string, string> Symbols,
     StrategyBuilderResearchRun Run,
     double? Coverage = null,
-    int DataWarnings = 0);
+    int DataWarnings = 0,
+    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null);
 
 /// <summary>Result of a universe scan.</summary>
 /// <param name="Validation">Findings about the definition as posted.</param>
@@ -106,7 +107,8 @@ public sealed record StrategyBuilderSignalScanRow(
     DateOnly? LastBarDate = null,
     IReadOnlyDictionary<string, double?>? Series = null,
     IReadOnlyList<StrategyBuilderRuleSignal>? Rules = null,
-    string? Error = null);
+    string? Error = null,
+    IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null);
 
 /// <summary>Result of a signal scan.</summary>
 /// <param name="Validation">Findings about the definition as posted.</param>

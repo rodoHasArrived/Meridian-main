@@ -19,8 +19,21 @@ public static partial class LedgerFinancialStatementBuilder
         if (asOf < periodStart)
             throw new ArgumentException("As-of timestamp cannot precede the period start.", nameof(asOf));
 
+        // Standalone income has a single consumer, so keep its journal selection streaming.
+        var entries = ledger.Journal.Where(entry => entry.Timestamp > periodStart && entry.Timestamp <= asOf);
+        return BuildPeriodIncome(entries, periodStart, asOf, chart, financialAccountId, lineDimensions);
+    }
+
+    private static LedgerIncomeStatement BuildPeriodIncome(
+        IEnumerable<JournalEntry> entries,
+        DateTimeOffset periodStart,
+        DateTimeOffset asOf,
+        ChartOfAccounts? chart,
+        string? financialAccountId,
+        LedgerLineDimensionSet? lineDimensions)
+    {
         var activity = new Dictionary<LedgerAccount, decimal>();
-        foreach (var entry in PeriodEntries(ledger, periodStart, asOf))
+        foreach (var entry in entries)
         {
             if (IsClosingTransfer(entry, financialAccountId, lineDimensions))
                 continue;

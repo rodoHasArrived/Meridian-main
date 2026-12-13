@@ -92,12 +92,11 @@ public sealed partial class DeclarativeHistoricalDataProvider
             {
                 var providerSymbol = PresentSymbol(segment.ProviderSymbol);
                 var seenCursors = new HashSet<string>(StringComparer.Ordinal);
-                var segmentPages = 0;
                 string? cursor = null;
                 do
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (segmentPages >= actions.MaxPages || pages >= MaxAcquisitionPages)
+                    if (pages >= MaxAcquisitionPages || (actions.CursorPath is not null && pages >= actions.MaxPages))
                         return CorporateActionFetchResult.Incomplete(
                             $"{Name} reached its page limit before the provider finished the corporate-action history for {symbol}.",
                             rows.Count);
@@ -106,7 +105,6 @@ public sealed partial class DeclarativeHistoricalDataProvider
                         providerSymbol, segment.From, segment.To, cursor);
                     var body = await FetchPageAsync(url, symbol, "declarative-corporate-actions", ct).ConfigureAwait(false);
                     pages++;
-                    segmentPages++;
                     bytesReceived += body.Length;
                     pageDigests.Add(Sha256Digest.Compute(body));
                     if (bytesReceived > MaxAcquisitionBytes)
@@ -219,7 +217,7 @@ public sealed partial class DeclarativeHistoricalDataProvider
             EvidenceReference, types);
     }
 
-    private sealed record ActionCandidate(string Family, string Key, string Economics, CorporateActionCommand Command);
+    private sealed record ActionCandidate(string Family, string Key, string Economics, CorporateActionCommand? Command);
 
     private (List<CorporateActionCommand> Commands, List<CorporateActionFetchFailure> Failures, AdmissionTally Tally) AdmitCorporateActions(
         DeclarativeCorporateActionsSpec actions,
@@ -312,7 +310,10 @@ public sealed partial class DeclarativeHistoricalDataProvider
                 }
 
                 if (amount.State == CorporateActionObservationState.Neutral)
-                    continue; // A zero amount declares no distribution.
+                {
+                    candidates.Add(new ActionCandidate(family, key, "neutral", null));
+                    continue;
+                }
 
                 var currency = actions.Currency;
                 if (actions.CurrencyField is not null)
@@ -361,7 +362,10 @@ public sealed partial class DeclarativeHistoricalDataProvider
                 }
 
                 if (ratio.State == CorporateActionObservationState.Neutral)
-                    continue; // 1-for-1 declares no split.
+                {
+                    candidates.Add(new ActionCandidate(family, key, "neutral", null));
+                    continue;
+                }
 
                 economics = $"{from!.Value.ToString("G29", CultureInfo.InvariantCulture)}:{to!.Value.ToString("G29", CultureInfo.InvariantCulture)}";
                 command = new CorporateActionCommand(securityId,
@@ -385,6 +389,9 @@ public sealed partial class DeclarativeHistoricalDataProvider
             }
 
             var admitted = group.First();
+            // A neutral observation can contradict an event, but is never an action to apply.
+            if (admitted.Command is null)
+                continue;
             commands.Add(admitted.Command);
             if (admitted.Family == CashDividendScope)
                 tally.Dividends++;

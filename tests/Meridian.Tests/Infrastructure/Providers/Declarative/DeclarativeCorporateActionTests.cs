@@ -93,11 +93,11 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
         => $$"""{"events":[{{string.Join(",", rows)}}],"next":{{(next is null ? "null" : $"\"{next}\"")}}}""";
 
     private DeclarativeHistoricalDataProvider Activate(StubHandler handler, string id = "acme-ca", string definition = ActionsDefinition,
-        IDeclarativeConnectorEvidenceStore? store = null)
+        IDeclarativeConnectorEvidenceStore? store = null, DeclarativeInstrumentMappingConfig[]? windows = null)
     {
         var runtime = new DeclarativeConnectorRuntime(new DictionarySecretResolver(new Dictionary<string, string> { ["acme-api-key"] = Secret }),
             _ => handler, timeProvider: _clock, enableResilience: false, evidence: store);
-        var report = runtime.Discover([Instance(id)], Definitions(("acme.json", definition)));
+        var report = runtime.Discover([Instance(id) with { InstrumentMap = windows ?? [] }], Definitions(("acme.json", definition)));
         report.Failures.Should().BeEmpty();
         return runtime.Activate(report.Instances.Single(), out var failure)!.Also(_ => failure.Should().BeNull());
     }
@@ -251,6 +251,36 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
         var revision = await amended.FetchCorporateActionsAsync("ACME", SecurityId);
         revision.Status.Should().Be(CorporateActionFetchStatus.Complete);
         revision.Actions.Select(a => (a.SourceEventVersion, a.Amount)).Should().BeEquivalentTo(new[] { ("1", (decimal?)0.24m), ("2", (decimal?)0.25m) });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fetch_NeutralAndPositiveStatementsOfOneEventConflict(bool dividend)
+    {
+        var neutral = dividend ? Event("CD", "2026-02-07", cash: "0") : Event("FS", "2026-02-07", newShares: "1", oldShares: "1");
+        var action = dividend ? Event("CD", "2026-02-07", cash: "0.25") : Event("FS", "2026-02-07", newShares: "2", oldShares: "1");
+        var provider = Activate(StubHandler.Json(Events(null, neutral, action)));
+
+        var result = await provider.FetchCorporateActionsAsync("ACME", SecurityId);
+
+        result.Status.Should().Be(CorporateActionFetchStatus.Partial);
+        result.Failures.Should().ContainSingle(f => f.Code == "conflicting-observation");
+        result.Actions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Fetch_EnforcesOnePageBudgetAcrossIdentifierWindows()
+    {
+        var pages = 0;
+        var provider = Activate(new StubHandler(_ => StubHandler.Ok(Events(++pages % 2 == 1 ? "next" : null))),
+            windows: [new("ACME", "OLD", null, "2025-01-01"), new("ACME", "ACME", "2025-01-02", null)]);
+
+        var result = await provider.FetchCorporateActionsAsync("ACME", SecurityId);
+
+        result.Status.Should().Be(CorporateActionFetchStatus.Incomplete);
+        result.Observations.Should().BeEmpty();
+        pages.Should().Be(3);
     }
 
     [Fact]

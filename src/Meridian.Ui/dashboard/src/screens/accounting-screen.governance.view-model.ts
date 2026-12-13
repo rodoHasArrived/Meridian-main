@@ -92,6 +92,7 @@ import type {
   RuleDryRunResult,
   GeneratedPostingLine,
 } from "@/types";
+import { formatBoundPostingAccount, formatLedgerDimensionSet } from "./accounting-screen.posting-account-format";
 import { formatCount as formatCountValue, formatCurrencyAmount, sharedCurrency, VALUE_STATE_LABELS } from "@/lib/format";
 import { buildRulePromotionReceipt, rulePromotionSeparationReason, validateRulePromotionNotes } from "./accounting-screen.rule-promotion-review";
 
@@ -4505,6 +4506,7 @@ function buildAccountingRulesStudioJournalCandidateViewModel(
 
   return {
     title: "Journal draft candidate",
+    resolvedAccountRows: (result.resolvedAccounts ?? []).map(formatBoundPostingAccount),
     selectedRuleLabel: result.selectedRuleId
       ? `Selected rule ${result.selectedRuleId}${result.selectedRuleVersion ? ` version ${result.selectedRuleVersion}` : ""}`
       : "No selected posting rule",
@@ -4671,46 +4673,6 @@ function formatRuleDryRunMatch(match: AccountingRuleDryRunMatch): string {
   const reasons = match.explanations.length > 0 ? match.explanations.join("; ") : "No explanation returned.";
   const issues = match.validationIssues.length > 0 ? ` Issues: ${match.validationIssues.map((issue) => issue.code).join(", ")}.` : "";
   return `${match.displayName} ${state} at priority ${match.priority}. ${reasons}${issues}`;
-}
-
-function formatLedgerDimensionSet(dimensions?: PostingRule["scope"]): string[] {
-  if (!dimensions) {
-    return [];
-  }
-
-  const rows: string[] = [];
-  const scalarEntries: Array<[string, string | null | undefined]> = [
-    ["Fund", dimensions.fundId],
-    ["Entity", dimensions.entityId],
-    ["Sleeve", dimensions.sleeveId],
-    ["Strategy", dimensions.strategyId],
-    ["Investor", dimensions.investorId],
-    ["Capital account", dimensions.capitalAccountId],
-    ["Instrument", dimensions.instrumentId],
-    ["Tax lot", dimensions.taxLotId],
-    ["Cost center", dimensions.costCenterId],
-    ["Counterparty", dimensions.counterpartyId],
-    ["Agreement", dimensions.intercompanyAgreementId],
-    ["Agreement version", dimensions.intercompanyAgreementVersion == null ? null : String(dimensions.intercompanyAgreementVersion)],
-    ["Organization", dimensions.organizationId],
-    ["Portfolio", dimensions.portfolioId],
-    ["Book", dimensions.bookId],
-    ["Account", dimensions.accountId],
-    ["Customer", dimensions.customerId],
-    ["Vendor", dimensions.vendorId],
-    ["Project", dimensions.projectId]
-  ];
-  for (const [label, value] of scalarEntries) {
-    if (value) {
-      rows.push(`${label}: ${value}`);
-    }
-  }
-
-  for (const [key, value] of Object.entries(dimensions.externalGlDimensions ?? {})) {
-    rows.push(`External ${key}: ${value}`);
-  }
-
-  return rows;
 }
 
 function promotionTone(

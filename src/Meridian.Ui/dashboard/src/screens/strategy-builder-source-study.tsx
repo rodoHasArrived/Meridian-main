@@ -1,13 +1,16 @@
 // The source comparison study: the backtest rerun on each stored data source's bars alone, and
 // each pair of runs set against each other. It answers whether the result depends on which
 // provider's history was read. Like the other studies it records nothing.
-import { SourceImpact, DatasetScope } from "@/screens/strategy-builder-source-impact";
-import { useId, useMemo } from "react";
+import { SourceImpact, DatasetScope, SourceScope } from "@/screens/strategy-builder-source-impact";
+import { useId, useMemo, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
+import { Select } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { TextArea } from "@/components/ui/text-area";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { LocalDateText } from "@/components/ui/local-date-text";
-import { formatCount, formatDecimal } from "@/lib/format";
+import { formatCount, formatNumber } from "@/lib/format";
 import type {
   StrategyBuilderProviderComparison,
   StrategyBuilderProviderEntryDifference,
@@ -19,22 +22,62 @@ import { formatAmount, formatShare, NOT_AVAILABLE } from "@/screens/strategy-bui
 import { LabeledInput, RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-study-form";
 import { StudyNotices } from "@/screens/strategy-builder-study-results";
 import type { StrategyBuilderStudiesState } from "@/screens/strategy-builder-studies.state";
-import { formatBasisPoints } from "@/screens/strategy-builder-studies.view-model";
 import {
   agreementSummary,
   CAUSE_LABELS,
   describeRunStatus,
   MAX_PRICE_TOLERANCE_BASIS_POINTS,
+  priceFindings,
   sourceStudyHeadline
 } from "@/screens/strategy-builder-source-study.view-model";
 
-const signed = (value: number | null | undefined) => formatDecimal(value ?? null, 2, { signed: true });
+const signed = (value: number | null | undefined) => formatNumber(value, {
+  signed: true, minimumFractionDigits: 2, maximumFractionDigits: 6,
+  notation: value && Math.abs(value) < 0.000001 ? "scientific" : "standard"
+});
+
+function SourceSelection({ studies }: { studies: StrategyBuilderStudiesState }) {
+  const id = useId();
+  const { sourceText, setSourceText, sourcePlan, providerSensitivity } = studies;
+  const found = providerSensitivity.result?.storedSources ?? [];
+  const names = (sourceText ?? "").split("\n").map(name => name.trim()).filter(Boolean);
+  return <fieldset className="min-w-0 space-y-2 text-sm">
+    <legend className="font-semibold">Sources to replay</legend>
+    <label className="flex items-center gap-2">
+      <input type="checkbox" checked={sourceText !== null} onChange={event => setSourceText(event.target.checked ? "" : null)} />
+      Choose a subset
+    </label>
+    <p id={id} className="text-xs leading-5 text-muted-foreground">
+      The baseline always uses every stored bar. Compare up to six sources. UNKNOWN means the source was unrecorded.
+      {sourceText !== null ? " Enter one name per line or select names from the last request." : " Run once to discover the stored names."}
+    </p>
+    {sourceText !== null ? <>
+      <TextArea id={id + "-names"} label="Source names" rows={3} value={sourceText} spellCheck={false}
+        aria-describedby={sourcePlan.error ? id + " " + id + "-error" : id} aria-invalid={!!sourcePlan.error}
+        onChange={event => setSourceText(event.target.value)} />
+      {sourcePlan.error && <p id={id + "-error"} role="status" className="text-xs text-danger">{sourcePlan.error}</p>}
+    </> : null}
+    {found.length > 0 && <div className="space-y-1">
+      <p className="text-xs text-muted-foreground">Stored sources from the last request · rechecked on every run</p>
+      <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto p-1">
+        {found.map(name => {
+          const selected = names.some(item => item.toUpperCase() === name);
+          return <Button key={name} className="max-w-full whitespace-normal break-all" type="button" size="sm" variant={selected ? "secondary" : "outline"}
+            aria-pressed={selected} onClick={() => setSourceText((selected
+              ? names.filter(item => item.toUpperCase() !== name) : [...names, name]).join("\n"))}>
+            {selected && <span aria-hidden="true">✓ </span>}{name}
+          </Button>;
+        })}
+      </div>
+    </div>}
+  </fieldset>;
+}
 
 export function SourceComparisonStudy({ studies }: { studies: StrategyBuilderStudiesState }) {
   const id = useId();
   const running = studies.running === "providerSensitivity";
   const { tolerancePlan } = studies;
-  const blocker = studies.sharedBlocker ?? (tolerancePlan.error ? "Fix the price tolerance." : null);
+  const blocker = studies.sharedBlocker ?? studies.sourcePlan.error ?? (tolerancePlan.error ? "Fix the price tolerance." : null);
   return (
     <div className="space-y-4">
       <p className="text-sm leading-6 text-muted-foreground">
@@ -43,13 +86,14 @@ export function SourceComparisonStudy({ studies }: { studies: StrategyBuilderStu
         instruments is not run, and no other source's bars are put in its place.
       </p>
       <StudyForm label="Source comparison settings" blocker={blocker} onRun={studies.runProviderSensitivity}>
+        <SourceSelection studies={studies} />
         <div className="max-w-xl">
           <LabeledInput id={`${id}-tolerance`} label="Price tolerance (bps)" value={studies.toleranceText} error={tolerancePlan.error}
             hint={`Two closes for the same day count as disputed when they differ by more than this. Between 0 and ${MAX_PRICE_TOLERANCE_BASIS_POINTS}.`}
             onChange={studies.setToleranceText} />
         </div>
         <StudyRunRow label="Compare sources" busyLabel="Comparing sources" running={running} blocker={blocker}
-          plan="One run on every stored bar, then one per source" />
+          plan={studies.sourceText === null ? "All stored sources" : "Selected sources only, plus the unrestricted baseline"} />
       </StudyForm>
       <RequestError title="The source comparison could not be run" error={studies.providerSensitivity.error} />
       {studies.providerSensitivity.result
@@ -78,12 +122,15 @@ export function SourceComparisonResults({ result, stale }: { result: StrategyBui
   return (
     <div className="min-w-0 space-y-4" data-testid="strategy-builder-source-results">
       <StudyNotices subject="source comparison" error={result.error} validation={result.validation} completed={completed} stale={stale}
+        staleTitle="Comparison inputs have changed"
+        staleDetail="Run again to apply the current sources, tolerance, backtest settings and definition."
         warnings={result.warnings} />
       {completed ? (
         <>
           <div data-testid="strategy-builder-source-headline">
-            <Callout tone={headline.tone} title={headline.title}>{headline.detail}</Callout>
+            <Callout tone={headline.tone} title={headline.title}><span className="text-foreground">{headline.detail}</span></Callout>
           </div>
+          <SourceScope stored={result.storedSources} selected={runs.map(run => run.source)} tolerance={result.priceToleranceBasisPoints} />
           {result.asStored ? (
             <p className="text-sm leading-6 text-muted-foreground" data-testid="strategy-builder-source-as-stored">
               On every stored bar, whatever its source, the run's net P&amp;L is {formatAmount(result.asStored.netPnl)}. That is what an
@@ -92,14 +139,39 @@ export function SourceComparisonResults({ result, stale }: { result: StrategyBui
           ) : null}
           <DenseDataTable ariaLabel="Result by data source" columns={runColumns} rows={runs} getRowId={(row) => row.source}
             emptyText="The stored bars carry no record of their source." />
-          {comparisons.length > 0 ? <DatasetScope identity={result.datasetIdentity} /> : null}
-          {comparisons.map((comparison) => (
-            <ComparisonSection key={`${comparison.first}|${comparison.second}`} comparison={comparison} tolerance={result.priceToleranceBasisPoints} />
-          ))}
+          <DatasetScope identity={result.datasetIdentity} />
+          {comparisons.length > 0 && <PairInvestigation comparisons={comparisons} tolerance={result.priceToleranceBasisPoints} />}
         </>
       ) : null}
     </div>
   );
+}
+
+function PairInvestigation({ comparisons, tolerance }: { comparisons: StrategyBuilderProviderComparison[]; tolerance: number }) {
+  const [filter, setFilter] = useState("all");
+  const matches = comparisons.filter(pair => {
+    if (filter === "disputed") return priceFindings(pair).disputed;
+    if (filter === "coverage") return priceFindings(pair).coverageGap;
+    if (filter === "sign") return pair.netPnlSignDiffers || pair.ruleContributionSignDiffers;
+    if (filter === "trades") return pair.agreement === "DifferentTrades";
+    return true;
+  });
+  return <div className="space-y-3">
+    <label className="block max-w-md text-sm">Show pairs
+      <Select value={filter} onChange={event => setFilter(event.target.value)}>
+        <option value="all">All compared pairs</option>
+        <option value="disputed">Disputed closes</option>
+        <option value="coverage">Missing or one-sided dates</option>
+        <option value="sign">P&amp;L or rule contribution changes sign</option>
+        <option value="trades">Different entry or exit decisions</option>
+      </Select>
+    </label>
+    <p role="status" className="text-xs text-muted-foreground">
+      Showing {matches.length} of {comparisons.length} pairs. Filters affect detail only.
+      A dispute requires a gap above tolerance relative to the absolute midpoint of both closes. The engine reports zero gap for a zero midpoint.
+    </p>
+    {matches.map(pair => <ComparisonSection key={JSON.stringify([pair.first, pair.second])} comparison={pair} tolerance={tolerance} />)}
+  </div>;
 }
 
 function ComparisonSection({ comparison, tolerance }: { comparison: StrategyBuilderProviderComparison; tolerance: number }) {
@@ -111,11 +183,11 @@ function ComparisonSection({ comparison, tolerance }: { comparison: StrategyBuil
     { id: "disputed", label: "Disputed days", numeric: true, sortValue: (row) => row.disputedDays, render: (row) => formatCount(row.disputedDays) },
     { id: "onlyFirst", label: `Only ${first}`, numeric: true, sortValue: (row) => row.onlyInFirst, render: (row) => formatCount(row.onlyInFirst) },
     { id: "onlySecond", label: `Only ${second}`, numeric: true, sortValue: (row) => row.onlyInSecond, render: (row) => formatCount(row.onlyInSecond) },
-    { id: "widest", label: "Widest difference", numeric: true, sortValue: (row) => row.largestDifferenceBasisPoints, render: (row) => row.largestDifferenceBasisPoints == null ? NOT_AVAILABLE : formatBasisPoints(row.largestDifferenceBasisPoints) },
+    { id: "widest", label: "Widest difference", numeric: true, sortValue: (row) => row.largestDifferenceBasisPoints, render: (row) => row.largestDifferenceBasisPoints == null ? NOT_AVAILABLE : `${row.largestDifferenceBasisPoints} bp` },
     {
       id: "widestDay", label: "On", sortValue: (row) => row.largestDifferenceDate,
       render: (row) => row.largestDifferenceDate
-        ? <span className="whitespace-normal"><LocalDateText value={row.largestDifferenceDate} />: {formatAmount(row.firstClose)} against {formatAmount(row.secondClose)}</span>
+        ? <span className="whitespace-normal"><LocalDateText value={row.largestDifferenceDate} />: {row.firstClose ?? NOT_AVAILABLE} against {row.secondClose ?? NOT_AVAILABLE}</span>
         : NOT_AVAILABLE
     }
   ], [first, second]);
@@ -137,8 +209,9 @@ function ComparisonSection({ comparison, tolerance }: { comparison: StrategyBuil
         <Badge variant={summary.tone}>{summary.label}</Badge>
       </div>
       <p className="text-sm leading-6 text-foreground">{summary.detail}</p>
+      <p className="text-sm"><strong>Price evidence</strong> · {priceFindings(comparison).label}</p>
       <SourceImpact pair={comparison} />
-      <DenseDataTable ariaLabel={`Closes compared, ${first} against ${second}, at a tolerance of ${formatBasisPoints(tolerance)}`}
+      <DenseDataTable ariaLabel={`Closes compared, ${first} against ${second}, at a tolerance of ${tolerance} bp`}
         columns={priceColumns} rows={comparison.prices} getRowId={(row) => row.alias} emptyText="No instrument to compare." />
       {oneSided > 0 ? (
         <>
@@ -148,7 +221,7 @@ function ComparisonSection({ comparison, tolerance }: { comparison: StrategyBuil
             <p className="text-xs leading-5 text-muted-foreground">The first {formatCount(listed)} of {formatCount(oneSided)} are listed.</p>
           ) : null}
           <p className="text-xs leading-5 text-muted-foreground">
-            The last column states what the two sources' bars show on the entry day. It does not prove why the rule fired on one and not the other.
+            The source evidence column states what the two sources' bars show on the entry day. It does not prove why the rule fired on one and not the other.
           </p>
         </>
       ) : null}

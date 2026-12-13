@@ -407,7 +407,7 @@ shared projections over browser-only or WPF-only product logic.
 ## Related docs
 
 - `src/Meridian.Ui.Shared/README.md`
-- `docs/status/contract-compatibility-matrix.md`
+- [Contract compatibility matrix](../../docs/reference/contract-compatibility-matrix.md)
 - `docs/reference/oms-ems-integration.md`
 - `docs/source/generated/source-module-index.md`
 

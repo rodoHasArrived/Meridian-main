@@ -16,6 +16,10 @@ outcomes with fixed reason codes and page counts. It distinguishes failed acquis
 successful empty listing while preserving existing `IOptionsChainProvider` signatures and fallback
 routing. Caller cancellation remains cancellation; exception messages must not contain credentials,
 request URLs or raw provider bodies.
+`OptionsChainCapabilities.DistinguishesEmptyFromUnavailable` defaults to false. Adapters declare it
+only when empty discovery lists and null chain snapshots prove exhausted successful acquisition.
+Alpaca, Polygon and synthetic options declare this contract; legacy empty returns remain unavailable
+to outcome-bearing consumers and cannot invalidate retained observations.
 
 `ProviderRateLimitDiagnosticSnapshot.QuotaUnit` identifies weighted credits versus requests.
 Optional daily usage, maximum, reset time and reset-policy fields preserve vendor account semantics

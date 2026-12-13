@@ -91,6 +91,7 @@ public static class HttpClientConfiguration
     public static IServiceCollection AddMarketDataHttpClients(this IServiceCollection services)
     {
         services.AddPolygonOptionsHttpClient().AddSharedResiliencePolicy();
+        services.AddAlpacaOptionsHttpClient();
 
         // Default client
         services.AddHttpClient(HttpClientNames.Default)
@@ -458,6 +459,7 @@ public static class HttpClientConfiguration
     {
         services.AddPolygonOptionsHttpClient()
             .AddSharedResiliencePolicyTracked(HttpClientNames.PolygonOptions, onStateChanged);
+        services.AddAlpacaOptionsHttpClient();
 
         // Default client
         services.AddHttpClient(HttpClientNames.Default)

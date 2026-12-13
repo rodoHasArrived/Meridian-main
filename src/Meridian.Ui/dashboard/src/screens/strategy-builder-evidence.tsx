@@ -31,7 +31,7 @@ import {
   shortRevision,
   type ThesisForm
 } from "@/screens/strategy-builder-evidence.view-model";
-import { DatasetScope, SourceImpact } from "@/screens/strategy-builder-source-impact";
+import { DatasetScope, SourceImpact, SourceScope } from "@/screens/strategy-builder-source-impact";
 import { NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
 
 const THESIS_FIELDS: Array<{ key: keyof ThesisForm; label: string; hint?: string; multiline: boolean }> = [
@@ -187,6 +187,8 @@ function RecordSection({ evidence }: { evidence: StrategyBuilderEvidenceState })
         Each button has the server run that research on revision <code className="font-mono">{shortRevision(evidence.revision)}</code> with
         the backtest and study settings entered above, and keeps the result. A record is never edited afterwards.
       </p>
+      <p className="break-words text-sm">Source comparison · {evidence.sourcePlan.error ?? evidence.sourcePlan.sources?.join(", ") ?? "All stored sources"}
+        {" · "}{evidence.sourceTolerance === null ? "Invalid tolerance" : `${evidence.sourceTolerance} bp`}. Recording runs a new study.</p>
       <div className="min-w-0 max-w-xl">
         <label htmlFor={`${id}-note`} className="mb-1 block text-xs font-medium text-muted-foreground">Note kept with the record (optional)</label>
         <Input id={`${id}-note`} value={evidence.note} autoComplete="off" error={Boolean(evidence.noteError)}
@@ -249,11 +251,11 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="ml-1.5">Run again</span>
         </Button>
-      ) : row.record.sourceAgreement?.comparisons.length ? (
+      ) : row.record.sourceAgreement ? (
         <Button type="button" size="sm" variant="outline" aria-expanded={selected === row.record.evidenceId}
-          aria-controls={detailId} aria-label={`Inspect paths recorded ${formatTimestamp(row.record.recordedAt)}`}
+          aria-controls={detailId} aria-label={`${selected === row.record.evidenceId ? "Hide" : "Inspect"} sources recorded ${formatTimestamp(row.record.recordedAt)}`}
           onClick={() => setSelected(selected === row.record.evidenceId ? null : row.record.evidenceId)}>
-          {selected === row.record.evidenceId ? "Hide paths" : "Inspect paths"}
+          {selected === row.record.evidenceId ? "Hide sources" : "Inspect sources"}
         </Button>
       ) : null
     }
@@ -269,8 +271,24 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
           <section aria-label="Recorded source paths" className="min-w-0 space-y-3">
             <h5 className="text-sm font-semibold">Recorded {formatTimestamp(entry.record.recordedAt)} · Revision {shortRevision(entry.record.definitionRevision)} · {describeApplicability(entry.applicability).label}</h5>
             <p className="text-sm"><LocalDateText value={entry.record.assumptions.from} /> to <LocalDateText value={entry.record.assumptions.to} /> · Historical simulation</p>
+            <SourceScope stored={study.storedSources} selected={study.sources.map(source => source.source)} tolerance={study.priceToleranceBasisPoints} />
             <DatasetScope identity={study.datasetIdentity} />
-            {study.comparisons.map((pair) => <SourceImpact key={JSON.stringify([pair.first, pair.second])} pair={pair} />)}
+            <ul aria-label="Recorded runs" className="flex flex-wrap gap-3 text-sm">
+              {study.sources.map(run => <li key={run.source} className="break-all">
+                <strong>{run.source}</strong> · {run.status === "IncompleteCoverage" ? "Incomplete coverage" : run.status}
+              </li>)}
+            </ul>
+            {study.comparisons.length === 0 && <p className="text-sm">No pair comparison was recorded. Two completed runs are needed.</p>}
+            {study.comparisons.map(pair => (
+              <div key={JSON.stringify([pair.first, pair.second])} className="space-y-1 text-sm">
+                <p><strong>{pair.first} against {pair.second}</strong> · {pair.sharedDays > 0
+                  ? `${pair.disputedDays} of ${pair.sharedDays} shared instrument-days disputed`
+                  : "No shared instrument-days"} · Only {pair.first} {pair.daysOnlyInFirst} · Only {pair.second} {pair.daysOnlyInSecond}
+                  {pair.netPnlSignDiffers && " · Net P&L changes sign"}
+                  {pair.ruleContributionSignDiffers && " · Rule contribution changes sign"}</p>
+                <SourceImpact pair={pair} />
+              </div>
+            ))}
           </section>
         ) : null}
       </div>

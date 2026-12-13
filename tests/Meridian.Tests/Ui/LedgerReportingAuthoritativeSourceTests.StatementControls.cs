@@ -96,7 +96,9 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
     {
         var (fixture, prior, capture) = await CaptureWithComparisonAsync();
         var retained = ReportingLedgerPopulationSnapshot.Decode(capture.Checkpoint);
-        var rows = ReportAmountBindingBuilder.DescribeStatementRows(retained);
+        ReportAmountBindingBuilder.TryReplayRetained(retained, out var pack).Should().BeTrue();
+        pack!.Signature.Should().Be(capture.CertifiedLedgerPresentation!.ReportPack.Signature);
+        var rows = ReportAmountBindingBuilder.DescribeStatementRows(retained, pack);
         var current = retained.ReportAmounts.Single(amount => amount.Label.EndsWith(" / Ending equity / Total", StringComparison.Ordinal)
             && !amount.Label.StartsWith("Comparative ", StringComparison.Ordinal));
         var comparative = retained.ReportAmounts.Single(amount => amount.Label.EndsWith(" / Ending equity / Total", StringComparison.Ordinal)
@@ -109,7 +111,7 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
         rows.Values.Where(row => row.Statement == "Partners' Capital").Should().NotBeEmpty()
             .And.OnlyContain(row => row.CapitalInvestorId == null, "the fixture's equity account names no investor");
 
-        var change = ReportLedgerAmountProvenanceService.RetainedChange("run-1", current, retained, capture.Checkpoint);
+        var change = ReportLedgerAmountProvenanceService.RetainedChange("run-1", current, retained, capture.Checkpoint, rows);
 
         change.Should().NotBeNull();
         change!.Basis.Should().Be("retained-comparative");
@@ -121,13 +123,47 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
         change.CloseSnapshotHashSha256.Should().Be(fixture.JournalStore.RetainedComparisonClose!.ContentHashSha256);
         change.PriorPassport.SubjectId.Should().Be($"report:run-1:{comparative.AmountId}");
         change.PriorPassport.Revision.Should().Be(capture.Checkpoint.CheckpointHash);
-        ReportLedgerAmountProvenanceService.RetainedChange("run-1", comparative, retained, capture.Checkpoint)
+        ReportLedgerAmountProvenanceService.RetainedChange("run-1", comparative, retained, capture.Checkpoint, rows)
             .Should().BeNull("a comparative row has no prior of its own");
         ReportAmountBindingBuilder.MatchesRetained(retained).Should().BeTrue("describing rows does not alter retained bindings");
         ReportAmountBindingBuilder.MatchesRetained(retained with
         {
             ReportAmounts = [.. retained.ReportAmounts.Select(amount => amount with { ComparativeAmountId = "x" })]
         }).Should().BeFalse("API-only fields must never be retained");
+    }
+
+    [Fact]
+    public async Task ComparativeListIndex_AgreesWithSinglePassportAndRejectsAmbiguousOrForeignMatches()
+    {
+        var (_, _, capture) = await CaptureWithComparisonAsync();
+        var retained = ReportingLedgerPopulationSnapshot.Decode(capture.Checkpoint);
+        var rows = ReportAmountBindingBuilder.DescribeStatementRows(retained);
+        var index = ReportLedgerAmountProvenanceService.IndexComparatives(retained);
+        index.Should().NotBeNull();
+        foreach (var amount in retained.ReportAmounts)
+        {
+            var direct = ReportLedgerAmountProvenanceService.Comparative(amount, retained, rows);
+            ReportLedgerAmountProvenanceService.Comparative(amount, retained, rows, index).Should().Be(direct);
+        }
+
+        var current = retained.ReportAmounts.Single(amount => rows.TryGetValue(amount.AmountId, out var row)
+            && row.RowKey == "equity" && row.ComparisonPeriodId is null);
+        var prior = ReportLedgerAmountProvenanceService.Comparative(current, retained, rows, index)!;
+        prior.Amount.Should().Be(125m);
+        var foreign = prior with { Scope = prior.Scope with { CompanyId = "other" } };
+        foreach (var amounts in new[]
+        {
+            retained.ReportAmounts.Add(foreign),
+            retained.ReportAmounts.Remove(prior),
+            retained.ReportAmounts.Replace(prior, foreign),
+            retained.ReportAmounts.Replace(prior, prior with { Currency = "EUR" })
+        })
+        {
+            var changed = retained with { ReportAmounts = amounts };
+            var changedIndex = ReportLedgerAmountProvenanceService.IndexComparatives(changed);
+            ReportLedgerAmountProvenanceService.Comparative(current, changed, rows, changedIndex).Should().BeNull();
+            ReportLedgerAmountProvenanceService.Comparative(current, changed, rows).Should().BeNull();
+        }
     }
 
     [Fact]
@@ -141,8 +177,10 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
             new ReportingAuthoritativeSourceCaptureIntent(DefaultReportingTemplateCatalog.FinancialStatementControlTemplateId));
         var retained = ReportingLedgerPopulationSnapshot.Decode(capture.Checkpoint);
 
+        var rows = ReportAmountBindingBuilder.DescribeStatementRows(retained);
+        ReportLedgerAmountProvenanceService.IndexComparatives(retained).Should().BeNull();
         retained.ReportAmounts.Should().OnlyContain(amount =>
-            ReportLedgerAmountProvenanceService.RetainedChange("run-1", amount, retained, capture.Checkpoint) == null);
+            ReportLedgerAmountProvenanceService.RetainedChange("run-1", amount, retained, capture.Checkpoint, rows) == null);
     }
 
     [Fact]

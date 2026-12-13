@@ -743,6 +743,8 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var refused = (await unknown.Content.ReadFromJsonAsync<StrategyBuilderProviderSensitivityResponse>(Json))!;
         refused.Runs.Should().BeNull();
+        refused.StoredSources.Should().Equal(stored);
+        refused.AsStored.Should().Be(single.Summary);
         refused.Error.Should().Contain("NOT-A-STORED-SOURCE").And.Contain(stored);
 
         var restricted = await client.PostAsJsonAsync($"{Base}/run-backtest", backtest with { BarSources = ["not-a-stored-source"] }, Json);
