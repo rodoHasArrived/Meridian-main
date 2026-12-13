@@ -1,11 +1,11 @@
 {
-  "total_files": 1169,
-  "orphaned_count": 346,
+  "total_files": 1173,
+  "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:3587667ddf41aca725e1fd702ab056be450ecc1e0cb40989ea9a0285decedf86",
+  "signal_digest": "sha256:ba7482f10878838981669fc1269748b6566b8725f703f62a675237125862cbb1",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -314,6 +314,7 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
+    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-13-institution-relationships.md",
     "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
@@ -4468,7 +4469,28 @@
       "stale": false
     },
     {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-13-institution-relationships.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financing-events-2026-12-13.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4525,6 +4547,13 @@
     },
     {
       "path": "docs/product/reviews/reporting-operating-model-2026-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/run-window-investigation-2026-12-13.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
