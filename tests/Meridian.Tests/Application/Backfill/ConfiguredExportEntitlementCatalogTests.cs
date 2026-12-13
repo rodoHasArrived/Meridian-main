@@ -39,7 +39,7 @@ public sealed class ConfiguredExportEntitlementCatalogTests
     [Fact]
     public void GetSnapshot_DropsUnreadableUseNamesInsteadOfGuessing()
     {
-        var catalog = Catalog(new HistoricalSourceDeclarationConfig("stooq", ["research", "resale", "1", ""]));
+        var catalog = Catalog(new HistoricalSourceDeclarationConfig("stooq", ["research", "resale", "1", "", "backtest,display", "+3"]));
 
         catalog.GetSnapshot()["stooq"].PermittedUses.Should().Equal(HistoricalDataUse.Research);
     }
@@ -63,11 +63,13 @@ public sealed class ConfiguredExportEntitlementCatalogTests
     }
 
     [Fact]
-    public void GetSnapshot_UnreadableConfiguration_DeclaresNothing()
+    public void GetSnapshot_UnreadableConfiguration_BlocksExportWithoutLeakingDetails()
     {
         var catalog = new ConfiguredExportEntitlementCatalog(() => throw new IOException("locked"));
 
-        catalog.GetSnapshot().Should().BeEmpty();
+        var read = () => catalog.GetSnapshot();
+        read.Should().Throw<InvalidOperationException>().WithMessage("Export usage rights are unavailable*")
+            .Which.Message.Should().NotContain("locked");
     }
 
     [Fact]

@@ -182,15 +182,23 @@ public static class ExportEndpoints
 
             var requestedSymbols = SplitCsv(symbols);
             var requestedEventTypes = SplitCsv(eventTypes);
-            var assessment = await exportService.AssessUsageRightsAsync(new ExportRequest
+            try
             {
-                Symbols = requestedSymbols.Length > 0 ? requestedSymbols : null,
-                EventTypes = requestedEventTypes.Length > 0 ? requestedEventTypes : new[] { "Trade", "BboQuote" },
-                StartDate = startDate ?? DateTime.UtcNow.AddDays(-7),
-                EndDate = endDate ?? DateTime.UtcNow,
-                IntendedUse = intendedUse
-            }, ct);
-            return Results.Json(assessment, jsonOptions);
+                var assessment = await exportService.AssessUsageRightsAsync(new ExportRequest
+                {
+                    Symbols = requestedSymbols.Length > 0 ? requestedSymbols : null,
+                    EventTypes = requestedEventTypes.Length > 0 ? requestedEventTypes : new[] { "Trade", "BboQuote" },
+                    StartDate = startDate ?? DateTime.UtcNow.AddDays(-7),
+                    EndDate = endDate ?? DateTime.UtcNow,
+                    IntendedUse = intendedUse
+                }, ct);
+                return Results.Json(assessment, jsonOptions);
+            }
+            catch (InvalidOperationException)
+            {
+                return Results.Json(new { error = "Export usage rights are unavailable. Check the backfill configuration and retry." },
+                    jsonOptions, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
         })
         .WithName("PreviewExportUsageRights").RequirePermission(UserPermission.ExportData)
         .Produces<ExportUsageRightsAssessment>(200)

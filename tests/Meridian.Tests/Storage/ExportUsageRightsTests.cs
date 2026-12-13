@@ -226,16 +226,19 @@ public sealed class ExportUsageRightsTests : IDisposable
         manifest.RootElement.GetProperty("usageRights").GetProperty("status").GetString().Should().Be("not-evaluated");
     }
 
-    [Fact]
-    public async Task ExportAsync_UnknownIntendedUse_FailsWithoutWriting()
+    [Theory]
+    [InlineData("resale")]
+    [InlineData("+3")]
+    [InlineData("backtest,display")]
+    public async Task ExportAsync_UnknownIntendedUse_FailsWithoutWriting(string use)
     {
         await WriteRecordsAsync("SPY.Trade.jsonl", ("vendor-a", 450.25m));
         var service = new AnalysisExportService(new StorageOptions { RootPath = _dataRoot }, entitlements: null);
 
-        var result = await service.ExportAsync(Request("resale"));
+        var result = await service.ExportAsync(Request(use));
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Contain("'resale' is not a use");
+        result.Error.Should().Contain($"'{use}' is not a use");
         Directory.Exists(_outputDir).Should().BeFalse();
     }
 
@@ -295,6 +298,20 @@ public sealed class ExportUsageRightsTests : IDisposable
         var source = manifest.RootElement.GetProperty("sources")[0];
         source.GetProperty("path").GetString().Should().Be(file);
         source.GetProperty("sizeBytes").GetInt64().Should().Be(new FileInfo(path).Length / 2);
+    }
+
+    [Fact]
+    public async Task ExportAsync_ConfigurationUnavailable_DoesNotAssumeInternalRights()
+    {
+        await WriteRecordsAsync("SPY.Trade.jsonl", ("vendor-a", 450.25m));
+        var catalog = new Meridian.Application.Backfill.ConfiguredExportEntitlementCatalog(() => throw new IOException("locked"));
+        var service = new AnalysisExportService(new StorageOptions { RootPath = _dataRoot }, catalog);
+
+        var result = await service.ExportAsync(Request("research"));
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Contain("usage rights are unavailable").And.NotContain("locked");
+        Directory.Exists(_outputDir).Should().BeFalse();
     }
 
     private ExportRequest Request(string? intendedUse, bool includeManifest = false) => new()

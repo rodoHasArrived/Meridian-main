@@ -332,7 +332,9 @@ host supplies a declared candidate for them. Cancellation propagates to the sour
 copies the selected inputs into a private temporary directory, checks every provider identity,
 and exports from those same copies. Allow temporary space for the selected input files.
 The service removes the copies when the request ends. Disabling acquisition leaves a connector's
-configured rights in force for retained records. Under `BySource`, it also checks the folder
+configured rights in force for retained records. An unreadable configuration blocks the export.
+Declare each retained source ID separately when the historical and streaming feeds use different
+names. Each permitted use must be a single named value. Under `BySource`, it also checks the folder
 identity. A folder can identify a record without a source. When the two disagree, both providers
 must permit the intended use. The service evaluates each provider against the declarations
 above (`ExportUsageRightsEvaluator`, fed by `ConfiguredExportEntitlementCatalog`):

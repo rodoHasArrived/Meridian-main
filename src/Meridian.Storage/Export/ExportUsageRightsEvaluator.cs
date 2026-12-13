@@ -55,7 +55,13 @@ public static class ExportUsageRightsEvaluator
 
     /// <summary>Parses an intended-use name; null when it is not a known use.</summary>
     public static HistoricalDataUse? ParseUse(string? value)
-        => string.IsNullOrWhiteSpace(value) || char.IsAsciiDigit(value.Trim()[0]) ? null : HistoricalSourceResolver.ParseUse(value);
+    {
+        var name = value?.Trim();
+        // Enum.TryParse also accepts signed numbers and comma-separated names whose
+        // combined value can denote a different use, including redistribution.
+        return Enum.TryParse<HistoricalDataUse>(name, true, out var use)
+            && string.Equals(name, Enum.GetName(use), StringComparison.OrdinalIgnoreCase) ? use : null;
+    }
 
     /// <summary>
     /// Evaluates the intended use against every contributing source.

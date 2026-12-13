@@ -10,8 +10,7 @@ namespace Meridian.Application.Backfill;
 /// <c>Backfill.SourceDeclarations</c> for built-in providers and each declarative connector instance's
 /// <c>permittedUses</c>. Configuration is read on every snapshot, so a changed declaration applies to the
 /// next export. A declaration never widens: unreadable use names are dropped, repeated declarations for
-/// one provider keep only the uses they share, and a configuration that cannot be read yields no
-/// declarations at all.
+/// one provider keep only the uses they share, and a configuration that cannot be read blocks export.
 /// </summary>
 public sealed class ConfiguredExportEntitlementCatalog : IExportEntitlementCatalog
 {
@@ -39,8 +38,8 @@ public sealed class ConfiguredExportEntitlementCatalog : IExportEntitlementCatal
         }
         catch (Exception ex)
         {
-            _log.Warning(ex, "Backfill configuration could not be read; every export source is treated as undeclared");
-            return snapshot;
+            _log.Warning(ex, "Cannot assess export rights because backfill configuration could not be read");
+            throw new InvalidOperationException("Export usage rights are unavailable. Check the backfill configuration and retry.");
         }
 
         foreach (var declaration in config?.SourceDeclarations ?? [])
@@ -64,7 +63,7 @@ public sealed class ConfiguredExportEntitlementCatalog : IExportEntitlementCatal
 
     private static HistoricalDataUse[] ParseUses(IEnumerable<string?> values)
         => values
-            .Select(static v => string.IsNullOrWhiteSpace(v) || char.IsAsciiDigit(v.Trim()[0]) ? null : HistoricalSourceResolver.ParseUse(v))
+            .Select(ExportUsageRightsEvaluator.ParseUse)
             .Where(static u => u is not null)
             .Select(static u => u!.Value)
             .Distinct()
