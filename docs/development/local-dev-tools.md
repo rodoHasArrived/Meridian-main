@@ -83,6 +83,14 @@ tests/Meridian.Tests/Meridian.Tests.csproj: 10 class(es), ~145 test(s)
   silently: both are reported.
 - Types no test names, and shared helpers in non-test projects (`Meridian.TestSupport`) that name a
   changed type, are listed as warnings: tests that reach the change through them are not in the ring.
+- Runs are grouped by the project that compiles each test file, not by its directory.
+  `Meridian.Tests` removes `@(StorageCoreTestSource)` and `@(ExecutionTestSource)`, so those classes
+  are filtered in `Meridian.Storage.Tests` and `Meridian.Execution.Tests`. Explicitly linked files
+  (`<Compile Include="..\Meridian.Tests\...">`) run in every project that links them. Ownership
+  expressions the scanner cannot evaluate are reported as warnings.
+- Each command uses the same warm `--profile session:checks-...` that `recommend-validation` selects,
+  so the first ring and the project check after it share incremental build outputs. `--fresh` uses
+  isolated outputs instead.
 - `--run` runs each command in turn through `buildctl test` (same locking, profiles and TRX skip
   summary) and stops at the first failing project. The filter shortens test execution only; the
   project still compiles in full.
