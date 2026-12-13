@@ -56,6 +56,12 @@ public sealed class SecurityFactorObservationKnownAtTests
         var diff = SecurityCashFlowReceiptDiffCalculator.Compare(SecurityCashFlowReceiptDiffTests.Receipt(before, after));
 
         diff.Status.Should().Be(SecurityCashFlowDiffStatus.Available);
+        diff.Timing!.AssetClass.Should().Be("StructuredCredit");
+        diff.Timing.BeforeKnownAt.Should().Be(KnownNovember1);
+        diff.Timing.AfterKnownAt.Should().Be(KnownNovember5);
+        diff.Timing.FactorChanges.Should().ContainSingle().Which.Should().Be(new SecurityFactorInputChange(October, 0.874m, 0.861m));
+        diff.Timing.PeakPrincipalDelta.Should().Be(13_000m);
+        diff.Timing.PeakDate.Should().Be(October);
         diff.Periods.Where(period => period.PaymentDate < October)
             .Should().NotBeEmpty().And.OnlyContain(period => period.Change == SecurityCashFlowPeriodChange.Unchanged,
                 "factors before October are the same in both runs");
