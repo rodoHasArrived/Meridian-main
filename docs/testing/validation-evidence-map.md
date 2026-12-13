@@ -118,5 +118,8 @@ missing paths. It establishes that named paths exist, not that the surrounding t
 `build/scripts/docs/check-doc-route-citations.py` does the same for `/api/...` routes cited in
 those lanes and in `docs/ai/claude`, with a baseline for intentional historical citations. Its
 suite, `tests/scripts/test_check_doc_route_citations.py`, asserts that the current tree has no new
-unresolved citations. A pass means some mapping matches the path; it does not establish the HTTP
-method, permission or behavior the document describes.
+unresolved citations and no method mismatches. Where a citation names a method (`POST /api/...`,
+or a method cell beside one route in a table), the method must be one mapped for that path,
+unless the resolver cannot see every mapping of the path. A pass means that a mapping matches the
+path and, where checked, the method. It does not establish the permission or behavior the
+document describes.
