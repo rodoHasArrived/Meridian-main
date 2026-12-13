@@ -297,7 +297,7 @@ public sealed class AccountingPolicyService : IAccountingPolicyService
         "equal on all of the above: ambiguous, nothing selected"
     ];
 
-    private static bool SameRank(AccountingPolicyDto left, AccountingPolicyDto right)
+    internal static bool SameRank(AccountingPolicyDto left, AccountingPolicyDto right)
         => ScopeSpecificity(left) == ScopeSpecificity(right)
            && left.IsDefault == right.IsDefault
            && left.EffectiveFrom == right.EffectiveFrom;

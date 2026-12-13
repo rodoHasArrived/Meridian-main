@@ -11,6 +11,10 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Ui.Shared
 
+The financing costs GET accepts `includeEvents=true` under the existing margin visibility
+and account ownership checks. Inclusive UTC event dates apply to the totals and their
+bounded evidence. Omit the option for the previous summary response.
+
 The research-lineage read on a retained Security Master impact preview requires both
 Security Master and Strategy access in the receipt's tenant and company. It returns matched
 backtest evidence, unknown coverage and a continuation when more records remain. Published-correction lookup verifies each
@@ -4604,7 +4608,10 @@ access.
   `slaBreached` and `ageHours` computed at read time.
 - **Cash-flow engine comparison:** `POST /api/security-master/cash-flows/shadow-compare`.
 - **Factor observations:** `GET` and `POST /api/security-master/{securityId}/factor-observations`.
-  Factor history reads observations first.
+  The recording response can be HTTP 202 if the append committed but case delivery is unconfirmed.
+  Read `GET .../factor-observations/recovery?take=50` and replay a missing case with
+  `POST .../factor-observations/recovery/{observationId}`. The existing factor-history response
+  includes same-date candidates and observed lineage. See the [recovery procedure](../../docs/domain/security.md#pool-factor-review-and-recovery).
 - **Entity master** (`SecurityMasterEndpoints.EntityMaster.cs`): `/api/entity-master/...`, with
   endpoint names prefixed `EntityMaster`.
 - **Status codes:** DirectLending maps `NegativeInterestUnsupported` to 422.

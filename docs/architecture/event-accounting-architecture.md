@@ -137,6 +137,26 @@ accounting-policy id and version, periods, close status and postings.
   permanent non-recognition, so neither is assumed). Postings without an economic-event identity stay
   an explicit unexplained residual. The books are never forced to agree. Each result records the
   policy versions the included postings were made under and a deterministic content hash.
+- **Economic-event coverage across books.** `LedgerEconomicEventCoverage` and
+  `LedgerEconomicEventCoverageService` (in `Meridian.Storage.Ledger`, served at
+  `GET /api/ledger/economic-event-coverage?fundProfileId=&fundStructureNodeId=&asOf=&requiredBookId=…`)
+  list every economic event posted in any book of one reporting entity at a cutoff, with each
+  book-specific posting's journal, source event, posting kind and the policy id/version it was made
+  under. Event identity is resolved exactly as the basis reconciliation resolves it; postings with no
+  event identity are counted per book as unattributed. The caller may declare the books that must
+  have posted each event (`requiredBookId`, repeatable). With no declaration every event is
+  `NotEvaluated`, because a basis may legitimately never recognize an event; with one, an event that
+  any required book has not posted by the cutoff is `Incomplete`, so a posting set that committed in
+  one book and failed in another stays visible instead of passing. Coverage compares which books
+  posted, never amounts, so books in different functional currencies are covered without
+  translation. Period-close `ClosingEntry` postings finalize one book's own period, so they are counted
+  per book and never reported as an event another book missed. Dedicated consolidation books on the
+  node (`consolidation-v1`…`v4`) are left out and named in `ExcludedConsolidationBookIds`; the endpoint
+  authorizes every book of the entity before reading and refuses the whole entity if any is
+  inaccessible. Required books outside the entity are refused, a population that changes between the
+  bracketed reads is `Unavailable`, and each result carries a deterministic content hash. The ledger
+  does not retain which books an event requires; that declaration remains the caller's (for example,
+  the targets of an `AccountingBasisProjectionSetService` request), and no output is blocked on it yet.
 
 ## Instrument-to-Journal Boundary
 
@@ -280,6 +300,22 @@ and fail closed:
   `explain_accounting_policy_resolution` MCP tool expose it read-only, with ledger read permission.
   They need a `fundProfileId` and omit policies scoped to other funds. Inspection confers no posting
   authority.
+- **Version comparison:** `AccountingPolicyVersionComparer`
+  (`src/Meridian.FinancialOperations/Ledger/AccountingPolicyVersionComparer.cs`) compares two retained
+  policy versions before a reviewer relies on the candidate. It reports policy field changes (basis,
+  scope, effective window, rule-pack version), added, removed and modified rules, whether each change
+  relaxes or tightens the approval, evidence and automatic-posting controls, and, for every source
+  event type either pack names (plus any requested), the rule `AccountingPolicyRuleSelector` would
+  select under each version and whether `RequireAutomaticPostingRule` would grant automatic posting.
+  Findings carry stable codes: `candidate-routing-ambiguous`, `candidate-duplicate-applicability`,
+  `routing-newly-unresolved` and `effective-window-tie` are critical (the candidate would refuse or
+  cannot deterministically route); `automatic-posting-granted`, `governance-relaxed`,
+  `rule-changed-without-new-version` (journal lineage records the rule version), `routes-to-catch-all`,
+  `candidate-backdated`, `effective-window-overlap` and `effective-window-gap` need review.
+  `GET /api/ledger/accounting-policies/comparison` and the `compare_accounting_policy_versions` MCP
+  tool expose it with ledger read permission; a version scoped to another fund is reported as not
+  found. The comparison activates nothing and never re-evaluates posted journals, which keep the
+  policy and rule versions they recorded.
 
 Not covered yet: the Postgres automated-posting grant store still applies its own exact-match rule
 check (the storage layer cannot reference `FinancialOperations`). The in-memory policy registry is

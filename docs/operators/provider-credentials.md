@@ -2,7 +2,7 @@
 title: Provider Credential Operations
 status: active
 owner: core-team
-reviewed: 2026-12-07
+reviewed: 2026-12-13
 audience: operators
 ---
 
@@ -405,6 +405,66 @@ positions, execution history and reconciliation feed are unaffected. A connectio
 orders must be in `Paper` or `Live` mode. Setup from a paper, sandbox, live or production
 environment already selects those modes; a brokerage connection created with no environment is
 `ReadOnly`.
+
+## Institutions and same-institution backups
+
+One institution is often reached through more than one connection: a trading gateway and a
+statement service, a paper login and a live login, or two accounts. Meridian treats connections as
+one institution only when you state the same institution on each of them. It never infers this
+from the provider, the display name or the account number.
+
+In the browser, open **Settings**, select an owned connection in the provider's credential editor,
+and open **Institution and related connections**. The same view is at
+`GET /api/provider-routing/institutions` (requires credential-management permission; it lists only
+the signed-in tenant's connections). It shows:
+
+- the institution the connection states, and the other connections that state it;
+- each account reached there, once, with the connections that reach it;
+- which connection provides each capability, and which capabilities send instructions;
+- for every backup a binding lists, whether routing would use it and why not.
+
+To state or correct the institution, type it in the **Institution** field and choose **Save
+institution**; clear the field to remove it. This changes the label only (the account, credentials,
+mode and bindings are untouched) and needs credential, provider and configuration administration.
+The API is `PUT /api/provider-routing/connections/{connectionId}/institution`. Case and spacing are
+ignored when labels are compared; any other difference ("IBKR" and "Interactive Brokers") is a
+different institution. A retired connection keeps the label it was retired with.
+
+### What `SameInstitutionOnly` does
+
+`SameInstitutionOnly` is the default policy for reconciliation feeds and can be configured for
+other capabilities. When the primary connection is unreachable, routing uses a backup listed on
+the binding only if all of these hold:
+
+| Check | Why |
+| --- | --- |
+| Both connections state the same institution | A backup at another institution is another counterparty's data. |
+| Both name the same external account, or neither names one | Otherwise the answer would describe a different account. Account identifiers are compared exactly. |
+| Neither is paper while the other is live, and their credential environments match. If only one states an environment they do not match; if neither does, a paper connection matches only another paper connection | Simulated and production evidence are never substituted for each other. |
+| Both belong to the same tenant | One owner's connection never stands in for another's. |
+
+A backup that fails a check is not used, and the route preview names the check under skipped
+candidates. If no backup qualifies, an unreachable primary is not routed at all. A backup is used
+only while its primary is unreachable: it does not take over because the primary is not production
+ready or is waiting for approval.
+
+Before this release `SameInstitutionOnly` behaved exactly like `NoAutomaticFailover`: no backup was
+ever used. If a binding under this mode lists backups, check the view above to see which of them
+now qualify. `SameInstitutionOnly` is weaker than `NoAutomaticFailover`, so a binding can no longer
+use it to override a `NoAutomaticFailover` policy on an account capability; an override saved
+earlier is ignored and the decision reasons say so.
+
+The view also marks a backup as not used when its primary is disabled or does not offer the
+capability, when the backup is disabled or does not offer it, and when the policy requires a
+production-ready connection that the backup is not.
+
+Routing for a signed-in tenant does not yet observe that tenant's connection health: the default
+host reports it as unknown, which routing treats as reachable. On that host a tenant's route never
+fails over, so "used when the primary is unreachable" describes the policy. A route with no tenant,
+or a host with an ownership-aware health source, does fail over.
+
+The view is Meridian's configuration. It is not evidence of what the institution permits, holds or
+owes, and it reports no balance, exposure or health.
 
 ## Custom REST sources and paging
 

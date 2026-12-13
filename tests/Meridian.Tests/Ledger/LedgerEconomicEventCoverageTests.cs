@@ -1,0 +1,306 @@
+using FluentAssertions;
+using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Ledger;
+using Meridian.Ledger;
+using Meridian.Storage.Ledger;
+
+namespace Meridian.Tests.Ledger;
+
+/// <summary>
+/// Economic-event coverage across the books of one synthetic reporting entity. Every amount and
+/// "policy" is a hypothetical test treatment chosen to separate books; none states what GAAP, a
+/// statutory framework or a tax code requires.
+/// </summary>
+public sealed class LedgerEconomicEventCoverageTests
+{
+    private const string Fund = "synthetic-coverage-fund";
+    private static readonly Guid Entity = Guid.Parse("7d4f3c8e-0000-4000-8000-0000000000c1");
+    private static readonly DateTimeOffset Trade = new(2026, 6, 10, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset AsOf = new(2026, 6, 30, 23, 59, 59, TimeSpan.Zero);
+    private static readonly LedgerAccount Investments = new("Assets:Investments", LedgerAccountType.Asset);
+    private static readonly LedgerAccount Cash = new("Assets:Cash", LedgerAccountType.Asset);
+    private static readonly LedgerAccount UnrealizedGain = new("Revenue:UnrealizedGain", LedgerAccountType.Revenue);
+
+    // Fixture A — one purchase event, consumed by two books, recorded once with two book postings.
+    [Fact]
+    public void SharedEvent_IsOneEventWithOnePostingPerBook()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+
+        var result = Evaluate([(primary, [Posting(primary, purchase, 100m)]), (gaap, [Posting(gaap, purchase, 100m)])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+        var item = result.Events.Should().ContainSingle().Subject;
+        item.EventKeyKind.Should().Be(LedgerEconomicEventKeyKindDto.SourceEvent);
+        item.EventKey.Should().Be(purchase.ToString("D"));
+        item.PostedBookIds.Should().BeEquivalentTo([primary.LedgerBookId, gaap.LedgerBookId]);
+        item.Postings.Select(p => p.JournalEntryId).Should().OnlyHaveUniqueItems("each book keeps its own posting identity");
+        item.Postings.Select(p => p.AccountingBasis).Should().BeEquivalentTo([AccountingBasisKindDto.Primary, AccountingBasisKindDto.Gaap]);
+        result.CompleteEventCount.Should().Be(1);
+    }
+
+    // Partial posting failure — the GAAP posting of a two-book set never committed.
+    [Fact]
+    public void PartiallyCommittedSet_IsIncomplete_AndNamesTheMissingBook()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var both = Guid.NewGuid();
+        var primaryOnly = Guid.NewGuid();
+
+        var result = Evaluate(
+            [(primary, [Posting(primary, both, 100m), Posting(primary, primaryOnly, 40m)]), (gaap, [Posting(gaap, both, 100m)])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete);
+        result.IncompleteEventCount.Should().Be(1);
+        var partial = result.Events.Single(e => e.EventKey == primaryOnly.ToString("D"));
+        partial.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete);
+        partial.MissingRequiredBookIds.Should().Equal(gaap.LedgerBookId);
+        partial.PostedBookIds.Should().Equal(primary.LedgerBookId);
+        result.Events.Single(e => e.EventKey == both.ToString("D")).Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+    }
+
+    // A basis that never recognizes an event is not "missing" unless the caller says it is required.
+    [Fact]
+    public void WithoutDeclaredRequirement_NothingIsTreatedAsMissing()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var cash = Book(AccountingBasisKindDto.Cash);
+        var accrual = Guid.NewGuid();
+
+        var undeclared = Evaluate([(primary, [Posting(primary, accrual, 5m)]), (cash, [])], []);
+        var primaryOnlyRequired = Evaluate([(primary, [Posting(primary, accrual, 5m)]), (cash, [])], [primary.LedgerBookId]);
+
+        undeclared.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.NotEvaluated);
+        undeclared.RequirementDeclared.Should().BeFalse();
+        undeclared.Events.Should().ContainSingle().Which.MissingRequiredBookIds.Should().BeEmpty();
+        undeclared.Reason.Should().Contain("not treated as missing");
+        primaryOnlyRequired.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete,
+            "the Cash book was not declared as required, so its absence is not a coverage failure");
+        primaryOnlyRequired.Books.Single(b => b.LedgerBookId == cash.LedgerBookId).Required.Should().BeFalse();
+    }
+
+    // Fixture B — measurement differs ($100 vs $110), but coverage compares books, not amounts.
+    [Fact]
+    public void DifferentMeasurement_DoesNotAffectCoverage()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+
+        var result = Evaluate([(bookA, [Posting(bookA, purchase, 100m)]), (bookB, [Posting(bookB, purchase, 110m)])],
+            [bookA.LedgerBookId, bookB.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+    }
+
+    // Fixture E — postings keep the policy version they were made under after the book is revised.
+    [Fact]
+    public void PolicyRevision_PostingsStayAttributedToTheVersionTheyWereMadeUnder()
+    {
+        var gaapV1 = Book(AccountingBasisKindDto.Gaap, "synthetic-v1");
+        var earlier = Guid.NewGuid();
+        var posting = Posting(gaapV1, earlier, 100m);
+        var gaapV2 = gaapV1 with { AccountingPolicyVersion = "synthetic-v2" };
+        var later = Guid.NewGuid();
+        var laterPosting = Posting(gaapV2, later, 20m);
+
+        var result = Evaluate([(gaapV2, [posting, laterPosting])], [gaapV2.LedgerBookId]);
+
+        result.Books.Single().AccountingPolicyVersion.Should().Be("synthetic-v2");
+        result.Events.Single(e => e.EventKey == earlier.ToString("D")).Postings.Single().AccountingPolicyVersion.Should().Be("synthetic-v1");
+        result.Events.Single(e => e.EventKey == later.ToString("D")).Postings.Single().AccountingPolicyVersion.Should().Be("synthetic-v2");
+    }
+
+    // Multiple currencies — books in different functional currencies are covered, since no amount is compared.
+    [Fact]
+    public void BooksInDifferentCurrencies_AreCoveredWithoutTranslation()
+    {
+        var usd = Book(AccountingBasisKindDto.Primary);
+        var eur = Book(AccountingBasisKindDto.Statutory) with { BaseCurrency = "eur" };
+        var purchase = Guid.NewGuid();
+
+        var result = Evaluate([(usd, [Posting(usd, purchase, 100m)]), (eur, [Posting(eur, purchase, 92m)])],
+            [usd.LedgerBookId, eur.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+        result.Books.Select(b => b.BaseCurrency).Should().BeEquivalentTo(["USD", "EUR"]);
+    }
+
+    // Execution fills are the identity both books share even though each book stamps its own source event.
+    [Fact]
+    public void FillPostings_ShareTheFillIdentityAcrossBookScopedSourceEvents()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var fill = Guid.NewGuid();
+
+        var result = Evaluate(
+            [(primary, [Posting(primary, Guid.NewGuid(), 100m, fill)]), (gaap, [Posting(gaap, Guid.NewGuid(), 100m, fill)])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        var item = result.Events.Should().ContainSingle().Subject;
+        item.EventKeyKind.Should().Be(LedgerEconomicEventKeyKindDto.Fill);
+        item.EventKey.Should().Be(fill.ToString("D"));
+        item.Postings.Select(p => p.SourceEventId).Should().OnlyHaveUniqueItems();
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+    }
+
+    [Fact]
+    public void PostingsWithoutEventIdentity_AreCountedAsUnattributed_AndNeverAssignedToAnEvent()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+
+        var result = Evaluate([(primary, [Posting(primary, null, 7m), Posting(primary, Guid.NewGuid(), 1m)])], []);
+
+        var book = result.Books.Single();
+        book.JournalCount.Should().Be(2);
+        book.UnattributedJournalCount.Should().Be(1);
+        result.Events.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void PostingsAfterTheCutoff_AreNotCoverage()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+
+        var result = Evaluate(
+            [(primary, [Posting(primary, purchase, 100m)]), (gaap, [Posting(gaap, purchase, 100m, at: AsOf.AddDays(1))])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete);
+        result.Books.Single(b => b.LedgerBookId == gaap.LedgerBookId).JournalCount.Should().Be(0);
+    }
+
+    // Incorrect book identifiers and books of another entity are refused, not mixed in.
+    [Fact]
+    public void UnknownRequiredBook_IsRefused()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+
+        var act = () => Evaluate([(primary, [])], [Guid.NewGuid()]);
+
+        act.Should().Throw<ArgumentException>().WithMessage("*not books of this reporting entity*");
+    }
+
+    [Fact]
+    public void BookOfAnotherEntity_IsRefused()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var other = Book(AccountingBasisKindDto.Gaap) with { FundStructureNodeId = Guid.NewGuid() };
+
+        var act = () => Evaluate([(primary, []), (other, [])], []);
+
+        act.Should().Throw<ArgumentException>().WithMessage("*different reporting entity*consolidation*");
+    }
+
+    // Missing basis — a journal read for a book on another basis is a source failure, not coverage.
+    [Fact]
+    public void JournalOnAnotherBasis_IsASourceFailure()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var misfiled = Posting(gaap, Guid.NewGuid(), 10m);
+
+        var act = () => Evaluate([(primary, [misfiled])], []);
+
+        act.Should().Throw<InvalidDataException>().WithMessage("*basis*");
+    }
+
+    // A closing entry finalizes one book's own period; it must not look like an event the other book missed.
+    [Fact]
+    public void ClosingEntries_AreCountedPerBook_AndNeverReportedAsMissingEvents()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var close = Posting(primary, Guid.NewGuid(), 3m) with { PostingKind = LedgerPostingKindDto.ClosingEntry };
+
+        var result = Evaluate([(primary, [Posting(primary, purchase, 100m), close]), (gaap, [Posting(gaap, purchase, 100m)])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+        result.Events.Should().ContainSingle();
+        var primaryBook = result.Books.Single(b => b.LedgerBookId == primary.LedgerBookId);
+        primaryBook.JournalCount.Should().Be(2);
+        primaryBook.ClosingEntryJournalCount.Should().Be(1);
+    }
+
+    [Fact]
+    public void RequiredBookWithNoPostings_IsMissingFromEveryEvent()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var tax = Book(AccountingBasisKindDto.Tax);
+
+        var result = Evaluate([(primary, [Posting(primary, Guid.NewGuid(), 10m), Posting(primary, Guid.NewGuid(), 20m)]), (tax, [])],
+            [primary.LedgerBookId, tax.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete);
+        result.Events.Should().HaveCount(2).And.OnlyContain(e => e.MissingRequiredBookIds.SequenceEqual(new[] { tax.LedgerBookId }));
+        result.Books.Single(b => b.LedgerBookId == tax.LedgerBookId).JournalCount.Should().Be(0);
+    }
+
+    // Consolidation books hold eliminations; mixing them in would treat consolidation as a basis.
+    [Fact]
+    public void ConsolidationBook_IsRefused()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var consolidation = Book(AccountingBasisKindDto.Primary) with
+        {
+            AccountingPolicyId = "consolidation-v1",
+            AccountingPolicyVersion = "w10-v1"
+        };
+
+        LedgerEconomicEventCoverage.IsConsolidationBook(consolidation).Should().BeTrue();
+        LedgerEconomicEventCoverage.IsConsolidationBook(primary).Should().BeFalse();
+        var act = () => Evaluate([(primary, []), (consolidation, [])], []);
+        act.Should().Throw<ArgumentException>().WithMessage("*consolidation book*");
+    }
+
+    [Fact]
+    public void SameRetainedPopulation_ReproducesTheSameContentHash()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        (LedgerBookRecord, IReadOnlyList<LedgerJournalEntryRecord>)[] population =
+            [(primary, [Posting(primary, purchase, 100m)]), (gaap, [Posting(gaap, purchase, 100m)])];
+
+        var first = Evaluate(population, [primary.LedgerBookId, gaap.LedgerBookId]);
+        var reordered = Evaluate([population[1], population[0]], [gaap.LedgerBookId, primary.LedgerBookId]);
+        var undeclared = Evaluate(population, []);
+
+        reordered.ContentHash.Should().Be(first.ContentHash);
+        undeclared.ContentHash.Should().NotBe(first.ContentHash, "the declared requirement is part of the result");
+        first.Methodology.Should().Be(LedgerEconomicEventCoverageDto.MethodologyVersion);
+    }
+
+    private static LedgerEconomicEventCoverageDto Evaluate(
+        (LedgerBookRecord Book, IReadOnlyList<LedgerJournalEntryRecord> Records)[] books, Guid[] required)
+        => LedgerEconomicEventCoverage.Evaluate(Fund, Entity, books, required, AsOf);
+
+    private static LedgerBookRecord Book(AccountingBasisKindDto basis, string policyVersion = "v1")
+        => new(Guid.NewGuid(), Fund, Entity, FundStructureNodeKindDto.Entity, $"Synthetic {basis} book", "USD",
+            Trade.AddMonths(-1), Trade.AddMonths(-1), AccountingBasis: basis, AccountingPolicyId: "synthetic-policy",
+            AccountingPolicyVersion: policyVersion);
+
+    private static LedgerJournalEntryRecord Posting(LedgerBookRecord book, Guid? sourceEvent, decimal amount,
+        Guid? fill = null, DateTimeOffset? at = null)
+    {
+        var id = Guid.NewGuid();
+        var when = at ?? Trade;
+        const string description = "Synthetic coverage posting";
+        var journal = new JournalEntry(id, when, description,
+            [new LedgerEntry(Guid.NewGuid(), id, when, Investments, amount, 0m, description),
+             new LedgerEntry(Guid.NewGuid(), id, when, amount > 100m ? UnrealizedGain : Cash, 0m, amount, description)],
+            new JournalEntryMetadata(FillId: fill));
+        return new LedgerJournalEntryRecord(journal, book.LedgerBookId, Guid.NewGuid(), Guid.NewGuid(), null, 1, when,
+            book.AccountingBasis, book.AccountingPolicyId, book.AccountingPolicyVersion, SourceEventId: sourceEvent);
+    }
+}

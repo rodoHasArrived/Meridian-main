@@ -2,7 +2,7 @@
 title: Setup Assistant
 status: active
 owner: core-team
-reviewed: 2026-12-07
+reviewed: 2026-12-13
 audience: operators
 ---
 
@@ -16,7 +16,9 @@ installation you are looking at:
 3. What is the next thing to configure, and where is it configured?
 
 It stays useful after first-run onboarding: open it whenever you add a capability, after an
-upgrade, or when something that used to work stops working.
+upgrade, or when something that used to work stops working. The same plan is available
+[from the command line](#from-the-command-line) before the host starts, and to an assistant
+through the read-only [`get_setup_readiness`](#from-an-assistant-mcp) MCP tool.
 
 ## Goals (profiles)
 
@@ -50,6 +52,10 @@ changing anything you already set up.
 | Dependency unavailable | Configured, but missing or unreachable now (for example, the data directory). |
 | Unverified | A check could not run, timed out, or is still running. Never treated as ready. |
 | Governed separately | Needs authorization that setup cannot grant. Live trading is always in this state. |
+
+A missing configuration file is **Not configured**, not a failure: Meridian runs on built-in
+defaults until you save settings once. An existing file the host cannot load is **Dependency
+unavailable**.
 
 A database **connection** and its **schema** are separate prerequisites. A configured
 connection string is configuration; only the host's startup migration receipt proves the
@@ -85,6 +91,40 @@ Every step names the setting behind it and who owns it:
   change outside setup, and every strategy still needs promotion and approval. See
   [Live Execution Controls](../operations/live-execution-controls.md).
 
+## Changing the data directory
+
+Expand **Change the data directory** to move Meridian's local data directory (`DataRoot`) to a
+new location. It shows the directory saved in configuration and the directory the running host
+actually uses; the two differ after a saved change until the host restarts.
+
+1. Enter a path relative to the configuration file's directory and choose **Preview change**.
+   The preview changes nothing: it does not create the directory, move data, or write settings.
+2. Read the consequences. The preview lists, by severity:
+
+   | Finding | Severity | Meaning |
+   | --- | --- | --- |
+   | Not an accepted path | Blocks change | Absolute paths and `..` segments are refused, the same rule as the storage settings. Set an absolute location in `appsettings.json` instead. |
+   | A file, an unlistable directory, or no existing parent | Blocks change | Meridian could not use or inspect the location. |
+   | Less than 2 GiB free | Blocks change | The host reports its data directory as degraded below 2 GiB. |
+   | Directory does not exist yet | Acknowledge | Setup does not create it. Create it before restarting: the host reports a missing data directory as failing. |
+   | Directory already has contents | Acknowledge | After the restart Meridian uses what is there, including another installation's workspaces or setup progress. |
+   | Current directory holds data | Acknowledge | Nothing is moved. Collected data, workspaces, first-run choices, and Setup Assistant progress stay in the old directory and are not visible until you copy them. |
+   | Free space could not be measured, or directories overlap | Acknowledge | The preview cannot confirm the location is safe. |
+   | Restart, databases | Note | The change takes effect at the next host restart. Database records are not in the data directory and are not affected. |
+
+3. To save, tick the acknowledgement (when asked) and choose **Save data directory**. The host
+   re-evaluates the preview under the configuration lock and refuses the save when the location
+   is no longer acceptable, the acknowledgement is missing, or the saved setting changed since
+   your preview. A refused save leaves the configuration file exactly as it was. If the save cannot
+   be confirmed (for example the connection dropped), the page reloads the saved setting from
+   the host instead of reporting either outcome.
+4. Restart the Meridian host. Until then, the data directory prerequisite shows
+   **Configured, not verified** with the old and new directories, and your setup progress and
+   first-run choices stay where they are. After the restart, recheck readiness.
+
+Saving needs the `ModifyConfig` permission. It writes only `DataRoot` in the host configuration
+file; every other setting is kept.
+
 ## Deferring, resuming, and rechecking
 
 - **Defer for now** moves a step to the end of your plan. The capabilities that need it stay
@@ -93,6 +133,8 @@ Every step names the setting behind it and who owns it:
   `<DataRoot>/workspaces/<user>/setup-assistant.json`. The file holds ids and timestamps only —
   no connection strings, credentials, or authority.
 - Readiness is recomputed on every visit, so resumed setup always reflects the host as it is now.
+- If the data directory exists but Meridian cannot list it, the data directory prerequisite is
+  shown as **Rejected by host** rather than treating the installation as fresh.
 - **Recheck readiness** also records which capabilities were verified ready. If one of them later
   stops being ready, it is flagged as no longer ready with the date it was last verified, so you
   can tell a regression from something that was never set up.
@@ -123,11 +165,60 @@ never runs an upgrade, a migration, a backup, or a restore. The Windows installe
 directory in place and keeps the previous application version for rollback, but rolling the
 application back does not roll a database back.
 
+## From the command line
+
+`Meridian --setup-readiness` prints the same plan for the installation whose configuration it
+reads (`--config <path>`, then `MDC_CONFIG_PATH`, then the default path), without starting the
+host. Use it on a headless server, in an installer or deployment script, or before the first
+start.
+
+```bash
+Meridian --setup-readiness --setup-profile strategy-research
+Meridian --setup-readiness --setup-profile minimal-offline --setup-capabilities investment-accounting
+Meridian --setup-readiness --setup-profile accounting-reconciliation --json
+```
+
+| Option | Effect |
+| --- | --- |
+| `--setup-profile <id>` | Evaluate one goal (ids in the table above, for example `market-data`, `fund-operations`). Without it, only the local workstation is selected and every goal is listed. |
+| `--setup-capabilities <id,id>` | Add capabilities to the goal, for example `security-master,portfolio-records`. |
+| `--json` | Print one JSON document: `outcome`, `blockedCapabilityIds`, `notVerifiedCapabilityIds`, `governedCapabilityIds`, and the full `plan` (the same shape as `GET /api/workstation/setup-assistant`). |
+
+What it can and cannot tell you:
+
+- It reads the configuration file, the data directory (existence and free space, by the same rule
+  the host's `data-root` check uses), which database connections are configured, the market-data
+  source and the `Execution:Brokerage` gateway. The plan says `evaluatedBy: offline-cli`.
+- It does not start the host, connect to a database or a provider, or check the workstation bundle.
+  Those prerequisites are **Unverified** — never ready — until the running host checks them. A
+  database schema in particular is confirmed only when the host migrates it at startup.
+- It evaluates the goal you pass, not an operator's saved plan, so personal deferrals do not apply.
+- It is read-only: it runs before the host's startup preparation, so it writes no configuration,
+  setup progress, or logs under the data directory.
+
+| Exit code | Outcome | Meaning |
+| --- | --- | --- |
+| `0` | `ready` or `not-verified` | Nothing selected is blocked by configuration. `not-verified` lists what only the running host can confirm. |
+| `3` | `setup-blocked` | A selected capability is not configured, incomplete, rejected, or missing a dependency (for example, the data directory does not exist). |
+| `2` | — | Unknown goal or capability id; the valid ids are printed. |
+
+Live trading never affects the exit code: it is always **Governed separately**, and setup cannot
+establish it.
+
+## From an assistant (MCP)
+
+The Meridian MCP server's `get_setup_readiness` tool reads `GET /api/workstation/setup-assistant`
+with the configured operator session, so an assistant sees exactly the host-evaluated plan that
+operator sees in Settings. It changes nothing. A refused or unavailable read is reported as such,
+never as readiness.
+
 ## What the Setup Assistant never does
 
 - It does not create, migrate, or reset databases. Migrations run only through the host's
   startup path.
-- It does not write host configuration, environment variables, or credentials.
+- It does not write host configuration, environment variables, or credentials, with one
+  exception: **Save data directory** writes `DataRoot` after a preview, an acknowledgement, and a
+  host re-check. That save never moves data and takes effect only after a restart.
 - It does not connect to providers or brokers. Provider tests run from Provider Connections,
   and a successful login does not establish entitlement to every feed.
 - It does not grant or verify trading authority.
@@ -140,6 +231,8 @@ application back does not roll a database back.
 | POST | `/api/workstation/setup-assistant/recheck` | Evaluate and record verified capabilities for drift detection. |
 | PUT | `/api/workstation/setup-assistant/progress` | Update goal, added capabilities, or deferrals. Unknown ids are rejected with 400. |
 | GET | `/api/workstation/setup-assistant/upgrade-readiness` | Read-only upgrade and recovery assessment. Opens read-only database connections; never migrates. |
+| POST | `/api/workstation/setup-assistant/data-root/preview` | Read-only preview of a new `DataRoot` (needs `ModifyConfig`). Creates nothing and writes nothing. |
+| PUT | `/api/workstation/setup-assistant/data-root` | Save a new `DataRoot` after the host re-checks the preview (needs `ModifyConfig`). Returns 422 with the refreshed preview when refused. |
 
 In **Add a capability later**, expand **Inspect prerequisites** to review the host’s
 required and optional checks before adding anything to your personal plan. Follow the

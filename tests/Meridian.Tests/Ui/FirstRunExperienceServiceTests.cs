@@ -19,6 +19,21 @@ namespace Meridian.Tests.Ui;
 public sealed class FirstRunExperienceServiceTests
 {
     [Fact]
+    public async Task PendingDirectoryChange_UsesTheActiveStoreEvenOnFirstResolution()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(PendingDirectoryChange_UsesTheActiveStoreEvenOnFirstResolution));
+        var config = new ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath));
+        await new FirstRunExperienceService(config).CompleteAsync("local-admin", new CompleteFirstRunRequestDto(
+            "monitor-investments", "personal-portfolio", "sample", true));
+
+        await config.SaveAsync(new AppConfig(DataRoot: Path.Combine(artifacts.RootPath, "next")));
+        var current = new FirstRunExperienceService(config, effectiveDataRoot: () => artifacts.RootPath);
+        (await current.GetAsync("local-admin")).IsComplete.Should().BeTrue();
+        (await new FirstRunExperienceService(config).GetAsync("local-admin")).IsComplete.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task CompleteAsync_WithoutDeskProvisioner_CreatesPreviewWithoutImportEvidence()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(CompleteAsync_WithoutDeskProvisioner_CreatesPreviewWithoutImportEvidence));

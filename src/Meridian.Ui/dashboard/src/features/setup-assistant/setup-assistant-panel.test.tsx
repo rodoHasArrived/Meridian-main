@@ -63,7 +63,10 @@ function plan(overrides: Partial<SetupAssistantPlanDto> = {}): SetupAssistantPla
       persistenceMode: "none",
       marketDataSource: "synthetic",
       existingInstallationDetected: true,
-      existingInstallationSignals: ["A host configuration file exists."]
+      existingInstallationSignals: ["A host configuration file exists."],
+      effectiveDataRoot: "/srv/meridian/data",
+      dataRootChangePendingRestart: false,
+      dataRootAccessDenied: false
     },
     profiles: [
       { id: "minimal-offline", label: "Minimal or offline", description: "Local only.", capabilityIds: ["local-workspace"] },

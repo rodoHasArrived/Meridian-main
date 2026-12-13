@@ -758,9 +758,17 @@ UI-side health monitoring service:
 |----------|--------|---------|
 | `/api/provider-routing/connections` | GET | Configured provider-routing connections with safe credential references and production-ready state |
 | `/api/provider-routing/connection-capabilities` | GET | For each owned connection, every capability it offers or is bound to, why it is taken to offer it, and whether configuration would let the router use it. Configuration only; no institution is contacted |
+| `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Configuration only; no institution is contacted |
+| `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
 | `/api/provider-routing/bindings` | GET | Capability bindings used by the routing engine |
 | `/api/provider-routing/trust-snapshots` | GET | Trust-score snapshots for configured routing connections |
 | `/api/provider-routing/preview` | POST | Deterministic route preview for a requested provider capability |
+
+`ProviderFailoverEligibility` is the one rule for which of a binding's listed backups may stand in
+for its primary; the router and the institution view both read it. Under `SameInstitutionOnly` it
+defers to `ProviderInstitutionIdentity`, which requires the same stated institution, the same
+external account, the same environment and the same owner, and never infers an institution.
+`SameInstitutionOnly` ranks between `HealthAwareFailover` and `NoAutomaticFailover` in strictness.
 
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the

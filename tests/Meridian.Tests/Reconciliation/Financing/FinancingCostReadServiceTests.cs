@@ -591,6 +591,102 @@ public sealed class FinancingCostReadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAsync_RestatedFeeAndMixedBases_ShowsOnlyTheEventsBehindEachSum()
+    {
+        var day = new DateOnly(2026, 7, 30);
+        var fee = Charged("fee", BrokerageActivitySubtype.BorrowFee, day, "USD", -1.234567890123456789m, "U1", "XYZ")
+            with
+        {
+            EffectiveAt = new DateTimeOffset(2026, 7, 31, 1, 0, 0, TimeSpan.FromHours(2))
+        };
+        await WriteAsync("prior", Artifact("ib-flex", "U1", July31.AddDays(-1), null,
+        [
+            fee with { NetAmount = -99m },
+            Charged("moved", BrokerageActivitySubtype.MarginInterest, day, "USD", -50m, "U1")
+        ]));
+        await WriteAsync("latest", Artifact("ib-flex", "U1", July31, null,
+        [
+            fee,
+            Charged("moved", BrokerageActivitySubtype.MarginInterest, day.AddDays(1), "USD", -50m, "U1"),
+            Charged("credit", BrokerageActivitySubtype.CreditInterest, day, "USD", 1m, "U1"),
+            Sectioned("pending", "InterestAccrual", day, -3.25m, "U1"),
+            Legacy("unknown", BrokerageActivitySubtype.MarginInterest, day, "USD", 0m, "U1"),
+            Charged("fee", BrokerageActivitySubtype.BorrowFee, day, "EUR", -2m, "U1", "XYZ")
+        ]));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var center = await CreateService().GetAsync(fromDate: day, toDate: day, includeEvents: true, ct: timeout.Token);
+
+        var currencies = center.Accounts.Single().Currencies;
+        var usd = currencies.Single(row => row.Currency == "USD");
+        var evidence = usd.Evidence!;
+        usd.ChargedNet.Should().Be(-0.234567890123456789m);
+        evidence.ChargedNet.Should().Be("-0.234567890123456789");
+        evidence.AccruedNotCharged.Should().Be("-3.25");
+        evidence.UnclassifiedBasis.Should().Be("0");
+        evidence.Events.Select(item => item.EventId).Should().BeEquivalentTo(["fee", "credit", "pending", "unknown"]);
+        var charged = evidence.Events.First();
+        charged.EventId.Should().Be("fee");
+        charged.SignedAmount.Should().Be("-1.234567890123456789");
+        charged.Symbol.Should().Be("XYZ");
+        charged.Kind.Should().Be("BorrowFee");
+        charged.Basis.Should().Be("Charged");
+        charged.EffectiveAtUtc.Should().Be(new DateTimeOffset(2026, 7, 30, 23, 0, 0, TimeSpan.Zero));
+        charged.EffectiveAtUtc.Offset.Should().Be(TimeSpan.Zero);
+        charged.RetainedAtUtc.Should().Be(July31.AddHours(1));
+        evidence.Events.Should().OnlyContain(item =>
+            item.EvidencePath == "reconciliation/statement-connector-imports/latest/canonical-evidence.json");
+        evidence.Events.Single(item => item.EventId == "pending").Basis.Should().Be("Accrued");
+        evidence.Events.Single(item => item.EventId == "unknown").Basis.Should().Be("Unclassified");
+        var eur = currencies.Single(row => row.Currency == "EUR").Evidence!;
+        eur.Events.Single().SignedAmount.Should().Be("-2");
+        eur.UnclassifiedBasis.Should().BeNull();
+        eur.AccruedNotCharged.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAsync_MoreThanFiftyEvents_LimitsDetailPerCurrencyWithoutTruncatingTotals()
+    {
+        var day = new DateOnly(2026, 7, 29);
+        // A later event arrives after 51 equal timestamps. Keep it and the first 49 tied rows.
+        var rows = Enumerable.Range(1, 51)
+            .Select(i => Charged($"row-{i}", BrokerageActivitySubtype.MarginInterest, day, "USD", -1m, "U1"))
+            .Append(Charged("latest", BrokerageActivitySubtype.MarginInterest, day.AddDays(1), "USD", -5m, "U1"))
+            .Append(Charged("gbp", BrokerageActivitySubtype.MarginInterest, day, "GBP", -2m, "U1"))
+            .ToArray();
+        await WriteAsync("many", Artifact("ib-flex", "U1", July31, null, rows));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var service = CreateService();
+        var center = await service.GetAsync(includeEvents: true, ct: timeout.Token);
+
+        var currencies = center.Accounts.Single().Currencies;
+        var usd = currencies.Single(row => row.Currency == "USD");
+        usd.ChargedEventCount.Should().Be(52);
+        usd.ChargedNet.Should().Be(-56m);
+        usd.Evidence!.ChargedNet.Should().Be("-56");
+        usd.Evidence.Events.Select(item => item.EventId).Should()
+            .Equal(Enumerable.Range(1, 49).Select(i => $"row-{i}").Prepend("latest"));
+        currencies.Single(row => row.Currency == "GBP").Evidence!.Events.Single().EventId.Should().Be("gbp");
+
+        var narrowed = await service.GetAsync(fromDate: day.AddDays(1), includeEvents: true, ct: timeout.Token);
+        var latest = narrowed.Accounts.Single().Currencies.Single().Evidence!;
+        latest.ChargedNet.Should().Be("-5");
+        latest.Events.Single().EventId.Should().Be("latest");
+    }
+
+    [Fact]
+    public async Task GetAsync_CancelledEvidenceRead_DoesNotReturnAPartialExplanation()
+    {
+        await WriteAsync("cancel", Artifact("ib-flex", "U1", July31, null, []));
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        var read = () => CreateService().GetAsync(includeEvents: true, ct: cancellation.Token);
+
+        await read.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task NoRetainedEvidence_ReturnsAnEmptyReadWithAnImportInstruction()
     {
         var center = await CreateService().GetAsync();

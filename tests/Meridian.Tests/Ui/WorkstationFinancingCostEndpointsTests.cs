@@ -36,14 +36,16 @@ public sealed partial class WorkstationEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
-    [Fact]
-    public async Task MapWorkstationEndpoints_FinancingCosts_WithoutOwnershipRegistries_ShouldFailClosed()
+    [Theory]
+    [InlineData("")]
+    [InlineData("?includeEvents=true")]
+    public async Task MapWorkstationEndpoints_FinancingCosts_WithoutOwnershipRegistries_ShouldFailClosed(string query)
     {
         var root = Path.Combine(Path.GetTempPath(), $"meridian-financing-endpoint-{Guid.NewGuid():N}");
         await using var app = await CreateAppAsync(services =>
             services.AddSingleton(new FinancingCostReadService(new StatementCanonicalEvidenceReader(root))));
 
-        var response = await app.GetTestClient().GetAsync(FinancingCostsRoute);
+        var response = await app.GetTestClient().GetAsync(FinancingCostsRoute + query);
 
         // With nothing to say which fund accounts the caller owns, no retained evidence is theirs.
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -83,17 +85,30 @@ public sealed partial class WorkstationEndpointsTests
             options.Converters.Add(new JsonStringEnumConverter());
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(artifact, options));
 
+            // Owning an account with the same external ID does not authorize this other fund's evidence.
+            var fundAccount = Guid.NewGuid();
+            var fund = Guid.NewGuid();
             var accounts = Substitute.For<IAccountQueryService>();
             accounts.ListAccountsAsync(Arg.Any<AccountTypeDto?>(), Arg.Any<bool?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-                .Returns(Task.FromResult<IReadOnlyList<AccountSummaryDto>>([]));
+                .Returns(Task.FromResult<IReadOnlyList<AccountSummaryDto>>(
+                [
+                    new AccountSummaryDto(fundAccount, AccountTypeDto.Brokerage, null, fund, null, null,
+                        "A1", "Synthetic margin account", "USD", "Paper", true, DateTimeOffset.UnixEpoch, null, null, null, null, null)
+                ]));
+            var owners = Substitute.For<IFundProfileTenancyRegistry>();
+            owners.ResolveAsync(fund.ToString("D"), Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership(fund.ToString("D"), "tenant-alpha", "company-alpha"));
             await using var app = await CreateAppAsync(services =>
             {
                 services.AddSingleton(new FinancingCostReadService(new StatementCanonicalEvidenceReader(root)));
                 services.AddSingleton(accounts);
-                services.AddSingleton(Substitute.For<IFundProfileTenancyRegistry>());
-            });
+                services.AddSingleton(owners);
+            }, currentUserTenantId: "tenant-alpha", currentUserCompanyId: "company-alpha");
 
-            var response = await app.GetTestClient().GetAsync(FinancingCostsRoute + "?from=2026-07-01&to=2026-07-31");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var client = app.GetTestClient();
+            const string range = FinancingCostsRoute + "?from=2026-07-01&to=2026-07-31";
+            var response = await client.GetAsync(range, timeout.Token);
 
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             var payload = await response.Content.ReadFromJsonAsync<FinancingCostCenterDto>(ServerJsonOptions);
@@ -102,6 +117,35 @@ public sealed partial class WorkstationEndpointsTests
             payload.UnattributedEventCount.Should().Be(0);
             payload.FromDate.Should().Be(new DateOnly(2026, 7, 1));
             payload.ToDate.Should().Be(new DateOnly(2026, 7, 31));
+
+            var owned = artifact with
+            {
+                FundAccountId = fundAccount.ToString("D"),
+                ActivityEvents =
+                [
+                    new BrokerageActivityEventDto("owned-fee", "INT", BrokerageActivityCategory.Interest,
+                        BrokerageActivitySubtype.MarginInterest, asOf, "USD", -0.000000000000000001m,
+                        Metadata: new Dictionary<string, string> { ["providerActivityCode"] = "INT", ["memo"] = "private-memo" })
+                ]
+            };
+            var ownedPath = Path.Combine(root, "reconciliation", "statement-connector-imports", "owned", "canonical-evidence.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(ownedPath)!);
+            await File.WriteAllTextAsync(ownedPath, JsonSerializer.Serialize(owned, options), timeout.Token);
+
+            var summary = await client.GetStringAsync(range, timeout.Token);
+            summary.Should().NotContain("\"evidence\"").And.NotContain("owned-fee");
+            var body = await client.GetStringAsync(range + "&includeEvents=true", timeout.Token);
+            body.Should().NotContain("a-int-1").And.NotContain("other-tenant").And.NotContain("private-memo");
+            var result = JsonSerializer.Deserialize<FinancingCostCenterDto>(body, ServerJsonOptions)!;
+            var currency = result.Accounts.Single().Currencies.Single();
+            currency.ChargedNet.Should().Be(-0.000000000000000001m);
+            var evidence = currency.Evidence!;
+            evidence.ChargedNet.Should().Be("-0.000000000000000001");
+            var item = evidence.Events.Single();
+            item.EventId.Should().Be("owned-fee");
+            item.SignedAmount.Should().Be("-0.000000000000000001");
+            item.EvidencePath.Should().Be("reconciliation/statement-connector-imports/owned/canonical-evidence.json");
+            item.Basis.Should().Be("Charged");
         }
         finally
         {

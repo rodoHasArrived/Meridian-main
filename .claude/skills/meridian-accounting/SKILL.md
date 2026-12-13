@@ -119,7 +119,8 @@ enforces the operator session, tenant scope, and run visibility.
   `get_posted_trial_balance`, `get_posted_running_balance`, and `get_ledger_completeness`.
 - **Accounting-policy selection, keyed by `fundProfileId`:** `explain_accounting_policy_resolution`
   shows which policy and rule-pack rule posting would select, and why, including ambiguous or
-  missing selections.
+  missing selections. `compare_accounting_policy_versions` compares two retained versions: rule
+  changes, relaxed approval or automatic-posting controls, and per-source-event routing.
 
 The "Ledger tool routing" table in `src/Meridian.Mcp/README.md` maps each question to its tool and
 required inputs. Rules:

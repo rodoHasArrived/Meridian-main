@@ -6,6 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation.CashTransfers;
 using Meridian.Identity.Auth;
 using Meridian.PortfolioRecords.Accounts;
+using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -198,15 +199,35 @@ public static partial class WorkstationEndpoints
             }
 
             DateOnly? observedThrough = retained.ObservedThrough.TryGetValue(account.AccountId, out var seen) ? seen : null;
-            var lines = await accountQuery.GetBankStatementLinesAsync(account.AccountId, firstDate, lastDate, ct).ConfigureAwait(false);
-            foreach (var line in lines)
+            // Both stores filter by booking date. Slicing there would lose corrections outside
+            // the window and the start of complete statements that supersede feed deliveries.
+            var retainedLines = await accountQuery.GetBankStatementLinesAsync(account.AccountId, null, null, ct).ConfigureAwait(false);
+            if (retainedLines.Any(line => line.AccountId != account.AccountId))
+                return null;
+
+            var selection = BankStatementClosingBalanceAuthority.SelectBookedLines(
+                retainedLines, firstDate, lastDate, out var conflict, ct);
+            if (selection is null)
             {
+                ArgumentNullException.ThrowIfNull(conflict);
+                accounts.Add(new CashTransferTraceAccount(
+                    account.AccountId, fundId, account.DisplayName, account.AccountType.ToString(), account.Institution)
+                {
+                    BankConflict = new(fundId, account.AccountId, account.DisplayName,
+                        conflict.StatementDate, conflict.Revision, conflict.BatchIds)
+                });
+                continue;
+            }
+
+            if (observedThrough is null || selection.ObservedThrough > observedThrough)
+                observedThrough = selection.ObservedThrough;
+            var feedCount = 0;
+            foreach (var line in selection.Lines)
+            {
+                ct.ThrowIfCancellationRequested();
                 movements.Add(CashMovementObservation.FromBankStatementLine(line));
-                var spokenFor = line.StatementAsOfDate is { } statementDate && statementDate > line.TransactionDate
-                    ? statementDate
-                    : line.TransactionDate;
-                if (observedThrough is null || spokenFor > observedThrough)
-                    observedThrough = spokenFor;
+                if (line.IsTransactionFeed == true)
+                    feedCount++;
             }
 
             // Cash a live brokerage sync retained for the account's current link. Only rows the
@@ -231,7 +252,12 @@ public static partial class WorkstationEndpoints
                 account.DisplayName,
                 account.AccountType.ToString(),
                 account.Institution,
-                observedThrough));
+                observedThrough)
+            {
+                BankStatementLineCount = selection.Lines.Count - feedCount,
+                BankFeedLineCount = feedCount,
+                ExcludedBankLineCount = selection.ExcludedLineCount
+            });
         }
 
         return CashTransferTracer.Trace(accounts, movements, options, now, retained.UnattributedEvents);

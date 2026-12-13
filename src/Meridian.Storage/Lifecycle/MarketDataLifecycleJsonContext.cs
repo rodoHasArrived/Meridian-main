@@ -9,4 +9,5 @@ namespace Meridian.Storage.Lifecycle;
 [JsonSerializable(typeof(MarketDataPreservationHoldRegister))]
 [JsonSerializable(typeof(MarketDataPreservationHold[]))]
 [JsonSerializable(typeof(MarketDataDispositionReceipt))]
+[JsonSerializable(typeof(MarketDataTierTransitionReceipt))]
 internal partial class MarketDataLifecycleJsonContext : JsonSerializerContext;
