@@ -29,6 +29,7 @@ import { buildGrowthChart, createDiscoveryForm, planDiscovery, planIssuerLimit, 
 
 vi.mock("@/lib/api", () => ({
   checkStrategyBuilderDiscoverySourceStability: vi.fn(),
+  checkStrategyBuilderPopulationReadiness: vi.fn(),
   compareStrategyBuilderDiscoveryCandidates: vi.fn(),
   getStrategyBuilderDiscoveryPortfolioContext: vi.fn(),
   createStrategyBuilderPopulation: vi.fn(),

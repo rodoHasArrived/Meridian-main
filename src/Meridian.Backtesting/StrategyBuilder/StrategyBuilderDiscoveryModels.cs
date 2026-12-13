@@ -524,9 +524,16 @@ public sealed record StrategyBuilderResearchPopulation(
 /// <summary>Asks for a population's members to be backtested with one definition.</summary>
 /// <param name="Backtest">Definition (one instrument), window and costs.</param>
 /// <param name="Objective">What to rank by.</param>
+/// <param name="ExcludeNotReady">
+/// Check each member's stored as-traded history against the backtest window first, and leave out,
+/// with the reasons, members whose history cannot support it. Limited members still run, named in a warning.
+/// </param>
+/// <param name="WarmupBars">Bars the readiness check requires before the window's first day.</param>
 public sealed record StrategyBuilderPopulationScanRequest(
     StrategyBuilderBacktestRequest? Backtest,
-    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution);
+    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution,
+    bool ExcludeNotReady = false,
+    int WarmupBars = 0);
 
 /// <summary>A member left out of a population scan because its symbol now names a different security.</summary>
 public sealed record StrategyBuilderPopulationExclusion(string IdentityKey, string Symbol, string Reason);
