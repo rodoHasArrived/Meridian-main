@@ -130,7 +130,9 @@ internal static class CommandServiceRegistration
         services.AddSingleton<ICliCommand>(sp => new DryRunCommand(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<ConfigurationService>(),
-            sp.GetRequiredService<ILogger>()));
+            sp.GetRequiredService<ILogger>(),
+            otherCommands: () => sp.GetServices<ICliCommand>()
+                .Where(static command => command is not DryRunCommand)));
         services.AddSingleton<ICliCommand>(sp => new SelfTestCommand(sp.GetRequiredService<ILogger>()));
         services.AddSingleton<ICliCommand, LedgerCliCommand>();
         services.AddSingleton<ICliCommand, FundStructureTenantBackfillCommand>();
