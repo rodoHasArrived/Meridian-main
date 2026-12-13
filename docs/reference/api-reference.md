@@ -352,6 +352,11 @@ All endpoints return errors in a consistent format:
 
 ### High-Risk Operational and Security Surfaces
 
+For reconciliation, posting, close and provider acquisition, the
+[High-Consequence API Contracts](high-consequence-api-contracts.md) page gives the permission each
+handler enforces, its request and response types, and its refusal outcomes. Some of these
+refusals return `200` with a status body.
+
 These routes are prioritized for operator hardening, permission checks, and mutation-rate-limit monitoring.
 
 #### Path-First Validation Index (Area 5 Priority)
