@@ -379,7 +379,13 @@ public sealed class TierMigrationService : ITierMigrationService
                 if (attributes.HasFlag(FileAttributes.ReparsePoint))
                     files.Add(entry); // Refuse this entry per-file; retain safe sibling results.
                 else if (attributes.HasFlag(FileAttributes.Directory))
-                    pending.Push(entry);
+                {
+                    // System directories (a leading underscore or dot, such as _lifecycle or _wal)
+                    // hold lifecycle evidence and write-ahead state, not market data. Moving and
+                    // deleting them would destroy the receipts that record this migration.
+                    if (!MarketDataDispositionAssessor.IsUnderSystemDirectory(_sourceGuard.RootPath, Path.Combine(entry, "_")))
+                        pending.Push(entry);
+                }
                 else if (IsDataFile(entry))
                     files.Add(entry);
             }
@@ -433,6 +439,11 @@ public sealed class TierMigrationService : ITierMigrationService
                 $"Refusing to migrate '{sourcePath}': the file escapes the storage root.");
         }
         _sourceGuard.EnsurePath(sourcePath);
+        if (MarketDataDispositionAssessor.IsUnderSystemDirectory(storageRoot, sourcePath))
+        {
+            throw new InvalidOperationException(
+                $"Refusing to migrate '{sourcePath}': files in system directories (such as {MarketDataLifecyclePaths.DirectoryName}) are lifecycle metadata, not market data.");
+        }
 
         // With DeleteSource, events a sink appends after the copy would be deleted with the
         // source. Hold both writer fences from before the copy until the delete, in the same

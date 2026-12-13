@@ -588,7 +588,9 @@ changes the physical representation, not the partition's financial identity:
   present; whatever the target holds after a failure is not presented as an archive. The log
   appends in place with `JsonlAppendWriter` (fsynced, serialized per path in the process); a torn
   final line from a crash was never acknowledged and is skipped by readers and truncated by the
-  next append.
+  next append. Migration skips top-level system directories (a leading `_` or `.`, such as
+  `_lifecycle` and `_wal`) when it walks a directory, and refuses an explicit request for a file in
+  one, so a root-wide move can never move or delete the receipt log itself.
 - **Integrity check.** `MarketDataArchiveIntegrityChecker` (read-only) takes the latest successful
   receipt per logical partition, re-hashes the archived copy and reports `Verified`, `Missing`,
   `Altered`, `Unreadable` or `Unverifiable`, plus migrations whose latest attempt failed. A receipt
