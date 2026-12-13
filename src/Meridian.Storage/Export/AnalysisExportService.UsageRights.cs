@@ -35,9 +35,7 @@ public sealed partial class AnalysisExportService
         var unattributedFiles = 0;
         foreach (var file in sourceFiles)
         {
-            var (sources, hasUnattributed) = file.PathSource is { } pathSource
-                ? ([pathSource], false)
-                : await ReadRecordSourcesAsync(file.Path, ct).ConfigureAwait(false);
+            var (sources, hasUnattributed) = await ReadRecordSourcesAsync(file.Path, file.PathSource, ct).ConfigureAwait(false);
             foreach (var source in sources)
                 filesPerSource[source] = filesPerSource.GetValueOrDefault(source) + 1;
             if (hasUnattributed)
@@ -53,9 +51,13 @@ public sealed partial class AnalysisExportService
     /// </summary>
     private static async Task<(IReadOnlyCollection<string> Sources, bool HasUnattributed)> ReadRecordSourcesAsync(
         string path,
+        string? pathSource,
         CancellationToken ct)
     {
         var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // A path can supply a missing identity but cannot override a different recorded provider.
+        if (pathSource is not null)
+            sources.Add(pathSource.Trim());
         var hasUnattributed = false;
         await using var stream = File.OpenRead(path);
         using var reader = new StreamReader(CompressedJsonlStream.Decompress(stream, path));
@@ -64,26 +66,24 @@ public sealed partial class AnalysisExportService
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            string? source = null;
-            using (var doc = JsonDocument.Parse(line))
+            var named = false;
+            using var doc = JsonDocument.Parse(line);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
             {
-                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                foreach (var property in doc.RootElement.EnumerateObject())
                 {
-                    foreach (var property in doc.RootElement.EnumerateObject())
-                    {
-                        if (property.NameEquals("source") || property.NameEquals("Source"))
-                        {
-                            source = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
-                            break;
-                        }
-                    }
+                    if (!property.Name.Equals("source", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var source = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
+                    if (ExportUsageRightsEvaluator.IsUnattributed(source))
+                        continue;
+                    sources.Add(source!.Trim());
+                    named = true;
                 }
             }
 
-            if (ExportUsageRightsEvaluator.IsUnattributed(source))
+            if (!named && pathSource is null)
                 hasUnattributed = true;
-            else
-                sources.Add(source!.Trim());
         }
 
         return (sources, hasUnattributed);

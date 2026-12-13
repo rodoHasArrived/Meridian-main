@@ -256,6 +256,25 @@ public sealed class ExportUsageRightsTests : IDisposable
         Directory.Exists(_outputDir).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("\"Source\":\"vendor-b\"")]
+    [InlineData("\"Source\":\"vendor-a\",\"source\":\"vendor-b\"")]
+    public async Task ExportAsync_PathDeclarationCannotOverrideAnUndeclaredRecordSource(string sourceFields)
+    {
+        var options = new StorageOptions { RootPath = _dataRoot, NamingConvention = FileNamingConvention.BySource };
+        var path = Path.Combine(_dataRoot, "vendor-a", "SPY", "Trade", "2026-01-03.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, "{" + sourceFields + ",\"Symbol\":\"SPY\",\"Price\":450.25}\n");
+        var catalog = new StaticCatalog(Declarations(("vendor-a", [HistoricalDataUse.Redistribution])));
+        var service = new AnalysisExportService(options, catalog);
+
+        var result = await service.ExportAsync(Request("redistribution"));
+
+        result.Success.Should().BeFalse();
+        result.UsageRights!.Sources.Should().ContainSingle(static item => item.Blocking).Which.SourceId.Should().Be("vendor-b");
+        Directory.Exists(_outputDir).Should().BeFalse();
+    }
+
     private ExportRequest Request(string? intendedUse, bool includeManifest = false) => new()
     {
         ProfileId = "r-stats",

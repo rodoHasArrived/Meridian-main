@@ -587,6 +587,30 @@ public sealed partial class AccountingConfigureViewModel
                 line.Description ?? line.AmountFormulaId,
                 line.LineId)));
 
+        foreach (var binding in result.ResolvedAccounts ?? [])
+        {
+            var identity = new List<string> { $"Chart node {binding.ChartAccountNodeId}" };
+            if (binding.FinancialAccountId is { } accountId)
+                identity.Add($"Account {accountId}");
+            if (binding.ConfiguredFinancialAccountId is { } configuredOwner && configuredOwner != binding.FinancialAccountId)
+                identity.Add($"Chart account constraint {configuredOwner}");
+            if (binding.Symbol is { } symbol)
+                identity.Add(symbol);
+            if (binding.ConfiguredSymbol is { } configuredSymbol && configuredSymbol != binding.Symbol)
+                identity.Add($"Chart symbol constraint {configuredSymbol}");
+            if (binding.SecurityId is { } securityId)
+                identity.Add($"Security {securityId:D}");
+            if (binding.Dimensions is { } dimensions)
+                identity.Add(FormatLedgerDimensions(dimensions));
+
+            rows.Add(new AccountingWorkbenchRow(
+                binding.LineId,
+                binding.AccountType,
+                $"{binding.AccountPath} → {binding.AccountName} | Debit {binding.Debit:G} {binding.Currency} | Credit {binding.Credit:G} {binding.Currency}",
+                string.Join(" | ", identity),
+                binding.ChartAccountNodeId));
+        }
+
         rows.AddRange(result.Issues.Select(issue =>
             new AccountingWorkbenchRow(
                 issue.Code,

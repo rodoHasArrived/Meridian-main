@@ -2,7 +2,7 @@
 
 # `direct-lending-contracts` data objects - page 1 of 2
 
-Objects 1-80 of 140. References crossing pages remain available in the dependency manifest.
+Objects 1-80 of 144. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -131,6 +131,7 @@ classDiagram
         +IReadOnlyList~ServicerPositionReportLineImportDto~? PositionLines
         +DateOnly ReportAsOfDate
         +string ReportType
+        +Guid? ReservedBatchId
         +string ServicerName
         +string SourceFormat
         +IReadOnlyList~ServicerTransactionReportLineImportDto~? TransactionLines
@@ -169,6 +170,7 @@ classDiagram
         +Guid? CausationId
         +Guid? CommandId
         +Guid? CorrelationId
+        +RemittanceFence? Remittance
         +bool ReplayFlag
         +string? SourceSystem
     }

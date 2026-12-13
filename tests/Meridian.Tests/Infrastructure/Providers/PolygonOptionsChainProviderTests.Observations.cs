@@ -10,6 +10,38 @@ namespace Meridian.Tests.Infrastructure.Providers;
 
 public sealed partial class PolygonOptionsChainProviderTests
 {
+    [Fact]
+    public async Task GetChainSnapshotAsync_PageAndDailyEvidence_DoNotSubstituteForTrade()
+    {
+        using var timeout = Deadline();
+        var first = Snapshot();
+        first.Remove("last_trade");
+        first["day"]!["previous_close"] = 4.50m;
+        var pages = new Queue<string>([
+            Page([Reference(), Reference(105m)]),
+            WithId(Page([first], SnapshotPath + "?cursor=second"), "snapshot-1"),
+            WithId(Page([Snapshot(105m)]), "snapshot-2")
+        ]);
+        using var handler = new Handler((_, _) => Json(pages.Dequeue()));
+        using var http = new HttpClient(handler);
+
+        var chain = await Create(http).GetChainSnapshotAsync("ACME", Expiry, ct: timeout.Token);
+        var calls = chain!.Calls.OrderBy(quote => quote.Contract.Strike).ToArray();
+        calls.Select(quote => quote.Observation!.RequestId).Should().Equal("snapshot-1", "snapshot-2");
+        calls[0].LastPrice.Should().BeNull();
+        calls[0].Observation!.DailyClose.Should().Be(4.75m);
+        calls[0].Observation!.PreviousClose.Should().Be(4.50m);
+        calls[1].Observation!.PreviousClose.Should().BeNull();
+        calls[1].LastPrice.Should().Be(4.95m);
+
+        static string WithId(string json, string id)
+        {
+            var page = JsonNode.Parse(json)!.AsObject();
+            page["request_id"] = id;
+            return page.ToJsonString();
+        }
+    }
+
     [Theory]
     [InlineData("ar-SA")]
     [InlineData("th-TH")]

@@ -32,7 +32,7 @@ import {
   planCombination,
   type SleeveDraft
 } from "@/screens/strategy-builder-portfolio-studies.view-model";
-import { DEFAULT_PRICE_TOLERANCE_BASIS_POINTS, parsePriceTolerance } from "@/screens/strategy-builder-source-study.view-model";
+import { DEFAULT_PRICE_TOLERANCE_BASIS_POINTS, parsePriceTolerance, planSources } from "@/screens/strategy-builder-source-study.view-model";
 import {
   createParameterRangeDraft,
   createWalkForwardForm,
@@ -88,6 +88,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const [walkForwardForm, setWalkForwardForm] = useState<WalkForwardForm>(createWalkForwardForm);
   const [walkForwardObjective, setWalkForwardObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
   const [slippageLevels, setSlippageLevels] = useState(DEFAULT_SLIPPAGE_LEVELS);
+  const [sourceText, setSourceText] = useState<string | null>(null);
+  const sourcePlan = useMemo(() => planSources(sourceText), [sourceText]);
   const [toleranceText, setToleranceText] = useState(DEFAULT_PRICE_TOLERANCE_BASIS_POINTS);
   const [periodLength, setPeriodLength] = useState<StrategyBuilderPeriodLength>("Year");
   /** Capital for the editor's definition in a combination, as typed; blank means the backtest's starting cash. */
@@ -120,8 +122,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
 
   /** The backtest settings these two studies reuse: window, cash, costs and corporate actions. */
   const settingsKey = useMemo(() => JSON.stringify(backtestForm), [backtestForm]);
-  /** A source comparison is stale once the tolerance or the settings change. */
-  const providerInputs = toleranceText.trim() + settingsKey;
+  /** A source comparison is stale once the sources, tolerance or settings change. */
+  const providerInputs = JSON.stringify([sourceText, toleranceText.trim(), settingsKey]);
   /** A period study is stale once the period or the settings change. */
   const periodInputs = periodLength + settingsKey;
   /** A combination is stale once a sleeve, its capital or the settings change. */
@@ -225,15 +227,15 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
 
   const runProviderSensitivity = useCallback(() => {
     const priceToleranceBasisPoints = tolerancePlan.basisPoints;
-    if (sharedBlocker || priceToleranceBasisPoints === null) return;
+    if (sharedBlocker || sourcePlan.error || priceToleranceBasisPoints === null) return;
     start(
       "providerSensitivity",
       setProviderSensitivity,
-      (backtest, signal) => runStrategyBuilderProviderSensitivity({ backtest, priceToleranceBasisPoints }, { signal }),
+      (backtest, signal) => runStrategyBuilderProviderSensitivity({ backtest, priceToleranceBasisPoints, ...(sourcePlan.sources && { sources: sourcePlan.sources }) }, { signal }),
       "The source comparison could not be run.",
       providerInputs
     );
-  }, [providerInputs, sharedBlocker, start, tolerancePlan.basisPoints]);
+  }, [providerInputs, sharedBlocker, sourcePlan, start, tolerancePlan.basisPoints]);
 
   const runPeriods = useCallback(() => {
     if (sharedBlocker) return;
@@ -280,7 +282,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     sweep: viewSlot(sweep, fingerprint),
     walkForward: viewSlot(walkForward, fingerprint),
     costSensitivity: viewSlot(costSensitivity, fingerprint),
-    toleranceText, setToleranceText, tolerancePlan,
+    toleranceText, setToleranceText, tolerancePlan, sourceText, setSourceText, sourcePlan,
     providerSensitivity: viewSlot(providerSensitivity, fingerprint + providerInputs),
     periodLength, setPeriodLength,
     periods: viewSlot(periods, fingerprint + periodInputs),

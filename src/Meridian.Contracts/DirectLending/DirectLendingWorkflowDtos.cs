@@ -275,7 +275,12 @@ public sealed record CreateServicerReportBatchRequest(
     string? FileHash,
     string? Notes,
     IReadOnlyList<ServicerPositionReportLineImportDto>? PositionLines,
-    IReadOnlyList<ServicerTransactionReportLineImportDto>? TransactionLines);
+    IReadOnlyList<ServicerTransactionReportLineImportDto>? TransactionLines)
+{
+    /// <summary>Server-side reservation only. A payload cannot choose or replace a report.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? ReservedBatchId { get; init; }
+}
 
 public sealed record ServicerReportBatchDto(
     Guid ServicerReportBatchId,
@@ -329,7 +334,10 @@ public sealed record ServicerStatementImportRequestDto(
     string? CashAccountId = null,
     string? StatementRunId = null,
     IReadOnlyList<ServicerStatementRowDto>? Rows = null,
-    string? Notes = null);
+    string? Notes = null,
+    string? SourceBindingId = null,
+    string? SourceAccountId = null,
+    Guid? ImportOperationId = null);
 
 public sealed record ServicerStatementPreviewDto(
     Guid? BatchId,
@@ -350,7 +358,9 @@ public sealed record ServicerStatementPreviewDto(
     IReadOnlyList<ServicerStatementValidationIssueDto> Issues,
     IReadOnlyList<string> SuggestedActions,
     string? EvidenceRoute = null,
-    string? StatementRunId = null);
+    string? StatementRunId = null,
+    string? SourceBindingId = null,
+    string? SourceAccountId = null);
 
 public sealed record ServicerStatementValidationIssueDto(
     string IssueCode,
@@ -392,13 +402,19 @@ public sealed record ServicerStatementRowDto(
     string RawPayloadJson,
     ServicerStatementApplyMode? SuggestedApplyMode = null,
     IReadOnlyList<ServicerStatementValidationIssueDto>? Issues = null,
-    string? EvidenceRoute = null);
+    string? EvidenceRoute = null,
+    string? SourceEventId = null,
+    string? SourceRevision = null,
+    string? CorrectsSourceEventId = null,
+    ServicerRemittanceIdentityDto? Identity = null);
 
 public sealed record ServicerStatementImportResultDto(
     Guid BatchId,
     string Status,
     string EvidenceRoute,
-    ServicerStatementPreviewDto Preview);
+    ServicerStatementPreviewDto Preview,
+    Guid? ReviewId = null,
+    long? ExpectedVersion = null);
 
 public sealed record ServicerStatementApplyRequestDto(
     IReadOnlyList<string> RowIds,
@@ -411,7 +427,10 @@ public sealed record ServicerStatementApplyRequestDto(
 /// </summary>
 public sealed record ServicerStatementApplyOutcomeRequestDto(
     bool WasApplied,
-    string Note);
+    string Note,
+    Guid? AttemptId = null,
+    long? ExpectedVersion = null,
+    string? Evidence = null);
 
 public sealed record ServicerStatementApplyResultDto(
     Guid BatchId,
@@ -462,7 +481,8 @@ public sealed record ServicerTransactionReportLineImportDto(
     decimal? PenaltyAmount,
     CurrencyCode? Currency,
     string? ExternalRef,
-    string RawPayloadJson);
+    string RawPayloadJson,
+    string? ServicerTransactionId = null);
 
 public sealed record ServicerTransactionReportLineDto(
     Guid ServicerTransactionLineId,

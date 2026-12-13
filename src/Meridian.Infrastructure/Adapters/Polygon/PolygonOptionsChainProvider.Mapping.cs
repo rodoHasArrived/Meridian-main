@@ -102,7 +102,7 @@ public sealed partial class PolygonOptionsChainProvider
             throw Failure(0, "quote-unavailable");
         if (bid < 0m || ask < 0m || bidSize < 0 || askSize < 0)
             throw Failure(0, "invalid-quote");
-        if (result.LastTrade?.Price is < 0m || result.Day?.Close is < 0m
+        if (result.LastTrade?.Price is < 0m || result.Day?.Close is < 0m || result.Day?.PreviousClose is < 0m
             || result.OpenInterest is < 0 || result.ImpliedVolatility is < 0m
             || result.Greeks?.Delta is < -1m or > 1m || result.Greeks?.Gamma is < 0m || result.Greeks?.Vega is < 0m)
             throw Failure(0, "invalid-market-observation");
@@ -139,7 +139,14 @@ public sealed partial class PolygonOptionsChainProvider
         {
             Observation = new(item.ReceivedAt, ObservationProvenance(feed, delayed), quoteEvidence,
                 underlyingEvidence, tradeEvidence, dayEvidence)
-            { ResponseStatus = item.Status }
+            {
+                ResponseStatus = item.Status,
+                DailyClose = result.Day?.Close,
+                PreviousClose = result.Day?.PreviousClose,
+                RequestId = item.RequestId is { Length: > 0 and <= 128 } id &&
+                    id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') &&
+                    (string.IsNullOrEmpty(_apiKey) || !id.Contains(_apiKey, StringComparison.Ordinal)) ? id : null
+            }
         };
     }
 

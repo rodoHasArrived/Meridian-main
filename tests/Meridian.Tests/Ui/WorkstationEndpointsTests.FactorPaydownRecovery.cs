@@ -357,7 +357,13 @@ public sealed partial class WorkstationEndpointsTests
                 BookPositionId = request.BookPositionId,
                 EconomicEvent = request.EconomicEvent,
                 ProjectionLineage = request.ProjectionLineage,
-                RulePackReference = request.RulePackReference
+                RulePackReference = request.RulePackReference,
+                ResolvedAccounts = lines.Select((line, index) => new PostingLineAccountBindingDto(
+                    dryRun.GeneratedPostingLines[index].LineId, dryRun.GeneratedPostingLines[index].AccountPath,
+                    $"fixture:{line.Account.Name}", line.Account.Name, line.Account.AccountType.ToString(),
+                    line.Account.Symbol, line.Account.FinancialAccountId, line.Account.SecurityId,
+                    line.Account.Symbol, line.Account.FinancialAccountId, line.Debit, line.Credit,
+                    dryRun.GeneratedPostingLines[index].Currency, LedgerDimensionMapper.ToDto(line.Dimensions))).ToArray()
             };
             return new(candidate, write);
         }

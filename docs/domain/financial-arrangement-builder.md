@@ -1,6 +1,6 @@
 # Financial Arrangement Builder
 
-**Status:** calculation capability; hypothetical only, no persistence or posting
+**Status:** hypothetical calculations, account funding analysis and portable evidence. No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
 **Reviewed:** 2026-12-11
 
@@ -10,7 +10,7 @@ small set of explicit economic components, and calculate it with the same
 [`ContractualCashFlowEngine`](contractual-cash-flow-projection.md) that projects Security Master and
 direct-lending terms. It adds templates, explicit rate units, component-combination rules, fee
 obligations, a capability statement, comparison and amendment previews. It does not add a second
-calculation engine, a contract language, or any store.
+calculation engine or contract language. The account funding workflow can retain the exact input and result as analytical evidence.
 
 A *financial arrangement* here is a structured economic description. It is not a legal agreement,
 not a Security Master record, not a loan, and never a source of trading, settlement, cash or posting
@@ -27,6 +27,7 @@ authority.
 | Contract revision | `ArrangementRateRevision` (effective date, rate, reason) → engine rate steps. |
 | Projected cash flow | `ArrangementCashFlowLine` per component, signed for the perspective. |
 | Capability assessment | `ArrangementCapability` rows: what is supported, partial, or unsupported. |
+| Portable calculation evidence | `FinancialArrangementEvidencePacket`: exact request, complete preview including fees, retained calendar/curve inputs, supported method versions and content digest. |
 
 ## Supported combinations
 
@@ -58,12 +59,15 @@ principal, and unknown templates.
   as-of date is flagged and not used.
 - **Fees** are computed outside the engine as separate lines: upfront on the start date, periodic on
   each engine payment date, exit on the final payment date; the existing percentage-of-original-principal basis uses the amount at origination. Fees never change the principal balance. No accounting recognition is implied.
-- **Totals** are unsigned for the perspective. Weighted-average life is principal-weighted
+- **Totals** use a payment convention for each perspective. Lender receipts and borrower outflows increase payments. A reverse interest payment reduces net interest, total payments and discounted cash. Weighted-average life is principal-weighted
   Act/365F years from the as-of date.
 - **Comparison** (same currency and perspective only; no FX conversion) reports component totals and
   deltas against the first alternative, an optional present value at one user-supplied
   annual-compounded rate (Act/365F), and an effective annual cost that equates start-date net
-  proceeds (principal less start-date fees) with later payments. This is analytical, not fair value.
+  proceeds (principal less start-date fees) with later net payments. The effective cost requires a
+  full schedule from origination, a positive advance after fees, at least one later positive net
+  payment, and no later net receipt. No result is returned outside the search range of −99% to
+  1000% annual effective. This is an analytical discounting measure.
 - **Amendments** are previews. A rate change becomes a dated rate revision; a maturity change is
   limited to bullet repayment. The original definition is returned unchanged; any change to cash
   dated before the effective date is refused as a history rewrite. `accountingImpact` is always
@@ -136,8 +140,52 @@ cover the relevant dates.
 Each preview carries the definition hash, the engine result with its input/output hashes,
 calendar snapshots and curve versions, with a builder methodology identifier and
 `hasContractOverride = true`. The definition round-trips through `FinancialArrangementJsonContext`
-and reproduces identical lines and output hash. Nothing is retained server-side; the caller keeps
-the definition.
+and reproduces identical lines and output hash. The engine contract does not include arrangement fee
+lines, so an engine-only run packet cannot establish the complete arrangement result.
+
+`FinancialArrangementEvidence.Export` calculates no new financial methodology: it verifies the
+complete preview against its request and retained dependencies, then writes a bounded package.
+The versioned packet includes the request, definition, component lines, totals, diagnostics,
+capabilities, assumptions and the engine's retained curves and calendars. All financial decimals
+are invariant JSON strings. The content digest covers the entire arrangement, including fees and
+the source calculation culture. Replay uses that retained culture in a synchronous calculation
+scope and restores the caller's culture afterward. Existing engine identifiers and previously
+retained security/loan runs are not reformatted.
+
+Export admits the original request before ordinary DTO binding: required economic members must
+be present, unknown clauses and duplicate names are refused, and the existing exact schedule-decimal
+parser rejects values that CLR decimal would round. Explicit zero remains distinct from omission.
+String amounts use ungrouped invariant decimal literals; grouping, trailing signs and surrounding
+whitespace are refused. Exact JSON-number exponent notation remains supported.
+These admission checks apply to the new export endpoint; they do not change older preview binding.
+
+`FinancialArrangementEvidence.Replay` validates the package and reproduces it with the existing
+builder using only retained dependencies. It never looks up a current curve or installed calendar.
+Curves must match their immutable pins, content digests, currency, as-of and knowledge-cutoff rules.
+The engine's existing replay calendar enforces the retained query window and preserves original
+coverage warnings. Unsupported package/builder/engine/schedule versions, missing or duplicate
+properties, unknown fields, invalid dependency metadata and altered output are refused. Packages
+larger than 4 MiB are refused. Failure exposes diagnostics without an accepted packet or financial
+preview. A matching result establishes internal consistency, not source authenticity, approval or
+legal enforceability. Supplied fixing source text still lacks independent publication-time evidence.
+
+The portable workflow refuses negative fixed/rate-revision terms or evaluated negative interest,
+including negative floating outcomes. The baseline builder's absolute component totals do not
+establish a signed negative-interest payment methodology. This export boundary preserves existing
+preview behavior while leaving that financial-methodology correction to its owning work. Zero
+interest remains supported.
+
+Open **Portfolio → Loan book → Model a hypothetical loan or bond**, calculate supported terms and
+choose **Download arrangement evidence**. Download recalculates the captured terms against the
+currently installed dependencies before saving those exact inputs. **Open arrangement evidence**
+replays a saved file and shows its amounts, component lines, diagnostics, calculation warnings,
+assumptions, source culture, limitations and retained evidence.
+The original file can be downloaded again unchanged. Imported advanced schedules, calls, calendar
+conventions and revisions remain complete in the saved JSON; this increment inspects them without
+converting them into the simpler editable form. Editing terms in the form requires a fresh preview
+before export. No server draft is retained, and the user-held file is the persistence boundary.
+
+The builder preview is transient. Download the calculated definition to retain the entered terms and exact decimal strings.
 
 A definition electing the opening-balance charge uses source version
 `financial-arrangement-opening-balance-fee-v1`. The engine output hash covers the underlying
@@ -154,17 +202,53 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/preview` — `{ "definition": {...}, "asOfDate", "knowledgeCutoff", "rateScenario", "curvePins" }`
 - `POST /api/financial-arrangements/compare` — `{ "alternatives": [...], "discountRate", "discountRateUnit", ... }`
 - `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate" } }`
+- `POST /api/financial-arrangements/evidence/export` — the same request as preview; returns the complete package as JSON bytes after successful calculation and reproduction.
+- `POST /api/financial-arrangements/evidence/replay` — `{ "packageJson": "<original file text>" }`; returns `verified`, `packet`, `replay` and diagnostics. Monetary operands in this response are exact strings.
 
 The base engine contract carries principal and coupon economics. Arrangement-level fees are
 calculated in the workbench. For a fee-bearing definition, retain the complete arrangement
 definition and preview for replay. The Security Master and direct-lending override paths cannot
 reproduce those fee obligations from a base engine contract.
+Annual opening-balance fees require the complete preview. The portable evidence format does not yet support that fee version.
+
+## Account asset-liability analysis
+
+In the browser, preview a fixed-rate arrangement using the **Borrower** perspective, then select
+**Download arrangement definition**. Open **Asset-liability analysis** for the target account,
+select **Hypothetical borrower arrangement**, and paste the downloaded JSON. Enter a horizon, a
+sourced opening-liquidity amount, and the discount basis for any economic-value calculation.
+
+The existing account-analysis POST accepts an `arrangementDefinition` in place of `liabilities`.
+Exactly one is required. Undeclared JSON members in the arrangement definition are rejected. The
+service projects a single-currency, fixed-rate borrower definition through the
+shared engine. The supported dates are unadjusted, with zero payment lag and no payment calendar.
+The analysis date must fall on or after origination. Calls, floating interest, borrower receipts
+and unsupported builder combinations are refused. Earlier payments are assumed to have followed
+the hypothetical schedule. Outbound principal, interest and fees on or after the analysis date
+enter the native-currency liability profile as **Projected**.
+
+The funding ladder includes payments within its horizon. Economic liability value includes later
+payments when the explicit discount basis covers them. A day-one fee is due in the first bucket,
+at a discount factor of one. Loan proceeds are outside the analysis. Supply opening cash before
+any fee the scenario still deducts. Rate shocks change discount factors for this fixed-rate debt,
+with contractual payment amounts held constant.
+
+The account-scoped retention envelope binds the exact submitted definition, derived component
+profile, engine evidence, cutoffs and reported results. The complete snapshot remains available
+through the existing retained-run GET. Matching retries reopen the same analysis. Changed terms
+require a fresh run ID, so past results remain inspectable. This retention authorizes analytical
+reproduction only. It creates no loan servicing record or arrangement revision history.
+
+For a USD 100,000 two-year bullet at 6% with annual 30/360 accrual and a 1% upfront fee, the
+projected payments are USD 1,000 at inception, USD 6,000 in year one and USD 106,000 at maturity.
+An explicitly selected zero-rate discount yields a USD 113,000 economic liability value.
 
 ## Not supported
 
 Fair value, option value or exercise optimization, risk and exposure, treasury cash-ladder
 inclusion, accounting accrual or fee amortization, drawdowns and revolving balances, commitment
-fees, multi-currency or multi-leg arrangements, persistence of drafts, document ingestion, and any
+fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
+drafts, document ingestion, and any
 transaction authority.
 
 ## Validation
@@ -183,3 +267,13 @@ the workbench showed USD 9,000 interest, USD 1,500 fees and USD 110,500 total pa
 
 The [baseline capability matrix and scenario review](../status/financial-arrangement-economics-assessment.md)
 and [ranked opportunities](../status/financial-arrangement-opportunities.md) record the evidence behind this increment.
+`FinancialArrangementEvidenceTests` adds actual file round trips, fee-complete amortization,
+separate amendment files, retained calendar and forward-curve replay, exact decimals beyond
+JavaScript integer precision and malformed/tampered package refusal.
+`FinancialArrangementEvidenceAdmissionTests` checks literal JSON economics before calculation:
+required fields, duplicate/unknown terms, exact decimal admission, explicit zero and numeric exponents.
+`FinancialArrangementEvidenceEndpointTests` exercises export, file persistence, a fresh HTTP host,
+replay and the existing comparison consumer, plus cutoff/currency/permission/cancellation failures.
+The browser evidence panel and API tests verify raw-byte preservation and stale-result rejection.
+The [implementation assessment](../engineering/financial-arrangement-replay-assessment.md) records
+the reviewed baseline, ownership, opportunity portfolio, selected scope and executed validation.

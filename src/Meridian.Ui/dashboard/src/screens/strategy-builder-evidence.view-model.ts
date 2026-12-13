@@ -113,6 +113,7 @@ export interface StudyInputs {
   slippageLevels: number[];
   /** The tolerance entered on the Data sources tab; null while that text is not a usable number. */
   priceToleranceBasisPoints: number | null;
+  sources?: string[];
 }
 
 /** Why one kind of research cannot be recorded right now, or null. Each study gives the reason its own Run button gives. */
@@ -123,6 +124,7 @@ export function recordBlocker(kind: StrategyBuilderEvidenceKind, context: {
   walkForwardBlocker: string | null;
   slippageError: string | null;
   toleranceError: string | null;
+  sourceError?: string | null;
   noteError: string | null;
 }): string | null {
   if (context.dirty) return DIRTY_RECORD_REASON;
@@ -132,7 +134,7 @@ export function recordBlocker(kind: StrategyBuilderEvidenceKind, context: {
     case "Sweep": return context.sweepBlocker;
     case "WalkForward": return context.walkForwardBlocker;
     case "CostSensitivity": return context.slippageError;
-    case "SourceAgreement": return context.toleranceError ? TOLERANCE_RECORD_REASON : null;
+    case "SourceAgreement": return context.toleranceError ? TOLERANCE_RECORD_REASON : context.sourceError ?? null;
     default: return null;
   }
 }
@@ -171,7 +173,7 @@ export function buildRecordEvidenceRequest(
     case "CostSensitivity":
       return { ...base, slippageBasisPoints: inputs.slippageLevels };
     case "SourceAgreement":
-      return inputs.priceToleranceBasisPoints === null ? null : { ...base, priceToleranceBasisPoints: inputs.priceToleranceBasisPoints };
+      return inputs.priceToleranceBasisPoints === null ? null : { ...base, priceToleranceBasisPoints: inputs.priceToleranceBasisPoints, ...(inputs.sources && { sources: inputs.sources }) };
   }
 }
 
@@ -219,7 +221,7 @@ export function evidenceHeadline({ record }: Pick<StrategyBuilderEvidenceEntry, 
 }
 
 /**
- * "2 sources · same trades · 3 of 250 days disputed". One source reads as a comparison that could
+ * "2 sources · matching decisions · 3 of 250 instrument-days disputed". One source reads as a comparison that could
  * not be made, never as agreement.
  */
 function sourceEvidenceHeadline(study: StrategyBuilderSourceEvidence): string {
@@ -230,10 +232,10 @@ function sourceEvidenceHeadline(study: StrategyBuilderSourceEvidence): string {
   if (!only) {
     parts.push("cannot be compared");
   } else {
-    parts.push(study.comparisons.some((pair) => pair.agreement === "DifferentTrades") ? "different trades" : "same trades");
-    parts.push(study.comparisons.length === 1
-      ? `${only.disputedDays} of ${pluralizeCount(only.sharedDays, "day")} disputed`
-      : `up to ${pluralizeCount(Math.max(...study.comparisons.map((pair) => pair.disputedDays)), "day")} disputed in a pair`);
+    parts.push(study.comparisons.some((pair) => pair.agreement === "DifferentTrades") ? "different decisions" : "matching decisions");
+    parts.push(study.comparisons.length === 1 && only.sharedDays === 0 ? "no shared instrument-days" : study.comparisons.length === 1
+      ? `${only.disputedDays} of ${pluralizeCount(only.sharedDays, "instrument-day")} disputed`
+      : `up to ${pluralizeCount(Math.max(...study.comparisons.map((pair) => pair.disputedDays)), "instrument-day")} disputed in a pair`);
     if (study.comparisons.some((pair) => pair.impact?.needsReview)) parts.push("inspect equity and fills");
     if (study.comparisons.some((pair) => pair.netPnlSignDiffers)) parts.push("result changes sign");
     else if (study.comparisons.some((pair) => pair.ruleContributionSignDiffers)) parts.push("rules' contribution changes sign");

@@ -329,8 +329,9 @@ host supplies a declared candidate for them. Cancellation propagates to the sour
 
 `POST /api/export/analysis` takes an optional `intendedUse` (`research` by default, or `backtest`,
 `display`, `redistribution`, `valuation`). Before anything is written, `AnalysisExportService`
-finds the provider of every retained record in scope (from the storage path under the `BySource`
-layout, otherwise from each record's `Source` field) and judges the use against the declarations
+reads the provider identities on all records in scope. Under `BySource`, it also checks the folder
+identity. A folder can identify a record without a source. When the two disagree, both providers
+must permit the intended use. The service evaluates each provider against the declarations
 above (`ExportUsageRightsEvaluator`, fed by `ConfiguredExportEntitlementCatalog`):
 
 | Source | Internal use (research, backtest, display) | Redistribution or valuation |
