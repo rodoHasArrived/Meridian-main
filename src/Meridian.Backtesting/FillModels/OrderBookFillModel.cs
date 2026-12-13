@@ -29,7 +29,7 @@ internal sealed class OrderBookFillModel(
             return new OrderFillResult(order, [], RemoveOrder: false);
         if (!lob.Symbol.Equals(order.Symbol, StringComparison.OrdinalIgnoreCase))
             return new OrderFillResult(order, [], RemoveOrder: false);
-        if (order.IsComplete || order.Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected)
+        if (order.IsComplete || order.HasEndedUnfilled())
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;

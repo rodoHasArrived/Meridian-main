@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
@@ -8,18 +9,56 @@ using Meridian.Ledger;
 
 namespace Meridian.Reporting;
 
+/// <summary>
+/// The accounting facts shared by the persistence projection and the complete replay model.
+/// The report validator has no dependency on a journal store or its record type.
+/// </summary>
+internal interface IRetainedLedgerPopulation
+{
+    LedgerAmountScopeDto Scope { get; }
+    LedgerReportPackRequest Request { get; }
+    ImmutableArray<IReadOnlyDictionary<string, string>> DatasetRows { get; }
+    int JournalCount { get; }
+    (JournalEntry Entry, Guid PeriodId, long GlobalSequence, AccountingBasisKindDto AccountingBasis) GetJournal(int index);
+}
+
 /// <summary>Format-independent verification of a certified report's retained ledger population.</summary>
 public static class ReportingRetainedLedgerPopulationValidation
 {
     private const string EvidencePrefix = "ledger-population:";
     private const string RetainedCheckpointPrefix = "ledger-checkpoint-v2-";
 
+    // Relief projections contain value tuples. Full replay must retain their fields.
+    private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true };
+
+    // Persistence verifies the same facts without having to hydrate replay-only schedules.
+    internal sealed record Journal(JournalEntry Entry, Guid PeriodId, long GlobalSequence, AccountingBasisKindDto AccountingBasis);
+    internal sealed record ValidationPopulation(
+        LedgerAmountScopeDto Scope,
+        LedgerReportPackRequest Request,
+        ImmutableArray<IReadOnlyDictionary<string, string>> DatasetRows,
+        ImmutableArray<Journal> Journals) : IRetainedLedgerPopulation
+    {
+        public int JournalCount => Journals.Length;
+        public (JournalEntry, Guid, long, AccountingBasisKindDto) GetJournal(int index)
+        {
+            var journal = Journals[index] ?? throw Invalid("A retained journal is missing.");
+            return (journal.Entry, journal.PeriodId, journal.GlobalSequence, journal.AccountingBasis);
+        }
+    }
+
     public static string BuildCheckpointId(string hash) => $"{RetainedCheckpointPrefix}{hash[..32]}";
 
     public static void Validate(ReportingAuthoritativeSourceCheckpoint source,
         ImmutableArray<IReadOnlyDictionary<string, string>> certifiedRows)
+        => Read<ValidationPopulation>(source, certifiedRows, out _);
+
+    internal static T? Read<T>(ReportingAuthoritativeSourceCheckpoint source,
+        ImmutableArray<IReadOnlyDictionary<string, string>> certifiedRows, out string? certifiedRowsHash)
+        where T : class, IRetainedLedgerPopulation
     {
         ArgumentNullException.ThrowIfNull(source);
+        certifiedRowsHash = null;
         if (string.IsNullOrWhiteSpace(source.CheckpointId))
             throw Invalid("The authoritative source checkpoint identity is missing.");
         var markers = source.EvidenceIds.IsDefault ? [] : source.EvidenceIds
@@ -28,7 +67,7 @@ public static class ReportingRetainedLedgerPopulationValidation
         {
             // Historic checkpoints did not claim to retain a complete journal population.
             if (markers.Length == 0 && !source.CheckpointId.StartsWith(RetainedCheckpointPrefix, StringComparison.Ordinal))
-                return;
+                return null;
             throw Invalid("A retained ledger population is missing from its certified evidence binding.");
         }
         if (string.IsNullOrWhiteSpace(population.PayloadJson)
@@ -43,42 +82,47 @@ public static class ReportingRetainedLedgerPopulationValidation
 
         try
         {
-            using var document = JsonDocument.Parse(population.PayloadJson);
+            // Check the wire shape, including unknown nested properties and required fields
+            // whose absence would otherwise deserialize as a valid default (e.g. Primary).
+            using var document = JsonDocument.Parse(population.PayloadJson,
+                new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
-            RequireObject(root);
-            RejectDuplicateProperties(root);
-            var scope = JsonSerializer.Deserialize<LedgerAmountScopeDto>(Required(root, "Scope"))
-                ?? throw Invalid("The retained ledger population scope is missing.");
+            var journals = RequiredArray(root, "Journals");
+            RequiredArray(root, "TaxLotReliefProjections");
+            RequiredArray(root, "ReportAmounts");
+            RequiredArray(root, "DatasetRows");
+            var periodVersion = Required(root, "PeriodVersion").GetInt64();
+            var snapshot = root.Deserialize<T>(JsonOptions)
+                ?? throw Invalid("The retained ledger population is missing.");
+            var scope = snapshot.Scope ?? throw Invalid("The retained ledger population scope is missing.");
             if (scope.TenantId != source.TenantId || scope.CompanyId != source.CompanyId
                 || scope.FundProfileId != source.FundId || scope.LedgerBookId == Guid.Empty || scope.PeriodId == Guid.Empty
                 || scope.LedgerBookId.ToString("D") != source.LedgerBookId
                 || scope.PeriodId.ToString("D") != source.AccountingPeriodId)
                 throw Invalid("The retained ledger population is outside the certified accounting scope.");
-            var request = JsonSerializer.Deserialize<LedgerReportPackRequest>(Required(root, "Request"))
-                ?? throw Invalid("The retained ledger population request is missing.");
+            var request = snapshot.Request ?? throw Invalid("The retained ledger population request is missing.");
             if (request.FundId != source.FundId || request.PeriodId != source.AccountingPeriodId
                 || request.AsOf != source.CutoffUtc)
                 throw Invalid("The retained ledger population request does not match its certified scope and cutoff.");
-            var rows = ReadRows(Required(root, "DatasetRows"));
-            if (certifiedRows.IsDefault || certifiedRows.Any(row => row is null
-                    || row.Keys.Any(string.IsNullOrWhiteSpace) || row.Values.Any(value => value is null))
-                || rows.Length != source.LedgerLineCount
-                || !Sha256Digest.FixedEquals(ReportingCertifiedManifestValidation.ComputeCertifiedRowsHash(rows),
-                    ReportingCertifiedManifestValidation.ComputeCertifiedRowsHash(certifiedRows)))
+            var rows = snapshot.DatasetRows;
+            if (!ReportingCertifiedManifestValidation.ValidRows(rows) || rows.Length != source.LedgerLineCount
+                || !ReportingCertifiedManifestValidation.ValidRows(certifiedRows) || certifiedRows.Length != rows.Length)
                 throw Invalid("The report dataset does not reproduce the retained ledger population rows.");
-            var journals = RequiredArray(root, "Journals");
+
+            if (journals.GetArrayLength() != population.JournalEntryCount || snapshot.JournalCount != population.JournalEntryCount)
+                throw Invalid("Retained journal population counts do not match their certified declaration.");
             var sequences = new HashSet<long>();
             var journalIds = new HashSet<Guid>();
             var lineIds = new HashSet<Guid>();
             var lineCount = 0;
             long highestSequence = 0;
+            var index = 0;
             foreach (var record in journals.EnumerateArray())
             {
-                var sequence = Required(record, "GlobalSequence").GetInt64();
-                var periodId = Required(record, "PeriodId").GetGuid();
-                var basis = JsonSerializer.Deserialize<AccountingBasisKindDto>(Required(record, "AccountingBasis"));
-                var entry = JsonSerializer.Deserialize<JournalEntry>(Required(record, "Entry"))
-                    ?? throw Invalid("A retained journal is missing its entry.");
+                Required(record, "AccountingBasis");
+                var (entry, periodId, sequence, basis) = snapshot.GetJournal(index++);
+                if (entry is null)
+                    throw Invalid("A retained journal is missing its entry.");
                 if (sequence <= 0 || !sequences.Add(sequence) || periodId == Guid.Empty
                     || basis.ToString() != source.AccountingBasis || !journalIds.Add(entry.JournalEntryId)
                     || entry.JournalEntryId == Guid.Empty || entry.Timestamp > source.CutoffUtc || !entry.IsBalanced)
@@ -93,16 +137,17 @@ public static class ReportingRetainedLedgerPopulationValidation
                 lineCount = checked(lineCount + entry.Lines.Count);
                 highestSequence = Math.Max(highestSequence, sequence);
             }
-            if (journals.GetArrayLength() != population.JournalEntryCount || lineCount != population.LedgerLineCount
+            if (lineCount != population.LedgerLineCount
                 || highestSequence != population.HighestGlobalSequence)
                 throw Invalid("Retained journal population counts do not match their certified declaration.");
-            RequiredArray(root, "TaxLotReliefProjections");
-            RequiredArray(root, "ReportAmounts");
-            var periodVersion = Required(root, "PeriodVersion").GetInt64();
-            if (!Sha256Digest.FixedEquals(source.CheckpointHash,
-                    ComputeCheckpointHash(source, scope.LedgerBookId, scope.PeriodId, periodVersion, rows))
+            var checkpoint = EncodeCheckpoint(source, scope.LedgerBookId, scope.PeriodId, periodVersion, rows);
+            certifiedRowsHash = ReportingCertifiedManifestValidation.ComputeCertifiedRowsHash(certifiedRows);
+            if (!Sha256Digest.FixedEquals(Sha256Digest.Compute(checkpoint.Rows.Span), certifiedRowsHash))
+                throw Invalid("The report dataset does not reproduce the retained ledger population rows.");
+            if (!Sha256Digest.FixedEquals(source.CheckpointHash, Sha256Digest.Compute(checkpoint.Payload.Span))
                 || source.CheckpointId != BuildCheckpointId(source.CheckpointHash))
                 throw Invalid("The retained population does not reproduce its certified source checkpoint digest.");
+            return snapshot;
         }
         catch (Exception exception) when (exception is JsonException or ArgumentException
             or InvalidOperationException or FormatException or OverflowException or LedgerValidationException)
@@ -115,54 +160,41 @@ public static class ReportingRetainedLedgerPopulationValidation
         Guid ledgerBookId, Guid periodId, long periodVersion,
         ImmutableArray<IReadOnlyDictionary<string, string>> rows)
     {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("sourceKind", source.SourceKind);
-            writer.WriteString("tenantId", source.TenantId);
-            writer.WriteString("organizationId", source.OrganizationId);
-            writer.WriteString("companyId", source.CompanyId);
-            writer.WriteString("fundId", source.FundId);
-            writer.WriteString("ledgerBookId", ledgerBookId);
-            writer.WriteString("accountingPeriodId", periodId);
-            writer.WriteString("accountingBasis", source.AccountingBasis);
-            writer.WriteString("asOfDate", source.AsOfDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            writer.WriteString("cutoffUtc", source.CutoffUtc.ToString("O", CultureInfo.InvariantCulture));
-            writer.WriteNumber("periodVersion", periodVersion);
-            writer.WriteNumber("highestGlobalSequence", source.HighestGlobalSequence);
-            writer.WriteString("ledgerPopulationHash", source.LedgerPopulation!.ContentHashSha256);
-            writer.WriteStartArray("rows");
-            foreach (var row in rows)
-            {
-                writer.WriteStartObject();
-                foreach (var pair in row.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-                    writer.WriteString(pair.Key, pair.Value);
-                writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-        }
-        return Sha256Digest.Compute(stream.ToArray());
+        return Sha256Digest.Compute(EncodeCheckpoint(source, ledgerBookId, periodId, periodVersion, rows).Payload.Span);
     }
 
-    private static ImmutableArray<IReadOnlyDictionary<string, string>> ReadRows(JsonElement element)
+    private static (ReadOnlyMemory<byte> Payload, ReadOnlyMemory<byte> Rows) EncodeCheckpoint(
+        ReportingAuthoritativeSourceCheckpoint source, Guid ledgerBookId, Guid periodId, long periodVersion,
+        ImmutableArray<IReadOnlyDictionary<string, string>> rows)
     {
-        RequireArray(element);
-        var rows = ImmutableArray.CreateBuilder<IReadOnlyDictionary<string, string>>();
-        foreach (var row in element.EnumerateArray())
-        {
-            RequireObject(row);
-            var values = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var property in row.EnumerateObject())
-            {
-                if (string.IsNullOrWhiteSpace(property.Name) || property.Value.ValueKind != JsonValueKind.String)
-                    throw Invalid("The retained ledger dataset has invalid field names or values.");
-                values.Add(property.Name, property.Value.GetString()!);
-            }
-            rows.Add(values);
-        }
-        return rows.ToImmutable();
+        var buffer = new ArrayBufferWriter<byte>();
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartObject();
+        writer.WriteString("sourceKind", source.SourceKind);
+        writer.WriteString("tenantId", source.TenantId);
+        writer.WriteString("organizationId", source.OrganizationId);
+        writer.WriteString("companyId", source.CompanyId);
+        writer.WriteString("fundId", source.FundId);
+        writer.WriteString("ledgerBookId", ledgerBookId);
+        writer.WriteString("accountingPeriodId", periodId);
+        writer.WriteString("accountingBasis", source.AccountingBasis);
+        writer.WriteString("asOfDate", source.AsOfDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        writer.WriteString("cutoffUtc", source.CutoffUtc.ToString("O", CultureInfo.InvariantCulture));
+        writer.WriteNumber("periodVersion", periodVersion);
+        writer.WriteNumber("highestGlobalSequence", source.HighestGlobalSequence);
+        writer.WriteString("ledgerPopulationHash", source.LedgerPopulation!.ContentHashSha256);
+        writer.WritePropertyName("rows");
+
+        // The checkpoint embeds exactly the canonical dataset array. Hash this slice
+        // directly instead of sorting and encoding the retained rows a second time.
+        writer.Flush();
+        var start = buffer.WrittenCount;
+        ReportingCertifiedManifestValidation.WriteCertifiedRows(writer, rows);
+        writer.Flush();
+        var length = buffer.WrittenCount - start;
+        writer.WriteEndObject();
+        writer.Flush();
+        return (buffer.WrittenMemory, buffer.WrittenMemory.Slice(start, length));
     }
 
     private static JsonElement Required(JsonElement element, string name)
@@ -189,23 +221,6 @@ public static class ReportingRetainedLedgerPopulationValidation
     {
         if (value.ValueKind != JsonValueKind.Array)
             throw Invalid("The retained ledger population contains an invalid array.");
-    }
-
-    private static void RejectDuplicateProperties(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in value.EnumerateObject())
-            {
-                if (!names.Add(property.Name))
-                    throw Invalid("The retained ledger population contains duplicate JSON properties.");
-                RejectDuplicateProperties(property.Value);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Array)
-            foreach (var child in value.EnumerateArray())
-                RejectDuplicateProperties(child);
     }
 
     private static InvalidDataException Invalid(string message) => new(message);

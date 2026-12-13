@@ -20,30 +20,12 @@ internal static class OrderRiskSizingPolicy
 
     internal static decimal ResolveContractMultiplier(OrderRequest request)
     {
-        const decimal defaultOptionMultiplier = 100m;
-
-        static decimal FromContract(OptionContractIdentity? contract)
-        {
-            if (contract is null)
-            {
-                return 1m;
-            }
-
-            return decimal.TryParse(
-                contract.Multiplier,
-                NumberStyles.Number,
-                CultureInfo.InvariantCulture,
-                out var parsed) && parsed > 0m
-                ? parsed
-                : defaultOptionMultiplier;
-        }
-
-        var multiplier = FromContract(request.OptionContract);
+        var multiplier = OptionContractSizing.ResolveMultiplier(request.OptionContract);
         if (request.Legs is { Count: > 0 } legs)
         {
             foreach (var leg in legs)
             {
-                multiplier = Math.Max(multiplier, FromContract(leg.OptionContract));
+                multiplier = Math.Max(multiplier, OptionContractSizing.ResolveMultiplier(leg.OptionContract));
             }
         }
 

@@ -109,8 +109,12 @@ function BookWorkpaper({ fundProfileId, initialBook }: { fundProfileId: string; 
           { id: "ledger", label: "Ledger amount", exportValue: row => row.ledgerAmount ?? "", exportType: "decimal", render: row => formatAmount(row.ledgerAmount ?? null, row.currency ?? "") },
           { id: "issue", label: "Exception", exportValue: row => row.issue ?? "", render: row => row.issue ?? VALUE_STATE_LABELS.unavailable },
           { id: "evidence", label: "Journal evidence", exportValue: row => [row.draftId, row.journalEntryId].filter(Boolean).join(" / "), render: row => <div className="grid gap-1">
-            {row.draftId && <Link className="text-primary underline" to={workstationRouteWithQuery("accountingJournalEntryDetail", { fundProfileId: result.fundProfileId, ledgerBookId: result.ledgerBookId, journalEntryId: row.draftId })}>Draft {row.draftId}</Link>}
-            {row.journalEntryId && (row.periodId ? <Link className="text-primary underline" to={workstationRouteWithQuery("accountingJournalEntryDetail", { ledgerBookId: result.ledgerBookId, journalEntryId: row.journalEntryId, periodId: row.periodId })}>Journal {row.journalEntryId}</Link> : row.journalEntryId)}
+            {row.draftId && (row.periodId ? <Link className="text-primary underline" to={workstationRouteWithQuery("accountingJournalEntryDetail", {
+              fundProfileId: result.fundProfileId, ledgerBookId: result.ledgerBookId, periodId: row.periodId, journalEntryId: row.draftId
+            })}>Draft {row.draftId}</Link> : <span>Draft {row.draftId}</span>)}
+            {row.journalEntryId && (row.periodId ? <Link className="text-primary underline" to={workstationRouteWithQuery("accountingJournalEntryDetail", {
+              fundProfileId: result.fundProfileId, ledgerBookId: result.ledgerBookId, periodId: row.periodId, journalEntryId: row.journalEntryId
+            })}>Journal {row.journalEntryId}</Link> : <span>Journal {row.journalEntryId}</span>)}
           </div> }
         ]} />
     </> : null}

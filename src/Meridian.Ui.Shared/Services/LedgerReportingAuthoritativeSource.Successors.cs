@@ -10,10 +10,10 @@ namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class LedgerReportingAuthoritativeSource
 {
-    private static ImmutableArray<IReadOnlyDictionary<string, string>> RetainOpenLotSuccessorEvidence(
+    private static (ImmutableArray<IReadOnlyDictionary<string, string>> Rows,
+        ImmutableArray<CanonicalCorporateActionLotReport> Reports) RetainOpenLotSuccessorEvidence(
         ImmutableArray<IReadOnlyDictionary<string, string>> rows,
-        IReadOnlyList<LedgerJournalEntryRecord> completeJournals,
-        IReadOnlyList<LedgerJournalEntryRecord> selectedJournals,
+        IReadOnlyDictionary<Guid, LedgerJournalEntryRecord> journals,
         LedgerBookRecord book,
         LedgerAccountingPeriod period,
         string tenantId,
@@ -21,53 +21,56 @@ public sealed partial class LedgerReportingAuthoritativeSource
         string fundId,
         IReadOnlyList<AtomicTaxLotJournalResult>? retainedSuccessorHistory)
     {
-        var selectedIds = selectedJournals.Select(static journal => journal.Entry.JournalEntryId).ToHashSet();
-        var journals = completeJournals.Where(journal => selectedIds.Contains(journal.Entry.JournalEntryId))
-            .ToDictionary(static journal => journal.Entry.JournalEntryId);
-        var required = journals.Values.Where(static journal =>
-                journal.Entry.Metadata.Tags?.ContainsKey(CanonicalOpenLotSuccessorEvidence.InstructionFingerprintTag) == true)
-            .Select(static journal => journal.Entry.JournalEntryId).ToHashSet();
-        // Successor batches come from the same atomic reporting snapshot as the journals; a source
-        // that cannot capture them together cannot certify retained corporate-action journals.
+        if (journals.Count == 0)
+            return (rows, []);
         if (retainedSuccessorHistory is null)
-        {
-            if (required.Count != 0)
-                throw Unavailable("Canonical successor mutation history is required for retained corporate-action journals.");
-            return rows;
-        }
+            throw Unavailable("Canonical successor mutation history is required for retained corporate-action journals.");
 
-        var batches = retainedSuccessorHistory
-            .Where(batch => selectedIds.Contains(batch.Journal.Entry.JournalEntryId))
-            .ToArray();
-
+        // Preserve receipt order for the signed report. Current-period rows and the report
+        // consume the same validated transfer, including its complete predecessor journal.
+        var seen = new HashSet<Guid>();
+        var reports = ImmutableArray.CreateBuilder<CanonicalCorporateActionLotReport>(journals.Count);
         var evidence = new Dictionary<Guid, (string Json, string Hash, string InstructionHash, OpenLotSuccessorInstructionDto Instruction)>();
-        foreach (var batch in batches)
+        foreach (var batch in retainedSuccessorHistory)
         {
             var journalId = batch.Journal.Entry.JournalEntryId;
-            if (!journals.TryGetValue(journalId, out var journal) || evidence.ContainsKey(journalId))
-                throw Unavailable("Retained successor batches duplicate a journal or fall outside the certified journal scope.");
+            if (!journals.TryGetValue(journalId, out var journal))
+                continue;
+            if (!seen.Add(journalId))
+                throw Unavailable("Retained successor batches duplicate a certified journal.");
             try
             {
                 CanonicalOpenLotSuccessorEvidence.Validate(batch, journal, book.LedgerBookId, book.BaseCurrency);
-                var scope = batch.CorporateAction!.Projection.AccountingScope!;
+                var instruction = batch.CorporateAction!;
+                var scope = instruction.Projection.AccountingScope!;
                 if (scope.TenantId != tenantId || scope.CompanyId != companyId || scope.FundProfileId != fundId
-                    || scope.PeriodId != period.PeriodId || batch.CorporateAction.Projection.Treatment.AccountingBasis != book.AccountingBasis)
+                    || scope.PeriodId != journal.PeriodId || instruction.Projection.Treatment.AccountingBasis != book.AccountingBasis)
                     throw new ArgumentException("Retained successor authority differs from the certified owner, period or accounting basis.");
+
+                var predecessor = batch.Mutations.Single(mutation => mutation.TaxLotRecordId == instruction.ExpectedLot.TaxLotRecordId);
+                reports.Add(new CanonicalCorporateActionLotReport(instruction.Projection.EconomicEvent!.EventId,
+                    journalId, predecessor.LotBefore!.ToOpenLot(), predecessor.LotAfter.ToOpenLot(),
+                    batch.Mutations.Where(mutation => mutation.LotBefore is null).OrderBy(mutation => mutation.SelectionOrdinal)
+                        .Select(mutation => mutation.LotAfter.ToOpenLot()).ToArray()));
+
+                if (journal.PeriodId != period.PeriodId)
+                    continue;
                 var json = CanonicalOpenLotSuccessorEvidence.Serialize(batch);
-                evidence.Add(journalId, (json, Sha256Digest.ComputeUtf8(json), OpenLotSuccessors.Fingerprint(batch.CorporateAction), batch.CorporateAction));
+                var fingerprint = journal.Entry.Metadata.Tags![CanonicalOpenLotSuccessorEvidence.InstructionFingerprintTag];
+                evidence.Add(journalId, (json, Sha256Digest.ComputeUtf8(json), fingerprint, instruction));
             }
-            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or JsonException or LedgerValidationException)
+            catch (Exception exception) when (exception is NotSupportedException or ArgumentException or InvalidOperationException or JsonException or LedgerValidationException)
             {
                 throw Unavailable($"Successor batch '{batch.MutationBatchId:D}' blocks canonical reporting: {exception.Message}");
             }
         }
 
-        if (!required.SetEquals(evidence.Keys))
+        if (seen.Count != journals.Count)
             throw Unavailable("A corporate-action journal is missing its complete retained successor mutation evidence.");
         if (evidence.Count == 0)
-            return rows;
+            return (rows, reports.MoveToImmutable());
 
-        return rows.Select(row =>
+        var enrichedRows = rows.Select(row =>
         {
             if (!evidence.TryGetValue(Guid.Parse(row["journalEntryId"]), out var retained))
                 return row;
@@ -87,48 +90,7 @@ public sealed partial class LedgerReportingAuthoritativeSource
             enriched["openLotScheduleD"] = operation?.SuccessorRole == CorporateActionSuccessorRoleDto.Refunded ? "true" : "false";
             return (IReadOnlyDictionary<string, string>)enriched;
         }).ToImmutableArray();
-    }
-    private static IReadOnlyList<CanonicalCorporateActionLotReport> BuildCorporateActionLotReports(
-        Guid ledgerBookId, IReadOnlyList<LedgerJournalEntryRecord> journals, string functionalCurrency,
-        LedgerLineDimensionSet selectedDimensions, IReadOnlyList<AtomicTaxLotJournalResult>? retainedSuccessorHistory)
-    {
-        var required = journals.Where(journal => journal.Entry.Metadata.Tags?.ContainsKey(OpenLotSuccessors.JournalFingerprintTag) == true
-            && journal.Entry.Lines.Any(line => line.Dimensions is { } dimensions
-                && MatchesSelectedDimensions(dimensions, selectedDimensions)))
-            .ToDictionary(journal => journal.Entry.JournalEntryId);
-        if (required.Count == 0)
-            return [];
-        if (retainedSuccessorHistory is null)
-            throw Unavailable("Canonical successor history is required for corporate-action report-pack evidence.");
-        foreach (var journal in required.Values)
-            if (journal.Entry.Lines.Any(line => line.Dimensions is not { } dimensions
-                || !MatchesSelectedDimensions(dimensions, selectedDimensions)))
-                throw Unavailable("A corporate-action journal crosses the selected report-pack dimensions.");
-        try
-        {
-            var batches = retainedSuccessorHistory
-                .Where(batch => required.ContainsKey(batch.Journal.Entry.JournalEntryId))
-                .ToArray();
-            if (batches.Length != required.Count || batches.Select(batch => batch.Journal.Entry.JournalEntryId).Distinct().Count() != required.Count)
-                throw new ArgumentException("Report-pack evidence requires one complete successor receipt per retained journal.");
-            var reports = new List<CanonicalCorporateActionLotReport>();
-            foreach (var batch in batches)
-            {
-                if (!required.TryGetValue(batch.Journal.Entry.JournalEntryId, out var journal))
-                    throw new ArgumentException("A successor receipt falls outside the requested report-pack scope.");
-                CanonicalOpenLotSuccessorEvidence.Validate(batch, journal, ledgerBookId, functionalCurrency);
-                var predecessor = batch.Mutations.Single(mutation => mutation.TaxLotRecordId == batch.CorporateAction!.ExpectedLot.TaxLotRecordId);
-                reports.Add(new CanonicalCorporateActionLotReport(batch.CorporateAction!.Projection.EconomicEvent!.EventId,
-                    journal.Entry.JournalEntryId, predecessor.LotBefore!.ToOpenLot(), predecessor.LotAfter.ToOpenLot(),
-                    batch.Mutations.Where(mutation => mutation.LotBefore is null).OrderBy(mutation => mutation.SelectionOrdinal)
-                        .Select(mutation => mutation.LotAfter.ToOpenLot()).ToArray()));
-            }
-            return reports;
-        }
-        catch (Exception exception) when (exception is NotSupportedException or ArgumentException or InvalidOperationException or JsonException or LedgerValidationException)
-        {
-            throw Unavailable($"Corporate-action report-pack proof is unavailable: {exception.Message}");
-        }
+        return (enrichedRows, reports.MoveToImmutable());
     }
 }
 

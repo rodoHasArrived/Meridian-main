@@ -32,6 +32,28 @@ public enum ScenarioOrderType
 }
 
 /// <summary>
+/// How long a scheduled limit or stop order works. Market orders are always
+/// <see cref="GoodTilCancelled"/>: their fill bar is fixed by the market-order convention.
+/// </summary>
+public enum ScenarioTimeInForce
+{
+    /// <summary>Works until it fills or the scenario ends.</summary>
+    GoodTilCancelled,
+
+    /// <summary>
+    /// Expires at the end of a trading session, as the run's declared
+    /// <see cref="EngineAssumptionKeys.DayTimeInForceConvention"/> defines it. Limit and stop-market orders only.
+    /// </summary>
+    Day,
+
+    /// <summary>
+    /// Fills what it can on one evaluation and cancels the rest, as the run's declared
+    /// <see cref="EngineAssumptionKeys.ImmediateOrCancelConvention"/> defines it. Limit orders only.
+    /// </summary>
+    ImmediateOrCancel
+}
+
+/// <summary>
 /// The instrument a scenario trades, identified by Meridian's own identity. Engines receive the
 /// ticker only as a local label; the canonical id stays with Meridian.
 /// </summary>
@@ -61,18 +83,24 @@ public sealed record ScenarioBar(
 
 /// <summary>
 /// An order the strategy submits when bar <paramref name="BarIndex"/> closes. Limit and stop orders
-/// are good-til-cancelled: they work until they fill or the scenario ends, and an unfilled remainder
-/// at the end is reported, never filled at a substitute price.
+/// are good-til-cancelled unless <paramref name="TimeInForce"/> says otherwise: they work until they
+/// fill or the scenario ends, and an unfilled remainder at the end is reported, never filled at a
+/// substitute price.
 /// </summary>
 /// <param name="LimitPrice">Limit price for <see cref="ScenarioOrderType.Limit"/> and <see cref="ScenarioOrderType.StopLimit"/>.</param>
 /// <param name="StopPrice">Trigger price for <see cref="ScenarioOrderType.StopMarket"/> and <see cref="ScenarioOrderType.StopLimit"/>.</param>
+/// <param name="TimeInForce">
+/// <see cref="ScenarioTimeInForce.Day"/> for limit and stop-market orders, <see cref="ScenarioTimeInForce.ImmediateOrCancel"/>
+/// for limit orders; everything else is good-til-cancelled.
+/// </param>
 public sealed record ScheduledOrder(
     int BarIndex,
     ScenarioOrderSide Side,
     decimal Quantity,
     ScenarioOrderType Type = ScenarioOrderType.Market,
     decimal? LimitPrice = null,
-    decimal? StopPrice = null);
+    decimal? StopPrice = null,
+    ScenarioTimeInForce TimeInForce = ScenarioTimeInForce.GoodTilCancelled);
 
 /// <summary>
 /// A self-contained, engine-neutral backtest: one instrument, raw bars, a fixed order schedule,
@@ -176,6 +204,12 @@ public sealed record EngineScenario(
 
             if (!needsStop && order.StopPrice is not null)
                 problems.Add($"Order {index}: a {order.Type} order cannot carry a stop price.");
+            if (!Enum.IsDefined(order.TimeInForce))
+                problems.Add($"Order {index}: time in force {(int)order.TimeInForce} is not defined.");
+            else if (order.TimeInForce == ScenarioTimeInForce.Day && order.Type is not (ScenarioOrderType.Limit or ScenarioOrderType.StopMarket))
+                problems.Add($"Order {index}: a {order.Type} order cannot be a day order; day time in force is characterised for limit and stop-market orders only.");
+            else if (order.TimeInForce == ScenarioTimeInForce.ImmediateOrCancel && order.Type != ScenarioOrderType.Limit)
+                problems.Add($"Order {index}: a {order.Type} order cannot be immediate-or-cancel; immediate-or-cancel is characterised for limit orders only.");
             if (order.Side == ScenarioOrderSide.Buy)
             {
                 if (order.Type == ScenarioOrderType.Market)
@@ -188,6 +222,16 @@ public sealed record EngineScenario(
 
             if (assuredPosition < 0)
                 problems.Add($"Order {index}: the schedule would sell short; scenarios model a cash account, and only market buys count as inventory.");
+        }
+
+        // Engines report fills against (bar, side, type, limit, stop). Two orders that differ only in
+        // time in force would share that identity, and a fill could not be told apart from the other's.
+        foreach (var clash in Orders
+                     .GroupBy(o => (o.BarIndex, o.Side, o.Type, o.LimitPrice, o.StopPrice))
+                     .Where(g => g.Select(o => o.TimeInForce).Distinct().Count() > 1))
+        {
+            problems.Add($"Orders at bar {clash.Key.BarIndex} ({clash.Key.Side}, {clash.Key.Type}) differ only in time in force; "
+                + "give them different prices or bars so every fill identifies its order.");
         }
 
         return problems;
@@ -227,6 +271,12 @@ public sealed record EngineScenario(
     /// <summary>True when any scheduled order is a stop-limit order.</summary>
     public bool HasStopLimitOrders => Orders.Any(order => order.Type == ScenarioOrderType.StopLimit);
 
+    /// <summary>True when any scheduled order is a day order.</summary>
+    public bool HasDayOrders => Orders.Any(order => order.TimeInForce == ScenarioTimeInForce.Day);
+
+    /// <summary>True when any scheduled order is immediate-or-cancel.</summary>
+    public bool HasImmediateOrCancelOrders => Orders.Any(order => order.TimeInForce == ScenarioTimeInForce.ImmediateOrCancel);
+
     /// <summary>
     /// SHA-256 over a canonical text rendering of every field that changes what an engine
     /// computes. Two scenarios with the same hash present engines with identical inputs.
@@ -256,7 +306,10 @@ public sealed record EngineScenario(
                 .Append(CanonicalDecimal.Format(order.Quantity)).Append('|').Append(order.Type).Append('|')
                 .Append(order.LimitPrice is { } limit ? CanonicalDecimal.Format(limit) : "-")
                 // Appended only when present, so scenarios without stops keep their earlier hash.
-                .Append(order.StopPrice is { } stop ? "|stop " + CanonicalDecimal.Format(stop) : string.Empty).Append('\n');
+                .Append(order.StopPrice is { } stop ? "|stop " + CanonicalDecimal.Format(stop) : string.Empty)
+                // Likewise only for non-default time in force, so good-til-cancelled scenarios keep their hash.
+                .Append(order.TimeInForce == ScenarioTimeInForce.GoodTilCancelled ? string.Empty : "|tif " + order.TimeInForce)
+                .Append('\n');
         }
 
         return CanonicalDecimal.Sha256(text.ToString());
