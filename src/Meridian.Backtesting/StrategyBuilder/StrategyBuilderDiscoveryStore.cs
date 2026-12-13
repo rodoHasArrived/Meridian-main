@@ -19,6 +19,9 @@ public sealed class StrategyBuilderDiscoveryStore
     /// <summary>Most research populations one tenant and company may keep.</summary>
     public const int MaxPopulations = 500;
 
+    /// <summary>Most runs a saved screen's history keeps; older ones drop off.</summary>
+    public const int MaxHistory = 30;
+
     private readonly string _screens;
     private readonly string _populations;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -99,7 +102,14 @@ public sealed class StrategyBuilderDiscoveryStore
     /// recorded as complete: candidates it could not read keep their previous state.
     /// </summary>
     public async Task<StrategyBuilderDiscoverySavedRun?> RecordRunAsync(
-        string tenantId, string companyId, string screenId, StrategyBuilderDiscoveryResponse result, CancellationToken ct = default)
+        string tenantId, string companyId, string screenId, StrategyBuilderDiscoveryResponse result, CancellationToken ct = default) =>
+        await RecordRunAsync(tenantId, companyId, screenId, result, StrategyBuilderDiscoveryRunTrigger.Manual, ct).ConfigureAwait(false);
+
+    /// <inheritdoc cref="RecordRunAsync(string, string, string, StrategyBuilderDiscoveryResponse, CancellationToken)"/>
+    /// <param name="trigger">Who started the run; kept in the screen's history.</param>
+    public async Task<StrategyBuilderDiscoverySavedRun?> RecordRunAsync(
+        string tenantId, string companyId, string screenId, StrategyBuilderDiscoveryResponse result,
+        StrategyBuilderDiscoveryRunTrigger trigger, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!IsValidId(screenId) || result.Rows is null)
@@ -114,8 +124,8 @@ public sealed class StrategyBuilderDiscoveryStore
                 return null;
 
             var previous = saved.LastRun?.Members ?? [];
-            var before = previous.ToDictionary(m => m.IdentityKey, StringComparer.Ordinal);
-            var now = result.Rows.ToDictionary(row => row.IdentityKey, StringComparer.Ordinal);
+            var before = previous.ToDictionary(m => (m.IdentityKey, m.Symbol));
+            var now = result.Rows.ToDictionary(row => (row.IdentityKey, row.Symbol));
             var entered = new List<StrategyBuilderDiscoveryMembershipChange>();
             var left = new List<StrategyBuilderDiscoveryMembershipChange>();
             var unresolved = new List<StrategyBuilderDiscoveryMembershipChange>();
@@ -124,7 +134,7 @@ public sealed class StrategyBuilderDiscoveryStore
             foreach (var row in result.Rows)
             {
                 var state = new StrategyBuilderDiscoveryMemberState(row.IdentityKey, row.Symbol, row.Status, row.Shortlisted, row.Criteria, row.Restrictions);
-                before.TryGetValue(row.IdentityKey, out var prior);
+                before.TryGetValue((row.IdentityKey, row.Symbol), out var prior);
                 if (row.Status == StrategyBuilderDiscoveryStatus.NoData && prior is { Shortlisted: true })
                 {
                     unresolved.Add(new(row.IdentityKey, row.Symbol, [$"Could not be evaluated this time ({row.Quality.Findings.FirstOrDefault() ?? "no data"}); its previous standing is kept."]));
@@ -139,7 +149,7 @@ public sealed class StrategyBuilderDiscoveryStore
                     left.Add(new(row.IdentityKey, row.Symbol, Explain(prior, state, previous)));
             }
 
-            foreach (var prior in previous.Where(m => m.Shortlisted && !now.ContainsKey(m.IdentityKey)))
+            foreach (var prior in previous.Where(m => m.Shortlisted && !now.ContainsKey((m.IdentityKey, m.Symbol))))
             {
                 var successor = result.Rows.FirstOrDefault(row => row.Symbol.Equals(prior.Symbol, StringComparison.Ordinal));
                 left.Add(new(prior.IdentityKey, prior.Symbol,
@@ -150,19 +160,140 @@ public sealed class StrategyBuilderDiscoveryStore
                 ]));
             }
 
-            var record = new StrategyBuilderDiscoveryRunRecord(_clock.GetUtcNow(), result.AsOf, result.CriteriaHash, members);
-            var updated = saved with { LastRun = record };
+            var ranAt = _clock.GetUtcNow();
+            var record = new StrategyBuilderDiscoveryRunRecord(ranAt, result.AsOf, result.CriteriaHash, members);
+            var firstRun = saved.LastRun is null;
+            var reportedEntered = firstRun
+                ? [.. result.Rows.Where(r => r.Shortlisted).Select(r => new StrategyBuilderDiscoveryMembershipChange(r.IdentityKey, r.Symbol, ["First run."]))]
+                : entered;
+            var entry = new StrategyBuilderDiscoveryRunHistoryEntry(
+                ranAt, result.AsOf, trigger, result.CriteriaHash, result.Shortlist?.Count ?? result.Rows.Count(r => r.Shortlisted),
+                result.Complete, firstRun, reportedEntered, left, unresolved);
+            var updated = saved with { LastRun = record, History = Append(saved.History, entry) };
             await WriteAsync(directory, screenId, updated, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen, ct).ConfigureAwait(false);
-            return new StrategyBuilderDiscoverySavedRun(
-                updated, result,
-                saved.LastRun is null ? [.. result.Rows.Where(r => r.Shortlisted).Select(r => new StrategyBuilderDiscoveryMembershipChange(r.IdentityKey, r.Symbol, ["First run."]))] : entered,
-                left, unresolved, saved.LastRun is not null, saved.LastRun?.AsOf);
+            return new StrategyBuilderDiscoverySavedRun(updated, result, reportedEntered, left, unresolved, !firstRun, saved.LastRun?.AsOf);
         }
         finally
         {
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// Records a run that produced no result, so a monitored screen that cannot run is seen rather
+    /// than silently skipped. The shortlist it last recorded is unchanged. Null when the screen no
+    /// longer exists.
+    /// </summary>
+    public async Task<StrategyBuilderDiscoverySavedScreen?> RecordFailedRunAsync(
+        string tenantId, string companyId, string screenId, DateOnly asOf, StrategyBuilderDiscoveryRunTrigger trigger, string error,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(error);
+        return await UpdateScreenAsync(tenantId, companyId, screenId, saved => saved with
+        {
+            History = Append(saved.History, new StrategyBuilderDiscoveryRunHistoryEntry(
+                _clock.GetUtcNow(), asOf, trigger, null, 0, Complete: false, FirstRun: false, [], [], [], error))
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Turns daily monitoring of a saved screen on for the caller's tenant and company, or off.
+    /// Null when the screen does not exist in that scope.
+    /// </summary>
+    public Task<StrategyBuilderDiscoverySavedScreen?> SetMonitorAsync(
+        string tenantId, string companyId, string screenId, bool enabled, string actor, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
+        return UpdateScreenAsync(tenantId, companyId, screenId, saved => saved with
+        {
+            Monitor = !enabled ? null : saved.Monitor ?? new StrategyBuilderDiscoveryMonitor(tenantId, companyId, Actor(actor), _clock.GetUtcNow())
+        }, ct);
+    }
+
+    /// <summary>
+    /// Marks a saved screen's runs as reviewed up to <paramref name="through"/> (the newest run when
+    /// null). A run recorded after the one the reviewer saw stays unreviewed. Null when the screen
+    /// does not exist.
+    /// </summary>
+    public Task<StrategyBuilderDiscoverySavedScreen?> MarkReviewedAsync(
+        string tenantId, string companyId, string screenId, string actor, DateTimeOffset? through, CancellationToken ct = default) =>
+        UpdateScreenAsync(tenantId, companyId, screenId, saved =>
+        {
+            var newest = saved.History?.FirstOrDefault()?.RanAt;
+            if (newest is null)
+                return saved;
+            var mark = through is { } seen && seen < newest.Value ? seen : newest.Value;
+            return saved.ReviewedThrough >= mark ? saved : saved with { ReviewedThrough = mark, ReviewedBy = Actor(actor) };
+        }, ct);
+
+    /// <summary>
+    /// Runs recorded since the last review that need a person's attention: a candidate joined or
+    /// left the shortlist, a previously shortlisted candidate could not be read, or the run failed
+    /// or was incomplete. Newest first. A first run, which has nothing to compare with, needs none.
+    /// </summary>
+    public static IReadOnlyList<StrategyBuilderDiscoveryRunHistoryEntry> AwaitingReview(StrategyBuilderDiscoverySavedScreen saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        return [.. (saved.History ?? []).Where(entry =>
+            (saved.ReviewedThrough is null || entry.RanAt > saved.ReviewedThrough.Value)
+            && (entry.Error is not null || !entry.Complete || entry.Unresolved.Count > 0
+                || (!entry.FirstRun && entry.Entered.Count + entry.Left.Count > 0)))];
+    }
+
+    /// <summary>
+    /// Every saved screen with daily monitoring turned on, across all scopes, for the monitor to
+    /// rerun. A screen whose recorded scope does not match the folder it is stored in is skipped,
+    /// so a run can only ever be recorded where the screen was saved.
+    /// </summary>
+    public async Task<IReadOnlyList<StrategyBuilderDiscoverySavedScreen>> ListMonitoredScreensAsync(CancellationToken ct = default)
+    {
+        if (!Directory.Exists(_screens))
+            return [];
+        var monitored = new List<StrategyBuilderDiscoverySavedScreen>();
+        foreach (var directory in Directory.EnumerateDirectories(_screens).Order(StringComparer.Ordinal))
+        {
+            var folder = Path.GetFileName(directory);
+            foreach (var saved in await ReadAllAsync(directory, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen, ct).ConfigureAwait(false))
+            {
+                if (saved.Monitor is { } monitor
+                    && !string.IsNullOrWhiteSpace(monitor.TenantId) && !string.IsNullOrWhiteSpace(monitor.CompanyId)
+                    && string.Equals(StrategyDefinitionStore.ScopeKey(monitor.TenantId, monitor.CompanyId), folder, StringComparison.Ordinal))
+                {
+                    monitored.Add(saved);
+                }
+            }
+        }
+
+        return [.. monitored.OrderBy(s => s.ScreenId, StringComparer.Ordinal)];
+    }
+
+    private async Task<StrategyBuilderDiscoverySavedScreen?> UpdateScreenAsync(
+        string tenantId, string companyId, string screenId, Func<StrategyBuilderDiscoverySavedScreen, StrategyBuilderDiscoverySavedScreen> change,
+        CancellationToken ct)
+    {
+        if (!IsValidId(screenId))
+            return null;
+        var directory = Scope(_screens, tenantId, companyId);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (await ReadAsync(Path.Combine(directory, $"{screenId}.json"), StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen, ct).ConfigureAwait(false) is not { } saved)
+                return null;
+            var updated = change(saved);
+            if (!ReferenceEquals(updated, saved))
+                await WriteAsync(directory, screenId, updated, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen, ct).ConfigureAwait(false);
+            return updated;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static IReadOnlyList<StrategyBuilderDiscoveryRunHistoryEntry> Append(
+        IReadOnlyList<StrategyBuilderDiscoveryRunHistoryEntry>? history, StrategyBuilderDiscoveryRunHistoryEntry entry) =>
+        [entry, .. (history ?? []).Take(MaxHistory - 1)];
 
     private static IReadOnlyList<string> Explain(
         StrategyBuilderDiscoveryMemberState? prior, StrategyBuilderDiscoveryMemberState now, IReadOnlyList<StrategyBuilderDiscoveryMemberState> previous)
@@ -213,14 +344,21 @@ public sealed class StrategyBuilderDiscoveryStore
     /// </summary>
     public async Task<StrategyBuilderResearchPopulation?> CreatePopulationAsync(
         string tenantId, string companyId, string actor, string? name, StrategyBuilderDiscoveryRequest effectiveScreen,
-        StrategyBuilderDiscoveryResponse result, CancellationToken ct = default)
+        StrategyBuilderDiscoveryResponse result, CancellationToken ct = default) =>
+        await CreatePopulationAsync(tenantId, companyId, actor, name, effectiveScreen, result, sourceCheck: null, ct).ConfigureAwait(false);
+
+    /// <inheritdoc cref="CreatePopulationAsync(string, string, string, string?, StrategyBuilderDiscoveryRequest, StrategyBuilderDiscoveryResponse, CancellationToken)"/>
+    /// <param name="sourceCheck">The source cross-check to keep with it; included in its content hash.</param>
+    public async Task<StrategyBuilderResearchPopulation?> CreatePopulationAsync(
+        string tenantId, string companyId, string actor, string? name, StrategyBuilderDiscoveryRequest effectiveScreen,
+        StrategyBuilderDiscoveryResponse result, StrategyBuilderPopulationSourceCheck? sourceCheck, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(effectiveScreen);
         ArgumentNullException.ThrowIfNull(result);
         var members = (result.Rows ?? []).Where(row => row.Shortlisted)
             .Select(row => new StrategyBuilderPopulationMember(row.IdentityKey, row.Symbol, row.SecurityId, row.Status, row.Rank.Position, row.Metrics))
             .ToArray();
-        var contentHash = PopulationContentHash(effectiveScreen, members);
+        var contentHash = PopulationContentHash(effectiveScreen, members, sourceCheck);
         var directory = Scope(_populations, tenantId, companyId);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -230,8 +368,7 @@ public sealed class StrategyBuilderDiscoveryStore
             var population = new StrategyBuilderResearchPopulation(
                 NewId(), Name(name, $"Population as of {result.AsOf:yyyy-MM-dd}"), _clock.GetUtcNow(), Actor(actor),
                 effectiveScreen, result.CriteriaHash, members,
-                contentHash,
-                result.Limitations ?? []);
+                contentHash, result.Limitations ?? [], sourceCheck);
             await WriteAsync(directory, population.PopulationId, population, StrategyBuilderJsonContext.Default.StrategyBuilderResearchPopulation, ct).ConfigureAwait(false);
             return population;
         }
@@ -261,12 +398,17 @@ public sealed class StrategyBuilderDiscoveryStore
 
     private static bool IsIntactPopulation(StrategyBuilderResearchPopulation population) =>
         population.Screen is not null && population.Members is not null && population.Limitations is not null
-        && Sha256Digest.FixedEquals(PopulationContentHash(population.Screen, population.Members), population.ContentHash);
+        && Sha256Digest.FixedEquals(PopulationContentHash(population.Screen, population.Members, population.SourceCheck), population.ContentHash);
 
-    private static string PopulationContentHash(StrategyBuilderDiscoveryRequest screen, IReadOnlyList<StrategyBuilderPopulationMember> members)
+    private static string PopulationContentHash(StrategyBuilderDiscoveryRequest screen, IReadOnlyList<StrategyBuilderPopulationMember> members,
+        StrategyBuilderPopulationSourceCheck? sourceCheck)
     {
         var screenJson = JsonSerializer.Serialize(screen, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryRequest);
         var membersJson = string.Join("\n", members.Select(member => JsonSerializer.Serialize(member, StrategyBuilderJsonContext.Default.StrategyBuilderPopulationMember)));
+        // A population frozen without a cross-check hashes exactly as before; one with a check
+        // binds it to the hash, so the recorded check cannot be swapped without changing it.
+        if (sourceCheck is not null)
+            membersJson += "\n" + JsonSerializer.Serialize(sourceCheck, StrategyBuilderJsonContext.Default.StrategyBuilderPopulationSourceCheck);
         return Sha256Digest.ComputeUtf8(screenJson + "\n" + membersJson);
     }
 

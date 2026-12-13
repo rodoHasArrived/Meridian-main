@@ -917,9 +917,9 @@ a receipt-diff preview, delivered first.
 **PR 1 — bond cash-flow receipt diff (C3).**
 - `SecurityCashFlowReceiptDiffCalculator.Compare` compares an impact receipt's retained Before and After
   calculations per payment date: old and new interest and principal, their deltas, the change kind, and
-  whether the date was already paid at the receipt's economic date. It is derived on read; the receipt
+  whether the schedule date is on or before the economic date. It is derived on read; the receipt
   and its digest are unchanged.
-- It refuses, with a status and reason and no periods, for a non-bond, a missing or blocked side, or a
+- It refuses, with a status and reason and no periods, for an unsupported class, a missing or blocked side, or a
   `MarketInputsDiffer` receipt, so no zero delta is implied.
 - `GET /api/security-master/impact-previews/{receiptId}/cash-flow-diff` serves it under the receipt
   route's scope and permissions, and the browser impact panel shows it as a table.
@@ -953,3 +953,11 @@ cash-flow engine applies observations.
   known at November 1 uses 0.874 and one known at November 5 uses 0.861; the C3 receipt diff shows no change
   before October, 13,000 more principal in October and lower interest from November.
 - Still open: reconciling paydown corporate actions with the store, and folding fixings in (#3662 Phase 6).
+
+## Correction preview follow-through — 2026-12-13
+
+The [dated assessment](security-master-review-2026-12-13.md) revisits C3 and B1. Compare retained
+bond and structured-credit schedules through the existing scoped receipt route. Payment dates
+cannot establish settlement. Read the full-schedule figures alongside effective dates, retained
+factor differences and knowledge cutoffs before investigating affected books. Preserve the immutable
+receipt and leave decisions about restatement with accounting.

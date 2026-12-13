@@ -1,3 +1,4 @@
+using Meridian.Mcp;
 using Meridian.Mcp.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,8 +22,6 @@ builder.Services.AddSingleton(sp => new LedgerApiClient(sp.GetRequiredService<Ht
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
-    .WithToolsFromAssembly()
-    .WithPromptsFromAssembly()
-    .WithResourcesFromAssembly();
+    .WithMeridianSurface();
 
 await builder.Build().RunAsync();

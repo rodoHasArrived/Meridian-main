@@ -39,6 +39,10 @@ public sealed class SecurityCashFlowDiffEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("status").GetString().Should().Be("Available");
+        var timing = body.RootElement.GetProperty("timing");
+        timing.GetProperty("currency").GetString().Should().Be("USD");
+        timing.GetProperty("later").GetProperty("interestDelta").GetDecimal().Should().Be(625m);
+        timing.GetProperty("economicDate").GetString().Should().Be("2026-08-01");
         var period = body.RootElement.GetProperty("periods").EnumerateArray().Should().ContainSingle().Subject;
         period.GetProperty("paymentDate").GetString().Should().Be("2027-01-01");
         period.GetProperty("interestDelta").GetDecimal().Should().Be(625m);

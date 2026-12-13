@@ -113,7 +113,7 @@ export interface AgreementOverviewHeader {
   effectiveTo?: string | null; terminationEffectiveDate?: string | null; daysToExpiry?: number | null; migrationWarnings: string[];
 }
 export interface AgreementOverviewUpcomingDate { date: string; kind: "Expiry" | "Termination" | "Payment" | string; description: string }
-export interface AgreementOverviewProfile { arrangement: { arrangementId: string; arrangementReference: string; status: string; revisionNumber: number } }
+export interface AgreementOverviewProfile { organizationId?: string | null; arrangement: { arrangementId: string; organizationId?: string | null; arrangementReference: string; status: string; revisionNumber: number } }
 export interface AgreementOverviewSchedule { scheduleId: string; kind: string; status: string; profileArrangementId: string; activeFrom?: string | null }
 export interface AgreementOverviewProposal { source: { proposalId: string; transactionId: string; effectiveDate: string }; status: string; recordedAt: string; dueDate?: string | null }
 export interface AgreementOverviewBreak { proposalId: string; transactionId: string; classification: string; ageDays: number; agingBasis: string; detail: string }

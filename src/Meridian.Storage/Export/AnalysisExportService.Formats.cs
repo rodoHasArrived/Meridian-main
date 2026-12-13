@@ -33,7 +33,7 @@ public sealed partial class AnalysisExportService
                 var allRecords = new List<Dictionary<string, object?>>();
                 foreach (var sourceFile in group)
                 {
-                    await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+                    await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
                     {
                         allRecords.Add(record);
                     }
@@ -83,7 +83,7 @@ public sealed partial class AnalysisExportService
                 {
                     foreach (var sourceFile in group)
                     {
-                        await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+                        await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
                         {
                             var transformedRecord = TransformRecordForProfile(record, profile);
 
@@ -252,14 +252,14 @@ public sealed partial class AnalysisExportService
             // Copy and optionally decompress
             if (decompress)
             {
-                await using var source = File.OpenRead(sourceFile.Path);
-                using var content = CompressedJsonlStream.Decompress(source, sourceFile.Path);
+                await using var source = File.OpenRead(sourceFile.ReadPath);
+                using var content = CompressedJsonlStream.Decompress(source, sourceFile.ReadPath);
                 await using var output = File.Create(outputPath);
                 await content.CopyToAsync(output, ct);
             }
             else
             {
-                File.Copy(sourceFile.Path, outputPath, request.OverwriteExisting);
+                File.Copy(sourceFile.ReadPath, outputPath, request.OverwriteExisting);
             }
 
             var recordCount = await CountRecordsAsync(outputPath, ct);
@@ -324,7 +324,7 @@ public sealed partial class AnalysisExportService
                 await using var writer = new StreamWriter(entryStream);
 
                 var recordCount = 0L;
-                await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+                await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
                 {
                     // Convert to Lean format: Timestamp,Price,Size
                     if (record.TryGetValue("Timestamp", out var ts) &&
@@ -375,7 +375,7 @@ public sealed partial class AnalysisExportService
             await using var writer = new StreamWriter(sqlPath);
             var recordCount = 0L;
 
-            await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+            await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
             {
                 var columns = string.Join(", ", record.Keys);
                 var values = string.Join(", ", record.Values.Select(v => SqlEscape(v)));

@@ -88,13 +88,6 @@ internal static class OrderNotionalResolver
     }
 
     /// <summary>
-    /// Default contract multiplier when a broker adapter did not stamp one. Equity options
-    /// are 100 across every venue Meridian routes to, and assuming 1 would under-measure a
-    /// contract order by two orders of magnitude.
-    /// </summary>
-    private const decimal DefaultContractMultiplier = 100m;
-
-    /// <summary>
     /// Notional of an option or multi-leg order: the sum of each leg's contracts times its
     /// price times its multiplier. Legs are summed on absolute value — a spread's risk is
     /// not the netted debit, and one leg's exposure does not cancel another's for the
@@ -153,8 +146,8 @@ internal static class OrderNotionalResolver
             }
 
             var multiplier = inferredOccOption
-                ? DefaultContractMultiplier
-                : ResolveMultiplier(leg.OptionContract ?? request.OptionContract);
+                ? OptionContractSizing.DefaultContractMultiplier
+                : OptionContractSizing.ResolveMultiplier(leg.OptionContract ?? request.OptionContract);
             total += Math.Abs(request.Quantity) * Math.Abs(leg.RatioQuantity) * price * multiplier;
             priced = true;
         }
@@ -163,23 +156,6 @@ internal static class OrderNotionalResolver
     }
 
     private static decimal? PositiveOrNull(decimal value) => value > 0m ? value : null;
-
-    private static decimal ResolveMultiplier(OptionContractIdentity? contract)
-    {
-        if (contract is null)
-        {
-            // A leg with no option identity is an outright: one unit per unit.
-            return 1m;
-        }
-
-        return decimal.TryParse(
-            contract.Multiplier,
-            System.Globalization.NumberStyles.Number,
-            System.Globalization.CultureInfo.InvariantCulture,
-            out var parsed) && parsed > 0m
-            ? parsed
-            : DefaultContractMultiplier;
-    }
 
     public static decimal? Resolve(
         OrderRequest request,
