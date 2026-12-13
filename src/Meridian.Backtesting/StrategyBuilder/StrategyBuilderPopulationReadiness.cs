@@ -263,8 +263,10 @@ public static class StrategyBuilderPopulationReadiness
     {
         var findings = new List<StrategyBuilderReadinessFinding>(identity);
         var quality = history.Quality;
-        var inWindow = history.Bars.Where(bar => bar.Date >= request.From && bar.Date <= request.To).ToArray();
-        var warmup = history.Bars.Count(bar => bar.Date < request.From);
+        // Bars of another basis are never counted towards the asked-for one.
+        var usable = history.PriceProblem is null ? history.Bars : [];
+        var inWindow = usable.Where(bar => bar.Date >= request.From && bar.Date <= request.To).ToArray();
+        var warmup = usable.Count(bar => bar.Date < request.From);
         double? coverage = null;
         int? longestGap = null;
 
