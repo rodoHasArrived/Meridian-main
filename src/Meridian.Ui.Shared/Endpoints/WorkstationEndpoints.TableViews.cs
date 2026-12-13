@@ -208,6 +208,9 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward",
             "capital-posting-by-currency", "capital-posting-sources");
+        // Mirrors the fund-capital distribution and investor-statement previews.
+        Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
+            "fund-distribution-entitlements", "fund-investor-unit-statement");
         Add([UserPermission.ViewDirectLending],
             "accounting-payment-intents");
         Add([UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending,

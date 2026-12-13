@@ -370,6 +370,34 @@ public sealed class AssetLiabilityEngineTests
     }
 
     [Fact]
+    public void NegativeReinvestment_EqualityAtOneYearIsStillFunded()
+    {
+        // A 50% annual decline leaves exactly the 50 reserve on day 365.
+        var day = Start.AddDays(370);
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("payment", day, "USD", 1m)),
+            [Asset("USD", null, null, [Receipt("USD", day, 10m)])], [new("USD", 100m, "statement", 50m)],
+            horizon: day) with
+        { Frequency = AlmBucketFrequency.Annual, Reinvestment = [new("USD", -0.50m, "Negative rate")] });
+
+        result.Ladders.Single().Reinvestment!.FirstShortfallDate.Should().Be(Start.AddDays(366));
+    }
+
+    [Fact]
+    public void NegativeReinvestment_ReportsFirstBreachBeforeAReceiptRestoresLiquidity()
+    {
+        var day = Start.AddDays(5);
+        var result = AssetLiabilityEngine.Build(Inputs(Profile(Flow("payment", day, "USD", 1m)),
+            [Asset("USD", null, null, [Receipt("USD", day, 10m)])], [new("USD", 100m, "statement", 99.90m)],
+            horizon: day) with
+        { Reinvestment = [new("USD", -0.50m, "Negative rate")] });
+
+        var path = result.Ladders.Single().Reinvestment!;
+        path.FirstShortfallDate.Should().Be(Start.AddDays(1));
+        path.LargestShortfall.Should().Be(0.66m);
+        path.ClosingLiquidity.Should().BeGreaterThan(99.90m);
+    }
+
+    [Fact]
     public void Reinvestment_IsASeparateHypotheticalPath_AndTheContractualFundingCheckIgnoresIt()
     {
         // 100,000 settled at a declared 10% annual-effective rate for 365 days grows to 110,000 before a

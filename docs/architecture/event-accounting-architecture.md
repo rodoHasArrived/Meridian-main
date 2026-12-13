@@ -300,6 +300,22 @@ and fail closed:
   `explain_accounting_policy_resolution` MCP tool expose it read-only, with ledger read permission.
   They need a `fundProfileId` and omit policies scoped to other funds. Inspection confers no posting
   authority.
+- **Version comparison:** `AccountingPolicyVersionComparer`
+  (`src/Meridian.FinancialOperations/Ledger/AccountingPolicyVersionComparer.cs`) compares two retained
+  policy versions before a reviewer relies on the candidate. It reports policy field changes (basis,
+  scope, effective window, rule-pack version), added, removed and modified rules, whether each change
+  relaxes or tightens the approval, evidence and automatic-posting controls, and, for every source
+  event type either pack names (plus any requested), the rule `AccountingPolicyRuleSelector` would
+  select under each version and whether `RequireAutomaticPostingRule` would grant automatic posting.
+  Findings carry stable codes: `candidate-routing-ambiguous`, `candidate-duplicate-applicability`,
+  `routing-newly-unresolved` and `effective-window-tie` are critical (the candidate would refuse or
+  cannot deterministically route); `automatic-posting-granted`, `governance-relaxed`,
+  `rule-changed-without-new-version` (journal lineage records the rule version), `routes-to-catch-all`,
+  `candidate-backdated`, `effective-window-overlap` and `effective-window-gap` need review.
+  `GET /api/ledger/accounting-policies/comparison` and the `compare_accounting_policy_versions` MCP
+  tool expose it with ledger read permission; a version scoped to another fund is reported as not
+  found. The comparison activates nothing and never re-evaluates posted journals, which keep the
+  policy and rule versions they recorded.
 
 Not covered yet: the Postgres automated-posting grant store still applies its own exact-match rule
 check (the storage layer cannot reference `FinancialOperations`). The in-memory policy registry is

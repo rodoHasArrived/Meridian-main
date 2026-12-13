@@ -490,6 +490,8 @@ public static class UiApiRoutes
     public const string SecurityMasterTermsAsOf = "/api/security-master/{securityId:guid}/terms-as-of";
     public const string SecurityMasterCashFlowShadowCompare = "/api/security-master/cash-flows/shadow-compare";
     public const string SecurityMasterFactorObservations = "/api/security-master/{securityId:guid}/factor-observations";
+    public const string SecurityMasterFactorRecovery = "/api/security-master/{securityId:guid}/factor-observations/recovery";
+    public const string SecurityMasterFactorRecoverCase = "/api/security-master/{securityId:guid}/factor-observations/recovery/{observationId:guid}";
     public const string SecurityMasterExceptionCases = "/api/security-master/exception-cases";
     public const string SecurityMasterExceptionCasesSync = "/api/security-master/exception-cases/sync";
     public const string SecurityMasterExceptionCaseAssign = "/api/security-master/exception-cases/{caseId:guid}/assign";
@@ -1165,6 +1167,7 @@ public static class UiApiRoutes
     public const string LedgerAccountingConfigurationImpact = "/api/ledger/accounting-configuration/impact";
     public const string LedgerAccountingPolicies = "/api/ledger/accounting-policies";
     public const string LedgerAccountingPolicyResolution = "/api/ledger/accounting-policies/resolution";
+    public const string LedgerAccountingPolicyComparison = "/api/ledger/accounting-policies/comparison";
     public const string LedgerAuditIntegrity = "/api/ledger/audit-integrity";
     public const string LedgerCloseManagementPeriodPlan = "/api/ledger/close-management/period-plan/{workflowId:guid}";
     public const string LedgerCloseManagementPeriodPlanConfiguration = "/api/ledger/close-management/period-plan/configuration";
@@ -1192,6 +1195,9 @@ public static class UiApiRoutes
     public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
     public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
     public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
+    public const string FundCapitalDistributionPreview = "/api/ledger/fund-capital/distribution/preview";
+    public const string FundCapitalInvestorStatementPreview = "/api/ledger/fund-capital/investor-statement/preview";
+    public const string FundCapitalInvestorStatementRestatementPreview = "/api/ledger/fund-capital/investor-statement/restatement/preview";
     public const string LedgerManualJournalEntryDrafts = "/api/ledger/journal-entry-workbench/drafts";
     public const string LedgerManualJournalEntryValidate = "/api/ledger/journal-entry-workbench/validate";
     public const string LedgerManualJournalEntrySubmitApproval = "/api/ledger/journal-entry-workbench/submit-approval";

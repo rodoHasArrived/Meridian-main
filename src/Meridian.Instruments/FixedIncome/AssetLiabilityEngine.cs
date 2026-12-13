@@ -500,8 +500,18 @@ public static class AssetLiabilityEngine
             var lowest = balance + AlmEconomics.ReinvestmentIncome(balance, rate, lastDays);
             if (lowest >= minimum)
                 return;
-            var firstDay = balance < minimum ? 1
-                : Math.Clamp((int)Math.Floor(365d * Math.Log((double)(minimum / balance)) / Math.Log((double)(1m + rate))) + 1, 1, lastDays);
+            // Search with the same decimal balance used for the ledger comparison.
+            // A day that closes exactly on the reserve is still funded.
+            var firstDay = 1;
+            var high = lastDays;
+            while (firstDay < high)
+            {
+                var mid = firstDay + (high - firstDay) / 2;
+                if (balance + AlmEconomics.ReinvestmentIncome(balance, rate, mid) < minimum)
+                    high = mid;
+                else
+                    firstDay = mid + 1;
+            }
             reinvestedFirstShortfall ??= from.AddDays(firstDay);
             reinvestedLargest = Math.Max(reinvestedLargest ?? 0m, minimum - lowest);
         }
