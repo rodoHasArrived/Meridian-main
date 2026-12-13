@@ -4,7 +4,7 @@
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
-strategy-run position accounting projection and private-capital report-output linking (2026-12-13)
+strategy-run position accounting projection (2026-12-13); private-capital report-output linking (2026-12-13)
 
 ---
 
@@ -228,43 +228,6 @@ all released when the call returns.
 
 ---
 
-## Strategy-Run Position Accounting Projection (2026-12-13)
-
-**Scope:** `StrategyPositionAccountingProjector.Project`, called by
-`LedgerReadService.BuildSummaryAsync` on every strategy-run ledger summary. That summary feeds
-strategy-run ledger and portfolio reads, Security Master downstream impact and reconciliation
-runs.
-
-| Finding | Cause | Fix |
-|---|---|---|
-| Cost grew with position accounts × journals: 4× the positions cost 15× the time | For each Securities or short-payable account, `journals.Where(j => j.Lines.Any(l => l.Account == account))` read every line of every journal, and `receipts.Where(...)` read every receipt | One pass groups journals by each account their lines touch, in journal order and once per journal. Receipts are grouped by account id, case-insensitively, with receipts that have no account id kept apart. The per-account side and symbol filters are unchanged |
-
-| Positions × journals | Before | After |
-|---|---|---|
-| 100 × 2,000 | 17.90 ms, 12.3 MB | 6.93 ms, 6.4 MB |
-| 500 × 10,000 | 498.6 ms, 187.6 MB | 42.0 ms, 35.7 MB |
-| 2,000 × 40,000 | 7,707 ms, 2,582 MB | 275.0 ms, 143.9 MB |
-
-Same host and settings as above (in-process toolchain, `warmupCount 2, iterationCount 10`).
-Evidence and method: [results/strategy-position-accounting-2026-12-13](results/strategy-position-accounting-2026-12-13/README.md).
-
-**Financial equivalence.** The index uses `LedgerAccount` equality, the same equality as the
-`==` it replaces, and a journal with several lines on one account is still listed once. Account-id
-matching for receipts stays ordinal-ignore-case, and a receipt with no account id still matches
-only an account with none. `StrategyPositionAccountingProjectorEquivalenceTests` keeps the
-previous projector verbatim as an oracle and requires identical positions, quantities, basis,
-failures and evidence references, in order, over seeded populations with long and short
-positions, multi-line journals, valuation marks, unsupported evidence, case-variant account ids
-and symbols, and receipts on either side, with related symbols, without an account id or without
-versioned evidence. A mutation that made receipt matching case-sensitive and removed the
-once-per-journal rule failed all nine cases.
-
-**Still open, not changed here.** The projector still rebuilds a ledger from the journals it is
-given, and `ReconciliationProjectionService.BuildPositionChecks` still rescans both position sets
-for each key during a reconciliation run.
-
----
-
 ## Private-Capital Report-Output Linking (2026-12-13)
 
 **Scope:** `PrivateCapitalActivityProjectionBuilder.Build`, which runs on every manual-journal
@@ -323,6 +286,43 @@ linked event, all released when `Build` returns.
   which grows with the number of linked outputs. It has not been profiled.
 - `GetWorkbenchAsync` and `GetPrivateCapitalActivityAsync` rebuild the projection on every request;
   nothing is cached across requests.
+
+---
+
+## Strategy-Run Position Accounting Projection (2026-12-13)
+
+**Scope:** `StrategyPositionAccountingProjector.Project`, called by
+`LedgerReadService.BuildSummaryAsync` on every strategy-run ledger summary. That summary feeds
+strategy-run ledger and portfolio reads, Security Master downstream impact and reconciliation
+runs.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Cost grew with position accounts × journals: 4× the positions cost 15× the time | For each Securities or short-payable account, `journals.Where(j => j.Lines.Any(l => l.Account == account))` read every line of every journal, and `receipts.Where(...)` read every receipt | One pass groups journals by each account their lines touch, in journal order and once per journal. Receipts are grouped by account id, case-insensitively, with receipts that have no account id kept apart. The per-account side and symbol filters are unchanged |
+
+| Positions × journals | Before | After |
+|---|---|---|
+| 100 × 2,000 | 17.90 ms, 12.3 MB | 6.93 ms, 6.4 MB |
+| 500 × 10,000 | 498.6 ms, 187.6 MB | 42.0 ms, 35.7 MB |
+| 2,000 × 40,000 | 7,707 ms, 2,582 MB | 275.0 ms, 143.9 MB |
+
+Same host and settings as above (in-process toolchain, `warmupCount 2, iterationCount 10`).
+Evidence and method: [results/strategy-position-accounting-2026-12-13](results/strategy-position-accounting-2026-12-13/README.md).
+
+**Financial equivalence.** The index uses `LedgerAccount` equality, the same equality as the
+`==` it replaces, and a journal with several lines on one account is still listed once. Account-id
+matching for receipts stays ordinal-ignore-case, and a receipt with no account id still matches
+only an account with none. `StrategyPositionAccountingProjectorEquivalenceTests` keeps the
+previous projector verbatim as an oracle and requires identical positions, quantities, basis,
+failures and evidence references, in order, over seeded populations with long and short
+positions, multi-line journals, valuation marks, unsupported evidence, case-variant account ids
+and symbols, and receipts on either side, with related symbols, without an account id or without
+versioned evidence. A mutation that made receipt matching case-sensitive and removed the
+once-per-journal rule failed all nine cases.
+
+**Still open, not changed here.** The projector still rebuilds a ledger from the journals it is
+given, and `ReconciliationProjectionService.BuildPositionChecks` still rescans both position sets
+for each key during a reconciliation run.
 
 ---
 
