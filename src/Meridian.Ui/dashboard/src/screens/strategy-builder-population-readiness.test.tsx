@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -77,6 +78,10 @@ const readiness: StrategyBuilderPopulationReadinessResponse = {
 };
 
 function Harness({ seam }: { seam: DiscoverySeam }) {
+  return <MemoryRouter><ReadinessPanel seam={seam} /></MemoryRouter>;
+}
+
+function ReadinessPanel({ seam }: { seam: DiscoverySeam }) {
   const discovery = useStrategyBuilderDiscovery(seam);
   return <StrategyBuilderDiscoveryPanel discovery={discovery} />;
 }
