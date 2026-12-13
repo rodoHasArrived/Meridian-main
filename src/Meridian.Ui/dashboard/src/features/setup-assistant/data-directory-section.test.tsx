@@ -1,7 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/lib/api-errors";
 import { renderWithRouter } from "@/test/render";
 import type { SetupDataRootPreviewDto, SetupEnvironmentDto } from "@/types";
 import { DataDirectorySection, type DataDirectoryApi } from "./data-directory-section";
@@ -124,7 +123,7 @@ describe("DataDirectorySection", () => {
   it("reports a refused save and refreshes the preview instead of claiming success", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    const client = api({ apply: vi.fn().mockRejectedValue(new ApiError({ path: "/setup/data-root", status: 422 })) });
+    const client = api({ apply: vi.fn().mockRejectedValue(Object.assign(new Error("Request failed with status 422"), { status: 422 })) });
     renderWithRouter(<DataDirectorySection environment={environment} labels={labels} api={client} onSaved={onSaved} />);
 
     await user.type(screen.getByLabelText("New data directory"), "data-archive");
@@ -134,6 +133,24 @@ describe("DataDirectorySection", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was changed");
     expect(onSaved).not.toHaveBeenCalled();
+    await waitFor(() => expect(client.preview).toHaveBeenCalledTimes(2));
+  });
+
+  it("reloads the saved setting instead of claiming nothing changed when the save cannot be confirmed", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const client = api({ apply: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
+    renderWithRouter(<DataDirectorySection environment={environment} labels={labels} api={client} onSaved={onSaved} />);
+
+    await user.type(screen.getByLabelText("New data directory"), "data-archive");
+    await user.click(screen.getByRole("button", { name: "Preview change" }));
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Save data directory" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("could not be confirmed");
+    expect(alert).not.toHaveTextContent("Nothing was changed");
+    expect(onSaved).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(client.preview).toHaveBeenCalledTimes(2));
   });
 
