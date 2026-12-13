@@ -1990,6 +1990,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionBackupDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilitySourceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionConnectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionRelationshipDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderInstrumentCapabilityCellDto"
     },
     {
@@ -2585,6 +2621,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.SessionStatsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.SetProviderConnectionInstitutionRequest"
     },
     {
       "kind": "contract-set-member",
@@ -41949,6 +41991,36 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilityDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilitySourceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderInstitutionRelationshipDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderInstitutionRelationshipDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionBackupDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderInstitutionRelationshipDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderInstitutionRelationshipDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderInstitutionConnectionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderInstrumentCapabilityMatrixDto",
       "target": "contract:Meridian.Contracts.Api.ProviderDiscoveryFailureDto"
     },
@@ -81232,7 +81304,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "bf400a94e685d69a68a00d452d980ddf6ad5fbd9cabf3d33e46eccb1ff2f7a01",
+  "fingerprint": "89c1673db5d824c9cd1c7f6c5530bf7ce6482f92dfa35cf859c81fba98ea14a4",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83273,6 +83345,42 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderInstitutionAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderInstitutionAccountDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderInstitutionBackupDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderInstitutionBackupDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderInstitutionCapabilityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderInstitutionCapabilitySourceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderInstitutionCapabilitySourceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderInstitutionConnectionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderInstitutionConnectionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderInstitutionRelationshipDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderInstitutionRelationshipDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Api.ProviderInstrumentCapabilityCellDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderInstrumentCapabilityCellDto"
@@ -83870,6 +83978,12 @@
       "id": "contract:Meridian.Contracts.Api.SessionStatsDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.SessionStatsDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Api.SetProviderConnectionInstitutionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.SetProviderConnectionInstitutionRequest"
     },
     {
       "classification": "response",
@@ -119391,11 +119505,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4996,
-    "contract_set_memberships": 6653,
-    "edges": 13498,
+    "contract_references": 5001,
+    "contract_set_memberships": 6660,
+    "edges": 13510,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6622
+    "nodes": 6629
   }
 }
