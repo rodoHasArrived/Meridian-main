@@ -275,6 +275,28 @@ public sealed class ExportUsageRightsTests : IDisposable
         Directory.Exists(_outputDir).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task ExportAsync_PartitionChangesAfterScan_ExportsOnlyAssessedRecords()
+    {
+        const string file = "SPY.Trade.jsonl";
+        await WriteRecordsAsync(file, ("vendor-a", 450.25m));
+        var path = Path.Combine(_dataRoot, file);
+        var catalog = new StaticCatalog(Declarations(("vendor-a", [HistoricalDataUse.Redistribution])),
+            () => File.AppendAllText(path, File.ReadAllText(path).Replace("vendor-a", "vendor-b")));
+        var service = new AnalysisExportService(new StorageOptions { RootPath = _dataRoot }, catalog);
+
+        var result = await service.ExportAsync(Request("redistribution", includeManifest: true));
+
+        result.Success.Should().BeTrue(result.Error);
+        (await File.ReadAllTextAsync(path)).Should().Contain("vendor-b");
+        result.TotalRecords.Should().Be(1);
+        result.UsageRights!.Sources.Should().ContainSingle().Which.SourceId.Should().Be("vendor-a");
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(result.LineageManifestPath!));
+        var source = manifest.RootElement.GetProperty("sources")[0];
+        source.GetProperty("path").GetString().Should().Be(file);
+        source.GetProperty("sizeBytes").GetInt64().Should().Be(new FileInfo(path).Length / 2);
+    }
+
     private ExportRequest Request(string? intendedUse, bool includeManifest = false) => new()
     {
         ProfileId = "r-stats",
@@ -308,8 +330,12 @@ public sealed class ExportUsageRightsTests : IDisposable
             static e => new ExportSourceEntitlement(e.Source, e.Uses, "source-declaration"),
             StringComparer.OrdinalIgnoreCase);
 
-    private sealed class StaticCatalog(IReadOnlyDictionary<string, ExportSourceEntitlement> snapshot) : IExportEntitlementCatalog
+    private sealed class StaticCatalog(IReadOnlyDictionary<string, ExportSourceEntitlement> snapshot, Action? afterScan = null) : IExportEntitlementCatalog
     {
-        public IReadOnlyDictionary<string, ExportSourceEntitlement> GetSnapshot() => snapshot;
+        public IReadOnlyDictionary<string, ExportSourceEntitlement> GetSnapshot()
+        {
+            afterScan?.Invoke();
+            return snapshot;
+        }
     }
 }

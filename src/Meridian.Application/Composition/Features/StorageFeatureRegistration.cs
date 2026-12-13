@@ -332,9 +332,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<IExportEntitlementCatalog>(sp =>
         {
             var configStore = sp.GetRequiredService<ConfigStore>();
-            return new ConfiguredExportEntitlementCatalog(
-                () => configStore.Load().Backfill,
-                sp.GetService<DeclarativeConnectorRuntime>());
+            return new ConfiguredExportEntitlementCatalog(() => configStore.Load().Backfill);
         });
         services.AddSingleton<AnalysisExportService>(sp =>
         {

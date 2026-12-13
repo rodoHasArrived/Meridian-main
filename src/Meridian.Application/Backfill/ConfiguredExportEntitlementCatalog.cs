@@ -1,5 +1,4 @@
 using Meridian.Core.Config;
-using Meridian.Infrastructure.Adapters.Declarative;
 using Meridian.ProviderSdk;
 using Meridian.Storage.Export;
 using Serilog;
@@ -17,19 +16,15 @@ namespace Meridian.Application.Backfill;
 public sealed class ConfiguredExportEntitlementCatalog : IExportEntitlementCatalog
 {
     private readonly Func<BackfillConfig?> _config;
-    private readonly DeclarativeConnectorRuntime? _runtime;
     private readonly ILogger _log;
 
     /// <param name="config">Reads the current backfill configuration.</param>
-    /// <param name="runtime">Declarative connector runtime used to read instance declarations; contacts nothing.</param>
     /// <param name="log">Logger.</param>
     public ConfiguredExportEntitlementCatalog(
         Func<BackfillConfig?> config,
-        DeclarativeConnectorRuntime? runtime = null,
         ILogger? log = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
-        _runtime = runtime;
         _log = log ?? Log.ForContext<ConfiguredExportEntitlementCatalog>();
     }
 
@@ -55,23 +50,13 @@ public sealed class ConfiguredExportEntitlementCatalog : IExportEntitlementCatal
             Add(snapshot, new(id.Trim(), ParseUses(declaration.PermittedUses), "source-declaration"));
         }
 
-        if (_runtime is not null && config?.DeclarativeConnectors is { Length: > 0 } connectors)
+        // Retained data remains subject to its declaration even when acquisition is disabled
+        // or the connector definition can no longer be loaded.
+        foreach (var instance in config?.DeclarativeConnectors ?? [])
         {
-            try
-            {
-                var report = _runtime.Discover(connectors);
-                foreach (var candidate in _runtime.DescribeCandidates(report))
-                {
-                    // An instance's declaration replaces a built-in declaration of the same name,
-                    // the precedence acquisition routing uses.
-                    if (candidate.PermittedUses is { } uses)
-                        snapshot[candidate.SourceId] = new(candidate.SourceId, uses.Distinct().ToArray(), "declarative-connector");
-                }
-            }
-            catch (Exception ex)
-            {
-                _log.Warning(ex, "Declarative connector declarations could not be read; those sources are treated as undeclared");
-            }
+            if (instance?.InstanceId is not { } id || string.IsNullOrWhiteSpace(id) || instance.PermittedUses is null)
+                continue;
+            Add(snapshot, new(id.Trim(), ParseUses(instance.PermittedUses), "declarative-connector"));
         }
 
         return snapshot;

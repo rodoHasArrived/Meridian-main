@@ -240,6 +240,7 @@ public sealed partial class AnalysisExportService
         var result = ExportResult.CreateSuccess(profile.Id, request.OutputDirectory);
         OutputArtifactSnapshot? outputSnapshot = null;
         var exportSucceeded = false;
+        DirectoryInfo? inputSnapshot = null;
 
         try
         {
@@ -268,7 +269,15 @@ public sealed partial class AnalysisExportService
             // Find source files to export
             var sourceFiles = FindSourceFiles(request);
 
-            // Usage rights are judged before anything is written: a refused export leaves no output.
+            // The collector may replace a partition between assessment and export. Both steps
+            // must read the same bytes. Keep original paths for output names and lineage only.
+            if (request.IntendedUse is not null && sourceFiles.Count > 0)
+            {
+                inputSnapshot = Directory.CreateTempSubdirectory("meridian-export-");
+                await SnapshotInputsAsync(sourceFiles, inputSnapshot, ct).ConfigureAwait(false);
+            }
+
+            // A refused export leaves no output.
             result.UsageRights = await AssessUsageRightsAsync(request, sourceFiles, ct).ConfigureAwait(false);
             if (result.UsageRights is { IsPermitted: false } refused)
             {
@@ -417,6 +426,18 @@ public sealed partial class AnalysisExportService
         }
         finally
         {
+            if (inputSnapshot is not null)
+            {
+                try
+                {
+                    inputSnapshot.Delete(recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _log.Warning(ex, "Could not remove temporary export inputs at {Path}", inputSnapshot.FullName);
+                }
+            }
+
             if (!exportSucceeded)
                 CleanupNewExportArtifacts(outputSnapshot);
             else
@@ -520,6 +541,8 @@ public sealed partial class AnalysisExportService
     private class SourceFile
     {
         public string Path { get; set; } = string.Empty;
+        public string? SnapshotPath { get; set; }
+        public string ReadPath => SnapshotPath ?? Path;
         public string? Symbol { get; set; }
         public string? EventType { get; set; }
         public DateTime? Date { get; set; }

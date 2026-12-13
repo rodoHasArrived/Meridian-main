@@ -11,6 +11,20 @@ namespace Meridian.Tests.Application.Backfill;
 /// </summary>
 public sealed class ConfiguredExportEntitlementCatalogTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetSnapshot_RetainsRestrictionsEvenWhenConnectorCannotRun(bool enabled)
+    {
+        var catalog = new ConfiguredExportEntitlementCatalog(() => new BackfillConfig(
+            DeclarativeConnectors: [new(" vendor-a ", Enabled: enabled, PermittedUses: ["valuation"])]));
+
+        var snapshot = catalog.GetSnapshot();
+
+        snapshot["VENDOR-A"].PermittedUses.Should().Equal(HistoricalDataUse.Valuation);
+        snapshot["vendor-a"].DeclarationBasis.Should().Be("declarative-connector");
+    }
+
     [Fact]
     public void GetSnapshot_ReadsSourceDeclarationsCaseInsensitively()
     {

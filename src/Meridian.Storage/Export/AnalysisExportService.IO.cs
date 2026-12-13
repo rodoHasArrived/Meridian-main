@@ -352,7 +352,7 @@ load_trades <- function(symbol = NULL) {
                 : usageRights,
             sources = sourceFiles.Select(f =>
             {
-                var fi = new FileInfo(f.Path);
+                var fi = new FileInfo(f.ReadPath);
                 return new
                 {
                     path = Path.GetRelativePath(_dataRoot, f.Path),
@@ -382,7 +382,7 @@ load_trades <- function(symbol = NULL) {
                 totalRecords = exportedFiles.Sum(f => f.RecordCount),
                 totalSourceBytes = sourceFiles.Sum(f =>
                 {
-                    var fi = new FileInfo(f.Path);
+                    var fi = new FileInfo(f.ReadPath);
                     return fi.Exists ? fi.Length : 0L;
                 }),
                 totalOutputBytes = exportedFiles.Sum(f => f.SizeBytes),

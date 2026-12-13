@@ -328,8 +328,11 @@ host supplies a declared candidate for them. Cancellation propagates to the sour
 ### Usage rights at the export boundary
 
 `POST /api/export/analysis` takes an optional `intendedUse` (`research` by default, or `backtest`,
-`display`, `redistribution`, `valuation`). Before anything is written, `AnalysisExportService`
-reads the provider identities on all records in scope. Under `BySource`, it also checks the folder
+`display`, `redistribution`, `valuation`). For a request with an intended use, `AnalysisExportService`
+copies the selected inputs into a private temporary directory, checks every provider identity,
+and exports from those same copies. Allow temporary space for the selected input files.
+The service removes the copies when the request ends. Disabling acquisition leaves a connector's
+configured rights in force for retained records. Under `BySource`, it also checks the folder
 identity. A folder can identify a record without a source. When the two disagree, both providers
 must permit the intended use. The service evaluates each provider against the declarations
 above (`ExportUsageRightsEvaluator`, fed by `ConfiguredExportEntitlementCatalog`):

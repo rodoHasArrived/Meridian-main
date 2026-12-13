@@ -6,6 +6,20 @@ namespace Meridian.Storage.Export;
 
 public sealed partial class AnalysisExportService
 {
+    private static async Task SnapshotInputsAsync(List<SourceFile> files, DirectoryInfo directory, CancellationToken ct)
+    {
+        for (var i = 0; i < files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = files[i];
+            var path = Path.Combine(directory.FullName, $"{i}{Path.GetExtension(file.Path)}");
+            await using var source = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            await source.CopyToAsync(target, ct).ConfigureAwait(false);
+            file.SnapshotPath = path;
+        }
+    }
+
     /// <summary>
     /// Judges the request's intended use against the usage rights declared for every provider whose
     /// records fall inside the export scope. Writes nothing and contacts no provider.
@@ -35,7 +49,7 @@ public sealed partial class AnalysisExportService
         var unattributedFiles = 0;
         foreach (var file in sourceFiles)
         {
-            var (sources, hasUnattributed) = await ReadRecordSourcesAsync(file.Path, file.PathSource, ct).ConfigureAwait(false);
+            var (sources, hasUnattributed) = await ReadRecordSourcesAsync(file.ReadPath, file.PathSource, ct).ConfigureAwait(false);
             foreach (var source in sources)
                 filesPerSource[source] = filesPerSource.GetValueOrDefault(source) + 1;
             if (hasUnattributed)
