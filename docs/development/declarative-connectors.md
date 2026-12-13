@@ -442,9 +442,10 @@ history that is not `Complete`. Transport failures are explicit `Failed` outcome
 missing its secret) answers `instance-not-activated` instead of an empty history.
 
 Provenance: each observation carries the instance ID as `SourceProvider`, a canonical digest of that row as
-`EvidenceHash`, `declarative:<instance>@<instance revision>` as `EvidenceReference`, and the
-receive time. The instance revision is retained in the evidence store before the observation is
-returned. Corporate-action fetches do not write acquisition receipts; the durable record is the
+`EvidenceHash`, `declarative:<instance>` as `EvidenceReference`, and the receive time.
+The fetch coverage records `declarative:<instance>@<instance revision>` in `DataQuality`.
+A priority change therefore preserves event replay identity. The instance revision is retained
+in the evidence store before the observation is returned. Corporate-action fetches do not write acquisition receipts; the durable record is the
 Security Master proposal inbox.
 
 Authority: definition-backed observations are always `ReviewOnly`. A definition cannot certify

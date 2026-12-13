@@ -93,11 +93,12 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
         => $$"""{"events":[{{string.Join(",", rows)}}],"next":{{(next is null ? "null" : $"\"{next}\"")}}}""";
 
     private DeclarativeHistoricalDataProvider Activate(StubHandler handler, string id = "acme-ca", string definition = ActionsDefinition,
-        IDeclarativeConnectorEvidenceStore? store = null, DeclarativeInstrumentMappingConfig[]? windows = null)
+        IDeclarativeConnectorEvidenceStore? store = null, DeclarativeInstrumentMappingConfig[]? windows = null, int? priority = null)
     {
         var runtime = new DeclarativeConnectorRuntime(new DictionarySecretResolver(new Dictionary<string, string> { ["acme-api-key"] = Secret }),
             _ => handler, timeProvider: _clock, enableResilience: false, evidence: store);
-        var report = runtime.Discover([Instance(id) with { InstrumentMap = windows ?? [] }], Definitions(("acme.json", definition)));
+        var instance = Instance(id);
+        var report = runtime.Discover([instance with { InstrumentMap = windows ?? [], Priority = priority ?? instance.Priority }], Definitions(("acme.json", definition)));
         report.Failures.Should().BeEmpty();
         return runtime.Activate(report.Instances.Single(), out var failure)!.Also(_ => failure.Should().BeNull());
     }
@@ -180,7 +181,7 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
         dividend.SourceEventId.Should().Be("div-1");
         dividend.SourceEventVersion.Should().Be("1");
         dividend.EvidenceHash.Should().StartWith("sha256:");
-        dividend.EvidenceReference.Should().Be($"declarative:acme-ca@{provider.Provenance.InstanceRevision}");
+        dividend.EvidenceReference.Should().Be("declarative:acme-ca");
         dividend.ReleaseStatus.Should().Be(CorporateActionProviderReleaseStatusDto.ReviewOnly);
         result.Actions[1].SplitFromFactor.Should().Be(1m);
         result.Actions[1].SplitToFactor.Should().Be(4m);
@@ -409,7 +410,23 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
     }
 
     [Fact]
-    public async Task Fetch_RetainsTheConfigurationRevisionTheEvidenceReferenceNames()
+    public async Task Fetch_PriorityChange_PreservesReplayIdentityAndRecordsNewCoverage()
+    {
+        var body = Events(null, Event("CD", "2026-02-07", cash: "0.24"));
+        var before = await Activate(StubHandler.Json(body), priority: 40).FetchCorporateActionsAsync("ACME", SecurityId);
+        var after = await Activate(StubHandler.Json(body), priority: 70).FetchCorporateActionsAsync("ACME", SecurityId);
+
+        after.Coverage!.DataQuality.Should().NotBe(before.Coverage!.DataQuality);
+        var first = before.Actions.Single();
+        var replay = after.Actions.Single();
+        replay.SourceEventId.Should().Be(first.SourceEventId);
+        replay.SourceEventVersion.Should().Be(first.SourceEventVersion);
+        replay.EvidenceReference.Should().Be(first.EvidenceReference);
+        replay.EvidenceHash.Should().Be(first.EvidenceHash);
+    }
+
+    [Fact]
+    public async Task Fetch_RetainsTheConfigurationRevisionNamedByCoverage()
     {
         var store = new FileDeclarativeConnectorEvidenceStore(_root);
         var provider = Activate(StubHandler.Json(Events(null, Event("CD", "2026-02-07", cash: "0.24"))), store: store);
@@ -418,7 +435,7 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
 
         var revisions = await new FileDeclarativeConnectorEvidenceStore(_root).GetRevisionsAsync("acme-ca");
         var revision = revisions.Should().ContainSingle().Subject;
-        result.Actions.Single().EvidenceReference.Should().EndWith("@" + revision.InstanceRevision);
+        result.Coverage!.DataQuality.Should().Be("declarative:acme-ca@" + revision.InstanceRevision);
         revision.Definition.Should().Contain("corporateActions").And.NotContain(Secret);
     }
 

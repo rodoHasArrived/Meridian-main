@@ -42,7 +42,7 @@ public sealed partial class DeclarativeHistoricalDataProvider
     public string UpstreamLineage => _spec.UpstreamLineage;
 
     /// <summary>Reference recorded on every corporate-action observation from this instance.</summary>
-    public string EvidenceReference => $"declarative:{_provenance.InstanceId}@{_provenance.InstanceRevision}";
+    public string EvidenceReference => $"declarative:{_provenance.InstanceId}";
 
     /// <summary>
     /// Fetches cash dividends and splits for <paramref name="ticker"/> from the definition's
@@ -211,7 +211,7 @@ public sealed partial class DeclarativeHistoricalDataProvider
         return new CorporateActionFetchCoverage(
             actions.PathTemplate, "exDate", from, to,
             _spec.Markets.Count == 0 ? "unspecified" : string.Join(',', _spec.Markets),
-            EvidenceReference, types);
+            $"{EvidenceReference}@{_provenance.InstanceRevision}", types);
     }
 
     private sealed record ActionCandidate(string Family, (string Id, string? Version) Key, DateOnly ExDate, string Economics, CorporateActionCommand? Command);
