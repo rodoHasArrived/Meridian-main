@@ -20,7 +20,11 @@ public sealed record BackendRun(
     IReadOnlyList<double>? Values,
     double? Objective,
     string NativeStatus,
-    long Iterations);
+    long Iterations)
+{
+    /// <summary>Continuous duals in original objective units. Never a MIP certificate.</summary>
+    public ContinuousDuals? Duals { get; init; }
+}
 
 /// <summary>
 /// Thin adapter over a concrete solver. Implementations translate the problem and report the raw
@@ -149,6 +153,8 @@ public sealed class OptimizationEngine
             { MatrixAnalysis = matrixAnalysis };
 
         var verification = SolutionVerifier.Verify(problem, run.Values, run.Objective, tolerances);
+        if (verification.Passed && !problem.HasIntegerVariables)
+            verification = ContinuousOptimality.Verify(problem, run.Values, run.Duals, tolerances, verification);
         if (!verification.Passed)
         {
             return new OptimizationResult(problem.Name, OptimizationStatus.VerificationFailed, null, null,

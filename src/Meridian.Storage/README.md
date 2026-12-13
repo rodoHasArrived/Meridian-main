@@ -108,6 +108,15 @@ XLSX, Parquet or Arrow. It owns format IO, formula-safe spreadsheet escaping and
 interpreting accounting records. Ledger-backed `ExportLedgerAsync` projections are extension methods
 compiled by `Meridian.Storage.Accounting`, keeping the primitives assembly independent of Ledger.
 
+The `arrow-feather` analysis profile preserves signed Int64 values and exactly admitted CLR
+decimals through Apache.Arrow 23.0.0 Decimal128/Decimal256 arrays. Numeric precision and scale
+are inferred from the complete column; a later unknown column or incompatible type fails the
+staged export instead of dropping or coercing values. Missing known fields remain null. The
+generated PyArrow loader checks schema/component attribution, widens compatible decimal columns
+and preserves nullable integers in pandas. Invariant text-table exports retain their supplied
+string schema. See the [exact Arrow acquisition assessment](../../docs/engineering/open-source-acquisition-2026-12-11/README.md)
+for supported ranges, consumer requirements and executed conformance evidence.
+
 The business adapters in the linked business folders (see the assembly-boundary paragraph above)
 compile into `Meridian.Storage.Accounting`; generic storage primitives remain in `Meridian.Storage`.
 
