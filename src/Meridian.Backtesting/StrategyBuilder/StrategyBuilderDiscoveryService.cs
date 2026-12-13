@@ -558,10 +558,11 @@ public sealed class StrategyBuilderDiscoveryService(
         StrategyBuilderDiscoveryDataQuality Quality,
         string? PriceProblem,
         string? StaleProblem,
-        bool SecurityMasterAvailable);
+        bool SecurityMasterAvailable,
+        int WarmupBarsAvailable = 0);
 
     internal async Task<History> LoadAsync(
-        string symbol, DateOnly asOf, StrategyBuilderDiscoveryPriceBasis basis, string? barSource, int staleAfterDays, CancellationToken ct, DateOnly? replayFrom = null)
+        string symbol, DateOnly asOf, StrategyBuilderDiscoveryPriceBasis basis, string? barSource, int staleAfterDays, CancellationToken ct, DateOnly? replayFrom = null, int warmupBars = 0)
     {
         var available = _references.IsAvailable;
         History Empty(string finding, IReadOnlyList<string>? sources = null) =>
@@ -611,18 +612,25 @@ public sealed class StrategyBuilderDiscoveryService(
         var sessions = stored.GroupBy(bar => bar.SessionDate).OrderBy(group => group.Key).ToArray();
         var revised = sessions.Count(group => group.Count() > 1);
         var chosen = sessions.Select(group => group.OrderBy(bar => bar.SequenceNumber).Last()).ToArray();
-        // Replay consumes every stored revision inside the window. Outside it, retain
-        // the discovery screen's one-record-per-session policy for history checks.
+        var wanted = basis == StrategyBuilderDiscoveryPriceBasis.AsTraded ? HistoricalPriceBasis.Raw : HistoricalPriceBasis.FullyAdjusted;
+        var warmupAvailable = 0;
         var selectedBases = chosen.Select(bar => bar.PriceBasis);
         if (replayFrom is { } first)
-            selectedBases = selectedBases.Concat(stored.Where(bar => bar.SessionDate >= first).Select(bar => bar.PriceBasis));
+        {
+            // Replay reads every revision in the window. The optional history check uses
+            // only the requested preceding sessions, with one latest revision per session.
+            var preceding = chosen.TakeWhile(bar => bar.SessionDate < first).ToArray();
+            warmupAvailable = preceding.Reverse().TakeWhile(bar => bar.PriceBasis == wanted).Count();
+            selectedBases = preceding.TakeLast(warmupBars)
+                .Concat(stored.Where(bar => bar.SessionDate >= first))
+                .Select(bar => bar.PriceBasis);
+        }
         var bases = selectedBases.Distinct().Order().ToArray();
         var bars = chosen.Select(bar => new StrategyBuilderDiscoveryBar(bar.SessionDate, (double)bar.Close, bar.Volume)).ToArray();
 
         var findings = new List<string>();
-        var wanted = basis == StrategyBuilderDiscoveryPriceBasis.AsTraded ? HistoricalPriceBasis.Raw : HistoricalPriceBasis.FullyAdjusted;
         string? priceProblem = null;
-        if (bases.Length != 1 || bases[0] != wanted)
+        if (bases.Any(value => value != wanted))
         {
             priceProblem = $"The stored bars are declared {string.Join(" and ", bases)}; the screen reads {(basis == StrategyBuilderDiscoveryPriceBasis.AsTraded ? "as-traded (Raw)" : "fully adjusted")} prices and does not substitute another basis.";
             findings.Add(priceProblem);
@@ -642,6 +650,6 @@ public sealed class StrategyBuilderDiscoveryService(
         return new History(
             bars,
             new StrategyBuilderDiscoveryDataQuality(bars[0].Date, bars[^1].Date, bars.Length, daysStale, sources, bases, revised, findings),
-            priceProblem, staleProblem, available);
+            priceProblem, staleProblem, available, warmupAvailable);
     }
 }

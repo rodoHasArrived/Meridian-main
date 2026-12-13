@@ -413,7 +413,7 @@ public static partial class WorkstationEndpoints
             var excluded = new List<StrategyBuilderPopulationExclusion>();
             var symbols = new List<string>();
             var readinessWarnings = new List<string>();
-            HashSet<string>? notReady = null;
+            HashSet<(string IdentityKey, string Symbol)>? notReady = null;
             if (request.ExcludeNotReady)
             {
                 // Backtests replay as-traded bars, so readiness is judged on that basis and on the
@@ -429,10 +429,10 @@ public static partial class WorkstationEndpoints
                     return StrategyBuilderProblem(StatusCodes.Status400BadRequest, readiness.Error ?? "Readiness could not be checked.");
                 if (!readiness.Complete)
                     return StrategyBuilderProblem(StatusCodes.Status409Conflict, "Some members' bars could not be read, so readiness is not known for every member and nothing was backtested. Rerun when the data can be read.");
-                notReady = new HashSet<string>(StringComparer.Ordinal);
+                notReady = [];
                 foreach (var member in readiness.Members.Where(m => m.Verdict == StrategyBuilderReadinessVerdict.NotReady))
                 {
-                    notReady.Add(member.IdentityKey);
+                    notReady.Add((member.IdentityKey, member.Symbol));
                     excluded.Add(new StrategyBuilderPopulationExclusion(member.IdentityKey, member.Symbol,
                         $"Not ready for {request.Backtest.From:yyyy-MM-dd} to {request.Backtest.To:yyyy-MM-dd}: " +
                         string.Join(" ", member.Findings.Where(f => f.Effect == StrategyBuilderReadinessEffect.Blocks).Select(f => f.Detail))));
@@ -446,7 +446,7 @@ public static partial class WorkstationEndpoints
 
             foreach (var member in population.Members)
             {
-                if (notReady?.Contains(member.IdentityKey) == true)
+                if (notReady?.Contains((member.IdentityKey, member.Symbol)) == true)
                     continue;
                 if (member.SecurityId is { } selected)
                 {

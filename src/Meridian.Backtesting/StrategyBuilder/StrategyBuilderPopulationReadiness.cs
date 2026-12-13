@@ -63,7 +63,7 @@ public sealed record StrategyBuilderReadinessFinding(string Code, StrategyBuilde
 /// <param name="FirstBar">First stored bar in the window.</param>
 /// <param name="LastBar">Last stored bar in the window.</param>
 /// <param name="BarsInWindow">Stored bars in the window.</param>
-/// <param name="WarmupBarsAvailable">Stored bars before the window.</param>
+/// <param name="WarmupBarsAvailable">Consecutive stored bars of the requested basis immediately before the window.</param>
 /// <param name="SessionCoverage">Share of the reference sessions with a bar; null when it could not be judged.</param>
 /// <param name="LongestGapDays">Most calendar days between consecutive bars in the window; null with fewer than two bars.</param>
 /// <param name="Sources">Sources of the bars stored up to the end of the window.</param>
@@ -153,7 +153,7 @@ public static class StrategyBuilderPopulationReadiness
         {
             ct.ThrowIfCancellationRequested();
             var identity = await IdentityFindingsAsync(discovery, member, effective, ct).ConfigureAwait(false);
-            var history = await discovery.LoadAsync(member.Symbol, effective.To, effective.PriceBasis, effective.BarSource, int.MaxValue, ct, replayFrom: effective.From).ConfigureAwait(false);
+            var history = await discovery.LoadAsync(member.Symbol, effective.To, effective.PriceBasis, effective.BarSource, int.MaxValue, ct, replayFrom: effective.From, warmupBars: effective.WarmupBars).ConfigureAwait(false);
             loaded.Add((member, history, identity));
         }
 
@@ -268,7 +268,7 @@ public static class StrategyBuilderPopulationReadiness
         // Bars of another basis are never counted towards the asked-for one.
         var usable = history.PriceProblem is null ? history.Bars : [];
         var inWindow = usable.Where(bar => bar.Date >= request.From && bar.Date <= request.To).ToArray();
-        var warmup = usable.Count(bar => bar.Date < request.From);
+        var warmup = history.WarmupBarsAvailable;
         double? coverage = null;
         int? longestGap = null;
 

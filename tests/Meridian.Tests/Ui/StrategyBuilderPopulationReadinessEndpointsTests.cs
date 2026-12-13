@@ -156,6 +156,50 @@ public sealed class StrategyBuilderPopulationReadinessEndpointsTests : IDisposab
     }
 
     [Fact]
+    public async Task Readiness_OnlyValidatesTheWindowAndRequestedWarmupSessions()
+    {
+        await WriteAsync("CHANGE", i => i <= 40, basis: HistoricalPriceBasis.FullyAdjusted);
+        await WriteAsync("CHANGE", i => i > 40);
+        var master = new FakeSecurityMaster();
+        master.Add("CHANGE");
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, master);
+        var client = app.GetTestClient();
+        var population = await FreezeAsync(client, RisingScreen("CHANGE") with { PriceBasis = StrategyBuilderDiscoveryPriceBasis.Adjusted });
+
+        var cold = await ReadinessAsync(client, population.PopulationId, new(_sessions[41], _sessions[119]));
+        var member = cold.Members.Single();
+        member.Verdict.Should().Be(StrategyBuilderReadinessVerdict.Ready);
+        member.PriceBases.Should().Equal(HistoricalPriceBasis.Raw);
+        member.WarmupBarsAvailable.Should().Be(0);
+
+        var ready = await ReadinessAsync(client, population.PopulationId, new(_sessions[46], _sessions[119], WarmupBars: 5));
+        ready.Members.Single().Verdict.Should().Be(StrategyBuilderReadinessVerdict.Ready);
+        ready.Members.Single().WarmupBarsAvailable.Should().Be(5);
+        var mixed = await ReadinessAsync(client, population.PopulationId, new(_sessions[46], _sessions[119], WarmupBars: 6));
+        mixed.Members.Single().Findings.Should().Contain(f => f.Code == "PriceBasisMismatch");
+    }
+
+    [Fact]
+    public async Task GatedBacktest_ExcludesOnlyTheAliasWithInsufficientHistory()
+    {
+        await WriteAsync("FULL", _ => true);
+        await WriteAsync("STOPS", i => i < 70);
+        var master = new FakeSecurityMaster();
+        master.Add("FULL");
+        master.AddTickerAlias("FULL", "STOPS");
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, master);
+        var client = app.GetTestClient();
+        var population = await FreezeAsync(client, RisingScreen("FULL", "STOPS"));
+        population.Members.Select(m => m.IdentityKey).Distinct().Should().ContainSingle();
+        var backtest = new StrategyBuilderBacktestRequest(
+            StrategyDefinitionExamples.MeanReversionDip("FULL"), _sessions[41], _sessions[119], InitialCash: 25_000m);
+        var gated = await ScanAsync(client, $"{Base}/populations/{population.PopulationId}/scan",
+            new StrategyBuilderPopulationScanRequest(backtest, StrategyBuilderObjective.TotalReturn, ExcludeNotReady: true));
+        gated.Scan.Rows!.Select(row => row.Label).Should().Equal("FULL");
+        gated.Excluded.Select(e => e.Symbol).Should().Equal("STOPS");
+    }
+
+    [Fact]
     public async Task Readiness_RejectsMixedReplayBasesEvenWhenTheLatestSessionRevisionIsRaw()
     {
         await WriteAsync("REV", i => i == 60, basis: HistoricalPriceBasis.FullyAdjusted);
