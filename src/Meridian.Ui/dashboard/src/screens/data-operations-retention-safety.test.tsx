@@ -7,6 +7,7 @@ import * as lifecycleApi from "@/lib/api/market-data-lifecycle.api";
 import { MarketDataRetentionSafety } from "@/screens/data-operations-retention-safety";
 import type {
   MarketDataArchiveIntegrityReport,
+  MarketDataArchiveRetrievalPreview,
   MarketDataDispositionPreview,
   MarketDataDispositionReceiptLog,
   MarketDataPreservationHold,
@@ -19,7 +20,9 @@ vi.mock("@/lib/api/market-data-lifecycle.api", () => ({
   placeMarketDataPreservationHold: vi.fn(),
   releaseMarketDataPreservationHold: vi.fn(),
   getMarketDataDispositionReceipts: vi.fn(),
-  getMarketDataArchiveIntegrity: vi.fn()
+  getMarketDataArchiveIntegrity: vi.fn(),
+  getMarketDataArchiveRetrievalPreview: vi.fn(),
+  retrieveMarketDataArchive: vi.fn()
 }));
 
 const api = vi.mocked(lifecycleApi);
@@ -282,7 +285,79 @@ describe("MarketDataRetentionSafety", () => {
     expect(rows[1]).toHaveTextContent("Matches archived hash");
     const failed = screen.getByLabelText("Failed tier migrations");
     expect(within(failed).getByText(/to the Warm tier .* original kept/)).toBeInTheDocument();
-    // Read-only: the only action is re-checking.
+    // The check itself is read-only; only the verified archive whose original is gone offers a retrieval preview.
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+    expect(within(rows[0]).queryByRole("button", { name: "Preview retrieval" })).not.toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Preview retrieval" })).toBeInTheDocument();
+  });
+
+  it("retrieves only after a read-only preview and a reason, bound to the reviewed receipt", async () => {
+    primeReads();
+    const preview: MarketDataArchiveRetrievalPreview = {
+      preparedAtUtc: "2026-12-10T08:05:00Z", logicalPath: "GLD/Trade/2024-01-02.jsonl",
+      scope: { symbol: "GLD", eventType: "Trade", periodStart: "2024-01-02", periodEnd: "2024-01-02" },
+      receiptId: "tr-1", archivedAtUtc: "2026-12-01T03:00:00Z", archiveTier: "Warm",
+      archiveRelativePath: "warm/GLD/Trade/2024-01-02.jsonl.gz", archiveBytes: 120, destinationTier: "Hot",
+      destinationRelativePath: "hot/GLD/Trade/2024-01-02.jsonl", expectedSha256: "aaa", actualSha256: "aaa",
+      readiness: "Retrievable", canRetrieve: true,
+      explanation: "The archive matches its receipt and the original location is free.",
+      limitations: ["Retrieval copies the archive back; the archived copy is never removed or changed."]
+    };
+    api.getMarketDataArchiveRetrievalPreview.mockResolvedValue(preview);
+    api.retrieveMarketDataArchive.mockResolvedValue({
+      status: "Retrieved", retrievalId: "rv-1", destinationRelativePath: "hot/GLD/Trade/2024-01-02.jsonl",
+      materializedSha256: "aaa", materializedBytes: 60, explanation: "The archive was kept.", assessment: preview
+    });
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(await screen.findByRole("button", { name: "Preview retrieval" }));
+    const panel = await screen.findByLabelText("Retrieval preview for GLD/Trade/2024-01-02.jsonl");
+    expect(api.getMarketDataArchiveRetrievalPreview).toHaveBeenCalledWith("GLD/Trade/2024-01-02.jsonl");
+    expect(within(panel).getByText("Can be retrieved")).toBeInTheDocument();
+    expect(within(panel).getByText("hot/GLD/Trade/2024-01-02.jsonl")).toBeInTheDocument();
+
+    const submit = within(panel).getByRole("button", { name: "Retrieve verified copy" });
+    expect(submit).toBeDisabled();
+    expect(api.retrieveMarketDataArchive).not.toHaveBeenCalled();
+
+    await user.type(within(panel).getByLabelText("Reason for retrieval"), "Re-run Q1 attribution");
+    await user.click(submit);
+
+    await waitFor(() => expect(api.retrieveMarketDataArchive).toHaveBeenCalledWith({
+      logicalPath: "GLD/Trade/2024-01-02.jsonl", expectedReceiptId: "tr-1", reason: "Re-run Q1 attribution"
+    }));
+    expect(await screen.findByText("Retrieved to hot/GLD/Trade/2024-01-02.jsonl")).toBeInTheDocument();
+  });
+
+  it("shows a stale-preview refusal from the host and the refreshed assessment", async () => {
+    primeReads();
+    const preview: MarketDataArchiveRetrievalPreview = {
+      preparedAtUtc: "2026-12-10T08:05:00Z", logicalPath: "GLD/Trade/2024-01-02.jsonl", scope: null, receiptId: "tr-1",
+      archivedAtUtc: null, archiveTier: "Warm", archiveRelativePath: "warm/GLD/Trade/2024-01-02.jsonl.gz", archiveBytes: 1,
+      destinationTier: "Hot", destinationRelativePath: "hot/GLD/Trade/2024-01-02.jsonl", expectedSha256: "aaa", actualSha256: "aaa",
+      readiness: "Retrievable", canRetrieve: true, explanation: "ok", limitations: []
+    };
+    api.getMarketDataArchiveRetrievalPreview.mockResolvedValue(preview);
+    api.retrieveMarketDataArchive.mockRejectedValue(new ApiError({
+      path: "/api/storage/lifecycle/archive-retrieval",
+      status: 409,
+      responseBody: JSON.stringify({
+        status: "StalePreview", retrievalId: null, destinationRelativePath: null, materializedSha256: null, materializedBytes: null,
+        explanation: "The archive record changed since the preview was prepared.",
+        assessment: { ...preview, receiptId: "tr-9", readiness: "AlreadyAvailable", canRetrieve: false, explanation: "A file already exists at the original location." }
+      })
+    }));
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(await screen.findByRole("button", { name: "Preview retrieval" }));
+    const panel = await screen.findByLabelText("Retrieval preview for GLD/Trade/2024-01-02.jsonl");
+    await user.type(within(panel).getByLabelText("Reason for retrieval"), "audit");
+    await user.click(within(panel).getByRole("button", { name: "Retrieve verified copy" }));
+
+    expect(await screen.findByText("The archive record changed; nothing was retrieved")).toBeInTheDocument();
+    expect(screen.getByText("Already in place")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retrieve verified copy" })).not.toBeInTheDocument();
   });
 });

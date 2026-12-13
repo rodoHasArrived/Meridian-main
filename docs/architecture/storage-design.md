@@ -543,6 +543,9 @@ Read-only and operator endpoints (`StorageLifecycleEndpoints`):
 | `POST /api/storage/lifecycle/holds/{holdId}/release` | ManageStorage | Releases with a required `reason`; the record is kept |
 | `GET /api/storage/lifecycle/disposition-receipts` | ViewDiagnostics or ManageStorage | Latest receipts and the ids of interrupted runs |
 | `GET /api/storage/lifecycle/archive-integrity?maxItems=` | ViewDiagnostics or ManageStorage | Read-only; re-hashes archived partitions against their tier-transition receipts (see 2c) |
+| `GET /api/storage/lifecycle/archive-retrieval/preview?logicalPath=` | ViewDiagnostics or ManageStorage | Read-only; whether the latest verified archive of a partition can be copied back, and where (see 2d) |
+| `POST /api/storage/lifecycle/archive-retrieval` | ManageStorage | Copies the reviewed archive back (`logicalPath`, `expectedReceiptId`, `reason`); never overwrites, keeps the archive (see 2d) |
+| `GET /api/storage/lifecycle/archive-retrievals` | ViewDiagnostics or ManageStorage | Retrieval receipts and the ids of interrupted retrievals |
 
 `POST /api/admin/retention/apply` (ManageStorage) runs the `RetentionEnforcement` task through this
 guard and reports what happened: `filesDeleted`, `bytesFreed`, `filesPreserved`, the execution id and
@@ -600,6 +603,35 @@ changes the physical representation, not the partition's financial identity:
 - **Operator surface.** The browser **Market-data retention safety** panel has an **Archived market
   data** section that runs the check, puts missing or changed archives first, and lists migrations
   that did not complete. It has no destructive action.
+
+### 2d. Verified Archive Retrieval (Implemented)
+
+A partition that tier migration moved out of its original location stayed in its archive tier, and
+the only way to put it back was to copy files by hand, with nothing to show the copy matched. `MarketDataArchiveRetrievalService` copies an archived partition back to
+the location its tier-transition receipt recorded as the source, as a verified copy.
+
+| Step | Behaviour |
+|---|---|
+| Identity | A retrieval names the tier-independent logical path (`AAPL/Trade/2024-01-02.jsonl`). The latest successful tier-transition receipt for it supplies the archive location, the original location and the payload hash. |
+| Preview (read-only) | Re-hashes the archived copy and reports `Retrievable`, `AlreadyAvailable` (a file is at the original location), `NoArchiveRecorded`, `ArchiveMissing`, `ArchiveAltered`, `ArchiveUnreadable`, `ArchiveUnverifiable` (copied without a hash), `DestinationNotPermitted` or `UnsupportedRepresentation`. Writes nothing. |
+| Authorization | `ManageStorage`, an authenticated actor and a reason. The request carries the receipt id the operator reviewed; if a later migration or edit changed the latest receipt the request is refused as `StalePreview`. |
+| Revalidation | Under a per-partition gate the whole assessment runs again before anything is written. |
+| Destination guard | The recorded original location must lie inside the storage root or a configured tier, outside system directories, and resolve to the same logical path. A receipt edited to point elsewhere is refused, never followed. |
+| Materialization | An `Intent` receipt is retained first (if it cannot be written, nothing is written). The archive is decompressed into a `.retrieving` staging file beside the destination (no reader treats that suffix as market data), written plain or gzip to match the original representation, fsynced and re-hashed against the receipt, then renamed into place **without overwrite**. A file that appeared at the destination meanwhile wins and the retrieval fails. |
+| Failure and cancellation | The staging file is removed, the destination stays empty and an `Outcome: Failed` receipt is retained. A crash leaves an intent without an outcome (reported as interrupted) and at most a `.retrieving` file. |
+| Archive | Never removed or changed. After retrieval the partition exists in two tiers until one copy is migrated again; both copies stay subject to holds, retained dependents and the guarded sweep (section 2a). |
+| Evidence | `{root}/_lifecycle/market-data-archive-retrievals.jsonl` (schema v1): retrieval id, phase, logical path, archive receipt id, archive and destination paths, expected and materialized hashes, size, actor, reason, outcome. An unsupported schema is refused (409). |
+
+Limits: only partitions archived by tier migration with a retained receipt can be retrieved, and
+only into `.jsonl` or gzip JSONL. A verified retrieval shows the data is what was archived, not that
+the original observations were correct. Retrieval does not de-duplicate readers that scan every
+tier.
+
+Operator surface: in the browser **Market-data retention safety → Archived market data** section, a
+verified archive whose original is gone offers **Preview retrieval**. The preview shows the readiness,
+source and destination and the limitations; **Retrieve verified copy** is enabled only with a reason,
+and the host's refusal (stale preview, occupied destination, altered archive) is shown with the
+refreshed assessment.
 
 ### 2b. Research Working Sets for Offline Research (Implemented)
 

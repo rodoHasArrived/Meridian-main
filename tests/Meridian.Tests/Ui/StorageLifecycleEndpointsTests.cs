@@ -124,12 +124,84 @@ public sealed class StorageLifecycleEndpointsTests : TempDirectoryTestBase
         unreadable.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task ArchiveRetrieval_PreviewIsReadOnly_RetrievalNeedsManageStorageAndTheReviewedReceipt()
+    {
+        var log = new MarketDataTierTransitionLog(StorageRoot);
+        var payload = "{\"symbol\":\"SPY\",\"price\":472.65}\n";
+        var archived = Path.Combine(StorageRoot, "warm", "SPY", "Trade", "2024-01-02.jsonl.gz");
+        Directory.CreateDirectory(Path.GetDirectoryName(archived)!);
+        await using (var stream = File.Create(archived))
+        await using (var gzip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionLevel.Fastest))
+            await gzip.WriteAsync(System.Text.Encoding.UTF8.GetBytes(payload));
+        await log.AppendAsync(new MarketDataTierTransitionReceipt(
+            MarketDataTierTransitionLog.SchemaVersion, "r1", DateTimeOffset.UtcNow, "SPY/Trade/2024-01-02.jsonl",
+            new MarketDataPartitionScope("SPY", "Trade", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2)),
+            "Hot", "hot/SPY/Trade/2024-01-02.jsonl", "Warm", "warm/SPY/Trade/2024-01-02.jsonl.gz",
+            payload.Length, new FileInfo(archived).Length, Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(payload),
+            SourceRetained: true, MarketDataTierTransitionOutcome.Moved, null));
+        var restored = Path.Combine(StorageRoot, "hot", "SPY", "Trade", "2024-01-02.jsonl");
+        var previewRoute = UiApiRoutes.StorageLifecycleArchiveRetrievalPreview + "?logicalPath=SPY/Trade/2024-01-02.jsonl";
+
+        await using (var viewer = await CreateAppAsync(UserPermission.ViewDiagnostics, actor: "viewer"))
+        {
+            using var viewerClient = viewer.GetTestClient();
+            using var preview = await viewerClient.GetAsync(previewRoute);
+            preview.StatusCode.Should().Be(HttpStatusCode.OK);
+            var body = JsonDocument.Parse(await preview.Content.ReadAsStringAsync()).RootElement;
+            body.GetProperty("readiness").GetString().Should().Be("Retrievable");
+            body.GetProperty("receiptId").GetString().Should().Be("r1");
+            File.Exists(restored).Should().BeFalse("the preview is read-only");
+
+            using var unsafePath = await viewerClient.GetAsync(UiApiRoutes.StorageLifecycleArchiveRetrievalPreview + "?logicalPath=../x.jsonl");
+            unsafePath.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+            using var denied = await viewerClient.PostAsJsonAsync(UiApiRoutes.StorageLifecycleArchiveRetrieval,
+                new { logicalPath = "SPY/Trade/2024-01-02.jsonl", expectedReceiptId = "r1", reason = "audit" });
+            denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            File.Exists(restored).Should().BeFalse();
+        }
+
+        await using var manager = await CreateAppAsync(UserPermission.ManageStorage, actor: "ops-lead");
+        using var client = manager.GetTestClient();
+
+        using var stale = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleArchiveRetrieval,
+            new { logicalPath = "SPY/Trade/2024-01-02.jsonl", expectedReceiptId = "not-reviewed", reason = "audit" });
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        JsonDocument.Parse(await stale.Content.ReadAsStringAsync()).RootElement.GetProperty("status").GetString().Should().Be("StalePreview");
+        File.Exists(restored).Should().BeFalse();
+
+        using var retrieved = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleArchiveRetrieval,
+            new { logicalPath = "SPY/Trade/2024-01-02.jsonl", expectedReceiptId = "r1", reason = "audit" });
+        retrieved.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await File.ReadAllTextAsync(restored)).Should().Be(payload);
+        File.Exists(archived).Should().BeTrue("retrieval keeps the archive");
+
+        using var receipts = await client.GetAsync(UiApiRoutes.StorageLifecycleArchiveRetrievals);
+        receipts.StatusCode.Should().Be(HttpStatusCode.OK);
+        var log2 = JsonDocument.Parse(await receipts.Content.ReadAsStringAsync()).RootElement;
+        log2.GetProperty("totalReceipts").GetInt32().Should().Be(2);
+        log2.GetProperty("interruptedRetrievalIds").GetArrayLength().Should().Be(0);
+        log2.GetProperty("receipts")[0].GetProperty("actor").GetString().Should().Be("ops-lead");
+    }
+
     private string StorageRoot => Path.Combine(TestDataRoot, "data");
 
     private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string? actor)
     {
         Directory.CreateDirectory(StorageRoot);
-        var options = new StorageOptions { RootPath = StorageRoot };
+        var options = new StorageOptions
+        {
+            RootPath = StorageRoot,
+            Tiering = new TieringOptions
+            {
+                Tiers =
+                [
+                    new TierConfig { Name = "Hot", Path = Path.Combine(StorageRoot, "hot") },
+                    new TierConfig { Name = "Warm", Path = Path.Combine(StorageRoot, "warm"), Compression = CompressionCodec.Gzip }
+                ]
+            }
+        };
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(Substitute.For<IStorageSearchService>());

@@ -4,7 +4,8 @@
  * The host's preservation-hold register is the authority the retention sweep consults. These
  * wrappers read it, place and release holds, read the disposition preview (which deletes
  * nothing), read the retained disposal receipts, and re-check archived partitions against the
- * hashes tier migration recorded (read-only).
+ * hashes tier migration recorded (read-only). Archive retrieval is a separate preview (read-only)
+ * and an authorized copy back to the original location bound to the reviewed archive receipt.
  */
 
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
@@ -13,6 +14,9 @@ import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { routeWithParam } from "@/lib/workstation-endpoints";
 import type {
   MarketDataArchiveIntegrityReport,
+  MarketDataArchiveRetrievalPreview,
+  MarketDataArchiveRetrievalRequest,
+  MarketDataArchiveRetrievalResult,
   MarketDataDispositionPreview,
   MarketDataDispositionReceiptLog,
   MarketDataPreservationHold,
@@ -26,7 +30,9 @@ export const STORAGE_LIFECYCLE_API_ENDPOINTS = {
   holdRelease: UI_API_ROUTES.StorageLifecycleHoldRelease,
   dispositionPreview: UI_API_ROUTES.StorageLifecycleDispositionPreview,
   dispositionReceipts: UI_API_ROUTES.StorageLifecycleDispositionReceipts,
-  archiveIntegrity: UI_API_ROUTES.StorageLifecycleArchiveIntegrity
+  archiveIntegrity: UI_API_ROUTES.StorageLifecycleArchiveIntegrity,
+  archiveRetrievalPreview: UI_API_ROUTES.StorageLifecycleArchiveRetrievalPreview,
+  archiveRetrieval: UI_API_ROUTES.StorageLifecycleArchiveRetrieval
 } as const;
 
 export function storageLifecycleHoldReleaseEndpoint(holdId: string): string {
@@ -70,4 +76,24 @@ export function getMarketDataDispositionReceipts(options: ApiRequestOptions = {}
 /** Read-only: re-hashes archived partitions and compares each with the hash recorded when it was archived. */
 export function getMarketDataArchiveIntegrity(options: ApiRequestOptions = {}): Promise<MarketDataArchiveIntegrityReport> {
   return apiGetJson<MarketDataArchiveIntegrityReport>(STORAGE_LIFECYCLE_API_ENDPOINTS.archiveIntegrity, options);
+}
+
+export function storageLifecycleArchiveRetrievalPreviewEndpoint(logicalPath: string): string {
+  return `${STORAGE_LIFECYCLE_API_ENDPOINTS.archiveRetrievalPreview}${queryString({ logicalPath })}`;
+}
+
+/** Read-only: whether the latest verified archive of a partition can be copied back, and where. */
+export function getMarketDataArchiveRetrievalPreview(
+  logicalPath: string,
+  options: ApiRequestOptions = {}
+): Promise<MarketDataArchiveRetrievalPreview> {
+  return apiGetJson<MarketDataArchiveRetrievalPreview>(storageLifecycleArchiveRetrievalPreviewEndpoint(logicalPath), options);
+}
+
+/** Copies the reviewed archive back to its original location. Never overwrites; keeps the archive. */
+export function retrieveMarketDataArchive(
+  request: MarketDataArchiveRetrievalRequest,
+  options: ApiRequestOptions = {}
+): Promise<MarketDataArchiveRetrievalResult> {
+  return apiPostJson<MarketDataArchiveRetrievalResult>(STORAGE_LIFECYCLE_API_ENDPOINTS.archiveRetrieval, request, options);
 }

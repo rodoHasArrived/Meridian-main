@@ -13,7 +13,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// Market-data lifecycle endpoints: host-side preservation holds, a read-only disposition preview
 /// that explains what retention would delete or preserve, the retained disposal receipts, and a
-/// read-only integrity check of partitions tier migration archived.
+/// read-only integrity check of partitions tier migration archived, and verified retrieval of an
+/// archived partition back to its original location.
 /// </summary>
 /// <remarks>
 /// Nothing here deletes data. Disposal happens only in the retention-enforcement maintenance task,
@@ -201,6 +202,96 @@ public static class StorageLifecycleEndpoints
         })
         .WithName("GetMarketDataArchiveIntegrity")
         .WithDescription("Read-only. Re-hashes market-data partitions that tier migration archived and compares each with the payload hash recorded when it was archived; also lists migrations that failed.")
+        .Produces(200).Produces(409).Produces(503)
+        .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
+        // GET /api/storage/lifecycle/archive-retrieval/preview — read-only: can this archived partition be retrieved?
+        group.MapGet(UiApiRoutes.StorageLifecycleArchiveRetrievalPreview, async (HttpContext context, string? logicalPath, CancellationToken ct) =>
+        {
+            var options = context.RequestServices.GetService<StorageOptions>();
+            if (options is null)
+                return Unavailable();
+
+            try
+            {
+                var preview = await new MarketDataArchiveRetrievalService(options).PreviewAsync(logicalPath ?? string.Empty, ct).ConfigureAwait(false);
+                return Results.Json(preview, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "The tier transition receipt log cannot be read");
+            }
+        })
+        .WithName("PreviewMarketDataArchiveRetrieval")
+        .WithDescription("Read-only. Re-hashes the latest verified archive of one logical partition and reports whether it can be copied back to its original location.")
+        .Produces(200).Produces(400).Produces(409).Produces(503)
+        .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
+        // POST /api/storage/lifecycle/archive-retrieval — copy a verified archive back; never overwrites, never removes the archive
+        group.MapPost(UiApiRoutes.StorageLifecycleArchiveRetrieval, async (
+            HttpContext context,
+            MarketDataArchiveRetrievalRequest request,
+            CancellationToken ct) =>
+        {
+            var options = context.RequestServices.GetService<StorageOptions>();
+            if (options is null)
+                return Unavailable();
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return EndpointHelpers.Forbidden(context);
+
+            try
+            {
+                var result = await new MarketDataArchiveRetrievalService(options).RetrieveAsync(request, actor, ct).ConfigureAwait(false);
+                var status = result.Status switch
+                {
+                    MarketDataArchiveRetrievalStatus.Retrieved => StatusCodes.Status201Created,
+                    MarketDataArchiveRetrievalStatus.Failed => StatusCodes.Status500InternalServerError,
+                    _ => StatusCodes.Status409Conflict
+                };
+                return Results.Json(result, jsonOptions, statusCode: status);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "A lifecycle receipt log cannot be read");
+            }
+        })
+        .WithName("RetrieveMarketDataArchive")
+        .WithDescription("Copies the verified archive named by expectedReceiptId back to the partition's original location. Refuses a stale preview, an altered or unverifiable archive, and an occupied destination; keeps the archive and retains intent and outcome receipts.")
+        .Produces(201).Produces(400).Produces(403).Produces(409).Produces(500).Produces(503)
+        .RequirePermission(UserPermission.ManageStorage)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        // GET /api/storage/lifecycle/archive-retrievals — retained retrieval evidence
+        group.MapGet(UiApiRoutes.StorageLifecycleArchiveRetrievals, async (HttpContext context, CancellationToken ct) =>
+        {
+            var options = context.RequestServices.GetService<StorageOptions>();
+            if (options is null)
+                return Unavailable();
+
+            try
+            {
+                var receipts = await new MarketDataArchiveRetrievalLog(options.RootPath).ReadAllAsync(ct).ConfigureAwait(false);
+                return Results.Json(new
+                {
+                    totalReceipts = receipts.Count,
+                    interruptedRetrievalIds = MarketDataArchiveRetrievalLog.InterruptedIds(receipts),
+                    receipts = receipts.TakeLast(MaxReceiptsReturned).Reverse().ToArray()
+                }, jsonOptions);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "The archive retrieval receipt log cannot be read");
+            }
+        })
+        .WithName("GetMarketDataArchiveRetrievals")
         .Produces(200).Produces(409).Produces(503)
         .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
     }
