@@ -72,7 +72,9 @@ public static class AlmEconomics
     /// </summary>
     public static IReadOnlyList<AlmKeyRateDto> KeyRates(DateOnly start, IReadOnlyList<int> tenorsYears)
         => tenorsYears.Order().Select(years => new AlmKeyRateDto(
-            years.ToString(CultureInfo.InvariantCulture) + "Y", start.AddYears(years))).ToArray();
+            years.ToString(CultureInfo.InvariantCulture) + "Y",
+            // One anchored step of the shared schedule kernel: the same month-end clamping as every schedule.
+            ScheduleGenerator.RollDates(start, ScheduleTenor.Months(12 * years), ScheduleAnchorMode.Anchored).Skip(1).First())).ToArray();
 
     /// <summary>
     /// Triangular pillars that bump key rate <paramref name="index"/> by <paramref name="bumpBps"/>, falling
