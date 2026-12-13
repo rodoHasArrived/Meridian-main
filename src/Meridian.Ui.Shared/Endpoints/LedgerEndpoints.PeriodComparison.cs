@@ -42,7 +42,7 @@ public static partial class LedgerEndpoints
                 var service = new PostedPeriodComparisonService(journalStore, bookService, tenancy);
                 var comparison = await service.GetAsync(tenant.TenantId!, tenant.CompanyId!, ledgerBookId,
                     periodId, baselinePeriodId, asOf ?? DateTimeOffset.UtcNow, dimensions,
-                    records => BuildJournalEntryDtos(records, _ => ledgerBookId, filter), context.RequestAborted,
+                    records => ProjectOrderedJournalEntries(records, _ => ledgerBookId, filter), context.RequestAborted,
                     accountingBasis: accountingBasis,
                     measure: measure ?? PostedComparisonMeasureDto.Movements,
                     explainAccountKey: explainAccountKey,
