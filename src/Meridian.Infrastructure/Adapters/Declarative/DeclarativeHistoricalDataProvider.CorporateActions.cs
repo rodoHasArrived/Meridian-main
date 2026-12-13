@@ -82,7 +82,6 @@ public sealed partial class DeclarativeHistoricalDataProvider
             };
 
         var documents = new List<JsonDocument>();
-        var pageDigests = new List<string>();
         var rows = new List<(JsonElement Row, string ProviderSymbol, DateOnly? From, DateOnly? To)>();
         var bytesReceived = 0L;
         var pages = 0;
@@ -106,7 +105,6 @@ public sealed partial class DeclarativeHistoricalDataProvider
                     var body = await FetchPageAsync(url, symbol, "declarative-corporate-actions", ct).ConfigureAwait(false);
                     pages++;
                     bytesReceived += body.Length;
-                    pageDigests.Add(Sha256Digest.Compute(body));
                     if (bytesReceived > MaxAcquisitionBytes)
                         return CorporateActionFetchResult.Failed("acquisition-byte-limit");
 
@@ -150,8 +148,7 @@ public sealed partial class DeclarativeHistoricalDataProvider
                 } while (cursor is not null);
             }
 
-            var responseDigest = DeclarativeConnectorEvidence.ComputeResponseDigest(pageDigests);
-            var (commands, failures, tally) = AdmitCorporateActions(actions, symbol, securityId, rows, responseDigest);
+            var (commands, failures, tally) = AdmitCorporateActions(actions, symbol, securityId, rows);
             if (_evidence is not null)
                 await _evidence.RetainRevisionAsync(Log).ConfigureAwait(false);
             if (failures.Count > 0)
@@ -217,14 +214,13 @@ public sealed partial class DeclarativeHistoricalDataProvider
             EvidenceReference, types);
     }
 
-    private sealed record ActionCandidate(string Family, string Key, string Economics, CorporateActionCommand? Command);
+    private sealed record ActionCandidate(string Family, (string Id, string? Version) Key, DateOnly ExDate, string Economics, CorporateActionCommand? Command);
 
     private (List<CorporateActionCommand> Commands, List<CorporateActionFetchFailure> Failures, AdmissionTally Tally) AdmitCorporateActions(
         DeclarativeCorporateActionsSpec actions,
         string symbol,
         Guid securityId,
-        List<(JsonElement Row, string ProviderSymbol, DateOnly? From, DateOnly? To)> rows,
-        string responseDigest)
+        List<(JsonElement Row, string ProviderSymbol, DateOnly? From, DateOnly? To)> rows)
     {
         var failures = new List<CorporateActionFetchFailure>();
         var tally = new AdmissionTally();
@@ -238,6 +234,12 @@ public sealed partial class DeclarativeHistoricalDataProvider
 
         foreach (var (row, providerSymbol, segmentFrom, segmentTo) in rows)
         {
+            if (row.ValueKind != JsonValueKind.Object)
+            {
+                Fail(ProviderCorporateActionObservation.InvalidRecordCode, null);
+                continue;
+            }
+
             var rawType = ReadText(row, actions.TypeField);
             if (string.IsNullOrWhiteSpace(rawType))
             {
@@ -290,7 +292,23 @@ public sealed partial class DeclarativeHistoricalDataProvider
 
             var eventId = ReadText(row, actions.EventIdField)?.Trim();
             var eventVersion = ReadText(row, actions.EventVersionField)?.Trim();
-            var key = string.Join('|', family, exDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), eventId ?? "-", eventVersion ?? "-");
+            if (string.IsNullOrWhiteSpace(eventVersion))
+                eventVersion = null;
+            if (string.IsNullOrWhiteSpace(eventId))
+            {
+                if (eventVersion is not null)
+                {
+                    Fail(ProviderCorporateActionObservation.MissingFieldCode, family);
+                    continue;
+                }
+
+                // The revision identifies the connector, not an individual action in its history.
+                var identity = FormattableString.Invariant($"{securityId:D}|{family}|{exDate:yyyy-MM-dd}");
+                eventId = $"synthetic-{Sha256Digest.ComputeUtf8(identity)}";
+            }
+
+            var key = (eventId, eventVersion);
+            var rowDigest = "sha256:" + CorporateActionSourceProposalReplayComparer.ComputeSourceContentHash(row);
             var description = $"{_spec.DisplayName} ({_provenance.InstanceId}) type '{rawType.Trim()}'.";
             CorporateActionCommand command;
             string economics;
@@ -311,7 +329,7 @@ public sealed partial class DeclarativeHistoricalDataProvider
 
                 if (amount.State == CorporateActionObservationState.Neutral)
                 {
-                    candidates.Add(new ActionCandidate(family, key, "neutral", null));
+                    candidates.Add(new ActionCandidate(family, key, exDate, "neutral", null));
                     continue;
                 }
 
@@ -328,7 +346,7 @@ public sealed partial class DeclarativeHistoricalDataProvider
 
                 economics = $"{amount.Value!.Value.ToString("G29", CultureInfo.InvariantCulture)}|{currency}";
                 command = new CorporateActionCommand(securityId, CorporateActionEventTypes.Dividend, exDate, recordDate, payableDate,
-                    amount.Value, currency, null, null, description, Name, eventId, eventVersion, observedAt, responseDigest, EvidenceReference);
+                    amount.Value, currency, null, null, description, Name, eventId, eventVersion, observedAt, rowDigest, EvidenceReference);
             }
             else
             {
@@ -363,7 +381,7 @@ public sealed partial class DeclarativeHistoricalDataProvider
 
                 if (ratio.State == CorporateActionObservationState.Neutral)
                 {
-                    candidates.Add(new ActionCandidate(family, key, "neutral", null));
+                    candidates.Add(new ActionCandidate(family, key, exDate, "neutral", null));
                     continue;
                 }
 
@@ -371,17 +389,17 @@ public sealed partial class DeclarativeHistoricalDataProvider
                 command = new CorporateActionCommand(securityId,
                     ratio.Value < 1m ? CorporateActionEventTypes.ReverseStockSplit : CorporateActionEventTypes.StockSplit,
                     exDate, recordDate, payableDate, null, null, from, to, description, Name, eventId, eventVersion, observedAt,
-                    responseDigest, EvidenceReference);
+                    rowDigest, EvidenceReference);
             }
 
             economics += $"|{recordDate:yyyy-MM-dd}|{payableDate:yyyy-MM-dd}";
-            candidates.Add(new ActionCandidate(family, key, economics, command));
+            candidates.Add(new ActionCandidate(family, key, exDate, economics, command));
         }
 
         var commands = new List<CorporateActionCommand>();
-        foreach (var group in candidates.GroupBy(static c => c.Key, StringComparer.Ordinal))
+        foreach (var group in candidates.GroupBy(static c => c.Key))
         {
-            if (group.Select(static c => c.Economics).Distinct(StringComparer.Ordinal).Count() > 1)
+            if (group.Select(static c => (c.Family, c.ExDate, c.Economics)).Distinct().Count() > 1)
             {
                 // Two different statements of one event: neither is admitted, and the fetch is withheld.
                 Fail(ProviderCorporateActionObservation.ConflictingObservationCode, group.First().Family);

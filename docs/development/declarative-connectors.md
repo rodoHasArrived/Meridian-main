@@ -430,7 +430,7 @@ published as an ordinary `ICorporateActionProvider`, so Security Master corporat
 | Currency | `fields.currency` per row, or `semantics.currency`. A cash dividend of unknown currency is never admitted. |
 | Split ratio | Exactly one of `splitFactor` (new shares per old share) or `splitNewShares` with `splitOldShares`. A ratio below one is a reverse split; 1-for-1 declares no split. The provider's own numbers are kept. |
 | `semantics.historyStart` | Required. The first ex-date requested and the start of the recorded coverage; the end is today. |
-| `eventId`, `eventVersion` | Optional. Retained as the observation's provider identity, so amendments (same ID, new version) are separate observations and Security Master keeps the revision chain. |
+| `eventId`, `eventVersion` | Optional. Retained as the observation's provider identity, so amendments (same ID, new version) are separate observations and Security Master keeps the revision chain. A version requires an ID. Without either field, security, action family and ex-date identify one event. Conflicting statements are withheld. |
 
 Admission is fail-closed. A missing or malformed mapped value, a negative amount, a non-positive
 ratio, another instrument, an invalid currency, or two different statements of one event (same
@@ -441,7 +441,7 @@ history that is not `Complete`. Transport failures are explicit `Failed` outcome
 `unresolved-instrument`. An instance that is registered but not activated (disabled at runtime or
 missing its secret) answers `instance-not-activated` instead of an empty history.
 
-Provenance: each observation carries the instance ID as `SourceProvider`, the response digest as
+Provenance: each observation carries the instance ID as `SourceProvider`, a canonical digest of that row as
 `EvidenceHash`, `declarative:<instance>@<instance revision>` as `EvidenceReference`, and the
 receive time. The instance revision is retained in the evidence store before the observation is
 returned. Corporate-action fetches do not write acquisition receipts; the durable record is the

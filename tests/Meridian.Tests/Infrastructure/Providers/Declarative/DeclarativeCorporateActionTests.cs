@@ -270,6 +270,47 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
     }
 
     [Fact]
+    public async Task Fetch_MissingNativeIds_HasStableDistinctIdentitiesAndRowEvidence()
+    {
+        const string first = """{"kind":"CD","ex":"2026-02-07","cash":0.24,"ticker":"ACME"}""";
+        const string second = """{"kind":"CD","ex":"2026-03-07","cash":0.24,"ticker":"ACME"}""";
+        var calls = 0;
+        var provider = Activate(new StubHandler(_ => StubHandler.Ok(
+            ++calls == 1 ? Events(null, first) : Events(null, second, first))));
+
+        var initial = (await provider.FetchCorporateActionsAsync("ACME", SecurityId)).Actions.Single();
+        var history = (await provider.FetchCorporateActionsAsync("ACME", SecurityId)).Actions;
+
+        initial.SourceEventId.Should().StartWith("synthetic-");
+        history.Select(x => x.SourceEventId).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        history.Single(x => x.SourceEventId == initial.SourceEventId).EvidenceHash.Should().Be(initial.EvidenceHash);
+        history.Select(x => x.EvidenceHash).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task Fetch_SameIdentityAndVersionOnDifferentDates_WithholdsTheConflict()
+    {
+        var provider = Activate(StubHandler.Json(Events(null,
+            Event("CD", "2026-02-07", cash: "0.24"), Event("CD", "2026-03-07", cash: "0.24"))));
+
+        var result = await provider.FetchCorporateActionsAsync("ACME", SecurityId);
+
+        result.Actions.Should().BeEmpty();
+        result.Failures.Should().ContainSingle(f => f.Code == "conflicting-observation");
+    }
+
+    [Fact]
+    public async Task Fetch_OrphanVersion_CannotIdentifyAnEvent()
+    {
+        var provider = Activate(StubHandler.Json(Events(null, Event("CD", "2026-02-07", cash: "0.24", id: ""))));
+
+        var result = await provider.FetchCorporateActionsAsync("ACME", SecurityId);
+
+        result.Actions.Should().BeEmpty();
+        result.Status.Should().Be(CorporateActionFetchStatus.Partial);
+    }
+
+    [Fact]
     public async Task Fetch_EnforcesOnePageBudgetAcrossIdentifierWindows()
     {
         var pages = 0;

@@ -461,7 +461,7 @@ declarative runtime or corporate-action ingest.
 | F | An instance is one connection: credential, budget and gate live on the activated provider. | Implement the capability on the instance (partial class), resolved from the registry at fetch time. |
 | I | Splits arrive as factors or ratios; currencies may be absent. | Require one declared ratio form and a currency source; keep the provider's numbers. |
 | J | Consensus and `MinimumSourcesToApply` counted distinct `SourceProvider` values, so two instances of one vendor confirmed each other. | Count distinct upstream lineages instead; expose them on proposals. |
-| K | Proposals keep `SourceEventId`, version, `EvidenceHash` and `EvidenceReference` durably. | Fill them from the response digest and instance revision; retain the revision first. |
+| K | Proposals keep `SourceEventId`, version, `EvidenceHash` and `EvidenceReference` durably. | Fill them from the canonical action row digest and instance revision; retain the revision first. |
 | O | Corporate-action release status is adapter-owned, and the orchestrator overwrites command content with it. | Declarative observations are always review-only. |
 
 Implemented:
