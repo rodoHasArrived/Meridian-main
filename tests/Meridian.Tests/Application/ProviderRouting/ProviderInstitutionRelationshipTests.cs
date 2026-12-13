@@ -631,6 +631,22 @@ public sealed class ProviderInstitutionRelationshipTests : IDisposable
         backup.WouldBeUsed.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("shared-label")]
+    public async Task Relationships_ConflictingModesCannotIdentifyOneAccount(string? label)
+    {
+        var store = await SaveAsync(
+            [
+                Gateway() with { ConnectionMode = ProviderConnectionMode.Live, CredentialEnvironment = label },
+                Gateway() with { ConnectionId = "ib-paper", ConnectionMode = ProviderConnectionMode.Paper, CredentialEnvironment = label }
+            ], []);
+
+        var relationship = (await Service(store).GetRelationshipsForTenantAsync(Tenant)).Single();
+        relationship.ExternalAccounts.Should().HaveCount(2);
+        relationship.Observations.Should().NotContain(message => message.Contains("It is one account"));
+    }
+
     [Fact]
     public async Task Relationships_PaperAndLiveAtOneInstitution_AreSeparateAccountsAndNamedAsSuch()
     {

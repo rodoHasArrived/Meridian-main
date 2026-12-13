@@ -249,7 +249,7 @@ export function InstitutionRelationshipPanel({ displayName, connection, onChange
               ariaLabel={`Accounts at ${relationship.institutionLabel}`}
               emptyText="No accounts."
               rows={relationship.externalAccounts}
-              getRowId={row => `${row.externalAccountId}|${row.credentialEnvironment ?? ""}`}
+              getRowId={row => JSON.stringify(row.connectionIds)}
               getRowAriaLabel={row => accountLabel(row)}
               columns={accountColumns} />
             : null}
