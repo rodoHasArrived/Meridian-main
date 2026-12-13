@@ -35,7 +35,7 @@ never repairs an earlier one.
 | Interactive Brokers (`ib`, `ibkr`) | Only in builds compiled with the vendor SDK | Orders and fills; no cash transactions | Without the SDK build, account, position and open-order requests fail with a guidance message and health reports unhealthy. See [Interactive Brokers onboarding](provider-onboarding-interactive-brokers.md). |
 | Robinhood | Yes, read-only | Yes | Uses an authorization-code connection. It does not call trading endpoints or store passwords. |
 | FIX drop copy | Account list only | Yes | Activity source. It provides no portfolio snapshot. |
-| Plaid (banks and investment accounts) | Through its own sync, not the brokerage sync | Balances and transactions | Investment sync is off unless `EnableInvestments` is set. See [Plaid operations](plaid-provider-operations.md). |
+| Plaid (banks and investment accounts) | Through its own sync, not the brokerage sync | Balances and transactions | Investment sync is on by default. Set `Plaid:DisableInvestments` or `PLAID_DISABLE_INVESTMENTS` to `true` to disable it. See [Plaid operations](plaid-provider-operations.md). |
 
 Interfaces: `IBrokerageAccountCatalog`, `IBrokeragePortfolioSync` and `IBrokerageActivitySync` in
 `src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs`. Registrations are in
