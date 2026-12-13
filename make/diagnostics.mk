@@ -11,7 +11,7 @@
         build-graph fingerprint \
         env-capture env-diff impact bisect \
         metrics history \
-        dev-db-up dev-db-down dev-db-status fixtures defects gated-tests \
+        dev-db-up dev-db-down dev-db-status fixtures defects gated-tests first-ring \
         health status app-metrics version
 
 doctor: ## Run environment health check (PROFILE selects workflow prerequisites)
@@ -161,3 +161,6 @@ defects: ## List pinned KnownDefect tests: make defects Q=SCH-DEF-007
 
 gated-tests: ## Database/Docker-gated tests covering your branch and whether they run here: make gated-tests BASE=origin/main
 	@$(BUILDCTL) gated-tests $(if $(BASE),--base $(BASE),)
+
+first-ring: ## Filtered runs of the test classes that name a changed type (fast feedback, not proof): make first-ring [BASE=origin/main] [RUN=1]
+	@$(BUILDCTL) first-ring --explain $(if $(BASE),--base $(BASE),--from-git) $(if $(RUN),--run,)

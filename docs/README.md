@@ -64,6 +64,8 @@ separate evidence requirements; this front door does not duplicate their changin
 | Reconciliation route permissions, roles and refusal codes | [Reconciliation API Authorization and Refusals](reference/reconciliation-api-authorization.md), generated from source; `render-route-authorization-reference.py --check` fails when it drifts |
 | Data-source capabilities, evidence and connection setup | [Provider lookup](reference/README.md#provider-lookup-rule) and [Provider Credential Operations](operators/provider-credentials.md) |
 | Generated documentation policy | [Generated Documentation](generated/README.md) |
+| Backup, restore, recovery drills and which of them have actually been exercised | [Failover and Recovery](operators/failover-and-recovery.md); findings in the [December 13 recovery and validation review](engineering/documentation-review-2026-12-13-recovery-validation.md) |
+| Current and proposed architectural decisions | [ADR index](adr/README.md); `check-adr-index-status.py` fails when a row disagrees with its record's status |
 | AI workflow policy | [Provider-Agnostic AI Development Contract](ai/assistant-workflow-contract.md) |
 
 ## Documentation Model
