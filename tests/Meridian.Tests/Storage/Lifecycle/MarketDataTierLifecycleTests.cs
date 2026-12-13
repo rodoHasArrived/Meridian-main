@@ -248,6 +248,26 @@ public sealed class MarketDataTierLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task MoveWhoseReceiptDirectoryCannotBeConfirmedDurable_KeepsTheSource()
+    {
+        var source = WriteHotPartition("XLE", "{\"symbol\":\"XLE\",\"price\":86.4300}\n");
+        var lifecycleDirectory = Path.GetFullPath(Path.Combine(_root, MarketDataLifecyclePaths.DirectoryName));
+        Meridian.Storage.Archival.AtomicFileWriter.DirectorySyncFaultInjector.Value = directory =>
+            string.Equals(Path.GetFullPath(directory), lifecycleDirectory, StringComparison.Ordinal) ? ("fsync", 5) : null;
+        try
+        {
+            var result = await Migration().MigrateAsync(source, StorageTier.Warm, new MigrationOptions(DeleteSource: true, VerifyChecksum: true));
+
+            result.Success.Should().BeFalse();
+            File.Exists(source).Should().BeTrue("the receipt's directory entry was not confirmed durable");
+        }
+        finally
+        {
+            Meridian.Storage.Archival.AtomicFileWriter.DirectorySyncFaultInjector.Value = null;
+        }
+    }
+
+    [Fact]
     public async Task IntegrityCheck_ReportsAnAlteredOrMissingArchive()
     {
         var altered = await ArchiveToWarmAsync("AMD", "{\"symbol\":\"AMD\",\"price\":138.5800}\n");

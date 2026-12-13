@@ -561,6 +561,12 @@ public sealed class TierMigrationService : ITierMigrationService
                 MarketDataTierTransitionOutcome.Moved, sourceRetained: true,
                 detail: "Verified copy written; the source is deleted after this receipt.", ct).ConfigureAwait(false);
 
+            // The append fsyncs the receipt's bytes, but only best-effort syncs the directory entry
+            // of a newly created log. Confirm the log's directory and its parent (the entry for a
+            // newly created _lifecycle) are durable before removing the only other copy.
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(DirectoryOfOrCurrent(_transitions.LogPath), ct).ConfigureAwait(false);
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(storageRoot, ct).ConfigureAwait(false);
+
             _sourceGuard.EnsurePath(sourcePath);
             targetGuard.EnsurePath(targetPath);
             File.Delete(sourcePath);
