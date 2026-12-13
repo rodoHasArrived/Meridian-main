@@ -10,9 +10,12 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 public sealed class FirstRunExperienceService(
     ConfigStore configStore,
-    DemoTenantProvisioner? demoTenantProvisioner = null)
+    DemoTenantProvisioner? demoTenantProvisioner = null,
+    Meridian.Storage.StorageOptions? storageOptions = null)
 {
     public const string SamplePackVersion = "2026.1";
+    // A saved directory change applies on restart. Keep onboarding evidence beside the active store.
+    private readonly string _dataRoot = storageOptions?.RootPath ?? configStore.GetDataRoot();
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -228,7 +231,7 @@ public sealed class FirstRunExperienceService(
 
     private string StatePath(string username) => Path.Combine(Root(username), "first-run.json");
     private string SamplePath(string username) => Path.Combine(Root(username), "sample-pack.json");
-    private string Root(string username) => Path.Combine(configStore.GetDataRoot(), "workspaces", SafeSegment(username));
+    private string Root(string username) => Path.Combine(_dataRoot, "workspaces", SafeSegment(username));
     private static string SafeSegment(string value) => string.Concat(value.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-'));
     private static string NormalizeDataChoice(string value) => value?.Trim().ToLowerInvariant() switch
     {

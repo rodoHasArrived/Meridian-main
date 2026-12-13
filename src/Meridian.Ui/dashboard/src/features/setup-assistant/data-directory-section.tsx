@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { ApiError } from "@/lib/api-errors";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -36,8 +37,10 @@ export function DataDirectorySection({ environment, labels, api, onSaved }: {
     setSaved(null);
     setAcknowledged(false);
     try {
-      setPreview(await api.preview(value));
+      const next = await api.preview(value);
+      setPreview(next);
       setError(carriedError);
+      return next;
     } catch (reason: unknown) {
       // A failed preview must not leave an earlier one looking current.
       setPreview(null);
@@ -58,9 +61,19 @@ export function DataDirectorySection({ environment, labels, api, onSaved }: {
       setError(null);
       onSaved();
     } catch (reason: unknown) {
-      const refused = `${describeFailure(reason, "The data directory was not saved")}. Nothing was changed; the preview below was refreshed.`;
-      setError(refused);
-      await runPreview(preview.proposedValue, refused);
+      if (reason instanceof ApiError && reason.status === 422) {
+        await runPreview(preview.proposedValue, "The host refused the save. Nothing was changed.");
+      } else {
+        const uncertain = "The save could not be confirmed. Check the saved setting before trying again.";
+        const current = await runPreview(preview.proposedValue, uncertain);
+        if (current?.status === "NoChange") {
+          setError(null);
+          setSaved("The requested directory is already saved. Check whether a restart is pending.");
+        } else if (!current) {
+          setError(uncertain);
+        }
+        onSaved();
+      }
       return;
     } finally {
       setBusy(false);
