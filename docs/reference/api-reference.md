@@ -1165,7 +1165,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**522 declarations** from **70 source files**.
+**523 declarations** from **71 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1865,6 +1865,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitio
 | `/api/ledger/consolidation/transitions/previews/{previewId}` | GET | `async (Guid previewId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L35](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs#L35) |
 | `/api/ledger/consolidation/transitions/preview` | POST | `async (ConsolidationTransitionRequestDto request, HttpContext context) => …` | `Results.Json`; `Results.Conflict`; `Results.BadRequest` | — | [L51](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs#L51) |
 | `/api/ledger/consolidation/transitions/activate` | POST | `async (ApproveConsolidationTransitionRequestDto request, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Conflict`; `Results.BadRequest` | — | [L68](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs#L68) |
+
+### LedgerEndpoints.EconomicEventCoverage
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/economic-event-coverage` | GET | `async (string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerEconomicEventCoverageDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerEconomicEventCoverage")` | [L21](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs#L21) |
 
 ### LedgerEndpoints.EntityControls
 
