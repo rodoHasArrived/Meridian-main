@@ -23,6 +23,31 @@ public sealed class SecurityFactorObservationPostgresTests : IClassFixture<Secur
     public Task Postgres_RestatementWins_AndOpensACase()
         => AssertRestatementAsync(new PostgresSecurityFactorObservationStore(_fixture.Options), new PostgresSecurityMasterExceptionCaseStore(_fixture.Options));
 
+    [SecurityMasterDatabaseFact]
+    public Task Postgres_ReopenAfterSinkFailure_ReplayOnlyMissingObservation()
+        => SecurityFactorRecoveryTests.AssertRecoveryAsync(new PostgresSecurityFactorObservationStore(_fixture.Options),
+            new PostgresSecurityFactorObservationStore(_fixture.Options), new PostgresSecurityMasterExceptionCaseStore(_fixture.Options));
+
+    [SecurityMasterDatabaseFact]
+    public async Task Postgres_ParallelIndependentWriters_FormOneOrderedHistory()
+    {
+        var id = Guid.NewGuid();
+        var date = new DateOnly(2026, 10, 1);
+        var cases = new PostgresSecurityMasterExceptionCaseStore(_fixture.Options);
+        var results = await Task.WhenAll(Enumerable.Range(1, 4).Select(i =>
+            new SecurityFactorObservationService(new PostgresSecurityFactorObservationStore(_fixture.Options), cases)
+                .RecordAsync(id, date, i / 10m, "trustee", null, "ops")));
+        var ordered = results.OrderBy(r => r.Observation.RecordedAt).ToArray();
+        ordered.Select(r => r.Observation.RecordedAt).Should().OnlyHaveUniqueItems();
+        ordered.First().IsRestatement.Should().BeFalse();
+        for (var i = 1; i < ordered.Length; i++)
+        {
+            ordered[i].PriorObservationId.Should().Be(ordered[i - 1].Observation.ObservationId);
+            ordered[i].PriorFactor.Should().Be(ordered[i - 1].Observation.Factor);
+        }
+        (await cases.ListAsync("Open")).Count(c => c.SecurityId == id).Should().Be(3);
+    }
+
     [Fact]
     public Task InMemory_RestatementWins_AndOpensACase()
         => AssertRestatementAsync(new InMemorySecurityFactorObservationStore(), new InMemorySecurityMasterExceptionCaseStore());

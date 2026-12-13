@@ -121,11 +121,7 @@ public static class AccountingPolicyVersionComparer
 
         if (Overlaps(baseline, candidate))
         {
-            // Mirrors AccountingPolicyService.SameRank: equal scope specificity, default flag and
-            // effective-from date tie, even when the scoped dimensions themselves differ.
-            var tie = ScopeSpecificity(baseline) == ScopeSpecificity(candidate)
-                      && baseline.EffectiveFrom == candidate.EffectiveFrom
-                      && baseline.IsDefault == candidate.IsDefault;
+            var tie = AccountingPolicyService.SameRank(baseline, candidate);
             findings.Add(tie
                 ? new("effective-window-tie", AccountingPolicyComparisonSeverityDto.Critical,
                     $"Both versions apply to some postings with equal scope specificity, default flag and effective-from date ({Date(candidate.EffectiveFrom)}). Policy resolution is ambiguous for those postings and selects neither; end the baseline, narrow a scope or change the candidate's effective date.")
@@ -418,13 +414,6 @@ public static class AccountingPolicyVersionComparer
            || string.Equals(l, r, StringComparison.OrdinalIgnoreCase);
 
     private static bool Compatible(Guid? left, Guid? right) => left is null || right is null || left == right;
-
-    /// <summary>Counts constrained scope dimensions, as <c>AccountingPolicyService</c> ranks them.</summary>
-    private static int ScopeSpecificity(AccountingPolicyDto policy)
-        => (TextPrimitives.NormalizeOptional(policy.FundProfileId) is null ? 0 : 1)
-           + (policy.FundStructureNodeId.HasValue ? 1 : 0)
-           + (TextPrimitives.NormalizeOptional(policy.InstrumentId) is null ? 0 : 1)
-           + (policy.SourceEventId.HasValue ? 1 : 0);
 
     private static bool Overlaps(AccountingPolicyDto left, AccountingPolicyDto right)
         => left.EffectiveFrom <= (right.EffectiveTo ?? DateOnly.MaxValue)

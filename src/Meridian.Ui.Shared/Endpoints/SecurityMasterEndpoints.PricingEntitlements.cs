@@ -133,7 +133,17 @@ public static partial class SecurityMasterEndpoints
             var golden = receiptId is { } retainedId
                 ? await pricingService.GetGoldenCopySelectionAsync(securityId, accountId, retainedId, ct).ConfigureAwait(false)
                 : await pricingService.GetGoldenCopyPriceAsOfAsync(securityId, accountId, asOf ?? DateTimeOffset.UtcNow, ct, knownAt).ConfigureAwait(false);
-            return golden is null ? Results.NotFound() : Results.Json(golden, jsonOptions);
+            // The service answers null for several distinct reasons. Say which conditions a selection
+            // needs so the operator can act, and so clients can tell this from an unmapped route.
+            return golden is not null
+                ? Results.Json(golden, jsonOptions)
+                : Results.NotFound(new
+                {
+                    error = receiptId.HasValue
+                        ? "No retained price selection with this receipt exists for this security and account scope."
+                        : "No price could be selected at these cutoffs. A selection needs the security to exist, a pricing hierarchy for this account that is effective at or before the cutoff, and at least one hierarchy source with an explicit-unit observation at or before the cutoff and recorded by the knowledge cutoff.",
+                    code = receiptId.HasValue ? "price-selection-receipt-not-found" : "no-eligible-price-selection"
+                });
         })
         .WithName("GetSecurityMasterPriceGoldenCopy")
         .Produces<SecurityPriceGoldenCopyDto>(StatusCodes.Status200OK)

@@ -450,7 +450,7 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 ## Compare assets with liabilities
 
 **Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
-accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v2`.
+accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v3`.
 
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
@@ -469,8 +469,18 @@ accepted bond holdings with a liability profile you supply. The current methodol
   The first shortfall date and peak known reserve gap survive subsequent recovery. A missing
   asset schedule makes the currency ladder incomplete. Retained version 1 runs report only
   bucket-close breaches and keep their original results. Floating coupons projected from curves are shown as forecast receipts. Calls,
-  puts and prepayments are not assumed and receipts are not reinvested. Currencies are never netted or
+  puts and prepayments are not assumed and the contractual ladder does not reinvest receipts. Currencies are never netted or
   converted. An unavailable payment makes every later closing balance unavailable.
+- **Reinvestment assumption (optional).** `reinvestment` takes at most one row per currency with
+  `currency`, `annualEffectiveRate` (a fraction above −1 and at most 1) and a stated `label`. Each row
+  adds a separate hypothetical path beside the contractual ladder: positive end-of-day balances grow at
+  the declared rate over ACT/365 days, and deficits are neither funded nor charged. Each bucket shows the
+  hypothetical income and closing balance on that path. The currency summary reports total income, the
+  path's first shortfall and largest gap, and whether funding *depends on reinvestment*: the contractual
+  ladder breaches the reserve and the reinvestment path does not. The "Every interim payment funded"
+  check always uses the contractual ladder. The declared rate is an assumption, not an available yield.
+  For example, USD 100,000 at a declared 10% for 365 days meets a USD 105,000 payment only through
+  USD 10,000 of hypothetical income. Contractually the payment is USD 5,000 short.
 - **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained
   Discount curve version (rejected when recorded after the knowledge cutoff or dated after the
   analysis start) or a stated flat annual-effective rate with currency and label. Asset yields are never
@@ -480,7 +490,18 @@ accepted bond holdings with a liability profile you supply. The current methodol
   up/down and steepening rows are full revaluations of both sides with the bond model's continuously
   compounded zero-rate shift. These are economic measures, not book values, recognized liabilities,
   statutory surplus or regulatory capital.
-- **Immunization checks.** Present-value coverage, dollar-duration match within a tolerance, surplus
+- **Key-rate DV01 profile.** `keyRateTenorsYears` names up to 10 distinct whole-year vertices from the
+  analysis start (default 1, 2, 5, 10, 20 and 30; an empty list skips the profile). Each vertex is bumped
+  ±1bp with a triangular shape that falls to zero at the neighbouring vertices and stays flat beyond the
+  outer ones, so the bumps add up to a parallel shift. Liabilities are repriced on the selected discount
+  basis. Each curve-discounted holding is fully repriced by the shared bond model with the same retained
+  calculation request as its baseline. Vertex DV01s therefore sum approximately to the parallel DV01.
+  Net is assets minus liabilities; a positive net loses surplus when that rate rises. A holding priced on
+  its own yield, or one whose repricing is blocked, leaves that vertex unavailable rather than zero.
+  A parallel DV01 match can hide offsetting vertex exposures, for example a 2- and 30-year barbell against
+  a 10-year bullet liability.
+- **Immunization checks.** Present-value coverage, dollar-duration match within a tolerance, key-rate
+  match (every vertex's net DV01 within the same tolerance of the total liability DV01), surplus
   under each scenario, every interim payment funded, no embedded asset optionality and contractual
   liability amounts. Meeting every check does not eliminate credit, reinvestment, liquidity, basis or
   assumption risk.

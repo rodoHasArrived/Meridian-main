@@ -81,6 +81,19 @@ public sealed class AccountingPolicyVersionComparerTests
     }
 
     [Fact]
+    public void AutomaticPosting_CaseOnlyEventChangeShowsBothRoutes()
+    {
+        var baseline = Policy("v1", Jan1, Jun30, [Rule("fill", "TradeFill", requiresApproval: false, autoPost: true)]);
+        var candidate = Policy("v2", Jul1, null, [Rule("fill", "tradefill", version: "v2", requiresApproval: false, autoPost: true)]);
+        var comparison = AccountingPolicyVersionComparer.Compare(baseline, candidate);
+
+        Routing(comparison, "TradeFill").BaselineAuthorizesAutomaticPosting.Should().BeTrue();
+        Routing(comparison, "TradeFill").CandidateAuthorizesAutomaticPosting.Should().BeFalse();
+        Routing(comparison, "tradefill").CandidateAuthorizesAutomaticPosting.Should().BeTrue();
+        Routing(comparison, "tradefill").BaselineAuthorizesAutomaticPosting.Should().BeFalse();
+    }
+
+    [Fact]
     public void EnablingAutomaticPosting_IsAGovernanceRelaxationAndGrantsAutomaticAuthority()
     {
         var baseline = Policy("v1", Jan1, Jun30, [Rule("fill", TradeFill), Rule("coupon", Coupon)]);
@@ -147,6 +160,20 @@ public sealed class AccountingPolicyVersionComparerTests
         comparison.Findings.Should().ContainSingle(static f => f.Code == "rule-changed-without-new-version")
             .Which.Message.Should().Contain("JournalTemplateId").And.Contain("'v1'");
         Routing(comparison, TradeFill).Change.Should().Be(AccountingPolicyRoutingChangeDto.RuleRevised);
+    }
+
+    [Fact]
+    public void IntersectingScopesOfEqualRank_IdentifyResolutionTieOnlyForSharedPostings()
+    {
+        var baseline = Policy("v1", Jan1, null, [Rule("fill", TradeFill)]);
+        var candidate = Policy("v2", Jan1, null, [Rule("fill", TradeFill)]) with { FundProfileId = null, InstrumentId = "XYZ" };
+        AccountingPolicyVersionComparer.Compare(baseline, candidate).Findings.Should()
+            .ContainSingle(f => f.Code == "effective-window-tie" && f.Severity == AccountingPolicyComparisonSeverityDto.Critical);
+
+        var disjoint = candidate with { FundProfileId = "fund-b", InstrumentId = null };
+        AccountingPolicyVersionComparer.Compare(baseline, disjoint).Findings.Should().NotContain(f => f.Code == "effective-window-tie");
+        var narrower = candidate with { FundProfileId = "fund-a" };
+        AccountingPolicyVersionComparer.Compare(baseline, narrower).Findings.Should().NotContain(f => f.Code == "effective-window-tie");
     }
 
     [Fact]

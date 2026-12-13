@@ -500,7 +500,7 @@ may delete. When the host wires a `MarketDataDispositionAssessor` (it does in
 | Preservation holds | `FileMarketDataPreservationHoldStore` at `{root}/_lifecycle/market-data-preservation-holds.json` (schema v1, content-hashed, revisioned) | `BlockedByPreservationHold` |
 | Hold register readable | Same register; an unknown schema version or failed content hash is refused, not reinterpreted | `BlockedByUnreadableHoldRegister` |
 | Dependency coverage | Every registered `IMarketDataDependencySource` must report `Complete`; none registered counts as incomplete | `BlockedByIncompleteCoverage` |
-| Partition identity | Symbol and observation period parsed by `JsonlStoragePolicy.TryParsePath` (Daily/Hourly = one day, Monthly = the month, None = unknown) | `BlockedByUnidentifiedScope` |
+| Partition identity | Symbol and observation period parsed by `JsonlStoragePolicy.TryParsePath` from the path inside the file's storage tier (`MarketDataStorageLocation`), so `warm/AAPL/Trade/...` is AAPL, not "WARM" (Daily/Hourly = one day, Monthly = the month, None = unknown) | `BlockedByUnidentifiedScope` |
 | Retained dependents | Dependencies reported by the sources (symbols x date range) | `BlockedByRetainedDependency` |
 
 Only `Eligible` files are deleted. Unknown is never read as absent.
@@ -542,6 +542,7 @@ Read-only and operator endpoints (`StorageLifecycleEndpoints`):
 | `POST /api/storage/lifecycle/holds` | ManageStorage | Places a hold (`reason`, optional `symbols`, `from`, `to`, `eventTypes`) |
 | `POST /api/storage/lifecycle/holds/{holdId}/release` | ManageStorage | Releases with a required `reason`; the record is kept |
 | `GET /api/storage/lifecycle/disposition-receipts` | ViewDiagnostics or ManageStorage | Latest receipts and the ids of interrupted runs |
+| `GET /api/storage/lifecycle/archive-integrity?maxItems=` | ViewDiagnostics or ManageStorage | Read-only; re-hashes archived partitions against their tier-transition receipts (see 2c) |
 
 `POST /api/admin/retention/apply` (ManageStorage) runs the `RetentionEnforcement` task through this
 guard and reports what happened: `filesDeleted`, `bytesFreed`, `filesPreserved`, the execution id and
@@ -557,7 +558,53 @@ route above.
 
 A service constructed without an assessor (the legacy constructor) keeps the age-only behaviour.
 
+`LifecyclePolicyEngine.ExecuteAsync` refuses `Delete` actions (counted as failed with
+`LifecyclePolicyEngine.DeleteRefusal`): it cannot see holds or retained dependents and keeps no
+receipts, so market-data disposal has one path, the guarded sweep above. Its tier-migration and
+archive actions still run through `TierMigrationService`.
+
+### 2c. Tier-Stable Identity and Verified Archive Transitions (Implemented)
+
+`TierMigrationService` moves a partition from one tier folder to the next (for example
+`{root}/hot/AAPL/Trade/2024-01-02.jsonl` to `{root}/warm/AAPL/Trade/2024-01-02.jsonl.gz`). A move
+changes the physical representation, not the partition's financial identity:
+
+- **Logical identity.** `MarketDataStorageLocation.Resolve` finds the configured tier that most
+  specifically contains a file (every configured tier path counts, whether or not tiering is
+  currently enabled) and returns the path inside that tier and a tier-independent `LogicalPath`
+  with the compression suffix removed (`AAPL/Trade/2024-01-02.jsonl` in every tier).
+  `MarketDataPartitionScope.FromPath` parses the in-tier path, so preservation holds and retained
+  dependents keep covering a partition after it moves. Before this, a moved partition was read as
+  symbol "WARM", no AAPL hold or backtest covered it, and the sweep could delete it.
+  Limitation: with tiering configured, a real symbol whose name equals a tier folder name and sits
+  directly under that folder's parent is read as a tier folder.
+- **Receipts.** Each file a migration handles appends a `MarketDataTierTransitionReceipt` (schema
+  v1) to `{root}/_lifecycle/market-data-tier-transitions.jsonl`: logical path, partition scope,
+  source and target tier and paths, sizes, the SHA-256 of the decompressed payload that was
+  compared between source and target, and an outcome — `Moved`, `CopiedVerified`,
+  `CopiedUnverified` (no hash) or `Failed`. A move's receipt is written after the verified copy
+  and **before** the source is deleted; if it cannot be written the source stays (a duplicate copy,
+  never a loss). A failed or cancelled migration records `Failed` with whether the source was still
+  present; whatever the target holds after a failure is not presented as an archive. The log
+  appends in place with `JsonlAppendWriter` (fsynced, serialized per path in the process); a torn
+  final line from a crash was never acknowledged and is skipped by readers and truncated by the
+  next append. Migration skips top-level system directories (a leading `_` or `.`, such as
+  `_lifecycle` and `_wal`) when it walks a directory, and refuses an explicit request for a file in
+  one, so a root-wide move can never move or delete the receipt log itself.
+- **Integrity check.** `MarketDataArchiveIntegrityChecker` (read-only) takes the latest successful
+  receipt per logical partition, re-hashes the archived copy and reports `Verified`, `Missing`,
+  `Altered`, `Unreadable` or `Unverifiable`, plus migrations whose latest attempt failed. A receipt
+  log with an unsupported schema version is refused (HTTP 409), never reinterpreted. A verified
+  hash shows the archived bytes are what was archived; it does not show the original observations
+  were correct, and files moved by other means or before receipts were kept are not listed.
+- **Operator surface.** The browser **Market-data retention safety** panel has an **Archived market
+  data** section that runs the check, puts missing or changed archives first, and lists migrations
+  that did not complete. It has no destructive action.
+
 ### 2b. Research Working Sets for Offline Research (Implemented)
+
+Operator procedure, including the API-only run path (no browser or desktop screen selects a
+working set yet): [Backtests on a Frozen Dataset](../operators/research-working-sets.md).
 
 A self-hosted Meridian already keeps its market data on local disk, but nothing said which local
 data a piece of research depended on, whether it was still the same data, or kept it from the
@@ -603,7 +650,7 @@ is treated as carrying into the range.
 | Route | Permission | Effect |
 |---|---|---|
 | `GET /api/storage/working-sets` | ViewHistoricalData, ViewStrategies or ManageStorage | Summaries (no partition lists) and any unreadable manifest |
-| `POST /api/storage/working-sets` | ManageStorage | Hashes the partitions in scope and retains a sealed manifest (`name`, `symbols`, `from`, `to`, optional `eventTypes`, `purpose`). 400 invalid, 422 nothing stored, 409 a partition changed or the manifest could not be written; nothing partial is retained. |
+| `POST /api/storage/working-sets` | ManageStorage | Hashes the partitions in scope and retains a sealed manifest (`name`, `symbols`, `from`, `to`, optional `eventTypes`, `purpose`). 400 invalid, 422 nothing stored or more than 100,000 partitions, 409 a partition changed or the manifest could not be written; nothing partial is retained. |
 | `GET /api/storage/working-sets/{id}` | ViewHistoricalData, ViewStrategies or ManageStorage | Full manifest including every sealed partition |
 | `POST /api/storage/working-sets/{id}/verify` | ViewHistoricalData, ViewStrategies or ManageStorage | Read-only re-hash: `Intact` or `Changed` with missing, modified and unsealed partitions |
 | `POST /api/storage/working-sets/{id}/retire` | ManageStorage | Retires with a required `reason`; the manifest is kept |

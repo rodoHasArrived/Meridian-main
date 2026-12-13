@@ -15,8 +15,8 @@ export function getMarginControlCenter(options: ApiRequestOptions = {}) {
 }
 
 /** Provider-reported financing charges by account and currency; `from`/`to` are inclusive yyyy-MM-dd dates. */
-export function getFinancingCosts(range: { from?: string; to?: string } = {}, options: ApiRequestOptions = {}) {
-  return getJson<FinancingCostCenter>(financingCostsEndpoint(range), options);
+export function getFinancingCosts(range: { from?: string; to?: string; includeEvents?: boolean } = {}, options: ApiRequestOptions = {}) {
+  return getJson<FinancingCostCenter>(financingCostsEndpoint(range), { ...options, allowDevelopmentFallback: false });
 }
 
 /** Evaluates hypothetical scenarios against retained account snapshots; optionally retains the run. */

@@ -68,6 +68,20 @@ export interface CashTransferAccountCoverage {
   movementSource?: string | null;
   movementCount: number;
   declaredTransferCount: number;
+  /** Bank lines in the extended booking window, before movement deduplication. */
+  bankStatementLineCount?: number | null;
+  bankFeedLineCount?: number | null;
+  excludedBankLineCount?: number | null;
+}
+
+/** First competing highest revision for an account. The trace withholds its entire fund. */
+export interface CashTransferBankConflict {
+  fundId: string;
+  fundAccountId: string;
+  accountName: string;
+  statementDate: string;
+  revision: number;
+  batchIds: string[];
 }
 
 /** Transfers between a fund's own external accounts, traced from what each institution reported. */
@@ -79,6 +93,7 @@ export interface CashTransferTrace {
   transfers: CashTransferTraceItem[];
   positions: CashTransferCurrencyPosition[];
   accounts: CashTransferAccountCoverage[];
+  bankConflicts?: CashTransferBankConflict[] | null;
   movementsWithoutCurrency: number;
   unattributedEvidenceEvents: number;
   authorityNote: string;

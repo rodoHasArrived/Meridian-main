@@ -15,15 +15,24 @@ export interface AssetLiabilityAnalysisRequest {
   context: BondCalculationContext; liabilities: AlmLiabilityProfile | null; arrangementDefinition?: FinancialArrangementDefinition; openingLiquidity: AlmOpeningLiquidity[]; liabilityDiscount: AlmLiabilityDiscount | null;
   horizonEnd: string; buckets: AlmBucketFrequency; parallelShiftBps: BondDecimal; steepeningPillars?: Array<{ date: string; shiftBps: BondDecimal }>;
   dv01MatchTolerancePercent: BondDecimal; runId?: string;
+  /** Whole-year key-rate tenors; omitted uses 1, 2, 5, 10, 20 and 30 years, an empty list skips the profile. */
+  keyRateTenorsYears?: number[];
+  /** Declared hypothetical reinvestment rates, at most one per currency. */
+  reinvestment?: AlmReinvestmentAssumption[];
 }
 
-export interface AlmLadderBucket { start: string; end: string; assetContractualReceipts: BondDecimal; assetForecastReceipts: BondDecimal; knownLiabilityPayments: BondDecimal; unavailableLiabilityFlows: number; netFlow: BondDecimal | null; closingLiquidity: BondDecimal | null; belowMinimum: boolean }
-export interface AlmCurrencyLadder { currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallDate?: string | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[] }
+export interface AlmReinvestmentAssumption { currency: string; annualEffectiveRate: BondDecimal; label: string }
+export interface AlmKeyRateExposure { tenor: string; date: string; assetDv01: BondDecimal | null; liabilityDv01: BondDecimal | null; netDv01: BondDecimal | null }
+export interface AlmReinvestmentOutcome { label: string; annualEffectiveRate: BondDecimal; reinvestmentIncome: BondDecimal | null; closingLiquidity: BondDecimal | null; firstShortfallDate: string | null; largestShortfall: BondDecimal | null; fundingDependsOnReinvestment: boolean | null }
+
+export interface AlmLadderBucket { start: string; end: string; assetContractualReceipts: BondDecimal; assetForecastReceipts: BondDecimal; knownLiabilityPayments: BondDecimal; unavailableLiabilityFlows: number; netFlow: BondDecimal | null; closingLiquidity: BondDecimal | null; belowMinimum: boolean; reinvestmentIncome?: BondDecimal | null; reinvestedClosingLiquidity?: BondDecimal | null }
+export interface AlmCurrencyLadder { currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallDate?: string | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[]; reinvestment?: AlmReinvestmentOutcome | null }
 export interface AlmScenario { scenario: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; surplusChange: BondDecimal | null }
 export interface AlmEconomicPosition {
   currency: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; fundingRatio: BondDecimal | null;
   assetDv01: BondDecimal | null; liabilityDv01: BondDecimal | null; netDv01: BondDecimal | null; assetDuration: BondDecimal | null; liabilityDuration: BondDecimal | null;
   durationGap: BondDecimal | null; firstOrderSurplusChange: BondDecimal | null; scenarios: AlmScenario[]; isComplete: boolean; issues: string[];
+  keyRates?: AlmKeyRateExposure[] | null;
 }
 export interface AlmImmunizationCheck { currency: string; condition: string; status: AlmCheckStatus; detail: string }
 export interface AlmDiscountBasis { kind: string; currency: string; description: string; curveId: string | null; curveVersionId: string | null; curveContentSha256: string | null; curveAsOf: string | null; flatAnnualEffectiveRate: BondDecimal | null }

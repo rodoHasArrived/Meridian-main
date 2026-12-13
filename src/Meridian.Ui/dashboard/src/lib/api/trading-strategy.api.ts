@@ -198,8 +198,8 @@ export function getRunFills(runId: string, symbol?: string) {
   return getJson<RunFillSummary>(workstationRunFillsEndpoint(runId, symbol));
 }
 
-export function getRunEquityCurve(runId: string) {
-  return getJson<EquityCurveSummary>(workstationRunEquityCurveEndpoint(runId));
+export function getRunEquityCurve(runId: string, signal?: AbortSignal) {
+  return getJson<EquityCurveSummary>(workstationRunEquityCurveEndpoint(runId), { signal });
 }
 
 export function getRunCashFlows(runId: string) {

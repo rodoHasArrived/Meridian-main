@@ -199,6 +199,16 @@ export const FIXED_INCOME_CAPABILITIES = [
         permission: "Inherited Security Master group filter requires ViewSecurityMaster or ModifySecurityMaster for reads; ModifySecurityMaster and authenticated actor for hierarchy mutation. Account oversight supplies the selected account context.",
         browserAcceptance: acceptance("From account Close prices, open Maintain pricing sources, inspect the exact account/security hierarchy, reorder sources, review staleness limits and effective UTC time, and save or retry the same reviewed command without changing retained price sets.", "components/meridian/pricing-source-hierarchy-panel.test.tsx"),
         remainingGaps: ["Outside the initially supplied retained close-price security, instrument selection still requires a complete Security Master UUID rather than an instrument picker.", "New hierarchy entries still require manually entered source IDs and display names rather than selection from an authoritative source catalog."]
+      },
+      {
+        id: "record-and-preview-price-selection", label: "Record source price observations and preview the hierarchy's selection",
+        service: trace("src/Meridian.Contracts/SecurityMaster/ISecurityMasterPricingService.cs", "ISecurityMasterPricingService"),
+        api: [api("SecurityMasterRecordRawPrice", "POST", "SecurityMasterEndpoints.PricingEntitlements.cs"), api("SecurityMasterPriceComparison", "GET", "SecurityMasterEndpoints.PricingEntitlements.cs"), api("SecurityMasterPriceGoldenCopy", "GET", "SecurityMasterEndpoints.PricingEntitlements.cs")],
+        client: ui("lib/api/pricing-hierarchy.api.ts", "evaluatePriceSelection"),
+        screenAction: ui("components/meridian/pricing-selection-workbench.tsx", "PricingSelectionWorkbench"),
+        permission: "Inherited Security Master group filter requires ViewSecurityMaster or ModifySecurityMaster for observation and selection reads; ModifySecurityMaster and authenticated actor to retain an observation. Routes require a registered pricing store.",
+        browserAcceptance: acceptance("From account Close prices, open Maintain pricing sources and load a security, retain a dated source observation with explicit units and optional quotation evidence, see which sources the hierarchy consults, evaluate the selection at explicit pricing and knowledge cutoffs, inspect freshness, hierarchy version and comparison deviations, and replay the retained receipt.", "components/meridian/pricing-selection-workbench.test.tsx"),
+        remainingGaps: ["Observations are entered one at a time; provider-fed or bulk source price capture is not available.", "The selection preview is not yet linked from an individual close-price blocker; the operator re-enters the cutoffs."]
       }
     ]
   },

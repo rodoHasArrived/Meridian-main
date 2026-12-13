@@ -151,6 +151,8 @@ public static class UiApiRoutes
     public const string ProviderRoutingConnectionCredentialRollback = "/api/provider-routing/connections/{connectionId}/credentials/rollback";
     public const string ProviderRoutingConnectionCredentialFinalize = "/api/provider-routing/connections/{connectionId}/credentials/finalize";
     public const string ProviderRoutingConnectionCapabilities = "/api/provider-routing/connection-capabilities";
+    public const string ProviderRoutingInstitutions = "/api/provider-routing/institutions";
+    public const string ProviderRoutingConnectionInstitution = "/api/provider-routing/connections/{connectionId}/institution";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
@@ -258,6 +260,7 @@ public static class UiApiRoutes
     public const string StorageLifecycleHoldRelease = "/api/storage/lifecycle/holds/{holdId}/release";
     public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
     public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
+    public const string StorageLifecycleArchiveIntegrity = "/api/storage/lifecycle/archive-integrity";
     public const string StorageWorkingSets = "/api/storage/working-sets";
     public const string StorageWorkingSetById = "/api/storage/working-sets/{workingSetId}";
     public const string StorageWorkingSetVerify = "/api/storage/working-sets/{workingSetId}/verify";
@@ -490,6 +493,8 @@ public static class UiApiRoutes
     public const string SecurityMasterTermsAsOf = "/api/security-master/{securityId:guid}/terms-as-of";
     public const string SecurityMasterCashFlowShadowCompare = "/api/security-master/cash-flows/shadow-compare";
     public const string SecurityMasterFactorObservations = "/api/security-master/{securityId:guid}/factor-observations";
+    public const string SecurityMasterFactorRecovery = "/api/security-master/{securityId:guid}/factor-observations/recovery";
+    public const string SecurityMasterFactorRecoverCase = "/api/security-master/{securityId:guid}/factor-observations/recovery/{observationId:guid}";
     public const string SecurityMasterExceptionCases = "/api/security-master/exception-cases";
     public const string SecurityMasterExceptionCasesSync = "/api/security-master/exception-cases/sync";
     public const string SecurityMasterExceptionCaseAssign = "/api/security-master/exception-cases/{caseId:guid}/assign";
@@ -918,6 +923,8 @@ public static class UiApiRoutes
     public const string SetupAssistantProgress = "/api/workstation/setup-assistant/progress";
     public const string SetupAssistantRecheck = "/api/workstation/setup-assistant/recheck";
     public const string SetupAssistantUpgradeReadiness = "/api/workstation/setup-assistant/upgrade-readiness";
+    public const string SetupAssistantDataRootPreview = "/api/workstation/setup-assistant/data-root/preview";
+    public const string SetupAssistantDataRoot = "/api/workstation/setup-assistant/data-root";
     public const string WorkstationFeatureCapabilities = "/api/workstation/settings/feature-capabilities";
     public const string WorkstationFeatureCapabilityByKey = "/api/workstation/settings/feature-capabilities/{capabilityKey}";
     public const string WorkstationFinancialRecordExplorer = "/api/workstation/financial-record-explorers/{explorerId}";
@@ -1193,6 +1200,9 @@ public static class UiApiRoutes
     public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
     public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
     public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
+    public const string FundCapitalDistributionPreview = "/api/ledger/fund-capital/distribution/preview";
+    public const string FundCapitalInvestorStatementPreview = "/api/ledger/fund-capital/investor-statement/preview";
+    public const string FundCapitalInvestorStatementRestatementPreview = "/api/ledger/fund-capital/investor-statement/restatement/preview";
     public const string LedgerManualJournalEntryDrafts = "/api/ledger/journal-entry-workbench/drafts";
     public const string LedgerManualJournalEntryValidate = "/api/ledger/journal-entry-workbench/validate";
     public const string LedgerManualJournalEntrySubmitApproval = "/api/ledger/journal-entry-workbench/submit-approval";

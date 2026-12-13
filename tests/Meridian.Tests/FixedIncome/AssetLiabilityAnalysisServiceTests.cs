@@ -169,6 +169,89 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task KeyRateProfile_RepricesBothSidesThroughTheSharedModels_AndReinvestmentIsCarriedSeparately()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("synthetic-obligations", "Synthetic scheduled obligations", "v1", "synthetic fixture", [],
+        [
+            new("y1", new DateOnly(2027, 1, 1), "USD", 40m, AlmLiabilityBasis.Contractual, "Scheduled payment"),
+            new("y2", new DateOnly(2028, 1, 1), "USD", 900m, AlmLiabilityBasis.Contractual, "Scheduled payment")
+        ]);
+        var request = new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 100m, "synthetic settled statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new DateOnly(2028, 1, 1), AlmBucketFrequency.Annual)
+        {
+            KeyRateTenorsYears = [1, 2],
+            Reinvestment = [new("USD", 0.04m, "Synthetic 4% money-market assumption")]
+        };
+
+        var result = await service.AnalyzeAsync(f.Scope, request);
+
+        result.MethodologyVersion.Should().Be("alm-analysis-v3");
+        var usd = result.EconomicPositions.Single();
+        var keyRates = usd.KeyRates!;
+        keyRates.Select(k => (k.Tenor, k.Date)).Should().Equal(("1Y", new DateOnly(2027, 1, 1)), ("2Y", new DateOnly(2028, 1, 1)));
+        // Each liability flow lies on a vertex: KR DV01 = discounted amount × sinh(0.0001 × t), t in ACT/365 years.
+        keyRates[0].LiabilityDv01!.Value.Should().BeApproximately((decimal)(40d * 0.95 * Math.Sinh(0.0001)), 0.000001m);
+        keyRates[1].LiabilityDv01!.Value.Should().BeApproximately((decimal)(900d * 0.90 * Math.Sinh(0.0002)), 0.000001m);
+        // The asset side is repriced by the bond model; the bumps partition a parallel shift.
+        var asset = result.Assets.Single();
+        asset.KeyRateDv01s.Should().HaveCount(2).And.OnlyContain(k => k.Dv01 > 0m);
+        asset.KeyRateDv01s!.Sum(k => k.Dv01!.Value).Should().BeApproximately(asset.Dv01!.Value, Math.Abs(asset.Dv01.Value) * 0.0001m);
+        keyRates.Sum(k => k.AssetDv01!.Value).Should().BeApproximately(usd.AssetDv01!.Value, Math.Abs(usd.AssetDv01.Value) * 0.0001m);
+        keyRates[1].AssetDv01.Should().BeGreaterThan(keyRates[0].AssetDv01!.Value, "principal is repaid at the 2Y vertex");
+        result.Immunization.Should().Contain(c => c.Condition == "Key-rate exposures matched" && c.Status != AlmCheckStatus.Unavailable);
+
+        var path = result.Ladders.Single().Reinvestment!;
+        path.Label.Should().Be("Synthetic 4% money-market assumption");
+        // 100 earns 4% for 365 days (104); the 2027 receipt and payment net to zero; 104 earns 4% for
+        // another 365 days (108.16); the 2028 net is 840 − 900, leaving 48.16. Contractually: 100 − 60 = 40.
+        path.ReinvestmentIncome!.Value.Should().BeApproximately(8.16m, 0.000001m);
+        path.ClosingLiquidity.Should().Be(48.16m);
+        path.FundingDependsOnReinvestment.Should().BeFalse();
+        result.Ladders.Single().ClosingLiquidity.Should().Be(40m);
+    }
+
+    [Theory]
+    [InlineData(new[] { 0 })]
+    [InlineData(new[] { 2, 2 })]
+    [InlineData(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 })]
+    public async Task InvalidKeyRateTenors_AreRejected(int[] tenors)
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("p", "Synthetic", "v1", "synthetic", [],
+            [new("y1", new DateOnly(2027, 1, 1), "USD", 40m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var act = () => service.AnalyzeAsync(f.Scope, new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 0m, "statement")],
+            null, new DateOnly(2027, 6, 30))
+        { KeyRateTenorsYears = tenors });
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*key-rate tenors*");
+    }
+
+    [Fact]
+    public async Task DuplicateOrUnlabelledReinvestmentAssumptions_AreRejected()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("p", "Synthetic", "v1", "synthetic", [],
+            [new("y1", new DateOnly(2027, 1, 1), "USD", 40m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        AlmReinvestmentAssumptionDto[][] invalid =
+        [
+            [new("USD", 0.03m, "a"), new("USD", 0.04m, "b")],
+            [new("USD", 0.03m, " ")],
+            [new("usd", 0.03m, "lower-case")],
+            [new("USD", -1m, "total loss")]
+        ];
+        foreach (var rows in invalid)
+        {
+            var act = () => service.AnalyzeAsync(f.Scope, new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 0m, "statement")],
+                null, new DateOnly(2027, 6, 30))
+            { Reinvestment = rows });
+            await act.Should().ThrowAsync<ArgumentException>().WithMessage("*reinvestment*");
+        }
+    }
+
+    [Fact]
     public async Task AmbiguousDiscountSelection_IsRejected()
     {
         var f = Fixture.Create();
