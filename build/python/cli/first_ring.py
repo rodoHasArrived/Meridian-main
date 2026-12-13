@@ -161,13 +161,17 @@ def compile_ownership(root: Path) -> tuple[dict[str, set[str]], dict[str, set[st
                             all(target != doc for doc, _ in documents):
                         documents.append((target, path))
                     continue
-                include = element.get("Include")
+                include, remove = element.get("Include"), element.get("Remove")
                 if tag in {"Compile", "PackageReference", "ProjectReference", "None", "Content", "Reference",
-                           "EmbeddedResource", "Using", "InternalsVisibleTo", "Folder"} or not include:
+                           "EmbeddedResource", "Using", "InternalsVisibleTo", "Folder"} or not (include or remove):
                     continue
-                files = _expand(root, path.parent, include, warnings, relative)
-                files -= _expand(root, path.parent, element.get("Exclude", ""), warnings, relative)
-                items.setdefault(tag, set()).update(files)
+                # Evaluation order matters: a later <Item Remove="..."/> takes files back out of the manifest.
+                if include:
+                    files = _expand(root, path.parent, include, warnings, relative)
+                    files -= _expand(root, path.parent, element.get("Exclude", ""), warnings, relative)
+                    items.setdefault(tag, set()).update(files)
+                if remove and tag in items:
+                    items[tag] -= _expand(root, path.parent, remove, warnings, relative)
         try:
             tree = ET.parse(project)
         except (ET.ParseError, OSError):

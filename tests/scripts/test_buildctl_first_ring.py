@@ -196,7 +196,11 @@ class CompileOwnershipTests(SyntheticRepository):
         super().setUp()
         self.write("tests/Synthetic.Storage.Tests/StorageSources.props",
                    '<Project><ItemGroup><StorageSource Include="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/*Store*Tests.cs" '
-                   'Exclude="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/KeptStoreTests.cs" /></ItemGroup></Project>\n')
+                   'Exclude="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/KeptStoreTests.cs" />'
+                   '<StorageSource Remove="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/ReturnedStoreTests.cs" />'
+                   '</ItemGroup></Project>\n')
+        self.write("tests/Synthetic.Tests/Storage/ReturnedStoreTests.cs",
+                   "namespace Synthetic.Tests.Storage;\npublic sealed class ReturnedStoreTests { [Fact] public void A() { AccrualScheduleBuilder b; } }\n")
         self.write("tests/Synthetic.Storage.Tests/Synthetic.Storage.Tests.csproj",
                    '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="xunit" /></ItemGroup>'
                    '<Import Project="StorageSources.props" /><ItemGroup>'
@@ -220,6 +224,7 @@ class CompileOwnershipTests(SyntheticRepository):
         wpf = {c["qualified"] for c in runs["tests/Synthetic.Wpf.Tests/Synthetic.Wpf.Tests.csproj"]["classes"]}
         self.assertNotIn("Synthetic.Tests.Storage.AccrualStoreTests", main)  # removed by @(StorageSource)
         self.assertIn("Synthetic.Tests.Storage.KeptStoreTests", main)  # excluded from the manifest, so it stays
+        self.assertIn("Synthetic.Tests.Storage.ReturnedStoreTests", main)  # a later <StorageSource Remove> keeps it here
         self.assertEqual(storage, {"Synthetic.Tests.Storage.AccrualStoreTests"})
         self.assertIn("Synthetic.Tests.Storage.AccrualStoreTests", wpf)  # explicit linked Compile Include
 
