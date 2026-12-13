@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Reporting;
@@ -14,8 +15,41 @@ public sealed record ReportingLedgerPopulationSnapshot(
     LedgerAmountScopeDto Scope,
     LedgerReportPackRequest Request,
     ImmutableArray<LedgerJournalEntryRecord> Journals,
-    ImmutableArray<LedgerTaxLotReliefProjection> TaxLotReliefProjections)
+    ImmutableArray<LedgerTaxLotReliefProjection> TaxLotReliefProjections) : IRetainedLedgerPopulation
 {
+    int IRetainedLedgerPopulation.JournalCount => Journals.Length;
+
+    (JournalEntry, Guid, long, AccountingBasisKindDto) IRetainedLedgerPopulation.GetJournal(int index)
+    {
+        var journal = Journals[index] ?? throw new InvalidDataException("A retained journal is missing.");
+        return (journal.Entry, journal.PeriodId, journal.GlobalSequence, journal.AccountingBasis);
+    }
+
+    /// <summary>Returns the verified replay inputs without a second decode of the ledger or rows.</summary>
+    public static ReportingLedgerPopulationSnapshot ReadCertified(ReportingOutputManifest manifest)
+    {
+        try
+        {
+            var snapshot = ReportingCertifiedManifestValidation.ReadLedgerPopulation<ReportingLedgerPopulationSnapshot>(manifest);
+            if (!snapshot.HasReplaySchedules())
+                throw new ReportingGovernanceException("The retained ledger population has invalid replay schedules.");
+            return snapshot;
+        }
+        catch (InvalidDataException exception) when (exception.InnerException is JsonException or ArgumentException
+            or InvalidOperationException or LedgerValidationException)
+        {
+            // Malformed replay data is a governed conflict. Keep private payload details out of the response.
+            throw new ReportingGovernanceException("The retained ledger population cannot be replayed.");
+        }
+    }
+
+    private bool HasReplaySchedules() =>
+        !TaxLotReliefProjections.IsDefault && !CorporateActionLotReports.IsDefault
+        && TaxLotReliefProjections.All(static item =>
+            item?.Input is not null && item.Selections is not null && item.CanonicalOpenLots is not null)
+        && CorporateActionLotReports.All(static item => item?.PredecessorBefore is not null
+            && item.PredecessorAfter is not null && item.Successors is not null);
+
     public ImmutableArray<ReportLedgerAmountBindingDto> ReportAmounts { get; init; } = [];
 
     public long PeriodVersion { get; init; }
@@ -71,8 +105,7 @@ public sealed record ReportingLedgerPopulationSnapshot(
         }
 
         if (snapshot.Scope is null || snapshot.Request is null
-            || snapshot.Journals.IsDefault || snapshot.TaxLotReliefProjections.IsDefault
-            || snapshot.DatasetRows.IsDefault || snapshot.CorporateActionLotReports.IsDefault
+            || snapshot.Journals.IsDefault || snapshot.DatasetRows.IsDefault || !snapshot.HasReplaySchedules()
             || snapshot.Journals.Any(static journal => journal is null || journal.Entry is null)
             || snapshot.DatasetRows.Any(static row => row is null || row.Values.Any(static value => value is null))
             || snapshot.Scope.TenantId != checkpoint.TenantId
