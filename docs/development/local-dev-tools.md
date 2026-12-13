@@ -253,12 +253,14 @@ python build/python/cli/buildctl.py clean --include-node-modules --include-temp 
 - Default: `bin`, `obj`, `TestResults`, `BenchmarkDotNet.Artifacts` outside `docs/`, `artifacts/`,
   `.claude/` and the other skipped roots; children of `artifacts/bin`, `artifacts/obj` and
   `artifacts/publish`; stale `*_wpftmp.csproj` files. Everything else is opt-in by flag.
-- A directory that holds any tracked file, a symbolic link, or a nested Git checkout (for example a
-  worktree placed inside this tree) is kept, never followed. `artifacts/dev-db`,
-  `artifacts/provider-validation` and `.ai/validation-runs` are never candidates.
-- `--execute` exits 3 and deletes nothing while `.ai/locks/validation.lock` exists, because removing
-  outputs under a running `buildctl build`/`test` corrupts it. `buildctl validation-status` shows the
-  holder. Rerunning after a partial or interrupted removal finishes the job; exit 1 lists failures.
+- A directory that holds any tracked file, a symbolic link, or a directory that is or contains a
+  nested Git checkout (for example a worktree under `.tmp/`) is kept, never followed.
+  `artifacts/dev-db` (including its `postmaster.pid`), `artifacts/provider-validation` and
+  `.ai/validation-runs` are never candidates, even with `--include-logs`.
+- `--execute` takes `.ai/locks/validation.lock`, the lock `buildctl build`/`test` use, for the whole
+  plan-and-remove, so a build that starts meanwhile waits or refuses instead of losing its outputs.
+  If another run already holds it, `clean` exits 3 and deletes nothing; `buildctl validation-status`
+  shows the holder. Rerunning after a partial or interrupted removal finishes the job; exit 1 lists failures.
 - `--json` prints the plan or result. Builds and restores recreate everything it removes.
 
 ## Related

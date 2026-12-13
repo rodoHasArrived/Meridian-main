@@ -173,6 +173,76 @@ class PlanTests(SyntheticCheckout):
         self.assertTrue((plain / "bin/x.dll").exists())
 
 
+class ReviewRegressionTests(SyntheticCheckout):
+    """Findings from review of #4193: protected roots, nested checkouts, and the lock window."""
+
+    def test_include_logs_never_touches_dev_db_state_or_provider_evidence(self) -> None:
+        pid = write(self.root / "artifacts/dev-db/default/data/postmaster.pid", "4242\n")
+        db_log = write(self.root / "artifacts/dev-db/default/server.log", "x")
+        evidence = write(self.root / "artifacts/provider-validation/run-1/capture.log", "evidence")
+        sidecar = write(self.root / "artifacts/run-7/build_stdout.txt", "x")
+        code, report, _ = run(self.root, include_logs=True, execute=True)
+        self.assertEqual(code, 0)
+        self.assertTrue(pid.exists() and db_log.exists() and evidence.exists())
+        self.assertFalse(sidecar.exists())
+        self.assertFalse(any(e["path"].startswith(("artifacts/dev-db", "artifacts/provider-validation"))
+                             for e in report["entries"]))
+
+    def test_explicit_temp_candidate_holding_a_checkout_is_kept(self) -> None:
+        task = self.root / ".tmp/codex-task"
+        git(self.root, "init", "-q", str(task))
+        uncommitted = write(task / "work-in-progress.cs", "class Wip {}")
+        deeper = self.root / "output/nested"
+        write(deeper / "repo/.git", "gitdir: /elsewhere")
+        write(deeper / "repo/edit.cs", "class Edit {}")
+        code, report, _ = run(self.root, include_temp=True, execute=True)
+        self.assertEqual(code, 0)
+        self.assertTrue(uncommitted.exists())
+        self.assertTrue((deeper / "repo/edit.cs").exists())
+        kept = {e["path"]: e["skipped"] for e in report["entries"] if e["skipped"]}
+        self.assertEqual(kept[".tmp/codex-task"], "Is or contains a nested Git checkout")
+        self.assertEqual(kept["output"], "Is or contains a nested Git checkout")
+
+    def test_execute_holds_the_validation_lock_until_removal_finishes(self) -> None:
+        lock = self.root / ".ai/locks/validation.lock"
+        observed = []
+        original_execute = clean.execute
+
+        def build_starts_mid_cleanup(repo_root, entries):
+            # A buildctl build/test taking the lock now must be refused (O_EXCL), as buildctl does.
+            try:
+                os.close(os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                observed.append("acquired")
+            except FileExistsError:
+                observed.append("refused")
+            observed.append(json.loads(lock.read_text(encoding="utf-8"))["command"])
+            return original_execute(repo_root, entries)
+
+        clean.execute = build_starts_mid_cleanup
+        try:
+            code, _, _ = run(self.root, execute=True)
+        finally:
+            clean.execute = original_execute
+        self.assertEqual(code, 0)
+        self.assertEqual(observed, ["refused", "buildctl clean --execute"])
+        self.assertFalse(lock.exists(), "cleanup releases its own lock")
+
+    def test_cleanup_never_releases_a_lock_it_does_not_own(self) -> None:
+        lock = self.root / ".ai/locks/validation.lock"
+        foreign = json.dumps({"runId": "build-1", "pid": os.getpid()})
+
+        def swap_owner(repo_root, entries):
+            lock.write_text(foreign, encoding="utf-8")  # simulate a stale-lock takeover by another tool
+
+        original_execute = clean.execute
+        clean.execute = swap_owner
+        try:
+            run(self.root, execute=True)
+        finally:
+            clean.execute = original_execute
+        self.assertEqual(lock.read_text(encoding="utf-8"), foreign)
+
+
 class PowerShellParityTests(unittest.TestCase):
     """The PowerShell script stays the Windows entry point; both must select the same categories."""
 

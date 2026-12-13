@@ -6,11 +6,12 @@ selects the same categories (pinned by ``tests/scripts/test_buildctl_clean.py`` 
 PowerShell lists) and applies the same tracked-content guard, with three extra guards:
 
 * It previews by default. Nothing is deleted without ``--execute``.
-* ``--execute`` refuses while ``.ai/locks/validation.lock`` exists, because removing ``bin``/``obj``
-  under a running ``buildctl build``/``test`` corrupts that run. ``buildctl validation-status``
-  shows the holder.
-* It never descends into a nested Git checkout (a directory holding ``.git``), so a linked worktree
-  placed inside this tree keeps its own outputs, and it never follows or removes symbolic links.
+* ``--execute`` takes ``.ai/locks/validation.lock`` (the lock ``buildctl build``/``test`` use) for the
+  whole plan-and-remove and refuses if another run holds it, because removing ``bin``/``obj`` under
+  a running build corrupts that run. ``buildctl validation-status`` shows the holder.
+* It never descends into, or removes a directory containing, a nested Git checkout (a ``.git`` file
+  or folder), so a linked worktree placed inside this tree keeps its work and outputs, and it never
+  follows or removes symbolic links.
 
 It never touches ``artifacts/dev-db`` (use ``buildctl dev-db reset``), ``artifacts/provider-validation``,
 ``.ai/validation-runs`` evidence, tracked files, or anything outside the repository root.
@@ -20,6 +21,7 @@ Exit codes: 0 preview or clean removal, 1 some removals failed, 2 usage error, 3
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fnmatch
 import json
 import os
@@ -28,7 +30,9 @@ import stat
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
+import uuid
 
 EXIT_OK = 0
 EXIT_PARTIAL = 1
@@ -52,6 +56,8 @@ TMP_FILE_PATTERNS = ("*.log", "*.tmp", "*.pid", "*.exitcode")
 TEMP_DIRECTORIES = (".buildtmp", "temp", "output", "src/Meridian.Ui/dashboard/.tmp")
 LOG_DIRECTORIES = ("logs", "diagnostic-logs")
 ARTIFACT_LOG_PATTERNS = ("*.log", "*.tmp", "*.pid", "*.exitcode", "*_stdout.txt", "*_stderr.txt")
+# Never candidates, even under --include-logs: database lifecycle state and retained evidence.
+PROTECTED_ARTIFACT_ROOTS = ("artifacts/dev-db", "artifacts/provider-validation")
 
 
 @dataclass
@@ -122,10 +128,29 @@ def _children(repo_root: Path, relative_root: str, reason: str) -> list[Entry]:
 def _matching_files(repo_root: Path, root: Path, patterns: tuple[str, ...], reason: str, *, recurse: bool) -> list[Entry]:
     if root.is_symlink() or not root.is_dir():
         return []
-    files = root.rglob("*") if recurse else root.iterdir()
+    if not recurse:
+        files = list(root.iterdir())
+    else:
+        files = []
+        for current, directories, names in os.walk(root, followlinks=False):
+            here = Path(current)
+            # Prune protected roots, nested checkouts and symlinked directories before descending.
+            directories[:] = [name for name in directories
+                              if not (here / name).is_symlink()
+                              and _rel(repo_root, here / name) not in PROTECTED_ARTIFACT_ROOTS
+                              and not _is_nested_checkout(here / name)]
+            files.extend(here / name for name in names)
     return [Entry(_rel(repo_root, path), "file", reason)
             for path in sorted(files)
-            if path.is_file() and any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns)]
+            if path.is_file() and not path.is_symlink() and any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns)]
+
+
+def _contains_checkout(directory: Path) -> bool:
+    """True when the directory is, or holds anywhere below it, a Git checkout (``.git`` file or folder)."""
+    for _current, directories, names in os.walk(directory, followlinks=False):
+        if ".git" in directories or ".git" in names:
+            return True
+    return False
 
 
 def collect_candidates(repo_root: Path, *, include_temp: bool = False, include_logs: bool = False,
@@ -212,6 +237,10 @@ def plan(repo_root: Path, **options: bool) -> list[Entry]:
         if entry.kind == "directory" and entry.path in tracked_dirs:
             entry.skipped = "Contains tracked files"
             continue
+        if entry.kind == "directory" and _contains_checkout(absolute):
+            # The outer repository's tracked list says nothing about a nested checkout's work.
+            entry.skipped = "Is or contains a nested Git checkout"
+            continue
         entry.bytes = _size(absolute)
     return entries
 
@@ -267,22 +296,50 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument("--json", action="store_true", help="Print the plan or result as JSON")
 
 
+@contextlib.contextmanager
+def validation_lock(repo_root: Path):
+    """Take buildctl's validation lock (same file, O_EXCL protocol and payload) for the whole removal.
+
+    A build or test that starts while cleanup runs then waits or refuses, instead of losing its
+    outputs mid-run. Released only if it is still ours.
+    """
+    lock = repo_root / VALIDATION_LOCK
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    run_id = f"clean-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
+    try:
+        descriptor = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise CleanError(
+            f"{VALIDATION_LOCK.as_posix()} exists, so a build or test run may be writing these outputs. "
+            "Run `python build/python/cli/buildctl.py validation-status` and retry when it is released.") from None
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"runId": run_id, "pid": os.getpid(), "command": "buildctl clean --execute",
+                                 "startedAt": datetime.now(timezone.utc).isoformat()}, indent=2, sort_keys=True) + "\n")
+    try:
+        yield
+    finally:
+        try:
+            if json.loads(lock.read_text(encoding="utf-8")).get("runId") == run_id:
+                lock.unlink()
+        except (OSError, ValueError):
+            pass
+
+
 def cmd_clean(args: argparse.Namespace, repo_root: Path) -> int:
     repo_root = repo_root.resolve()
     lock = repo_root / VALIDATION_LOCK
+    options = dict(include_temp=args.include_temp, include_logs=args.include_logs,
+                   include_visual_studio=args.include_visual_studio, include_node_modules=args.include_node_modules)
     try:
-        if args.execute and lock.exists():
-            raise CleanError(
-                f"{VALIDATION_LOCK.as_posix()} exists, so a build or test run may be writing these outputs. "
-                "Run `python build/python/cli/buildctl.py validation-status` and retry when it is released.")
-        entries = plan(repo_root, include_temp=args.include_temp, include_logs=args.include_logs,
-                       include_visual_studio=args.include_visual_studio,
-                       include_node_modules=args.include_node_modules)
+        if args.execute:
+            with validation_lock(repo_root):
+                entries = plan(repo_root, **options)
+                execute(repo_root, entries)
+        else:
+            entries = plan(repo_root, **options)
     except CleanError as error:
         print(f"clean: {error}", file=sys.stderr)
         return error.code
-    if args.execute:
-        execute(repo_root, entries)
     removable = [entry for entry in entries if not entry.skipped]
     failed = [entry for entry in removable if entry.error]
     total = sum(entry.bytes for entry in removable if not entry.error)
