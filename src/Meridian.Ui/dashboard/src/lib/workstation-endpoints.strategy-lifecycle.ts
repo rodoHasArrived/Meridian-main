@@ -18,3 +18,8 @@ export function workstationRunResearchComparisonEndpoint(runId: string, research
 export function workstationRunRevisionAssessmentEndpoint(runId: string, againstRunId?: string | null): string {
   return `${routeWithParam(UI_API_ROUTES.RunsRevisionAssessment, "runId", runId)}${queryString({ againstRunId })}`;
 }
+
+/** Several retained runs added together over the dates they share. Posting it changes nothing. */
+export function workstationRunPortfolioStudyEndpoint(): string {
+  return UI_API_ROUTES.RunsPortfolioStudy;
+}
