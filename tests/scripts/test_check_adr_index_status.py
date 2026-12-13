@@ -36,21 +36,21 @@ class AdrIndexStatusTests(unittest.TestCase):
         self.assertEqual(messages(ROOT / "docs" / "adr"), [])
 
     def test_matching_index_passes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             write_adr(root, "040-example.md", "Proposed; first increment implemented")
             write_index(root, [("040-example.md", "Proposed; first increment implemented")])
             self.assertEqual(messages(root), [])
 
     def test_unlisted_record_is_reported(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             write_adr(root, "040-example.md", "Accepted")
             write_index(root, [])
             self.assertEqual(messages(root), ["040-example.md: record is not listed in the index"])
 
     def test_different_decision_word_is_reported(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             write_adr(root, "040-example.md", "Proposed")
             write_index(root, [("040-example.md", "Accepted")])
@@ -60,7 +60,7 @@ class AdrIndexStatusTests(unittest.TestCase):
     def test_dropped_pending_qualifier_is_reported_even_if_other_pending_text_exists(self) -> None:
         # The shape of the real drift this check was written for: the index mentioned an
         # unrelated pending item, so a bare "pending" substring test would have passed.
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             write_adr(root, "040-example.md", "Accepted (amendment 2026-11-13 proposed, pending human review)")
             write_index(root, [("040-example.md", "Accepted; retirement pending backfill evidence")])
@@ -68,7 +68,7 @@ class AdrIndexStatusTests(unittest.TestCase):
             self.assertIn("'pending human review'", message)
 
     def test_duplicate_and_dangling_rows_are_reported(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             write_adr(root, "040-example.md", "Accepted")
             write_index(root, [("040-example.md", "Accepted"), ("040-example.md", "Accepted"), ("041-gone.md", "Proposed")])
@@ -81,14 +81,14 @@ class AdrIndexStatusTests(unittest.TestCase):
             )
 
     def test_record_without_status_line_is_reported(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             (root / "040-example.md").write_text("# No status\n", encoding="utf-8")
             write_index(root, [("040-example.md", "Accepted")])
             self.assertEqual(messages(root), ["040-example.md: record has no '**Status:**' line"])
 
     def test_cli_exit_codes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             write_adr(root, "040-example.md", "Proposed")
             write_index(root, [("040-example.md", "Accepted")])
