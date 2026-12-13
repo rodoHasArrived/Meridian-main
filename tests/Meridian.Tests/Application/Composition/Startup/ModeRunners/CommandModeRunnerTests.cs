@@ -201,6 +201,43 @@ public sealed class CommandModeRunnerTests
         }
     }
 
+    [Fact]
+    public async Task AddCommandDispatchServices_DryRunDefersOnlyToASoleOwningCommand()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-cli-dry-run-wiring-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var dataRoot = Path.Combine(root, "data");
+        var configPath = Path.Combine(root, "appsettings.json");
+        await File.WriteAllTextAsync(configPath, CreateMinimalConfig(dataRoot));
+
+        var log = Logger.None;
+        await using var configService = new ConfigurationService(log);
+        var cfg = configService.LoadAndPrepareConfig(configPath);
+
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddCommandDispatchServices(cfg, configPath, log, configService);
+            using var provider = services.BuildServiceProvider();
+            var dryRun = provider.GetServices<ICliCommand>().OfType<DryRunCommand>().Single();
+
+            // The registered triggers reach the handler, so a lone owner gets its own dry run...
+            dryRun.CanHandle(["--wal-repair", "--dry-run"]).Should().BeFalse();
+            // ...but a second command keeps the generic handler, which refuses instead of letting
+            // --runbook-create or --package win dispatch and write.
+            dryRun.CanHandle(["--runbook-create", "x", "--runbook-steps", "custom:y", "--runbook-run", "z", "--dry-run"])
+                .Should().BeTrue();
+            dryRun.CanHandle(["--wal-repair", "--package", "--dry-run"]).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     private static string CreateMinimalConfig(string dataRoot)
     {
         var config = new

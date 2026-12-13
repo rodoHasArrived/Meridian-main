@@ -75,7 +75,35 @@ public sealed class DryRunCommandTests
         // These commands preview (scan-only WAL repair, runbook dry run, provider ingest preview).
         // The generic handler used to win dispatch and make those previews unreachable.
         DryRunCommand.CommandOwnsDryRun(args).Should().BeTrue();
+        CreateCommand().DefersToOwner(args).Should().BeTrue();
         CreateCommand().CanHandle(args).Should().BeFalse();
+    }
+
+    [Theory]
+    // A write branch of the owner itself: RunbookCommands handles --runbook-create before --runbook-run.
+    [InlineData("--runbook-create", "nightly", "--runbook-steps", "custom:x", "--runbook-run", "existing", "--dry-run")]
+    // Another command registered between this handler and the owner would win dispatch and write.
+    [InlineData("--wal-repair", "--package", "--dry-run")]
+    [InlineData("--security-master-ingest", "--provider", "edgar", "--import-bars-csv", "bars.csv", "--dry-run")]
+    public async Task ExecuteAsync_RefusesDryRunNamingMoreThanOneCommand(params string[] args)
+    {
+        var cmd = CreateCommand();
+        cmd.DefersToOwner(args).Should().BeFalse("deferring could let a writing command win dispatch");
+        cmd.CanHandle(args).Should().BeTrue();
+
+        var result = await cmd.ExecuteAsync(args);
+
+        result.Error.Should().Be(Meridian.Platform.Results.ErrorCode.ValidationFailed);
+    }
+
+    [Fact]
+    public void CanHandle_WithoutCommandTriggers_NeverDefers()
+    {
+        // Without the registered triggers the handler cannot prove the owner is the only command named.
+        var configService = new Meridian.Application.Services.ConfigurationService(Logger);
+        var cmd = new DryRunCommand(TestConfig, configService, Logger);
+
+        cmd.CanHandle(new[] { "--wal-repair", "--dry-run" }).Should().BeTrue();
     }
 
     [Theory]
@@ -129,9 +157,17 @@ public sealed class DryRunCommandTests
         }
     }
 
+    // A representative slice of the registered command triggers, including the three dry-run owners.
+    private static readonly string[] CommandTriggers =
+    [
+        "--help", "--wal-repair", "--runbook-list", "--runbook-create", "--runbook-run",
+        "--security-master-ingest", "--security-master-normalize-corporate-actions", "--package",
+        "--import-bars-csv", "--statement-import",
+    ];
+
     private static DryRunCommand CreateCommand()
     {
         var configService = new Meridian.Application.Services.ConfigurationService(Logger);
-        return new DryRunCommand(TestConfig, configService, Logger);
+        return new DryRunCommand(TestConfig, configService, Logger, () => CommandTriggers);
     }
 }

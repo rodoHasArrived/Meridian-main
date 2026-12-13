@@ -166,6 +166,7 @@ The dispatcher runs the first command whose flags match. `--dry-run` behaves as 
 | `--security-master-ingest --provider nasdaq-trader\|edgar\|corporate-actions` | That provider ingest's preview. |
 | `--security-master-ingest` with a file or `--provider polygon` | **Refused** with a validation failure. Those paths have no dry-run mode, so the host neither imports nor substitutes generic validation. |
 | `--runbook-create` | **Refused**. Use `--runbook-run <id> --dry-run` to preview a saved runbook. |
+| One of the three commands above plus any other command flag (for example `--wal-repair --package`, or `--runbook-create` with `--runbook-run`) | **Refused**: `--dry-run` applies to one command at a time. Otherwise the other command could win dispatch and write. |
 
 `--security-master-normalize-corporate-actions` previews by default and rewrites only with
 `--apply`; it does not read `--dry-run`.
