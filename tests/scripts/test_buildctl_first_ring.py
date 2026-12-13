@@ -189,6 +189,64 @@ class SelectionTests(SyntheticRepository):
             ring.first_ring(self.root, ["src/Synthetic.Ledger/AccrualSchedule.cs"], max_classes=0)
 
 
+class CompileOwnershipTests(SyntheticRepository):
+    """Item manifests that move sources between test projects (StorageCoreTestSources.props pattern)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("tests/Synthetic.Storage.Tests/StorageSources.props",
+                   '<Project><ItemGroup><StorageSource Include="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/*Store*Tests.cs" '
+                   'Exclude="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/KeptStoreTests.cs" /></ItemGroup></Project>\n')
+        self.write("tests/Synthetic.Storage.Tests/Synthetic.Storage.Tests.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="xunit" /></ItemGroup>'
+                   '<Import Project="StorageSources.props" /><ItemGroup>'
+                   '<Compile Include="@(StorageSource-&gt;Distinct())" Link="Storage/%(Filename)%(Extension)" />'
+                   '</ItemGroup></Project>\n')
+        self.write("tests/Synthetic.Tests/Synthetic.Tests.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="xunit" /></ItemGroup>'
+                   '<Import Project="../Synthetic.Storage.Tests/StorageSources.props" />'
+                   '<ItemGroup><Compile Remove="@(StorageSource)" /></ItemGroup></Project>\n')
+        self.write("tests/Synthetic.Tests/Storage/KeptStoreTests.cs",
+                   "namespace Synthetic.Tests.Storage;\npublic sealed class KeptStoreTests { [Fact] public void A() { AccrualScheduleBuilder b; } }\n")
+        self.write("tests/Synthetic.Wpf.Tests/Synthetic.Wpf.Tests.csproj",
+                   '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="xunit" />'
+                   '<Compile Include="..\\Synthetic.Tests\\Storage\\AccrualStoreTests.cs" Link="Shared/AccrualStoreTests.cs" />'
+                   '</ItemGroup></Project>\n')
+
+    def test_moved_sources_are_filtered_in_the_project_that_compiles_them(self) -> None:
+        runs = self.runs("src/Synthetic.Ledger/AccrualSchedule.cs")
+        main = {c["qualified"] for c in runs["tests/Synthetic.Tests/Synthetic.Tests.csproj"]["classes"]}
+        storage = {c["qualified"] for c in runs["tests/Synthetic.Storage.Tests/Synthetic.Storage.Tests.csproj"]["classes"]}
+        wpf = {c["qualified"] for c in runs["tests/Synthetic.Wpf.Tests/Synthetic.Wpf.Tests.csproj"]["classes"]}
+        self.assertNotIn("Synthetic.Tests.Storage.AccrualStoreTests", main)  # removed by @(StorageSource)
+        self.assertIn("Synthetic.Tests.Storage.KeptStoreTests", main)  # excluded from the manifest, so it stays
+        self.assertEqual(storage, {"Synthetic.Tests.Storage.AccrualStoreTests"})
+        self.assertIn("Synthetic.Tests.Storage.AccrualStoreTests", wpf)  # explicit linked Compile Include
+
+    def test_ownership_manifests_are_read_from_the_project_files(self) -> None:
+        removed, linked, warnings = ring.compile_ownership(self.root)
+        self.assertEqual(removed["tests/Synthetic.Tests/Synthetic.Tests.csproj"],
+                         {"tests/Synthetic.Tests/Storage/AccrualStoreTests.cs"})
+        self.assertEqual(linked["tests/Synthetic.Storage.Tests/Synthetic.Storage.Tests.csproj"],
+                         {"tests/Synthetic.Tests/Storage/AccrualStoreTests.cs"})
+        self.assertEqual(warnings, [])
+
+
+class ProfileTests(SyntheticRepository):
+    def test_runs_reuse_the_warm_profile_recommend_validation_selects(self) -> None:
+        main = self.runs("src/Synthetic.Ledger/AccrualSchedule.cs")["tests/Synthetic.Tests/Synthetic.Tests.csproj"]
+        profile = main["argv"][main["argv"].index("--profile") + 1]
+        expected = plan.iteration_profile("tests/Synthetic.Tests/Synthetic.Tests.csproj",
+                                          plan.profile_build_definitions(self.root))
+        self.assertEqual(profile, expected)
+        self.assertTrue(profile.startswith("session:checks-Synthetic.Tests-"))
+
+    def test_fresh_requests_isolated_outputs(self) -> None:
+        main = self.runs("src/Synthetic.Ledger/AccrualSchedule.cs", fresh=True)["tests/Synthetic.Tests/Synthetic.Tests.csproj"]
+        self.assertIn("--fresh", main["argv"])
+        self.assertNotIn("--profile", main["argv"])
+
+
 class CliTests(SyntheticRepository):
     def run_cli(self, *argv: str) -> tuple[int, str, str]:
         parser = argparse.ArgumentParser()
@@ -222,7 +280,8 @@ class CliTests(SyntheticRepository):
             calls.append(argv)
             return subprocess.CompletedProcess(argv, 1 if len(calls) == 1 else 0)
 
-        with mock.patch.object(ring.subprocess, "run", side_effect=fake_run):
+        with mock.patch.object(ring.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(ring, "_windows", return_value=True):
             code, output, err = self.run_cli("--changed-file", "src/Synthetic.Ledger/AccrualSchedule.cs", "--run")
         self.assertEqual(code, 1)
         self.assertEqual(len(calls), 1)
@@ -233,11 +292,23 @@ class CliTests(SyntheticRepository):
 
     def test_run_success_points_at_the_project_level_checks(self) -> None:
         with mock.patch.object(ring.subprocess, "run",
-                               side_effect=lambda argv, cwd, check: subprocess.CompletedProcess(argv, 0)) as run:
+                               side_effect=lambda argv, cwd, check: subprocess.CompletedProcess(argv, 0)) as run, \
+                mock.patch.object(ring, "_windows", return_value=True):
             code, output, _ = self.run_cli("--changed-file", "src/Synthetic.Ledger/AccrualSchedule.cs", "--run")
         self.assertEqual(code, 0)
         self.assertEqual(run.call_count, 2)  # Synthetic.Tests and Synthetic.Wpf.Tests
-        self.assertIn("This is not the project-level proof", output)
+        self.assertIn("First ring passed. This is not the project-level proof", output)
+
+    def test_run_off_windows_reports_wpf_as_not_run_instead_of_passing(self) -> None:
+        with mock.patch.object(ring.subprocess, "run",
+                               side_effect=lambda argv, cwd, check: subprocess.CompletedProcess(argv, 0)) as run, \
+                mock.patch.object(ring, "_windows", return_value=False):
+            code, output, _ = self.run_cli("--changed-file", "src/Synthetic.Ledger/AccrualSchedule.cs", "--run")
+        self.assertEqual(code, 0)
+        self.assertEqual(run.call_count, 1)
+        self.assertNotIn("Wpf", " ".join(run.call_args.args[0]))
+        self.assertIn("NOT RUN tests/Synthetic.Wpf.Tests/Synthetic.Wpf.Tests.csproj: WPF tests need Windows", output)
+        self.assertIn("First ring passed for 1 project(s); NOT RUN on this platform", output)
 
     def test_run_with_nothing_selected_runs_nothing(self) -> None:
         with mock.patch.object(ring.subprocess, "run") as run:
