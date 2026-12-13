@@ -18,7 +18,7 @@ status is never recorded here. It stays in the roadmap registry (`docs/roadmap/R
 | Engineering working plans | [`docs/engineering/plans/`](../plans/README.md) | Burn-downs, parity plans, tooling backlogs, phased implementation plans |
 | Product delivery plans and prioritization inputs | [`docs/product/plans/`](../../product/plans/README.md) | Wave close-out plans, priority slates, remediation plans, next-work determinations |
 | Domain-owned backlogs | The owning domain folder, e.g. `docs/security/` | Security remediation backlog, SOC 2 roadmap |
-| Finished or superseded plans | [`archive/docs/plans/`](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/README.md) | Implemented blueprints, superseded determinations |
+| Finished or superseded plans | [Archived plans](#archived-plans) | Retained evidence and commit-pinned copies |
 
 Find brainstorms and adversarial reviews in [Product Review History](../../product/review-history.md).
 
@@ -45,6 +45,7 @@ remains in the [roadmap registry](../../roadmap/README.md) and
 | [Governed Order Command Boundary](governed-order-command-boundary-blueprint.md) | `docs/engineering/blueprints/` | Execution / order management | Implemented on source branch (Phases 0–5): typed order-submission authority resolved at preflight and dispatch; closes client-supplied `runId` authority. Owner decisions remain open (`W13-OMS-001`) |
 | [Acceptance Rehearsal Runner](acceptance-rehearsal-runner-blueprint.md) | `docs/engineering/blueprints/` | Platform governance / test evidence | Phase 1 implemented on source branch: runner, PostgreSQL host, hash-bound evidence bundles and one intercompany scenario; phases 2 and 3 are design only (`W9-REHEARSAL-012`) |
 | [Risk Engine: Severity-Aware Evaluation and Pre-Trade Decision Journal](risk-engine-severity-and-decision-journal-blueprint.md) | `docs/engineering/blueprints/` | Execution / pre-trade risk | Severity-aware pre-trade decisions and durable decision evidence |
+| [Investor performance and capital-statement pack](investor-performance-pack-blueprint.md) | `docs/engineering/blueprints/` | Accounting and Ledger | Investor returns, fees, capital movements and NAV evidence for `W10-PERF-001` |
 | [Full Incentive-Fee Mechanics](accounting/incentive-fee-mechanics.md) | `docs/engineering/blueprints/accounting/` | Ledger / fund accounting | Hurdles, crystallization, high-water marks, and loss carryforward |
 | [Commitment & Capital-Call Engine](accounting/commitment-and-capital-call-engine.md) | `docs/engineering/blueprints/accounting/` | Ledger / private capital | Commitments, capital-call drafts, funding, and governed posting |
 | [Equalization / Series Accounting](accounting/equalization-and-series-accounting.md) | `docs/engineering/blueprints/accounting/` | Ledger / fund accounting | Lot-level equalization and series-accounting design |
@@ -56,31 +57,32 @@ remains in the [roadmap registry](../../roadmap/README.md) and
 
 ## Working plans
 
+See [plan sets](../plans/README.md#plan-sets) for the relationship between overlapping reviews,
+proposals and delivery plans. Product plans are indexed by collection so their owners maintain
+the dated decisions in one place.
+
 | Plan | Home | Lane | State |
 |---|---|---|---|
 | [Intercompany Contracts and Entity Controls](../plans/intercompany-entity-controls.md) | `docs/engineering/plans/` | Accounting and Ledger | Adopted staged implementation; financial, browser and Windows evidence remains explicit |
 | [Carta-Inspired Commitment-to-Cash](../plans/carta-inspired-capital-lifecycle.md) | `docs/engineering/plans/` | Accounting and Ledger | Active first-slice delivery plan; later capabilities remain candidates; roadmap registry owns delivery status |
 | [Intercompany Gaps and Proposals (2026-11)](../plans/intercompany-gaps-and-proposals-2026-11.md) | `docs/engineering/plans/` | Accounting and Ledger | Draft; read-only gap review and ranked proposals; roadmap registry owns status |
-
 | [Browser Workstation UX Implementation (2026-11)](../plans/browser-workstation-ux-roadmap-2026-11.md) | `docs/engineering/plans/` | Browser / shared financial controls | Active implementation evidence; source limitations remain explicit |
 | [Security Master Review Remediation](../plans/security-master-review-remediation-plan.md) | `docs/engineering/plans/` | Security Master / audit | Draft; consolidates dated review evidence; domain-policy and migration approvals remain open |
 | [Entity Master Adoption](../plans/entity-master-adoption-plan.md) | `docs/engineering/plans/` | Security Master / fund structure | Draft; counterparty and fund-structure adoption of ADR-033, gated on ADR acceptance |
 | [Security Master Class-Plumbing Codegen](../plans/security-master-class-plumbing-codegen.md) | `docs/engineering/plans/` | Security Master | Active; generated code (`W11-PACK-002`, `DEC-PACK-CODEGEN-001`); the declaration is authoritative |
 | [Security Master Integrity and Traceability](../plans/security-master-integrity-implementation-plan.md) | `docs/engineering/plans/` | Security Master / audit | Draft; phased slices from the 2026-11-18 review; six owner decisions (D-XCCY, D-DUP, D-LIN, D-PERM, D-FIX, D-VT) gate later phases |
-| [W9 Close-Out Delivery Plan (2026-08)](../../product/plans/w9-close-out-delivery-plan-2026-08.md) | `docs/product/plans/` | Program | Accepted planning input (`DEC-W9-CLOSEOUT-001`); sequences `W9-SAFETY-007`, `W9-GOV-008`, `W9-INGEST-009` |
-| [2026-07 First-Order Improvement Slate](../../product/plans/product-roadmap-priorities-2026-07.md) | `docs/product/plans/` | Program | Accepted planning input (`DEC-PRIORITY-SLATE-001`); ranked W9 rationale |
-| [2026-07 Depth Slate](../../product/plans/w10-depth-slate-2026-07.md) | `docs/product/plans/` | Program | Accepted planning input (`DEC-DEPTH-SLATE-001`); W10 rationale |
+| [Delivery plans and slates](../../product/plans/README.md#delivery-plans-and-slates) | `docs/product/plans/` | Program and readiness | W9 close-out, July priorities, W10 depth, adversarial review and production readiness |
 | [Next-Work Determinations](../../product/plans/README.md#next-work-determinations) | `docs/product/plans/` | Program | The owning index identifies the latest prioritization input and retained superseded determinations; no duplicate latest-date pointer is maintained here |
-| [Adversarial Review 2026-08 Remediation Plan](../../product/plans/adversarial-review-2026-08-remediation-plan.md) | `docs/product/plans/` | Program | Active working plan |
-| [Production-Readiness Backlog (2026-08)](../../product/plans/production-readiness-backlog-2026-08.md) | `docs/product/plans/` | Release readiness | Active working plan; the [Implementation and Readiness Tracker](../../product/implementation-todo-list.md) remains the P0 release gate |
 | [WPF / Web-UI Alignment Plan](../plans/wpf-web-ui-alignment-plan.md) | `docs/engineering/plans/` | Desktop workstation | Active; drives `W8-WPF-PARITY-001` |
 | [Desktop Workstation Screen Checklist Reference](../plans/desktop-workstation-screen-blueprint.md) | `docs/engineering/plans/` | Desktop validation | Active compatibility reference; preserves twenty tracked screen scopes without re-certifying readiness |
+| [Ui.Shared Decomposition Plan](../plans/ui-shared-decomposition-plan.md) | `docs/engineering/plans/` | Shared services | Extract domain services into projects without ASP.NET dependencies |
+| [Ui.Shared Decomposition Inventory](../plans/ui-shared-decomposition-inventory.md) | `docs/engineering/plans/` | Shared services | Dependency snapshot supporting the decomposition plan |
+| [Robinhood Fill Detection Scope](../plans/robinhood-fill-detection-scope.md) | `docs/engineering/plans/` | Execution | Working-order polling, fail-closed health and restart recovery. Hosted routing has separate prerequisites |
 | [God-File Burn-Down Plan](../plans/god-file-burn-down-plan.md) | `docs/engineering/plans/` | Engineering hygiene | Active; the size ceilings it burns down are checked by `build/scripts/ci/check-file-size.py` |
 | [Governed Strategy, OMS, and Execution](../plans/governed-strategy-oms-execution-plan.md) | `docs/engineering/plans/` | Strategy Analytics / Execution and Fund Accounts | Draft; phased slices for `W13-STRAT-001` and `W13-OMS-001`, grants no live authority |
 | [Bond Capability Expansion](../plans/bond-capability-expansion.md) | `docs/engineering/plans/` | Fixed income | User-approved implementation and reviewed-cutover acceptance criteria |
 | [Financial Scenario Resilience](../plans/financial-scenario-resilience.md) | `docs/engineering/plans/` | Risk / fixed income | Joint rate/spread stress, retained comparison and validation |
 | [Financial Scenario Opportunities](../plans/financial-scenario-opportunities.md) | `docs/engineering/plans/` | Risk / treasury / instruments | Ranked cross-domain opportunities and discovery evidence |
-| [Web-UI Improvements Implementation Plan (2026-07)](../plans/web-ui-improvements-implementation-plan-2026-07.md) | `docs/engineering/plans/` | Browser workstation | Proposed |
 | [Browser Workstation UX Review and Improvement Plan (2026-11)](../plans/web-workstation-ux-review-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation | In progress (Phase 3) |
 | [Browser Workstation UX Consolidation Plan (2026-11-13)](../plans/workstation-ux-consolidation-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation | In progress (Phase 1) |
 | [Workstation Review Step and Consolidation Plan (2026-11-30)](../plans/workstation-review-step-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation / shared approval contracts | In progress (Phase 0) |
@@ -96,6 +98,8 @@ records the retirement of the old redirect paths.
 
 | Plan | Reason |
 |---|---|
+| [Browser Workstation UI Improvements (2026-07)](../plans/web-ui-improvements-implementation-plan-2026-07.md) | Superseded on 2026-12-08 by the [November UX review](../plans/web-workstation-ux-review-plan-2026-11.md). Preserves the original brainstorm-to-phase mapping. |
+| [Code review remediation (2026-11-12)](../plans/review-remediation-2026-11-12.md) | Branch-specific remediation and validation record. See the [December quality review](../repository-quality-review-2026-12-05.md) for the follow-up assessment. |
 | [Paper Trading Cockpit Reliability Sprint](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/paper-trading-cockpit-reliability-sprint.md) | Original Wave 2 sprint scope. Follow the [Wave 2 evidence runbook](../../testing/wave2-cockpit-reliability-evidence-runbook.md) for current replay checks. |
 | [Quote-stream fan-out](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/web-ui-stream-fan-out-blueprint-2026-07.md) | Implemented — PRs A–C shipped; PR D was rescoped into the report-run stream blueprint |
 | [Tooling Workflow Backlog](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/tooling-workflow-backlog.md) | Completed — all nine items (MW-001–MW-009) verified delivered in source on 2026-09-28; see its closure record |
@@ -266,10 +270,14 @@ inferred. Current recorded contract:
    [Where plans live](#where-plans-live).
 2. Add a lifecycle header (`Status`, `Owner`, `Reviewed`) — `validate-docs-structure.py` warns
    without one.
-3. Add a row to the matching table above and to the home folder's own index.
+3. Register each engineering plan or blueprint once in the matching table above. Update
+   [plan sets](../plans/README.md#plan-sets) when the relationship between plans changes.
+   Add product plans directly to [Product Plans](../../product/plans/README.md).
+   Run `make ai-plan-checklists-check` for an advisory on blueprint checklists.
 4. Check the shared conventions before claiming a migration ordinal, route prefix, or enum ordinal.
 5. Re-check delivery state when the lane ships; a blueprint that still says "design-only" after its
    code has landed is a defect in this register.
-6. When a plan is finished or superseded, mark its status and replacement in the file, or delete it
-   with explicit approval and move its row to [Archived plans](#archived-plans) with a commit-pinned
-   permalink to its last version. There is no in-tree `archive/` folder.
+6. Follow [documentation ownership](../../documentation-ownership.md) on retirement. Retain the
+   status, date and replacement link in the file and move its register row to
+   [Archived plans](#archived-plans). Deletion requires explicit approval and a commit-pinned
+   link to the last version. Product Plans maintains its own historical pointers.

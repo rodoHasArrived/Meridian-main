@@ -67,12 +67,11 @@ Canonical ownership rule:
 
 ## Plans and Blueprints
 
-Every planning document has one home and one register entry. The
-[Plans and Blueprints Register](blueprints/README.md) is the **single index of every plan and
-blueprint in the repository**. It names the home folder for each kind:
-code-ready designs in [`blueprints/`](blueprints/README.md), engineering working plans in
-[`plans/`](plans/README.md), and product delivery plans in
-[`../product/plans/`](../product/plans/README.md). It also records the shared conventions (ledger
+The [Plans and Blueprints Register](blueprints/README.md) indexes
+[engineering plans](blueprints/README.md#working-plans) and [technical designs](blueprints/README.md#blueprints).
+Use [plan sets](plans/README.md#plan-sets) to identify the starting point for overlapping plans.
+[Product Plans](../product/plans/README.md) owns delivery slates and dated prioritization inputs.
+The register also records the shared conventions (ledger
 migration ordinals, DDL precision, API route prefixes, enum extension, terminology) and the
 cross-blueprint contracts that stop two independently written designs from colliding.
 
