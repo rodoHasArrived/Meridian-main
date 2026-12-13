@@ -70,8 +70,8 @@ dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
 
 `--validate-config` checks the configuration without starting the collector. `--validate-credentials` and
 `--test-connectivity` contact the configured providers. `--detect-providers` shows which providers
-are available and configured. (`--recommend-providers` appears in `--help` but is not implemented;
-see the [CLI Reference](../reference/cli-reference.md#known-help-text-gaps).)
+are available and configured. `--provider-capabilities` lists what each provider family supports
+without contacting a vendor.
 
 **Not covered:** a passing connectivity test is not a `live-verified` result for any particular
 use. What each provider declares is in the
@@ -212,7 +212,8 @@ and missing or unreviewed source evidence before drawing an economic conclusion.
 
 WAL repair can rewrite sealed segments and retains the rewritten originals in quarantine.
 Follow the [storage write-error procedure](../operators/operator-runbook.md#storage-write-errors)
-and review the [CLI dispatch gap](../reference/cli-reference.md#known-help-text-gaps) before attempting a repair.
+and preview first with `--wal-repair --dry-run`, which scans without rewriting
+([dry-run precedence](../reference/cli-reference.md#dry-run-precedence)).
 
 ## 8. Sync a broker or bank account
 
