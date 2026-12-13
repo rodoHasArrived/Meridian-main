@@ -258,7 +258,8 @@ public sealed class FundInvestorUnitStatementTests
 
         statement.Status.Should().Be(FundInvestorUnitStatementStatus.Complete);
         statement.ClassClosingValue.Should().Be(0m);
-        statement.Lines.Sum(line => line.InvestmentResult).Should().Be(200_000m);
+        // Full payout less opening capital and net subscriptions: 1,320,000 − 1,000,000 − 310,000 + 110,000.
+        statement.Lines.Sum(line => line.InvestmentResult).Should().Be(120_000m);
         var negative = () => FundInvestorUnitStatementBuilder.Build(Request(10m, -1m));
         negative.Should().Throw<ArgumentException>();
     }
