@@ -163,6 +163,20 @@ public sealed class AccountingPolicyVersionComparerTests
     }
 
     [Fact]
+    public void IntersectingScopesOfEqualRank_IdentifyResolutionTieOnlyForSharedPostings()
+    {
+        var baseline = Policy("v1", Jan1, null, [Rule("fill", TradeFill)]);
+        var candidate = Policy("v2", Jan1, null, [Rule("fill", TradeFill)]) with { FundProfileId = null, InstrumentId = "XYZ" };
+        AccountingPolicyVersionComparer.Compare(baseline, candidate).Findings.Should()
+            .ContainSingle(f => f.Code == "effective-window-tie" && f.Severity == AccountingPolicyComparisonSeverityDto.Critical);
+
+        var disjoint = candidate with { FundProfileId = "fund-b", InstrumentId = null };
+        AccountingPolicyVersionComparer.Compare(baseline, disjoint).Findings.Should().NotContain(f => f.Code == "effective-window-tie");
+        var narrower = candidate with { FundProfileId = "fund-a" };
+        AccountingPolicyVersionComparer.Compare(baseline, narrower).Findings.Should().NotContain(f => f.Code == "effective-window-tie");
+    }
+
+    [Fact]
     public void SameEffectiveDateAndDefaultFlag_IsACriticalResolutionTie()
     {
         var baseline = Policy("v1", Jan1, null, [Rule("fill", TradeFill)]);

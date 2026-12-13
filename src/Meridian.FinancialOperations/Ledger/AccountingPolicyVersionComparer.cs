@@ -102,7 +102,13 @@ public static class AccountingPolicyVersionComparer
         if (!SameScope(baseline, candidate))
         {
             findings.Add(new("scope-differs", AccountingPolicyComparisonSeverityDto.Info,
-                "The versions are scoped differently, so they can both remain in force for different postings. Effective-window checks were not applied."));
+                "The versions are scoped differently, so they can both remain in force for different postings."));
+            if (AccountingPolicyService.SameRank(baseline, candidate) && Overlaps(baseline, candidate)
+                && ScopesIntersect(baseline, candidate))
+            {
+                findings.Add(new("effective-window-tie", AccountingPolicyComparisonSeverityDto.Critical,
+                    "Both policies rank equally for postings matching both scopes. Resolution is ambiguous during the overlapping dates."));
+            }
             return;
         }
 
@@ -384,6 +390,16 @@ public static class AccountingPolicyVersionComparer
         => new(policy.PolicyId, policy.Version, policy.AccountingBasis, policy.EffectiveFrom, policy.EffectiveTo, policy.IsDefault,
             policy.RulePack?.RulePackId, policy.RulePack?.RulePackVersion, policy.RulePack?.Rules.Count ?? 0,
             policy.FundProfileId, policy.FundStructureNodeId, policy.InstrumentId, policy.SourceEventId);
+
+    private static bool ScopesIntersect(AccountingPolicyDto left, AccountingPolicyDto right)
+    {
+        static bool Compatible(string? a, string? b) => string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)
+            || string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        return Compatible(left.FundProfileId, right.FundProfileId) && Compatible(left.InstrumentId, right.InstrumentId)
+            && (left.FundStructureNodeId is null || right.FundStructureNodeId is null || left.FundStructureNodeId == right.FundStructureNodeId)
+            && (left.SourceEventId is null || right.SourceEventId is null || left.SourceEventId == right.SourceEventId);
+    }
 
     private static bool SameScope(AccountingPolicyDto left, AccountingPolicyDto right)
         => string.Equals(TextPrimitives.NormalizeOptional(left.FundProfileId), TextPrimitives.NormalizeOptional(right.FundProfileId), StringComparison.OrdinalIgnoreCase)
