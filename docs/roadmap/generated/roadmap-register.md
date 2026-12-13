@@ -3935,11 +3935,11 @@ W13-CONNECT-001: in_progress; health green; evidence in_progress. Registered 202
 | Priority | medium |
 | Owner lane | Strategy Analytics |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-13 |
 
 ### Current Summary
 
-W13-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor interop work merged without a roadmap item: LEAN broker fee schedules, an isolated NautilusTrader worker and cross-engine reconciliation (#4062), then limit and stop orders and LEAN fill-rule ports (#4075). Research evidence only; confers no execution authority.
+W13-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 for merged interop work: LEAN fee schedules, an isolated NautilusTrader worker and cross-engine reconciliation (#4062), limit and stop orders with LEAN fill-rule ports (#4075), then day and IOC time in force (assessment section 5d). Research evidence only; confers no execution authority.
 
 ### Status References
 
@@ -3948,6 +3948,7 @@ W13-INTEROP-001: in_progress; health green; evidence in_progress. Registered 202
 - Evidence: [docs/integrations/external-engine-interop.md](../../integrations/external-engine-interop.md)
 - Evidence: [tests/Meridian.Backtesting.Tests/Interop/CrossEngineReconciliationTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/CrossEngineReconciliationTests.cs)
 - Evidence: [tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs)
+- Evidence: [tests/Meridian.Backtesting.Tests/Interop/TimeInForceInteropTests.cs](../../../tests/Meridian.Backtesting.Tests/Interop/TimeInForceInteropTests.cs)
 
 
 ### Exit Criteria

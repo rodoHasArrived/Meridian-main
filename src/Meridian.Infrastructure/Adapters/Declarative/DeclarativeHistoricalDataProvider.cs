@@ -107,7 +107,7 @@ public sealed class DeclarativeInstrumentUnresolvedException(string message, Dec
 /// Every request stays on the definition's host, follows no redirects and is bounded by the
 /// definition's timeout, response size, page count, request budget and shared concurrency gate.
 /// </remarks>
-public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvider
+public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvider
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private const int MaxAcquisitionPages = 1000;
@@ -279,7 +279,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
                         throw Reject("The acquisition reached its total page limit before all requested sessions were acquired.", symbol, providerSymbol,
                             from, to, pages, rows.Count, "page-limit");
                     var url = BuildUrl(segment.ProviderSymbol, segment.From, segment.To, cursor);
-                    var bodyBytes = await FetchPageAsync(url, symbol, ct).ConfigureAwait(false);
+                    var bodyBytes = await FetchPageAsync(url, symbol, "declarative-bars", ct).ConfigureAwait(false);
                     pages++;
                     bytesReceived += bodyBytes.Length;
                     pageDigests.Add(Sha256Digest.Compute(bodyBytes));
@@ -394,12 +394,12 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
             _ => null
         };
 
-    private async Task<byte[]> FetchPageAsync(string url, string symbol, CancellationToken ct)
+    private async Task<byte[]> FetchPageAsync(string url, string symbol, string dataType, CancellationToken ct)
     {
         await _concurrencyGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            using var response = await ExecuteGetAsync(url, symbol, "declarative-bars", ct).ConfigureAwait(false);
+            using var response = await ExecuteGetAsync(url, symbol, dataType, ct).ConfigureAwait(false);
             var finalUri = response.RequestMessage?.RequestUri;
             if (finalUri is not null && !string.Equals(finalUri.Host, _spec.BaseUri.Host, StringComparison.OrdinalIgnoreCase))
                 throw new DeclarativeResponseRejectedException($"{Name} response came from '{finalUri.Host}', outside the definition's host.");
@@ -601,13 +601,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     /// </summary>
     private async Task<DeclarativeInstrumentMap> ResolveInstrumentMapAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
-        if (_windowSource is null)
-            return _instruments;
-
-        var external = await _windowSource.GetWindowsAsync(symbol, [_provenance.InstanceId, _spec.ConnectorId], ct).ConfigureAwait(false);
-        var diagnostics = new List<DeclarativeConnectorDiagnostic>();
-        var combined = _instruments.Combine(
-            external.Select(w => w with { CanonicalSymbol = symbol }), diagnostics);
+        var (combined, diagnostics) = await CombineInstrumentMapAsync(symbol, ct).ConfigureAwait(false);
         if (combined is not null)
             return combined;
 
@@ -619,6 +613,23 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
         if (_evidence is not null)
             await RetainEvidenceAsync(acquisition, []).ConfigureAwait(false);
         throw new DeclarativeResponseRejectedException(message, acquisition);
+    }
+
+    /// <summary>
+    /// Configured windows plus, when the instance loads them, external windows. Returns null with
+    /// diagnostics when the two conflict. Records nothing.
+    /// </summary>
+    private async Task<(DeclarativeInstrumentMap? Map, IReadOnlyList<DeclarativeConnectorDiagnostic> Diagnostics)> CombineInstrumentMapAsync(
+        string symbol, CancellationToken ct)
+    {
+        if (_windowSource is null)
+            return (_instruments, []);
+
+        var external = await _windowSource.GetWindowsAsync(symbol, [_provenance.InstanceId, _spec.ConnectorId], ct).ConfigureAwait(false);
+        var diagnostics = new List<DeclarativeConnectorDiagnostic>();
+        var combined = _instruments.Combine(
+            external.Select(w => w with { CanonicalSymbol = symbol }), diagnostics);
+        return (combined, diagnostics);
     }
 
     private sealed record PresentedSegment(string ProviderSymbol, DateOnly? From, DateOnly? To);
@@ -664,9 +675,20 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
     }
 
     internal string BuildUrl(string providerSymbol, DateOnly? from, DateOnly? to, string? cursor)
+        => BuildUrl(_spec.PathTemplate, _spec.QueryTemplate, _spec.RequestDateFormat, _spec.CursorParameter, providerSymbol, from, to, cursor);
+
+    private string BuildUrl(
+        string pathTemplate,
+        IReadOnlyList<KeyValuePair<string, string>> queryTemplate,
+        string requestDateFormat,
+        string? cursorParameter,
+        string providerSymbol,
+        DateOnly? from,
+        DateOnly? to,
+        string? cursor)
     {
-        var start = (from ?? new DateOnly(1970, 1, 1)).ToString(_spec.RequestDateFormat, CultureInfo.InvariantCulture);
-        var end = (to ?? DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime)).ToString(_spec.RequestDateFormat, CultureInfo.InvariantCulture);
+        var start = (from ?? new DateOnly(1970, 1, 1)).ToString(requestDateFormat, CultureInfo.InvariantCulture);
+        var end = (to ?? DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime)).ToString(requestDateFormat, CultureInfo.InvariantCulture);
         string FillRaw(string template) => template
             .Replace("{{symbol}}", providerSymbol, StringComparison.Ordinal)
             .Replace("{{startDate}}", start, StringComparison.Ordinal)
@@ -677,7 +699,7 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
             .Replace("{{endDate}}", Uri.EscapeDataString(end), StringComparison.Ordinal);
 
         var builder = new StringBuilder(_spec.BaseUri.GetLeftPart(UriPartial.Path).TrimEnd('/'));
-        builder.Append(Fill(_spec.PathTemplate));
+        builder.Append(Fill(pathTemplate));
         var separator = '?';
         void AppendQuery(string key, string value)
         {
@@ -685,11 +707,11 @@ public sealed class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvid
             separator = '&';
         }
 
-        foreach (var (key, value) in _spec.QueryTemplate)
+        foreach (var (key, value) in queryTemplate)
             // The whole value is encoded, so neither substituted nor literal text can add parameters.
             AppendQuery(key, Uri.EscapeDataString(FillRaw(value)));
         if (cursor is not null)
-            AppendQuery(_spec.CursorParameter!, Uri.EscapeDataString(cursor));
+            AppendQuery(cursorParameter!, Uri.EscapeDataString(cursor));
         if (_spec.AuthenticationType == DeclarativeAuthenticationType.Query && !string.IsNullOrEmpty(_secret))
             AppendQuery(_spec.AuthenticationName!, Uri.EscapeDataString(_secret));
 

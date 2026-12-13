@@ -703,6 +703,7 @@ public static class UiApiRoutes
     public const string ExportAnalysis = "/api/export/analysis";
     public const string ExportPreview = "/api/export/preview";
     public const string ExportFormats = "/api/export/formats";
+    public const string ExportUsageRights = "/api/export/usage-rights";
     public const string ExportQualityReport = "/api/export/quality-report";
     public const string ExportOrderflow = "/api/export/orderflow";
     public const string ExportIntegrity = "/api/export/integrity";
@@ -1288,9 +1289,12 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderDiscoverySavedScreens = "/api/workstation/strategy/builder/discovery/saved-screens";
     public const string WorkstationStrategyBuilderDiscoverySavedScreenById = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}";
     public const string WorkstationStrategyBuilderDiscoverySavedScreenRun = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}/run";
+    public const string WorkstationStrategyBuilderDiscoverySavedScreenMonitor = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}/monitor";
+    public const string WorkstationStrategyBuilderDiscoverySavedScreenReview = "/api/workstation/strategy/builder/discovery/saved-screens/{screenId}/review";
     public const string WorkstationStrategyBuilderPopulations = "/api/workstation/strategy/builder/discovery/populations";
     public const string WorkstationStrategyBuilderPopulationById = "/api/workstation/strategy/builder/discovery/populations/{populationId}";
     public const string WorkstationStrategyBuilderPopulationScan = "/api/workstation/strategy/builder/discovery/populations/{populationId}/scan";
+    public const string WorkstationStrategyBuilderPopulationReadiness = "/api/workstation/strategy/builder/discovery/populations/{populationId}/readiness";
     public const string WorkstationStrategyBuilderEconomicDatasets = "/api/workstation/strategy/builder/economic-datasets";
     public const string WorkstationStrategyBuilderEconomicDatasetByReceipt = "/api/workstation/strategy/builder/economic-datasets/{receiptSha256}";
     public const string WorkstationStrategyBuilderDividends = "/api/workstation/strategy/builder/dividends";

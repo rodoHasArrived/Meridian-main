@@ -670,6 +670,24 @@ class CheckAiInventoryTests(unittest.TestCase):
                 )
             )
 
+    def test_check_catalog_drift_reports_stale_wpf_language_in_skill_references(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write_ui_platform_policy_docs(root)
+            reference = ".agents/skills/meridian-code-review/references/architecture.md"
+            write(root / reference, "Meridian.Wpf/  # Deferred WPF desktop shell retained for compatibility\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            findings = check_ai_inventory.check_catalog_drift(root, inventory)
+
+            self.assertTrue(
+                any(
+                    finding.kind == "stale-operator-surface-language" and finding.path == reference
+                    for finding in findings
+                )
+            )
+
     def test_check_catalog_drift_allows_retained_wpf_operator_surface_language(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

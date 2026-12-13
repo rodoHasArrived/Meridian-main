@@ -44,6 +44,15 @@ public sealed class ExportRequest
     public DateTime EndDate { get; set; } = DateTime.UtcNow;
 
     /// <summary>
+    /// Intended use of the exported data: <c>research</c>, <c>backtest</c>, <c>display</c>,
+    /// <c>redistribution</c> or <c>valuation</c>. When set, each contributing provider's declared usage
+    /// rights are checked before anything is written, and an export whose rights are not established for
+    /// this use is refused. Null skips the check (callers that predate it).
+    /// </summary>
+    [JsonPropertyName("intendedUse")]
+    public string? IntendedUse { get; set; }
+
+    /// <summary>
     /// Output directory path.
     /// </summary>
     [JsonPropertyName("outputDirectory")]

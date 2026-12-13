@@ -18,6 +18,10 @@ export function routeForOperatorWorkItem(item: OperatorWorkItem): string {
       : undefined;
     return withOperatorWorkItemScope(appendRouteQuery(WORKSTATION_ROUTE_CATALOG.strategyPromotions, { runId: item.runId, brokerageEvidenceAccountId }), item);
   }
+  if (item.kind === "DiscoveryMembershipChange") {
+    // The item names a saved discovery screen; its explanations live in the builder's discovery panel.
+    return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
+  }
   const route = item.kind === "BrokerageSync"
     ? WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup
     : normalizeLocalWorkstationRoute(item.targetRoute)
@@ -57,6 +61,8 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
       return "Open execution controls";
     case "BrokerExecutionReconciliation":
       return "Review broker orders";
+    case "DiscoveryMembershipChange":
+      return "Review discovery screen";
   }
 }
 
@@ -95,6 +101,8 @@ function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): s
       return WORKSTATION_ROUTE_CATALOG.reportingReportPacks;
     case "ProviderTrustGate":
       return WORKSTATION_ROUTE_CATALOG.dataProviders;
+    case "DiscoveryMembershipChange":
+      return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
   }
 }
 

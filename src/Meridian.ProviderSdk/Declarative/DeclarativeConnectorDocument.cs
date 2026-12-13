@@ -124,6 +124,13 @@ public sealed record DeclarativeConnectorSpec
     public required string Currency { get; init; }
     /// <summary>Markets covered.</summary>
     public required IReadOnlyList<string> Markets { get; init; }
+    /// <summary>
+    /// Upstream source this provider redistributes; the connector ID unless the definition declares
+    /// one. Sources with the same lineage are one source when independent confirmations are counted.
+    /// </summary>
+    public required string UpstreamLineage { get; init; }
+    /// <summary>Corporate-action capability, when the definition declares one.</summary>
+    public DeclarativeCorporateActionsSpec? CorporateActions { get; init; }
 }
 
 /// <summary>Outcome of parsing and validating a definition document.</summary>
@@ -252,7 +259,12 @@ public static partial class DeclarativeConnectorDocument
         if (symbolCase is not ("upper" or "lower" or "preserve"))
             Add("symbol.case", "unsupported-value", "symbol.case must be upper, lower or preserve.");
 
-        // Capability
+        if (definition.UpstreamLineage is { } lineage && !IdentifierPattern().IsMatch(lineage))
+            Add("upstreamLineage", "invalid-identifier",
+                "upstreamLineage must be 2-48 lower-case letters, digits or hyphens naming the upstream source.");
+
+        // Capabilities
+        var corporateActions = definition.CorporateActions is null ? null : ValidateCorporateActions(definition.CorporateActions, d);
         var bars = definition.HistoricalBars;
         DeclarativeConnectorSpec? spec = null;
         if (bars is null)
@@ -299,7 +311,9 @@ public static partial class DeclarativeConnectorDocument
                     DateFormat = bars.Semantics!.DateFormat ?? "yyyy-MM-dd",
                     ExchangeTimeZone = parts.Zone,
                     Currency = bars.Semantics.Currency!.ToUpperInvariant(),
-                    Markets = (bars.Semantics.Markets ?? []).Select(static m => m.Trim().ToUpperInvariant()).Distinct().ToArray()
+                    Markets = (bars.Semantics.Markets ?? []).Select(static m => m.Trim().ToUpperInvariant()).Distinct().ToArray(),
+                    UpstreamLineage = definition.UpstreamLineage ?? definition.ConnectorId!.Trim(),
+                    CorporateActions = corporateActions
                 }
                 : null;
         }
@@ -380,13 +394,7 @@ public static partial class DeclarativeConnectorDocument
         if (!string.Equals(bars.Method ?? "GET", "GET", StringComparison.OrdinalIgnoreCase))
             Add($"{p}.method", "unsupported-value", "Only GET is supported: a read capability must not change provider state.");
 
-        var path = bars.Path;
-        if (string.IsNullOrWhiteSpace(path) || path[0] != '/' || path.Contains("//", StringComparison.Ordinal) ||
-            path.Contains("..", StringComparison.Ordinal) || path.IndexOfAny(['?', '#', '\\', '%', '@']) >= 0 ||
-            path.Contains("://", StringComparison.Ordinal))
-            Add($"{p}.path", "invalid-path", "path must be a relative path starting with '/', without '..', '//', '?', '#', '%', '@' or a scheme.");
-        else
-            ValidatePlaceholders(path, $"{p}.path", d);
+        ValidateRequestPath(bars.Path, $"{p}.path", d);
 
         foreach (var (key, value) in bars.Query ?? new())
         {
@@ -459,6 +467,16 @@ public static partial class DeclarativeConnectorDocument
         return rows is null || fields.Any(static x => x is null) || d.Count > 0
             ? null
             : new BarParts(rows, fields!, symbol, currency, cursor, basis, meaning, zone);
+    }
+
+    private static void ValidateRequestPath(string? path, string location, List<DeclarativeConnectorDiagnostic> d)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path[0] != '/' || path.Contains("//", StringComparison.Ordinal) ||
+            path.Contains("..", StringComparison.Ordinal) || path.IndexOfAny(['?', '#', '\\', '%', '@']) >= 0 ||
+            path.Contains("://", StringComparison.Ordinal))
+            d.Add(new(location, "invalid-path", "path must be a relative path starting with '/', without '..', '//', '?', '#', '%', '@' or a scheme."));
+        else
+            ValidatePlaceholders(path, location, d);
     }
 
     private static DeclarativeJsonPath? ParsePath(string? text, string location, List<DeclarativeConnectorDiagnostic> d)

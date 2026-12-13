@@ -92,8 +92,20 @@ historical resets require observed fixings. Source terms and curve versions must
 
 View permission permits calculation. Invalid requests return 400, missing subjects 404, and
 unavailable economic inputs return a 200 result with structured blockers and no cash events.
-Legacy projection routes do not change. A record declaring the new companion blocks legacy
+A record declaring the new companion blocks legacy
 calculated projection/amortization rather than allowing those consumers to ignore its economics.
+
+Omitting `rateScenario` selects `Base`. Supply one scenario per request. Supported names are
+`Base`, `Up100`, `Up200`, `Up300`, `Down100`, `Down200`, `Down300` and `Stress`; individual
+calculation methods can block a scenario whose economics they cannot project. The selected
+scenario is part of the retained request and can be inspected when the run is reopened.
+
+For the structured projection GET, omission of the `scenario` query parameter also selects
+`Base`. Names are case-insensitive. Defined numeric values remain accepted for compatibility.
+An empty value, unknown name or number, comma-separated list, or repeated query parameter
+returns HTTP 400 before the projection service is called. A provider response labeled with a
+different scenario yields a blocked projection with an empty schedule and the diagnostic
+`ProviderScenarioMismatch`.
 
 To retain a run, submit `{ "runId": "<uuid>", "projection": { ... } }` to
 `POST /api/security-master/{subjectId}/cashflow-projections/runs` or

@@ -29,6 +29,7 @@ public sealed partial class SecurityMasterCashFlowService
     {
         ArgumentNullException.ThrowIfNull(security);
         ArgumentNullException.ThrowIfNull(context);
+        EnsureDefinedScenario(scenario);
         var source = await _store.GetSourceAsync(security.SecurityId, ct).ConfigureAwait(false);
         if (source is null)
             return null;
@@ -60,12 +61,16 @@ public sealed partial class SecurityMasterCashFlowService
     public Task<SecurityCashFlowCalculationReceipt> EvaluateProjectionAsync(SecurityDetailDto security,
         SecurityCashFlowSourceDto source, StructuredCashFlowScenario scenario, BondCalculationContext context,
         CancellationToken ct = default)
-        => CaptureResolvedProjectionAsync(security, source, scenario, context, ct, retainReceipt: false);
+    {
+        EnsureDefinedScenario(scenario);
+        return CaptureResolvedProjectionAsync(security, source, scenario, context, ct, retainReceipt: false);
+    }
 
     public async Task<SecurityCashFlowCalculationReceipt?> CaptureProjectionAsync(
         Guid securityId, StructuredCashFlowScenario scenario, BondCalculationContext context, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        EnsureDefinedScenario(scenario);
         var source = await _store.GetSourceAsync(securityId, ct).ConfigureAwait(false);
         if (source is null)
             return null;

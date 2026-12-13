@@ -20,9 +20,8 @@ public sealed partial class ReportLedgerAmountProvenanceService(
             ?? throw new KeyNotFoundException("The retained report was not found in the selected scope.");
         if (manifest.AuthoritativeSource?.LedgerPopulation is null)
             return [];
-        ReportingCertifiedManifestValidation.Validate(manifest);
-        var population = ReportingLedgerPopulationSnapshot.Decode(manifest.AuthoritativeSource);
-        if (!MatchesManifestPopulation(manifest, population) || !ReportAmountBindingBuilder.TryReplayRetained(population, out var pack))
+        var population = ReportingLedgerPopulationSnapshot.ReadCertified(manifest);
+        if (!ReportAmountBindingBuilder.TryReplayRetained(population, out var pack))
             throw new ReportingGovernanceException("Retained generated amount bindings do not reproduce from the certified ledger population.");
         var rows = ReportAmountBindingBuilder.DescribeStatementRows(population, pack);
         var comparisons = IndexComparatives(population);
@@ -57,9 +56,8 @@ public sealed partial class ReportLedgerAmountProvenanceService(
         AmountPassportChangeDto? change = null;
         try
         {
-            ReportingCertifiedManifestValidation.Validate(manifest);
-            population = ReportingLedgerPopulationSnapshot.Decode(source);
-            if (!MatchesManifestPopulation(manifest, population) || !ReportAmountBindingBuilder.TryReplayRetained(population, out var pack))
+            population = ReportingLedgerPopulationSnapshot.ReadCertified(manifest);
+            if (!ReportAmountBindingBuilder.TryReplayRetained(population, out var pack))
                 throw new ReportingGovernanceException("Retained amount bindings no longer reproduce from the report snapshot.");
             var amounts = population.ReportAmounts.Where(candidate => candidate.AmountId == amountId).Take(2).ToArray();
             if (amounts.Length != 1 || amounts[0].Scope != scope)
@@ -210,10 +208,6 @@ public sealed partial class ReportLedgerAmountProvenanceService(
         return manifest is not null && manifest.Status != ReportingRunStatus.Failed
             && ReportAccessPolicyEvaluator.Evaluate(manifest, access).IsAccessible ? manifest : null;
     }
-
-    private static bool MatchesManifestPopulation(ReportingOutputManifest manifest, ReportingLedgerPopulationSnapshot population)
-        => Sha256Digest.FixedEquals(ReportingCertifiedManifestValidation.ComputeCertifiedRowsHash(manifest.CertifiedDatasetRows),
-            ReportingCertifiedManifestValidation.ComputeCertifiedRowsHash(population.DatasetRows));
 
     private static string? RebindSourceRoute(string? route, string subjectId, LedgerAmountScopeDto scope, string? hash)
     {
