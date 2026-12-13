@@ -1,11 +1,11 @@
 {
-  "total_files": 1156,
+  "total_files": 1157,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:ff2a8baeec65fee20bfc4a0f82607b80fa8bda7f0e7a39ba1c0b718d85cf0ae8",
+  "signal_digest": "sha256:65b2423a2284393b39b59954b27a2e923a56237a95c708f62e98b370d1d4daa0",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3050,6 +3050,13 @@
     },
     {
       "path": "docs/engineering/plans/security-master-integrity-implementation-plan.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/security-master-review-2026-12-13.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
