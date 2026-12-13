@@ -6,6 +6,7 @@ export * from "./types/account-oversight";
 export * from "./types/instrument-accounting";
 export * from "./types/brokerage-recovery";
 export * from "./types/close-preparation";
+export * from "./types/financial-value";
 export * from "./types/ledger-amount-proof";
 export * from "./types/ledger-tax-results";
 export * from "./types/lifecycle";

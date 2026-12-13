@@ -858,7 +858,7 @@ async function main() {
     selectedScenario = scenarioId ? scenarioSource.module.getScenario(scenarioId) : null;
     const selected = captureSelectors.length > 0 || !selectedScenario
       ? selectCaptures(allCaptures, captureSelectors)
-      : selectCaptures(allCaptures, [selectedScenario.previewPath]);
+      : selectCaptures(allCaptures, [new URL(selectedScenario.previewPath, "http://meridian.local").pathname]);
     captures = selected.map((capture) => selectedScenario ? scenarioCapture(capture, selectedScenario, scenarioSource.module) : capture);
   } catch (error) {
     await scenarioSource?.close();
@@ -925,7 +925,7 @@ async function main() {
     totalCaptureCount: allCaptures.length,
     maxAttemptsPerCapture: captureAttempts,
     scenario: selectedScenario?.id ?? null,
-    accountingScenario: selectedScenario?.id ?? "accounting.normal",
+    accountingScenario: selectedScenario?.id.startsWith("accounting.") ? selectedScenario.id : "accounting.normal",
     previewUrl: selectedScenario ? scenarioSource.module.scenarioPreviewUrl(selectedScenario) : null,
     strictApiRequests: flags.has("strict"),
     captures: results,

@@ -11,6 +11,23 @@ last_reviewed: 2026-10-28
 
 # src/Meridian.Ui/dashboard
 
+For financial evidence, use `isFinancialValue` and `formatFinancialValue` with an explicit money
+or quantity dimension. The helpers retain decimal scale, reject JSON numbers and distinguish
+unavailable, incomplete and stale values. Existing formatted labels remain display-only.
+
+The synthetic scenarios `integrity.large`, `integrity.partial`, `integrity.failed`,
+`integrity.denied`, `integrity.orders` and `integrity.quality-failed` run through the same
+fixture routes in Vitest and browser previews. For example, use
+`/workstation/portfolio?scenario=integrity.partial` in fixture mode. The test harness
+`installScenario` requires declared responses by default. Its optional `expectedRequests`
+checks method, path, query, order and count at restore time.
+
+Run `npm --prefix src/Meridian.Ui/dashboard run test -- integrity financial-value use-workstation-data.test`
+from the repository root. Phase 0 known defects have narrowly scoped `it.fails` assertions.
+Each must become an ordinary assertion when its numbered task lands. An expected failure
+means that the defect still reproduces. The financial transport helpers alone do not change
+existing screen calculations or execution behavior.
+
 Bond records in Security Master expose calculated analytics and a convention-migration preview
 under the existing Evidence detail tab. Operators supply dates and a clean price or annual yield;
 the browser displays server-calculated per-100 values, annual-fraction yields, projected payments,

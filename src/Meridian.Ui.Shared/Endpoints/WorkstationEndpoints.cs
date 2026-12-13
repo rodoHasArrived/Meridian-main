@@ -3448,7 +3448,30 @@ public static partial class WorkstationEndpoints
         return true;
     }
 
-    // PR-03: returns typed DTO instead of anonymous object
+    // The aggregate Positions view nets across accounts and drops ownership and
+    // contract multipliers. Use a single default paper snapshot for exact evidence.
+    // Scoped summaries and broker reads need their own authorized valuation source.
+    private static (decimal? Cash, IReadOnlyList<IPosition> Positions, bool IncludeExact) ReadPositionEvidence(
+        IPortfolioState? portfolio, HttpContext context)
+    {
+        if (portfolio is null)
+            return (null, [], false);
+
+        var scoped = context.Request.Query.ContainsKey("fundAccountId")
+            || context.Request.Query.ContainsKey("strategyId") || context.Request.Query.ContainsKey("entity");
+        if (!scoped && portfolio is PaperTradingPortfolio paper
+            && paper.GetAllAccountSnapshots() is [{ AccountId: PaperTradingPortfolio.DefaultAccountId } account]
+            && account.Positions.All(static position => position.OwnerQuantities.Count == 0))
+        {
+            return (account.Cash, account.Positions, true);
+        }
+
+        var positions = portfolio.Positions.Values.ToArray();
+        var includeExact = !scoped && portfolio is not (BrokeragePortfolioState or IMultiAccountPortfolioState)
+            && positions.All(static position => position.OwnerQuantities.Count == 0);
+        return (portfolio.Cash, positions, includeExact);
+    }
+
     private static async Task<WorkstationPortfolioPayload> BuildPortfolioPayloadAsync(HttpContext context)
     {
         var readService = context.RequestServices.GetService<StrategyRunReadService>();
@@ -3484,19 +3507,22 @@ public static partial class WorkstationEndpoints
         var totalPnl = realisedPnl + unrealisedPnl;
         var pnlTone = totalPnl >= 0m ? "success" : "warning";
 
+        var (cash, holdings, includeExact) = ReadPositionEvidence(portfolio, context);
         var metrics = new WorkstationMetricCard[]
         {
             new("portfolio-net-pnl", "Net P&L", FormatCurrency(totalPnl), totalPnl >= 0m ? "+session" : "-session", pnlTone),
-            new("portfolio-cash", "Cash", portfolio is not null ? FormatCurrency(portfolio.Cash) : "—", "0%", "default"),
+            new("portfolio-cash", "Cash", cash.HasValue ? FormatCurrency(cash.Value) : "—", "0%", "default",
+                WorkstationFinancialValueDto.FromDecimal(includeExact ? cash : null, "Cash",
+                    unavailableReason: portfolio is null ? "Portfolio unavailable" : "Scoped balance unavailable")),
             new("portfolio-value", "Portfolio Value", portfolio is not null ? FormatCurrency(portfolio.PortfolioValue) : "—", "0%", "default"),
             new("portfolio-runs", "Linked Runs", allRuns.Length.ToString(CultureInfo.InvariantCulture), "0%", "default")
         };
 
         // --- Positions (live mark drives MarkPrice / UnrealizedPnl / Exposure) ---
         WorkstationTradingPositionRow[] positions;
-        if (portfolio is not null && portfolio.Positions.Count > 0)
+        if (holdings.Count > 0)
         {
-            positions = portfolio.Positions.Values.Select(pos =>
+            positions = holdings.Select(pos =>
             {
                 var retainedMark = ResolveLiveMarkWithObservation(pos.Symbol, quoteCollector, tradeCollector);
                 var mark = retainedMark.Price;
@@ -3514,7 +3540,9 @@ public static partial class WorkstationEndpoints
                     MarkPrice: hasMark ? effectiveMark.ToString("F2", CultureInfo.InvariantCulture) : "—",
                     DayPnl: "—",
                     UnrealizedPnl: FormatCurrency(hasMark ? liveUnrealized : pos.UnrealizedPnl),
-                    Exposure: hasMark ? FormatCurrency(liveExposure) : "—");
+                    Exposure: hasMark ? FormatCurrency(liveExposure) : "—",
+                    QuantityValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(pos.ExactQuantity, "SignedQuantity") : null,
+                    ContractMultiplierValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(pos.ContractMultiplier, "ContractMultiplier") : null);
             }).ToArray();
         }
         else
@@ -3532,7 +3560,7 @@ public static partial class WorkstationEndpoints
 
         if (portfolio is not null)
         {
-            foreach (var pos in portfolio.Positions.Values)
+            foreach (var pos in holdings)
             {
                 var mark = ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector);
                 var px = mark.HasValue && mark.Value > 0m ? mark.Value : pos.AverageCostBasis;

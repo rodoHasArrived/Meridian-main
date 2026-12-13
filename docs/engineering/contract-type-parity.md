@@ -6,7 +6,10 @@
 
 The [checker](../../build/scripts/ci/check-contract-type-parity.py) compares the explicit
 [registry](../../build/config/contracts/type-parity-registry.json) on member names, outer
-nullability, and collection shape. It enforces 103 pairs and retains 37 review candidates.
+nullability, and collection shape. The registry includes 113 enforced pairs and 33 review candidates.
+The financial value, metric card and brokerage household account and position pairs use
+the same gate. `WorkstationFinancialValueContractTests` also checks host JSON against
+`financial-value.host.json` for decimal text, UTC observation and availability semantics.
 This is a structural source check; remaining exemptions are not a count of proven wire-contract
 defects.
 

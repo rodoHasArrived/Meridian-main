@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type {
   EvidenceStatus,
   OrderResult,
@@ -750,6 +751,7 @@ export interface MetricSnapshot {
   value: string;
   delta: string;
   tone: "default" | "success" | "warning" | "danger";
+  financialValue?: WorkstationFinancialValueDto | null;
 }
 
 

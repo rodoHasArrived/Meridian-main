@@ -30,8 +30,8 @@
       "id": "SRC-CONTRACTS",
       "path": "src/Meridian.Contracts",
       "readme": "src/Meridian.Contracts/README.md",
-      "readme_hash": "b1185c3efcfbe17c860f05bae3bc6a30e5462ca49c817eb36a2852cf18c81b37",
-      "source_hash": "89824ab015eda333105169da01f3b7c34649918977b354f6eaf4675208160507"
+      "readme_hash": "c6a3c2baf36c9e3a1027270dc5b40aac25ae9d90d36b438809bd0c909c3eeec0",
+      "source_hash": "e9ffd6568a38ce47d56af8f7903c7b5d0aaebfd9e0d25d16b8edcb1ffb00ad7f"
     },
     {
       "id": "SRC-CORE",
@@ -262,14 +262,14 @@
       "path": "src/Meridian.Ui",
       "readme": "src/Meridian.Ui/README.md",
       "readme_hash": "761f0e61c9dd9b615673c33ca1a34f580f0bd55079ac5f6cd7524427286a2931",
-      "source_hash": "8ee24fe25d804948adeee111174d47c47ef6204eb2b48c778dcb6813c36e7277"
+      "source_hash": "39e6ba9f26250e7b359630639b0c1ec9430f15aa8fcd5c96033dc2376c3b4c3f"
     },
     {
       "id": "SRC-UI-DASHBOARD",
       "path": "src/Meridian.Ui/dashboard",
       "readme": "src/Meridian.Ui/dashboard/README.md",
-      "readme_hash": "16217a29e9c742cb926e317109e7fcbd11ccd42224d0179f3c3e93a2f4bbddca",
-      "source_hash": "8ee24fe25d804948adeee111174d47c47ef6204eb2b48c778dcb6813c36e7277"
+      "readme_hash": "50b172f984044e19d2b55d2bd9c2402e7d5117fe95beb001168bf96a1fbab55e",
+      "source_hash": "39e6ba9f26250e7b359630639b0c1ec9430f15aa8fcd5c96033dc2376c3b4c3f"
     },
     {
       "id": "SRC-UI-SERVICES",
@@ -282,8 +282,8 @@
       "id": "SRC-UI-SHARED",
       "path": "src/Meridian.Ui.Shared",
       "readme": "src/Meridian.Ui.Shared/README.md",
-      "readme_hash": "a6a6e9c28c8d64ff5ed088aad3f2efa0bf699fd1bc825bad814f21393f16ed46",
-      "source_hash": "6d3fc0afac6452aa7de1b66a3ec11f30b6aba56352cec4aff7f60373c0e0f935"
+      "readme_hash": "3dca51aa35d8781473384ae4e46c947b4fcd2969dcd40e56016aca923ac436ba",
+      "source_hash": "02c66376014347bf1ed48e2d1271124eb2a0c3421ca7851453cc5f8775765757"
     },
     {
       "id": "SRC-WPF",

@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type { ClosePlanPreparationLineage } from "./close-preparation";
 import type {
   AccountingCashFlowSummary,
@@ -794,6 +795,9 @@ export interface BrokerageHouseholdAccount {
   positionCount: number;
   cashTransactionCount: number;
   warnings: string[];
+  cashValue?: WorkstationFinancialValueDto | null;
+  equityValue?: WorkstationFinancialValueDto | null;
+  buyingPowerValue?: WorkstationFinancialValueDto | null;
 }
 
 export interface BrokerageHouseholdPosition {
@@ -813,6 +817,11 @@ export interface BrokerageHouseholdPosition {
   description: string | null;
   positionId: string | null;
   currency: string | null;
+  quantityValue?: WorkstationFinancialValueDto | null;
+  averageEntryPriceValue?: WorkstationFinancialValueDto | null;
+  marketPriceValue?: WorkstationFinancialValueDto | null;
+  marketValueAmount?: WorkstationFinancialValueDto | null;
+  unrealizedPnlValue?: WorkstationFinancialValueDto | null;
 }
 
 export interface BrokerageHouseholdPortfolio {
@@ -1252,6 +1261,8 @@ export interface TradingPosition {
   dayPnl: string;
   unrealizedPnl: string;
   exposure: string;
+  quantityValue?: WorkstationFinancialValueDto | null;
+  contractMultiplierValue?: WorkstationFinancialValueDto | null;
 }
 
 export interface TradingOrder {

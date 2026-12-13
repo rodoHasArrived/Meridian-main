@@ -558,6 +558,14 @@ public sealed class BrokeragePortfolioSyncService
             }
         }
 
+        // An older projection may contain provider defaults for missing fields. Only
+        // snapshots that explicitly proved completeness can substantiate a zero balance.
+        static WorkstationFinancialValueDto SnapshotValue(
+            FundAccountBrokerageSyncActivityDto projection, decimal? value, string basis, string? currency = null)
+            => WorkstationFinancialValueDto.FromDecimal(
+                projection.PortfolioSnapshotComplete == true ? value : null, basis, currency,
+                unavailableReason: "Complete brokerage snapshot unavailable");
+
         var accounts = projections
             .OrderBy(static projection => projection.Link.AccountKind)
             .ThenBy(static projection => projection.Link.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -575,7 +583,10 @@ public sealed class BrokeragePortfolioSyncService
                 SyncedAt: projection.SyncedAt,
                 PositionCount: projection.Positions.Count,
                 CashTransactionCount: projection.CashTransactions.Count,
-                Warnings: projection.Status.Warnings))
+                Warnings: projection.Status.Warnings,
+                CashValue: SnapshotValue(projection, projection.Balance?.Cash, "Cash", projection.Balance?.Currency),
+                EquityValue: SnapshotValue(projection, projection.Balance?.Equity, "Equity", projection.Balance?.Currency),
+                BuyingPowerValue: SnapshotValue(projection, projection.Balance?.BuyingPower, "BuyingPower", projection.Balance?.Currency)))
             .ToArray();
         var positions = projections
             .SelectMany(static projection => projection.Positions.Select(position => new BrokerageHouseholdPositionDto(
@@ -593,7 +604,18 @@ public sealed class BrokeragePortfolioSyncService
                 Security: position.Security,
                 Description: position.Description,
                 PositionId: position.PositionId,
-                Currency: position.Currency)))
+                Currency: position.Currency,
+                QuantityValue: SnapshotValue(projection, position.Quantity, "SignedQuantity"),
+                AverageEntryPriceValue: SnapshotValue(projection, position.AverageEntryPrice, "AverageEntryPrice", position.Currency),
+                MarketPriceValue: SnapshotValue(projection, position.MarketPrice, "MarketPrice", position.Currency),
+                MarketValueAmount: SnapshotValue(projection, position.MarketValue, "MarketValue", position.Currency),
+                // Alpaca permits absent unrealized_pl in a complete snapshot. Its legacy
+                // decimal collapses absence into zero, so that zero has no independent proof.
+                UnrealizedPnlValue: position.UnrealizedPnl == 0m
+                    && string.Equals(projection.Link.ProviderId, "alpaca", StringComparison.OrdinalIgnoreCase)
+                    ? WorkstationFinancialValueDto.FromDecimal(null, "UnrealizedPnl", position.Currency,
+                        unavailableReason: "Provider did not distinguish missing P&L from zero")
+                    : SnapshotValue(projection, position.UnrealizedPnl, "UnrealizedPnl", position.Currency))))
             .OrderBy(static position => position.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var currency = accounts.Select(static account => account.Currency).FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value)) ?? "USD";
@@ -845,6 +867,7 @@ public sealed class BrokeragePortfolioSyncService
             SyncedAt: attemptedAt,
             RawSnapshotPath: rawPath,
             ProjectionPath: projectionPath,
+            PortfolioSnapshotComplete: portfolio is { IsComplete: true } && portfolio.CompletenessIssues is null or { Count: 0 },
             CorporateActions: activity?.CorporateActions?
                 .Select(static action => new FundAccountBrokerageCorporateActionDto(
                     EventId: action.EventId,

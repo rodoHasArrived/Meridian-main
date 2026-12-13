@@ -22,7 +22,8 @@ public sealed record WorkstationMetricCard(
     string Label,
     string Value,
     string Delta = "0%",
-    string Tone = "default");
+    string Tone = "default",
+    WorkstationFinancialValueDto? FinancialValue = null);
 /// <summary>
 /// Shared drill-in links attached to strategy, trading, and accounting run records.
 /// </summary>
@@ -333,7 +334,9 @@ public sealed record WorkstationTradingPositionRow(
     string DayPnl,
     string UnrealizedPnl,
     string Exposure,
-    MarkFreshnessAssessmentDto? MarkFreshness = null);
+    MarkFreshnessAssessmentDto? MarkFreshness = null,
+    WorkstationFinancialValueDto? QuantityValue = null,
+    WorkstationFinancialValueDto? ContractMultiplierValue = null);
 
 /// <summary>
 /// A single open-order row shown in the trading workstation orders table.

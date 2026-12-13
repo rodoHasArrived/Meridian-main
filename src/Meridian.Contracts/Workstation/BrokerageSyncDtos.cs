@@ -167,7 +167,10 @@ public sealed record BrokerageHouseholdAccountDto(
     DateTimeOffset SyncedAt,
     int PositionCount,
     int CashTransactionCount,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    WorkstationFinancialValueDto? CashValue = null,
+    WorkstationFinancialValueDto? EquityValue = null,
+    WorkstationFinancialValueDto? BuyingPowerValue = null);
 
 public sealed record BrokerageHouseholdPositionDto(
     Guid FundAccountId,
@@ -185,7 +188,12 @@ public sealed record BrokerageHouseholdPositionDto(
     string? Description = null,
     string? PositionId = null,
     string? Currency = null,
-    MarkFreshnessAssessmentDto? MarkFreshness = null);
+    MarkFreshnessAssessmentDto? MarkFreshness = null,
+    WorkstationFinancialValueDto? QuantityValue = null,
+    WorkstationFinancialValueDto? AverageEntryPriceValue = null,
+    WorkstationFinancialValueDto? MarketPriceValue = null,
+    WorkstationFinancialValueDto? MarketValueAmount = null,
+    WorkstationFinancialValueDto? UnrealizedPnlValue = null);
 
 public sealed record BrokerageHouseholdPortfolioDto(
     string ProviderId,
@@ -278,7 +286,8 @@ public sealed record FundAccountBrokerageSyncActivityDto(
     DateTimeOffset SyncedAt,
     string RawSnapshotPath,
     string ProjectionPath,
-    IReadOnlyList<FundAccountBrokerageCorporateActionDto>? CorporateActions = null);
+    IReadOnlyList<FundAccountBrokerageCorporateActionDto>? CorporateActions = null,
+    bool? PortfolioSnapshotComplete = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProviderLedgerReconciliationStatusDto>))]
 public enum ProviderLedgerReconciliationStatusDto

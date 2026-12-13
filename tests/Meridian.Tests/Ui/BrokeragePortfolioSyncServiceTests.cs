@@ -36,7 +36,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 .Returns(Task.FromResult(1));
             var (service, serviceProvider) = CreateService(
                 root,
-                new FixedPortfolioAdapter("alpaca"),
+                new FixedPortfolioAdapter("alpaca", complete: true, unrealizedPnl: 0m),
                 new FixedActivityAdapter("alpaca"),
                 includeSecurityLookup: true,
                 accountingSnapshotCapture: capture);
@@ -56,6 +56,12 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-SNAPSHOT", "ops-review"));
 
             status.Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+            var household = await service.GetHouseholdAsync("alpaca",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { fundAccountId }), CancellationToken.None);
+            var position = household.Positions.Single();
+            position.MarketValueAmount!.ExactValue.Should().Be("18750");
+            position.UnrealizedPnlValue!.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+            position.UnrealizedPnlValue.ExactValue.Should().BeNull();
             await capture.Received(1).CaptureBrokerageSyncAsync(
                 Arg.Is<FundAccountBrokerageSyncActivityDto>(projection =>
                     projection.FundAccountId == fundAccountId &&
@@ -99,6 +105,12 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-NO-SNAPSHOT", "ops-review"));
 
             status.Health.Should().Be(WorkstationBrokerageSyncHealth.Degraded);
+            var household = await service.GetHouseholdAsync("alpaca",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { fundAccountId }), CancellationToken.None);
+            var cash = household.Accounts.Single().CashValue!;
+            cash.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+            cash.ExactValue.Should().BeNull();
+            cash.Currency.Should().BeNull();
             await capture.DidNotReceive().CaptureBrokerageSyncAsync(
                 Arg.Any<FundAccountBrokerageSyncActivityDto>(),
                 Arg.Any<DateTimeOffset>(),
@@ -1070,15 +1082,17 @@ public sealed class BrokeragePortfolioSyncServiceTests
         }
     }
 
-    [Fact]
-    public async Task Scenario_RobinhoodThreeAccountLinks_BrokerageSyncPreservesAccountKindsAndHouseholdRollup()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Scenario_RobinhoodThreeAccountLinks_BrokerageSyncPreservesAccountKindsAndHouseholdRollup(bool complete)
     {
         var root = CreateTempRoot();
         try
         {
             var (service, serviceProvider) = CreateService(
                 root,
-                new FixedPortfolioAdapter("robinhood"),
+                new FixedPortfolioAdapter("robinhood", complete: complete),
                 new FixedActivityAdapter("robinhood"),
                 includeSecurityLookup: true);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -1145,6 +1159,23 @@ public sealed class BrokeragePortfolioSyncServiceTests
             household.TotalEquity.Should().Be(375000m);
             household.TotalCash.Should().Be(150000m);
             household.Positions.Should().HaveCount(3);
+            if (complete)
+            {
+                household.Accounts.Should().OnlyContain(a => a.CashValue!.ExactValue == "50000"
+                    && a.CashValue.Currency == "USD" && a.EquityValue!.ExactValue == "125000"
+                    && a.BuyingPowerValue!.ExactValue == "95000");
+                household.Positions.Should().OnlyContain(p => p.QuantityValue!.ExactValue == "100"
+                    && p.MarketPriceValue!.ExactValue == "187.50" && p.AverageEntryPriceValue!.ExactValue == "180"
+                    && p.MarketValueAmount!.ExactValue == "18750" && p.MarketValueAmount.Currency == "USD"
+                    && p.UnrealizedPnlValue!.ExactValue == "750");
+            }
+            else
+            {
+                household.Accounts.Should().OnlyContain(a => a.CashValue!.Availability == WorkstationFinancialAvailability.Unavailable
+                    && a.EquityValue!.ExactValue == null && a.BuyingPowerValue!.ExactValue == null);
+                household.Positions.Should().OnlyContain(p => p.QuantityValue!.ExactValue == null
+                    && p.MarketPriceValue!.ExactValue == null && p.MarketValueAmount!.ExactValue == null);
+            }
 
             var allowedAccountId = accountSpecs[0].AccountId;
             var scopedHousehold = await service.GetHouseholdAsync(
@@ -1447,7 +1478,8 @@ public sealed class BrokeragePortfolioSyncServiceTests
         }
     }
 
-    private sealed class FixedPortfolioAdapter(string providerId, DateTimeOffset? retrievedAt = null) : IBrokeragePortfolioSync
+    private sealed class FixedPortfolioAdapter(
+        string providerId, DateTimeOffset? retrievedAt = null, bool complete = false, decimal unrealizedPnl = 750m) : IBrokeragePortfolioSync
     {
         public string ProviderId { get; } = providerId;
 
@@ -1472,13 +1504,13 @@ public sealed class BrokeragePortfolioSyncServiceTests
                         180m,
                         187.50m,
                         18750m,
-                        750m,
+                        unrealizedPnl,
                         "equity",
                         Description: "Apple Inc.",
                         PositionId: "pos-aapl",
                         Currency: "USD")
                 ],
-                retrievedAt ?? DateTimeOffset.UtcNow));
+                retrievedAt ?? DateTimeOffset.UtcNow, IsComplete: complete));
         }
     }
 

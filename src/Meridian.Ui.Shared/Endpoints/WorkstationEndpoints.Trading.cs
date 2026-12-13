@@ -85,10 +85,11 @@ public static partial class WorkstationEndpoints
         // --- Positions (live execution layer when available) — PR-03: typed rows ---
         // Live marks (BBO mid → last trade → cost basis) drive MarkPrice, UnrealizedPnl,
         // and Exposure so operators see real-time PnL as quotes update.
+        var (_, holdings, includeExact) = ReadPositionEvidence(portfolio, context);
         WorkstationTradingPositionRow[] positions;
-        if (portfolio is not null && portfolio.Positions.Count > 0)
+        if (holdings.Count > 0)
         {
-            positions = portfolio.Positions.Values.Select(pos =>
+            positions = holdings.Select(pos =>
             {
                 var retainedMark = ResolveLiveMarkWithObservation(pos.Symbol, quoteCollector, tradeCollector);
                 var mark = retainedMark.Price ?? brokerPortfolio?.GetPosition(pos.Symbol).MarketPrice;
@@ -106,7 +107,9 @@ public static partial class WorkstationEndpoints
                     MarkPrice: hasMark ? effectiveMark.ToString("F2", CultureInfo.InvariantCulture) : "—",
                     DayPnl: "—",
                     UnrealizedPnl: FormatCurrency(hasMark ? liveUnrealized : pos.UnrealizedPnl),
-                    Exposure: hasMark ? FormatCurrency(liveExposure) : "—");
+                    Exposure: hasMark ? FormatCurrency(liveExposure) : "—",
+                    QuantityValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(pos.ExactQuantity, "SignedQuantity") : null,
+                    ContractMultiplierValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(pos.ContractMultiplier, "ContractMultiplier") : null);
             }).ToArray();
         }
         else
@@ -149,7 +152,7 @@ public static partial class WorkstationEndpoints
 
         if (portfolio is not null)
         {
-            foreach (var pos in portfolio.Positions.Values)
+            foreach (var pos in holdings)
             {
                 var mark = ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector);
                 var px = mark.HasValue && mark.Value > 0m ? mark.Value : pos.AverageCostBasis;
