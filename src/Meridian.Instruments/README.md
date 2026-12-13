@@ -45,6 +45,13 @@ legacy null/empty answers retain unavailable provenance and preserve the previou
 The outcome-bearing expiration and strike reads retain the same distinction for operator discovery;
 the original list-only methods preserve compatibility for existing consumers.
 
+The opt-in `QlNetBondScheduleCheck` rebuilds supported fixed coupon and at-maturity zero-coupon
+schedules. QLNet rolls raw boundaries using the declared calendars and advances positive lags
+from adjusted accrual ends. Nominal discount times use coupon units plus Actual/365 Fixed for
+late payments. The result compares dates, amounts, accrued interest, yield and price sensitivities
+without changing Meridian figures. Missing coverage, unsupported conventions and legacy calendar
+pricing return `NotComparable`. See [convention boundaries](../../docs/reference/third-party-components.md).
+
 Bond analytics identifies contractual maturity and every exactly tied governing issuer-call or
 maturity yield scenario; holder puts remain separate elections and do not determine yield to
 worst. General option-screen validation preserves resolved contract identities, signed delta,

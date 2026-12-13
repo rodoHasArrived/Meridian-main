@@ -17,6 +17,7 @@ export interface OptionObservationMetadata {
   receiptTimestamp: string; provenance: ProviderProvenanceSource;
   quote: OptionObservationComponent; underlying: OptionObservationComponent;
   trade?: OptionObservationComponent | null; day?: OptionObservationComponent | null;
+  dailyClose?: OptionsDecimal | null; previousClose?: OptionsDecimal | null; requestId?: string | null;
   responseStatus?: string | null; openInterestSourceDate?: string | null; contractReceiptTimestamp?: string | null;
   contractNativeId?: string | null; underlyingNativeId?: string | null; deliverables?: OptionDeliverableObservation[] | null;
   isDelayed?: boolean; isIndicative?: boolean;

@@ -33,13 +33,13 @@ namespace Meridian.Instruments.FixedIncome.Verification;
 /// </para>
 /// <para>
 /// Out of scope (reported as <see cref="BondPricingIndependentCheckStatus.NotComparable"/>): business-day
-/// adjusted or lagged schedules, long stubs, IMM or non-anchor rolls, compounded month-end anchors,
+/// adjusted ICMA accruals, long stubs, IMM or non-anchor rolls, compounded month-end anchors,
 /// day counts without a QLNet equivalent, simple-yield coupon bonds, and exercise scenarios.
 /// QLNet uses binary floating point; tolerances below are per measure and looser than Meridian's
 /// twelve-decimal rounding. Provenance: docs/reference/third-party-components.md.
 /// </para>
 /// </remarks>
-public sealed class QlNetBondScheduleCheck : IBondScheduleIndependentCheck
+public sealed partial class QlNetBondScheduleCheck : IBondScheduleIndependentCheck
 {
     public const string MethodDescription =
         "QLNet Schedule + FixedRateBond/ZeroCouponBond from declared terms (NullCalendar, Unadjusted); QLNet day counters and accrual; " +
@@ -63,15 +63,17 @@ public sealed class QlNetBondScheduleCheck : IBondScheduleIndependentCheck
         var version = QlNetBondPricingCheck.EngineVersion;
         if (ct.IsCancellationRequested)
             return BondScheduleIndependentCheckResult.Unavailable(engine, version, "The independent check was cancelled.");
-        if (!TryMapContract(input, out var plan, out var reason))
-            return BondScheduleIndependentCheckResult.NotComparable(engine, version, MethodDescription, reason!);
-
+        var method = NeedsCalendar(input.Spec) ? CalendarMethod : MethodDescription;
         var previous = Settings.evaluationDate();
         try
         {
+            if (!TryMapContract(input, out var plan, out var reason))
+                return BondScheduleIndependentCheckResult.NotComparable(engine, version, method, reason!);
             var settlement = ToQl(input.SettlementDate);
             // QLNet's evaluation date is thread-static; every call below also passes settlement explicitly.
             Settings.setEvaluationDate(settlement);
+            if (NeedsCalendar(input.Spec))
+                return CheckCalendarSchedule(input, plan, settlement, ct);
             var bond = plan.BuildBond();
             ct.ThrowIfCancellationRequested();
 
@@ -132,7 +134,7 @@ public sealed class QlNetBondScheduleCheck : IBondScheduleIndependentCheck
         {
             // QLNet reports precondition failures and non-bracketed solves through exceptions; an engine
             // refusal must never fail or alter the Meridian calculation.
-            return BondScheduleIndependentCheckResult.NotComparable(engine, version, MethodDescription,
+            return BondScheduleIndependentCheckResult.NotComparable(engine, version, method,
                 "QLNet refused the contract: " + ex.Message);
         }
         finally
@@ -146,7 +148,7 @@ public sealed class QlNetBondScheduleCheck : IBondScheduleIndependentCheck
         Func<Bond> BuildBond,
         DayCounter DiscountDayCounter,
         Compounding Compounding,
-        Frequency Frequency);
+        Frequency Frequency, Schedule? Grid = null);
 
     private static bool TryMapContract(BondScheduleIndependentCheckInput input, out ContractPlan plan, out string? reason)
     {
@@ -159,12 +161,16 @@ public sealed class QlNetBondScheduleCheck : IBondScheduleIndependentCheck
         var spec = input.Spec;
         if (spec.EffectiveDate != input.IssueDate || spec.TerminationDate != input.MaturityDate)
             return Fail("The declared schedule does not span issue to maturity.", out reason);
-        if (!IsUnadjusted(spec.AccrualAdjustment) || !IsUnadjusted(spec.PaymentAdjustment)
-            || !IsUnadjusted(spec.EffectiveDateAdjustment) || !IsUnadjusted(spec.TerminationDateAdjustment))
-            return Fail("Business-day adjusted schedules are not re-derived; the check builds unadjusted dates.", out reason);
-        if (spec.PaymentLagBusinessDays != 0)
-            return Fail("Payment lags are not re-derived.", out reason);
+        if (spec.PaymentLagBusinessDays is < 0 or > 3660 || (spec.PaymentLagBusinessDays > 0 && spec.PaymentAdjustment?.Calendar is null))
+            return Fail("Payment lag must be 0–3660 business days and positive lags require a calendar.", out reason);
+        if (!input.ZeroCoupon && input.DayCount == DayCountConvention.ActualActualIcma &&
+            (!IsUnadjusted(spec.AccrualAdjustment) || !IsUnadjusted(spec.EffectiveDateAdjustment) || !IsUnadjusted(spec.TerminationDateAdjustment)))
+            return Fail("Adjusted ICMA reference periods are not mapped.", out reason);
 
+        if (NeedsCalendar(spec) && input.Compatibility != BondEconomicsCompatibility.Current)
+            return Fail("Legacy calendar discounting is not mapped.", out reason);
+        if (NeedsCalendar(spec) && input.ZeroCoupon && spec.Tenor.Unit != ScheduleTenorUnit.Term)
+            return Fail("Calendar-adjusted zero coupons require an at-maturity tenor.", out reason);
         if (input.ZeroCoupon)
             return TryMapZero(input, out plan, out reason);
 
@@ -216,8 +222,8 @@ public sealed class QlNetBondScheduleCheck : IBondScheduleIndependentCheck
             QlBusinessDayConvention.Unadjusted, Face, issue, new NullCalendar(), null, null,
             QlBusinessDayConvention.Unadjusted, false);
         plan = input.Convention == BondYieldConvention.NominalPeriodic
-            ? new ContractPlan(Build, periodRatio, Compounding.Compounded, frequency)
-            : new ContractPlan(Build, new Actual365Fixed(), Compounding.Compounded, Frequency.Annual);
+            ? new ContractPlan(Build, periodRatio, Compounding.Compounded, frequency, schedule)
+            : new ContractPlan(Build, new Actual365Fixed(), Compounding.Compounded, Frequency.Annual, schedule);
         return true;
     }
 
@@ -257,6 +263,12 @@ public sealed class QlNetBondScheduleCheck : IBondScheduleIndependentCheck
                 ? (entry.Interest + amount, entry.Principal)
                 : (entry.Interest, entry.Principal + amount);
         }
+        return CompareAmounts(input, independent);
+    }
+
+    private static IReadOnlyList<BondScheduleFlowComparison> CompareAmounts(BondScheduleIndependentCheckInput input,
+        SortedDictionary<DateOnly, (decimal Interest, decimal Principal)> independent)
+    {
         var meridian = new SortedDictionary<DateOnly, (decimal Interest, decimal Principal)>();
         foreach (var flow in input.MeridianCashFlows)
         {
