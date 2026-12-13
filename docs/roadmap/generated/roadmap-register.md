@@ -3939,7 +3939,7 @@ W13-CONNECT-001: in_progress; health green; evidence in_progress. Registered 202
 
 ### Current Summary
 
-W13-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor interop work merged without a roadmap item: LEAN broker fee schedules, an isolated NautilusTrader worker and cross-engine reconciliation (#4062), then limit and stop orders and LEAN fill-rule ports (#4075). 2026-12-13: day and immediate-or-cancel time in force across the reference, native engine and NautilusTrader, with LEAN DayTimeInForce ported and the NautilusTrader venue's non-expiry of DAY orders pinned (interop assessment section 5d). Research evidence only; confers no execution authority.
+W13-INTEROP-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 for merged interop work: LEAN fee schedules, an isolated NautilusTrader worker and cross-engine reconciliation (#4062), limit and stop orders with LEAN fill-rule ports (#4075), then day and IOC time in force (assessment section 5d). Research evidence only; confers no execution authority.
 
 ### Status References
 
