@@ -1191,6 +1191,9 @@ public static class UiApiRoutes
     public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
     public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
     public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
+    public const string FundCapitalDistributionPreview = "/api/ledger/fund-capital/distribution/preview";
+    public const string FundCapitalInvestorStatementPreview = "/api/ledger/fund-capital/investor-statement/preview";
+    public const string FundCapitalInvestorStatementRestatementPreview = "/api/ledger/fund-capital/investor-statement/restatement/preview";
     public const string LedgerManualJournalEntryDrafts = "/api/ledger/journal-entry-workbench/drafts";
     public const string LedgerManualJournalEntryValidate = "/api/ledger/journal-entry-workbench/validate";
     public const string LedgerManualJournalEntrySubmitApproval = "/api/ledger/journal-entry-workbench/submit-approval";
