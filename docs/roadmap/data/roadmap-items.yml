@@ -4716,7 +4716,7 @@ items:
     health: green
     priority: medium
     evidence_posture: in_progress
-    status_note: "Registered 2026-12-11 to anchor interop work merged without a roadmap item: LEAN broker fee schedules, an isolated NautilusTrader worker and cross-engine reconciliation (#4062), then limit and stop orders and LEAN fill-rule ports (#4075). Research evidence only; confers no execution authority."
+    status_note: "Registered 2026-12-11 to anchor interop work merged without a roadmap item: LEAN broker fee schedules, an isolated NautilusTrader worker and cross-engine reconciliation (#4062), then limit and stop orders and LEAN fill-rule ports (#4075). 2026-12-13: day and immediate-or-cancel time in force across the reference, native engine and NautilusTrader, with LEAN DayTimeInForce ported and the NautilusTrader venue's non-expiry of DAY orders pinned (interop assessment section 5d). Research evidence only; confers no execution authority."
     decision_ids: []
     pr_references:
     - 4062
@@ -4736,4 +4736,6 @@ items:
         path: tests/Meridian.Backtesting.Tests/Interop/CrossEngineReconciliationTests.cs
       - type: test
         path: tests/Meridian.Backtesting.Tests/Interop/LimitFillConventionTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Backtesting.Tests/Interop/TimeInForceInteropTests.cs
+    last_reviewed: 2026-12-13

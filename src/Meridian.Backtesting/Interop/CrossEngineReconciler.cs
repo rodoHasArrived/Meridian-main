@@ -66,6 +66,9 @@ public static class CrossEngineReconciler
     /// </summary>
     private static readonly string[] Liquidity = [EngineAssumptionKeys.BarLiquidityConvention, EngineAssumptionKeys.ParticipationRate];
 
+    /// <summary>Time-in-force conventions decide whether a day or immediate order is still working when its price is reached.</summary>
+    private static readonly string[] TimeInForce = [EngineAssumptionKeys.DayTimeInForceConvention, EngineAssumptionKeys.ImmediateOrCancelConvention];
+
     private static readonly IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> ExplainedBy =
         new Dictionary<EngineDiscrepancyCategory, string[]>
         {
@@ -78,12 +81,12 @@ public static class CrossEngineReconciler
             [EngineDiscrepancyCategory.Position] =
             [
                 EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.LimitFillConvention,
-                EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention, .. Liquidity
+                EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention, .. TimeInForce, .. Liquidity
             ],
             [EngineDiscrepancyCategory.EndingCash] =
             [
                 EngineAssumptionKeys.FillConvention, EngineAssumptionKeys.LimitFillConvention,
-                EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention,
+                EngineAssumptionKeys.StopMarketFillConvention, EngineAssumptionKeys.StopLimitFillConvention, .. TimeInForce,
                 EngineAssumptionKeys.FeePerUnit, EngineAssumptionKeys.SlippageBps, EngineAssumptionKeys.Currency, .. Liquidity
             ],
             // Only a participation cap changes how much of a market order fills; the last-print rule
@@ -101,6 +104,20 @@ public static class CrossEngineReconciler
     private static readonly IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> StopMarketOrderExplainedBy = OrderLevel(EngineAssumptionKeys.StopMarketFillConvention);
 
     private static readonly IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> StopLimitOrderExplainedBy = OrderLevel(EngineAssumptionKeys.StopLimitFillConvention);
+
+    /// <summary>
+    /// For a day or immediate-or-cancel order, whether and when it fills follows its time-in-force
+    /// convention first (it decides which bars the order works on) and the price rule second; the
+    /// price on a bar both runs filled on follows the price rule first.
+    /// </summary>
+    private static Dictionary<EngineDiscrepancyCategory, string[]> WithTimeInForce(IReadOnlyDictionary<EngineDiscrepancyCategory, string[]> priceRule,
+        string timeInForceKey) => new()
+        {
+            [EngineDiscrepancyCategory.FillPrice] = [.. priceRule[EngineDiscrepancyCategory.FillPrice], timeInForceKey],
+            [EngineDiscrepancyCategory.FillTime] = [timeInForceKey, .. priceRule[EngineDiscrepancyCategory.FillTime]],
+            [EngineDiscrepancyCategory.MissingFill] = [timeInForceKey, .. priceRule[EngineDiscrepancyCategory.MissingFill]],
+            [EngineDiscrepancyCategory.ExtraFill] = [timeInForceKey, .. priceRule[EngineDiscrepancyCategory.ExtraFill]]
+        };
 
     private static Dictionary<EngineDiscrepancyCategory, string[]> OrderLevel(string key) => new()
     {
@@ -150,6 +167,7 @@ public static class CrossEngineReconciler
         }
 
         var orderType = ScenarioOrderType.Market;
+        var timeInForce = ScenarioTimeInForce.GoodTilCancelled;
 
         string? Attribute(EngineDiscrepancyCategory category)
         {
@@ -160,6 +178,13 @@ public static class CrossEngineReconciler
                 ScenarioOrderType.StopLimit => StopLimitOrderExplainedBy,
                 _ => null
             };
+            if (specific is not null && timeInForce != ScenarioTimeInForce.GoodTilCancelled && specific.ContainsKey(category))
+            {
+                specific = WithTimeInForce(specific, timeInForce == ScenarioTimeInForce.Day
+                    ? EngineAssumptionKeys.DayTimeInForceConvention
+                    : EngineAssumptionKeys.ImmediateOrCancelConvention);
+            }
+
             if (specific is not null && specific.TryGetValue(category, out var keys))
                 return keys.FirstOrDefault(differingAssumptions.Contains);
             // Liquidity conventions are characterised for market orders only; they never explain a
@@ -174,12 +199,13 @@ public static class CrossEngineReconciler
 
         var leftFills = Group(left.Fills);
         var rightFills = Group(right.Fills);
-        foreach (var key in leftFills.Keys.Union(rightFills.Keys).OrderBy(k => k.BarIndex).ThenBy(k => k.Side).ThenBy(k => k.Type).ThenBy(k => k.LimitPrice).ThenBy(k => k.StopPrice))
+        foreach (var key in leftFills.Keys.Union(rightFills.Keys).OrderBy(k => k.BarIndex).ThenBy(k => k.Side).ThenBy(k => k.Type).ThenBy(k => k.LimitPrice).ThenBy(k => k.StopPrice).ThenBy(k => k.TimeInForce))
         {
             orderType = key.Type;
+            timeInForce = key.TimeInForce;
             var subject = key.Type == ScenarioOrderType.Market
                 ? $"order at bar {key.BarIndex} ({key.Side.ToString().ToLowerInvariant()})"
-                : $"{TypeLabel(key.Type)} {key.Side.ToString().ToLowerInvariant()}"
+                : $"{TifLabel(key.TimeInForce)}{TypeLabel(key.Type)} {key.Side.ToString().ToLowerInvariant()}"
                   + (key.StopPrice is { } stop ? $" stop {Format(stop)}" : string.Empty)
                   + (key.LimitPrice is { } limit ? $" @ {Format(limit)}" : string.Empty)
                   + $" submitted at bar {key.BarIndex}";
@@ -210,6 +236,7 @@ public static class CrossEngineReconciler
         }
 
         orderType = ScenarioOrderType.Market;
+        timeInForce = ScenarioTimeInForce.GoodTilCancelled;
         foreach (var currency in left.EndingCash.Keys.Union(right.EndingCash.Keys, StringComparer.OrdinalIgnoreCase)
                      .Select(c => c.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal))
         {
@@ -244,10 +271,17 @@ public static class CrossEngineReconciler
         _ => type.ToString().ToLowerInvariant()
     };
 
-    private static Dictionary<(int BarIndex, ScenarioOrderSide Side, ScenarioOrderType Type, decimal? LimitPrice, decimal? StopPrice), FillGroup> Group(
+    private static string TifLabel(ScenarioTimeInForce timeInForce) => timeInForce switch
+    {
+        ScenarioTimeInForce.Day => "day ",
+        ScenarioTimeInForce.ImmediateOrCancel => "immediate-or-cancel ",
+        _ => string.Empty
+    };
+
+    private static Dictionary<(int BarIndex, ScenarioOrderSide Side, ScenarioOrderType Type, decimal? LimitPrice, decimal? StopPrice, ScenarioTimeInForce TimeInForce), FillGroup> Group(
         IReadOnlyList<NormalizedFill> fills)
         => fills
-            .GroupBy(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice, f.StopPrice))
+            .GroupBy(f => (f.SubmittedBarIndex, f.Side, f.OrderType, f.LimitPrice, f.StopPrice, f.TimeInForce))
             .ToDictionary(
                 g => g.Key,
                 g =>

@@ -1,0 +1,128 @@
+{
+  "schema": "meridian.engine-run-manifest/v1",
+  "provenance": "external-simulation-observation",
+  "runId": "synthetic.time-in-force-ladder.nautechsystems.nautilus-trader.20261213T031935810Z",
+  "scenario": {
+    "id": "synthetic.time-in-force-ladder",
+    "version": "1",
+    "contentHash": "3c9353ca68fa977a952585aa4861d3523cda5e7374c74d56a7578ad321a80933",
+    "synthetic": true,
+    "dataProvenance": "meridian:SyntheticEngineScenarios.TimeInForceLadder",
+    "instrument": "SYNTH",
+    "canonicalSecurityId": null,
+    "currency": "USD",
+    "startingCash": "100000",
+    "from": "2026-02-02",
+    "to": "2026-02-07"
+  },
+  "engine": {
+    "componentId": "nautechsystems.nautilus-trader",
+    "version": "1.231.0",
+    "adapterVersion": "1.4.0",
+    "license": "LGPL-3.0-or-later",
+    "mechanism": "IsolatedProcess",
+    "upstream": "https://github.com/nautechsystems/nautilus_trader"
+  },
+  "effectiveAssumptions": {
+    "accountType": "cash",
+    "currency": "USD",
+    "dayTimeInForceConvention": "day-expires-at-first-session-close-after-submission",
+    "feePerUnit": "0.01",
+    "fillConvention": "submission-bar-close",
+    "immediateOrCancelConvention": "ioc-at-submission-close-then-cancel",
+    "limitFillConvention": "submission-close-if-marketable-else-touch-at-limit",
+    "nautilus.barAdaptiveHighLowOrdering": "false",
+    "nautilus.barExecution": "true",
+    "nautilus.dayExpiryModel": "adapter-cancels-after-first-session-bar-after-submission",
+    "nautilus.iocModel": "venue-at-submission-against-last-close-then-cancel",
+    "nautilus.limitTimeInForce": "day,ioc",
+    "nautilus.liquidityConsumption": "false",
+    "nautilus.omsType": "NETTING",
+    "nautilus.probFillOnLimit": "1",
+    "nautilus.randomSeed": "0",
+    "nautilus.rejectStopOrders": "true",
+    "nautilus.stopTriggerType": "LAST_PRICE",
+    "nautilus.venueDayExpiry": "none-observed-1.231.0",
+    "slippageBps": "0",
+    "stopMarketFillConvention": "next-bar-touch-at-stop-gap-at-open"
+  },
+  "assumptionsHash": "1e926f6a76d5178c9a0a9976e3795f45427277f3cce34371046068f5eae01aba",
+  "reproducibilityKey": "8798c11987369307b5e6f416155f9d81d9cf7c50ea8246bb31a7126f4d06a2c6",
+  "status": "Completed",
+  "resultContentHash": "42ae0a1af41f74d0fb68d7c3b82d6654e2c1c6e7aa30153a2cac3d70d08803fc",
+  "fills": [
+    {
+      "submittedBarIndex": 0,
+      "orderType": "market",
+      "limitPrice": null,
+      "stopPrice": null,
+      "timeInForce": null,
+      "side": "buy",
+      "quantity": "300",
+      "price": "100.5",
+      "fee": "3",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-02-02T21:00:00.0000000\u002B00:00"
+    },
+    {
+      "submittedBarIndex": 0,
+      "orderType": "limit",
+      "limitPrice": "100.6",
+      "stopPrice": null,
+      "timeInForce": "ioc",
+      "side": "buy",
+      "quantity": "100",
+      "price": "100.5",
+      "fee": "1",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-02-02T21:00:00.0000000\u002B00:00"
+    },
+    {
+      "submittedBarIndex": 0,
+      "orderType": "limit",
+      "limitPrice": "99.8",
+      "stopPrice": null,
+      "timeInForce": "day",
+      "side": "buy",
+      "quantity": "100",
+      "price": "99.8",
+      "fee": "1",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+    },
+    {
+      "submittedBarIndex": 0,
+      "orderType": "stopmarket",
+      "limitPrice": null,
+      "stopPrice": "101.2",
+      "timeInForce": "day",
+      "side": "buy",
+      "quantity": "100",
+      "price": "101.2",
+      "fee": "1",
+      "feeCurrency": "USD",
+      "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+    }
+  ],
+  "endingCash": {
+    "USD": "39694"
+  },
+  "warnings": [
+    "day order O-20260202-210000-001-000-3 submitted at bar 0 was cancelled by the adapter after bar 1: its session ended (the venue does not expire DAY orders)",
+    "day order O-20260202-210000-001-000-5 submitted at bar 0 was cancelled by the adapter after bar 1: its session ended (the venue does not expire DAY orders)",
+    "4 order(s) did not fill completely: [{\u0027clientOrderId\u0027: \u0027O-20260202-210000-001-000-3\u0027, \u0027status\u0027: \u0027CANCELED\u0027, \u0027timeInForce\u0027: \u0027day\u0027}, {\u0027clientOrderId\u0027: \u0027O-20260202-210000-001-000-5\u0027, \u0027status\u0027: \u0027CANCELED\u0027, \u0027timeInForce\u0027: \u0027day\u0027}, {\u0027clientOrderId\u0027: \u0027O-20260202-210000-001-000-7\u0027, \u0027status\u0027: \u0027CANCELED\u0027, \u0027timeInForce\u0027: \u0027ioc\u0027}, {\u0027clientOrderId\u0027: \u0027O-20260202-210000-001-000-8\u0027, \u0027status\u0027: \u0027CANCELED\u0027, \u0027timeInForce\u0027: \u0027ioc\u0027}]"
+  ],
+  "unsupported": [],
+  "errors": [],
+  "againstReference": {
+    "left": "meridian.reference-calculation@1.4.0",
+    "right": "nautechsystems.nautilus-trader@1.231.0 (adapter 1.4.0)",
+    "bothCompleted": true,
+    "assumptionsComparable": true,
+    "agrees": true,
+    "unexplainedCount": 0,
+    "discrepancies": []
+  },
+  "runtime": ".NET 10.0.0; Ubuntu 24.04.5 LTS",
+  "recordedAtUtc": "2026-12-13T03:19:35.8105899\u002B00:00"
+}

@@ -22,7 +22,7 @@ namespace Meridian.Backtesting.Interop;
 /// </summary>
 public static class NativeScenarioRunner
 {
-    public const string AdapterVersion = "1.3.0";
+    public const string AdapterVersion = "1.4.0";
     private const string Source = "engine-scenario";
 
     /// <summary>The limit convention the native bar fill model implements for a conservatism setting.</summary>
@@ -134,7 +134,8 @@ public static class NativeScenarioRunner
                 fills.Add(new NormalizedFill(submitted.BarIndex,
                     fill.FilledQuantity > 0 ? ScenarioOrderSide.Buy : ScenarioOrderSide.Sell,
                     Math.Abs(fill.FilledQuantity), fill.FillPrice, fill.Commission,
-                    scenario.Instrument.Currency.ToUpperInvariant(), eventTime, fill.FillId.ToString("N"), submitted.Order.Type, submitted.Order.LimitPrice, submitted.Order.StopPrice));
+                    scenario.Instrument.Currency.ToUpperInvariant(), eventTime, fill.FillId.ToString("N"), submitted.Order.Type, submitted.Order.LimitPrice, submitted.Order.StopPrice,
+                    submitted.Order.TimeInForce));
             }
 
             var last = result.Snapshots.Count > 0 ? result.Snapshots[^1] : null;
@@ -172,6 +173,12 @@ public static class NativeScenarioRunner
 
                 if (filled < submitted.Order.Quantity)
                 {
+                    var outcome = submitted.Order.TimeInForce switch
+                    {
+                        ScenarioTimeInForce.Day => "before the day order expired",
+                        ScenarioTimeInForce.ImmediateOrCancel => "on its one bar; the immediate-or-cancel remainder was cancelled",
+                        _ => "before the scenario ended"
+                    };
                     var prices = string.Join(", ", new[]
                     {
                         submitted.Order.StopPrice is { } stop ? "stop " + CanonicalDecimal.Format(stop) : null,
@@ -180,7 +187,7 @@ public static class NativeScenarioRunner
                     var label = submitted.Order.Type == ScenarioOrderType.Limit ? "Limit" : submitted.Order.Type.ToString();
                     warnings.Add($"{label} {submitted.Order.Side.ToString().ToLowerInvariant()} at bar {submitted.BarIndex} "
                         + $"({prices}) filled {CanonicalDecimal.Format(filled)} of "
-                        + $"{CanonicalDecimal.Format(submitted.Order.Quantity)} before the scenario ended.");
+                        + $"{CanonicalDecimal.Format(submitted.Order.Quantity)} {outcome}.");
                 }
             }
 
@@ -198,7 +205,8 @@ public static class NativeScenarioRunner
             {
                 assumptions[EngineAssumptionKeys.LimitFillConvention] = LimitConventionFor(conservatism);
                 assumptions["meridian.fillConservatism"] = conservatism.ToString();
-                assumptions["meridian.limitTimeInForce"] = nameof(TimeInForce.GoodTilCancelled);
+                if (scenario.Orders.Any(o => o.Type == ScenarioOrderType.Limit && o.TimeInForce == ScenarioTimeInForce.GoodTilCancelled))
+                    assumptions["meridian.limitTimeInForce"] = nameof(TimeInForce.GoodTilCancelled);
             }
 
             if (scenario.HasStopMarketOrders)
@@ -208,8 +216,19 @@ public static class NativeScenarioRunner
             if (scenario.HasStopMarketOrders || scenario.HasStopLimitOrders)
             {
                 assumptions["meridian.fillConservatism"] = conservatism.ToString();
-                assumptions["meridian.stopTimeInForce"] = nameof(TimeInForce.GoodTilCancelled);
+                if (scenario.Orders.Any(o => o.Type != ScenarioOrderType.Market && o.Type != ScenarioOrderType.Limit
+                        && o.TimeInForce == ScenarioTimeInForce.GoodTilCancelled))
+                    assumptions["meridian.stopTimeInForce"] = nameof(TimeInForce.GoodTilCancelled);
             }
+
+            // Next-bar timing makes a day order signalled at session N's close work through session N+1
+            // (the day-end sweep in BacktestEngine), and an immediate order take bar N+1 alone.
+            if (scenario.HasDayOrders)
+                assumptions[EngineAssumptionKeys.DayTimeInForceConvention] = TimeInForceConventions.DayExpiresAtFirstSessionCloseAfterSubmission;
+            if (scenario.HasImmediateOrCancelOrders)
+                assumptions[EngineAssumptionKeys.ImmediateOrCancelConvention] = TimeInForceConventions.IocFirstBarAfterSubmissionThenCancel;
+            if (scenario.HasDayOrders || scenario.HasImmediateOrCancelOrders)
+                assumptions["meridian.fillConservatism"] = conservatism.ToString();
 
             if (maxParticipationRate > 0m)
             {
@@ -285,15 +304,21 @@ public static class NativeScenarioRunner
             {
                 var quantity = (long)order.Quantity;
                 var signed = order.Side == ScenarioOrderSide.Buy ? quantity : -quantity;
+                var timeInForce = order.TimeInForce switch
+                {
+                    ScenarioTimeInForce.Day => TimeInForce.Day,
+                    ScenarioTimeInForce.ImmediateOrCancel => TimeInForce.ImmediateOrCancel,
+                    _ => TimeInForce.GoodTilCancelled
+                };
                 var id = order.Type switch
                 {
                     ScenarioOrderType.Market => ctx.PlaceMarketOrder(scenario.Instrument.Symbol, signed),
                     ScenarioOrderType.Limit => ctx.PlaceOrder(new OrderRequest(scenario.Instrument.Symbol, signed, OrderType.Limit,
-                        LimitPrice: order.LimitPrice, TimeInForce: TimeInForce.GoodTilCancelled)),
+                        LimitPrice: order.LimitPrice, TimeInForce: timeInForce)),
                     ScenarioOrderType.StopMarket => ctx.PlaceOrder(new OrderRequest(scenario.Instrument.Symbol, signed, OrderType.StopMarket,
-                        StopPrice: order.StopPrice, TimeInForce: TimeInForce.GoodTilCancelled)),
+                        StopPrice: order.StopPrice, TimeInForce: timeInForce)),
                     ScenarioOrderType.StopLimit => ctx.PlaceOrder(new OrderRequest(scenario.Instrument.Symbol, signed, OrderType.StopLimit,
-                        LimitPrice: order.LimitPrice, StopPrice: order.StopPrice, TimeInForce: TimeInForce.GoodTilCancelled)),
+                        LimitPrice: order.LimitPrice, StopPrice: order.StopPrice, TimeInForce: timeInForce)),
                     _ => throw new InvalidOperationException($"Unsupported scenario order type {order.Type}.")
                 };
                 SubmittedByOrder[id] = (_barIndex, order);
