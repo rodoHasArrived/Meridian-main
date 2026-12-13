@@ -124,8 +124,8 @@ public sealed class StrategyBuilderDiscoveryStore
                 return null;
 
             var previous = saved.LastRun?.Members ?? [];
-            var before = previous.ToDictionary(m => m.IdentityKey, StringComparer.Ordinal);
-            var now = result.Rows.ToDictionary(row => row.IdentityKey, StringComparer.Ordinal);
+            var before = previous.ToDictionary(m => (m.IdentityKey, m.Symbol));
+            var now = result.Rows.ToDictionary(row => (row.IdentityKey, row.Symbol));
             var entered = new List<StrategyBuilderDiscoveryMembershipChange>();
             var left = new List<StrategyBuilderDiscoveryMembershipChange>();
             var unresolved = new List<StrategyBuilderDiscoveryMembershipChange>();
@@ -134,7 +134,7 @@ public sealed class StrategyBuilderDiscoveryStore
             foreach (var row in result.Rows)
             {
                 var state = new StrategyBuilderDiscoveryMemberState(row.IdentityKey, row.Symbol, row.Status, row.Shortlisted, row.Criteria, row.Restrictions);
-                before.TryGetValue(row.IdentityKey, out var prior);
+                before.TryGetValue((row.IdentityKey, row.Symbol), out var prior);
                 if (row.Status == StrategyBuilderDiscoveryStatus.NoData && prior is { Shortlisted: true })
                 {
                     unresolved.Add(new(row.IdentityKey, row.Symbol, [$"Could not be evaluated this time ({row.Quality.Findings.FirstOrDefault() ?? "no data"}); its previous standing is kept."]));
@@ -149,7 +149,7 @@ public sealed class StrategyBuilderDiscoveryStore
                     left.Add(new(row.IdentityKey, row.Symbol, Explain(prior, state, previous)));
             }
 
-            foreach (var prior in previous.Where(m => m.Shortlisted && !now.ContainsKey(m.IdentityKey)))
+            foreach (var prior in previous.Where(m => m.Shortlisted && !now.ContainsKey((m.IdentityKey, m.Symbol))))
             {
                 var successor = result.Rows.FirstOrDefault(row => row.Symbol.Equals(prior.Symbol, StringComparison.Ordinal));
                 left.Add(new(prior.IdentityKey, prior.Symbol,

@@ -212,6 +212,43 @@ public sealed class StrategyBuilderDiscoveryMonitorEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task MonitorPass_AliasesAreDistinct_AndInvalidPriorMembershipDoesNotBlockLaterScreens()
+    {
+        await WriteAsync("RISE", Rise);
+        await WriteAsync("OTHER", Rise);
+        var master = UsdMaster("RISE");
+        master.AddTickerAlias("RISE", "OTHER");
+        SetClockToDayAfter(_sessions[40]);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, master);
+        var client = app.GetTestClient();
+        foreach (var name in new[] { "First", "Second" })
+        {
+            var saved = await SaveAsync(client, name, TrendScreen() with { Symbols = ["RISE", "OTHER"] });
+            await PostAsync<StrategyBuilderDiscoverySavedScreen>(client, $"{Base}/discovery/saved-screens/{saved.ScreenId}/monitor",
+                new StrategyBuilderDiscoveryMonitorRequest(true));
+        }
+
+        var monitor = app.Services.GetRequiredService<StrategyBuilderDiscoveryMonitorService>();
+        (await monitor.RunDueAsync()).Ran.Should().Be(2);
+        var store = app.Services.GetRequiredService<StrategyBuilderDiscoveryStore>();
+        var first = (await store.ListMonitoredScreensAsync())[0];
+        var run = first.LastRun!;
+        run.Members.Select(m => m.Symbol).Should().BeEquivalentTo("RISE", "OTHER");
+        run.Members.Select(m => m.IdentityKey).Distinct().Should().ContainSingle();
+
+        // A duplicate of the same ticker and identity is corrupt, unlike two valid ticker aliases.
+        var invalid = first with { LastRun = run with { Members = [run.Members[0], run.Members[0]] } };
+        var path = Directory.GetFiles(_dataRoot, $"{first.ScreenId}.json", SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(invalid, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen));
+        SetClockToDayAfter(_sessions[41]);
+        var pass = await monitor.RunDueAsync();
+        pass.Failed.Should().Be(1);
+        pass.Ran.Should().Be(1);
+        (await GetScreenAsync(client, first.ScreenId)).History![0].Error.Should().NotBeNull();
+        (await monitor.RunDueAsync()).NotDue.Should().Be(2);
+    }
+
+    [Fact]
     public async Task MonitorPass_WhenCancelled_RecordsNothing()
     {
         await WriteAsync("RISE", Rise);
