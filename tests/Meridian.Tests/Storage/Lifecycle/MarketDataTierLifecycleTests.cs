@@ -4,7 +4,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage;
-using Meridian.Storage.Archival;
+using AtomicFileWriter = Meridian.Storage.Archival.AtomicFileWriter;
 using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Maintenance;
 using Meridian.Storage.Policies;
