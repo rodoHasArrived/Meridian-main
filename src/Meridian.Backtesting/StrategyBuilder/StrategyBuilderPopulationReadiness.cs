@@ -153,7 +153,7 @@ public static class StrategyBuilderPopulationReadiness
         {
             ct.ThrowIfCancellationRequested();
             var identity = await IdentityFindingsAsync(discovery, member, effective, ct).ConfigureAwait(false);
-            var history = await discovery.LoadAsync(member.Symbol, effective.To, effective.PriceBasis, effective.BarSource, int.MaxValue, ct).ConfigureAwait(false);
+            var history = await discovery.LoadAsync(member.Symbol, effective.To, effective.PriceBasis, effective.BarSource, int.MaxValue, ct, replayFrom: effective.From).ConfigureAwait(false);
             loaded.Add((member, history, identity));
         }
 
@@ -186,6 +186,8 @@ public static class StrategyBuilderPopulationReadiness
             "Coverage is measured against the dates on which any member has a bar, not against an exchange calendar: a session no member has is not counted as missing.",
             "Readiness concerns stored history only. It does not say whether a strategy suits an instrument, and it is not an investment recommendation."
         };
+        if (effective.WarmupBars > 0)
+            limitations.Add("The warm-up check measures available history only. Replay starts at the requested date with cold indicators and does not feed earlier bars to the strategy.");
         if (effective.PriceBasis == StrategyBuilderDiscoveryPriceBasis.AsTraded)
             limitations.Add("As-traded bars show a split as a price fall unless the backtest applies Security Master corporate actions.");
 
@@ -309,7 +311,7 @@ public static class StrategyBuilderPopulationReadiness
             if (warmup < request.WarmupBars)
             {
                 findings.Add(new("InsufficientWarmup", StrategyBuilderReadinessEffect.Blocks,
-                    $"{warmup.ToString(CultureInfo.InvariantCulture)} bars are stored before {request.From:yyyy-MM-dd}; {request.WarmupBars.ToString(CultureInfo.InvariantCulture)} are needed for indicators to be formed on the first day."));
+                    $"{warmup.ToString(CultureInfo.InvariantCulture)} bars are stored before {request.From:yyyy-MM-dd}; {request.WarmupBars.ToString(CultureInfo.InvariantCulture)} were requested for the history check."));
             }
 
             if (inWindow.Length >= 2)
@@ -352,7 +354,7 @@ public static class StrategyBuilderPopulationReadiness
         if (quality.RevisedSessions > 0)
         {
             findings.Add(new("RevisedSessions", StrategyBuilderReadinessEffect.Note,
-                $"{quality.RevisedSessions} sessions were stored more than once by the same source; the latest record of each is read."));
+                $"{quality.RevisedSessions} sessions were stored more than once by the same source; coverage counts each session once, but replay reads every stored revision in the window."));
         }
 
         var verdict = findings.Any(f => f.Effect == StrategyBuilderReadinessEffect.Blocks) ? StrategyBuilderReadinessVerdict.NotReady

@@ -88,6 +88,25 @@ public static class StrategyBuilderDiscoverySourceStability
     /// <summary>Most sources one check may compare: each is a full screen.</summary>
     public const int MaxSources = 4;
 
+    /// <summary>
+    /// The part of a complete check a research population keeps: each shortlisted member's
+    /// standing across the sources, in rank order. A member the check did not list is recorded as
+    /// not covered, never as stable.
+    /// </summary>
+    public static StrategyBuilderPopulationSourceCheck ForPopulation(StrategyBuilderDiscoveryStabilityResponse check, StrategyBuilderDiscoveryResponse screened)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        ArgumentNullException.ThrowIfNull(screened);
+        var rows = (check.Rows ?? []).ToDictionary(row => row.IdentityKey, StringComparer.Ordinal);
+        var members = (screened.Rows ?? []).Where(row => row.Shortlisted)
+            .Select(row => rows.TryGetValue(row.IdentityKey, out var found)
+                ? new StrategyBuilderPopulationMemberStability(row.IdentityKey, row.Symbol, found.Stability, found.Differences)
+                : new StrategyBuilderPopulationMemberStability(row.IdentityKey, row.Symbol, StrategyBuilderDiscoveryStability.NotCovered,
+                    ["The cross-check did not screen this security, so its standing across sources is unknown."]))
+            .ToArray();
+        return new StrategyBuilderPopulationSourceCheck(check.AsOf, check.CriteriaHash, check.Sources, members, check.Warnings ?? []);
+    }
+
     /// <summary>Screens <paramref name="request"/> once per source and compares the outcomes.</summary>
     /// <exception cref="OperationCanceledException">The check was cancelled; no partial result is returned.</exception>
     public static async Task<StrategyBuilderDiscoveryStabilityResponse> CheckAsync(

@@ -1228,7 +1228,8 @@ export type OperatorWorkItemKind =
   | "ExecutionControl"
   | "LedgerPeriodClose"
   | "BrokerExecutionReconciliation"
-  | "RunEvidenceGap";
+  | "RunEvidenceGap"
+  | "DiscoveryMembershipChange";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";
 export type TradingAcceptanceGateStatus = "Ready" | "ReviewRequired" | "Blocked" | "Unknown";

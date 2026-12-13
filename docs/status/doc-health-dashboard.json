@@ -1,11 +1,11 @@
 {
-  "total_files": 1157,
+  "total_files": 1161,
   "orphaned_count": 348,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 84,
-  "signal_digest": "sha256:629c17e9ed5e8d443b98842a3cb8b237a5e51c81940ddc9bd9bc63d46dba9844",
+  "signal_digest": "sha256:dfd91a278e0d928335d54c7da69337895bf9ecd744b1fd9ae7cec0d4d028b90d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2755,6 +2755,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-13.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3833,6 +3840,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/brokerage-account-sync.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/browser-workstation-installer.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3862,6 +3876,13 @@
     },
     {
       "path": "docs/operators/distributed-tracing.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/execution-evidence-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4422,6 +4443,13 @@
     },
     {
       "path": "docs/product/reviews/investment-discovery-review-2026-12-08.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/investment-discovery-review-2026-12-12.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

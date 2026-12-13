@@ -190,6 +190,58 @@ public static partial class WorkstationEndpoints
         .Produces(404)
         .Produces(501);
 
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDiscoverySavedScreenMonitor), async (string screenId, HttpContext context) =>
+        {
+            if (!HasPermission(context, UserPermission.ManageStrategies))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var (request, problem) = await ReadStrategyBuilderBodyAsync(context, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryMonitorRequest).ConfigureAwait(false);
+            if (request is null)
+                return problem!;
+            if (context.RequestServices.GetService<StrategyBuilderDiscoveryStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return Results.Unauthorized();
+
+            var scope = ResolveDesignerScope(context);
+            return await store.SetMonitorAsync(scope.TenantId!, scope.CompanyId!, screenId, request.Enabled, actor, context.RequestAborted).ConfigureAwait(false) is { } saved
+                ? Results.Json(saved, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen)
+                : StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved screen was not found.");
+        })
+        .WithName("SetStrategyBuilderDiscoverySavedScreenMonitor").RequirePermission(UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<StrategyBuilderDiscoverySavedScreen>(200)
+        .Produces(400)
+        .Produces(403)
+        .Produces(404)
+        .Produces(501);
+
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDiscoverySavedScreenReview), async (string screenId, HttpContext context) =>
+        {
+            if (!HasPermission(context, UserPermission.ManageStrategies))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var (request, problem) = await ReadStrategyBuilderBodyAsync(context, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoveryReviewRequest).ConfigureAwait(false);
+            if (request is null)
+                return problem!;
+            if (context.RequestServices.GetService<StrategyBuilderDiscoveryStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return Results.Unauthorized();
+
+            var scope = ResolveDesignerScope(context);
+            return await store.MarkReviewedAsync(scope.TenantId!, scope.CompanyId!, screenId, actor, request.Through, context.RequestAborted).ConfigureAwait(false) is { } saved
+                ? Results.Json(saved, StrategyBuilderJsonContext.Default.StrategyBuilderDiscoverySavedScreen)
+                : StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved screen was not found.");
+        })
+        .WithName("ReviewStrategyBuilderDiscoverySavedScreenRuns").RequirePermission(UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<StrategyBuilderDiscoverySavedScreen>(200)
+        .Produces(400)
+        .Produces(403)
+        .Produces(404)
+        .Produces(501);
+
         group.MapDelete(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDiscoverySavedScreenById), async (string screenId, HttpContext context) =>
         {
             if (!HasPermission(context, UserPermission.ManageStrategies))
@@ -268,8 +320,23 @@ public static partial class WorkstationEndpoints
 
             var symbols = result.Rows.Select(row => row.Symbol).ToArray();
             var effective = StrategyBuilderDiscoveryService.Effective(request.Screen, result.AsOf, symbols);
+
+            StrategyBuilderPopulationSourceCheck? sourceCheck = null;
+            if (request.CrossCheckSources)
+            {
+                // Same screen, same date, read once per source. The population keeps what each
+                // member's standing depended on; it does not choose a source.
+                var check = await StrategyBuilderDiscoverySourceStability.CheckAsync(
+                    service, new StrategyBuilderDiscoveryStabilityRequest(effective, request.Sources), ct).ConfigureAwait(false);
+                if (check.Rows is null)
+                    return StrategyBuilderProblem(StatusCodes.Status409Conflict, $"The shortlist could not be cross-checked against each source, so it was not frozen: {check.Error}");
+                if (!check.Complete)
+                    return StrategyBuilderProblem(StatusCodes.Status409Conflict, "Some candidates could not be read under some source, so the cross-check is not complete and the shortlist was not frozen.");
+                sourceCheck = StrategyBuilderDiscoverySourceStability.ForPopulation(check, result);
+            }
+
             var scope = ResolveDesignerScope(context);
-            var population = await store.CreatePopulationAsync(scope.TenantId!, scope.CompanyId!, actor, request.Name, effective, result, ct).ConfigureAwait(false);
+            var population = await store.CreatePopulationAsync(scope.TenantId!, scope.CompanyId!, actor, request.Name, effective, result, sourceCheck, ct).ConfigureAwait(false);
             return population is null
                 ? StrategyBuilderProblem(StatusCodes.Status409Conflict, $"At most {StrategyBuilderDiscoveryStore.MaxPopulations} research populations can be kept.")
                 : Results.Json(population, StrategyBuilderJsonContext.Default.StrategyBuilderResearchPopulation);

@@ -12,10 +12,12 @@ import {
   getStrategyBuilderDiscoveryPortfolioContext,
   getStrategyBuilderDiscoverySavedScreens,
   getStrategyBuilderPopulations,
+  reviewStrategyBuilderDiscoveryScreenRuns,
   runStrategyBuilderDiscoveryScreen,
   runStrategyBuilderDiscoverySavedScreen,
   saveStrategyBuilderDiscoveryScreen,
-  scanStrategyBuilderPopulation
+  scanStrategyBuilderPopulation,
+  setStrategyBuilderDiscoveryMonitor
 } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import { utcToday } from "@/lib/local-date";
@@ -46,7 +48,7 @@ import {
 } from "@/screens/strategy-builder-discovery.view-model";
 import { planWarmupBars } from "@/screens/strategy-builder-population-readiness";
 
-export type DiscoveryActivity = "screening" | "comparing" | "checking-sources" | "relating-holdings" | "saving" | "running" | "freezing" | "backtesting" | "checking-readiness" | "deleting";
+export type DiscoveryActivity = "screening" | "comparing" | "checking-sources" | "relating-holdings" | "saving" | "running" | "monitoring" | "reviewing" | "freezing" | "backtesting" | "checking-readiness" | "deleting";
 
 export interface DiscoveryNotice {
   tone: "success" | "info" | "danger";
@@ -74,9 +76,16 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
   const [savedRun, setSavedRun] = useState<StrategyBuilderDiscoverySavedRun | null>(null);
   const [populations, setPopulations] = useState<StrategyBuilderResearchPopulation[] | null>(null);
   const [populationScan, setPopulationScan] = useState<StrategyBuilderPopulationScanResponse | null>(null);
-  const [readiness, setReadiness] = useState<StrategyBuilderPopulationReadinessResponse | null>(null);
+  const [checked, setChecked] = useState<{
+    response: StrategyBuilderPopulationReadinessResponse;
+    settings: DiscoverySeam["checkedBacktestRequest"];
+    warmup: string;
+  } | null>(null);
   /** Bars a readiness check requires before the backtest window; blank for none. */
   const [warmupBars, setWarmupBars] = useState("");
+  // The builder memoizes the request callback on the form and strategy definition.
+  // Keep the original inputs with the response, even if a previous check finishes late.
+  const readiness = checked?.settings === checkedBacktestRequest && checked.warmup === warmupBars ? checked.response : null;
   const [listError, setListError] = useState<string | null>(null);
   const [stability, setStability] = useState<StrategyBuilderDiscoveryStabilityResponse | null>(null);
   const [sourceOptions, setSourceOptions] = useState<string[]>([]);
@@ -85,6 +94,8 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
   /** Issuer limit as a percentage of gross exposure; blank for none. */
   const [issuerLimit, setIssuerLimit] = useState("");
   const [flagHeld, setFlagHeld] = useState(false);
+  /** Freeze with a source cross-check kept on the population. */
+  const [crossCheckOnFreeze, setCrossCheckOnFreeze] = useState(false);
 
   const plan = useMemo(() => planDiscovery(form), [form]);
 
@@ -228,6 +239,27 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     }, "The saved screen could not be run.");
   }, [form.asOf, refreshLists, run]);
 
+  const setMonitored = useCallback((screenId: string, enabled: boolean) => {
+    void run("monitoring", async () => {
+      const saved = await setStrategyBuilderDiscoveryMonitor(screenId, enabled);
+      setNotice({
+        tone: "success",
+        text: enabled
+          ? `"${saved.name}" is rerun once a day as of the previous day. Changes to its shortlist appear in the operator inbox; nothing is ordered.`
+          : `"${saved.name}" is no longer rerun daily.`
+      });
+      await refreshLists();
+    }, "Monitoring could not be changed.");
+  }, [refreshLists, run]);
+
+  const markReviewed = useCallback((screenId: string, through: string) => {
+    void run("reviewing", async () => {
+      const saved = await reviewStrategyBuilderDiscoveryScreenRuns(screenId, through);
+      setNotice({ tone: "success", text: `Marked the runs of "${saved.name}" reviewed.` });
+      await refreshLists();
+    }, "The runs could not be marked reviewed.");
+  }, [refreshLists, run]);
+
   const removeSaved = useCallback((screenId: string) => {
     void run("deleting", async () => {
       await deleteStrategyBuilderDiscoverySavedScreen(screenId);
@@ -239,11 +271,19 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
   const freeze = useCallback((name: string) => {
     if (!resultRequest) return;
     void run("freezing", async () => {
-      const population = await createStrategyBuilderPopulation(name, resultRequest);
-      setNotice({ tone: "success", text: `Froze "${population.name}": ${population.members.length} members as of ${population.screen.asOf}.` });
+      const population = await createStrategyBuilderPopulation(name, resultRequest, {
+        crossCheckSources: crossCheckOnFreeze,
+        ...(crossCheckOnFreeze && selectedSources.length >= 2 ? { sources: selectedSources } : {})
+      });
+      const dependent = population.sourceCheck?.members.filter((member) => member.stability === "DependsOnSource").length ?? 0;
+      setNotice({
+        tone: "success",
+        text: `Froze "${population.name}": ${population.members.length} members as of ${population.screen.asOf}.`
+          + (population.sourceCheck ? ` Cross-checked against ${population.sourceCheck.sources.join(", ")}: ${dependent === 1 ? "1 member depends" : `${dependent} members depend`} on the source.` : "")
+      });
       await refreshLists();
     }, "The shortlist could not be frozen.");
-  }, [refreshLists, resultRequest, run]);
+  }, [crossCheckOnFreeze, refreshLists, resultRequest, run, selectedSources]);
 
   const warmupPlan = useMemo(() => planWarmupBars(warmupBars), [warmupBars]);
 
@@ -258,13 +298,20 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
       setNotice({ tone: "danger", text: warmupPlan.error ?? "Warm-up is not valid." });
       return;
     }
+    if (readyOnly && (!readiness || readiness.populationId !== populationId
+      || readiness.request.from !== backtest.from || readiness.request.to !== backtest.to
+      || (readiness.request.warmupBars ?? 0) !== warmupPlan.bars || (backtest.barSources?.length ?? 0) > 1
+      || (readiness.request.barSource ?? null) !== (backtest.barSources?.[0] ?? null))) {
+      setNotice({ tone: "danger", text: "Check readiness again for the current backtest settings." });
+      return;
+    }
     const gate = readyOnly ? { excludeNotReady: true, warmupBars: warmupPlan.bars } : {};
     void run("backtesting", async () => {
       const response = await scanStrategyBuilderPopulation(populationId, { backtest, ...gate });
       if (response.scan.error) setNotice({ tone: "danger", text: response.scan.error });
       setPopulationScan(response);
     }, "The population could not be backtested.");
-  }, [checkedBacktestRequest, run, warmupPlan]);
+  }, [checkedBacktestRequest, run, warmupPlan, readiness]);
 
   /** Checks each member's stored as-traded history against the backtest window in the builder's settings. */
   const checkReadiness = useCallback((populationId: string) => {
@@ -285,9 +332,9 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     void run("checking-readiness", async () => {
       const response = await checkStrategyBuilderPopulationReadiness(populationId, request);
       if (response.error) setNotice({ tone: "danger", text: response.error });
-      setReadiness(response.error ? null : response);
+      setChecked(response.error ? null : { response, settings: checkedBacktestRequest, warmup: warmupBars });
     }, "Readiness could not be checked.");
-  }, [checkedBacktestRequest, run, warmupPlan]);
+  }, [checkedBacktestRequest, run, warmupPlan, warmupBars]);
 
   const sendToUniverseScan = useCallback((population: StrategyBuilderResearchPopulation) => {
     listInUniverseScan(population.members.map((member) => member.symbol));
@@ -300,8 +347,8 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     selected, toggleSelected, comparison, compare,
     stability, sourceOptions, selectedSources, toggleSource, checkSources,
     portfolio, relateHoldings, issuerLimit, setIssuerLimit, issuerLimitPlan, flagHeld, setFlagHeld,
-    savedScreens, savedRun, save, runSaved, removeSaved,
-    populations, populationScan, freeze, backtestPopulation, sendToUniverseScan,
+    savedScreens, savedRun, save, runSaved, removeSaved, setMonitored, markReviewed,
+    populations, populationScan, freeze, crossCheckOnFreeze, setCrossCheckOnFreeze, backtestPopulation, sendToUniverseScan,
     readiness, checkReadiness, warmupBars, setWarmupBars, warmupPlan,
     listError
   };

@@ -122,6 +122,25 @@ describe("population research readiness", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it("withdraws a readiness report when the warm-up or backtest window changes", async () => {
+    const user = userEvent.setup();
+    vi.mocked(checkStrategyBuilderPopulationReadiness).mockResolvedValue(readiness);
+    const seam = { checkedBacktestRequest: vi.fn(() => backtest), listInUniverseScan: vi.fn() };
+    const { rerender } = render(<Harness seam={seam} />);
+    const warmup = await screen.findByLabelText("Warm-up bars needed before the backtest window (readiness)");
+    await user.type(warmup, "30");
+    await user.click(screen.getByRole("button", { name: "Check readiness for the backtest window" }));
+    await screen.findByTestId("discovery-population-readiness");
+    await user.clear(warmup);
+    expect(screen.queryByTestId("discovery-population-readiness")).toBeNull();
+    await user.type(warmup, "30");
+    await user.click(screen.getByRole("button", { name: "Check readiness for the backtest window" }));
+    await screen.findByTestId("discovery-population-readiness");
+    rerender(<Harness seam={{ ...seam, checkedBacktestRequest: () => ({ ...backtest, from: "2016-04-01" }) }} />);
+    expect(screen.queryByTestId("discovery-population-readiness")).toBeNull();
+    expect(scanStrategyBuilderPopulation).not.toHaveBeenCalled();
+  });
+
   it("keeps the ordinary backtest ungated, and refuses a warm-up that is not a whole number before calling the service", async () => {
     const user = userEvent.setup();
     vi.mocked(scanStrategyBuilderPopulation).mockResolvedValue({

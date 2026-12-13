@@ -1642,6 +1642,30 @@ export interface StrategyBuilderDiscoveryMembershipChange {
   explanation: string[];
 }
 
+export type StrategyBuilderDiscoveryRunTrigger = "Manual" | "Scheduled";
+
+/** One run, or failed attempt, in a saved screen's history. */
+export interface StrategyBuilderDiscoveryRunHistoryEntry {
+  ranAt: string;
+  asOf: string;
+  trigger: StrategyBuilderDiscoveryRunTrigger;
+  criteriaHash?: string | null;
+  shortlisted: number;
+  complete: boolean;
+  firstRun: boolean;
+  entered: StrategyBuilderDiscoveryMembershipChange[];
+  left: StrategyBuilderDiscoveryMembershipChange[];
+  unresolved: StrategyBuilderDiscoveryMembershipChange[];
+  error?: string | null;
+}
+
+export interface StrategyBuilderDiscoveryMonitor {
+  tenantId: string;
+  companyId: string;
+  enabledBy: string;
+  enabledAt: string;
+}
+
 export interface StrategyBuilderDiscoverySavedScreen {
   screenId: string;
   name: string;
@@ -1649,6 +1673,10 @@ export interface StrategyBuilderDiscoverySavedScreen {
   savedBy: string;
   screen: StrategyBuilderDiscoveryRequest;
   lastRun?: { ranAt: string; asOf: string; criteriaHash: string } | null;
+  monitor?: StrategyBuilderDiscoveryMonitor | null;
+  history?: StrategyBuilderDiscoveryRunHistoryEntry[] | null;
+  reviewedThrough?: string | null;
+  reviewedBy?: string | null;
 }
 
 export interface StrategyBuilderDiscoverySavedRun {
@@ -1670,6 +1698,22 @@ export interface StrategyBuilderPopulationMember {
   metrics: StrategyBuilderDiscoveryMetricValue[];
 }
 
+export interface StrategyBuilderPopulationMemberStability {
+  identityKey: string;
+  symbol: string;
+  stability: StrategyBuilderDiscoveryStability;
+  differences: string[];
+}
+
+/** The source cross-check kept with a population when it was frozen. */
+export interface StrategyBuilderPopulationSourceCheck {
+  asOf: string;
+  criteriaHash: string;
+  sources: string[];
+  members: StrategyBuilderPopulationMemberStability[];
+  warnings: string[];
+}
+
 export interface StrategyBuilderResearchPopulation {
   populationId: string;
   name: string;
@@ -1680,6 +1724,7 @@ export interface StrategyBuilderResearchPopulation {
   members: StrategyBuilderPopulationMember[];
   contentHash: string;
   limitations: string[];
+  sourceCheck?: StrategyBuilderPopulationSourceCheck | null;
 }
 
 export interface StrategyBuilderPopulationScanRequest {

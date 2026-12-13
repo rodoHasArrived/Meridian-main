@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-10
+**Reviewed:** 2026-12-13
 
 Task-oriented entry points for the things people most often want to do with Meridian. Each
 workflow gives a starting point, prerequisites and links to the owning procedure. Run the source
@@ -27,9 +27,13 @@ flowchart LR
         H --> B[Run a backtest]
         B --> S[Promote to paper]
     end
+    subgraph Trading
+        A[Sync a broker account] --> E[Review execution evidence]
+    end
     subgraph Operations
         I[Import a statement] --> R[Reconcile and work breaks]
         R --> L[Review the ledger]
+        M[Check marks] --> L
         L --> G[Produce a governed report]
     end
 ```
@@ -114,11 +118,31 @@ bases can distort returns around corporate actions. Treat a missing expected tra
 
 ## 4. Run a backtest
 
-Backtests run from the workstation **Strategy** area and through the HTTP API; there is no
-dedicated CLI option. The seeded demo includes a completed paper strategy run to inspect.
+Backtests run from the workstation **Strategy** area (`/strategy/builder` and
+`/strategy/designer`) and through the HTTP API. There is no CLI option. The seeded demo includes a
+completed paper strategy run to inspect.
+
+| Path | Route | What it keeps |
+| --- | --- | --- |
+| Strategy Builder | `POST /api/workstation/strategy/builder/run-backtest` | Nothing. It returns results with no run ID. Record the result as research evidence to keep it. |
+| Strategy Designer | `POST /api/workstation/strategy/designer/run-backtest` | A strategy run with a `runId`, the strategy version hash and a data snapshot hash. |
+
+Both need `ManageStrategies`. The Designer path accepts one symbol from the daily equity bars
+dataset, a completed historical window of at most 366 days, and one run at a time. List retained
+runs with `GET /api/workstation/runs/history` and compare them with
+`GET /api/strategies/runs/compare?ids=<a>,<b>`.
 
 Before a run, the engine checks its inputs. What preflight rejects and what each stage reports
 is in [Backtest preflight and stage telemetry](../reference/backtest-preflight-and-stage-telemetry.md).
+
+**Reproducibility.** To rerun against exactly the same data, seal a research working set with
+`POST /api/storage/working-sets` (needs `ManageStorage`) and pass its ID as `workingSetId` on a
+Builder run. The engine refuses the run if a requested symbol or date is outside the set or a
+sealed file has changed. A recorded Builder result can be rerun with its **Reproduce** action,
+which reports `Reproduced`, `Diverged` (an input such as bars, dividends, corporate actions,
+Security Master records or the engine changed) or `CouldNotRun`. The browser does not yet let
+you choose a working set; pass it through the API. See
+[Research Working Sets](../architecture/storage-design.md#2b-research-working-sets-for-offline-research-implemented).
 
 **Not covered:** a backtest result is research evidence. It does not authorize paper or live
 trading; promotion has its own evidence and approval gates. Broader strategy formulation is
@@ -189,6 +213,56 @@ and missing or unreviewed source evidence before drawing an economic conclusion.
 WAL repair can rewrite sealed segments and retains the rewritten originals in quarantine.
 Follow the [storage write-error procedure](../operators/operator-runbook.md#storage-write-errors)
 and review the [CLI dispatch gap](../reference/cli-reference.md#known-help-text-gaps) before attempting a repair.
+
+## 8. Sync a broker or bank account
+
+Connect the provider in **Settings → Providers** (Plaid: **Data → Providers**), link the broker
+account to a fund account, then run the sync:
+
+- `POST /api/fund-accounts/{accountId}/brokerage-sync/link`
+- `POST /api/fund-accounts/{accountId}/brokerage-sync/run`
+- `GET /api/fund-accounts/{accountId}/brokerage-sync/status`
+
+A run reports its outcome in the `health` field, not the HTTP status. Health turns `Stale` when
+the last success is more than 30 minutes old.
+
+**Not covered:** sync is read-only. It does not post journals, place orders or move money, and a
+cached snapshot is never trading authority. Compare broker state with the books through the
+sync's ledger reconciliation.
+
+**Owner:** [Brokerage and Bank Account Sync](../operators/brokerage-account-sync.md).
+
+## 9. Review execution evidence
+
+Open **Trading → Orders** for the blotter and the execution journey of an order. Use
+`GET /api/execution/journal/orders/{orderId}` for its event history and
+`GET /api/execution/audit/search` (filter by `orderId` or `correlationId`) for the audit trail.
+
+**Financial semantics:** a paper fill updates the trading book. It reaches a ledger only on hosts
+that enable `Execution:TradeFillLedgerPosting:Enabled`, which is off by default. Paper fills never
+fill partially, and slippage is charged as a cost without moving the fill price.
+
+**Owner:** [Execution Evidence Review](../operators/execution-evidence-review.md), which also
+covers the kill switch and cancel-all incidents.
+
+## 10. Check marks before valuation
+
+Daily valuation admits a mark only if it is positive, has an observation date that is not in
+the future, is no more than three days old and has at least medium confidence. These are the
+defaults of `ValuationFreshnessPolicy` (version `mark-freshness-v1`). A fund's pricing policy
+sets its own maximum age, an additional quality policy can only tighten it, and confidence below
+medium is never accepted. Any other mark is `ReviewRequired`.
+One rejected mark blocks the whole daily mark-to-market batch, so no draft journal is created.
+Preview a batch with `POST /api/ledger/journal-automation/daily-mark-to-market-preview`.
+
+**Financial semantics:** a missing mark is a gap, not a zero, and position views show no mark
+rather than presenting cost as a price. `GET /api/portfolio/exposure` values strategy-run
+contributions at cost basis, not at marks. Ledger NAV uses the last posted mark on or before each
+date. Strategy-run positions are always `ReviewRequired` because a snapshot time is not mark
+evidence. The full fail-closed mark design (`W10-MARK-001`) is still in progress.
+
+**Owners:** [Fail-closed marks blueprint](../engineering/blueprints/w10-mark-001-fail-closed-marks.md)
+(design, not delivery) and [mark acceptance walkthrough](../testing/w10-mark-seam-operator-acceptance.md).
 
 ## Where to go next
 

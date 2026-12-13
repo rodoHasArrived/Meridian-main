@@ -561,7 +561,7 @@ public sealed class StrategyBuilderDiscoveryService(
         bool SecurityMasterAvailable);
 
     internal async Task<History> LoadAsync(
-        string symbol, DateOnly asOf, StrategyBuilderDiscoveryPriceBasis basis, string? barSource, int staleAfterDays, CancellationToken ct)
+        string symbol, DateOnly asOf, StrategyBuilderDiscoveryPriceBasis basis, string? barSource, int staleAfterDays, CancellationToken ct, DateOnly? replayFrom = null)
     {
         var available = _references.IsAvailable;
         History Empty(string finding, IReadOnlyList<string>? sources = null) =>
@@ -611,7 +611,12 @@ public sealed class StrategyBuilderDiscoveryService(
         var sessions = stored.GroupBy(bar => bar.SessionDate).OrderBy(group => group.Key).ToArray();
         var revised = sessions.Count(group => group.Count() > 1);
         var chosen = sessions.Select(group => group.OrderBy(bar => bar.SequenceNumber).Last()).ToArray();
-        var bases = chosen.Select(bar => bar.PriceBasis).Distinct().Order().ToArray();
+        // Replay consumes every stored revision inside the window. Outside it, retain
+        // the discovery screen's one-record-per-session policy for history checks.
+        var selectedBases = chosen.Select(bar => bar.PriceBasis);
+        if (replayFrom is { } first)
+            selectedBases = selectedBases.Concat(stored.Where(bar => bar.SessionDate >= first).Select(bar => bar.PriceBasis));
+        var bases = selectedBases.Distinct().Order().ToArray();
         var bars = chosen.Select(bar => new StrategyBuilderDiscoveryBar(bar.SessionDate, (double)bar.Close, bar.Volume)).ToArray();
 
         var findings = new List<string>();

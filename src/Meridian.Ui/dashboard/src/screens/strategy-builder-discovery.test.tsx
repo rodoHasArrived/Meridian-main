@@ -9,20 +9,23 @@ import {
   getStrategyBuilderDiscoveryPortfolioContext,
   getStrategyBuilderDiscoverySavedScreens,
   getStrategyBuilderPopulations,
+  reviewStrategyBuilderDiscoveryScreenRuns,
   runStrategyBuilderDiscoveryScreen,
   runStrategyBuilderDiscoverySavedScreen,
-  scanStrategyBuilderPopulation
+  scanStrategyBuilderPopulation,
+  setStrategyBuilderDiscoveryMonitor
 } from "@/lib/api";
 import type {
   StrategyBuilderBacktestRequest,
   StrategyBuilderDiscoveryResponse,
   StrategyBuilderDiscoveryRow,
+  StrategyBuilderDiscoverySavedScreen,
   StrategyBuilderResearchPopulation
 } from "@/types";
 import { StrategyBuilderDiscoveryPanel } from "./strategy-builder-discovery";
 import { useStrategyBuilderDiscovery, type DiscoverySeam } from "./strategy-builder-discovery.state";
 import { ApiError } from "@/lib/api-errors";
-import { buildGrowthChart, createDiscoveryForm, planDiscovery, planIssuerLimit } from "./strategy-builder-discovery.view-model";
+import { buildGrowthChart, createDiscoveryForm, planDiscovery, planIssuerLimit, runsAwaitingReview } from "./strategy-builder-discovery.view-model";
 
 vi.mock("@/lib/api", () => ({
   checkStrategyBuilderDiscoverySourceStability: vi.fn(),
@@ -33,10 +36,12 @@ vi.mock("@/lib/api", () => ({
   deleteStrategyBuilderDiscoverySavedScreen: vi.fn(),
   getStrategyBuilderDiscoverySavedScreens: vi.fn(),
   getStrategyBuilderPopulations: vi.fn(),
+  reviewStrategyBuilderDiscoveryScreenRuns: vi.fn(),
   runStrategyBuilderDiscoveryScreen: vi.fn(),
   runStrategyBuilderDiscoverySavedScreen: vi.fn(),
   saveStrategyBuilderDiscoveryScreen: vi.fn(),
-  scanStrategyBuilderPopulation: vi.fn()
+  scanStrategyBuilderPopulation: vi.fn(),
+  setStrategyBuilderDiscoveryMonitor: vi.fn()
 }));
 
 const quality = { bars: 70, lastBar: "2016-04-08", sources: ["synthetic-feed"], priceBases: ["Raw" as const], revisedSessions: 0, findings: [] };
@@ -182,7 +187,7 @@ describe("StrategyBuilderDiscoveryPanel", () => {
     await user.type(screen.getByLabelText("Name"), "Uptrends");
     await user.click(screen.getByRole("button", { name: "Freeze shortlist as a research population" }));
     expect(await screen.findByText(/Froze "Uptrends": 2 members as of 2016-04-08/)).toBeInTheDocument();
-    expect(createStrategyBuilderPopulation).toHaveBeenCalledWith("Uptrends", expect.objectContaining({ symbols: ["RISE", "FLAT"] }));
+    expect(createStrategyBuilderPopulation).toHaveBeenCalledWith("Uptrends", expect.objectContaining({ symbols: ["RISE", "FLAT"] }), { crossCheckSources: false });
 
     await user.click(await screen.findByRole("button", { name: "Backtest members with this definition" }));
     const scanned = await screen.findByTestId("discovery-population-scan");
@@ -217,6 +222,114 @@ describe("StrategyBuilderDiscoveryPanel", () => {
     const run = await screen.findByTestId("discovery-saved-run");
     expect(within(run).getByText(/compared with the run as of 2016-04-07/)).toBeInTheDocument();
     expect(within(run).getByText(/met at 0.080321 → not met at 0.004016/)).toBeInTheDocument();
+  });
+});
+
+describe("StrategyBuilderDiscoveryPanel monitoring and cross-checked populations", () => {
+  const leftFlat = {
+    ranAt: "2026-12-12T06:00:00Z",
+    asOf: "2016-03-02",
+    trigger: "Scheduled" as const,
+    criteriaHash: "h2",
+    shortlisted: 1,
+    complete: true,
+    firstRun: false,
+    entered: [],
+    left: [{ identityKey: "id-FLAT", symbol: "FLAT", explanation: ["Total return over 20 bars at least 0: met at 0 → not met at -0.04."] }],
+    unresolved: []
+  };
+  const firstRun = { ...leftFlat, ranAt: "2026-12-11T06:00:00Z", asOf: "2016-03-01", shortlisted: 2, firstRun: true, left: [], entered: [{ identityKey: "id-RISE", symbol: "RISE", explanation: ["First run."] }] };
+  const monitored: StrategyBuilderDiscoverySavedScreen = {
+    screenId: "aa11",
+    name: "Steady uptrends",
+    savedAt: "2026-12-01T00:00:00Z",
+    savedBy: "me",
+    screen: { criteria: [] },
+    lastRun: { ranAt: leftFlat.ranAt, asOf: leftFlat.asOf, criteriaHash: "h2" },
+    monitor: { tenantId: "t", companyId: "c", enabledBy: "me", enabledAt: "2026-12-10T00:00:00Z" },
+    history: [leftFlat, firstRun]
+  };
+  const unmonitored: StrategyBuilderDiscoverySavedScreen = { screenId: "bb22", name: "Liquid names", savedAt: "2026-12-01T00:00:00Z", savedBy: "me", screen: { criteria: [] } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getStrategyBuilderDiscoverySavedScreens).mockResolvedValue([monitored, unmonitored]);
+    vi.mocked(getStrategyBuilderPopulations).mockResolvedValue([]);
+    vi.mocked(runStrategyBuilderDiscoveryScreen).mockResolvedValue(result);
+  });
+
+  it("shows why a monitored screen's shortlist changed, marks exactly the runs seen as reviewed, and turns monitoring on", async () => {
+    const user = userEvent.setup();
+    vi.mocked(reviewStrategyBuilderDiscoveryScreenRuns).mockResolvedValue({ ...monitored, reviewedThrough: leftFlat.ranAt });
+    vi.mocked(setStrategyBuilderDiscoveryMonitor).mockResolvedValue({ ...unmonitored, monitor: monitored.monitor });
+    const { container } = renderPanel();
+
+    const item = await screen.findByTestId("discovery-saved-screen-aa11");
+    expect(within(item).getByText("Monitored daily")).toBeInTheDocument();
+    expect(within(item).getByText("1 run to review")).toBeInTheDocument();
+    const awaiting = within(item).getByTestId("discovery-awaiting-review");
+    expect(awaiting).toHaveTextContent("Daily monitor as of 2016-03-02: 1 shortlisted, 0 joined, 1 left");
+    expect(within(awaiting).getByText(/met at 0 → not met at -0.04/)).toBeInTheDocument();
+
+    await user.click(within(item).getByRole("button", { name: "Mark reviewed" }));
+    await waitFor(() => expect(reviewStrategyBuilderDiscoveryScreenRuns).toHaveBeenCalledWith("aa11", leftFlat.ranAt));
+
+    const other = screen.getByTestId("discovery-saved-screen-bb22");
+    await user.click(within(other).getByRole("button", { name: "Monitor daily" }));
+    await waitFor(() => expect(setStrategyBuilderDiscoveryMonitor).toHaveBeenCalledWith("bb22", true));
+    expect(await screen.findByText(/is rerun once a day as of the previous day.*nothing is ordered/)).toBeInTheDocument();
+
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("freezes with a source cross-check when asked and shows which members depend on the source", async () => {
+    const user = userEvent.setup();
+    const checked: StrategyBuilderResearchPopulation = {
+      ...population,
+      sourceCheck: {
+        asOf: "2016-04-08",
+        criteriaHash: "abc123",
+        sources: ["feed-a", "feed-b"],
+        members: [
+          { identityKey: "id-RISE", symbol: "RISE", stability: "ShortlistedUnderNoSource", differences: [] },
+          { identityKey: "id-FLAT", symbol: "FLAT", stability: "DependsOnSource", differences: ["Total return: feed-a 0 (met), feed-b -0.04 (not met)."] }
+        ],
+        warnings: []
+      }
+    };
+    vi.mocked(createStrategyBuilderPopulation).mockResolvedValue(checked);
+    vi.mocked(getStrategyBuilderPopulations).mockResolvedValueOnce([]).mockResolvedValue([checked]);
+    renderPanel();
+
+    await user.type(screen.getByLabelText("Symbols"), "RISE FLAT");
+    await user.click(screen.getByRole("button", { name: "Run screen" }));
+    await screen.findByTestId("discovery-result");
+    await user.click(screen.getByLabelText("Cross-check each source when freezing"));
+    await user.click(screen.getByRole("button", { name: "Freeze shortlist as a research population" }));
+
+    await waitFor(() => expect(createStrategyBuilderPopulation).toHaveBeenCalledWith("", expect.objectContaining({ symbols: ["RISE", "FLAT"] }), { crossCheckSources: true }));
+    expect(await screen.findByText(/Cross-checked against feed-a, feed-b: 1 member depends on the source/)).toBeInTheDocument();
+    const summary = await screen.findByTestId("discovery-population-source-check");
+    expect(summary).toHaveTextContent("0 of 2 members shortlisted under every source, 1 depends on the source, 1 shortlisted under no source");
+    expect(within(summary).getByText("RISE").closest("li")).toHaveTextContent("Shortlisted under no source");
+    expect(within(summary).getByText(/feed-b -0.04 \(not met\)/)).toBeInTheDocument();
+  });
+});
+
+describe("runsAwaitingReview", () => {
+  const base = { trigger: "Manual" as const, shortlisted: 1, complete: true, firstRun: false, entered: [], left: [], unresolved: [] };
+
+  it("needs review for membership changes, unreadable candidates and failures after the last review, never for a first run", () => {
+    const history = [
+      { ...base, ranAt: "2026-12-12T00:00:00Z", asOf: "2016-03-04", error: "Nothing to screen." },
+      { ...base, ranAt: "2026-12-11T00:00:00Z", asOf: "2016-03-03" },
+      { ...base, ranAt: "2026-12-10T00:00:00Z", asOf: "2016-03-02", left: [{ identityKey: "a", symbol: "A", explanation: [] }] },
+      { ...base, ranAt: "2026-12-09T00:00:00Z", asOf: "2016-03-01", firstRun: true, entered: [{ identityKey: "a", symbol: "A", explanation: [] }] }
+    ];
+    const saved: StrategyBuilderDiscoverySavedScreen = { screenId: "x", name: "x", savedAt: "", savedBy: "", screen: {}, history };
+
+    expect(runsAwaitingReview(saved).map((entry) => entry.asOf)).toEqual(["2016-03-04", "2016-03-02"]);
+    expect(runsAwaitingReview({ ...saved, reviewedThrough: "2026-12-10T00:00:00Z" }).map((entry) => entry.asOf)).toEqual(["2016-03-04"]);
   });
 });
 

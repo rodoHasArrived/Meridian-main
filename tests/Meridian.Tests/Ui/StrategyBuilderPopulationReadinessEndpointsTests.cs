@@ -156,6 +156,24 @@ public sealed class StrategyBuilderPopulationReadinessEndpointsTests : IDisposab
     }
 
     [Fact]
+    public async Task Readiness_RejectsMixedReplayBasesEvenWhenTheLatestSessionRevisionIsRaw()
+    {
+        await WriteAsync("REV", i => i == 60, basis: HistoricalPriceBasis.FullyAdjusted);
+        await WriteAsync("REV", _ => true, sequenceOffset: 1000);
+        var master = new FakeSecurityMaster();
+        master.Add("REV", issuer: "Revised Co");
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, master);
+        var client = app.GetTestClient();
+        var population = await FreezeAsync(client, RisingScreen("REV"));
+
+        var result = await ReadinessAsync(client, population.PopulationId, new(_sessions[41], _sessions[119], WarmupBars: 10));
+
+        result.Members.Single().Verdict.Should().Be(StrategyBuilderReadinessVerdict.NotReady);
+        result.Members.Single().Findings.Should().Contain(f => f.Code == "PriceBasisMismatch");
+        result.Limitations.Should().Contain(text => text.Contains("cold indicators"));
+    }
+
+    [Fact]
     public async Task Readiness_NeverReadsAdjustedBarsInPlaceOfTheAsTradedBarsABacktestReplays()
     {
         await WriteAsync("ADJ", _ => true, basis: HistoricalPriceBasis.FullyAdjusted);
@@ -332,7 +350,7 @@ public sealed class StrategyBuilderPopulationReadinessEndpointsTests : IDisposab
     }
 
     /// <summary>Stores rising daily bars on the sessions <paramref name="include"/> keeps, as providers and imports do.</summary>
-    private async Task WriteAsync(string symbol, Func<int, bool> include, string source = Source, HistoricalPriceBasis basis = HistoricalPriceBasis.Raw)
+    private async Task WriteAsync(string symbol, Func<int, bool> include, string source = Source, HistoricalPriceBasis basis = HistoricalPriceBasis.Raw, int sequenceOffset = 0)
     {
         var lines = new List<string>();
         for (var i = 0; i < _sessions.Count; i++)
@@ -340,7 +358,7 @@ public sealed class StrategyBuilderPopulationReadinessEndpointsTests : IDisposab
             if (!include(i))
                 continue;
             var price = Math.Round(20m + 0.1m * i, 4);
-            var bar = new HistoricalBar(symbol, _sessions[i], price, price, price, price, 5_000, source, i + 1, PriceBasis: basis);
+            var bar = new HistoricalBar(symbol, _sessions[i], price, price, price, price, 5_000, source, i + 1 + sequenceOffset, PriceBasis: basis);
             lines.Add(JsonSerializer.Serialize(
                 MarketEvent.HistoricalBar(bar.ToTimestampUtc(), symbol, bar, source, bar.SequenceNumber),
                 MarketDataJsonContext.HighPerformanceOptions));

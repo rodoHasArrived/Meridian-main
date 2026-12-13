@@ -3,6 +3,8 @@
 // strategy-builder-discovery.state.ts.
 import { formatAmountWithCode, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import type {
+  StrategyBuilderDiscoveryRunHistoryEntry,
+  StrategyBuilderDiscoverySavedScreen,
   StrategyBuilderDiscoveryComparison,
   StrategyBuilderDiscoveryCriterion,
   StrategyBuilderDiscoveryDirection,
@@ -281,4 +283,31 @@ export function planIssuerLimit(text: string): IssuerLimitPlan {
 /** A share of gross exposure (a fraction) as a percentage, or the unavailable label. */
 export function formatShare(share: number | null | undefined): string {
   return share === null || share === undefined ? VALUE_STATE_LABELS.unavailable : formatPercent(share * 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+/**
+ * Runs since the last review that need attention, newest first: membership changed, a previously
+ * shortlisted candidate could not be read, or the run failed or was incomplete. Mirrors the
+ * server's rule, so the panel and the operator inbox agree. A first run needs no review.
+ */
+export function runsAwaitingReview(saved: StrategyBuilderDiscoverySavedScreen): StrategyBuilderDiscoveryRunHistoryEntry[] {
+  const reviewed = saved.reviewedThrough ? Date.parse(saved.reviewedThrough) : null;
+  return (saved.history ?? []).filter((entry) =>
+    (reviewed === null || Date.parse(entry.ranAt) > reviewed)
+    && (Boolean(entry.error) || !entry.complete || entry.unresolved.length > 0
+      || (!entry.firstRun && entry.entered.length + entry.left.length > 0)));
+}
+
+/** One line saying what a history entry did, for the run list. */
+export function describeRun(entry: StrategyBuilderDiscoveryRunHistoryEntry): string {
+  const who = entry.trigger === "Scheduled" ? "Daily monitor" : "Rerun";
+  if (entry.error) return `${who} as of ${entry.asOf} failed: ${entry.error}`;
+  const changes = entry.firstRun
+    ? "first run"
+    : entry.entered.length + entry.left.length === 0
+      ? "no change to the shortlist"
+      : `${entry.entered.length} joined, ${entry.left.length} left`;
+  const unresolved = entry.unresolved.length > 0 ? `, ${entry.unresolved.length} could not be read` : "";
+  const incomplete = entry.complete ? "" : " (incomplete: some candidates could not be read)";
+  return `${who} as of ${entry.asOf}: ${entry.shortlisted} shortlisted, ${changes}${unresolved}${incomplete}`;
 }
