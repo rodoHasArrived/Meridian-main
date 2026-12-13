@@ -44,6 +44,26 @@ def _gated_tests_module():
     return module
 
 
+def _first_ring_module():
+    """Load first_ring.py beside this file (fast filtered feedback; never replaces the checks)."""
+    import sys
+    name = "meridian_validation_first_ring"
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).resolve().with_name("first_ring.py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
 def normalize_path(root: Path, value: str) -> str:
     text = value.replace("\\", "/")
     path = PurePosixPath(text)
@@ -409,6 +429,18 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
                 track(source)
             track("build/python/cli/gated_tests.py")
             track("build/scripts/ci/integration_evidence.py")
+    first_ring = None
+    if any(p.startswith(("src/", "tests/")) and PurePosixPath(p).suffix in {".cs", ".fs"} for p in paths):
+        try:
+            ring = _first_ring_module().first_ring(root, paths)
+        except (OSError, ValueError, ImportError, re.error) as exc:
+            warnings.add(f"First-ring test selection could not be computed: {exc}.")
+        else:
+            track("build/python/cli/first_ring.py")
+            first_ring = {"runs": [{key: run[key] for key in ("project", "mode", "approxTests", "argv")}
+                                   for run in ring["runs"]],
+                          "untestedTypes": ring["untestedTypes"], "broadTypes": ring["broadTypes"],
+                          "policy": ring["policy"]}
     return {"schemaVersion": 1, "iterationMode": "fresh" if fresh else "warm-profile", "changedPaths": paths, "checks": sorted(checks.values(), key=lambda c: (c["id"], c["argv"])),
             "affectedConsumers": sorted(consumers), "coverageWarnings": sorted(warnings),
             "sources": [{"path": path, "sha256": sha} for path, sha in sorted(sources.items())],
@@ -419,6 +451,9 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
                             for item in gated["classes"]],
                 "rehearsals": [{key: item[key] for key in ("suite", "tests", "argv", "localArgv")} for item in gated["rehearsals"]],
                 "unlaned": gated["unlaned"]},
+            # Additive: filtered runs of the test classes that name a changed type. Fast feedback to run
+            # before the project-level checks above; it is a text heuristic and never replaces them.
+            "firstRing": first_ring,
             "policy": "Recommendations only; no commands executed. Focused checks do not replace the hosted final checks."}
 
 
@@ -460,6 +495,15 @@ def run_cli(args) -> int:
             content = json.dumps(data, indent=2) + "\n"
         else:
             lines = [data["policy"], ""]
+            ring = data.get("firstRing") or {}
+            if ring.get("runs"):
+                lines.append("Fast first ring (tests that name a changed type; run first, then the checks below):")
+                for run in ring["runs"]:
+                    scope = f"~{run['approxTests']} test(s)" if run["mode"] == "filtered" else "whole project"
+                    lines.append("  " + shlex.join(run["argv"]) + f"  # {scope}")
+                lines.append("  Why these classes: rerun with `python build/python/cli/buildctl.py first-ring` "
+                             "(same paths) plus --explain")
+                lines.append("")
             lines += [shlex.join(check["argv"]) + "  # " + check["reason"] for check in data["checks"]]
             lines += ["Coverage warning: " + warning for warning in data["coverageWarnings"]]
             for rehearsal in (data.get("gatedTests") or {}).get("rehearsals", []):

@@ -1,8 +1,8 @@
 # Local Development Tools
 
-Four `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
-suites without Docker, knowing which of those suites your change needs, finding an existing
-synthetic fixture, and reproducing a pinned financial defect. All are plain Python in the existing
+Five `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
+suites without Docker, knowing which of those suites your change needs, running just the tests that
+name what you changed, finding an existing synthetic fixture, and reproducing a pinned financial defect. All are plain Python in the existing
 tooling; nothing new to install.
 
 | Job | Command | Side effects |
@@ -11,11 +11,12 @@ tooling; nothing new to install.
 | Export it for tests | `eval "$(python build/python/cli/buildctl.py dev-db env)"` (PowerShell: `... dev-db env --shell pwsh \| Invoke-Expression`) | Prints one command; sets nothing itself |
 | Check connection targets | `python build/python/cli/buildctl.py dev-db check` | Read-only |
 | Gated tests for a change | `python build/python/cli/buildctl.py gated-tests --base origin/main` | Read-only (runs `docker info` unless `--no-docker-probe`) |
+| Tests that name your change | `python build/python/cli/buildctl.py first-ring --from-git --explain [--run]` | Read-only; `--run` runs `buildctl test` per project |
 | Find a fixture | `python build/python/cli/buildctl.py fixtures accrual 30/360` | Read-only |
 | Reproduce a pinned defect | `python build/python/cli/buildctl.py defects SCH-DEF-007 [--run]` | Read-only; `--run` runs `buildctl test` |
 
 Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
-`make defects Q=...`, `make gated-tests BASE=origin/main`.
+`make defects Q=...`, `make gated-tests BASE=origin/main`, `make first-ring [BASE=origin/main] [RUN=1]`.
 
 ## Isolated PostgreSQL without Docker (`dev-db`)
 
@@ -58,6 +59,39 @@ Isolation rules the command enforces:
 pass) as loopback, socket or remote, prints them with passwords masked, and exits 2 if any points at
 another machine. Run it before a local test run when you are unsure what your shell exported.
 
+## Tests that name your change (`first-ring`)
+
+`recommend-validation` maps a changed file to every test project that transitively references its
+project. That is the right proof before a push, but for a file in a core library it is a dozen
+projects including the 24,000-test `Meridian.Tests`. While editing you usually want the tests that
+name what you changed first. `first-ring` prints one filtered `buildctl test` command per test
+project, and `--explain` shows why each class is selected:
+
+```text
+$ python build/python/cli/buildctl.py first-ring --changed-file src/Meridian.Ledger/AutomatedJournalApproval.cs --explain
+tests/Meridian.Tests/Meridian.Tests.csproj: 10 class(es), ~145 test(s)
+  python3 build/python/cli/buildctl.py test --project tests/Meridian.Tests/Meridian.Tests.csproj --filter 'FullyQualifiedName~...'
+    Meridian.Tests.Ledger.PeriodCloseProjectorTests  <- AutomatedJournalApproval  [tests/Meridian.Tests/Ledger/PeriodCloseProjectorTests.cs]
+    ...
+```
+
+- A test file is selected when it names a type (or F# module) declared in a changed `src/` file,
+  including fully qualified names, or when the test file itself changed. Names under eight
+  characters are not searched; the output lists them.
+- Types named by more than 60 test files (`--broad-files`) are left to the project-level checks, and
+  a project with more than 40 selected classes (`--max-classes`) runs whole. Neither drops a class
+  silently: both are reported.
+- Types no test names, and shared helpers in non-test projects (`Meridian.TestSupport`) that name a
+  changed type, are listed as warnings: tests that reach the change through them are not in the ring.
+- `--run` runs each command in turn through `buildctl test` (same locking, profiles and TRX skip
+  summary) and stops at the first failing project. The filter shortens test execution only; the
+  project still compiles in full.
+- `recommend-validation` prints the same commands under "Fast first ring", and agent task packets
+  (`build/scripts/ai/task_context.py`) include them.
+
+A passing first ring is quick feedback, not proof. Run the `recommend-validation` project checks
+before pushing; `Meridian CI / quality-gate` and `integration-gate` remain authoritative.
+
 ## Database-gated tests (`gated-tests`)
 
 About a thousand tests use attributes such as `[LedgerDatabaseFact]`, `[SecurityMasterDatabaseFact]`
@@ -84,8 +118,8 @@ Run them (51+ test(s); filters select whole classes):
   runs only the suites in `build/scripts/ci/integration_evidence.py`. Such a test runs only when
   someone runs it locally with a database.
 - "References the change" is a text match: a gated test file names a type declared in a changed
-  `.cs`/`.fs` file (or a changed `.sql`/`.json` file under `src/`), or is itself changed. A test that
-  reaches the change only through another type is not listed.
+  `.cs`/`.fs` file (or a changed `.sql`/`.json` file under `src/`), including by its fully qualified
+  name, or is itself changed. A test that reaches the change only through another type is not listed.
 - `recommend-validation` (and so agent task packets) and `push-readiness` use the same analysis:
   the first adds a coverage warning and the rehearsal commands, the second reports a `gated-tests`
   check that is `attention` when the tests would skip on this machine.
