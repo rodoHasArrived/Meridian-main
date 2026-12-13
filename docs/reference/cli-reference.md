@@ -166,25 +166,23 @@ Use `--check-config` on its own for offline validation. The dispatcher rejects a
 | Nothing else, or `--offline` | Generic startup validation (`DryRunCommand`). |
 | `--wal-repair` | The WAL repair command's own scan: it reports corruption without rewriting files. |
 | `--runbook-run <id>` | The runbook executor's dry run of that saved runbook. |
-| `--security-master-ingest --provider nasdaq-trader\|edgar\|corporate-actions` | That provider ingest's preview. |
+| `--security-master-ingest --provider nasdaq-trader\|edgar\|corporate-actions` | Routes to the provider handler. The standalone CLI does not register the required ingest services, so it reports that the service is unavailable. A host with the relevant service can produce a preview. |
 | `--security-master-ingest` with a file or `--provider polygon` | **Refused** with a validation failure. Those paths have no dry-run mode, so the host neither imports nor substitutes generic validation. |
 | `--runbook-create` | **Refused**. Use `--runbook-run <id> --dry-run` to preview a saved runbook. |
 | One of the three commands above plus any other command flag (for example `--wal-repair --package`, or `--runbook-create` with `--runbook-run`) | **Refused**: `--dry-run` applies to one command at a time. Otherwise the other command could win dispatch and write. |
 | One of the three commands above with a required value missing (for example `--runbook-run` with no id) | **Refused**, rather than starting the host. |
-| `--check-config` with any of the commands above | Configuration validation only. The alias never hands off to a command's own dry run, because those commands read only the literal `--dry-run` flag. |
+| `--check-config` with any of the commands above | **Refused**. Run `--check-config` separately to validate the configuration offline. |
 
 `--security-master-normalize-corporate-actions` previews by default and rewrites only with
 `--apply`; it does not read `--dry-run`.
 
 ## Known help-text gaps
 
-No known gaps between the main `--help` text and command dispatch as of 2026-12-13. The 2026-12-10
-review listed six; they were closed as follows:
+The standalone command host lacks the services for provider ingest previews. The table above describes what happens when those services are unavailable. The December review also identified these changes.
 
 - `--recommend-providers` now stops with guidance instead of being ignored.
 - `--check-config` is handled as `--dry-run --offline`.
-- `--dry-run` no longer hides the own dry-run of WAL repair, runbook runs and previewing Security
-  Master ingests, and refuses combinations that have none.
+- `--dry-run` routes WAL repair, runbook runs and supported Security Master ingests to their own handlers. A handler still needs its configured services.
 - The main help lists `--mode <workstation|desktop|headless>`.
 - The main help lists every accepted topic, including `security-master`, `runbooks` and `statements`.
 - The banner describes market data, research, governed trading and investment accounting.
