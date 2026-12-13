@@ -18,3 +18,8 @@ export function workstationRunResearchComparisonEndpoint(runId: string, research
 export function workstationRunRevisionAssessmentEndpoint(runId: string, againstRunId?: string | null): string {
   return `${routeWithParam(UI_API_ROUTES.RunsRevisionAssessment, "runId", runId)}${queryString({ againstRunId })}`;
 }
+
+/** The reviews retained for a paper or live run. GET reads them; POST records one. */
+export function workstationRunReviewsEndpoint(runId: string, maxAgeDays?: number | null): string {
+  return `${routeWithParam(UI_API_ROUTES.RunsReviews, "runId", runId)}${queryString({ maxAgeDays })}`;
+}
