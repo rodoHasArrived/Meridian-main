@@ -2,7 +2,8 @@
 // a comparison of ticked candidates, saved screens and research populations. Screening and
 // comparing need strategy view permission; saving, freezing and backtesting a population need
 // manage, and the service answers 403 otherwise. Nothing here places or stages an order.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   checkStrategyBuilderDiscoverySourceStability,
   compareStrategyBuilderDiscoveryCandidates,
@@ -86,20 +87,26 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
 
   const plan = useMemo(() => planDiscovery(form), [form]);
 
+  const { hash, key } = useLocation();
+  const reviewNavigation = hash === "#discovery-saved-screens" ? key : null;
+  const listVersion = useRef(0);
   const refreshLists = useCallback(async () => {
+    const version = ++listVersion.current;
     try {
       const [screens, frozen] = await Promise.all([getStrategyBuilderDiscoverySavedScreens(), getStrategyBuilderPopulations()]);
+      if (version !== listVersion.current) return;
       setSavedScreens(screens);
       setPopulations(frozen);
       setListError(null);
     } catch (error) {
+      if (version !== listVersion.current) return;
       setListError(describeBuilderError(error, "read", "Saved screens and populations could not be loaded."));
     }
   }, []);
 
   useEffect(() => {
     void refreshLists();
-  }, [refreshLists]);
+  }, [refreshLists, reviewNavigation]);
 
   const run = useCallback(async (kind: DiscoveryActivity, task: () => Promise<void>, failure: string) => {
     setActivity(kind);

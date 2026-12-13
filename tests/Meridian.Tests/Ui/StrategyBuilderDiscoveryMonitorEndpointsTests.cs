@@ -202,6 +202,13 @@ public sealed class StrategyBuilderDiscoveryMonitorEndpointsTests : IDisposable
         var items = await DiscoveryItemsAsync(client);
         items.Should().ContainSingle().Which.Label.Should().Be("Discovery screen needs attention: Everything stored");
         items[0].Detail.Should().Contain("one run failed");
+        (await DiscoveryItemsAsync(client)).Single().WorkItemId.Should().Be(items[0].WorkItemId);
+
+        SetClockToDayAfter(_sessions[41]);
+        (await monitor.RunDueAsync()).Failed.Should().Be(1);
+        var next = (await DiscoveryItemsAsync(client)).Single();
+        next.WorkItemId.Should().NotBe(items[0].WorkItemId, "dismissing the previous run must not hide this one");
+        next.AuditReference.Should().Be(saved.ScreenId);
     }
 
     [Fact]
@@ -225,6 +232,24 @@ public sealed class StrategyBuilderDiscoveryMonitorEndpointsTests : IDisposable
     // ------------------------------------------------------------------ //
     //  Populations frozen with a source cross-check                        //
     // ------------------------------------------------------------------ //
+
+    [Fact]
+    public void Freeze_TickerAliasesKeepTheirOwnSourceAssessments()
+    {
+        var row = new StrategyBuilderDiscoveryRow("FIRST", "shared", default, default, true, [], [], [],
+            new(1, 1, []), new(null, null, 0, null, [], [], 0, []));
+        var screened = new StrategyBuilderDiscoveryResponse(default, default, null, default, "hash",
+            [row, row with { Symbol = "SECOND" }]);
+        var check = new StrategyBuilderDiscoveryStabilityResponse(default, "hash", ["a", "b"],
+            [new("SECOND", "shared", StrategyBuilderDiscoveryStability.NotCovered, [], ["missing"]),
+             new("FIRST", "shared", StrategyBuilderDiscoveryStability.ShortlistedUnderEverySource, [], [])]);
+
+        var members = StrategyBuilderDiscoverySourceStability.ForPopulation(check, screened).Members;
+
+        members.Select(m => (m.Symbol, m.Stability)).Should().Equal(
+            ("FIRST", StrategyBuilderDiscoveryStability.ShortlistedUnderEverySource),
+            ("SECOND", StrategyBuilderDiscoveryStability.NotCovered));
+    }
 
     [Fact]
     public async Task Freeze_WithSourceCrossCheck_KeepsEachMembersStanding_AndBindsItToTheContentHash()

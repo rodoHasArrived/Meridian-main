@@ -261,7 +261,7 @@ public static partial class WorkstationEndpoints
 
         var membership = entered.Length + left.Length > 0;
         return new OperatorWorkItemDto(
-            WorkItemId: BuildOperatorInboxScopedId("discovery-screen", saved.ScreenId),
+            WorkItemId: BuildOperatorInboxScopedId("discovery-screen", $"{saved.ScreenId}-{newest.RanAt.UtcTicks}"),
             Kind: OperatorWorkItemKindDto.DiscoveryMembershipChange,
             Label: membership ? $"Discovery shortlist changed: {saved.Name}" : $"Discovery screen needs attention: {saved.Name}",
             Detail: $"{pending.Count} unreviewed run{(pending.Count == 1 ? "" : "s")}, latest as of {newest.AsOf:yyyy-MM-dd}; {string.Join("; ", parts)}. "
