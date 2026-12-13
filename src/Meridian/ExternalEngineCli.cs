@@ -14,7 +14,7 @@ namespace Meridian;
 /// <list type="bullet">
 ///   <item><c>--external-engines</c>: component provenance, NautilusTrader readiness, broker fee schedules.</item>
 ///   <item><c>--fee-quote --schedule &lt;id&gt; --instrument &lt;class&gt; --quantity &lt;n&gt; --price &lt;p&gt;</c>: price one order with a ported schedule.</item>
-///   <item><c>--cross-engine-check [--scenario round-trip|limit-ladder|stop-market-ladder|stop-limit-ladder|thin-liquidity] [--native-fill-conservatism conservative|optimistic] [--native-max-participation &lt;0..1&gt;] [--output &lt;dir&gt;]</c>:
+///   <item><c>--cross-engine-check [--scenario round-trip|limit-ladder|stop-market-ladder|stop-limit-ladder|thin-liquidity|time-in-force-ladder] [--native-fill-conservatism conservative|optimistic] [--native-max-participation &lt;0..1&gt;] [--output &lt;dir&gt;]</c>:
 ///   run a synthetic scenario on the native engine and NautilusTrader, check each against the independent expectation for its
 ///   declared conventions, and reconcile. A scenario with limit orders also reports the expectation under every limit convention;
 ///   one whose orders exceed a quarter of a bar's volume (or a capped native run) reports it under every liquidity convention.</item>
@@ -217,9 +217,11 @@ internal static class ExternalEngineCli
                 + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopMarketFillConvention, out var stopMarketConvention) ? $", stop-market convention {stopMarketConvention}" : string.Empty)
                 + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.StopLimitFillConvention, out var stopLimitConvention) ? $", stop-limit convention {stopLimitConvention}" : string.Empty)
                 + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.BarLiquidityConvention, out var liquidityConvention) ? $", liquidity {liquidityConvention}" : string.Empty)
-                + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.ParticipationRate, out var participationRate) ? $" at {participationRate} of bar volume" : string.Empty));
+                + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.ParticipationRate, out var participationRate) ? $" at {participationRate} of bar volume" : string.Empty)
+                + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.DayTimeInForceConvention, out var dayConvention) ? $", day orders {dayConvention}" : string.Empty)
+                + (result.EffectiveAssumptions.TryGetValue(EngineAssumptionKeys.ImmediateOrCancelConvention, out var iocConvention) ? $", IOC orders {iocConvention}" : string.Empty));
             foreach (var fill in result.Fills)
-                Console.WriteLine($"  bar {fill.SubmittedBarIndex} {fill.OrderType.ToString().ToLowerInvariant(),-10} {fill.Side,-4} {CanonicalDecimal.Format(fill.Quantity)} @ {CanonicalDecimal.Format(fill.Price)}  fee {CanonicalDecimal.Format(fill.Fee)} {fill.FeeCurrency}  ({fill.EventTimeUtc:yyyy-MM-dd})");
+                Console.WriteLine($"  bar {fill.SubmittedBarIndex} {TifLabel(fill.TimeInForce)}{fill.OrderType.ToString().ToLowerInvariant(),-10} {fill.Side,-4} {CanonicalDecimal.Format(fill.Quantity)} @ {CanonicalDecimal.Format(fill.Price)}  fee {CanonicalDecimal.Format(fill.Fee)} {fill.FeeCurrency}  ({fill.EventTimeUtc:yyyy-MM-dd})");
             Console.WriteLine($"  ending cash {string.Join(", ", result.EndingCash.Select(p => $"{CanonicalDecimal.Format(p.Value)} {p.Key}"))}");
             if (entry.AgainstReference is { } check)
             {
@@ -245,6 +247,12 @@ internal static class ExternalEngineCli
             Console.WriteLine("Independent expectation under each limit convention (market orders: next-bar midpoint)");
             foreach (var outcome in report.LimitConventionSensitivity)
             {
+                if (outcome.Reference.Status != EngineRunStatus.Completed)
+                {
+                    Console.WriteLine($"  {outcome.LimitFillConvention,-52} {outcome.Reference.Status} — {string.Join("; ", outcome.Reference.Unsupported)}");
+                    continue;
+                }
+
                 var cash = string.Join(", ", outcome.Reference.EndingCash.Select(p => $"{CanonicalDecimal.Format(p.Value)} {p.Key}"));
                 var limitFills = outcome.Reference.Fills.Where(f => f.OrderType == ScenarioOrderType.Limit)
                     .Select(f => $"{CanonicalDecimal.Format(f.Price)}@{f.EventTimeUtc:MM-dd}");
@@ -262,6 +270,26 @@ internal static class ExternalEngineCli
                 var stopFills = outcome.Reference.Fills.Where(f => f.OrderType is ScenarioOrderType.StopMarket or ScenarioOrderType.StopLimit)
                     .Select(f => $"{CanonicalDecimal.Format(f.Price)}@{f.EventTimeUtc:MM-dd}");
                 Console.WriteLine($"  {outcome.Family.Name,-26} cash {cash}  stop fills {string.Join(" ", stopFills)}");
+            }
+        }
+
+        if (report.TimeInForceConventionSensitivity.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Independent expectation under each engine family's day and immediate-or-cancel rules (market orders: next-bar midpoint)");
+            foreach (var outcome in report.TimeInForceConventionSensitivity)
+            {
+                if (outcome.Reference.Status != EngineRunStatus.Completed)
+                {
+                    Console.WriteLine($"  {outcome.Family.Name,-36} {outcome.Reference.Status} — {string.Join("; ", outcome.Reference.Unsupported)}");
+                    continue;
+                }
+
+                var cash = string.Join(", ", outcome.Reference.EndingCash.Select(p => $"{CanonicalDecimal.Format(p.Value)} {p.Key}"));
+                var fills = outcome.Reference.Fills.Where(f => f.TimeInForce != ScenarioTimeInForce.GoodTilCancelled)
+                    .Select(f => $"{(f.TimeInForce == ScenarioTimeInForce.Day ? "day" : "ioc")} {f.Side.ToString().ToLowerInvariant()} "
+                        + $"{CanonicalDecimal.Format(f.Price)}@{f.EventTimeUtc:MM-dd}");
+                Console.WriteLine($"  {outcome.Family.Name,-36} cash {cash}  fills {string.Join(", ", fills)}");
             }
         }
 
@@ -299,6 +327,13 @@ internal static class ExternalEngineCli
             ? 6
             : 0;
     }
+
+    private static string TifLabel(ScenarioTimeInForce timeInForce) => timeInForce switch
+    {
+        ScenarioTimeInForce.Day => "day ",
+        ScenarioTimeInForce.ImmediateOrCancel => "ioc ",
+        _ => string.Empty
+    };
 
     private static string Describe(EngineDiscrepancy d)
         => $"{d.Category} {d.Subject}: {d.Left ?? "-"} vs {d.Right ?? "-"}"

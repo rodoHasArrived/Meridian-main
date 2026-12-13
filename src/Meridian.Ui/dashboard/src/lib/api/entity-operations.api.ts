@@ -15,7 +15,8 @@ export const entityOperationEndpoints = {
   lifecycle: (entityId: string) => `/api/fund-structure/entities/${encodeURIComponent(entityId)}/lifecycle`,
   controls: (bookId: string) => `/api/ledger/books/${encodeURIComponent(bookId)}/controls`,
   proposals: (bookId: string) => `/api/ledger/intercompany/proposals?sourceBookId=${encodeURIComponent(bookId)}`,
-  breaks: (bookId: string) => `/api/ledger/intercompany/breaks?sourceBookId=${encodeURIComponent(bookId)}`,
+  breaks: (bookId: string, asOf?: string | null) =>
+    `/api/ledger/intercompany/breaks?${new URLSearchParams({ sourceBookId: bookId, ...(asOf ? { asOf } : {}) })}`,
   counterpartCandidates: (proposalId: string, targetBookId: string) =>
     `/api/ledger/intercompany/proposals/${encodeURIComponent(proposalId)}/counterpart-candidates?${new URLSearchParams({ targetBookId })}`,
   accrualPreview: "/api/ledger/intercompany/accruals/preview",

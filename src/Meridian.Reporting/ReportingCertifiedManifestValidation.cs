@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,7 +15,17 @@ namespace Meridian.Reporting;
 /// </summary>
 public static class ReportingCertifiedManifestValidation
 {
-    public static void Validate(ReportingOutputManifest manifest)
+    public static void Validate(ReportingOutputManifest manifest) =>
+        ValidateCore<ReportingRetainedLedgerPopulationValidation.ValidationPopulation>(manifest);
+
+    /// <summary>
+    /// Reads the replay model from the retained payload and validates that same instance
+    /// against the full certified manifest. Legacy reports cannot supply a ledger proof.
+    /// </summary>
+    internal static T ReadLedgerPopulation<T>(ReportingOutputManifest manifest) where T : class, IRetainedLedgerPopulation =>
+        ValidateCore<T>(manifest) ?? throw new InvalidDataException("The report has no retained ledger population.");
+
+    private static T? ValidateCore<T>(ReportingOutputManifest manifest) where T : class, IRetainedLedgerPopulation
     {
         ArgumentNullException.ThrowIfNull(manifest);
         if (string.IsNullOrWhiteSpace(manifest.RunId)
@@ -30,11 +41,13 @@ public static class ReportingCertifiedManifestValidation
             || manifest.AuthoritativeSource is not null;
         if (!hasCertifiedState)
         {
-            return;
+            return null;
         }
 
-        if (manifest.AuthoritativeSource is { } retainedSource)
-            ReportingRetainedLedgerPopulationValidation.Validate(retainedSource, manifest.CertifiedDatasetRows);
+        string? certifiedRowsHash = null;
+        var population = manifest.AuthoritativeSource is { } retainedSource
+            ? ReportingRetainedLedgerPopulationValidation.Read<T>(retainedSource, manifest.CertifiedDatasetRows, out certifiedRowsHash)
+            : null;
 
         if (manifest.OperationalScope is not { } scope
             || manifest.ImmutableAccessScope is not { } access
@@ -89,10 +102,7 @@ public static class ReportingCertifiedManifestValidation
                 readiness.ResolvedParameters,
                 snapshot.RequiresCertifiedLedgerPresentation)
             || manifest.CertifiedDatasetRows.Length != source.LedgerLineCount
-            || manifest.CertifiedDatasetRows.Any(static row =>
-                row is null
-                || row.Keys.Any(string.IsNullOrWhiteSpace)
-                || row.Values.Any(static value => value is null))
+            || (population is null && !ValidRows(manifest.CertifiedDatasetRows))
             || source.LedgerLineCount < 0
             || source.JournalEntryCount < 0
             || source.HighestGlobalSequence < 0
@@ -142,41 +152,45 @@ public static class ReportingCertifiedManifestValidation
                 exception);
         }
 
-        var expectedSnapshotHash = ComputeSnapshotHash(manifest);
+        var expectedSnapshotHash = ComputeSnapshotHash(manifest, certifiedRowsHash);
         if (!Sha256Digest.FixedEquals(snapshot.SnapshotHash, expectedSnapshotHash))
         {
             throw new InvalidDataException(
                 "The retained certified snapshot hash does not match its template, scope, access, parameters, source, reconciliation, readiness, and certified-dataset binding.");
         }
+        return population;
     }
+
+    internal static bool ValidRows(ImmutableArray<IReadOnlyDictionary<string, string>> rows) =>
+        !rows.IsDefault && rows.All(static row => row is not null && !row.Keys.Any(string.IsNullOrWhiteSpace)
+            && !row.Values.Any(static value => value is null));
 
     public static string ComputeCertifiedRowsHash(
         ImmutableArray<IReadOnlyDictionary<string, string>> rows)
     {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
-        {
-            writer.WriteStartArray();
-            foreach (var row in rows.IsDefault
-                         ? ImmutableArray<IReadOnlyDictionary<string, string>>.Empty
-                         : rows)
-            {
-                writer.WriteStartObject();
-                foreach (var pair in row.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
-                {
-                    writer.WriteString(pair.Key, pair.Value);
-                }
-
-                writer.WriteEndObject();
-            }
-
-            writer.WriteEndArray();
-        }
-
-        return Sha256Digest.Compute(stream.ToArray());
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+            WriteCertifiedRows(writer, rows);
+        return Sha256Digest.Compute(buffer.WrittenSpan);
     }
 
-    public static string ComputeSnapshotHash(ReportingOutputManifest manifest)
+    internal static void WriteCertifiedRows(Utf8JsonWriter writer,
+        ImmutableArray<IReadOnlyDictionary<string, string>> rows)
+    {
+        writer.WriteStartArray();
+        foreach (var row in rows.IsDefault ? ImmutableArray<IReadOnlyDictionary<string, string>>.Empty : rows)
+        {
+            writer.WriteStartObject();
+            foreach (var pair in row.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+                writer.WriteString(pair.Key, pair.Value);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
+    public static string ComputeSnapshotHash(ReportingOutputManifest manifest) => ComputeSnapshotHash(manifest, null);
+
+    private static string ComputeSnapshotHash(ReportingOutputManifest manifest, string? certifiedRowsHash)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         if (manifest.CertifiedSnapshot is null
@@ -190,6 +204,7 @@ public static class ReportingCertifiedManifestValidation
                 "A certified reporting manifest is incomplete and cannot produce a snapshot hash.");
         }
 
+        var certifiedDatasetHash = certifiedRowsHash ?? ComputeCertifiedRowsHash(manifest.CertifiedDatasetRows);
         var payload = manifest.CertifiedSnapshot.RequiresCertifiedLedgerPresentation
             ? JsonSerializer.Serialize(new
             {
@@ -206,7 +221,7 @@ public static class ReportingCertifiedManifestValidation
                 reconciliationId = manifest.CertifiedSnapshot.ReconciliationCheckpointId,
                 reconciliationHash = manifest.CertifiedSnapshot.ReconciliationCheckpointHash,
                 readinessHash = manifest.Readiness.EvidenceHash,
-                certifiedDatasetHash = ComputeCertifiedRowsHash(manifest.CertifiedDatasetRows),
+                certifiedDatasetHash,
                 requiresCertifiedLedgerPresentation = true
             })
             : JsonSerializer.Serialize(new
@@ -224,7 +239,7 @@ public static class ReportingCertifiedManifestValidation
                 reconciliationId = manifest.CertifiedSnapshot.ReconciliationCheckpointId,
                 reconciliationHash = manifest.CertifiedSnapshot.ReconciliationCheckpointHash,
                 readinessHash = manifest.Readiness.EvidenceHash,
-                certifiedDatasetHash = ComputeCertifiedRowsHash(manifest.CertifiedDatasetRows)
+                certifiedDatasetHash
             });
         return Sha256Digest.Compute(Encoding.UTF8.GetBytes(payload));
     }
