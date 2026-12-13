@@ -197,7 +197,10 @@ class CompileOwnershipTests(SyntheticRepository):
         self.write("tests/Synthetic.Storage.Tests/StorageSources.props",
                    '<Project><ItemGroup><StorageSource Include="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/*Store*Tests.cs" '
                    'Exclude="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/KeptStoreTests.cs" />'
-                   '<StorageSource Remove="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/RemovedStoreTests.cs" /></ItemGroup></Project>\n')
+                   '<StorageSource Remove="$(MSBuildThisFileDirectory)../Synthetic.Tests/Storage/ReturnedStoreTests.cs" />'
+                   '</ItemGroup></Project>\n')
+        self.write("tests/Synthetic.Tests/Storage/ReturnedStoreTests.cs",
+                   "namespace Synthetic.Tests.Storage;\npublic sealed class ReturnedStoreTests { [Fact] public void A() { AccrualScheduleBuilder b; } }\n")
         self.write("tests/Synthetic.Storage.Tests/Synthetic.Storage.Tests.csproj",
                    '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="xunit" /></ItemGroup>'
                    '<Import Project="StorageSources.props" /><ItemGroup>'
@@ -214,9 +217,8 @@ class CompileOwnershipTests(SyntheticRepository):
                    '<Compile Include="..\\Synthetic.Tests\\Storage\\AccrualStoreTests.cs" Link="Shared/AccrualStoreTests.cs" />'
                    '</ItemGroup></Project>\n')
 
-    def test_manifest_remove_keeps_a_glob_match_in_its_original_project(self) -> None:
-        path = "tests/Synthetic.Tests/Storage/RemovedStoreTests.cs"
-        self.write(path, "namespace Synthetic.Tests.Storage;\npublic class RemovedStoreTests { }")
+    def test_directly_changed_returned_file_stays_in_the_main_suite(self) -> None:
+        path = "tests/Synthetic.Tests/Storage/ReturnedStoreTests.cs"
         self.assertEqual(list(self.runs(path)), ["tests/Synthetic.Tests/Synthetic.Tests.csproj"])
 
     def test_moved_sources_are_filtered_in_the_project_that_compiles_them(self) -> None:
@@ -226,6 +228,7 @@ class CompileOwnershipTests(SyntheticRepository):
         wpf = {c["qualified"] for c in runs["tests/Synthetic.Wpf.Tests/Synthetic.Wpf.Tests.csproj"]["classes"]}
         self.assertNotIn("Synthetic.Tests.Storage.AccrualStoreTests", main)  # removed by @(StorageSource)
         self.assertIn("Synthetic.Tests.Storage.KeptStoreTests", main)  # excluded from the manifest, so it stays
+        self.assertIn("Synthetic.Tests.Storage.ReturnedStoreTests", main)  # a later <StorageSource Remove> keeps it here
         self.assertEqual(storage, {"Synthetic.Tests.Storage.AccrualStoreTests"})
         self.assertIn("Synthetic.Tests.Storage.AccrualStoreTests", wpf)  # explicit linked Compile Include
 
