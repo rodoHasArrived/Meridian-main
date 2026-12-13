@@ -68,7 +68,7 @@ public sealed class SetupDataRootService
         {
             config = _configStore.Load();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException)
         {
             return Unreadable(proposed, ex);
         }
@@ -118,7 +118,7 @@ public sealed class SetupDataRootService
 
             return result.Applied ? result with { ChangeStatus = status } : result;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException or TimeoutException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException or TimeoutException)
         {
             // The configuration document could not be read or written; the previous document is
             // left as it was (ConfigStore never replaces an unreadable file with defaults).
@@ -249,7 +249,7 @@ public sealed class SetupDataRootService
             if (ancestor is null)
             {
                 findings.Add(Finding("proposed-location", SetupDataRootFindingSeverity.Blocking,
-                    $"Neither {directory} nor any parent of it exists on this host."));
+                    $"No accessible parent directory was found for {directory}. Check for a file in the proposed path."));
                 return;
             }
 
@@ -335,6 +335,8 @@ public sealed class SetupDataRootService
         var parent = Path.GetDirectoryName(directory);
         while (!string.IsNullOrEmpty(parent))
         {
+            if (File.Exists(parent))
+                return null;
             if (Directory.Exists(parent))
                 return parent;
             parent = Path.GetDirectoryName(parent);

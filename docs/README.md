@@ -49,6 +49,7 @@ separate evidence requirements; this front door does not duplicate their changin
 | Development verification tiers and completion vocabulary | [Solo-developer workflow](ai/solo-developer-workflow.md) |
 | What each check, review and acceptance step establishes | [Validation and Evidence Map](testing/validation-evidence-map.md) |
 | Task-oriented entry points (demo, providers, prices, backtests, account sync, execution evidence, marks, reconciliation, recovery) | [Common Workflows](start/common-workflows.md) |
+| Handler-enforced permissions and refusal outcomes for reconciliation, posting and provider acquisition | [High-Consequence API Contracts](reference/high-consequence-api-contracts.md) |
 | Current product direction | [Product](product/README.md) and [Roadmap Registry](roadmap/README.md) |
 | Stakeholder design charter (active) | [Meridian Design Document](product/meridian-design-document.md) |
 | Roadmap registry | [Roadmap Registry](roadmap/README.md) and `docs/roadmap/data/*.yml` |

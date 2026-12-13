@@ -26,6 +26,21 @@ public sealed class SetupReadinessCommandTests
 
     private static readonly string[] AccountingDomains = ["ledger", "fund-accounts", "fund-structure", "security-master", "reporting"];
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{invalid")]
+    public async Task UnreadableConfiguration_BlocksTheOfflinePlan(string content)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(UnreadableConfiguration_BlocksTheOfflinePlan));
+        var path = await WriteConfigAsync(artifacts.RootPath, artifacts.RootPath);
+        await File.WriteAllTextAsync(path, content);
+
+        var (result, output, _) = await RunAsync(path, ["--setup-readiness"]);
+        result.ExitCode.Should().Be(ErrorCode.ConfigurationInvalid.ToExitCode());
+        output.Should().Contain("setup-blocked");
+        (await File.ReadAllTextAsync(path)).Should().Be(content);
+    }
+
     [Fact]
     public void CanHandle_OnlyItsOwnFlag()
     {

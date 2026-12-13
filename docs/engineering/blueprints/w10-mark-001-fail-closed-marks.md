@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-08-02
+**Reviewed:** 2026-12-13
 **Roadmap row:** `W10-MARK-001` in [`docs/roadmap/data/roadmap-items.yml`](../../roadmap/data/roadmap-items.yml)
 **Slate rationale:** [`docs/product/plans/w10-depth-slate-2026-07.md`](../../product/plans/w10-depth-slate-2026-07.md)
 **Risk targeted:** `RISK-STALE-MARK-001` — **`status: open`** in
@@ -11,21 +11,26 @@ design, not a delivery. The risk stays open, and the roadmap row stays `planned`
 implementation lands with evidence; the discharge is the last item on the Phase 5 checklist, not a
 property of this document.
 
-> **Delivery reconciliation (2026-12-13).** The text below is the original design and is kept
-> unchanged. The shipped code took a different shape, so read these mappings before searching for
-> the names this document uses:
->
-> | Design name | Shipped as | Notes |
-> | --- | --- | --- |
-> | `MarkFreshnessPolicy` | `ValuationFreshnessPolicy` (`src/Meridian.Ledger/ValuationFreshnessPolicy.cs`) | Defaults: 3 days, `Medium` minimum confidence, version `mark-freshness-v1`. Complete coverage and an observation date are always required. |
-> | Retire `StalePricePolicy` and `MarkPriceQualityPolicy` | Both still exist as compatibility inputs | `DailyPortfolioPricingPolicy` now defaults to `StalePricePolicy.Of(3, Block)` and normalizes any legacy setting into `ValuationFreshnessPolicy`, so `Allow`, `Flag` or `Disabled` cannot admit an unsupported mark. Neither type is `[Obsolete]`. |
-> | `MarkFreshnessPreviewService` / `IMarkFreshnessPreviewService` | `AutomatedJournalIntakeRunner.PreviewDailyMarkToMarketAsync`, returning `ValuationFreshnessPreviewDto` | Exposed as `POST /api/ledger/journal-automation/daily-mark-to-market-preview`. |
-> | `PostgresMarkOverrideStore` and the override REST surface | Not implemented | No mark override is admitted. A blocked mark stays `ReviewRequired`. |
->
-> The roadmap row is `in_progress`, not `planned` as the paragraph above says. The registry entry
-> in `docs/roadmap/data/roadmap-items.yml` is authoritative for status and lists the source and
-> test evidence. Operator behavior is described in
-> [Check marks before valuation](../../start/common-workflows.md#10-check-marks-before-valuation).
+## As built (checked against source on 2026-12-13)
+
+The design below is kept as written. The implementation that landed uses different names and
+does not include every component. Read this section before searching the code for a class named
+here. Status lives in the [roadmap registry](../../roadmap/data/roadmap-items.yml): `W10-MARK-001`
+is `in_progress` and `RISK-STALE-MARK-001` is still open.
+
+| Designed here | Shipped as | Notes |
+| --- | --- | --- |
+| `MarkFreshnessPolicy`, `MarkFreshnessVerdict`, `MarkFreshnessAssessment` | `ValuationFreshnessPolicy.Assess` (`src/Meridian.Ledger/ValuationFreshnessPolicy.cs`) returning `MarkFreshnessAssessmentDto` (`src/Meridian.Contracts/Workstation/MarkFreshnessDtos.cs`) | Defaults: maximum age 3 days, minimum confidence `Medium` (lower values are raised to `Medium`), version `mark-freshness-v1`. A missing, non-positive, undated, future-dated, too-old or low-confidence mark is `ReviewRequired` with a reason. |
+| `MarkFreshnessPreviewService`, `MarkFreshnessPreview` | `POST /api/ledger/journal-automation/daily-mark-to-market-preview` returning `ValuationFreshnessPreviewDto`; `DailyMarkToMarketService.PreviewAsync` | Read-only. Counts affected positions before draft intake. |
+| Posting guard | `ValuationMarkEvidence` (`src/Meridian.Ledger/ValuationMarkEvidence.cs`) | Re-assesses the retained mark evidence before a valuation journal posts. |
+| `DailyValuationScheduler` | `DailyValuationScheduleWorkItem` and the portfolio sources in `src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs`, with `DailyValuationBatchLifecycleService` for approve and post | There is no class named `DailyValuationScheduler`. |
+| `StalePricePolicy` retired in Phase 5 | `StalePricePolicy` still exists and is not marked obsolete | `DailyPortfolioPricingPolicy` derives its freshness policy from it. A legacy quality policy can only tighten the age; see `DailyMarkToMarketService.ResolveFreshnessPolicy`. |
+| `MarkOverride*`, `IMarkOverrideStore`, `PostgresMarkOverrideStore`, `MarkOverrideRequestCommand` | Not built | There is no mark override workflow. No standing override is admitted; a blocked mark must be corrected or re-sourced. |
+| `MarkFreshnessRef` producers, `MarkQuoteEvidence*`, rollout preview types | Not built under these names | Position DTOs carry a `MarkFreshness` assessment instead. Strategy-run positions are always `ReviewRequired` with version `Unassessed`, because a snapshot time is not mark evidence. |
+
+Behavior that matters to operators: one rejected mark blocks the whole daily mark-to-market batch,
+so no draft journal is created for any position in that run. The operator summary is in
+[Common Workflows: Check marks before valuation](../../start/common-workflows.md#10-check-marks-before-valuation).
 
 ---
 

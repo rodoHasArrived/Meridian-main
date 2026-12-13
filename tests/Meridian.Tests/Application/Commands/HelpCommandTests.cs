@@ -8,6 +8,7 @@ namespace Meridian.Tests.Application.Commands;
 /// <summary>
 /// Tests for the HelpCommand CLI handler.
 /// </summary>
+[Collection("Sequential")]
 public sealed class HelpCommandTests
 {
     [Fact]
@@ -78,6 +79,43 @@ public sealed class HelpCommandTests
         cited.Should().NotBeEmpty();
         cited.Where(path => !File.Exists(Path.Combine(root, path)))
             .Should().BeEmpty("every path HelpCommand prints must exist in the repository");
+    }
+
+    [Fact]
+    public void MainHelp_ListsEveryTopicTheCommandAccepts()
+    {
+        var output = CaptureMainHelp();
+        foreach (var topic in new[] { "backfill", "symbols", "config", "package", "diagnostics", "providers",
+                     "security-master", "runbooks", "statements", "ledger", "demo" })
+        {
+            output.Should().Contain($"--help {topic}", "every accepted topic should be discoverable from --help");
+        }
+    }
+
+    [Fact]
+    public void MainHelp_ListsWorkstationModeAndNoUnimplementedFlags()
+    {
+        var output = CaptureMainHelp();
+        output.Should().Contain("--mode <workstation|desktop|headless>");
+        output.Should().NotContain("--recommend-providers");
+        output.Should().NotContain("Real-time and historical market data collection");
+    }
+
+    private static string CaptureMainHelp()
+    {
+        var original = Console.Out;
+        using var writer = new StringWriter();
+        Console.SetOut(writer);
+        try
+        {
+            HelpCommand.ShowHelp();
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        return writer.ToString();
     }
 
     private static string FindRepositoryRoot()

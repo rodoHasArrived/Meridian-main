@@ -104,6 +104,7 @@ internal static class CommandServiceRegistration
 
         services.AddSingleton<ICliCommand, HelpCommand>();
         services.AddSingleton<ICliCommand, ProviderCapabilitiesCommand>();
+        services.AddSingleton<ICliCommand, RecommendProvidersCommand>();
         services.AddSingleton<ICliCommand>(sp => new ConfigCommands(
             sp.GetRequiredService<ConfigurationService>(),
             sp.GetRequiredService<ILogger>()));

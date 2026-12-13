@@ -35,6 +35,21 @@ public sealed class SetupAssistantDataRootTests
     // ── Preview: read-only evaluation ─────────────────────────────────────────────────
 
     [Theory]
+    [InlineData("null")]
+    [InlineData("{invalid")]
+    public async Task UnreadableConfiguration_RefusesPreviewAndSave(string content)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(UnreadableConfiguration_RefusesPreviewAndSave));
+        var (config, path) = await CreateInstallationAsync(artifacts.RootPath);
+        var service = CreateService(config);
+        await File.WriteAllTextAsync(path, content);
+        service.Preview("archive").Status.Should().Be(SetupDataRootPreviewStatus.Rejected);
+        var result = await service.ApplyAsync(new ApplySetupDataRootRequestDto("archive", "data", AcknowledgeConsequences: true));
+        result.Applied.Should().BeFalse();
+        (await File.ReadAllTextAsync(path)).Should().Be(content);
+    }
+
+    [Theory]
     [InlineData("/etc/meridian")]
     [InlineData("../outside")]
     [InlineData("   ")]
@@ -87,6 +102,7 @@ public sealed class SetupAssistantDataRootTests
 
         CreateService(config).Preview("not-a-directory").Status.Should().Be(SetupDataRootPreviewStatus.Rejected);
 
+        CreateService(config).Preview("not-a-directory/child").Status.Should().Be(SetupDataRootPreviewStatus.Rejected);
         var full = CreateService(config, freeBytes: _ => 512L * 1024 * 1024).Preview("small");
         full.Status.Should().Be(SetupDataRootPreviewStatus.Rejected);
         Finding(full, "free-space").Detail.Should().Contain("below 2 GiB");

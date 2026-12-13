@@ -1,3 +1,4 @@
+using Meridian.Platform.Results;
 using Serilog;
 
 namespace Meridian.Application.Commands;
@@ -29,7 +30,31 @@ internal sealed class CommandDispatcher
     /// </summary>
     public async Task<(bool Handled, CliResult Result)> TryDispatchAsync(string[] args, CancellationToken ct = default)
     {
-        foreach (var command in _commands)
+        // A configuration check must never fall through to a command that writes.
+        // Resolve preview ownership before registration order can select a different handler.
+        var commands = _commands;
+        var checkConfig = CliArguments.HasFlag(args, "--check-config");
+        if ((checkConfig || CliArguments.HasFlag(args, "--dry-run")) && _commands.Any(c => c is DryRunCommand))
+        {
+            var symbolsAreInput = CliArguments.HasFlag(args, "--security-master-ingest")
+                || CliArguments.HasFlag(args, "--simulate-execution");
+            var operations = _commands.Where(c => c is not DryRunCommand).SelectMany(c => c.Triggers)
+                .Where(flag => flag.StartsWith("--", StringComparison.Ordinal) && CliArguments.HasFlag(args, flag))
+                .Where(flag => !symbolsAreInput || flag != "--symbols")
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (operations.Length > 1 || (checkConfig && operations.Length != 0) || CliArguments.HasFlag(args, "--apply"))
+            {
+                Console.Error.WriteLine("Use --check-config alone or specify one operation with --dry-run.");
+                return (true, CliResult.Fail(ErrorCode.ValidationFailed));
+            }
+
+            if (operations.Length == 1 && (DryRunCommand.CommandOwnsDryRun(args) || operations[0] == "--simulate-execution"))
+                commands = _commands.Where(c => c.Triggers.Contains(operations[0], StringComparer.OrdinalIgnoreCase)).ToArray();
+            else
+                commands = _commands.Where(c => c is DryRunCommand).ToArray();
+        }
+
+        foreach (var command in commands)
         {
             if (command.CanHandle(args))
             {

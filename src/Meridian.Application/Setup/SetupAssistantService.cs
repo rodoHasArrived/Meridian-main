@@ -152,8 +152,9 @@ public sealed class SetupAssistantService
             var result = DataRootReadiness.Evaluate(Path.GetFullPath(configStore.GetDataRoot()));
             checks["data-root"] = new(result.Status, result.Message);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
+            checks["configuration"] = new(LifecycleCheckStatus.Failing, "The saved configuration could not be read.");
             checks["data-root"] = new(LifecycleCheckStatus.Skipped, $"The configured data directory could not be read ({ex.GetType().Name}).");
         }
 
@@ -283,7 +284,7 @@ public sealed class SetupAssistantService
         {
             marketDataSource = _configStore.Load().DataSource.ToString().ToLowerInvariant();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException)
         {
             marketDataSource = null;
         }
@@ -413,7 +414,7 @@ public sealed class SetupAssistantService
         {
             dataRoot = Path.GetFullPath(_configStore.GetDataRoot());
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             dataRoot = "(unreadable)";
         }
@@ -423,19 +424,7 @@ public sealed class SetupAssistantService
         var pendingRestart = effectiveDataRoot is not null
             && dataRoot != "(unreadable)"
             && !SetupDataRootService.SamePath(effectiveDataRoot, dataRoot);
-        long? freeBytes = null;
-        if (dataRootExists)
-        {
-            try
-            {
-                var drive = new DriveInfo(Path.GetPathRoot(dataRoot) ?? dataRoot);
-                freeBytes = drive.IsReady ? drive.AvailableFreeSpace : null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                freeBytes = null;
-            }
-        }
+        var freeBytes = dataRootExists ? DataRootReadiness.AvailableFreeBytes(dataRoot) : null;
 
         // Existing-installation signals are read from Meridian-owned locations only: the
         // configuration file, the top level of the data root, database configuration, and the
