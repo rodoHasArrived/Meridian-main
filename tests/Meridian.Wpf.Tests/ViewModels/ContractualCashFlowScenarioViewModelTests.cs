@@ -28,6 +28,21 @@ public sealed class ContractualCashFlowScenarioViewModelTests
 
     private static ContractualCashFlowResult Blocked() => new([], [], [], [new("CurvePinRequired", "Pin the SOFR curve.", "float")], Evidence("none"));
 
+    [Theory]
+    [InlineData("Up100,Up200")]
+    [InlineData("999")]
+    public void UnsupportedScenario_CannotBuildPreviewRequest(string input)
+    {
+        var view = new ContractualCashFlowScenarioViewModel(Substitute.For<IWorkstationContractualCashFlowApiClient>(),
+            ContractualCashFlowSubjectKinds.Security, Subject, "Synthetic bond")
+        {
+            KnowledgeCutoff = "2026-10-31T09:30:00Z", RateScenario = input
+        };
+
+        view.TryBuildRequest(out var refusal).Should().BeNull();
+        refusal.Should().Be("Choose a supported rate scenario.");
+    }
+
     [Fact]
     public async Task Preview_ShowsExactAmounts_BlocksRetentionWhileBlocked_AndInvalidatesOnEdit()
     {

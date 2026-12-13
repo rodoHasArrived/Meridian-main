@@ -4408,6 +4408,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.CashFlowRequestScenarioConverter"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowAttestationContextDto"
     },
     {
@@ -19433,6 +19439,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenarios"
     },
     {
       "kind": "contract-set-member",
@@ -39664,6 +39676,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenarios"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScheduleEntry"
     },
     {
@@ -44369,6 +44387,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.CashFlowPrepaymentAssumption",
       "target": "contract:Meridian.Contracts.CashFlows.CashFlowRecastPolicy"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.CashFlowRequestScenarioConverter",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
     },
     {
       "kind": "contract-reference",
@@ -81070,7 +81094,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "ba85b3ed118f17ba3568fcca5b1d6e628d0131ee14fce8dcfdbeaab7d0bebe94",
+  "fingerprint": "9acda81c5b57abd2f7450774afb1ff13130a397b4102d071649a4b8f6b3daa4a",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -85526,6 +85550,12 @@
       "id": "contract:Meridian.Contracts.CashFlows.CashFlowRecastPolicy",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.CashFlowRecastPolicy"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.CashFlows.CashFlowRequestScenarioConverter",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.CashFlowRequestScenarioConverter"
     },
     {
       "classification": "dto",
@@ -100556,6 +100586,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenarios",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.StructuredCashFlowScenarios"
     },
     {
       "classification": "record",
@@ -119169,11 +119205,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4984,
-    "contract_set_memberships": 6638,
-    "edges": 13471,
+    "contract_references": 4985,
+    "contract_set_memberships": 6641,
+    "edges": 13475,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6612
+    "nodes": 6614
   }
 }

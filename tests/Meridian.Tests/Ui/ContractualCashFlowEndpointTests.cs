@@ -6,6 +6,7 @@ using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Identity.Auth;
+using Meridian.Storage;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -20,6 +21,59 @@ public sealed class ContractualCashFlowEndpointTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly ContractualCashFlowRequest Request = new(new(2026, 1, 1), new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
+    [Theory]
+    [InlineData("", StructuredCashFlowScenario.Base)]
+    [InlineData("?scenario=Base", StructuredCashFlowScenario.Base)]
+    [InlineData("?scenario=dOwN200", StructuredCashFlowScenario.Down200)]
+    [InlineData("?scenario=0", StructuredCashFlowScenario.Base)]
+    [InlineData("?scenario=7", StructuredCashFlowScenario.Stress)]
+    public async Task Projection_get_forwards_the_selected_scenario_and_returns_its_evidence(
+        string queryString, StructuredCashFlowScenario expected)
+    {
+        var id = Guid.Parse("73e4272b-fbe1-49cb-9722-8f3174b45f05");
+        var service = Substitute.For<ISecurityMasterCashFlowService>();
+        var projection = new StructuredCashFlowProjectionDto(id, StructuredCashFlowSourceKind.ClientProvided,
+            expected, Request.KnowledgeCutoff, []);
+        service.GetProjectionAsync(id, expected, Arg.Any<CancellationToken>()).Returns(projection);
+        await using var app = await CreateApp(Substitute.For<IContractualCashFlowPreviewService>(),
+            UserPermission.ViewSecurityMaster, cashFlow: service);
+        using var client = app.GetTestClient();
+
+        var response = await client.GetAsync($"/api/security-master/{id:D}/cashflow-projections{queryString}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<StructuredCashFlowProjectionDto>(Json);
+        result!.SecurityId.Should().Be(id);
+        result.Scenario.Should().Be(expected);
+        await service.Received(1).GetProjectionAsync(id, expected, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("?scenario")]
+    [InlineData("?scenario=")]
+    [InlineData("?scenario=%20")]
+    [InlineData("?scenario=Down250")]
+    [InlineData("?scenario=8")]
+    [InlineData("?scenario=-1")]
+    [InlineData("?scenario=Base&scenario=Stress")]
+    [InlineData("?scenario=Base&scenario=Base")]
+    [InlineData("?scenario=Up100%2CUp200")]
+    public async Task Projection_get_rejects_ambiguous_or_unknown_scenarios_before_calculation(string queryString)
+    {
+        var id = Guid.Parse("73e4272b-fbe1-49cb-9722-8f3174b45f05");
+        var service = Substitute.For<ISecurityMasterCashFlowService>();
+        await using var app = await CreateApp(Substitute.For<IContractualCashFlowPreviewService>(),
+            UserPermission.ViewSecurityMaster, cashFlow: service);
+        using var client = app.GetTestClient();
+
+        var response = await client.GetAsync($"/api/security-master/{id:D}/cashflow-projections{queryString}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().ContainEquivalentOf("scenario");
+        await service.DidNotReceive().GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<StructuredCashFlowScenario>(),
+            Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Preview_is_a_permissioned_read_and_invalid_scenarios_are_400()
     {
@@ -31,6 +85,93 @@ public sealed class ContractualCashFlowEndpointTests
         var response = await client.PostAsJsonAsync($"/api/security-master/{Guid.NewGuid()}/cashflow-projections/preview", Request, Json);
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).Should().Contain("Overlapping prepayment assumptions");
+    }
+
+    [Theory]
+    [InlineData(null, StructuredCashFlowScenario.Base)]
+    [InlineData("Down200", StructuredCashFlowScenario.Down200)]
+    public async Task Retained_security_run_replays_the_requested_scenario_after_store_restart(
+        string? scenario, StructuredCashFlowScenario expected)
+    {
+        var securityId = Guid.Parse("a5216409-4871-4df4-90e2-5188d155c329");
+        var runId = Guid.Parse("467d4895-77e7-46cd-a0d7-4e0ae6986631");
+        var security = new SecurityDetailDto(securityId, "Bond", SecurityStatusDto.Active, "Synthetic fixed bullet", "USD",
+            JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new
+            {
+                assetClassTermsVersion = 2,
+                scheduleConventions = new { couponRateUnit = "Percent" },
+                issueDate = "2026-01-01",
+                maturity = "2027-01-01",
+                par = 1000m,
+                couponRate = 5m,
+                paymentFrequency = "Quarterly",
+                dayCount = "ACT/365"
+            }), [], [], 1, Request.KnowledgeCutoff, null);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(securityId, Arg.Any<CancellationToken>()).Returns(security);
+        query.GetRecordedByIdAsOfAsync(securityId, Request.KnowledgeCutoff, Arg.Any<CancellationToken>()).Returns(security);
+        var service = new ContractualCashFlowPreviewService(query, Substitute.For<ISecurityMasterCashFlowService>());
+        var root = Directory.CreateTempSubdirectory("meridian-scenario-");
+        try
+        {
+            var options = new StorageOptions { RootPath = root.FullName };
+            await using var app = await CreateApp(service, UserPermission.ModifySecurityMaster, query, new FileContractualCashFlowRunStore(options));
+            using var client = app.GetTestClient();
+            var projection = new Dictionary<string, object>
+            {
+                ["valuationDate"] = Request.ValuationDate,
+                ["knowledgeCutoff"] = Request.KnowledgeCutoff
+            };
+            if (scenario is not null)
+                projection.Add("rateScenario", scenario);
+            using var previewResponse = await client.PostAsJsonAsync(
+                $"/api/security-master/{securityId}/cashflow-projections/preview", projection, Json);
+            previewResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var preview = await previewResponse.Content.ReadFromJsonAsync<ContractualCashFlowResult>(Json);
+            preview!.Blockers.Should().BeEmpty();
+
+            using var response = await client.PostAsJsonAsync($"/api/security-master/{securityId}/cashflow-projections/runs",
+                new { runId, projection }, Json);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var retained = await new FileContractualCashFlowRunStore(options).GetAsync("Security", securityId, runId);
+            retained.Should().NotBeNull();
+            retained!.Request.RateScenario.Should().Be(expected);
+            retained.Result.Evidence.InputHash.Should().Be(preview.Evidence.InputHash);
+            ContractualCashFlowEngine.Verify(retained).Should().BeTrue();
+            var replay = ContractualCashFlowEngine.Replay(retained);
+            replay.Events.Should().Equal(retained.Result.Events);
+            // Contractual fixed interest on USD 1,000 over 365 days at 5% is USD 50 under either rate scenario.
+            replay.Events.Sum(static item => item.CashInterest).Should().BeApproximately(50m, .00000003m);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "Up100,Up200")]
+    [InlineData(true, "Up100,Up200")]
+    [InlineData(false, 8)]
+    [InlineData(true, 8)]
+    public async Task Contractual_security_requests_reject_invalid_rate_scenarios_before_preview_or_retention(
+        bool retain, object rateScenario)
+    {
+        var securityId = Guid.Parse("a5216409-4871-4df4-90e2-5188d155c329");
+        var preview = Substitute.For<IContractualCashFlowPreviewService>();
+        var runs = Substitute.For<IContractualCashFlowRunStore>();
+        await using var app = await CreateApp(preview, UserPermission.ModifySecurityMaster, runs: runs);
+        using var client = app.GetTestClient();
+        var projection = new { Request.ValuationDate, Request.KnowledgeCutoff, rateScenario };
+        var route = $"/api/security-master/{securityId}/cashflow-projections";
+        using var response = retain
+            ? await client.PostAsJsonAsync(route + "/runs", new { runId = Guid.NewGuid(), projection }, Json)
+            : await client.PostAsJsonAsync(route + "/preview", projection, Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await preview.DidNotReceive().PreviewSecurityAsync(Arg.Any<Guid>(), Arg.Any<ContractualCashFlowRequest>(), Arg.Any<CancellationToken>());
+        await runs.DidNotReceive().SaveAsync(Arg.Any<ContractualCashFlowRun>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -165,13 +306,16 @@ public sealed class ContractualCashFlowEndpointTests
     }
 
     private static async Task<WebApplication> CreateApp(IContractualCashFlowPreviewService service, UserPermission permissions,
-        ISecurityMasterQueryService? query = null, IContractualCashFlowRunStore? runs = null)
+        ISecurityMasterQueryService? query = null, IContractualCashFlowRunStore? runs = null,
+        ISecurityMasterCashFlowService? cashFlow = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(query ?? Substitute.For<ISecurityMasterQueryService>());
         builder.Services.AddSingleton(Substitute.For<ISecurityMasterService>());
         builder.Services.AddSingleton(service);
+        if (cashFlow is not null)
+            builder.Services.AddSingleton(cashFlow);
         if (runs is not null)
             builder.Services.AddSingleton(runs);
         var app = builder.Build();
