@@ -1,11 +1,11 @@
 {
-  "total_files": 1164,
+  "total_files": 1169,
   "orphaned_count": 346,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:b9be2686867641b308cd212d544b8c075543569d15219b52ff6940397a1225e2",
+  "signal_digest": "sha256:3587667ddf41aca725e1fd702ab056be450ecc1e0cb40989ea9a0285decedf86",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2781,6 +2781,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-13-api-authorization.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/documentation-review-2026-12-13.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3894,6 +3901,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/cash-and-collateral.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/deployment-packaging.md",
       "has_heading": true,
       "todo_count": 1,
@@ -4049,6 +4063,13 @@
     },
     {
       "path": "docs/operators/reference-rate-sources.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/research-working-sets.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4699,6 +4720,13 @@
       "stale": false
     },
     {
+      "path": "docs/reference/high-consequence-api-contracts.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/reference/holdings-snapshot-exchange.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4779,6 +4807,13 @@
       "path": "docs/reference/README.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/reconciliation-api-authorization.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

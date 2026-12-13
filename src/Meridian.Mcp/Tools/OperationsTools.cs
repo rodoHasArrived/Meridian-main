@@ -31,6 +31,11 @@ public sealed class OperationsTools(LedgerApiClient api)
         return ReadAsync("Operator inbox", "api/workstation/operator/inbox", null, query, ct);
     }
 
+    [McpServerTool(Name = "get_setup_readiness")]
+    [Description("Explain what this Meridian installation can do and what to configure next: the Setup Assistant plan the host evaluates for the signed-in operator, the same panel Settings shows. Returns each capability with a status (Ready, AvailableUnverified, Degraded, NotConfigured, ConfigurationIncomplete, ConfigurationInvalid, DependencyUnavailable, Unverified, RestrictedByAuthorization) and the prerequisites behind it, ordered setup steps naming the setting, its owner and the guide, and the installation environment. Database connections and schemas are separate prerequisites; a verified provider connection does not establish feed entitlement or trading authority, and live trading always stays governed separately. Unverified is never ready. Reading it changes nothing: no configuration, progress, database or authority.")]
+    public Task<string> GetSetupReadinessAsync(CancellationToken ct = default) =>
+        ReadAsync("Setup readiness", "api/workstation/setup-assistant", null, null, ct);
+
     [McpServerTool(Name = "list_reconciliation_breaks")]
     [Description("List reconciliation breaks in the operator's tenant and company, filtered by status (Open, InReview, Resolved, Dismissed, SignedOff), fund account, ledger book, team, assignee or counterparty. Each break carries its server-reported variance and measures, severity, tolerance, SLA state, age, assignee, lifecycle and explanation. Variances belong to their own account and basis; do not add them across accounts or currencies. A break absent from this list is not evidence that the sources agree.")]
     public Task<string> ListReconciliationBreaksAsync(

@@ -559,6 +559,9 @@ A service constructed without an assessor (the legacy constructor) keeps the age
 
 ### 2b. Research Working Sets for Offline Research (Implemented)
 
+Operator procedure, including the API-only run path (no browser or desktop screen selects a
+working set yet): [Backtests on a Frozen Dataset](../operators/research-working-sets.md).
+
 A self-hosted Meridian already keeps its market data on local disk, but nothing said which local
 data a piece of research depended on, whether it was still the same data, or kept it from the
 retention sweep. A **research working set** is a bounded, sealed selection of stored market data:
@@ -603,7 +606,7 @@ is treated as carrying into the range.
 | Route | Permission | Effect |
 |---|---|---|
 | `GET /api/storage/working-sets` | ViewHistoricalData, ViewStrategies or ManageStorage | Summaries (no partition lists) and any unreadable manifest |
-| `POST /api/storage/working-sets` | ManageStorage | Hashes the partitions in scope and retains a sealed manifest (`name`, `symbols`, `from`, `to`, optional `eventTypes`, `purpose`). 400 invalid, 422 nothing stored, 409 a partition changed or the manifest could not be written; nothing partial is retained. |
+| `POST /api/storage/working-sets` | ManageStorage | Hashes the partitions in scope and retains a sealed manifest (`name`, `symbols`, `from`, `to`, optional `eventTypes`, `purpose`). 400 invalid, 422 nothing stored or more than 100,000 partitions, 409 a partition changed or the manifest could not be written; nothing partial is retained. |
 | `GET /api/storage/working-sets/{id}` | ViewHistoricalData, ViewStrategies or ManageStorage | Full manifest including every sealed partition |
 | `POST /api/storage/working-sets/{id}/verify` | ViewHistoricalData, ViewStrategies or ManageStorage | Read-only re-hash: `Intact` or `Changed` with missing, modified and unsealed partitions |
 | `POST /api/storage/working-sets/{id}/retire` | ManageStorage | Retires with a required `reason`; the manifest is kept |

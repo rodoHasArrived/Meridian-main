@@ -135,6 +135,12 @@
         "<!-- END GENERATED HTTP DECLARATION REFERENCE -->"
       ]
     ],
+    "docs/reference/reconciliation-api-authorization.md": [
+      [
+        "<!-- BEGIN GENERATED ROUTE AUTHORIZATION: reconciliation -->",
+        "<!-- END GENERATED ROUTE AUTHORIZATION: reconciliation -->"
+      ]
+    ],
     "README.md": [
       [
         "<!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->",

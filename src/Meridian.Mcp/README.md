@@ -179,7 +179,8 @@ declared type (for example text where a GUID is required) is still reported that
 
 `OperationsTools` lets an assistant answer the questions an operator asks at the start of a session
 or while working an exception: what needs attention, which reconciliation breaks are open and why,
-whether an account can close, what the Security Master holds for an instrument and how it changed,
+whether an account can close, which capabilities this installation can run and what to configure
+next, what the Security Master holds for an instrument and how it changed,
 and what the retained audit trail recorded. They use the same session client, credentials and
 `MDC_API_URL` as the ledger reads.
 
@@ -188,6 +189,7 @@ and what the retained audit trail recorded. They use the same session client, cr
 | Question | Tool | Required inputs |
 |---|---|---|
 | What needs attention now (the list Today shows) | `get_operator_inbox` | none (`fundAccountId` optional) |
+| What this installation can do, why a capability is unavailable, and what to configure next (the Setup Assistant on Settings) | `get_setup_readiness` | none |
 | Which reconciliation breaks are open, for whom, how large | `list_reconciliation_breaks` | none (`status`, `fundAccountId`, `ledgerBookId`, `team`, `assignee`, `counterparty` optional) |
 | One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` |
 | Who assigned, reviewed, resolved or reopened a break, and why | `get_reconciliation_break_history` | `breakId` |

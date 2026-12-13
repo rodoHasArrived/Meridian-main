@@ -104,6 +104,7 @@ internal static class CommandServiceRegistration
 
         services.AddSingleton<ICliCommand, HelpCommand>();
         services.AddSingleton<ICliCommand, ProviderCapabilitiesCommand>();
+        services.AddSingleton<ICliCommand, RecommendProvidersCommand>();
         services.AddSingleton<ICliCommand>(sp => new ConfigCommands(
             sp.GetRequiredService<ConfigurationService>(),
             sp.GetRequiredService<ILogger>()));
@@ -112,6 +113,8 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<CommandServicePaths>().ConfigPath,
             sp.GetRequiredService<ConfigurationService>(),
             sp.GetRequiredService<ILogger>()));
+        services.AddSingleton<ICliCommand>(sp => new SetupReadinessCommand(
+            sp.GetRequiredService<CommandServicePaths>().ConfigPath));
         services.AddSingleton<ICliCommand>(sp => new SchemaCheckCommand(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<ILogger>()));
@@ -127,7 +130,9 @@ internal static class CommandServiceRegistration
         services.AddSingleton<ICliCommand>(sp => new DryRunCommand(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<ConfigurationService>(),
-            sp.GetRequiredService<ILogger>()));
+            sp.GetRequiredService<ILogger>(),
+            otherCommands: () => sp.GetServices<ICliCommand>()
+                .Where(static command => command is not DryRunCommand)));
         services.AddSingleton<ICliCommand>(sp => new SelfTestCommand(sp.GetRequiredService<ILogger>()));
         services.AddSingleton<ICliCommand, LedgerCliCommand>();
         services.AddSingleton<ICliCommand, FundStructureTenantBackfillCommand>();
