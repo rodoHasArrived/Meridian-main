@@ -195,6 +195,18 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reference.collect(self.root, SURFACE)
 
+    def test_every_surface_is_registered_as_a_hybrid_generated_region(self):
+        # Without this, maintained generation treats a refreshed table as an unauthorized edit
+        # of hand-authored prose, restores the old document, and fails `regen --fix`.
+        import json
+        policy = json.loads((reference.REPOSITORY / "build/scripts/maintained-generation-outputs.json")
+                            .read_text(encoding="utf-8"))
+        for surface in reference.SURFACES:
+            self.assertIn(
+                [reference.begin_marker(surface), reference.end_marker(surface)],
+                policy["hybrid_files"].get(surface.output, []),
+                f"{surface.output} must register its generated marker pair under hybrid_files")
+
     def test_repository_reference_is_current(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
