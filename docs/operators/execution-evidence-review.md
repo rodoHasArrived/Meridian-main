@@ -139,6 +139,19 @@ incidents are at `GET /api/execution/cancel-incidents?fundAccountId=` and
 the time of the sweep and do not establish current exposure. Follow
 [Cancel-all incident review](operator-runbook.md#cancel-all-incident-review) to resolve them.
 
+## In the desktop app
+
+The Windows workstation covers part of this procedure. Use the browser for the rest.
+
+| Task | Desktop location |
+| --- | --- |
+| Open the kill switch | **Trading › Trading Workspace**, command bar **Stop**. It opens the circuit breaker through the same route. The desktop cannot close the breaker or change position limits and manual overrides. |
+| Cancel all | **Trading › Trading Workspace**, command bar **Cancel All**. The sweep result is shown as returned. Retained cancel-all incidents are browser-only. |
+| Paper session reconciliation | **Trading › Trading Workspace**, **Paper daily reconciliation** section. Read-only. Sessions cannot be created, closed or replayed here. |
+| Positions | **Trading › Execution › Position blotter**. It shows positions, not orders. |
+| Run-level postings | **Accounting › Run Inspectors › Run ledger**. |
+| Order blotter, order journey, execution audit search, per-order ledger postings | Not available in the desktop app. The workspace **Audit Trail** button opens the accounting audit trail, not the execution audit trail. |
+
 ## Expected results
 
 You can name, for one order: the server `correlationId`, the risk outcome and any rule that fired,

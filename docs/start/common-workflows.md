@@ -142,7 +142,12 @@ sealed file has changed. A recorded Builder result can be rerun with its **Repro
 which reports `Reproduced`, `Diverged` (an input such as bars, dividends, corporate actions,
 Security Master records or the engine changed) or `CouldNotRun`. The browser does not yet let
 you choose a working set; pass it through the API. See
-[Research Working Sets](../architecture/storage-design.md#2b-research-working-sets-for-offline-research-implemented).
+[Backtests on a Frozen Dataset](../operators/research-working-sets.md).
+
+**Desktop app:** **Strategy › Studio › Backtest** runs the engine in process rather than through
+the HTTP API, and **Strategy › Studio › Strategy runs** lists and compares two runs at a time. The
+desktop cannot reproduce a recorded result or choose a working set. Strategy Builder definitions
+open from the Backtest page's **Composed strategies** dialog.
 
 **Not covered:** a backtest result is research evidence. It does not authorize paper or live
 trading; promotion has its own evidence and approval gates. Broader strategy formulation is
@@ -261,6 +266,10 @@ rather than presenting cost as a price. `GET /api/portfolio/exposure` values str
 contributions at cost basis, not at marks. Ledger NAV uses the last posted mark on or before each
 date. Strategy-run positions are always `ReviewRequired` because a snapshot time is not mark
 evidence. The full fail-closed mark design (`W10-MARK-001`) is still in progress.
+
+**Desktop app:** each position shows its mark assessment in **Portfolio › Accounts › Account
+portfolio** and **Aggregate portfolio**, and in **Portfolio › Fund › Fund portfolio**, which also
+holds the NAV trend. The desktop has no daily mark-to-market preview; use the route above.
 
 **Owners:** [Fail-closed marks blueprint](../engineering/blueprints/w10-mark-001-fail-closed-marks.md)
 (design, not delivery) and [mark acceptance walkthrough](../testing/w10-mark-seam-operator-acceptance.md).
