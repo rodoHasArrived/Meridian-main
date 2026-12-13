@@ -10,8 +10,8 @@ namespace Meridian.Application.Commands;
 /// Performs comprehensive validation without starting the collector (QW-93).
 /// </summary>
 /// <remarks>
-/// Commands that implement their own --dry-run mode (WAL repair, runbook runs and the Security Master
-/// provider ingests that preview) are dispatched to that command instead, so their scan-only or preview
+/// Commands that implement their own --dry-run mode and can run from the host command line (WAL repair
+/// and runbook runs) are dispatched to that command instead, so their scan-only or preview
 /// path is reachable. Dispatch is deferred only when that command's flag is the only command flag in the
 /// arguments and that command accepts them: otherwise a command registered between this one and the
 /// owner (or a write branch of the owner itself, such as --runbook-create) could win dispatch and write
@@ -21,9 +21,6 @@ namespace Meridian.Application.Commands;
 /// </remarks>
 internal sealed class DryRunCommand : ICliCommand
 {
-    private static readonly string[] s_securityMasterPreviewProviders =
-        ["nasdaq-trader", "edgar", "corporate-actions", "corporate-action"];
-
     private readonly AppConfig _cfg;
     private readonly ConfigurationService _configService;
     private readonly ILogger _log;
@@ -94,26 +91,18 @@ internal sealed class DryRunCommand : ICliCommand
     /// True when the arguments name a command whose own handler implements --dry-run.
     /// </summary>
     internal static bool CommandOwnsDryRun(string[] args)
-    {
-        if (CliArguments.HasFlag(args, "--wal-repair") || CliArguments.HasFlag(args, "--runbook-run"))
-            return true;
-
-        if (!CliArguments.HasFlag(args, "--security-master-ingest"))
-            return false;
-
-        var provider = CliArguments.GetValue(args, "--provider");
-        return provider is not null
-            && s_securityMasterPreviewProviders.Contains(provider, StringComparer.OrdinalIgnoreCase);
-    }
+        => CliArguments.HasFlag(args, "--wal-repair") || CliArguments.HasFlag(args, "--runbook-run");
 
     /// <summary>
     /// Returns why --dry-run cannot be combined with the requested command, or null when it can.
     /// </summary>
     internal static string? UnsupportedDryRunCombination(string[] args)
     {
+        // The host's command graph composes none of the Security Master services, so every ingest path
+        // stops with ConfigurationInvalid, preview or not. Refuse rather than imply a preview ran.
         if (CliArguments.HasFlag(args, "--security-master-ingest"))
-            return "--security-master-ingest has no dry-run mode for file or Polygon ingest; "
-                + "only --provider nasdaq-trader, edgar and corporate-actions accept --dry-run.";
+            return "--security-master-ingest cannot preview from this host's command line: the CLI command "
+                + "graph does not compose the Security Master services. Use the workstation Security Master import.";
 
         if (CliArguments.HasFlag(args, "--runbook-create"))
             return "--runbook-create has no dry-run mode; use --runbook-run <id> --dry-run to preview a saved runbook.";
