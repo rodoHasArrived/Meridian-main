@@ -31,7 +31,7 @@ public static partial class WorkstationServiceCollectionExtensions
             var accessor = sp.GetRequiredService<IWorkstationTenantContextAccessor>();
             return accessor.TryGetCurrent(out var scope) && !string.IsNullOrWhiteSpace(scope.TenantId)
                 && !string.IsNullOrWhiteSpace(scope.CompanyId) ? (scope.TenantId, scope.CompanyId) : null;
-        });
+        }).AddMeridianStrategyBuilderDiscoveryMonitor();
 
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),

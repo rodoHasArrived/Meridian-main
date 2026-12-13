@@ -11,10 +11,12 @@ import {
   getStrategyBuilderDiscoveryPortfolioContext,
   getStrategyBuilderDiscoverySavedScreens,
   getStrategyBuilderPopulations,
+  reviewStrategyBuilderDiscoveryScreenRuns,
   runStrategyBuilderDiscoveryScreen,
   runStrategyBuilderDiscoverySavedScreen,
   saveStrategyBuilderDiscoveryScreen,
-  scanStrategyBuilderPopulation
+  scanStrategyBuilderPopulation,
+  setStrategyBuilderDiscoveryMonitor
 } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import { utcToday } from "@/lib/local-date";
@@ -43,7 +45,7 @@ import {
   type RankDraft
 } from "@/screens/strategy-builder-discovery.view-model";
 
-export type DiscoveryActivity = "screening" | "comparing" | "checking-sources" | "relating-holdings" | "saving" | "running" | "freezing" | "backtesting" | "deleting";
+export type DiscoveryActivity = "screening" | "comparing" | "checking-sources" | "relating-holdings" | "saving" | "running" | "monitoring" | "reviewing" | "freezing" | "backtesting" | "deleting";
 
 export interface DiscoveryNotice {
   tone: "success" | "info" | "danger";
@@ -79,6 +81,8 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
   /** Issuer limit as a percentage of gross exposure; blank for none. */
   const [issuerLimit, setIssuerLimit] = useState("");
   const [flagHeld, setFlagHeld] = useState(false);
+  /** Freeze with a source cross-check kept on the population. */
+  const [crossCheckOnFreeze, setCrossCheckOnFreeze] = useState(false);
 
   const plan = useMemo(() => planDiscovery(form), [form]);
 
@@ -222,6 +226,27 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     }, "The saved screen could not be run.");
   }, [form.asOf, refreshLists, run]);
 
+  const setMonitored = useCallback((screenId: string, enabled: boolean) => {
+    void run("monitoring", async () => {
+      const saved = await setStrategyBuilderDiscoveryMonitor(screenId, enabled);
+      setNotice({
+        tone: "success",
+        text: enabled
+          ? `"${saved.name}" is rerun once a day as of the previous day. Changes to its shortlist appear in the operator inbox; nothing is ordered.`
+          : `"${saved.name}" is no longer rerun daily.`
+      });
+      await refreshLists();
+    }, "Monitoring could not be changed.");
+  }, [refreshLists, run]);
+
+  const markReviewed = useCallback((screenId: string, through: string) => {
+    void run("reviewing", async () => {
+      const saved = await reviewStrategyBuilderDiscoveryScreenRuns(screenId, through);
+      setNotice({ tone: "success", text: `Marked the runs of "${saved.name}" reviewed.` });
+      await refreshLists();
+    }, "The runs could not be marked reviewed.");
+  }, [refreshLists, run]);
+
   const removeSaved = useCallback((screenId: string) => {
     void run("deleting", async () => {
       await deleteStrategyBuilderDiscoverySavedScreen(screenId);
@@ -233,11 +258,19 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
   const freeze = useCallback((name: string) => {
     if (!resultRequest) return;
     void run("freezing", async () => {
-      const population = await createStrategyBuilderPopulation(name, resultRequest);
-      setNotice({ tone: "success", text: `Froze "${population.name}": ${population.members.length} members as of ${population.screen.asOf}.` });
+      const population = await createStrategyBuilderPopulation(name, resultRequest, {
+        crossCheckSources: crossCheckOnFreeze,
+        ...(crossCheckOnFreeze && selectedSources.length >= 2 ? { sources: selectedSources } : {})
+      });
+      const dependent = population.sourceCheck?.members.filter((member) => member.stability === "DependsOnSource").length ?? 0;
+      setNotice({
+        tone: "success",
+        text: `Froze "${population.name}": ${population.members.length} members as of ${population.screen.asOf}.`
+          + (population.sourceCheck ? ` Cross-checked against ${population.sourceCheck.sources.join(", ")}: ${dependent === 1 ? "1 member depends" : `${dependent} members depend`} on the source.` : "")
+      });
       await refreshLists();
     }, "The shortlist could not be frozen.");
-  }, [refreshLists, resultRequest, run]);
+  }, [crossCheckOnFreeze, refreshLists, resultRequest, run, selectedSources]);
 
   const backtestPopulation = useCallback((populationId: string) => {
     const backtest = checkedBacktestRequest();
@@ -263,8 +296,8 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
     selected, toggleSelected, comparison, compare,
     stability, sourceOptions, selectedSources, toggleSource, checkSources,
     portfolio, relateHoldings, issuerLimit, setIssuerLimit, issuerLimitPlan, flagHeld, setFlagHeld,
-    savedScreens, savedRun, save, runSaved, removeSaved,
-    populations, populationScan, freeze, backtestPopulation, sendToUniverseScan,
+    savedScreens, savedRun, save, runSaved, removeSaved, setMonitored, markReviewed,
+    populations, populationScan, freeze, crossCheckOnFreeze, setCrossCheckOnFreeze, backtestPopulation, sendToUniverseScan,
     listError
   };
 }
