@@ -62,7 +62,11 @@ public sealed record FundUnitDistributionLine(
 /// <param name="DistributionPerUnit">Declared amount ÷ eligible units, at price precision; informational.</param>
 /// <param name="AllocatedTotal">Sum of the lines; equals the declared amount at the currency precision.</param>
 /// <param name="NavPerUnitBefore">Net assets ÷ eligible units before the distribution, when net assets were supplied.</param>
-/// <param name="NavPerUnitAfter">The same after the payable is recognised; the drop is the distribution, not a loss.</param>
+/// <param name="NavPerUnitAfter">
+/// The same after the payable is recognised; the drop is the distribution, not a loss. Each price is
+/// rounded to <see cref="NavPerUnitCalculator.PriceDecimals"/> on its own, so the rounded drop can
+/// differ from <see cref="FundUnitDistributionResult.DistributionPerUnit"/> by one price increment.
+/// </param>
 public sealed record FundUnitDistributionResult(
     string FundId,
     string ShareClassId,
@@ -186,15 +190,14 @@ public static class FundUnitDistributionCalculator
         string distributionId, string currency, IReadOnlyList<FundUnitMovement> movements)
     {
         var builder = new System.Text.StringBuilder();
-        builder.Append(Method).Append('|').Append(fundId).Append('|').Append(classId).Append('|').Append(distributionId)
-            .Append('|').Append(currency).Append('|').Append(request.RecordDate.ToString("O"))
-            .Append('|').Append(request.PaymentDate.ToString("O"))
-            .Append('|').Append(FundUnitMovementRegister.Canonical(request.DeclaredAmount))
-            .Append('|').Append(request.NetAssetsAtRecordDate is { } net ? FundUnitMovementRegister.Canonical(net) : "unknown");
+        builder.Field(Method).Field(fundId).Field(classId).Field(distributionId).Field(currency)
+            .Field(request.RecordDate.ToString("O")).Field(request.PaymentDate.ToString("O"))
+            .Field(FundUnitMovementRegister.Canonical(request.DeclaredAmount))
+            .Field(request.NetAssetsAtRecordDate is { } net ? FundUnitMovementRegister.Canonical(net) : "unknown");
         FundUnitMovementRegister.AppendDigest(builder, movements);
         foreach (var id in (request.PreviouslyDeclaredDistributionIds ?? []).Where(static id => id is not null)
             .Select(static id => id.Trim()).Order(StringComparer.Ordinal))
-            builder.Append("|d:").Append(id);
+            builder.Field("d").Field(id);
         return Sha256Digest.ComputeUtf8(builder.ToString());
     }
 }

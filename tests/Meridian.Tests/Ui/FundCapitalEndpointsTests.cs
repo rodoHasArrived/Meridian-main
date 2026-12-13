@@ -229,6 +229,28 @@ public sealed class FundCapitalEndpointsTests
         Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
     }
 
+    [Fact]
+    public async Task OutOfRangeMagnitudes_AreABadRequestNotAServerError()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewLedgerReports);
+        var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.FundCapitalDistributionPreview, new
+        {
+            fundId = "synthetic-fund",
+            shareClassId = "class-a",
+            distributionId = "dist-1",
+            currency = "USD",
+            recordDate = "2026-12-15",
+            paymentDate = "2026-12-22",
+            declaredAmount = 10_000_000_000_000_000m,
+            movements = new[]
+            {
+                new { movementId = "m1", investorId = "investor-a", dealingDate = "2026-01-02", kind = "Subscription", navPerUnit = 1m, cashAmount = 10_000_000_000_000m, units = 10_000_000_000_000m },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Theory]
     [InlineData(UiApiRoutes.FundCapitalAllocationPreview)]
     [InlineData(UiApiRoutes.FundCapitalDealingStrikePreview)]

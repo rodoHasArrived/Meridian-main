@@ -177,6 +177,12 @@ public sealed class FundInvestorUnitStatementTests
             Distributions = [new("dist-1", "investor-a", new(2026, 12, 15), 100m), new("dist-1", "investor-a", new(2026, 12, 15), 100m)],
         });
         twice.Should().Throw<ArgumentException>().WithMessage("*more than once*");
+
+        var twoRecordDates = () => FundInvestorUnitStatementBuilder.Build(Request(10m, 11m) with
+        {
+            Distributions = [new("dist-1", "investor-a", new(2026, 12, 15), 100m), new("dist-1", "investor-b", new(2027, 1, 15), 100m)],
+        });
+        twoRecordDates.Should().Throw<ArgumentException>().WithMessage("*more than one record date*");
     }
 
     [Fact]

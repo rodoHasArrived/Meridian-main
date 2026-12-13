@@ -115,10 +115,13 @@ public sealed record FundInvestorUnitStatement(
 /// never shows as investment result, and a redemption at NAV never shows as a loss. Distributions
 /// are added back because the closing NAV is after the payable: the investor receives in cash what
 /// the unit price gave up.</para>
+/// <para>Entitlement amounts are taken as allocated; this builder does not re-derive them from units
+/// held at the record date (that is <see cref="FundUnitDistributionCalculator"/>'s job).</para>
 /// <para>The money-weighted return is Modified Dietz: flows are weighted by the days from their
 /// dealing or record date to the period end over the days in the period. It is an approximation
 /// of an investor IRR for the period, not a class time-weighted return; investors in the same class
-/// who came and went at different times correctly see different returns.</para>
+/// who came and went at different times correctly see different returns. A large flow close to the
+/// period end leaves little average capital, so the ratio can be extreme; read it beside the amount.</para>
 /// <para>The statement fails closed. A NAV needed for a period with units outstanding that is not
 /// supplied blocks every value and result; the register's units and flows are still reported. NAV
 /// per unit is taken as the net, approved class price: fees, accruals and distribution payables are
@@ -236,6 +239,7 @@ public static class FundInvestorUnitStatementBuilder
         IReadOnlyList<FundInvestorDistributionEntitlement>? distributions, IReadOnlyList<FundUnitMovement> movements, string currency)
     {
         var keys = new HashSet<(string, string)>();
+        var recordDates = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
         var normalized = new List<FundInvestorDistributionEntitlement>();
         foreach (var entitlement in distributions ?? [])
         {
@@ -244,6 +248,9 @@ public static class FundInvestorUnitStatementBuilder
             var trimmed = entitlement with { DistributionId = entitlement.DistributionId.Trim(), InvestorId = entitlement.InvestorId.Trim() };
             if (!keys.Add((trimmed.DistributionId, trimmed.InvestorId)))
                 throw new ArgumentException($"Investor '{trimmed.InvestorId}' has distribution '{trimmed.DistributionId}' more than once; it would be counted twice.", nameof(distributions));
+            if (recordDates.TryGetValue(trimmed.DistributionId, out var recordDate) && recordDate != trimmed.RecordDate)
+                throw new ArgumentException($"Distribution '{trimmed.DistributionId}' has more than one record date; one declaration has one record date.", nameof(distributions));
+            recordDates[trimmed.DistributionId] = trimmed.RecordDate;
             if (trimmed.Amount <= 0m || LedgerCurrencyRounding.RoundCurrency(trimmed.Amount, currency) != trimmed.Amount)
                 throw new ArgumentException($"Distribution '{trimmed.DistributionId}' for '{trimmed.InvestorId}' must be a positive {currency} amount at currency precision.", nameof(distributions));
             if (FundUnitMovementRegister.HoldingsAt(movements, trimmed.RecordDate).GetValueOrDefault(trimmed.InvestorId) <= 0m)
@@ -261,14 +268,14 @@ public static class FundInvestorUnitStatementBuilder
         IReadOnlyList<FundUnitMovement> movements, IReadOnlyList<FundInvestorDistributionEntitlement> distributions)
     {
         var builder = new System.Text.StringBuilder();
-        builder.Append(Method).Append('|').Append(fundId).Append('|').Append(classId).Append('|').Append(currency)
-            .Append('|').Append(request.PeriodStart.ToString("O")).Append('|').Append(request.PeriodEnd.ToString("O"))
-            .Append('|').Append(request.OpeningNavPerUnit is { } open ? FundUnitMovementRegister.Canonical(open) : "unavailable")
-            .Append('|').Append(request.ClosingNavPerUnit is { } close ? FundUnitMovementRegister.Canonical(close) : "unavailable");
+        builder.Field(Method).Field(fundId).Field(classId).Field(currency)
+            .Field(request.PeriodStart.ToString("O")).Field(request.PeriodEnd.ToString("O"))
+            .Field(request.OpeningNavPerUnit is { } open ? FundUnitMovementRegister.Canonical(open) : "unavailable")
+            .Field(request.ClosingNavPerUnit is { } close ? FundUnitMovementRegister.Canonical(close) : "unavailable");
         FundUnitMovementRegister.AppendDigest(builder, movements);
         foreach (var entitlement in distributions)
-            builder.Append("|e:").Append(entitlement.DistributionId).Append(':').Append(entitlement.InvestorId)
-                .Append(':').Append(entitlement.RecordDate.ToString("O")).Append(':').Append(FundUnitMovementRegister.Canonical(entitlement.Amount));
+            builder.Field("e").Field(entitlement.DistributionId).Field(entitlement.InvestorId)
+                .Field(entitlement.RecordDate.ToString("O")).Field(FundUnitMovementRegister.Canonical(entitlement.Amount));
         return Sha256Digest.ComputeUtf8(builder.ToString());
     }
 }

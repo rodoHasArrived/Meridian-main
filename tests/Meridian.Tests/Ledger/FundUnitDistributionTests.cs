@@ -161,6 +161,45 @@ public sealed class FundUnitDistributionTests
         forward.Lines.Should().BeEquivalentTo(reversed.Lines);
     }
 
+    [Fact]
+    public void UndefinedMovementKind_IsRefusedRatherThanTreatedAsARedemption()
+    {
+        var undefined = () => FundUnitDistributionCalculator.Allocate(Request(100m,
+            [Sub("m1", "investor-a", new(2026, 1, 2), 1_000m, 10m, 100m),
+             new("m2", "investor-a", new(2026, 2, 2), (FundDealingOrderKind)2, 10m, 1_000m, 100m)]));
+        undefined.Should().Throw<ArgumentException>().WithMessage("*neither a subscription nor a redemption*");
+    }
+
+    [Fact]
+    public void DustRedemptionWithZeroProceeds_IsAcceptedAsTheStrikeDealtIt()
+    {
+        // 0.004 units at 1.00 pays 0.004, which rounds to 0.00 USD; the strike deals it, so the register accepts it.
+        var result = FundUnitDistributionCalculator.Allocate(Request(100m,
+            [Sub("m1", "investor-a", new(2026, 1, 2), 1_000m, 1m, 1_000m),
+             Red("m2", "investor-a", new(2026, 2, 2), 0.004m, 1m, 0m)]));
+
+        result.EligibleUnits.Should().Be(999.996m);
+        result.Lines.Single().Amount.Should().Be(100m);
+    }
+
+    [Fact]
+    public void Digest_DoesNotConfuseIdentifiersThatContainDelimiters()
+    {
+        var one = FundUnitDistributionCalculator.Allocate(Request(100m,
+            [Sub("a:b", "c", new(2026, 1, 2), 1_000m, 10m, 100m)]));
+        var two = FundUnitDistributionCalculator.Allocate(Request(100m,
+            [Sub("a", "b:c", new(2026, 1, 2), 1_000m, 10m, 100m)]));
+        one.InputDigest.Should().NotBe(two.InputDigest);
+
+        var declaredOne = FundUnitDistributionCalculator.Allocate(Request(100m,
+            [Sub("m1", "c", new(2026, 1, 2), 1_000m, 10m, 100m)]) with
+        { PreviouslyDeclaredDistributionIds = ["x|d:y"] });
+        var declaredTwo = FundUnitDistributionCalculator.Allocate(Request(100m,
+            [Sub("m1", "c", new(2026, 1, 2), 1_000m, 10m, 100m)]) with
+        { PreviouslyDeclaredDistributionIds = ["x", "y"] });
+        declaredOne.InputDigest.Should().NotBe(declaredTwo.InputDigest);
+    }
+
     private static FundUnitDistributionRequest Request(decimal amount, IReadOnlyList<FundUnitMovement> movements, decimal? netAssets = null) =>
         new("synthetic-fund", "class-a", "dist-1", "USD", RecordDate, PaymentDate, amount, movements, netAssets);
 

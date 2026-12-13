@@ -80,5 +80,10 @@ public static class FundCapitalEndpoints
         {
             return Results.BadRequest(new { error = ex.Message });
         }
+        catch (Exception ex) when (ex is OverflowException or InvalidOperationException)
+        {
+            // Magnitudes beyond decimal range, or a split that could not conserve its source: refuse, never guess.
+            return Results.BadRequest(new { error = "The inputs exceed the precision or range these calculations support; nothing was computed." });
+        }
     }
 }

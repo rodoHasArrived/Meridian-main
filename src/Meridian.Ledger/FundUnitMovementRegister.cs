@@ -42,8 +42,12 @@ public static class FundUnitMovementRegister
             var id = movement.MovementId.Trim();
             if (!ids.Add(id))
                 throw new ArgumentException($"Unit movement '{id}' appears more than once; a repeated movement would count its units twice.", nameof(movements));
-            if (movement.NavPerUnit <= 0m || movement.CashAmount <= 0m || movement.Units <= 0m)
-                throw new ArgumentException($"Unit movement '{id}' needs a positive dealing price, cash amount and unit quantity.", nameof(movements));
+            if (!Enum.IsDefined(movement.Kind))
+                throw new ArgumentException($"Unit movement '{id}' is neither a subscription nor a redemption.", nameof(movements));
+            // A dust redemption can deal with proceeds that round to zero; a subscription always brings cash.
+            var cashFloorBreached = movement.Kind == FundDealingOrderKind.Subscription ? movement.CashAmount <= 0m : movement.CashAmount < 0m;
+            if (movement.NavPerUnit <= 0m || cashFloorBreached || movement.Units <= 0m)
+                throw new ArgumentException($"Unit movement '{id}' needs a positive dealing price and unit quantity, and cash that is positive for a subscription and not negative for a redemption.", nameof(movements));
             if (NavPerUnitCalculator.RoundUnits(movement.Units) != movement.Units)
                 throw new ArgumentException($"Unit movement '{id}' has more unit precision than the register keeps ({NavPerUnitCalculator.UnitDecimals} decimals).", nameof(movements));
             if (LedgerCurrencyRounding.RoundCurrency(movement.CashAmount, currency) != movement.CashAmount)
@@ -93,12 +97,19 @@ public static class FundUnitMovementRegister
     internal static string Canonical(decimal value) =>
         value.ToString("G29", System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Appends one length-prefixed field, so identifiers containing delimiters cannot make two
+    /// different inputs produce the same digest text.
+    /// </summary>
+    internal static System.Text.StringBuilder Field(this System.Text.StringBuilder builder, string value) =>
+        builder.Append(value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('#').Append(value).Append(';');
+
     internal static void AppendDigest(System.Text.StringBuilder builder, IReadOnlyList<FundUnitMovement> normalized)
     {
         foreach (var movement in normalized)
-            builder.Append("|m:").Append(movement.MovementId).Append(':').Append(movement.InvestorId)
-                .Append(':').Append(movement.DealingDate.ToString("O")).Append(':').Append(movement.Kind)
-                .Append(':').Append(Canonical(movement.NavPerUnit)).Append(':').Append(Canonical(movement.CashAmount))
-                .Append(':').Append(Canonical(movement.Units));
+            builder.Field("m").Field(movement.MovementId).Field(movement.InvestorId)
+                .Field(movement.DealingDate.ToString("O")).Field(movement.Kind.ToString())
+                .Field(Canonical(movement.NavPerUnit)).Field(Canonical(movement.CashAmount))
+                .Field(Canonical(movement.Units));
     }
 }
