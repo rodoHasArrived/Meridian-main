@@ -490,6 +490,8 @@ public static class UiApiRoutes
     public const string SecurityMasterTermsAsOf = "/api/security-master/{securityId:guid}/terms-as-of";
     public const string SecurityMasterCashFlowShadowCompare = "/api/security-master/cash-flows/shadow-compare";
     public const string SecurityMasterFactorObservations = "/api/security-master/{securityId:guid}/factor-observations";
+    public const string SecurityMasterFactorRecovery = "/api/security-master/{securityId:guid}/factor-observations/recovery";
+    public const string SecurityMasterFactorRecoverCase = "/api/security-master/{securityId:guid}/factor-observations/recovery/{observationId:guid}";
     public const string SecurityMasterExceptionCases = "/api/security-master/exception-cases";
     public const string SecurityMasterExceptionCasesSync = "/api/security-master/exception-cases/sync";
     public const string SecurityMasterExceptionCaseAssign = "/api/security-master/exception-cases/{caseId:guid}/assign";

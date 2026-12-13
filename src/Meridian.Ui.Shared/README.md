@@ -4604,7 +4604,10 @@ access.
   `slaBreached` and `ageHours` computed at read time.
 - **Cash-flow engine comparison:** `POST /api/security-master/cash-flows/shadow-compare`.
 - **Factor observations:** `GET` and `POST /api/security-master/{securityId}/factor-observations`.
-  Factor history reads observations first.
+  The recording response can be HTTP 202 if the append committed but case delivery is unconfirmed.
+  Read `GET .../factor-observations/recovery?take=50` and replay a missing case with
+  `POST .../factor-observations/recovery/{observationId}`. The existing factor-history response
+  includes same-date candidates and observed lineage. See the [recovery procedure](../../docs/domain/security.md#pool-factor-review-and-recovery).
 - **Entity master** (`SecurityMasterEndpoints.EntityMaster.cs`): `/api/entity-master/...`, with
   endpoint names prefixed `EntityMaster`.
 - **Status codes:** DirectLending maps `NegativeInterestUnsupported` to 422.
