@@ -2,11 +2,73 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 673. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 683. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionOutcomeDto["AccountingPolicyRuleSelectionOutcomeDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto["AccountingPolicyRuleSelectionRequestDto"] {
+        +string? RuleId
+        +bool RuleIdFromValidatedRulePackReference
+        +string? SourceEventType
+        +AccountingTreatmentKindDto? TreatmentKind
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicySelectionReportDto["AccountingPolicySelectionReportDto"] {
+        +AccountingPolicyResolutionExplanationDto Resolution
+        +AccountingPolicyRuleSelectionDto? RuleSelection
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyVersionReferenceDto["AccountingPolicyVersionReferenceDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +DateOnly EffectiveFrom
+        +DateOnly? EffectiveTo
+        +string? FundProfileId
+        +Guid? FundStructureNodeId
+        +string? InstrumentId
+        +bool IsDefault
+        +string PolicyId
+        +int RuleCount
+        +string? RulePackId
+        +string? RulePackVersion
+        +Guid? SourceEventId
+    }
+    class Meridian_Contracts_Ledger_AccountingPostingApprovalStateDto["AccountingPostingApprovalStateDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingPostingCommandDto["AccountingPostingCommandDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string? Actor
+        +Guid AggregateId
+        +string? ApprovalId
+        +AccountingPostingApprovalStateDto ApprovalState
+        +AutomatedPostingGrantReferenceDto? AutomationGrant
+        +Meridian_Contracts_Accounting_Lots_BondCouponRecognitionInstructionDto? BondCouponRecognition
+        +AccountingBookContextDto? BookContext
+        +Guid? BookPositionId
+        +AssetAccountingPreparerAttestationDto? CashDividendAttestation
+        +Guid? CausationId
+        +Guid CommandId
+    }
+    class Meridian_Contracts_Ledger_AccountingPostingEvidenceKindDto["AccountingPostingEvidenceKindDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto["AccountingPostingEvidenceReferenceDto"] {
+        +string? ContentHash
+        +string? Description
+        +DateOnly? EffectiveDate
+        +string EvidenceId
+        +long? EvidenceVersion
+        +AccountingPostingEvidenceKindDto Kind
+        +DateTimeOffset RetainedAtUtc
+        +string RetainedBy
+        +DateTimeOffset? ReviewedAtUtc
+        +string? Reviewer
+        +string? ReviewStatus
+        +string? SourceReference
+    }
+    class Meridian_Contracts_Ledger_AccountingPostingIntentDto["AccountingPostingIntentDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingReadinessStateDto["AccountingReadinessStateDto"] {
+    }
     class Meridian_Contracts_Ledger_AccountingReportPackageBundleDto["AccountingReportPackageBundleDto"] {
         +ReportCertificationDto Certification
         +IReadOnlyList~AccountingCloseReadinessItemDto~ CloseReadinessItems
@@ -597,72 +659,13 @@ classDiagram
         +string Path
         +string? Symbol
     }
-    class Meridian_Contracts_Ledger_CloseCalendarMilestoneDto["CloseCalendarMilestoneDto"] {
-        +int ApprovedSignOffCount
-        +string? BlockerReason
-        +int DependencyCount
-        +string DisplayName
-        +DateOnly DueDate
-        +IReadOnlyList~string~ EvidenceLinks
-        +bool IsBlocked
-        +bool IsPeriodLocked
-        +bool IsSatisfied
-        +string MilestoneId
-        +string Owner
-        +int RequiredSignOffCount
-    }
-    class Meridian_Contracts_Ledger_CloseDeadlineAdjustmentDto["CloseDeadlineAdjustmentDto"] {
-    }
-    class Meridian_Contracts_Ledger_CloseDeadlineAnchorDto["CloseDeadlineAnchorDto"] {
-    }
-    class Meridian_Contracts_Ledger_CloseDeadlineDayCountDto["CloseDeadlineDayCountDto"] {
-    }
-    class Meridian_Contracts_Ledger_CloseDeadlineRuleDto["CloseDeadlineRuleDto"] {
-        +CloseDeadlineAdjustmentDto Adjustment
-        +CloseDeadlineAnchorDto Anchor
-        +CloseDeadlineDayCountDto DayCount
-        +int OffsetDays
-        +string TaskId
-    }
-    class Meridian_Contracts_Ledger_CloseDependencyDto["CloseDependencyDto"] {
-        +string DependencyId
-        +string DependsOnTaskId
-        +string Reason
-    }
-    class Meridian_Contracts_Ledger_CloseEvidenceReviewDto["CloseEvidenceReviewDto"] {
-        +IReadOnlyList~string~ EvidenceLinks
-        +string IssueCode
-        +string Notes
-        +DateTimeOffset ReviewedAtUtc
-        +string ReviewedBy
-        +string ReviewId
-        +string? TargetId
-    }
-    class Meridian_Contracts_Ledger_CloseLedgerPeriodRequest["CloseLedgerPeriodRequest"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string ClosedBy
-        +LedgerPeriodCloseKindDto CloseKind
-        +string? Notes
-        +string RequiredSignoffRole
-        +string ToleranceProfileId
-    }
-    class Meridian_Contracts_Ledger_CloseOperatingCoverageItemDto["CloseOperatingCoverageItemDto"] {
-        +int BlockingIssueCount
-        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ BlockingIssues
-        +string ControlId
-        +int EvidenceCount
-        +IReadOnlyList~string~ EvidenceLinks
-        +string Label
-        +string RequiredAction
-        +AccountingReadinessStateDto State
-    }
-    class Meridian_Contracts_Ledger_ClosePeriodLockResultDto["ClosePeriodLockResultDto"] {
-        +bool IsLocked
-        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ Issues
-        +VerifiedOperationOutcome Outcome
-        +ClosePeriodPlanDto? Plan
-        +OperationsTransitionResultDto? Transition
-    }
+    Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto --> Meridian_Contracts_Ledger_AccountingTreatmentKindDto
+    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingApprovalStateDto
+    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto
+    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingIntentDto
+    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingRulePackReferenceDto
+    Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AutomatedPostingGrantReferenceDto
+    Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto --> Meridian_Contracts_Ledger_AccountingPostingEvidenceKindDto
     Meridian_Contracts_Ledger_AccountingRuleConditionDto --> Meridian_Contracts_Ledger_AccountingRuleConditionOperatorDto
     Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto --> Meridian_Contracts_Ledger_AccountingRuleConditionDto
     Meridian_Contracts_Ledger_AccountingRuleConditionGroupDto --> Meridian_Contracts_Ledger_AccountingRuleConditionGroupOperatorDto
@@ -700,8 +703,4 @@ classDiagram
     Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto --> Meridian_Contracts_Ledger_CapitalPostingCurrencyTotalDto
     Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto --> Meridian_Contracts_Ledger_CapitalPostingWorkpaperRowDto
     Meridian_Contracts_Ledger_CaptureBookFxSettlementLegRequestDto --> Meridian_Contracts_Ledger_BookFxSettlementLegDto
-    Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
-    Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAdjustmentDto
-    Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAnchorDto
-    Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineDayCountDto
 ```
