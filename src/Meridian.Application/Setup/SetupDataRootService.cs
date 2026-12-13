@@ -219,6 +219,13 @@ public sealed class SetupDataRootService
             return;
         }
 
+        if (FileAncestor(directory) is { } file)
+        {
+            findings.Add(Finding("proposed-location", SetupDataRootFindingSeverity.Blocking,
+                $"{file} is a file, so {directory} cannot be created beneath it."));
+            return;
+        }
+
         string measured;
         if (Directory.Exists(directory))
         {
@@ -329,6 +336,22 @@ public sealed class SetupDataRootService
 
     private static string Describe(IReadOnlyList<string> listing) =>
         listing.Count == 1 ? "1 item" : $"{listing.Count} items";
+
+    /// <summary>The first ancestor of <paramref name="directory"/> that is a file, if any.</summary>
+    private static string? FileAncestor(string directory)
+    {
+        var parent = Path.GetDirectoryName(directory);
+        while (!string.IsNullOrEmpty(parent))
+        {
+            if (File.Exists(parent))
+                return parent;
+            if (Directory.Exists(parent))
+                return null;
+            parent = Path.GetDirectoryName(parent);
+        }
+
+        return null;
+    }
 
     private static string? NearestExistingAncestor(string directory)
     {
