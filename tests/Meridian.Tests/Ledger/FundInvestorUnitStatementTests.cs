@@ -243,6 +243,27 @@ public sealed class FundInvestorUnitStatementTests
     }
 
     [Fact]
+    public void DistributionExhaustingNav_HasKnownZeroClosingValue()
+    {
+        var allocation = FundUnitDistributionCalculator.Allocate(new FundUnitDistributionRequest(
+            "synthetic-fund", "class-a", "dist-all", "USD", new(2026, 12, 15), new(2026, 12, 22), 1_320_000m,
+            Register, NetAssetsAtRecordDate: 1_320_000m));
+        allocation.NavPerUnitAfter.Should().Be(0m);
+
+        var statement = FundInvestorUnitStatementBuilder.Build(Request(10m, allocation.NavPerUnitAfter) with
+        {
+            Distributions = allocation.Lines.Select(line => new FundInvestorDistributionEntitlement(
+                allocation.DistributionId, line.InvestorId, allocation.RecordDate, line.Amount)).ToArray(),
+        });
+
+        statement.Status.Should().Be(FundInvestorUnitStatementStatus.Complete);
+        statement.ClassClosingValue.Should().Be(0m);
+        statement.Lines.Sum(line => line.InvestmentResult).Should().Be(200_000m);
+        var negative = () => FundInvestorUnitStatementBuilder.Build(Request(10m, -1m));
+        negative.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
     public void DistributionAllocation_FeedsTheStatementEndToEnd()
     {
         // The record-date allocation produces the entitlements the statement adds back.

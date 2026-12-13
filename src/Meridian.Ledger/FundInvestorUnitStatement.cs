@@ -139,8 +139,8 @@ public static class FundInvestorUnitStatementBuilder
         var currency = InvestorCommitment.NormalizeCurrency(request.Currency, nameof(request.Currency));
         if (request.PeriodEnd <= request.PeriodStart)
             throw new ArgumentException("A statement period must end after it starts.", nameof(request));
-        if (request.OpeningNavPerUnit is <= 0m || request.ClosingNavPerUnit is <= 0m)
-            throw new ArgumentException("A NAV per unit must be positive; leave it empty when it is unavailable.", nameof(request));
+        if (request.OpeningNavPerUnit is < 0m || request.ClosingNavPerUnit is < 0m)
+            throw new ArgumentException("A NAV per unit cannot be negative; leave it empty when it is unavailable.", nameof(request));
 
         var fundId = request.FundId.Trim();
         var classId = request.ShareClassId.Trim();
