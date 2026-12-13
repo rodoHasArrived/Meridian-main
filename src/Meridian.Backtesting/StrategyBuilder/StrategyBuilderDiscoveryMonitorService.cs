@@ -7,7 +7,7 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <param name="AsOf">Date the due screens were screened as of.</param>
 /// <param name="Monitored">Saved screens with monitoring turned on.</param>
 /// <param name="Ran">Screens rerun and recorded.</param>
-/// <param name="Failed">Screens that could not run; each failure is recorded in the screen's history.</param>
+/// <param name="Failed">Screens that could not run; recorded in history when the store is writable.</param>
 /// <param name="NotDue">Screens already run for the date, or already attempted today.</param>
 public sealed record StrategyBuilderDiscoveryMonitorPass(DateOnly AsOf, int Monitored, int Ran, int Failed, int NotDue);
 
@@ -70,39 +70,43 @@ public sealed class StrategyBuilderDiscoveryMonitorService(
             }
 
             var monitor = saved.Monitor!;
-            StrategyBuilderDiscoveryResponse result;
+            string failure;
             try
             {
-                result = await discovery.ScreenAsync(saved.Screen with { AsOf = asOf }, ct).ConfigureAwait(false);
+                var result = await discovery.ScreenAsync(saved.Screen with { AsOf = asOf }, ct).ConfigureAwait(false);
+                if (result.Rows is not null)
+                {
+                    if (await store.RecordRunAsync(monitor.TenantId, monitor.CompanyId, saved.ScreenId, result,
+                            StrategyBuilderDiscoveryRunTrigger.Scheduled, ct).ConfigureAwait(false) is not null)
+                        ran++;
+                    continue;
+                }
+
+                failure = result.Error ?? "The screen could not run.";
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            catch (Exception ex) when (IsScreenFailure(ex))
             {
-                throw;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
-            {
-                _logger.LogWarning(ex, "Monitored discovery screen {ScreenId} could not run as of {AsOf}", saved.ScreenId, asOf);
-                await store.RecordFailedRunAsync(monitor.TenantId, monitor.CompanyId, saved.ScreenId, asOf,
-                    StrategyBuilderDiscoveryRunTrigger.Scheduled, $"The screen could not read its data ({ex.GetType().Name}).", ct).ConfigureAwait(false);
-                failed++;
-                continue;
+                _logger.LogWarning(ex, "Monitored discovery screen {ScreenId} could not run or save as of {AsOf}", saved.ScreenId, asOf);
+                failure = $"The screen could not read or record its data ({ex.GetType().Name}).";
             }
 
-            if (result.Rows is null)
+            failed++;
+            ct.ThrowIfCancellationRequested();
+            try
             {
                 await store.RecordFailedRunAsync(monitor.TenantId, monitor.CompanyId, saved.ScreenId, asOf,
-                    StrategyBuilderDiscoveryRunTrigger.Scheduled, result.Error ?? "The screen could not run.", ct).ConfigureAwait(false);
-                failed++;
-                continue;
+                    StrategyBuilderDiscoveryRunTrigger.Scheduled, failure, ct).ConfigureAwait(false);
             }
-
-            if (await store.RecordRunAsync(monitor.TenantId, monitor.CompanyId, saved.ScreenId, result,
-                    StrategyBuilderDiscoveryRunTrigger.Scheduled, ct).ConfigureAwait(false) is not null)
+            catch (Exception ex) when (IsScreenFailure(ex))
             {
-                ran++;
+                _logger.LogWarning(ex, "Could not record the failed attempt for discovery screen {ScreenId}", saved.ScreenId);
             }
         }
 
         return new StrategyBuilderDiscoveryMonitorPass(asOf, monitored.Count, ran, failed, notDue);
     }
+
+    private static bool IsScreenFailure(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException
+            or ArgumentException or System.Text.Json.JsonException;
 }
