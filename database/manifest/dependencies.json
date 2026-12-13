@@ -3664,6 +3664,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashScenarioDto"
     },
     {
@@ -11483,6 +11489,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto"
     },
     {
       "kind": "contract-set-member",
@@ -28744,6 +28768,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashScenarioDto"
     },
     {
@@ -32975,6 +33005,24 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto"
     },
     {
       "kind": "contract-set-member",
@@ -43510,6 +43558,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderDto",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashScenarioDto"
     },
     {
@@ -51641,6 +51695,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchRestatementChangedLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto",
+      "target": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto"
     },
     {
       "kind": "contract-reference",
@@ -80980,7 +81046,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "c418f67ef6e42f27c4e3b6b84c1b4be5b9f1e792a62759b998fbf3aa7eb2925f",
+  "fingerprint": "88a8d36d507c27aad72dedf941e9b3c5906160d09a5ec70e5954bff05aacc160",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -84692,6 +84758,12 @@
       "id": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderSourceSliceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.PortfolioCashLadderSourceSliceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
     },
     {
       "classification": "dto",
@@ -92516,6 +92588,24 @@
       "id": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CapitalPostingCurrencyTotalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CapitalPostingWorkpaperDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CapitalPostingWorkpaperRowDto"
     },
     {
       "classification": "dto",
@@ -119043,11 +119133,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4979,
-    "contract_set_memberships": 6628,
-    "edges": 13456,
+    "contract_references": 4982,
+    "contract_set_memberships": 6636,
+    "edges": 13467,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6606
+    "nodes": 6610
   }
 }

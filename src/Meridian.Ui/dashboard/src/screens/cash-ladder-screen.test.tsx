@@ -20,6 +20,7 @@ afterEach(() => vi.resetAllMocks());
 
 function ladder(account: string, minimumCashThreshold = 10000): PortfolioCashLadder {
   return {
+    isDecisionReady: true,
     engineVersion: `engine-${account}`, asOfDate: "2026-07-05", horizonDays: 7, baseCurrency: "USD",
     scenarioId: "base", openingCash: 50000, minimumCashThreshold,
     buckets: [{ bucketStart: "2026-07-05", bucketEnd: "2026-07-11", label: `Week ${account}`,
@@ -47,6 +48,40 @@ function deferred<T>() {
 }
 
 describe("Cash Ladder request scope", () => {
+  it("shows the server's daily trough, funding and recovery, then drills only into that day", async () => {
+    const projection = ladder("A", 0);
+    projection.liquidity = {
+      minimumCash: "-50000.0001", additionalFundingRequired: "50000.0001", minimumCashDate: "2026-07-07",
+      minimumAtOpening: false, firstBreachDate: "2026-07-07", firstRecoveryDate: "2026-07-10"
+    };
+    Object.assign(projection.buckets[0], { breachesMinimumBalance: true, inflows: 103500.0001, outflows: -100000.0001 });
+    projection.contributions.push({ ...projection.contributions[0], displayName: "Settlement due", amount: -100000.0001,
+      baseAmount: -100000.0001, flowType: "Redemption", dueDate: "2026-07-07" });
+    getLadder.mockResolvedValue(projection);
+    const user = userEvent.setup();
+    render(view());
+    const region = await screen.findByRole("region", { name: "Daily liquidity" });
+    expect(region).toHaveTextContent("-50,000.0001 USD");
+    expect(region).toHaveTextContent("50,000.0001 USD");
+    expect(region).toHaveTextContent(/Jul.*10.*2026/);
+    await user.click(within(region).getByRole("link", { name: "Inspect flows on the minimum date" }));
+    expect(await screen.findByText("Settlement due")).toBeInTheDocument();
+    expect(screen.queryByText("Bond A")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Week A/ }));
+    expect(await screen.findByText("Bond A")).toBeInTheDocument();
+  });
+
+  it("suppresses placeholder figures and drill controls when projection evidence is blocked", async () => {
+    getLadder.mockResolvedValue({ ...ladder("A"), isDecisionReady: false, openingCash: 0,
+      blockingReasons: ["Opening balance missing.", "Terms unavailable."] });
+    render(view());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Opening balance missing. Terms unavailable.");
+    expect(screen.queryByText("Opening cash")).not.toBeInTheDocument();
+    expect(screen.queryByText("Projected ending cash")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Week A/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Daily liquidity" })).not.toBeInTheDocument();
+  });
+
   it("links an instrument and its source evidence and inspects the exact Asset Operations run", async () => {
     const projection = ladder("A");
     Object.assign(projection.contributions[0], { projectionRunId: "run-original", projectionEngineVersion: "engine-original",

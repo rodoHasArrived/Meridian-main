@@ -1,0 +1,15 @@
+{
+  "schema": "meridian.generation-validation.v1",
+  "publication_base": "d31f5c51c64be7b9850f303509a9d47ba3ec85f8",
+  "command": "python build/python/cli/buildctl.py regen --fix",
+  "successful": true,
+  "converged": true,
+  "passes": 2,
+  "failed_required_steps": [],
+  "protection_violations": [],
+  "advisory_unavailable": [
+    "Docker unavailable for the optional PlantUML renderer (exit 127)"
+  ],
+  "browser_build": "Passed governance check, TypeScript compilation and Vite build",
+  "followup": "Final documentation-only checks and native hooks are reported in the PR delivery evidence; no implementation code changed after this complete generation."
+}
