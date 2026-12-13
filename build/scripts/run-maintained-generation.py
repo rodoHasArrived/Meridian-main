@@ -55,6 +55,7 @@ BROWSER_STEPS = (
 DOCS_STEPS = (
     Step("Render public type reference", ("python3", "build/scripts/docs/render-public-type-reference.py")),
     Step("Render HTTP declaration reference", ("python3", "build/scripts/docs/render-endpoint-reference.py")),
+    Step("Render route authorization reference", ("python3", "build/scripts/docs/render-route-authorization-reference.py")),
     Step("Render configuration reference", ("python3", "build/scripts/docs/generate-configuration-reference.py")),
     Step("Validate roadmap registry", ("python3", "build/scripts/docs/validate-roadmap-registry.py", "--summary")),
     Step("Generate source contract manifests and views", ("python3", "build/scripts/generate-contract-manifest.py")),

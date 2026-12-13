@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson, apiPostJson, apiPutJson } from "@/lib/api/http-client";
-import type { SetupAssistantPlanDto, SetupCapabilityDto, SetupPrerequisiteDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
+import type { ApplySetupDataRootRequestDto, SetupAssistantPlanDto, SetupCapabilityDto, SetupDataRootApplyResultDto, SetupDataRootPreviewDto, SetupPrerequisiteDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
+import { DataDirectorySection } from "./data-directory-section";
+import { SETUP_ASSISTANT_DATA_ROOT_PREVIEW_ROUTE, SETUP_ASSISTANT_DATA_ROOT_ROUTE } from "./data-directory.view-model";
 import { UpgradeReadinessSection } from "./upgrade-readiness-section";
 import { SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE } from "./upgrade-readiness.view-model";
 import {
@@ -26,13 +28,19 @@ export interface SetupAssistantApi {
   recheck: () => Promise<SetupAssistantPlanDto>;
   /** Read-only upgrade and recovery assessment; omitted where the host does not offer it. */
   assessUpgrade?: () => Promise<SetupUpgradeReadinessDto>;
+  /** Read-only data-directory preview; omitted where the host does not offer it. */
+  previewDataRoot?: (proposedDataRoot: string) => Promise<SetupDataRootPreviewDto>;
+  /** Explicit, host-rechecked save of DataRoot (needs ModifyConfig). */
+  applyDataRoot?: (request: ApplySetupDataRootRequestDto) => Promise<SetupDataRootApplyResultDto>;
 }
 
 export const defaultSetupAssistantApi: SetupAssistantApi = {
   load: (signal) => apiGetJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_ROUTE, { signal, allowDevelopmentFallback: false }),
   update: (request) => apiPutJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_PROGRESS_ROUTE, request),
   recheck: () => apiPostJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_RECHECK_ROUTE),
-  assessUpgrade: () => apiGetJson<SetupUpgradeReadinessDto>(SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE, { allowDevelopmentFallback: false })
+  assessUpgrade: () => apiGetJson<SetupUpgradeReadinessDto>(SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE, { allowDevelopmentFallback: false }),
+  previewDataRoot: (proposedDataRoot) => apiPostJson<SetupDataRootPreviewDto>(SETUP_ASSISTANT_DATA_ROOT_PREVIEW_ROUTE, { proposedDataRoot }),
+  applyDataRoot: (request) => apiPutJson<SetupDataRootApplyResultDto>(SETUP_ASSISTANT_DATA_ROOT_ROUTE, request)
 };
 
 /**
@@ -202,6 +210,20 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
         </details>
       ) : null}
 
+      {api.previewDataRoot && api.applyDataRoot ? (
+        <details className="text-sm" open={plan.environment.dataRootChangePendingRestart || undefined}>
+          <summary className="cursor-pointer font-medium">Change the data directory</summary>
+          <div className="mt-2">
+            <DataDirectorySection
+              environment={plan.environment}
+              labels={vm.capabilityLabels}
+              api={{ preview: api.previewDataRoot, apply: api.applyDataRoot }}
+              onSaved={() => void run(() => api.load())}
+            />
+          </div>
+        </details>
+      ) : null}
+
       {api.assessUpgrade ? <UpgradeReadinessSection assess={api.assessUpgrade} /> : null}
 
       <details className="text-sm">
@@ -212,7 +234,10 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
           <dt className="text-muted-foreground">Configuration file</dt>
           <dd className="break-all">{plan.environment.configurationPath} {plan.environment.configurationFileExists ? "" : "(not created yet)"}</dd>
           <dt className="text-muted-foreground">Data directory</dt>
-          <dd className="break-all">{plan.environment.dataRoot} ({plan.environment.dataRootExists ? formatFreeSpace(plan.environment.dataRootFreeBytes) : "missing"})</dd>
+          <dd className="break-all">{plan.environment.dataRoot} ({plan.environment.dataRootAccessDenied ? "cannot be listed" : plan.environment.dataRootExists ? formatFreeSpace(plan.environment.dataRootFreeBytes) : "missing"})
+            {plan.environment.dataRootChangePendingRestart && plan.environment.effectiveDataRoot
+              ? <> · the running host still uses {plan.environment.effectiveDataRoot} until it restarts</>
+              : null}</dd>
           <dt className="text-muted-foreground">Database persistence</dt><dd>{plan.environment.persistenceMode}</dd>
           <dt className="text-muted-foreground">Market data source</dt><dd>{plan.environment.marketDataSource}</dd>
           <dt className="text-muted-foreground">Existing installation</dt>

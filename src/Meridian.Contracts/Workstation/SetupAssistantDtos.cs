@@ -119,7 +119,14 @@ public sealed record SetupEnvironmentDto(
     string PersistenceMode,
     string MarketDataSource,
     bool ExistingInstallationDetected,
-    IReadOnlyList<string> ExistingInstallationSignals);
+    IReadOnlyList<string> ExistingInstallationSignals,
+    // The directory the running host's storage was composed with. It differs from DataRoot
+    // (the saved setting) after a DataRoot change that has not been applied by a restart.
+    string? EffectiveDataRoot = null,
+    bool DataRootChangePendingRestart = false,
+    // The data directory exists but Meridian cannot list it, so it cannot tell an empty
+    // directory from one that holds data.
+    bool DataRootAccessDenied = false);
 
 /// <summary>
 /// The Setup Assistant view of one installation: host-evaluated capability readiness for the
@@ -198,3 +205,72 @@ public sealed record SetupUpgradeReadinessDto(
     string Summary,
     IReadOnlyList<SetupUpgradeCheckDto> Checks,
     IReadOnlyList<string> Notices);
+
+/// <summary>How serious one data-directory preview finding is.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SetupDataRootFindingSeverity>))]
+public enum SetupDataRootFindingSeverity
+{
+    /// <summary>Context the operator should know; does not need acknowledgement.</summary>
+    Info,
+    /// <summary>A consequence the operator must acknowledge before the change can be saved.</summary>
+    Attention,
+    /// <summary>The change cannot be saved from setup.</summary>
+    Blocking
+}
+
+/// <summary>Overall outcome of a data-directory preview.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SetupDataRootPreviewStatus>))]
+public enum SetupDataRootPreviewStatus
+{
+    /// <summary>The proposed directory is the one already saved.</summary>
+    NoChange,
+    /// <summary>The change can be saved; it takes effect at the next host restart.</summary>
+    CanApply,
+    /// <summary>The change can be saved once the operator acknowledges the listed consequences.</summary>
+    NeedsAcknowledgement,
+    /// <summary>The proposed directory cannot be used.</summary>
+    Rejected
+}
+
+public sealed record SetupDataRootFindingDto(
+    string Id,
+    SetupDataRootFindingSeverity Severity,
+    string Detail,
+    IReadOnlyList<string> Items);
+
+/// <summary>Read-only preview request for a new <c>DataRoot</c> value.</summary>
+public sealed record SetupDataRootPreviewRequestDto(string? ProposedDataRoot);
+
+/// <summary>
+/// Read-only preview of changing <c>DataRoot</c>: the saved, effective, and proposed directories,
+/// what the change does and does not do, and which capabilities depend on it. Producing a preview
+/// never creates a directory, moves data, or writes configuration.
+/// </summary>
+public sealed record SetupDataRootPreviewDto(
+    DateTimeOffset EvaluatedAtUtc,
+    string CurrentValue,
+    string CurrentDirectory,
+    string? EffectiveDirectory,
+    string ProposedValue,
+    string? ProposedDirectory,
+    SetupDataRootPreviewStatus Status,
+    string Summary,
+    IReadOnlyList<SetupDataRootFindingDto> Findings,
+    IReadOnlyList<string> AffectedCapabilityIds,
+    bool RequiresHostRestart);
+
+/// <summary>
+/// Explicit request to save a new <c>DataRoot</c>. <paramref name="ExpectedCurrentValue"/> is the
+/// saved value the preview was produced against; the save is refused when it has since changed.
+/// </summary>
+public sealed record ApplySetupDataRootRequestDto(
+    string? ProposedDataRoot,
+    string? ExpectedCurrentValue,
+    bool AcknowledgeConsequences);
+
+/// <summary>Outcome of a data-directory save attempt, with the preview it was checked against.</summary>
+public sealed record SetupDataRootApplyResultDto(
+    bool Applied,
+    string Message,
+    SetupDataRootPreviewDto Preview,
+    Meridian.Contracts.Configuration.ConfigurationChangeStatus? ChangeStatus);

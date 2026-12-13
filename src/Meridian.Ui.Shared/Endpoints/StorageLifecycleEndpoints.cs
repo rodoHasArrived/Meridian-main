@@ -12,7 +12,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>
 /// Market-data lifecycle endpoints: host-side preservation holds, a read-only disposition preview
-/// that explains what retention would delete or preserve, and the retained disposal receipts.
+/// that explains what retention would delete or preserve, the retained disposal receipts, and a
+/// read-only integrity check of partitions tier migration archived.
 /// </summary>
 /// <remarks>
 /// Nothing here deletes data. Disposal happens only in the retention-enforcement maintenance task,
@@ -177,6 +178,29 @@ public static class StorageLifecycleEndpoints
             }
         })
         .WithName("GetMarketDataDispositionReceipts")
+        .Produces(200).Produces(409).Produces(503)
+        .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
+        // GET /api/storage/lifecycle/archive-integrity — read-only: do archived partitions still match their receipts?
+        group.MapGet(UiApiRoutes.StorageLifecycleArchiveIntegrity, async (HttpContext context, int? maxItems, CancellationToken ct) =>
+        {
+            var options = context.RequestServices.GetService<StorageOptions>();
+            if (options is null)
+                return Unavailable();
+
+            try
+            {
+                var report = await new MarketDataArchiveIntegrityChecker(options.RootPath)
+                    .CheckAsync(maxItems ?? 200, ct).ConfigureAwait(false);
+                return Results.Json(report, jsonOptions);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "The tier transition receipt log cannot be read");
+            }
+        })
+        .WithName("GetMarketDataArchiveIntegrity")
+        .WithDescription("Read-only. Re-hashes market-data partitions that tier migration archived and compares each with the payload hash recorded when it was archived; also lists migrations that failed.")
         .Produces(200).Produces(409).Produces(503)
         .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
     }

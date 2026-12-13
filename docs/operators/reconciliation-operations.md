@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-07-18
+**Reviewed:** 2026-12-13
 
 This lane is the canonical operator procedure page for reconciliation exception response, recovery prioritization, and evidence capture.
 
@@ -338,7 +338,30 @@ by that amount.
 4. Read **In transit** per currency. Then work the rows that are not **Both sides reported**
    against the source statements.
 
-How to read it:
+### Verify the bank evidence
+
+Before relying on a transfer, check **Statement lines**, **Feed lines** and **Excluded lines**
+in the account table. Those counts cover the booking window, including the matching days on
+either side, before movement deduplication and filtering for amount and currency. Excluded
+lines come from superseded revisions and feed transactions covered by a statement. Enable
+the **Evidence** column on the transfer table to identify the bank batch and, for a complete
+statement, its date and revision. A feed delivery date does not establish a closing balance.
+
+For example, if the bank corrects a 250,000 USD wire to 249,975 USD, a broker deposit of
+250,000 USD no longer pairs with the old debit. Check both institutions' records. Do not
+assume the difference is a fee. The trace uses the latest retained evidence even when a
+correction changes the booking date or arrives after period end.
+
+**Conflicting bank statements** identifies competing batches at the highest revision that
+could affect the window. Meridian withholds the whole affected fund because removing just
+one potential counterparty could make an ambiguous transfer look certain. Other funds
+remain visible. Compare the listed batches with the bank, obtain a verified replacement
+with a higher revision for the same statement date, and reload. Repeat if another conflict
+appears. The API returns the latest blocking date per affected account in `bankConflicts`.
+Case requests repeat the check and refuse keys absent from the new trace. Existing cases
+stay in the queue for review.
+
+### Interpret the result
 
 - **In transit** is confirmed by both institutions: out of one account on or before the date, into
   the other after it. **Received before sent** is the reverse; adding balances counts it twice.
@@ -576,6 +599,9 @@ Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/margin-contro
 
 - Support recovery commands follow per-provider policy in
   [provider validation evidence schema](../reference/provider-validation-evidence-schema.md).
+- [Reconciliation API Authorization and Refusals](../reference/reconciliation-api-authorization.md)
+  lists every reconciliation route with its required permission, the built-in roles that pass,
+  and the refusal codes it can return.
 
 ## Expected results and failure recovery
 
@@ -602,7 +628,8 @@ account's identifiers rather than the evidence.
 
 | Symptom | Next action |
 | --- | --- |
-| `401/403` or missing expected scope | Reauthenticate and verify permissions/company assignment before changing records. |
+| `401/403` or missing expected scope | Reauthenticate and verify permissions/company assignment before changing records. Mutations need `AdminMaintenance`, `ManageDirectLending` or `ModifySecurityMaster`; see the [route permissions](../reference/reconciliation-api-authorization.md#permissions-and-roles). |
+| Casework call returns `200` but the case did not change | Read `transitionStatus` and `errorCode` in the body. Only `Success` means the case changed; see [casework outcomes](../reference/reconciliation-api-authorization.md#casework-outcomes-arrive-in-the-body). |
 | Import limit or mapping refusal | Preserve the source/refusal, correct the export or mapping, and repeat preview before commit. |
 | Fetch failed or margin evidence stale/incomplete | Check the selected vault connection and provider completeness, then fetch again within the schedule policy. Keep certification blocked. |
 | Break remains after a correction | Reopen its retained source and authoritative records; follow [Verified Outcome Recovery](verified-outcome-recovery.md) before retrying a mutation with an uncertain result. |

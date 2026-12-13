@@ -35,7 +35,7 @@ never repairs an earlier one.
 | Interactive Brokers (`ib`, `ibkr`) | Only in builds compiled with the vendor SDK | Orders and fills; no cash transactions | Without the SDK build, account, position and open-order requests fail with a guidance message and health reports unhealthy. See [Interactive Brokers onboarding](provider-onboarding-interactive-brokers.md). |
 | Robinhood | Yes, read-only | Yes | Uses an authorization-code connection. It does not call trading endpoints or store passwords. |
 | FIX drop copy | Account list only | Yes | Activity source. It provides no portfolio snapshot. |
-| Plaid (banks and investment accounts) | Through its own sync, not the brokerage sync | Balances and transactions | Investment sync is on by default, and each sync request asks for it unless it sets `syncInvestments` to `false`. Turn it off for the host with `Plaid:DisableInvestments` or `PLAID_DISABLE_INVESTMENTS`. See [Plaid operations](plaid-provider-operations.md). |
+| Plaid (banks and investment accounts) | Through its own sync, not the brokerage sync | Balances and transactions | Investment sync is on by default, and each sync request asks for it unless it sets `syncInvestments` to `false`. Turn it off for the host with `Plaid:DisableInvestments` or `PLAID_DISABLE_INVESTMENTS`. Holdings are counted, not kept: see [Plaid investment holdings](plaid-provider-operations.md#investment-holdings). |
 
 Interfaces: `IBrokerageAccountCatalog`, `IBrokeragePortfolioSync` and `IBrokerageActivitySync` in
 `src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs`. Registrations are in
@@ -93,6 +93,12 @@ link is invalid." The browser workstation shows link status under **Portfolio �
 It does not create links yet, so link and run through the API, or use the **Brokerage recovery**
 panel described in [Alpaca account portfolio recovery](provider-onboarding-alpaca.md#account-portfolio-recovery).
 
+The WPF desktop workstation shows sync health for the selected account on **Portfolio → Fund
+accounts**: `Healthy`, `Stale`, `Degraded`, `Failed` or `Unlinked`. A failed, stale or unlinked
+account replaces the page's next-action prompt with a sync gap. The desktop reads status from the
+in-process `BrokeragePortfolioSyncService` and has no link or run command, so link and sync
+through the API in both clients.
+
 ### 3. Run a sync
 
 | Method | Route | Use |
@@ -121,6 +127,18 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/positions` | Broker-reported positions |
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/activity` | Orders, fills and cash activity (`404` until a projection exists) |
 | `GET` | `/api/portfolio/broker-reported-accounts` | What each linked broker last reported, from retained views. No broker is contacted. |
+
+### In the desktop app
+
+The Windows workstation shows sync results but cannot connect, link or sync an account. Do those
+steps in the browser or through the API.
+
+| Task | Desktop location |
+| --- | --- |
+| Sync health and staleness | **Portfolio › Fund › Fund accounts** shows it in the account briefing. **Trading › Trading Workspace** and **Strategy › Launchpad › Operator readiness** show a brokerage sync attention item. |
+| Positions for an account | **Portfolio › Accounts › Account portfolio**. It reads the execution account snapshot, not the brokerage-sync positions route. |
+| Connect, link or run a sync | Not available in the desktop app. |
+| Plaid | Not available in the desktop app, apart from Plaid credentials under **Settings › Preferences › Credential management**. |
 
 ## Expected results
 

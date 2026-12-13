@@ -9,6 +9,8 @@ import type {
   ProviderCredentialMigrationReceipt,
   ProviderCredentialMigrationRequest,
   ProviderConnectionCapabilityReport,
+  ProviderInstitutionRelationship,
+  SetProviderConnectionInstitutionRequest,
   ProviderCredentialStoreStatus,
   ProviderRuntimeCredentialApplicationStatus,
   ProviderRuntimeCredentialBinding
@@ -74,4 +76,15 @@ export function getProviderConnectionCapabilities(options: ApiRequestOptions = {
 /** What each linked broker last reported about its account, from retained sync views. Read-only. */
 export function getBrokerReportedAccountStates(options: ApiRequestOptions = {}) {
   return apiGetJson<BrokerReportedAccountState[]>(UI_API_ROUTES.PortfolioBrokerReportedAccounts, strict(options));
+}
+
+/** The tenant's connections grouped by the institution each one states. Read-only. */
+export function getProviderInstitutionRelationships(options: ApiRequestOptions = {}) {
+  return apiGetJson<ProviderInstitutionRelationship[]>(UI_API_ROUTES.ProviderRoutingInstitutions, strict(options));
+}
+
+/** States, corrects or clears the institution label on one owned connection. Nothing else changes. */
+export function setProviderConnectionInstitution(connectionId: string, request: SetProviderConnectionInstitutionRequest, options: ApiRequestOptions = {}) {
+  return apiPutJson<ProviderRoutingConnection>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionInstitution, connectionId), request, strict(options));
 }

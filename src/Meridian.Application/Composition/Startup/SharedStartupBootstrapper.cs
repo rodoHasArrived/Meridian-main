@@ -43,6 +43,17 @@ public static class SharedStartupBootstrapper
             return result.ExitCode;
         }
 
+        // The setup readiness assessment must observe the installation as it is: preparing the
+        // configuration, logging under the data root, or self-healing would change what it reports
+        // and write files it promises not to write. It also keeps stdout to the one document.
+        if (SetupReadinessCommand.IsStandaloneQuery(args))
+        {
+            ct.ThrowIfCancellationRequested();
+            var configPath = SharedStartupHelpers.ResolveConfigPath(CliArguments.Parse(args));
+            var result = await new SetupReadinessCommand(configPath).ExecuteAsync(args, ct);
+            return result.ExitCode;
+        }
+
         var bootstrapStopwatch = Stopwatch.StartNew();
         var cliArgs = CliArguments.Parse(args);
         var cfgPath = SharedStartupHelpers.ResolveConfigPath(cliArgs);

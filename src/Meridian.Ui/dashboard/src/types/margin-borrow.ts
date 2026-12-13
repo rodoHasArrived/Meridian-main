@@ -31,3 +31,22 @@ export interface FinancingBorrowFeeCheck {
   variance: number | null;
   tolerance: number;
 }
+
+/** The server assigns the basis and preserves decimal text from retained statement activity. */
+export interface FinancingEvent {
+  eventId: string | null;
+  kind: string;
+  basis: string;
+  symbol: string | null;
+  signedAmount: string;
+  effectiveAtUtc: string;
+  retainedAtUtc: string;
+  evidencePath: string;
+}
+
+export interface FinancingEventEvidence {
+  chargedNet: string | null;
+  accruedNotCharged: string | null;
+  unclassifiedBasis: string | null;
+  events: FinancingEvent[];
+}

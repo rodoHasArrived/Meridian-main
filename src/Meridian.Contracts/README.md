@@ -11,6 +11,10 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Contracts
 
+In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
+signed decimal strings for the three full-period totals and each retained event. Absent
+amounts indicate no observation on that basis. Summary-only JSON omits `Evidence`.
+
 `FixedIncome/BondPortfolioWorkflowDtos.cs` adds opt-in combined rate/spread stress and optional
 native-currency comparison/attribution evidence. `IncludeCombinedRateSpread=false` is omitted
 from JSON, and absent `ScenarioAnalysis`/`RateSpreadAttribution` remain absent for old snapshots.

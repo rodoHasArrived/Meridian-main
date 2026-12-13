@@ -142,7 +142,8 @@ public sealed class ProviderConnectionService
                 ConnectionMode: ProviderRoutingMapper.ParseEnum(request.ConnectionMode, ProviderConnectionMode.ReadOnly),
                 Enabled: request.Enabled,
                 CredentialReference: request.CredentialReference,
-                InstitutionId: request.InstitutionId,
+                // Retained as stated, without surrounding or repeated whitespace; blank states nothing.
+                InstitutionId: ProviderInstitutionIdentity.ValidateLabel(request.InstitutionId),
                 ExternalAccountId: request.ExternalAccountId,
                 Scope: ProviderRoutingMapper.ToConnectionScope(request.Scope),
                 Tags: request.Tags,
@@ -168,6 +169,54 @@ public sealed class ProviderConnectionService
                             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
                 }
             }, ProviderRoutingMapper.ToDto(next));
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// States, corrects or clears the institution label on a connection the tenant owns, and changes
+    /// nothing else: not its account, credentials, mode, readiness or bindings. The label decides
+    /// which connections count as one institution, so it is a configuration change and not a display
+    /// preference. Returns null when the tenant owns no such connection.
+    /// </summary>
+    public async Task<ProviderConnectionDto?> SetInstitutionForTenantAsync(
+        string connectionId, string tenantId, string? institutionId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        var tenant = tenantId.Trim();
+        var label = ProviderInstitutionIdentity.ValidateLabel(institutionId);
+
+        return await _store.UpdateRequiredAsync(cfg =>
+        {
+            var section = ProviderRoutingConfigExtensions.GetSection(cfg);
+            var connections = (section.Connections ?? Array.Empty<ProviderConnectionConfig>()).ToList();
+            var matches = connections
+                .Where(c => string.Equals(c.ConnectionId, connectionId.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            // A retired connection is evidence; its label is part of what was retained.
+            if (matches.Length == 0)
+            {
+                if (IsRetiredIdentity(section, connectionId) && (section.RetiredConnections ?? []).Any(c =>
+                    string.Equals(c.ConnectionId, connectionId.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(c.TenantId, tenant, StringComparison.Ordinal)))
+                    throw new InvalidOperationException("The connection was retired. Its retained institution cannot be changed.");
+                return (cfg, (ProviderConnectionDto?)null);
+            }
+
+            // Another owner's connection is reported exactly as a missing one, including when the
+            // identifier is duplicated among other owners.
+            if (!matches.Any(c => string.Equals(c.TenantId, tenant, StringComparison.Ordinal)))
+                return (cfg, (ProviderConnectionDto?)null);
+            if (matches.Length > 1)
+                throw new InvalidOperationException("Connection ownership is ambiguous.");
+            var existing = matches[0];
+            if (string.Equals(existing.InstitutionId, label, StringComparison.Ordinal))
+                return (cfg, ProviderRoutingMapper.ToDto(existing));
+
+            var next = existing with { InstitutionId = label };
+            connections[connections.IndexOf(existing)] = next;
+            return (cfg with { ProviderConnections = section with { Connections = connections.ToArray() } },
+                ProviderRoutingMapper.ToDto(next));
         }, ct).ConfigureAwait(false);
     }
 

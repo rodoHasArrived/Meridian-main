@@ -102,7 +102,67 @@ public static partial class LedgerEndpoints
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status403Forbidden)
         .Produces(StatusCodes.Status501NotImplemented);
+
+        // Compares two retained policy versions visible to the fund. Read-only: nothing is activated,
+        // selected for posting or re-evaluated for journals already posted.
+        app.MapGet(UiApiRoutes.LedgerAccountingPolicyComparison, async (
+            string? fundProfileId,
+            AccountingBasisKindDto? accountingBasis,
+            string? baselinePolicyId,
+            string? baselineVersion,
+            string? candidatePolicyId,
+            string? candidateVersion,
+            AccountingBasisKindDto? candidateAccountingBasis,
+            string? sourceEventTypes,
+            HttpContext context) =>
+        {
+            if (!HasLedgerReadPermission(context))
+                return EndpointHelpers.Forbidden();
+            if (string.IsNullOrWhiteSpace(fundProfileId))
+                return Results.BadRequest(new { error = "fundProfileId is required." });
+            if (string.IsNullOrWhiteSpace(baselinePolicyId) || string.IsNullOrWhiteSpace(baselineVersion) || string.IsNullOrWhiteSpace(candidateVersion))
+                return Results.BadRequest(new { error = "baselinePolicyId, baselineVersion and candidateVersion are required." });
+            if (context.RequestServices.GetService<IAccountingPolicyService>() is not { } policies)
+                return ServiceUnavailable();
+
+            var fund = fundProfileId.Trim();
+            var basis = accountingBasis ?? AccountingBasisKindDto.Primary;
+            var retained = await policies.ListPoliciesAsync(null, context.RequestAborted).ConfigureAwait(false);
+            var baseline = FindVisiblePolicy(retained, fund, basis, baselinePolicyId, baselineVersion);
+            var candidate = FindVisiblePolicy(retained, fund, candidateAccountingBasis ?? basis,
+                string.IsNullOrWhiteSpace(candidatePolicyId) ? baselinePolicyId : candidatePolicyId, candidateVersion);
+            if (baseline is null || candidate is null)
+                return Results.NotFound(new { error = "The baseline or candidate policy version is not retained for this fund." });
+
+            var extraSources = (sourceEventTypes ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return Results.Json(AccountingPolicyVersionComparer.Compare(baseline, candidate, extraSources), jsonOptions);
+        })
+        .WithName("CompareAccountingPolicyVersions")
+        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports)
+        .RequireFundProfileTenantScope(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports)
+        .Produces<AccountingPolicyComparisonDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status501NotImplemented);
     }
+
+    /// <summary>
+    /// Finds one retained version visible to the fund. A version scoped to another fund is reported as
+    /// absent, so the comparison route cannot confirm that another fund's policy exists.
+    /// </summary>
+    private static AccountingPolicyDto? FindVisiblePolicy(
+        IReadOnlyList<AccountingPolicyDto> retained,
+        string fundProfileId,
+        AccountingBasisKindDto basis,
+        string policyId,
+        string version)
+        => retained.SingleOrDefault(policy =>
+            policy.AccountingBasis == basis
+            && string.Equals(policy.PolicyId, policyId.Trim(), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(policy.Version, version.Trim(), StringComparison.OrdinalIgnoreCase)
+            && IsVisibleToFund(policy.FundProfileId, fundProfileId));
 
     /// <summary>
     /// Builds the read-only selection report for a fund-scoped query. Candidates scoped to other funds

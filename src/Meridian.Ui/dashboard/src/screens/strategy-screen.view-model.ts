@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isApiError } from "@/lib/api-errors";
 import * as workstationApi from "@/lib/api";
 import type { ApprovePromotionRequest } from "@/lib/api";
 import { appendRouteQuery, evidenceWorkbenchPath, workspacePath } from "@/lib/workspace";
@@ -9,8 +10,6 @@ import {
   formatOptionalNotes,
   formatPromotionState,
   formatText,
-  STRATEGY_MONEY,
-  STRATEGY_SIGNED_MONEY,
   STRATEGY_SIGNED_RETURN,
   isLiveAdjacentMode,
   parseDecimalToken,
@@ -39,8 +38,8 @@ import type {
   RunComparisonRow,
   RunDiff
 } from "@/types";
-import { formatCount as formatCountValue, formatDecimal, formatMoney, formatNumber, formatRatioAsPercent as formatRatioAsPercentValue, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
-import { defaultGetRunEquityCurve } from "@/screens/strategy-screen.equity-paths.view-model";
+import { formatCount as formatCountValue, formatDecimal, formatNumber, formatRatioAsPercent as formatRatioAsPercentValue, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
+import { buildStrategyEquityPathCompareItem, defaultGetRunEquityCurve } from "@/screens/strategy-screen.equity-paths.view-model";
 import {
   buildRunComparisonOverlay, buildSelectionText, buildStrategyCommandStates, describeRunSelectionRefusal, RUN_COMPARE_MAX, toggleRunSelection,
   type RunCurveInput
@@ -60,11 +59,11 @@ export interface StrategyRunLibraryServices {
   approvePromotion: (request: ApprovePromotionRequest) => Promise<PromotionDecisionResult>;
   getRunReviewPacket: (runId: string, fundAccountId?: string) => Promise<StrategyRunReviewPacket>;
   /**
-   * Published equity curve of one run, read only when the operator charts equity paths. Optional
+   * Published equity curve of one run, read on chart or comparison requests. Optional
    * so callers that inject the run-library commands keep working; the existing workstation
    * client is used when it is left out.
    */
-  getRunEquityCurve?: (runId: string) => Promise<EquityCurveSummary>;
+  getRunEquityCurve?: (runId: string, signal?: AbortSignal) => Promise<EquityCurveSummary>;
 }
 
 export type PromoteState = "idle" | "evaluating" | "evaluated" | "approving" | "done";
@@ -792,11 +791,12 @@ export function useStrategyRunLibraryViewModel(
   const [promoteError, setPromoteError] = useState<string | null>(null);
   const [promotionAcknowledged, setPromotionAcknowledged] = useState(false);
   const runScopedCommandRequestId = useRef(0);
+  const comparisonReads = useRef<AbortController | null>(null);
   const promotionRequestId = useRef(0);
   const promotionApprovalInFlightRef = useRef(false);
   const reviewPacketRequestId = useRef(0);
 
-  const metrics = data?.metrics ?? [];
+  const metrics = useMemo(() => data?.metrics ?? [], [data?.metrics]);
   // Stable while the payload is unchanged, so the callbacks that read it are not rebuilt each render.
   const runs = useMemo(() => data?.runs ?? [], [data?.runs]);
 
@@ -867,20 +867,19 @@ export function useStrategyRunLibraryViewModel(
     ]
   );
 
-  const toggleRun = useCallback((runId: string) => {
-    // A full selection refuses another run with a message; it never drops one silently.
-    const refusal = describeRunSelectionRefusal(selectedIds, runId, runs.find((run) => run.id === runId)?.strategyName ?? runId);
-    if (refusal) {
-      setSelectionNotice(refusal);
-      return;
-    }
-    setSelectionNotice(null);
+  // A comparison can still be reading its curves after the summary command finishes.
+  // Invalidate both phases even when a transport ignores the abort signal.
+  const invalidateRunReads = useCallback(() => {
+    runScopedCommandRequestId.current += 1;
+    comparisonReads.current?.abort();
+    comparisonReads.current = null;
+  }, []);
+  useEffect(() => invalidateRunReads, [invalidateRunReads]);
+
+  const resetRunEvidence = useCallback(() => {
+    invalidateRunReads();
     setComparisonCurves(null);
     setComparisonCurvesLoading(false);
-    runScopedCommandRequestId.current += 1;
-    promotionRequestId.current += 1;
-    setInspectedRunId(runId);
-    setSelectedIds((current) => toggleRunSelection(current, runId));
     setComparison([]);
     setSelectedComparisonRowId(null);
     setRunDiff(null);
@@ -888,14 +887,46 @@ export function useStrategyRunLibraryViewModel(
     setSelectedDiffParameterKey(null);
     setComparisonLoaded(false);
     setRunDiffLoaded(false);
+    setActionError(null);
+  }, [invalidateRunReads]);
+
+  const resetSelectionState = useCallback(() => {
+    // Clearing or replacing a selection must never discard a pending approval result.
+    if (promotionApprovalInFlightRef.current) return false;
+    resetRunEvidence();
+    setSelectionNotice(null);
+    setActiveCommand((current) => current === "history" ? current : null);
+    promotionRequestId.current += 1;
     setPromoteState("idle");
     setPromotionEval(null);
     setPromotionDecision(null);
     setPromoteError(null);
     setPromotionAcknowledged(false);
-    setActionError(null);
-    setActiveCommand((current) => current === "history" ? current : null);
-  }, [runs, selectedIds]);
+    return true;
+  }, [resetRunEvidence]);
+
+  const toggleRun = useCallback((runId: string) => {
+    // A full selection refuses another run with a message; it never drops one silently.
+    const refusal = describeRunSelectionRefusal(selectedIds, runId, runs.find((run) => run.id === runId)?.strategyName ?? runId);
+    if (refusal) {
+      setSelectionNotice(refusal);
+      return;
+    }
+    if (!resetSelectionState()) return;
+    setInspectedRunId(runId);
+    setSelectedIds((current) => toggleRunSelection(current, runId));
+  }, [runs, selectedIds, resetSelectionState]);
+
+  const clearRunSelection = useCallback(() => {
+    if (resetSelectionState()) setSelectedIds([]);
+  }, [resetSelectionState]);
+
+  useEffect(() => {
+    if (selectedIds.length >= 2 && selectedIds.some((id) => !runs.some((run) => run.id === id))) {
+      clearRunSelection();
+      setSelectionNotice("A selected run left the current library. Select runs again to compare.");
+    }
+  }, [runs, selectedIds, clearRunSelection]);
 
   const openRunDetail = useCallback((run: StrategyRunRecord, evidenceAccountId?: string) => {
     const requestId = reviewPacketRequestId.current + 1;
@@ -989,11 +1020,10 @@ export function useStrategyRunLibraryViewModel(
       return;
     }
 
-    const requestId = runScopedCommandRequestId.current + 1;
-    runScopedCommandRequestId.current = requestId;
+    resetRunEvidence();
+    const requestId = runScopedCommandRequestId.current;
     const requestedRunIds = [...selectedIds];
     setActiveCommand("compare");
-    setActionError(null);
 
     try {
       const rows = await services.compareRuns(requestedRunIds);
@@ -1001,31 +1031,38 @@ export function useStrategyRunLibraryViewModel(
         return;
       }
 
+      if (rows.some((row) => !requestedRunIds.includes(row.runId)) || new Set(rows.map((row) => row.runId)).size !== rows.length) {
+        throw new Error("Comparison returned an unexpected or duplicate run. Refresh the run library and compare again.");
+      }
       setComparison(rows);
       setSelectedComparisonRowId(rows[0]?.runId ?? null);
-      setRunDiff(null);
-      setSelectedDiffPositionKey(null);
-      setSelectedDiffParameterKey(null);
       setComparisonLoaded(true);
-      setRunDiffLoaded(false);
       // Overlay charts: each selected run's retained equity curve. A run whose curve fails is named
       // beside the charts; the others still draw.
       const getCurve = services.getRunEquityCurve;
       if (getCurve) {
+        const controller = new AbortController();
+        comparisonReads.current = controller;
         setComparisonCurvesLoading(true);
-        void Promise.allSettled(requestedRunIds.map((runId) => getCurve(runId))).then((results) => {
+        void Promise.allSettled(requestedRunIds.map((runId) => getCurve(runId, controller.signal))).then((results) => {
           if (runScopedCommandRequestId.current !== requestId) return;
-          setComparisonCurves(results.map((result, index) => {
+          comparisonReads.current = null;
+          setComparisonCurves(results.map((result, index): RunCurveInput => {
             const runId = requestedRunIds[index]!;
-            const label = runs.find((run) => run.id === runId)?.strategyName ?? runId;
-            return result.status === "fulfilled" && Array.isArray(result.value?.points)
-              ? { runId, label, points: result.value.points, error: null }
-              : { runId, label, points: null, error: result.status === "rejected" && result.reason instanceof Error ? result.reason.message : "Equity curve unavailable." };
+            const run = runs.find((candidate) => candidate.id === runId);
+            const label = run ? buildStrategyEquityPathCompareItem(run, runs).title : runId;
+            const input = { runId, label, comparison: rows.find((row) => row.runId === runId) };
+            if (result.status === "rejected") {
+              const denied = isApiError(result.reason) && result.reason.status === 403;
+              return { ...input, points: null, error: denied ? "denied" : "unavailable" };
+            }
+            if (result.value?.runId !== runId) return { ...input, points: null, error: "identity" };
+            return Array.isArray(result.value.points)
+              ? { ...input, points: result.value.points, error: null }
+              : { ...input, points: null, error: "unavailable" };
           }));
           setComparisonCurvesLoading(false);
         });
-      } else {
-        setComparisonCurves(null);
       }
     } catch (err) {
       if (runScopedCommandRequestId.current !== requestId) {
@@ -1038,7 +1075,7 @@ export function useStrategyRunLibraryViewModel(
         setActiveCommand(null);
       }
     }
-  }, [runs, selectedIds, services]);
+  }, [runs, selectedIds, services, resetRunEvidence]);
 
   const diffSelectedRuns = useCallback(async () => {
     if (selectedIds.length !== 2) {
@@ -1046,11 +1083,10 @@ export function useStrategyRunLibraryViewModel(
       return;
     }
 
-    const requestId = runScopedCommandRequestId.current + 1;
-    runScopedCommandRequestId.current = requestId;
+    resetRunEvidence();
+    const requestId = runScopedCommandRequestId.current;
     const requestedRunIds = [...selectedIds];
     setActiveCommand("diff");
-    setActionError(null);
 
     try {
       const result = await services.diffRuns(requestedRunIds[0], requestedRunIds[1]);
@@ -1059,12 +1095,7 @@ export function useStrategyRunLibraryViewModel(
       }
 
       setRunDiff(result);
-      setComparison([]);
-      setSelectedComparisonRowId(null);
-      setSelectedDiffPositionKey(null);
-      setSelectedDiffParameterKey(null);
       setRunDiffLoaded(true);
-      setComparisonLoaded(false);
     } catch (err) {
       if (runScopedCommandRequestId.current !== requestId) {
         return;
@@ -1076,7 +1107,7 @@ export function useStrategyRunLibraryViewModel(
         setActiveCommand(null);
       }
     }
-  }, [selectedIds, services]);
+  }, [selectedIds, services, resetRunEvidence]);
 
   const promoteSelectedRun = useCallback(async () => {
     const run = state.selectedRuns[0];
@@ -1174,16 +1205,11 @@ export function useStrategyRunLibraryViewModel(
     setPromotionAcknowledged(checked);
   }, []);
 
-  const clearRunSelection = useCallback(() => {
-    runScopedCommandRequestId.current += 1;
-    setSelectedIds([]); setSelectionNotice(null); setComparison([]); setComparisonLoaded(false);
-    setComparisonCurves(null); setComparisonCurvesLoading(false); setRunDiff(null); setRunDiffLoaded(false);
-  }, []);
   const comparisonOverlay = useMemo(() => comparisonCurves ? buildRunComparisonOverlay(comparisonCurves) : null, [comparisonCurves]);
 
   return {
     ...state,
-    selectionNotice,
+    selectionNotice: promoteState === "approving" ? "Wait for the Paper promotion decision before changing the selection." : selectionNotice,
     comparisonOverlay,
     comparisonCurvesLoading,
     clearRunSelection,
@@ -1754,6 +1780,7 @@ export function buildRunTable(
   const selectedIds = options.selectedIds ?? [];
   const inspectedRunId = options.inspectedRunId ?? resolveInspectedRunId(runs, null, []);
   const detailPanelId = options.detailPanelId ?? STRATEGY_RUN_DETAIL_PANEL_ID;
+  const nameCounts = countBy(runs, (run) => formatText(run.strategyName));
 
   return {
     rows: runs.map((run) => {
@@ -1761,6 +1788,7 @@ export function buildRunTable(
       const modeLabel = formatText(run.mode).toUpperCase();
       const statusText = formatText(run.status);
       const selectedForComparison = selectedIds.includes(run.id);
+      const runLabel = (nameCounts.get(strategyName) ?? 0) > 1 ? `${strategyName} (${run.id})` : strategyName;
       const detailExpanded = run.id === inspectedRunId;
 
       return {
@@ -1778,8 +1806,8 @@ export function buildRunTable(
         detailPanelId,
         detailExpanded,
         rowAriaLabel: `${strategyName}: ${statusText}, ${modeLabel}, P&L ${formatText(run.pnl)}, Sharpe ${formatText(run.sharpe)}.`,
-        rowSelectAriaLabel: `Inspect ${strategyName} run detail`,
-        selectAriaLabel: `${selectedForComparison ? "Remove" : "Select"} ${strategyName} for compare and diff`,
+        rowSelectAriaLabel: `Inspect ${runLabel} run detail`,
+        selectAriaLabel: `${selectedForComparison ? "Remove" : "Select"} ${runLabel} for compare and diff`,
         openDetailLabel: `Open ${strategyName} run detail`,
         raw: run
       };
@@ -1943,12 +1971,13 @@ export function buildPlotToolState({
   // renders VALUE_STATE_LABELS.unavailable so the PlotTool never shows fabricated performance.
   const parsedSharpe = parseDecimalToken(activeRun?.sharpe);
   const parsedReturn = activeRun?.totalReturn ?? parsePercentToken(activeRun?.pnl);
-  const maxDrawdown = comparison[0]?.maxDrawdown ?? null;
-  const netPnl = comparison[0]?.netPnl ?? activeRun?.netPnl ?? null;
+  const activeComparison = comparison.find((row) => row.runId === activeRun?.id);
+  const maxDrawdown = activeComparison?.maxDrawdown ?? null;
+  const netPnl = activeComparison ? activeComparison.netPnl : activeRun?.netPnl ?? null;
   const queuedMetric = metrics.find((metric) => /queue/i.test(metric.label))?.value ?? `${runs.filter((run) => run.status === "Queued").length}`;
   const reviewMetric = metrics.find((metric) => /review/i.test(metric.label))?.value ?? `${runs.filter((run) => /review/i.test(run.status)).length}`;
-  const promotionCue = formatPromotionState(activeRun?.promotionState ?? comparison[0]?.promotionState ?? null);
-  const evidenceCue = comparison[0] ? buildComparisonEvidenceText(comparison[0]) : "Compare a pair to attach ledger and audit evidence.";
+  const promotionCue = formatPromotionState(activeRun?.promotionState ?? activeComparison?.promotionState ?? null);
+  const evidenceCue = activeComparison ? buildComparisonEvidenceText(activeComparison) : "Compare a pair to attach ledger and audit evidence.";
   const diffCue = runDiff
     ? !hasBothPortfolioSnapshots(runDiff)
       ? `${runDiff.parameterChanges.length} parameter changes. Position comparison unavailable.`
@@ -1966,10 +1995,10 @@ export function buildPlotToolState({
     detail: `${latestObservation.signalText} · highlighted at ${formatText(activeRun?.lastUpdated ?? "2m ago")} · x ${focusPoint.x}, y ${focusPoint.y}`
   };
   const momentRows: StrategyPlotMomentRow[] = [
-    { id: "net-pnl", label: "Net P&L", value: formatMoney(netPnl, STRATEGY_SIGNED_MONEY), benchmark: "Pair summary" },
+    { id: "net-pnl", label: "Net P&L", value: formatRunAmount(netPnl, true), benchmark: "Run units" },
     { id: "return", label: "Total return", value: formatRatioAsPercentValue(parsedReturn, STRATEGY_SIGNED_RETURN), benchmark: "Run linked" },
     { id: "sharpe", label: "Sharpe ratio", value: formatNullableNumber(parsedSharpe, 3), benchmark: "Operator review" },
-    { id: "drawdown", label: "Max drawdown", value: formatRatioAsPercentValue(maxDrawdown, STRATEGY_SIGNED_RETURN), benchmark: "Distribution tail" },
+    { id: "drawdown", label: "Max drawdown", value: formatRunAmount(maxDrawdown), benchmark: "Run units" },
     { id: "promotion", label: "Promotion state", value: promotionCue, benchmark: "Strategy status" },
     { id: "evidence", label: "Evidence pack", value: evidenceCue, benchmark: "Ledger / audit" }
   ];
@@ -2153,10 +2182,10 @@ export function buildPlotToolState({
         },
         {
           id: "drawdown",
-          label: "Max DD",
-          value: formatRatioAsPercentValue(maxDrawdown, STRATEGY_SIGNED_RETURN),
-          detail: "Recent window",
-          tone: maxDrawdown === null ? "default" : maxDrawdown < -0.1 ? "danger" : "warning"
+          label: "Max drawdown (run units)",
+          value: formatRunAmount(maxDrawdown),
+          detail: "Full run",
+          tone: "default"
         }
       ],
       distributionBars: plotToolDistributionBars,
@@ -2284,8 +2313,13 @@ export function buildComparisonTable(
   selectedRunId: string | null = null
 ): StrategyResultTableState<StrategyComparisonTableRow> {
   const resolvedSelectedRunId = resolveSelectedComparisonRunId(comparison, selectedRunId);
+  const nameCounts = countBy(comparison, (row) => formatText(row.strategyName));
   return {
-    rows: comparison.map((row) => buildComparisonRow(row, resolvedSelectedRunId, STRATEGY_COMPARISON_DETAIL_PANEL_ID)),
+    rows: comparison.map((row) => {
+      const name = formatText(row.strategyName);
+      const label = (nameCounts.get(name) ?? 0) > 1 ? `${name} (${row.runId})` : name;
+      return buildComparisonRow(row, resolvedSelectedRunId, STRATEGY_COMPARISON_DETAIL_PANEL_ID, label);
+    }),
     hasRows: comparison.length > 0,
     caption: "Run comparison evidence returned by the workstation API.",
     emptyText: "No comparison rows returned for the selected pair."
@@ -2295,14 +2329,14 @@ export function buildComparisonTable(
 export function buildComparisonRow(
   row: RunComparisonRow,
   selectedRunId: string | null = null,
-  detailPanelId: string = STRATEGY_COMPARISON_DETAIL_PANEL_ID
+  detailPanelId: string = STRATEGY_COMPARISON_DETAIL_PANEL_ID,
+  strategyName = formatText(row.strategyName)
 ): StrategyComparisonTableRow {
-  const strategyName = formatText(row.strategyName);
   const modeText = titleCase(formatText(row.mode));
   const statusText = formatText(row.status);
-  const netPnlText = formatMoney(row.netPnl, STRATEGY_SIGNED_MONEY);
+  const netPnlText = formatRunAmount(row.netPnl, true);
   const totalReturnText = formatRatioAsPercentValue(row.totalReturn, STRATEGY_SIGNED_RETURN);
-  const maxDrawdownText = formatRatioAsPercentValue(row.maxDrawdown, STRATEGY_SIGNED_RETURN);
+  const maxDrawdownText = formatRunAmount(row.maxDrawdown);
   const sharpeRatioText = formatNullableNumber(row.sharpeRatio, 3);
   const fillCountText = Number.isFinite(row.fillCount) ? formatCountValue(row.fillCount) : VALUE_STATE_LABELS.unavailable;
   const promotionStateText = formatPromotionState(row.promotionState);
@@ -2313,7 +2347,7 @@ export function buildComparisonRow(
   return {
     runId: row.runId,
     strategyName,
-    equityText: `Equity ${formatMoney(row.finalEquity, STRATEGY_MONEY)}`,
+    equityText: `Equity ${formatRunAmount(row.finalEquity)}`,
     modeText,
     modeBadgeVariant: badgeVariantForMode(row.mode),
     statusText,
@@ -2323,7 +2357,7 @@ export function buildComparisonRow(
     totalReturnText,
     totalReturnTone: toneForSignedValue(row.totalReturn),
     maxDrawdownText,
-    maxDrawdownTone: toneForDrawdown(row.maxDrawdown),
+    maxDrawdownTone: "muted",
     sharpeRatioText,
     fillCountText,
     promotionStateText,
@@ -2333,7 +2367,7 @@ export function buildComparisonRow(
     detailPanelId,
     detailExpanded: selectedRunId === row.runId,
     rowSelectAriaLabel: `Inspect ${strategyName} comparison evidence`,
-    ariaLabel: `${strategyName}: ${statusText}; net P&L ${netPnlText}; return ${totalReturnText}; promotion ${promotionStateText}; ${evidenceText}. ${artifactCompletenessText}. ${warningText}.`
+    ariaLabel: `${strategyName}: ${statusText}; net P&L ${netPnlText}, max drawdown ${maxDrawdownText} in run units; return ${totalReturnText}; promotion ${promotionStateText}; ${evidenceText}. ${artifactCompletenessText}. ${warningText}.`
   };
 }
 
@@ -2353,10 +2387,10 @@ export function buildComparisonDetail(
     statusVariant: row.statusBadgeVariant,
     fields: [
       { label: "Mode", value: row.modeText },
-      { label: "Final equity", value: row.equityText.replace(/^Equity\s+/, "") },
-      { label: "Net P&L", value: row.netPnlText },
+      { label: "Final equity (run units)", value: row.equityText.replace(/^Equity\s+/, "") },
+      { label: "Net P&L (run units)", value: row.netPnlText },
       { label: "Return", value: row.totalReturnText },
-      { label: "Max drawdown", value: row.maxDrawdownText },
+      { label: "Max drawdown (run units)", value: row.maxDrawdownText },
       { label: "Sharpe", value: row.sharpeRatioText },
       { label: "Fills", value: row.fillCountText },
       { label: "Promotion", value: row.promotionStateText },
@@ -2511,16 +2545,16 @@ export function describeAssumptionChanges(changes: RunDiff["assumptionChanges"])
   return `${changes.length} cost and fill ${changes.length === 1 ? "setting differs" : "settings differ"} between the runs.`;
 }
 
-function formatRunDiffAmount(value: number | null | undefined, signed = false): string {
+function formatRunAmount(value: number | null | undefined, signed = false): string {
   return formatNumber(value, { signed, maximumFractionDigits: 12, fallback: VALUE_STATE_LABELS.unavailable });
 }
 
 function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
-  const netPnlValue = formatRunDiffAmount(metrics.netPnlDelta, true);
+  const netPnlValue = formatRunAmount(metrics.netPnlDelta, true);
   const returnValue = formatRatioAsPercentValue(metrics.totalReturnDelta, STRATEGY_SIGNED_RETURN);
   const fillValue = formatCountValue(metrics.fillCountDelta, { signed: true, fallback: VALUE_STATE_LABELS.unavailable });
-  const finalEquityValue = formatRunDiffAmount(metrics.finalEquityDelta ?? null, true);
-  const drawdownValue = formatRunDiffAmount(metrics.maxDrawdownDelta ?? null, true);
+  const finalEquityValue = formatRunAmount(metrics.finalEquityDelta ?? null, true);
+  const drawdownValue = formatRunAmount(metrics.maxDrawdownDelta ?? null, true);
   const sharpeValue = formatNumber(metrics.sharpeRatioDelta ?? null, { signed: true, minimumFractionDigits: 3, maximumFractionDigits: 3, fallback: VALUE_STATE_LABELS.unavailable });
 
   return [
@@ -2529,7 +2563,7 @@ function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
       label: "Net P&L delta",
       value: netPnlValue,
       tone: toneForSignedValue(metrics.netPnlDelta),
-      ariaLabel: `Net P&L delta ${netPnlValue}. Base ${formatRunDiffAmount(metrics.baseNetPnl)}. Target ${formatRunDiffAmount(metrics.targetNetPnl)}.`
+      ariaLabel: `Net P&L delta ${netPnlValue}. Base ${formatRunAmount(metrics.baseNetPnl)}. Target ${formatRunAmount(metrics.targetNetPnl)}.`
     },
     {
       id: "return-delta",
@@ -2550,14 +2584,14 @@ function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
       label: "Final equity delta",
       value: finalEquityValue,
       tone: toneForSignedValue(metrics.finalEquityDelta ?? null),
-      ariaLabel: `Final equity delta ${finalEquityValue}. Base ${formatRunDiffAmount(metrics.baseFinalEquity ?? null)}. Target ${formatRunDiffAmount(metrics.targetFinalEquity ?? null)}.`
+      ariaLabel: `Final equity delta ${finalEquityValue}. Base ${formatRunAmount(metrics.baseFinalEquity ?? null)}. Target ${formatRunAmount(metrics.targetFinalEquity ?? null)}.`
     },
     {
       id: "drawdown-delta",
       label: "Drawdown delta",
       value: drawdownValue,
       tone: toneForDrawdownDelta(metrics.maxDrawdownDelta ?? null),
-      ariaLabel: `Max drawdown delta ${drawdownValue}. Base ${formatRunDiffAmount(metrics.baseMaxDrawdown ?? null)}. Target ${formatRunDiffAmount(metrics.targetMaxDrawdown ?? null)}.`
+      ariaLabel: `Max drawdown delta ${drawdownValue}. Base ${formatRunAmount(metrics.baseMaxDrawdown ?? null)}. Target ${formatRunAmount(metrics.targetMaxDrawdown ?? null)}.`
     },
     {
       id: "sharpe-delta",
@@ -3340,14 +3374,6 @@ function toneForSignedValue(value: number | null | undefined): StrategyCompariso
   }
 
   return value > 0 ? "success" : "danger";
-}
-
-function toneForDrawdown(value: number | null | undefined): StrategyComparisonValueTone {
-  if (typeof value !== "number" || !Number.isFinite(value) || value === 0) {
-    return "muted";
-  }
-
-  return value < 0 ? "danger" : "success";
 }
 
 function toneForDrawdownDelta(value: number | null | undefined): StrategyComparisonValueTone {

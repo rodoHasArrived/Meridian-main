@@ -1,5 +1,5 @@
 import type { ExportUsageRightsAssessment } from "./export-usage-rights";
-import type { FinancingBorrowFeeCheck, MarginBorrowFinancing } from "./margin-borrow";
+import type { FinancingBorrowFeeCheck, FinancingEventEvidence, MarginBorrowFinancing } from "./margin-borrow";
 import type {
   EvidenceVaultIdentity,
   FinancialRecordExplorerDto,
@@ -228,6 +228,7 @@ export interface MarginControlCenter {
 
 /** Provider-reported financing events for one account in one currency. `null` means none was reported, not zero. */
 export interface FinancingCostCurrency {
+  evidence?: FinancingEventEvidence | null;
   currency: string | null;
   marginInterest: number | null;
   borrowFees: number | null;
