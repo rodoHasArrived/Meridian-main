@@ -16,6 +16,10 @@ credentials or FTP client are needed.
 
 ## CLI
 
+> **Does not run from the host command line today.** The CLI command graph does not compose the
+> Security Master services, so these commands stop with `ConfigurationInvalid`, and `--dry-run` is
+> refused. See [Security Master from the command line](cli-reference.md#security-master-from-the-command-line).
+
 ```bash
 dotnet run --project src/Meridian/Meridian.csproj -- --security-master-ingest --provider nasdaq-trader --dry-run
 dotnet run --project src/Meridian/Meridian.csproj -- --security-master-ingest --provider nasdaq-trader --scope preferred

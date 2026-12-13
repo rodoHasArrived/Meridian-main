@@ -9,6 +9,10 @@ Official SEC references:
 
 ## CLI
 
+> **Does not run from the host command line today.** The CLI command graph does not compose the
+> Security Master services, so these commands stop with `ConfigurationInvalid`, and `--dry-run` is
+> refused. See [Security Master from the command line](cli-reference.md#security-master-from-the-command-line).
+
 ```bash
 dotnet run --project src/Meridian/Meridian.csproj -- --security-master-ingest --provider edgar --scope all-filers
 dotnet run --project src/Meridian/Meridian.csproj -- --security-master-ingest --provider edgar --scope all-filers --include-xbrl
