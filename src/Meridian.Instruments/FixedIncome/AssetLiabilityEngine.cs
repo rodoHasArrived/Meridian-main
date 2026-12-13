@@ -103,6 +103,8 @@ public static class AlmEconomics
     {
         if (balance <= 0m || days <= 0 || annualEffectiveRate == 0m)
             return 0m;
+        if (days == 365)
+            return balance * annualEffectiveRate;
         var growth = Math.Pow((double)(1m + annualEffectiveRate), days / 365d) - 1d;
         if (!double.IsFinite(growth))
             throw new ArgumentException("Reinvestment growth exceeds supported bounds.");
@@ -405,6 +407,7 @@ public static class AssetLiabilityEngine
         var reinvestment = inputs.Reinvestment.SingleOrDefault(r => r.Currency == currency);
         var reinvested = reinvestment is null ? null : closing;
         var reinvestedFrom = start;
+        var lastMovementBalance = reinvested;
         decimal reinvestmentIncome = 0m;
         DateOnly? reinvestedFirstShortfall = null;
         decimal? reinvestedLargest = null;
@@ -427,6 +430,8 @@ public static class AssetLiabilityEngine
                     bucketIncome += Accrue(movement.Date, beforeMovement: true);
                     reinvested = movement.MissingPayments == 0
                         ? reinvested + movement.Contractual + movement.Forecast - movement.KnownPayments : null;
+                    reinvestedFrom = movement.Date;
+                    lastMovementBalance = reinvested;
                     CheckReinvested(movement.Date);
                 }
                 contractual += movement.Contractual;
@@ -474,18 +479,19 @@ public static class AssetLiabilityEngine
                 complete ? firstShortfall is not null && reinvestedFirstShortfall is null : null)
         };
 
-        // Accrues the declared rate on the end-of-day balance from the last accrual date to the given date.
+        // Anchor accrual at the latest cash movement. Compounding rounded returns again at
+        // reporting boundaries can turn equality with the reserve into a false breach.
         // Before a movement, the last untouched end-of-day balance is the day before that movement.
         decimal Accrue(DateOnly date, bool beforeMovement)
         {
             var from = reinvestedFrom;
             var days = date.DayNumber - from.DayNumber;
-            reinvestedFrom = date;
-            if (reinvested is not { } balance)
+            if (lastMovementBalance is not { } balance || reinvested is not { } previous)
                 return 0m;
             CheckDecay(balance, from, beforeMovement ? days - 1 : days);
-            var income = AlmEconomics.ReinvestmentIncome(balance, reinvestment!.AnnualEffectiveRate, days);
-            reinvested = balance + income;
+            var accrued = balance + AlmEconomics.ReinvestmentIncome(balance, reinvestment!.AnnualEffectiveRate, days);
+            var income = accrued - previous;
+            reinvested = accrued;
             reinvestmentIncome += income;
             return income;
         }
@@ -500,6 +506,9 @@ public static class AssetLiabilityEngine
             var lowest = balance + AlmEconomics.ReinvestmentIncome(balance, rate, lastDays);
             if (lowest >= minimum)
                 return;
+            reinvestedLargest = Math.Max(reinvestedLargest ?? 0m, minimum - lowest);
+            if (reinvestedFirstShortfall is not null)
+                return;
             // Search with the same decimal balance used for the ledger comparison.
             // A day that closes exactly on the reserve is still funded.
             var firstDay = 1;
@@ -512,8 +521,7 @@ public static class AssetLiabilityEngine
                 else
                     firstDay = mid + 1;
             }
-            reinvestedFirstShortfall ??= from.AddDays(firstDay);
-            reinvestedLargest = Math.Max(reinvestedLargest ?? 0m, minimum - lowest);
+            reinvestedFirstShortfall = from.AddDays(firstDay);
         }
 
         void CheckReinvested(DateOnly date)
