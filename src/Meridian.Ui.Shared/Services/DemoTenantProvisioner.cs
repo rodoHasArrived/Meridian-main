@@ -271,8 +271,8 @@ public sealed class DemoTenantProvisioner(
                 if ((await session.ListPendingAsync(ct).ConfigureAwait(false)).Any(intent =>
                     intent.JournalEntryId == draft.JournalEntryId || intent.After.Any(after => after.JournalEntryId == draft.JournalEntryId)))
                 {
-                    logger?.LogWarning("Skipped sample journal draft {DraftId} with an unresolved accounting mutation.", draft.JournalEntryId);
-                    warnings.Add($"Sample journal draft {draft.Memo} has an unresolved accounting mutation. Seeding skipped.");
+                    logger?.LogWarning("Sample journal draft {DraftId} has an unresolved accounting mutation.", draft.JournalEntryId);
+                    warnings.Add("The sample journal draft has an unresolved accounting mutation.");
                     continue;
                 }
 

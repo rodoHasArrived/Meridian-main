@@ -100,7 +100,7 @@ describe("decision evidence attribution", () => {
   }
 
   const issue = {
-    category: "Cash", breakId: "break-a", status: "Open", reason: "Investigate cash.", signoffStatus: "Pending",
+    category: "Cash", runId: "run-a", breakId: "break-a", status: "Open", reason: "Investigate cash.", signoffStatus: "Pending",
     lastUpdatedAt: "2026-05-01T10:15:00Z"
   };
   const accounting = {
@@ -129,8 +129,8 @@ describe("decision evidence attribution", () => {
     expect(shell.decisionBrief.evidenceLabel).toBe("Linked evidence: Accounting 2026-05-01 10:15 UTC");
     expect(shell.operatorFocusCommandItems[0].signoffStatus).toBe("Pending");
     expect(shell.operatorFocusCommandItems.map((item) => [item.id, item.proof?.id])).toEqual([
-      ["break:break-a", "accounting-break:break-a"],
-      ["reconciliation-run:review-b", "accounting-reconciliation:review-b"],
+      ["break:run-a:break-a", "break:run-a:break-a"],
+      ["reconciliation-run:review-b", "reconciliation-run:review-b"],
       ["backfill:job:1", "data-backfill:job:1"]
     ]);
   });

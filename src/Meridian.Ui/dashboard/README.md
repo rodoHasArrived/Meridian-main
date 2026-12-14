@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
+uses scoped case commands for assignment, review and sign-off. The Match page records settlement
+groups separately from the original statement evidence. Re-running the automatic matcher returns
+a comparison preview, while repairing a quarantined CSV creates the complete run.
+
 Data → Storage assurance distinguishes age previews from automatic writer capacity enforcement.
 A capacity receipt displays the host byte limit. An unavailable dependency source blocks both
 host checks. See [market-data disposal](../../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
@@ -207,6 +212,11 @@ receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previ
 and shows comparable bond and structured-credit schedules in instrument currency. Inspect the
 earlier, same-day and later changes and the first largest cumulative principal difference. Expand
 factor differences for observed inputs. Show unchanged dates to audit the full comparison.
+Use the unchanged-cash filter to isolate dates whose accrual evidence changed despite equal
+interest and principal totals. Expand **Review interest by window** for retained coupon amounts
+and earning balances. A missing window differs from zero interest. The factors on each segment
+are opening and post-event fractions of original principal. No ownership or posting is inferred.
+The footer covers all dates even while filtered.
 Payment dates provide no settlement evidence. For an unavailable comparison inspect the reason
 and raw calculations, then refresh the preview after resolving missing inputs. An older server
 without timing evidence requires an update before this panel will display comparison amounts.

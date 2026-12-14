@@ -1,3 +1,4 @@
+import { openBreaksHref } from "@/lib/reconciliation-break-links";
 import { buildCloseBoard } from "@/lib/close-board";
 import { accountingCloseReadinessBlockReason, accountingCloseScopeKey } from "./accounting-screen.close-scope";
 import type { CloseWorkflowQuery } from "./accounting-screen.close-sources";
@@ -944,6 +945,7 @@ export function buildAccountingWorkflowLaunchViewState({
 }): AccountingWorkflowLaunchViewState {
   const openBreakCount = data.breakQueue.filter((item) => isOpenAccountingBreakStatus(item.status)).length;
   const totalBreakCount = data.breakQueue.length;
+  const reviewBreaksHref = openBreaksHref(data.breakQueue);
   const metricRows = closeCommandCenter?.metricRows ?? [];
   const pendingAdjustmentMetric = metricRows.find((item) => item.id === "adjustments") ?? null;
   const providerMetric = metricRows.find((item) => item.id === "providers") ?? null;
@@ -1009,7 +1011,7 @@ export function buildAccountingWorkflowLaunchViewState({
       id: "reconciliation",
       label: "Reconciliation Casework",
       caption: "Statement runs, trial balance, and open break review.",
-      href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+      href: reviewBreaksHref,
       metricLabel: "Open breaks",
       metricValue: String(openBreakCount),
       statusLabel: openBreakCount > 0 ? "Review breaks" : "Balanced queue",
@@ -1066,7 +1068,7 @@ export function buildAccountingWorkflowLaunchViewState({
       id: "reconcile",
       label: openBreakCount > 0 ? "Reconcile breaks" : "Review reconciliation",
       detail: openBreakCount > 0 ? `${formatCount(openBreakCount, "open break")} require operator review.` : "Statement and run reconciliation are ready for inspection.",
-      href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+      href: reviewBreaksHref,
       ariaLabel: "Open Accounting reconciliation workflow",
       tone: openBreakCount > 0 ? "warning" : "success"
     },

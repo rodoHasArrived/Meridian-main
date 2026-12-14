@@ -85,9 +85,22 @@ export interface ReconciliationBreakLineage {
   } | null;
 }
 
+export interface ReconciliationAdjustmentReview {
+  journalEntryId: string;
+  status: ManualJournalEntryStatus | "Unavailable";
+  periodId?: string | null;
+  lines: { side: AccountingTemplateLineSide; accountPath: string; amount: string; currency: string }[];
+  projectedCashResidual?: string | null;
+  currency: string;
+  blockedReason?: string | null;
+}
+
 export interface ReconciliationBreakQueueItem {
+  fundProfileId?: string | null;
+  adjustmentReview?: ReconciliationAdjustmentReview | null;
   lineage?: ReconciliationBreakLineage | null;
   statementEvidence?: RetainedStatementCaseEvidence | null;
+  manualMatchGroup?: import("./statement-run-detail.types").StatementManualMatchGroup | null;
   breakId: string;
   runId: string;
   strategyName: string;
@@ -122,6 +135,9 @@ export interface ReconciliationBreakQueueItem {
   recommendedAction?: string | null;
   assigneeId?: string | null;
   assigneeDisplayName?: string | null;
+  assignmentOperators?: string[] | null;
+  team?: string | null;
+  followUpDueDate?: string | null;
   priority?: ReconciliationCasePriority;
   slaPolicyId?: string | null;
   slaDueAt?: string | null;
@@ -222,6 +238,7 @@ export interface ReconciliationCaseworkCommand {
   expectedVersion: number;
   reason?: string | null;
   assignee?: string | null;
+  handoff?: { team: string | null; followUpDueDate: string | null; comment: string | null };
   priority?: ReconciliationCasePriority | null;
   status?: ReconciliationCaseLifecycleState | null;
   note?: string | null;
@@ -1829,6 +1846,7 @@ export interface TreasuryLedgerContext {
 }
 
 export interface ManualJournalEntryDraft {
+  reconciliationBreakId?: string | null;
   intercompanyFx?: { amount: string | number; currency: string; rate: string | number; rateId: string | null;
     rateSetId: string; rateSetRevision: number; policyId: string; policyRevision: string; configurationHash: string } | null;
   /** Opaque server-retained asset candidate authority; the browser never authors it. */

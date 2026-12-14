@@ -2,11 +2,18 @@
 
 # `security-master-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 669. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 671. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto["SecurityAssetProfileTermsDto"] {
+        +string CustomProfileId
+        +IReadOnlyList~SecurityEvidenceLinkDto~ EvidenceLinks
+        +SecurityAssetProfileApprovalMetadataDto ProfileApproval
+        +IReadOnlyDictionary~string__JsonElement~ ProfileFields
+        +int ProfileVersion
+    }
     class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms["SecurityAssetSpecificTerms"] {
         +JsonElement Payload
         +int SchemaVersion
@@ -107,6 +114,8 @@ classDiagram
         +StructuredCashFlowScenario Scenario
         +SecurityDetailDto Security
         +SecurityCashFlowSourceDto Source
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityCashFlowRowValidation["SecurityCashFlowRowValidation"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto["SecurityCashFlowSourceDto"] {
         +DateTimeOffset? ClientConfirmedAt
@@ -426,14 +435,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityForwardCurveJsonContext["SecurityForwardCurveJsonContext"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint["SecurityForwardCurvePoint"] {
-        +DateOnly Date
-        +decimal Rate
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityHistoryRequest["SecurityHistoryRequest"] {
-        +Guid SecurityId
-        +int Take
-    }
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto --> Meridian_Contracts_SecurityMaster_SecurityEvidenceLinkDto
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
     Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldType
@@ -474,5 +476,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorComparison
     Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
     Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorLineage
-    Meridian_Contracts_SecurityMaster_SecurityForwardCurve --> Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint
 ```
