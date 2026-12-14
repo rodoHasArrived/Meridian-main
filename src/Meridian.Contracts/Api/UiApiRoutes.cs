@@ -1420,6 +1420,7 @@ public static class UiApiRoutes
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";
 
     // Fund account brokerage read-side sync endpoints
+    public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";
     public const string FundAccountBrokerageSyncRun = "/api/fund-accounts/{accountId}/brokerage-sync/run";

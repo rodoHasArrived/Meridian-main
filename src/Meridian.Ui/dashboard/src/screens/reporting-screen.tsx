@@ -6,7 +6,7 @@ import { useScreenPaletteActions } from "@/components/meridian/command-palette.a
 import { FileText, Landmark, Network, PencilLine, XCircle } from "lucide-react";
 import { NewCustomReportBar } from "@/screens/reporting-screen.new-custom-report";
 import { useLocation } from "react-router-dom";
-import { formatCount, formatCurrency as formatCurrencyAmount, formatPercent as formatPercentAmount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCount, formatPercent as formatPercentAmount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { utcToday } from "@/lib/local-date";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,8 @@ import {
   type ReportingWorkspacePayload
 } from "@/lib/reporting-workspace";
 import { workstationRouteWithQuery } from "@/lib/workspace";
-import { ReportingCutCashBasis } from "@/screens/reporting-cut-cash-basis";
+import { isRetained, retainedAmount } from "@/screens/reporting-cut-cash-basis";
+import { ReportingPortfolioCuts, formatReportingMoney, formatReportingVariance } from "@/screens/reporting-portfolio-cuts";
 import {
   hasRetainedReportingAsOfDate,
   presentReportingAsOfDate,
@@ -977,36 +978,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
               <CardDescription>Fund, strategy, and tag views are projected from shared portfolio and NAV reporting data.</CardDescription>
             </CardHeader>
             <CardContent>
-              <div role="list" aria-label="Portfolio reporting cut rows" className="grid gap-3 lg:grid-cols-3">
-                {(reportingData.portfolioCuts ?? []).slice(0, 6).map((cut) => (
-                  <div
-                    key={cut.cutId}
-                    role="listitem"
-                    aria-label={`${cut.label} ${cut.kind} portfolio reporting cut`}
-                    className="rounded-md border border-border/70 bg-secondary/20 px-3 py-2"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <span className="min-w-0">
-                        <span className="block font-semibold text-foreground">{cut.label}</span>
-                        <span className="mt-1 block break-all font-mono text-xs text-muted-foreground">{cut.cutId}</span>
-                      </span>
-                      <Badge variant="outline">{cut.kind}</Badge>
-                    </div>
-                    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                      <ReportingCutMetric label="Gross" value={formatReportingMoney(cut.grossExposure, cut.currency)} />
-                      <ReportingCutMetric label="Net" value={formatReportingMoney(cut.netExposure, cut.currency)} />
-                      <ReportingCutMetric label="Cash" value={formatReportingMoney(cut.totalCash, cut.currency)} />
-                      <ReportingCutMetric label="P&L" value={formatReportingMoney(cut.totalPnl, cut.currency)} />
-                      <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(cut.shadowNav, cut.currency)} />
-                      <ReportingCutMetric label="Variance" value={formatReportingVariance(cut.shadowNavVariance, cut.currency)} />
-                    </dl>
-                    <ReportingCutCashBasis cut={cut} />
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {cut.sourceCount} source{cut.sourceCount === 1 ? "" : "s"} · {cut.versionStamp ?? cut.asOf}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              <ReportingPortfolioCuts cuts={reportingData.portfolioCuts ?? []} />
             </CardContent>
           </Card>
         </section>
@@ -1052,12 +1024,14 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                     <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                       <ReportingCutMetric label="Gross" value={formatReportingMoney(view.grossExposure, view.currency)} />
                       <ReportingCutMetric label="Net" value={formatReportingMoney(view.netExposure, view.currency)} />
-                      <ReportingCutMetric label="Cash" value={formatReportingMoney(view.totalCash, view.currency)} />
-                      <ReportingCutMetric label="Settlement" value={formatReportingMoney(view.pendingSettlement, view.currency)} />
+                      <ReportingCutMetric label="Cash" value={isRetained(view) || view.kind === "Strategy"
+                        ? retainedAmount(view, "Cash") : formatReportingMoney(view.totalCash, view.currency)} />
+                      <ReportingCutMetric label="Settlement" value={isRetained(view) || view.kind === "Strategy"
+                        ? retainedAmount(view, "PendingSettlement") : formatReportingMoney(view.pendingSettlement, view.currency)} />
                       <ReportingCutMetric label="P&L" value={formatReportingMoney(view.totalPnl, view.currency)} />
                       <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(view.shadowNav, view.currency)} />
                     </dl>
-                    <p className="mt-2 text-xs leading-5 text-muted-foreground">{view.liquiditySummary}</p>
+                    <p className="mt-2 text-xs leading-5 text-muted-foreground">{isRetained(view) ? "Retained report amounts. Inspect current accounts in Portfolio cuts." : view.liquiditySummary}</p>
                     <p className="mt-2 text-xs leading-5 text-muted-foreground">{view.telemetrySummary}</p>
                     {view.tickFreshnessSummary ? (
                       <p className="mt-2 text-xs leading-5 text-muted-foreground">{view.tickFreshnessSummary}</p>
@@ -2905,14 +2879,6 @@ function buildRenderReportTemplateRequest(
  */
 function defaultReportingAsOfDate(): string {
   return utcToday();
-}
-
-function formatReportingMoney(value: number, currency: string): string {
-  return formatCurrencyAmount(value, { currency, maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 });
-}
-
-function formatReportingVariance(value: number | null, currency: string): string {
-  return value === null ? "Not available" : formatReportingMoney(value, currency);
 }
 
 function formatReportingDateRange(startDate: string, endDate: string): string {

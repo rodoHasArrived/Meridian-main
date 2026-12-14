@@ -43,6 +43,13 @@ public interface IFundAccountStore
 
     // Balance snapshots
     Task InsertBalanceSnapshotAsync(AccountBalanceSnapshotDto snapshot, CancellationToken ct = default);
+    /// <summary>Latest as-of date, with recording time breaking ties. SQL stores can bound the read.</summary>
+    async Task<AccountBalanceSnapshotDto?> GetLatestBalanceSnapshotAsync(Guid accountId, CancellationToken ct = default)
+    {
+        var history = await GetBalanceHistoryAsync(accountId, null, null, ct).ConfigureAwait(false);
+        return history.OrderByDescending(s => s.AsOfDate).ThenByDescending(s => s.RecordedAt).FirstOrDefault();
+    }
+
     Task<IReadOnlyList<AccountBalanceSnapshotDto>> GetBalanceHistoryAsync(Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default);
 
     // Statement ingestion
