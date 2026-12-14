@@ -13222,6 +13222,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto"
     },
     {
@@ -34948,6 +34960,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto"
     },
     {
@@ -53901,6 +53925,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceKindDto"
     },
@@ -53921,6 +53951,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerBasisReconciliationBookDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisPolicyAttributionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBasisReconciliationDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
     },
     {
       "kind": "contract-reference",
@@ -81796,7 +81832,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "3ed4c2bc72d127485eb767f90e0eabc5500f23361caa336c430a4f4e92acd62d",
+  "fingerprint": "7dadb49fd886e1d48af63fe265e1feb525a964945429663edee104ece63ef9ea",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -95066,6 +95102,18 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerAgreementDimensions",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerAgreementDimensions"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
     },
     {
       "classification": "dto",
@@ -120189,11 +120237,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5038,
-    "contract_set_memberships": 6705,
-    "edges": 13592,
+    "contract_references": 5040,
+    "contract_set_memberships": 6709,
+    "edges": 13598,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6661
+    "nodes": 6663
   }
 }
