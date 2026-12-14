@@ -17,6 +17,23 @@ namespace Meridian.Tests.Identity;
 public sealed class UserProfileRegistryTests
 {
     [Fact]
+    public void CompanyOperators_only_includes_active_profiles_with_matching_company_and_permission()
+    {
+        var hash = PasswordHashing.HashPassword("pw");
+        var store = new StubAccountStore(
+            new UserAccountConfig("analyst", hash, UserRole.Admin, CompanyId: "alpha"),
+            new UserAccountConfig("disabled", hash, UserRole.Admin, IsDisabled: true, CompanyId: "alpha"),
+            new UserAccountConfig("outside", hash, UserRole.Admin, CompanyId: "beta"),
+            new UserAccountConfig("unknown", hash, UserRole.Admin),
+            new UserAccountConfig("missing-profile", hash, UserRole.Admin, RoleProfileName: "missing", CompanyId: "alpha"),
+            new UserAccountConfig("viewer", hash, UserRole.Admin, Permissions: ["ViewSecurityMaster"], CompanyId: "alpha"));
+        var registry = new UserProfileRegistry(null, store, TenantScopeEnforcementOptions.FailClosed);
+
+        registry.GetCompanyOperators("ALPHA", UserPermission.ManageDirectLending | UserPermission.AdminMaintenance)
+            .Should().Equal("analyst");
+    }
+
+    [Fact]
     public void MissingSelectedRoleProfile_DoesNotRestoreTheBaseAdminRole()
     {
         using var env = ClearAuthEnvironment();
