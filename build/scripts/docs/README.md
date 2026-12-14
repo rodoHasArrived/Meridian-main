@@ -35,11 +35,17 @@ Each renderer supports `--check`, which reports missing or stale output without 
 The documentation automation `quick`, `core`, and `full` profiles run these drift checks.
 `build/scripts/run-maintained-generation.py --docs-only` runs all three producers before the
 core profile, so generated references and the coverage report converge together.
-`render-route-authorization-reference.py` owns the marked route table in
-`docs/reference/reconciliation-api-authorization.md`: it follows the live registration method,
-resolves `UiApiRoutes` constants, and records declared permissions, the built-in roles that satisfy
-them (from `RolePermissions.cs`), declared responses and refusal codes visible in source. Add a
-`Surface` entry to extend it to another API family. Source API pages
+`render-route-authorization-reference.py` owns the marked route tables in
+`docs/reference/reconciliation-api-authorization.md`,
+`docs/reference/ledger-posting-close-api-authorization.md` and
+`docs/reference/provider-acquisition-api-authorization.md`. It follows the live registration
+methods (including extension calls and local `MapGroup` builders), resolves `UiApiRoutes`
+constants (including composed ones), and records declared permissions, the built-in roles that
+satisfy them (from `RolePermissions.cs`), scope filters, the rate-limit policy, declared responses
+and refusal codes visible in source. A `Surface` can keep only routes under declared path
+prefixes; a prefix that matches no route fails the run. Add a `Surface` entry to extend it to
+another API family, and register its marker pair under `hybrid_files` in
+`build/scripts/maintained-generation-outputs.json`. Source API pages
 are generator-owned; the HTTP renderer may change only its marked block. Handwritten API guidance
 and the nightly test-coverage suffix retain their existing protection.
 

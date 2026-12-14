@@ -1,11 +1,11 @@
 {
-  "total_files": 1175,
+  "total_files": 1178,
   "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:5e3460747d2247471f3bab7c77d7de3cd0f85dfa3459f8a8f0be53bf7cb178a1",
+  "signal_digest": "sha256:48c64efda3f0e26f124f9800578253279de583590c63e2514ceb6ac667ed8d17",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2803,6 +2803,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-14.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4791,6 +4798,13 @@
       "stale": false
     },
     {
+      "path": "docs/reference/ledger-posting-close-api-authorization.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/reference/lifecycle-control-plane.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4813,6 +4827,13 @@
     },
     {
       "path": "docs/reference/open-source-references.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/provider-acquisition-api-authorization.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

@@ -116,6 +116,57 @@ SURFACE = reference.Surface(
 )
 
 
+APP_ROUTES = ROUTES.replace(
+    '    public const string ItemQueue = "/api/workstation/items/queue";',
+    '    public const string ItemQueue = "/api/workstation/items/queue";\n'
+    '    public const string Ledger = "/api/ledger/things";\n'
+    '    public const string LedgerThing = Ledger + "/{thingId:guid}";\n'
+    '    public const string LedgerThingPost = LedgerThing + "/post";\n'
+    '    public const string Other = "/api/other";')
+
+APP_ENDPOINTS = '''
+public static partial class ThingEndpoints
+{
+    public static void MapThingEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
+    {
+        MapThingWrites(app, jsonOptions);
+        app.MapThingReads();
+
+        app.MapGet(UiApiRoutes.Other, () => Results.Ok())
+        .WithName("OutsideFamily").RequirePermission(UserPermission.ViewThings);
+    }
+
+    private static void MapThingWrites(WebApplication app, JsonSerializerOptions jsonOptions)
+    {
+        app.MapPost(UiApiRoutes.LedgerThingPost, (HttpContext context) => Results.Conflict())
+        .WithName("PostThing").RequireAnyPermission(UserPermission.ManageThings)
+        .RequireFundScopedWriteTenant()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+    }
+
+    public static void MapThingReads(this IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints.MapGroup("").WithTags("Things");
+        group.RequireWorkstationTenantScope();
+
+        group.MapGet(UiApiRoutes.LedgerThing, (Guid thingId) => Results.NotFound())
+        .WithName("GetThing").RequirePermission(UserPermission.ViewThings)
+        .RequireWorkstationTenantCompanyScope();
+    }
+}
+'''
+
+APP_SURFACE = reference.Surface(
+    key="things",
+    title="Things",
+    source_glob="src/Endpoints/*.cs",
+    entry_method=("MapThingEndpoints",),
+    output="docs/reference/things.md",
+    route_prefixes=("/api/ledger/things",),
+    inherited_scope="",
+)
+
+
 class RouteAuthorizationReferenceTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -206,6 +257,64 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
                 [reference.begin_marker(surface), reference.end_marker(surface)],
                 policy["hybrid_files"].get(surface.output, []),
                 f"{surface.output} must register its generated marker pair under hybrid_files")
+
+    def use_app_fixture(self, endpoints=APP_ENDPOINTS):
+        self.write(reference.ROUTES_FILE, APP_ROUTES)
+        self.write("src/Endpoints/ThingEndpoints.cs", endpoints)
+
+    def test_app_registration_follows_extension_calls_groups_and_prefixes(self):
+        self.use_app_fixture()
+        routes = {item.name: item for item in reference.collect(self.root, APP_SURFACE)}
+
+        # The route outside the declared prefix is dropped; both mapping styles are followed.
+        self.assertEqual(set(routes), {"PostThing", "GetThing"})
+        post, get = routes["PostThing"], routes["GetThing"]
+
+        # Composed constants resolve and constraints are normalized.
+        self.assertEqual(post.route, "/api/ledger/things/{thingId}/post")
+        self.assertEqual(post.scopes, ("fund write tenant",))
+        self.assertEqual(post.rate_limit, "mutation")
+        self.assertEqual(post.refusals, (401, 403, 409))
+
+        # Group-level tenant scope is inherited and route-level company scope is added.
+        self.assertEqual(get.route, "/api/ledger/things/{thingId}")
+        self.assertEqual(get.scopes, ("tenant", "company"))
+        self.assertEqual(get.rate_limit, "")
+
+        rendered = reference.render(APP_SURFACE, list(routes.values()))
+        self.assertIn("| fund write tenant | `mutation` |", rendered)
+        self.assertIn("| tenant + company | — |", rendered)
+        self.assertIn("Only routes under `/api/ledger/things` are listed.", rendered)
+
+    def test_a_declared_prefix_with_no_routes_fails_closed(self):
+        self.use_app_fixture()
+        surface = reference.Surface(
+            key="things", title="Things", source_glob="src/Endpoints/*.cs",
+            entry_method="MapThingEndpoints", output="docs/reference/things.md",
+            route_prefixes=("/api/ledger/things", "/api/ledger/renamed"), inherited_scope="")
+        with self.assertRaisesRegex(ValueError, "/api/ledger/renamed"):
+            reference.collect(self.root, surface)
+
+    def test_group_level_permissions_are_refused_rather_than_omitted(self):
+        self.use_app_fixture(APP_ENDPOINTS.replace(
+            "group.RequireWorkstationTenantScope();",
+            "group.RequireWorkstationTenantScope();\n        group.RequirePermission(UserPermission.ManageUsers);"))
+        with self.assertRaisesRegex(ValueError, "Group-level RequirePermission"):
+            reference.collect(self.root, APP_SURFACE)
+
+    def test_repository_surfaces_document_posting_close_and_provider_acquisition(self):
+        surfaces = {surface.key: surface for surface in reference.SURFACES}
+        self.assertEqual(set(surfaces), {"reconciliation", "posting-close", "provider-acquisition"})
+        routes = {(item.method, item.route): item
+                  for item in reference.collect(reference.REPOSITORY, surfaces["posting-close"])}
+        lock = routes[("POST", "/api/ledger/close-management/period-lock")]
+        self.assertIn("fund write tenant", lock.scopes)
+        self.assertEqual(lock.rate_limit, "mutation")
+        acquisition = {(item.method, item.route): item
+                       for item in reference.collect(reference.REPOSITORY, surfaces["provider-acquisition"])}
+        run = acquisition[("POST", "/api/backfill/run")]
+        self.assertEqual(run.permissions, ("TriggerBackfill",))
+        self.assertIn("tenant", run.scopes)
 
     def test_repository_reference_is_current(self):
         stdout, stderr = io.StringIO(), io.StringIO()
