@@ -717,6 +717,7 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
         if (brokeragePortfolio.status === "fulfilled") {
           next = { ...next, brokeragePortfolio: brokeragePortfolio.value };
         } else {
+          if (portfolioAccessDenied(brokeragePortfolio.reason)) next = { ...next, brokeragePortfolio: null };
           refreshErrors.push(formatRequestError(brokeragePortfolio.reason, "Brokerage household portfolio refresh failed"));
         }
         if (reporting.status === "fulfilled") {
@@ -1017,6 +1018,9 @@ function mergeRefreshSettlements(
       continue;
     }
 
+    if (entry.key === "brokeragePortfolio" && portfolioAccessDenied(result.reason)) {
+      next.brokeragePortfolio = null;
+    }
     if (entry.key === "portfolio" && portfolioAccessDenied(result.reason)) {
       next.portfolio = null;
       delete figureSourceScope.portfolio;

@@ -1443,6 +1443,17 @@ describe("buildPortfolioScreenViewModel", () => {
       subjectKind: "position-valuation" as const, subjectId: "snapshot-1", asOf: brokeragePortfolio.asOf, revision: "rev-1",
       scope: { tenantId: "tenant", companyId: "company", accountId: position.fundAccountId, basis: "Brokerage observation" }
     };
+    for (const [origin, freshness] of [["sourced", "blocked"], ["estimated", "current"], ["sourced", "unknown"]] as const) {
+      const guarded = buildPortfolioScreenViewModel({
+        trading: null, strategy: null, accounting: null,
+        brokeragePortfolio: {
+          ...brokeragePortfolio, positions: [{ ...position, amountPassports: {
+            "market-value": { identity, currency: "USD", unit: "currency", origin, freshness, exactValue: "1234.5678", isZero: false }
+          } }]
+        }
+      });
+      expect(guarded.brokeragePositionRows[0].marketValue).toBe("Unavailable");
+    }
     const vm = buildPortfolioScreenViewModel({
       trading: null, strategy: null, accounting: null,
       brokeragePortfolio: {

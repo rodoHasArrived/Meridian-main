@@ -91,7 +91,8 @@ export function formatBrokeragePositionAmounts(position: BrokerageHouseholdPosit
     const proof = position.amountPassports?.[field];
     if (proof?.origin === "unavailable" && value?.availability !== "Unavailable") return null;
     if (value !== undefined || !proof) return value;
-    if (proof.exactValue == null) return null;
+    if (proof.origin !== "sourced" || proof.exactValue == null) return null;
+    if (proof.freshness != null && proof.freshness !== "current" && proof.freshness !== "stale") return null;
     return {
       exactValue: proof.exactValue, currency: proof.currency,
       availability: proof.freshness === "stale" ? "Stale" : "Complete"

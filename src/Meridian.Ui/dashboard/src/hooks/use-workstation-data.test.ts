@@ -823,6 +823,16 @@ describe("useWorkstationData", () => {
       }), { initialProps: accountA as string | null });
     }
 
+    it.each([denied, new PortfolioScopeError("Unverified account")])("clears household balances after %s", async (error) => {
+      vi.mocked(api.getPortfolioWorkspace).mockResolvedValue(portfolioA);
+      const { result } = openPortfolio();
+      await act(() => resolveRefreshBatch(0, "A"));
+      expect(result.current.brokeragePortfolio).not.toBeNull();
+      vi.mocked(api.getBrokerageHouseholdPortfolio).mockRejectedValueOnce(error);
+      await act(() => result.current.refreshPortfolio());
+      expect(result.current.brokeragePortfolio).toBeNull();
+    });
+
     it("quarantines A and its timestamps during B's read and after access is denied", async () => {
       vi.mocked(api.getPortfolioWorkspace)
         .mockResolvedValueOnce(portfolioA).mockResolvedValueOnce(portfolioA).mockRejectedValueOnce(denied);
