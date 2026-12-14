@@ -6,10 +6,16 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui.Shared
+
+The account-scoped execution journal quality GET accepts an optional exact `runId` and
+a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
+apply before retrieving fills. The response separates quote coverage from complete cost
+coverage. The summary GET includes the FIFO cash reconciliation when supported.
+See [execution workflows](../../docs/engineering/execution-workflows.md#execution-quality).
 
 Retention diagnostics use the strategy-run store to enumerate retained backtests. A compatibility
 repository that cannot attest complete history can report known dependencies but cannot establish

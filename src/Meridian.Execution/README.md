@@ -6,7 +6,7 @@ module_id: SRC-EXECUTION
 path: src/Meridian.Execution
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-11-23
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Execution
@@ -546,6 +546,13 @@ unavailable. `ExecutionQualityAsync` measures each order's fills against the quo
 dispatch and totals the measured orders by strategy and symbol, listing the reason for any order it
 cannot measure. Restarting a local paper portfolio without restoring its positions retains an
 economic coverage gap, preserving order history while withholding cross-book P&L.
+
+For USD shares, `ExecutionJournal.SummaryAsync` allocates reported entry and exit charges
+including separately modeled slippage. It reconciles signed fill cash to net realized P&L
+through changes in open FIFO basis and entry charges. Dispatch price shortfall is analytical
+and never charged again. The optional `ExecutionQualityAsync` cost comparison uses only
+attempts with a fresh quote and complete charges, with its own filled-value denominator.
+The journal remains a read model of retained executions, without accounting write authority.
 `ExecutionAlertService` supplies persistent alerts and outbox selection. See
 [execution workflows](../../docs/engineering/execution-workflows.md) for API, recovery, limits and
 verification details.
