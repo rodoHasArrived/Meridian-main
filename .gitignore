@@ -158,6 +158,9 @@ diagnostic-logs/
 external/IBApi/
 external/IBApi-*.msi
 
+# `buildctl.py collect-debug` output (contains git status and environment details)
+/debug-bundle/
+
 # Build output logs
 # Why: Local build logs are regenerated on each build and contain
 # machine-specific paths. They cause noise in version control.
@@ -245,7 +248,6 @@ docs/docfx/api/*.yml
 
 node_modules/
 /src/Meridian.Ui/dashboard/node_modules/
-/src/Meridian.Ui/dashboard/package-lock.json
 /src/Meridian.Ui/dashboard/dist/
 /src/Meridian.Ui/dashboard/coverage/
 /artifacts/publish/

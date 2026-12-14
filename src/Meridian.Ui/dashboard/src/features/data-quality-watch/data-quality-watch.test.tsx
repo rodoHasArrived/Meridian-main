@@ -5,6 +5,8 @@ import { getDeclarativeConnectorHealth } from "@/lib/api/declarative-connectors.
 import * as qualityApi from "./quality-read.api";
 import { qualityWatchScenario } from "./quality-watch.scenario";
 import { DataQualityWatch } from "./data-quality-watch";
+import { PageTrustProvider, usePageTrustRegistry } from "@/lib/page-trust-context";
+import { ApiError } from "@/lib/api-errors";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 
 vi.mock("./quality-read.api", async (importOriginal) => ({
@@ -119,17 +121,131 @@ describe("DataQualityWatch", () => {
     expect(screen.queryByText("Evidence unavailable.")).toBeNull();
   });
 
-  it("says an outage once instead of repeating it under every table", async () => {
-    for (const read of [
-      api.getQualityHealth, api.getUnhealthyQualitySymbols, api.getQualityLatencyStatistics,
-      api.getHighLatencyQualitySymbols, api.getTopErrorQualitySymbols, api.getQualityCompletenessSummary,
-      api.getLowCompletenessQualitySymbols, api.getUnacknowledgedQualityAnomalies, api.getStaleQualitySymbols
-    ]) {
-      read.mockRejectedValue(new Error("quality service offline"));
+  const reads = [
+    ["getQualityHealth", "Health"],
+    ["getUnhealthyQualitySymbols", "Unhealthy symbols"],
+    ["getQualityLatencyStatistics", "Latency statistics"],
+    ["getHighLatencyQualitySymbols", "High latency"],
+    ["getTopErrorQualitySymbols", "Top error symbols"],
+    ["getQualityCompletenessSummary", "Completeness summary"],
+    ["getLowCompletenessQualitySymbols", "Low completeness"],
+    ["getUnacknowledgedQualityAnomalies", "Unacknowledged anomalies"],
+    ["getStaleQualitySymbols", "Stale symbols"]
+  ] as const;
+
+  it.each(reads)("recovers %s independently without refetching unrelated evidence", async (key, label) => {
+    primeReads();
+    api[key].mockRejectedValueOnce(new ApiError({ status: 503, path: "/api/quality", detail: "Service unavailable" }));
+    const user = userEvent.setup();
+    render(<DataQualityWatch />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(`${label}: Service unavailable`);
+    expect(screen.queryByText(/^No (unhealthy symbols|symbols returned|unacknowledged anomalies|symbol-dates returned)/)).toBeNull();
+    expect(screen.queryByText("0")).toBeNull();
+    if (key !== "getTopErrorQualitySymbols") expect(screen.getByText("1,200 errors")).toBeVisible();
+    if (key !== "getUnhealthyQualitySymbols") expect(screen.getByText("Sequence gaps")).toBeVisible();
+    if (key === "getStaleQualitySymbols") expect(screen.queryByText("None")).toBeNull();
+
+    within(alert).getByRole("button", { name: `Retry loading ${label}` }).focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText(`${label} loaded.`)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Quality watch" })).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
+    for (const [read] of reads) expect(api[read]).toHaveBeenCalledTimes(read === key ? 2 : 1);
+  });
+
+  it.each([401, 403])("drops previous evidence on HTTP %s and identifies the access restriction", async status => {
+    primeReads();
+    const view = render(<GlobalRefreshProvider sequence={0}><DataQualityWatch /></GlobalRefreshProvider>);
+    await screen.findByText("1,200 errors");
+    api.getTopErrorQualitySymbols.mockRejectedValue(new ApiError({ path: "/api/quality", status, detail: "Restricted details" }));
+    view.rerender(<GlobalRefreshProvider sequence={1}><DataQualityWatch /></GlobalRefreshProvider>);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Top error symbols: Access unavailable.");
+    const section = within(screen.getByRole("region", { name: "Noisiest symbols" }));
+    expect(section.getByText("Access unavailable.")).toBeVisible();
+    expect(section.queryByText("0")).toBeNull();
+    expect(section.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("1,200 errors")).toBeNull();
+    expect(screen.queryByText(/Restricted details/)).toBeNull();
+    expect(screen.getByText("Price spike")).toBeVisible();
+  });
+
+  it("rejects nulls, malformed lists and incomplete rows instead of claiming a successful read", async () => {
+    primeReads();
+    api.getUnhealthyQualitySymbols.mockResolvedValue(null as never);
+    api.getTopErrorQualitySymbols.mockResolvedValue({} as never);
+    api.getLowCompletenessQualitySymbols.mockResolvedValue([{ symbol: "TSLA" }] as never);
+    api.getQualityCompletenessSummary.mockResolvedValue({} as never);
+    render(<DataQualityWatch />);
+
+    const issues = within(await screen.findByRole("alert"));
+    expect(issues.getAllByText(/incomplete or invalid evidence/)).toHaveLength(4);
+    expect(screen.queryByText(/^No (unhealthy symbols|symbols returned|symbol-dates returned)/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Inspect gaps/ })).toBeNull();
+    expect(screen.getByText("Price spike")).toBeVisible();
+  });
+
+  it("renders a verified empty list without waiting for a stalled read", async () => {
+    primeReads();
+    api.getHighLatencyQualitySymbols.mockImplementation(() => new Promise(() => {}));
+    api.getUnacknowledgedQualityAnomalies.mockResolvedValue([]);
+    render(<DataQualityWatch />);
+
+    expect(await screen.findByText("No unacknowledged anomalies returned.")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Unacknowledged anomalies" })).getByText("0")).toBeVisible();
+    const slow = within(screen.getByRole("region", { name: /Slowest symbols/ }));
+    expect(slow.getByText("Loading evidence…")).toBeVisible();
+    expect(slow.queryByText("0")).toBeNull();
+    expect(screen.getByText("1,200 errors")).toBeVisible();
+  });
+
+  it("discards a late individual retry after a header refresh", async () => {
+    primeReads();
+    let finish!: (rows: string[]) => void;
+    api.getStaleQualitySymbols.mockRejectedValueOnce(new Error("Service unavailable"))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const view = render(<GlobalRefreshProvider sequence={0}><DataQualityWatch /></GlobalRefreshProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry loading Stale symbols" }));
+    const signal = api.getStaleQualitySymbols.mock.calls[1]?.[0]?.signal;
+    expect(screen.getByText("Loading quality evidence for Stale symbols…")).toBeVisible();
+    expect(screen.getByText("1,200 errors")).toBeVisible();
+    view.rerender(<GlobalRefreshProvider sequence={1}><DataQualityWatch /></GlobalRefreshProvider>);
+    expect(await screen.findByText("None")).toBeVisible();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finish(["OBSOLETE"]); });
+    expect(screen.queryByText(/OBSOLETE/)).toBeNull();
+    expect(screen.queryByText(/Stale symbols loaded/)).toBeNull();
+  });
+
+  it("qualifies the page refresh while any rollup remains missing and clears the failure on recovery", async () => {
+    function Page() {
+      const { registry, pageRefresh } = usePageTrustRegistry();
+      return <PageTrustProvider registry={registry}>
+        <span>Page refresh {pageRefresh ?? "settled"}</span>
+        <DataQualityWatch />
+      </PageTrustProvider>;
     }
+    primeReads();
+    for (const [read] of reads) api[read].mockRejectedValueOnce(new Error("quality service offline"));
+    render(<Page />);
+    expect(screen.getByText("Page refresh refreshing")).toBeVisible();
+    expect(await screen.findByText("Page refresh failed")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading Unhealthy symbols" }));
+    expect(await screen.findByText("Sequence gaps")).toBeVisible();
+    expect(screen.getByText("Page refresh partial")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading the quality watch" }));
+    expect(await screen.findByText("Page refresh settled")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says an outage once instead of repeating it under every table", async () => {
+    for (const [read] of reads) api[read].mockRejectedValue(new Error("quality service offline"));
     render(<DataQualityWatch />);
 
     expect(await screen.findByText("Quality watch unavailable")).toBeInTheDocument();
+    expect(within(screen.getByRole("alert")).getAllByRole("button", { name: /Retry loading/ })).toHaveLength(9);
     // The banner names each failed read; the five tables with nothing to show are left out.
     expect(screen.getByText(/Unhealthy symbols: quality service offline/)).toBeInTheDocument();
     expect(screen.queryByText("Evidence unavailable.")).toBeNull();
@@ -242,6 +358,22 @@ describe("gap evidence from a completeness observation", () => {
     expect(screen.getByText(/8,400 events recorded · 20,000 expected/)).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("heading", { name: "Quality watch" })).toHaveFocus();
+  });
+
+  it("dismisses the pinned observation when the completeness collection becomes inaccessible", async () => {
+    primeReads();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(Response.json(analysis))));
+    const view = render(<GlobalRefreshProvider sequence={0}><DataQualityWatch /></GlobalRefreshProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /Inspect gaps for TSLA/ }));
+    expect(await screen.findByText("Trade · Feed A")).toBeVisible();
+    api.getLowCompletenessQualitySymbols.mockRejectedValueOnce(new ApiError({ path: "/api/quality", status: 403 }));
+    view.rerender(<GlobalRefreshProvider sequence={1}><DataQualityWatch /></GlobalRefreshProvider>);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText(/8,400 events recorded/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Quality watch" })).toHaveFocus();
+    view.rerender(<GlobalRefreshProvider sequence={2}><DataQualityWatch /></GlobalRefreshProvider>);
+    await screen.findByRole("button", { name: /Inspect gaps for TSLA/ });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("aborts an unfinished read on dismissal", async () => {

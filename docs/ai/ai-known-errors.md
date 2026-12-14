@@ -388,7 +388,7 @@ label alone will update this file.
   - `dotnet test tests/Meridian.Tests -c Release /p:EnableWindowsTargeting=true --filter "Domain"`
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/22709535738/job/65984383245#step:6:1
 - **Status**: fixed
-- **Fixed in**: `src/Meridian.Domain/Collectors/TradeDataCollector.cs` line 381 — added `(ushort)` cast: `state.TradeCount = (ushort)Math.Max(0, state.TradeCount - 1);`. Also `src/Meridian.Application/Results/ErrorCode.cs` — changed backing from `byte` to `int` since error codes use values up to 8005, which exceeds `byte.MaxValue` (255).
+- **Fixed in**: `src/Meridian.Domain/Collectors/TradeDataCollector.cs` line 381 — added `(ushort)` cast: `state.TradeCount = (ushort)Math.Max(0, state.TradeCount - 1);`. Also `src/Meridian.Platform/Results/ErrorCode.cs` (then `src/Meridian.Application/Results/`) — changed backing from `byte` to `int` since error codes use values up to 8005, which exceeds `byte.MaxValue` (255).
 
 ### AI-20260220-regex-hyphen-character-class
 - **ID**: AI-20260220-regex-hyphen-character-class
@@ -423,7 +423,7 @@ label alone will update this file.
   - `grep -E 'ErrorCode\.' src/ -r --include="*.cs" | grep -v '//\|\.cs:' | head -5`
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/22710880501/job/65983564475#step:6:1
 - **Status**: fixed
-- **Fixed in**: `src/Meridian.Application/Results/ErrorCode.cs` — changed `: byte` to `: int`; `src/Meridian.Domain/Collectors/TradeDataCollector.cs` — added `(ushort)` cast on `Math.Max(0, TradeCount - 1)`; `tests/…/MarketDataClientFactoryTests.cs` — changed `(DataSourceKind)999` to `(DataSourceKind)200` (999 > 255); `tests/…/OptionContractSpecTests.cs` — removed `[InlineData(-1)]` (ushort cannot be negative); `tests/…/CanonicalizationGoldenFixtureTests.cs` — added `(byte)` cast for `canonicalizationVersion` comparison
+- **Fixed in**: `src/Meridian.Platform/Results/ErrorCode.cs` (then `src/Meridian.Application/Results/`) — changed `: byte` to `: int`; `src/Meridian.Domain/Collectors/TradeDataCollector.cs` — added `(ushort)` cast on `Math.Max(0, TradeCount - 1)`; `tests/…/MarketDataClientFactoryTests.cs` — changed `(DataSourceKind)999` to `(DataSourceKind)200` (999 > 255); `tests/…/OptionContractSpecTests.cs` — removed `[InlineData(-1)]` (ushort cannot be negative); `tests/…/CanonicalizationGoldenFixtureTests.cs` — added `(byte)` cast for `canonicalizationVersion` comparison
 
 ### AI-20260317-cs0104-backtesting-marketevent-ambiguity
 - **ID**: AI-20260317-cs0104-backtesting-marketevent-ambiguity

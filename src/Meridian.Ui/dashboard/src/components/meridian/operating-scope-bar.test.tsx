@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { buildOperatingScopeFromSearch, operatingScopeDimensionsForRoute } from "@/app-shell.operating-scope";
+import { buildOperatingScopeFromSearch, operatingScopeApplicabilityForRoute, operatingScopeDimensionsForRoute } from "@/app-shell.operating-scope";
 import { OperatingScopeBar } from "@/components/meridian/operating-scope-bar";
 
 describe("OperatingScopeBar", () => {
@@ -51,6 +51,19 @@ describe("OperatingScopeBar", () => {
     expect(bar).toHaveAccessibleDescription("Applied on this screen: Subject MSFT. Retained for other screens: Account fund-1.");
     expect(within(bar).getByText("fund-1").closest("[title]")).toHaveAttribute("title", "Account: carried, but not applied on this screen");
     expect(within(bar).getByText("MSFT").closest("[title]")).toHaveAttribute("title", "Subject: applied here");
+  });
+
+  it("visibly labels retained and unavailable scope on the current-session Orders blotter", () => {
+    const route = "/trading/orders?symbol=ZZTEST&asOf=2026-04-28&fundAccountId=invalid-account";
+    render(<OperatingScopeBar
+      operatingScope={buildOperatingScopeFromSearch(route.split("?")[1])}
+      scopeDimensionsInEffect={operatingScopeDimensionsForRoute(route)}
+      scopeApplicability={operatingScopeApplicabilityForRoute(route)}
+    />);
+    const bar = screen.getByRole("group", { name: /^Operating scope:/ });
+    expect(within(bar).getAllByText("Retained")).toHaveLength(2);
+    expect(within(bar).getByText("Not available")).toBeVisible();
+    expect(bar).toHaveAccessibleDescription(/Retained for other screens: Subject ZZTEST, Period as of 2026-04-28. Scope unavailable: Account invalid-account/);
   });
 
   it("renders a static, still labelled bar without an opener", () => {

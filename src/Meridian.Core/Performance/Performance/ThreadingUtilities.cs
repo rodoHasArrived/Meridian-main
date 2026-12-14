@@ -199,38 +199,6 @@ public static class ThreadingUtilities
 }
 
 /// <summary>
-/// Thread-local sequence generator for high-performance sequence number allocation.
-/// Avoids contention by using per-thread counters with unique prefixes.
-/// </summary>
-public sealed class ThreadLocalSequenceGenerator
-{
-    private readonly int _nodeId;
-    private long _sequence;
-
-    /// <summary>
-    /// Creates a new thread-local sequence generator.
-    /// </summary>
-    /// <param name="nodeId">Unique node identifier (0-1023)</param>
-    public ThreadLocalSequenceGenerator(int nodeId = 0)
-    {
-        if (nodeId < 0 || nodeId > 1023)
-            throw new ArgumentOutOfRangeException(nameof(nodeId), "Node ID must be between 0 and 1023");
-        _nodeId = nodeId;
-    }
-
-    /// <summary>
-    /// Generates the next unique sequence number.
-    /// Format: [nodeId (10 bits)][sequence (54 bits)]
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public long Next()
-    {
-        var seq = Interlocked.Increment(ref _sequence);
-        return ((long)_nodeId << 54) | (seq & 0x3FFFFFFFFFFFFF);
-    }
-}
-
-/// <summary>
 /// High-performance timestamp utilities.
 /// </summary>
 public static class HighResolutionTimestamp
