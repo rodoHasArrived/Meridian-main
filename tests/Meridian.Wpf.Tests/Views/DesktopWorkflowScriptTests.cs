@@ -435,6 +435,8 @@ public sealed class DesktopWorkflowScriptTests
         var sharedCiRunner = File.ReadAllText(GetRepositoryFilePath(@"build\scripts\ci\run-windows-ci-tests.py"));
         sharedCiRunner.Should().Contain("\"restore\"");
         sharedCiRunner.Should().Contain("\"build\"");
+        // Parallel build by default; --serial-build keeps the one-project-at-a-time fallback.
+        sharedCiRunner.Should().Contain("--serial-build");
         sharedCiRunner.Should().Contain("/m:1");
         sharedCiRunner.Should().Contain("/nr:false");
         sharedCiRunner.Should().Contain("/p:UseSharedCompilation=false");
