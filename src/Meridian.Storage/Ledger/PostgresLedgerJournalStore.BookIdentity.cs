@@ -32,6 +32,13 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
             ? 0L
             : await CountLedgerBookJournalsAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false);
         var identityChange = LedgerBookIdentityRules.Classify(retainedBook, book, retainedJournalCount);
+        if (identityChange == LedgerBookIdentityChangeKind.PolicyRevised
+            && (await LoadGovernedPolicyRevisionsAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false)).Count > 0)
+        {
+            throw new LedgerBookValidationException(
+                $"{LedgerBookPolicyRevisionRules.GovernedCode}: ledger book '{book.LedgerBookId:D}' has an effective-dated policy history, " +
+                "so its policy changes only through a governed policy revision.");
+        }
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
@@ -160,7 +167,10 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
                    prior_accounting_policy_id,
                    prior_accounting_policy_version,
                    retained_journal_count,
-                   recorded_at_utc
+                   recorded_at_utc,
+                   effective_from,
+                   revised_by,
+                   revision_reason
             from {Qualified("ledger_book_identity_revisions")}
             where ledger_book_id = @ledger_book_id
             """;
@@ -171,8 +181,13 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
         var revisions = new List<LedgerBookIdentityRevisionRecord>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            revisions.Add(new LedgerBookIdentityRevisionRecord(
+            revisions.Add(ReadIdentityRevision(reader));
+
+        return revisions;
+    }
+
+    private static LedgerBookIdentityRevisionRecord ReadIdentityRevision(NpgsqlDataReader reader)
+        => new LedgerBookIdentityRevisionRecord(
                 reader.GetGuid(0),
                 reader.GetInt32(1),
                 Enum.Parse<LedgerBookIdentityChangeKind>(reader.GetString(2), ignoreCase: false),
@@ -186,11 +201,12 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
                 reader.IsDBNull(10) ? null : reader.GetString(10),
                 reader.IsDBNull(11) ? null : reader.GetString(11),
                 reader.GetInt64(12),
-                ReadUtcDateTimeOffset(reader, 13)));
-        }
-
-        return revisions;
-    }
+                ReadUtcDateTimeOffset(reader, 13))
+        {
+            EffectiveFrom = reader.IsDBNull(14) ? null : DateOnly.FromDateTime(reader.GetDateTime(14)),
+            RevisedBy = reader.IsDBNull(15) ? null : reader.GetString(15),
+            Reason = reader.IsDBNull(16) ? null : reader.GetString(16)
+        };
 
     /// <summary>Locks and reads the retained book row inside the save transaction.</summary>
     private async Task<LedgerBookRecord?> LoadLedgerBookForUpdateAsync(
@@ -254,7 +270,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
         LedgerBookRecord? prior,
         LedgerBookIdentityChangeKind changeKind,
         long retainedJournalCount,
-        CancellationToken ct)
+        CancellationToken ct,
+        LedgerBookPolicyRevisionRequest? governed = null)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -275,6 +292,9 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
                 prior_accounting_policy_version,
                 retained_journal_count,
                 recorded_at_utc,
+                effective_from,
+                revised_by,
+                revision_reason,
                 tenant_id)
             select @ledger_book_id,
                    coalesce((select max(r.revision_no)
@@ -292,6 +312,9 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
                    @prior_policy_version,
                    @retained_journal_count,
                    @recorded_at_utc,
+                   @effective_from,
+                   @revised_by,
+                   @revision_reason,
                    b.tenant_id
             from {Qualified("ledger_books")} b
             where b.ledger_book_id = @ledger_book_id;
@@ -302,6 +325,10 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
         command.Parameters.AddWithValue("prior_policy_version", (object?)prior?.AccountingPolicyVersion ?? DBNull.Value);
         command.Parameters.AddWithValue("retained_journal_count", retainedJournalCount);
         command.Parameters.AddWithValue("recorded_at_utc", DateTime.UtcNow);
+        command.Parameters.Add(new NpgsqlParameter("effective_from", NpgsqlTypes.NpgsqlDbType.Date)
+        { Value = governed is null ? DBNull.Value : governed.EffectiveFrom });
+        command.Parameters.AddWithValue("revised_by", (object?)governed?.RevisedBy.Trim() ?? DBNull.Value);
+        command.Parameters.AddWithValue("revision_reason", (object?)governed?.Reason.Trim() ?? DBNull.Value);
         var inserted = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         if (inserted != 1)
             throw new InvalidOperationException($"Ledger book '{saved.LedgerBookId:D}' identity revision was not retained.");

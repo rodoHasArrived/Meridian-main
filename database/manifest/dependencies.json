@@ -14260,6 +14260,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ReviseLedgerBookPolicyRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.RevokeAutomatedPostingGrantRequest"
     },
     {
@@ -35963,6 +35969,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ReviseLedgerBookPolicyRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -72311,6 +72323,30 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.change_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.effective_from"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.revised_by"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.revision_reason"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ck_ledger_book_identity_revisions_journal_count on ledger.ledger_book_identity_revisions",
       "target": "database:ledger.ledger_book_identity_revisions.retained_journal_count"
     },
@@ -81736,7 +81772,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "75b8d8090800503bd7b0f38a2161db56635e54c1a2d2b7153037b4e443045626",
+  "fingerprint": "1a23f0a6b2a5e87959b185fef37ce8c2f38caebc399d85bb7da4805c6685d711",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -96044,6 +96080,12 @@
       "id": "contract:Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.ReviseLedgerBookPolicyRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ReviseLedgerBookPolicyRequestDto"
     },
     {
       "classification": "request",
@@ -112264,6 +112306,11 @@
       "label": "ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions"
     },
     {
+      "id": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions"
+    },
+    {
       "id": "database:ledger.ck_ledger_book_identity_revisions_journal_count on ledger.ledger_book_identity_revisions",
       "kind": "database-object",
       "label": "ledger.ck_ledger_book_identity_revisions_journal_count on ledger.ledger_book_identity_revisions"
@@ -113575,14 +113622,29 @@
       "label": "ledger.ledger_book_identity_revisions.change_kind"
     },
     {
+      "id": "database:ledger.ledger_book_identity_revisions.effective_from",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.effective_from"
+    },
+    {
       "id": "database:ledger.ledger_book_identity_revisions.retained_journal_count",
       "kind": "database-object",
       "label": "ledger.ledger_book_identity_revisions.retained_journal_count"
     },
     {
+      "id": "database:ledger.ledger_book_identity_revisions.revised_by",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.revised_by"
+    },
+    {
       "id": "database:ledger.ledger_book_identity_revisions.revision_no",
       "kind": "database-object",
       "label": "ledger.ledger_book_identity_revisions.revision_no"
+    },
+    {
+      "id": "database:ledger.ledger_book_identity_revisions.revision_reason",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.revision_reason"
     },
     {
       "id": "database:ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions",
@@ -120112,10 +120174,10 @@
   ],
   "summary": {
     "contract_references": 5031,
-    "contract_set_memberships": 6702,
-    "edges": 13582,
+    "contract_set_memberships": 6704,
+    "edges": 13588,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6658
+    "nodes": 6663
   }
 }
