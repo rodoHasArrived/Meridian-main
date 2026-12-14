@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type {
   EvidenceStatus,
   OrderResult,
@@ -771,6 +772,7 @@ export interface MetricProvenance {
 export type MetricFreshness = "fresh" | "stale" | "unverified";
 
 export interface MetricSnapshot {
+  financialValue?: WorkstationFinancialValueDto | null;
   id: string;
   label: string;
   value: string;

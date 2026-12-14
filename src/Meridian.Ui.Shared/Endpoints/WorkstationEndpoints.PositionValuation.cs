@@ -43,7 +43,8 @@ public static partial class WorkstationEndpoints
     /// in the market quotation: a face-value bond reads "98.50" against "98.60", not "0.99" against
     /// "98.60" with $9.76m of phantom unrealized P&amp;L.
     /// </remarks>
-    internal static WorkstationTradingPositionRow BuildTradingPositionRow(IPosition position, decimal? mark)
+    internal static WorkstationTradingPositionRow BuildTradingPositionRow(
+        IPosition position, decimal? mark, bool includeExact = false)
     {
         var quotation = position.MarkQuotation;
         var hasMark = mark is > 0m;
@@ -66,7 +67,9 @@ public static partial class WorkstationEndpoints
             AveragePriceExact: averageQuote.ToString(CultureInfo.InvariantCulture),
             MarkPriceExact: hasMark ? mark!.Value.ToString(CultureInfo.InvariantCulture) : null,
             UnrealizedPnlExact: unrealized.ToString(CultureInfo.InvariantCulture),
-            ExposureExact: hasMark ? liveExposure.ToString(CultureInfo.InvariantCulture) : null);
+            ExposureExact: hasMark ? liveExposure.ToString(CultureInfo.InvariantCulture) : null,
+            QuantityValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(position.ExactQuantity, "SignedQuantity") : null,
+            ContractMultiplierValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(position.ContractMultiplier, "ContractMultiplier") : null);
     }
 
     /// <summary>

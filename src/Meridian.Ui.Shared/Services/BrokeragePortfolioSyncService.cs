@@ -146,9 +146,8 @@ public sealed partial class BrokeragePortfolioSyncService
         // Explicit sync requests historically retain their identity in the projection itself.
         // An explicit account relink takes precedence; inferred account-code defaults do not
         // erase a previously imported broker identity or its freshness history.
-        if (projection is not null && (retainedLink is null
-            || string.Equals(projection.Status.ProviderId, retainedLink.ProviderId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(projection.Status.ExternalAccountId, retainedLink.ExternalAccountId, StringComparison.OrdinalIgnoreCase)))
+        if (projection is not null && projection.FundAccountId == fundAccountId
+            && (retainedLink is null || SameBrokerageLink(projection.Link, retainedLink)))
         {
             return RefreshStatus(projection.Status);
         }
@@ -434,10 +433,7 @@ public sealed partial class BrokeragePortfolioSyncService
             return null;
         }
 
-        var link = await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false);
-        return link is null
-               || (string.Equals(projection.Link.ProviderId, link.ProviderId, StringComparison.OrdinalIgnoreCase)
-                   && string.Equals(projection.Link.ExternalAccountId, link.ExternalAccountId, StringComparison.Ordinal))
+        return projection.FundAccountId == fundAccountId && await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false)
             ? projection
             : null;
     }
@@ -613,9 +609,11 @@ public sealed partial class BrokeragePortfolioSyncService
                 var projection = await ReadProjectionFileAsync(candidate.Path, ct).ConfigureAwait(false);
                 if (projection is not null
                     && projection.FundAccountId == candidate.FundAccountId
-                    && (providerFilter is null || string.Equals(projection.Link.ProviderId, providerFilter, StringComparison.OrdinalIgnoreCase)))
+                    && (providerFilter is null || string.Equals(projection.Link.ProviderId, providerFilter, StringComparison.OrdinalIgnoreCase))
+                    && MatchesHouseholdScope(projection, passportTenantId, passportCompanyId)
+                    && await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false))
                 {
-                    projections.Add(projection);
+                    projections.Add(projection with { Status = RefreshStatus(projection.Status) });
                 }
             }
         }
@@ -623,7 +621,7 @@ public sealed partial class BrokeragePortfolioSyncService
         var accounts = projections
             .OrderBy(static projection => projection.Link.AccountKind)
             .ThenBy(static projection => projection.Link.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .Select(static projection => new BrokerageHouseholdAccountDto(
+            .Select(projection => new BrokerageHouseholdAccountDto(
                 FundAccountId: projection.FundAccountId,
                 ProviderId: projection.Link.ProviderId,
                 ExternalAccountId: projection.Link.ExternalAccountId,
@@ -637,7 +635,10 @@ public sealed partial class BrokeragePortfolioSyncService
                 SyncedAt: projection.SyncedAt,
                 PositionCount: projection.Positions.Count,
                 CashTransactionCount: projection.CashTransactions.Count,
-                Warnings: projection.Status.Warnings))
+                Warnings: projection.Status.Warnings,
+                CashValue: BalanceValue(projection, projection.Balance?.Cash, "Cash"),
+                EquityValue: BalanceValue(projection, projection.Balance?.Equity, "Equity"),
+                BuyingPowerValue: BalanceValue(projection, projection.Balance?.BuyingPower, "BuyingPower")))
             .ToArray();
         var positions = projections
             .SelectMany(projection => projection.Positions.Select((position, index) => new BrokerageHouseholdPositionDto(
@@ -655,7 +656,12 @@ public sealed partial class BrokeragePortfolioSyncService
                 Security: position.Security,
                 Description: position.Description,
                 PositionId: position.PositionId,
-                Currency: position.Currency)
+                Currency: position.Currency,
+                QuantityValue: SnapshotValue(projection, position.Quantity, "SignedQuantity"),
+                AverageEntryPriceValue: SnapshotValue(projection, position.AverageEntryPrice, "AverageEntryPrice", position.Currency),
+                MarketPriceValue: ValuationValue(projection, position, position.MarketPrice, "MarketPrice"),
+                MarketValueAmount: ValuationValue(projection, position, position.MarketValue, "MarketValue"),
+                UnrealizedPnlValue: ValuationValue(projection, position, position.UnrealizedPnl, "UnrealizedPnl"))
             {
                 AccruedInterest = position.AccruedInterest,
                 ValuationBasis = position.ValuationBasis,
@@ -677,31 +683,6 @@ public sealed partial class BrokeragePortfolioSyncService
             Accounts: accounts,
             Positions: positions,
             Warnings: warnings);
-    }
-
-    internal static IReadOnlyList<BrokerageHouseholdCurrencyTotalDto> BuildCurrencyTotals(IReadOnlyList<BrokerageHouseholdAccountDto> accounts)
-        => accounts
-            .Where(static account => account.Currency is not null)
-            .GroupBy(static account => account.Currency!, StringComparer.Ordinal)
-            .OrderBy(static group => group.Key, StringComparer.Ordinal)
-            .Select(static group => new BrokerageHouseholdCurrencyTotalDto(
-                Currency: group.Key,
-                Cash: SumKnown(group.Select(static account => account.Cash)),
-                Equity: SumKnown(group.Select(static account => account.Equity)),
-                AccountCount: group.Count()))
-            .ToArray();
-
-    private static decimal? SumKnown(IEnumerable<decimal?> values)
-    {
-        var total = 0m;
-        foreach (var value in values)
-        {
-            if (value is not { } known)
-                return null;
-            total += known;
-        }
-
-        return total;
     }
 
     private async Task<IReadOnlyDictionary<string, HashSet<string>>> ResolveAuthorizedExternalAccountsAsync(
@@ -1030,9 +1011,7 @@ public sealed partial class BrokeragePortfolioSyncService
         }
 
         // State synced for a different provider account is not this link's last good state.
-        if (prior.FundAccountId != current.FundAccountId
-            || !string.Equals(prior.Link.ProviderId, current.Link.ProviderId, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(prior.Link.ExternalAccountId, current.Link.ExternalAccountId, StringComparison.Ordinal))
+        if (prior.FundAccountId != current.FundAccountId || !SameBrokerageLink(prior.Link, current.Link))
         {
             return current;
         }
@@ -1584,6 +1563,9 @@ public sealed partial class BrokeragePortfolioSyncService
         if (requestProviderId is not null && requestExternalAccountId is not null)
         {
             var requestedAccount = await ResolveFundAccountAsync(fundAccountId, ct).ConfigureAwait(false);
+            // An explicit request supplies no connection. Preserve a binding only for
+            // the exact same account and provider as the saved link.
+            var saved = await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false);
             return new WorkstationBrokerageAccountLinkDto(
                 FundAccountId: fundAccountId,
                 ProviderId: requestProviderId,
@@ -1591,7 +1573,9 @@ public sealed partial class BrokeragePortfolioSyncService
                 DisplayName: requestedAccount?.DisplayName ?? $"{requestProviderId}:{requestExternalAccountId}",
                 LinkedAt: _timeProvider.GetUtcNow(),
                 LinkedBy: request?.RequestedBy,
-                AccountKind: request?.AccountKind ?? BrokerageAccountKindDto.Unknown);
+                AccountKind: request?.AccountKind ?? BrokerageAccountKindDto.Unknown,
+                ConnectionId: saved is not null && SameBrokerageAccount(saved, fundAccountId, requestProviderId, requestExternalAccountId)
+                    ? saved.ConnectionId : null);
         }
 
         var account = await ResolveFundAccountAsync(fundAccountId, ct).ConfigureAwait(false);
