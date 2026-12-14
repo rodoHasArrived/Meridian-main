@@ -23,7 +23,7 @@ describe("0.07 · Current-session orders opened from a historical deep link", ()
     expect(scope.queryParams.map(param => param.value)).toEqual(["ZZTEST", "2026-04-28"]);
   });
 
-  it.fails("does not label symbol or historical date as applied filters", () => {
+  it("does not label symbol or historical date as applied filters", () => {
     expect(applied.filter(key => key === "symbol" || key === "window")).toEqual([]);
   });
 });

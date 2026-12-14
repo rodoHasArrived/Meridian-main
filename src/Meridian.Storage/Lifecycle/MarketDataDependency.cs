@@ -18,6 +18,10 @@ public static class MarketDataLifecyclePaths
     /// <summary>Append-only receipts for market-data files moved or copied between storage tiers.</summary>
     public static string TierTransitionReceiptsPath(string storageRoot) =>
         Path.Combine(Path.GetFullPath(storageRoot), DirectoryName, "market-data-tier-transitions.jsonl");
+
+    /// <summary>Append-only receipts for archived partitions copied back to their original location.</summary>
+    public static string ArchiveRetrievalReceiptsPath(string storageRoot) =>
+        Path.Combine(Path.GetFullPath(storageRoot), DirectoryName, "market-data-archive-retrievals.jsonl");
 }
 
 /// <summary>

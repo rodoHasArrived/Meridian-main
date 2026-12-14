@@ -6,10 +6,14 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui
+
+The [browser Strategy Builder](dashboard/README.md#strategy-builder) displays the same
+server-measured walk-forward evidence in current studies and saved revision details.
+The asset host does not calculate trading results or promotion eligibility.
 
 In Accounting → Margin Control, the browser can trace charged net and the latest daily
 borrow fee check to retained statement lines. Unknown currencies withhold sums. See the

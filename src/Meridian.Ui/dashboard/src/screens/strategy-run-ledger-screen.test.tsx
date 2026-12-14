@@ -67,6 +67,27 @@ async function renderRunLedger(initialEntry = "/strategy/run-ledger") {
 }
 
 describe("StrategyRunLedgerScreen", () => {
+  it("reports the actual run and cutoff after both reads, clearing them on unmount", async () => {
+    const onRead = vi.fn();
+    const { unmount } = renderWithRouter(<StrategyRunLedgerScreen onLedgerRead={onRead} />, {
+      initialEntries: ["/strategy/run-ledger?runId=historical&asOf=2026-03-01"]
+    });
+    await waitForAsyncEffects();
+    expect(onRead).toHaveBeenLastCalledWith({ runId: "historical", asOf: "2026-03-01" });
+    unmount();
+    expect(onRead).toHaveBeenLastCalledWith(null);
+  });
+
+  it("withholds the applied scope after a failed journal read", async () => {
+    vi.mocked(api.getRunLedgerJournal).mockRejectedValueOnce(new Error("offline"));
+    const onRead = vi.fn();
+    renderWithRouter(<StrategyRunLedgerScreen onLedgerRead={onRead} />, {
+      initialEntries: ["/strategy/run-ledger?runId=historical"]
+    });
+    await waitForAsyncEffects();
+    expect(onRead).not.toHaveBeenCalledWith(expect.objectContaining({ runId: "historical" }));
+  });
+
   it("keeps run and date choices before dependent summaries and results", async () => {
     await renderRunLedger("/strategy/run-ledger?runId=unknown-run&asOf=2026-06-30&scenario=retained");
 
@@ -139,11 +160,25 @@ describe("StrategyRunLedgerScreen", () => {
     await renderRunLedger("/strategy/run-ledger?runId=run-42");
     await waitForAsyncEffects();
 
-    expect(api.getRunTrialBalance).toHaveBeenCalledWith("run-42");
-    expect(api.getRunLedgerJournal).toHaveBeenCalledWith("run-42");
+    expect(api.getRunTrialBalance).toHaveBeenCalledWith("run-42", undefined, { signal: expect.any(AbortSignal) });
+    expect(api.getRunLedgerJournal).toHaveBeenCalledWith("run-42", undefined, { signal: expect.any(AbortSignal) });
     expect(await screen.findByRole("region", { name: /trial balance lines for the selected ledger run/ })).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /Cash Asset\. Primary basis/ })).toBeInTheDocument();
     expect(screen.getByText("Cash sweep")).toBeInTheDocument();
+  });
+
+  it("aborts both outgoing reads and ignores a late journal from another date", async () => {
+    let finish!: (rows: typeof journalLines) => void;
+    vi.mocked(api.getRunLedgerJournal).mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValue([]);
+    await renderRunLedger("/strategy/run-ledger?runId=run-42");
+    const journal = vi.mocked(api.getRunLedgerJournal).mock.calls.at(-1)?.[2]?.signal;
+    const balance = vi.mocked(api.getRunTrialBalance).mock.calls.at(-1)?.[2]?.signal;
+    fireEvent.change(screen.getByLabelText("As of date (UTC)"), { target: { value: "2026-06-30" } });
+    expect(journal?.aborted).toBe(true);
+    expect(balance?.aborted).toBe(true);
+    finish(journalLines);
+    await waitForAsyncEffects();
+    expect(screen.queryByText("Cash sweep")).not.toBeInTheDocument();
   });
 
   it("applies one inclusive UTC date to balances and journal and can restore run end", async () => {
@@ -152,14 +187,14 @@ describe("StrategyRunLedgerScreen", () => {
     await waitForAsyncEffects();
 
     const cut = { asOf: "2026-06-30T23:59:59.9999999Z" };
-    expect(api.getRunTrialBalance).toHaveBeenLastCalledWith("run-42", cut);
-    expect(api.getRunLedgerJournal).toHaveBeenLastCalledWith("run-42", cut);
+    expect(api.getRunTrialBalance).toHaveBeenLastCalledWith("run-42", cut, { signal: expect.any(AbortSignal) });
+    expect(api.getRunLedgerJournal).toHaveBeenLastCalledWith("run-42", cut, { signal: expect.any(AbortSignal) });
     expect(screen.getByLabelText("As of date (UTC)")).toHaveValue("2026-06-30");
 
     fireEvent.click(screen.getByRole("button", { name: "Run end" }));
     await waitForAsyncEffects();
-    expect(api.getRunTrialBalance).toHaveBeenLastCalledWith("run-42");
-    expect(api.getRunLedgerJournal).toHaveBeenLastCalledWith("run-42");
+    expect(api.getRunTrialBalance).toHaveBeenLastCalledWith("run-42", undefined, { signal: expect.any(AbortSignal) });
+    expect(api.getRunLedgerJournal).toHaveBeenLastCalledWith("run-42", undefined, { signal: expect.any(AbortSignal) });
     expect(screen.getByLabelText("As of date (UTC)")).toHaveValue("");
   });
 
@@ -173,8 +208,8 @@ describe("StrategyRunLedgerScreen", () => {
 
   it("restores the economic date from a retained URL", async () => {
     await renderRunLedger("/strategy/run-ledger?runId=run-42&asOf=2026-03-01");
-    expect(api.getRunTrialBalance).toHaveBeenCalledWith("run-42", { asOf: "2026-03-01T23:59:59.9999999Z" });
-    expect(api.getRunLedgerJournal).toHaveBeenCalledWith("run-42", { asOf: "2026-03-01T23:59:59.9999999Z" });
+    expect(api.getRunTrialBalance).toHaveBeenCalledWith("run-42", { asOf: "2026-03-01T23:59:59.9999999Z" }, { signal: expect.any(AbortSignal) });
+    expect(api.getRunLedgerJournal).toHaveBeenCalledWith("run-42", { asOf: "2026-03-01T23:59:59.9999999Z" }, { signal: expect.any(AbortSignal) });
   });
 
   it("renders the basis bridge that moved with this screen", async () => {
@@ -269,7 +304,7 @@ describe("StrategyRunLedgerScreen", () => {
     fireEvent.click(screen.getByRole("option", { name: "Run 43" }));
     await waitForAsyncEffects();
     // Selection uses the bare run id the APIs expect, never a composite ledger record id.
-    expect(api.getRunTrialBalance).toHaveBeenCalledWith("run-43");
+    expect(api.getRunTrialBalance).toHaveBeenCalledWith("run-43", undefined, { signal: expect.any(AbortSignal) });
   });
 
   it("offers every run the explorer publishes, not only the one whose rows it returned", async () => {
@@ -327,7 +362,7 @@ describe("StrategyRunLedgerScreen", () => {
     expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(1);
     fireEvent.keyDown(selector, { key: "Enter" });
     await waitForAsyncEffects();
-    expect(api.getRunTrialBalance).toHaveBeenCalledWith("run-41");
+    expect(api.getRunTrialBalance).toHaveBeenCalledWith("run-41", undefined, { signal: expect.any(AbortSignal) });
   });
 
   it("scopes the explorer request to the run the panels are reading", async () => {
@@ -337,7 +372,7 @@ describe("StrategyRunLedgerScreen", () => {
 
     expect(api.getFinancialRecordExplorer).toHaveBeenCalledWith(
       "ledger",
-      {},
+      { signal: expect.any(AbortSignal) },
       [{ filterId: "run", value: "run-41" }]
     );
   });
@@ -345,6 +380,6 @@ describe("StrategyRunLedgerScreen", () => {
   it("asks the explorer for nothing in particular when no run is selected", async () => {
     await renderRunLedger();
 
-    expect(api.getFinancialRecordExplorer).toHaveBeenCalledWith("ledger", {}, []);
+    expect(api.getFinancialRecordExplorer).toHaveBeenCalledWith("ledger", { signal: expect.any(AbortSignal) }, []);
   });
 });

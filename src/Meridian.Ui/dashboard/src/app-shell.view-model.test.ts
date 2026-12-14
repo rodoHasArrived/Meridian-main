@@ -1086,7 +1086,7 @@ describe("app shell view model", () => {
       reason: "Open quote, tape, depth, and history evidence for MSFT.",
       statusLabel: "5 pending",
       statusTone: "pending",
-      evidenceLabel: null,
+      evidenceLabel: "No evidence linked to this context",
       actionLabel: "Open Quote evidence",
       actionHref: "/data/quotes?symbol=MSFT",
       actionAriaLabel: "Open Quote evidence from active subject; Data status Waiting."
@@ -1500,7 +1500,7 @@ describe("app shell view model", () => {
       reason: "Account sync failed after the last provider heartbeat.",
       statusLabel: "Blocked",
       statusTone: "blocked",
-      evidenceLabel: "Latest evidence: Reporting 2026-05-14 21:00 UTC",
+      evidenceLabel: "Linked evidence: Settings 2026-05-14 20:00 UTC",
       actionLabel: "Fix provider setup",
       actionHref: "/settings?fundAccountId=fund-1&recordScope=1#alpaca-provider-setup",
       actionAriaLabel: "Settings: Brokerage sync failed. Account sync failed after the last provider heartbeat. Fix provider setup."
