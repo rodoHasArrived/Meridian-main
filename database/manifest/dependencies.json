@@ -2500,6 +2500,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementHour"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse"
     },
     {
@@ -42772,6 +42778,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementHour"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
       "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse"
     },
     {
@@ -82024,7 +82036,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "7e61d688925192da754f293f7f9326de000b6b3b894b4d26f3915f536da0b795",
+  "fingerprint": "560f9e756cf1c486444197f360712c022f6d97d2f759424e76971ba351092ac2",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -84572,6 +84584,12 @@
       "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementDisagreementResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.Quality.SourceAgreementDisagreementResponse"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementHour",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementHour"
     },
     {
       "classification": "response",
@@ -120507,11 +120525,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5057,
-    "contract_set_memberships": 6724,
-    "edges": 13630,
+    "contract_references": 5058,
+    "contract_set_memberships": 6725,
+    "edges": 13632,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6676
+    "nodes": 6677
   }
 }
