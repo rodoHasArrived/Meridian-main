@@ -54,9 +54,8 @@ registered investment advisors, and their researchers, portfolio managers, trade
 operators. Fund operations are a first-class specialization within a customer-neutral model of
 entities, portfolios, accounts, books and periods.
 
-**What Meridian is not.** It is not a retail investing app, a research-data vendor, an investment
-adviser, an algorithmic execution venue, or an autonomous accounting agent. AI features can draft,
-match and summarize, but they never bypass approvals, period locks or ledger controls. See
+**What Meridian is not.** It is not a retail investing app, an algorithmic execution venue, or an
+autonomous accounting agent. AI features can draft, match and summarize, but they never bypass approvals, period locks or ledger controls. See
 [What Meridian Is — and Is Not](docs/product/meridian-design-document.md#13-what-meridian-is--and-is-not).
 An individual running their own capital is supported only as a labeled self-directed principal
 (`W14-ATTEST-001`, in progress).

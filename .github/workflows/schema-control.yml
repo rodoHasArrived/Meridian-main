@@ -6,6 +6,7 @@ on:
       - opened
       - synchronize
       - reopened
+      - ready_for_review
     paths:
       - "src/Meridian.Storage/**/Migrations/**"
       - "src/Meridian.Storage/Migrations/**"
@@ -49,6 +50,8 @@ env:
 jobs:
   schema-control:
     name: schema-control
+    # Draft pull requests skip this job (a draft cannot merge); marking the PR ready runs it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
