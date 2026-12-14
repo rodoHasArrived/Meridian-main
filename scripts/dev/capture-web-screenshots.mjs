@@ -1110,12 +1110,8 @@ function decimalToScaled(text, scale) {
 }
 
 /**
- * On one page, the holdings table and the headline must give the same total exposure: the sum of
- * the table's row exposures has to equal both the table's own total line and the page's
- * "Total exposure" headline figure. A table narrowed by a filter (fewer rows shown than loaded) is
- * not a complete population and is skipped.
+ * The shared headline-figure catalog (tests/fixtures/kpi-definitions), or none when it is absent.
  */
-/** The shared headline-figure catalog (tests/fixtures/kpi-definitions), or none when it is absent. */
 export async function loadKpiDefinitions(repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..")) {
   try {
     const raw = await fs.readFile(path.join(repoRoot, "tests", "fixtures", "kpi-definitions", "kpi-definitions.json"), "utf8");
@@ -1125,10 +1121,15 @@ export async function loadKpiDefinitions(repoRoot = path.resolve(path.dirname(ne
   }
 }
 
+/**
+ * Compare an unfiltered table's exact row exposures with both the footer and the headline.
+ * Missing prices are allowed only when the server explicitly identifies the same partial
+ * population. A filtered table cannot establish the portfolio-wide total.
+ */
 export function checkHoldingsTotals(captures) {
   const conflicts = [];
   let checkedCount = 0;
-  const scale = 18;
+  const scale = 28;
   for (const capture of captures) {
     if (capture.status !== "passed") continue;
     const headline = (capture.kpis ?? []).find((kpi) => kpi.id === "portfolio.total-exposure");
@@ -1140,13 +1141,26 @@ export function checkHoldingsTotals(captures) {
       const report = (problem) => conflicts.push({ capture: capture.name, route: capture.route, problem });
       const amounts = table.rowAmounts.map((amount) => decimalToScaled(amount, scale));
       const headlineAvailable = headlineValue?.status === "available";
-      if (amounts.some((amount) => amount === null) || new Set(table.rowCurrencies).size > 1) {
+      const valued = amounts.filter((amount) => amount !== null);
+      const hasCoverage = headlineValue?.coveredCount != null || headlineValue?.totalCount != null;
+      const matchesCoverage = headlineValue?.totalCount === table.loadedCount && headlineValue?.coveredCount === valued.length;
+      const partial = headlineAvailable && matchesCoverage && valued.length > 0 && valued.length < table.loadedCount;
+      const unsupportedRows = amounts.some((amount, index) => amount === null && (!partial || table.rowAmounts[index] !== ""));
+      if (unsupportedRows || new Set(table.rowCurrencies).size > 1) {
         // Rows that cannot be summed must not sit under a total that claims they were.
         if (table.total) report(`the table shows a total of ${table.total} but its rows cannot be summed in one currency`);
         else if (headlineAvailable) report(`the headline shows '${headline.display}' but the table rows cannot be summed in one currency`);
         continue;
       }
-      const sum = amounts.reduce((total, amount) => total + amount, 0n);
+      if (headlineAvailable && hasCoverage && !matchesCoverage) {
+        report("the headline coverage does not match the number of valued and loaded holdings");
+      }
+      const currency = table.rowCurrencies[0] || null;
+      if (table.loadedCount > 0 && ((table.total && table.totalCurrency !== currency)
+        || (headlineAvailable && headlineValue.currency !== currency))) {
+        report("the row currency differs from the table total or headline currency");
+      }
+      const sum = valued.reduce((total, amount) => total + amount, 0n);
       const tableTotal = decimalToScaled(table.total, scale);
       if (table.total && tableTotal !== sum) {
         report(`the table rows sum to a different amount than the table total (${table.total})`);

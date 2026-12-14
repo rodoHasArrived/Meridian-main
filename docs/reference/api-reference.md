@@ -1090,9 +1090,14 @@ no exact evidence was supplied. Never parse a formatted label to recover an amou
 
 | Read | Exact evidence |
 | --- | --- |
-| `GET /api/workstation/portfolio` and `GET /api/workstation/portfolio/summary` | The cash `WorkstationMetricCard` can include `financialValue`. Unsupported scope yields an unavailable cash value. |
-| `GET /api/workstation/trading` and Portfolio | `WorkstationTradingPositionRow` can include signed `quantityValue` and `contractMultiplierValue` for an unscoped single paper account. |
-| `GET /api/portfolio/household` | Each authorized `BrokerageHouseholdAccountDto` can carry `cashValue`, `equityValue` and `buyingPowerValue`. Each `BrokerageHouseholdPositionDto` can carry `quantityValue`, `averageEntryPriceValue`, `marketPriceValue`, `marketValueAmount` and `unrealizedPnlValue`. |
+| `GET /api/workstation/portfolio` and `GET /api/workstation/portfolio/summary` | Metric cards supply exact gross and net exposure, independent realized and unrealized P&L, cash, book value and open position count when supported. Only marked positions contribute to exposure. P&L can retain observations without a current mark. |
+| `GET /api/workstation/trading` and Portfolio | `WorkstationTradingPositionRow` can include signed `quantityValue` and `contractMultiplierValue` for a verified book. Trading sets `positionsAvailable` to distinguish unavailable data from a verified empty list. |
+| `GET /api/portfolio/household` | Each authorized `BrokerageHouseholdAccountDto` can carry `cashValue`, `equityValue` and `buyingPowerValue`. Each `BrokerageHouseholdPositionDto` can carry `quantityUnit` (shares or contracts when known), `quantityValue`, `averageEntryPriceValue`, `marketPriceValue`, `marketValueAmount` and `unrealizedPnlValue`. |
+
+For a scoped book, send a single authorized `fundAccountId` GUID. The Portfolio workspace
+echoes the verified identity. A mismatched or unsupported scope withholds the figures and
+position rows. A verified flat book has an exact `PositionCount` of zero. Check this evidence
+before treating an empty list as flat. Account-scoped reads exclude unallocated run history.
 
 `exactValue` is signed invariant decimal text. Preserve all digits through JSON parsing and
 formatting. `currency` can be absent for a quantity or unknown for money. `basis` identifies

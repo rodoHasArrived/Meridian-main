@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 
@@ -6,6 +7,25 @@ namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class BrokeragePortfolioSyncService
 {
+    // Only the reported asset class establishes the lot unit. A symbol lookup can
+    // resolve to the underlying equity of a derivative, and cannot supply its unit.
+    private static string? HouseholdQuantityUnit(string provider, string? assetClass)
+    {
+        if (ProviderAssetClassCodeCatalog.TryResolveInput(provider, assetClass, out var code)
+            || ProviderAssetClassCodeCatalog.TryResolveInput(ProviderAssetClassCodeProviders.Meridian, assetClass, out code))
+            assetClass = code.CatalogAssetClass;
+
+        if (!SecurityAssetClassCatalog.TryGet(assetClass, out var descriptor))
+            return null;
+
+        return descriptor.LotUnit switch
+        {
+            SecurityLotUnitKind.Shares => "shares",
+            SecurityLotUnitKind.Contracts => "contracts",
+            _ => null
+        };
+    }
+
     private static bool MatchesHouseholdScope(
         FundAccountBrokerageSyncActivityDto projection, string? tenantId, string? companyId)
     {

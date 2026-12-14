@@ -587,13 +587,16 @@ public sealed partial class WorkstationEndpointsTests
 
         // Metrics are present and non-empty
         var metrics = portfolio.RootElement.GetProperty("metrics");
-        metrics.GetArrayLength().Should().Be(4);
+        metrics.GetArrayLength().Should().Be(9);
+        metrics.EnumerateArray().Single(m => m.GetProperty("id").GetString() == "portfolio-net-pnl")
+            .GetProperty("financialValue").GetProperty("availability").GetString()
+            .Should().Be("Unavailable", "linked strategy results cannot substitute for a missing portfolio");
         metrics.EnumerateArray().Should().Contain(m =>
             m.GetProperty("id").GetString() == "portfolio-runs" &&
             m.GetProperty("value").GetString() == "2");
 
         // Positions array exists (empty when no live portfolio)
-        portfolio.RootElement.GetProperty("positions").GetArrayLength().Should().BeGreaterThanOrEqualTo(0);
+        portfolio.RootElement.GetProperty("positions").GetArrayLength().Should().Be(0);
 
         // Risk state is present
         var risk = portfolio.RootElement.GetProperty("risk");

@@ -230,7 +230,8 @@ public sealed record BrokerageHouseholdPositionDto(
     WorkstationFinancialValueDto? AverageEntryPriceValue = null,
     WorkstationFinancialValueDto? MarketPriceValue = null,
     WorkstationFinancialValueDto? MarketValueAmount = null,
-    WorkstationFinancialValueDto? UnrealizedPnlValue = null)
+    WorkstationFinancialValueDto? UnrealizedPnlValue = null,
+    string? QuantityUnit = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? AccruedInterest { get; init; }

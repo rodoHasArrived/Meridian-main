@@ -1,9 +1,10 @@
+import { PortfolioScopeError } from "@/lib/fund-account-scope";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkstationData } from "@/hooks/use-workstation-data";
 import * as api from "@/lib/api";
 import * as operatorApi from "@/lib/api/operator-workstation.api";
-import { accountA, accountB, integrityTrading } from "@/test/financial-integrity-fixtures";
+import { accountA, accountB, integrityPortfolio, integrityTrading } from "@/test/financial-integrity-fixtures";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import type {
   BrokerageConnectionStatus,
@@ -787,6 +788,87 @@ describe("useWorkstationData", () => {
     expect(result.current.figureSourcesStale).toContain("trading");
   });
 
+  describe("Portfolio account scope", () => {
+    const portfolioA = { ...integrityPortfolio(), fundAccountId: accountA };
+    const portfolioB = { ...integrityPortfolio(true), fundAccountId: accountB };
+    const denied = createApiErrorFromResponseBody("/api/workstation/portfolio", 403, "Access denied");
+
+    function openPortfolio() {
+      vi.mocked(api.getReportingWorkspace).mockResolvedValue({} as ReportingWorkspaceResponse);
+      vi.mocked(api.getPortfolioMultiAssetCoverage).mockResolvedValue({} as MultiAssetCoverageSummary);
+      vi.mocked(api.getBrokerageHouseholdPortfolio).mockResolvedValue({} as BrokerageHouseholdPortfolio);
+      return renderHook((fundAccountId: string | null) => useWorkstationData({
+        activeWorkspace: "portfolio",
+        workflowSummaryScope: { hasOperatingContext: true, fundAccountId }
+      }), { initialProps: accountA as string | null });
+    }
+
+    it("quarantines A and its timestamps during B's read and after access is denied", async () => {
+      vi.mocked(api.getPortfolioWorkspace)
+        .mockResolvedValueOnce(portfolioA).mockResolvedValueOnce(portfolioA).mockRejectedValueOnce(denied);
+      const { result, rerender } = openPortfolio();
+      await act(() => resolveRefreshBatch(0, "A"));
+      expect(result.current.figureSourceScope.portfolio).toBe(accountA);
+      await act(() => result.current.refreshPortfolio());
+      expect(result.current.portfolio).toEqual(portfolioA);
+      expect(result.current.portfolioRefreshStatus.lastSucceededAt).toBeTruthy();
+      expect(result.current.figureSourceLoadedAt.portfolio).toBeTruthy();
+
+      rerender(accountB);
+      expect(result.current.portfolio).toBeNull();
+      expect(result.current.figureSourceLoadedAt.portfolio).toBeUndefined();
+      expect(result.current.figureSourceScope.portfolio).toBeUndefined();
+      expect(result.current.portfolioRefreshStatus.lastSucceededAt).toBeNull();
+      expect(result.current.figureSourceLoadedAt.reporting).toBeTruthy();
+      await act(() => resolveRefreshBatch(1, "B"));
+      expect(result.current.workspaceErrors.portfolio).toBeTruthy();
+      expect(result.current.portfolio).toBeNull();
+      expect(vi.mocked(api.getPortfolioWorkspace).mock.calls.map(([options]) => options?.fundAccountId))
+        .toEqual([accountA, accountA, accountB]);
+    });
+
+    it("aborts A's poll and accepts a new poll for B even before the delayed A response arrives", async () => {
+      const delayed = createDeferred<PortfolioWorkspaceResponse>();
+      vi.mocked(api.getPortfolioWorkspace)
+        .mockResolvedValueOnce(portfolioA).mockReturnValueOnce(delayed.promise)
+        .mockResolvedValueOnce(portfolioB).mockResolvedValueOnce(portfolioB);
+      const { result, rerender } = openPortfolio();
+      await act(() => resolveRefreshBatch(0, "A"));
+      let oldPoll!: Promise<void>;
+      act(() => { oldPoll = result.current.refreshPortfolio(); });
+      const signal = vi.mocked(api.getPortfolioWorkspace).mock.calls[1][0]?.signal;
+      rerender(accountB);
+      expect(signal?.aborted).toBe(true);
+      await act(() => resolveRefreshBatch(1, "B"));
+      await act(() => result.current.refreshPortfolio());
+      expect(vi.mocked(api.getPortfolioWorkspace).mock.calls.map(([options]) => options?.fundAccountId))
+        .toEqual([accountA, accountA, accountB, accountB]);
+      await act(async () => {
+        delayed.resolve(portfolioA);
+        await oldPoll;
+      });
+      expect(result.current.portfolio).toEqual(portfolioB);
+      expect(result.current.figureSourceScope.portfolio).toBe(accountB);
+    });
+
+    it.each([denied, new PortfolioScopeError("Unverified account")])("clears inaccessible holdings on %s and accepts an explicit clear", async (error) => {
+      const all = integrityPortfolio();
+      vi.mocked(api.getPortfolioWorkspace)
+        .mockResolvedValueOnce(portfolioA).mockRejectedValueOnce(error).mockResolvedValueOnce(all);
+      const { result, rerender } = openPortfolio();
+      await act(() => resolveRefreshBatch(0, "A"));
+      await act(() => result.current.refreshPortfolio());
+      expect(result.current.portfolio).toBeNull();
+      expect(result.current.figureSourceScope.portfolio).toBeUndefined();
+      expect(result.current.figureSourceLoadedAt.portfolio).toBeUndefined();
+      rerender(null);
+      await act(() => resolveRefreshBatch(1, "all"));
+      expect(vi.mocked(api.getPortfolioWorkspace).mock.calls[2][0]?.fundAccountId).toBeNull();
+      expect(result.current.figureSourceScope.portfolio).toBeNull();
+      expect(result.current.portfolio).toEqual(all);
+    });
+  });
+
   describe("0.08 · Switching active trading accounts", () => {
     function openTrading() {
       return renderHook((fundAccountId: string) => useWorkstationData({
@@ -863,6 +945,8 @@ describe("useWorkstationData", () => {
       signal: expect.any(AbortSignal)
     }));
     expect(vi.mocked(api.getTradingWorkspace).mock.calls[0]?.[0]?.fundAccountId).toBeUndefined();
+    // The Portfolio client must see the invalid selector to reject it instead of loading all accounts.
+    expect(vi.mocked(api.getPortfolioWorkspace).mock.calls[0]?.[0]?.fundAccountId).toBe("brokerage-account-label");
 
     await act(async () => {
       await resolveRefreshBatch(0, "label-scope");

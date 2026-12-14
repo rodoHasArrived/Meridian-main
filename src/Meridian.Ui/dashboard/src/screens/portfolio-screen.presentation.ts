@@ -1,11 +1,12 @@
-import { formatMoney, formatNumber as formatNumberAmount, formatRatioAsPercent as formatRatioAsPercentAmount, pluralizeCount, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
-import type { BrokerageHouseholdPosition, TradingWorkspaceResponse } from "@/types";
+import { brokerageMoney } from "@/lib/brokerage-household-totals";
+import { formatFinancialValue } from "@/lib/financial-value-format";
+import { formatNumber, formatRatioAsPercent as formatRatioAsPercentAmount, pluralizeCount, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import type { BrokerageHouseholdPosition, TradingWorkspaceResponse, WorkstationFinancialValueDto } from "@/types";
 import type {
   PortfolioBrokerageAccountOption,
   PortfolioDetailField,
   PortfolioPositionDetail,
   PortfolioPositionRow,
-  PortfolioRunComparisonCard,
   PortfolioRunDetail,
   PortfolioRunRow
 } from "@/screens/portfolio-screen.view-model";
@@ -23,13 +24,6 @@ export function numericPnlTone(value: number): "success" | "danger" | "default" 
 }
 
 export function pnlFieldTone(value: string): PortfolioDetailField["tone"] {
-  const tone = pnlTone(value);
-  if (tone === "success") return "success";
-  if (tone === "danger") return "danger";
-  return "default";
-}
-
-export function comparisonToneForPnl(value: string): PortfolioRunComparisonCard["tone"] {
   const tone = pnlTone(value);
   if (tone === "success") return "success";
   if (tone === "danger") return "danger";
@@ -66,36 +60,59 @@ export function riskTone(
   return "default";
 }
 
-export function sumNumericStrings(values: string[]): number {
-  return values.reduce((sum, value) => {
-    const cleaned = value.replace(/[$+,]/g, "");
-    const parsed = parseFloat(cleaned);
-    return sum + (Number.isNaN(parsed) ? 0 : parsed);
-  }, 0);
-}
-
 /** Input is a fraction of 1 (0.425 -> "42.5%"), not percent units. */
 export function formatRatioAsPercent(value: number): string {
   return formatRatioAsPercentAmount(value);
 }
 
-export function formatNumber(value: number): string {
-  return formatNumberAmount(value, { maximumFractionDigits: 4 });
+function brokerageQuantityUnit(position: BrokerageHouseholdPosition): string {
+  if (position.quantityUnit !== undefined) return position.quantityUnit?.trim() || "units";
+  // Legacy snapshots can still identify common classes. Never infer a unit from a ticker.
+  switch (position.assetClass?.trim().toLowerCase()) {
+    case "equity":
+    case "us_equity":
+    case "stock":
+      return "shares";
+    case "option":
+    case "options":
+    case "us_option":
+    case "future":
+    case "futures":
+      return "contracts";
+    default:
+      return "units";
+  }
 }
 
 export function formatBrokeragePositionAmounts(position: BrokerageHouseholdPosition) {
-  function money(field: string, value: number, decimals: number, signed = false) {
+  // A retained passport can supply the exact value on an older response. Explicit
+  // missing evidence must never fall through to a defaulted numeric field.
+  function evidence(field: string, value: WorkstationFinancialValueDto | null | undefined) {
     const proof = position.amountPassports?.[field];
-    return proof?.origin === "unavailable" ? VALUE_STATE_LABELS.unavailable : formatMoney(proof?.exactValue ?? value, {
-      currency: position.currency?.trim() || null, decimals, signed
-    });
+    if (proof?.origin === "unavailable" && value?.availability !== "Unavailable") return null;
+    if (value !== undefined || !proof) return value;
+    if (proof.exactValue == null) return null;
+    return {
+      exactValue: proof.exactValue, currency: proof.currency,
+      availability: proof.freshness === "stale" ? "Stale" : "Complete"
+    } satisfies WorkstationFinancialValueDto;
   }
+
+  const currency = position.currency?.trim().toUpperCase() || null;
+  const quantityValue = evidence("quantity", position.quantityValue);
+  const quantityUnit = brokerageQuantityUnit(position);
+  const quantity = quantityValue !== undefined
+    ? formatFinancialValue(quantityValue, "quantity", { quantityUnit })
+    : Number.isFinite(position.quantity) && Math.abs(position.quantity) <= Number.MAX_SAFE_INTEGER
+      ? `${formatNumber(position.quantity, { maximumFractionDigits: 28 })} ${quantityUnit}`
+      : VALUE_STATE_LABELS.unavailable;
   return {
-    quantity: position.amountPassports?.quantity?.origin === "unavailable" ? VALUE_STATE_LABELS.unavailable : formatNumber(position.quantity),
-    averagePrice: money("average-price", position.averageEntryPrice, 2),
-    markPrice: money("mark", position.marketPrice, 2),
-    marketValue: money("market-value", position.marketValue, 0),
-    unrealizedPnl: money("unrealized-pnl", position.unrealizedPnl, 0, true)
+    quantityUnit,
+    quantity,
+    averagePrice: brokerageMoney(evidence("average-price", position.averageEntryPriceValue), position.averageEntryPrice, currency, { decimals: 2 }),
+    markPrice: brokerageMoney(evidence("mark", position.marketPriceValue), position.marketPrice, currency, { decimals: 2 }),
+    marketValue: brokerageMoney(evidence("market-value", position.marketValueAmount), position.marketValue, currency),
+    unrealizedPnl: brokerageMoney(evidence("unrealized-pnl", position.unrealizedPnlValue), position.unrealizedPnl, currency, { signed: true })
   };
 }
 

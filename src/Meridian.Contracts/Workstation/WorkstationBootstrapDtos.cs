@@ -470,7 +470,13 @@ public sealed record WorkstationTradingPayload(
     IReadOnlyList<WorkstationModeComparisonGroup> Comparisons,
     WorkstationRunDrillInLinks? DrillIn,
     WorkstationManualOrderEntry? ManualOrderEntry = null,
-    string? ScopedPaperOrderIntentKey = null);
+    string? ScopedPaperOrderIntentKey = null)
+{
+    /// <summary>True only for an authorized position population, including a verified empty book.
+    /// A missing flag on a legacy payload does not establish availability.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PositionsAvailable { get; init; }
+}
 
 // ---------------------------------------------------------------------------
 // /api/workstation/accounting and /api/workstation/reporting (legacy alias: /api/workstation/governance)
@@ -997,9 +1003,12 @@ public sealed record WorkstationPortfolioPayload(
     WorkstationTradingRiskState Risk,
     WorkstationTradingBrokerageState Brokerage,
     IReadOnlyList<WorkstationPortfolioRunRow> Runs,
-    WorkstationAccountingCashFlowSummaryPayload? CashFlow);
-
-
+    WorkstationAccountingCashFlowSummaryPayload? CashFlow)
+{
+    /// <summary>Verified account owning the returned book. Omitted for unavailable and whole-book reads.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? FundAccountId { get; init; }
+}
 
 public sealed record WorkstationPortfolioSummaryTelemetry(
     long RefreshLatencyMs,

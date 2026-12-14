@@ -4,3 +4,6 @@ export function normalizeFundAccountGuid(value: string | null | undefined): stri
   const normalized = value?.trim();
   return normalized && guidPattern.test(normalized) ? normalized : undefined;
 }
+
+/** The read did not establish ownership. Discard even a previously loaded book for this account. */
+export class PortfolioScopeError extends Error {}

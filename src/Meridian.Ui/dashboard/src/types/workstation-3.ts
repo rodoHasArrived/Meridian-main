@@ -895,6 +895,8 @@ export interface BrokerageHouseholdAccount {
 }
 
 export interface BrokerageHouseholdPosition {
+  /** Broker-reported position unit when established by the instrument class. */
+  quantityUnit?: string | null;
   quantityValue?: WorkstationFinancialValueDto | null;
   averageEntryPriceValue?: WorkstationFinancialValueDto | null;
   marketPriceValue?: WorkstationFinancialValueDto | null;
@@ -1480,7 +1482,7 @@ export interface RiskGuardrail {
 }
 
 export interface TradingRiskState {
-  state: "Healthy" | "Observe" | "Constrained";
+  state: "Healthy" | "Observe" | "Constrained" | "Unavailable";
   summary: string;
   netExposure: string;
   grossExposure: string;
@@ -1505,6 +1507,8 @@ export interface BrokerageWiringStatus {
 
 export interface TradingWorkspaceResponse {
   metrics: MetricSnapshot[];
+  /** A withheld position book must not be interpreted as a verified empty account. */
+  positionsAvailable?: boolean | null;
   positions: TradingPosition[];
   openOrders: TradingOrder[];
   fills: TradingFill[];
@@ -1538,6 +1542,7 @@ export interface PortfolioRunRow {
 }
 
 export interface PortfolioWorkspaceResponse {
+  fundAccountId?: string | null;
   metrics: MetricSnapshot[];
   positions: TradingPosition[];
   risk: TradingRiskState;

@@ -36,8 +36,8 @@ import {
   setFeatureCapability
 } from "@/lib/api";
 import { getCrossScreenCounts } from "@/lib/api/operator-workstation.api";
-import { describeApiError } from "@/lib/api-errors";
-import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import { describeApiError, isApiError } from "@/lib/api-errors";
+import { normalizeFundAccountGuid, PortfolioScopeError } from "@/lib/fund-account-scope";
 import { FIGURE_SOURCE_KEYS, type FigureSourceKey } from "@/lib/workspace-figure-context";
 import type {
   BrokerageConnectionStatus,
@@ -289,7 +289,8 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     providerRoutingRefreshStatus: providerRoutingRefreshLifecycle.status,
     portfolioRefreshStatus: portfolioRefreshLifecycle.status
   }));
-  const refreshingPortfolio = useRef(false);
+  const portfolioAccountId = portfolioAccountKey(workflowSummaryFundAccountId);
+  const portfolioRefreshAccount = useRef(portfolioAccountId);
   const stateRef = useRef<WorkstationDataState>(state);
   const lastLoadedAtRef = useRef<Partial<Record<RefreshDataKey, number>>>({});
 
@@ -352,7 +353,8 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     const shouldFetchDeferred = options.includeDeferred === true || !hasPublishedBootstrapRef.current;
     tradingRefreshLifecycle.invalidate();
     providerRoutingRefreshLifecycle.invalidate();
-    portfolioRefreshLifecycle.invalidate();
+    portfolioRefreshLifecycle.invalidate({ resetStatus: portfolioRefreshAccount.current !== portfolioAccountId });
+    portfolioRefreshAccount.current = portfolioAccountId;
     const token = fullRefreshLifecycle.start();
     if (!token) {
       return;
@@ -360,7 +362,7 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
 
     resetDevelopmentFixtureUsage();
     setState((current) => ({
-      ...current,
+      ...portfolioForAccount(current, portfolioAccountId),
       loading: !hasPublishedBootstrapRef.current,
       error: null,
       workflowError: null,
@@ -421,6 +423,7 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
   }, [
     fullRefreshLifecycle.markStale,
     fullRefreshLifecycle.start,
+    portfolioAccountId,
     portfolioRefreshLifecycle.invalidate,
     providerRoutingRefreshLifecycle.invalidate,
     settleFullRefresh,
@@ -670,13 +673,11 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
 
   // Keep portfolio and reporting live-view projections in sync with strategy execution.
   const refreshPortfolio = useCallback(async () => {
-    if (refreshingPortfolio.current) return;
     const token = portfolioRefreshLifecycle.start({ busyMode: "drop" });
     if (!token) return;
-    refreshingPortfolio.current = true;
     try {
       const [portfolio, portfolioMultiAssetCoverage, brokeragePortfolio, reporting] = await Promise.allSettled([
-        getPortfolioWorkspace({ signal: token.signal }),
+        getPortfolioWorkspace({ signal: token.signal, fundAccountId: portfolioAccountId }),
         getPortfolioMultiAssetCoverage({ signal: token.signal }),
         getBrokerageHouseholdPortfolio("alpaca", { signal: token.signal }),
         getReportingWorkspace({ signal: token.signal })
@@ -696,10 +697,12 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
           next = {
             ...next,
             portfolio: portfolio.value,
+            figureSourceScope: { ...next.figureSourceScope, portfolio: portfolioAccountId },
             figureSourceLoadedAt: { ...next.figureSourceLoadedAt, portfolio: loadedAt },
             figureSourcesStale: withoutStaleFigures(next.figureSourcesStale, "portfolio")
           };
         } else {
+          if (portfolioAccessDenied(portfolio.reason)) next = discardPortfolio(next);
           next = { ...next, figureSourcesStale: withStaleFigures(next.figureSourcesStale, "portfolio") };
           refreshErrors.push(formatRequestError(portfolio.reason, "Portfolio workspace refresh failed"));
         }
@@ -750,8 +753,8 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
         };
         return next;
       });
-      // This lifecycle dates the Portfolio workspace payload. When that request is rejected the
-      // previous payload stays on screen, so the refresh did not succeed: settling it as partial
+      // This lifecycle dates the Portfolio workspace payload. A transient failure can retain
+      // same-account evidence, while authorization failures clear it. Settling as partial
       // keeps `lastSucceededAt` at the last time the payload did load. The other feeds report
       // their failures through `workspaceErrors` and do not hold the workspace's time back, or an
       // unconnected brokerage would make a healthy Portfolio workspace look permanently stale.
@@ -762,9 +765,9 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
       }
     } finally {
       portfolioRefreshLifecycle.finish(token);
-      refreshingPortfolio.current = false;
     }
   }, [
+    portfolioAccountId,
     portfolioRefreshLifecycle.finish,
     portfolioRefreshLifecycle.markStale,
     portfolioRefreshLifecycle.partial,
@@ -800,7 +803,34 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
   usePollingInterval(refreshProviderRouting, resolveProviderRoutingPollingInterval(activeWorkspace, documentVisible));
   usePollingInterval(refreshPortfolio, resolvePortfolioPollingInterval(activeWorkspace, documentVisible));
 
-  return { ...state, refresh, refreshWorkspace, refreshTrading, refreshPortfolio, refreshProviderRouting, updateFeatureCapability, upsertWorkflowPreset };
+  // Hide the prior account synchronously, including the render before refresh() runs.
+  return { ...portfolioForAccount(state, portfolioAccountId), refresh, refreshWorkspace, refreshTrading, refreshPortfolio, refreshProviderRouting, updateFeatureCapability, upsertWorkflowPreset };
+}
+
+// Keep invalid input distinct from an explicit clear. The API rejects it before any unscoped read.
+function portfolioAccountKey(value: string | null | undefined) {
+  return value?.trim().toLowerCase() ?? null;
+}
+
+function portfolioAccessDenied(error: unknown) {
+  return error instanceof PortfolioScopeError || (isApiError(error) && (error.status === 401 || error.status === 403));
+}
+
+function portfolioForAccount(state: WorkstationDataState, account: string | null) {
+  return state.figureSourceScope.portfolio !== undefined && state.figureSourceScope.portfolio !== account
+    ? discardPortfolio(state)
+    : state;
+}
+
+function discardPortfolio(state: WorkstationDataState): WorkstationDataState {
+  const figureSourceScope = { ...state.figureSourceScope };
+  const figureSourceLoadedAt = { ...state.figureSourceLoadedAt };
+  delete figureSourceScope.portfolio;
+  delete figureSourceLoadedAt.portfolio;
+  return {
+    ...state, portfolio: null, figureSourceScope, figureSourceLoadedAt,
+    figureSourcesStale: withoutStaleFigures(state.figureSourcesStale, "portfolio")
+  };
 }
 
 function createRefreshEntries(
@@ -813,6 +843,7 @@ function createRefreshEntries(
   } = {}
 ): RefreshEntry[] {
   const tradingFundAccountId = normalizeFundAccountGuid(workflowSummaryScope.fundAccountId);
+  const portfolioAccountId = portfolioAccountKey(workflowSummaryScope.fundAccountId);
   return [
     { key: "session", category: "bootstrap", start: (requestOptions) => getSession(requestOptions) },
     { key: "overview", category: "bootstrap", start: (requestOptions) => getSystemStatus(requestOptions) },
@@ -832,7 +863,13 @@ function createRefreshEntries(
       figureScope: tradingFundAccountId ?? null,
       start: (requestOptions) => getTradingWorkspace({ ...requestOptions, fundAccountId: tradingFundAccountId })
     },
-    { key: "portfolio", category: "workspace", workspaceKeys: ["portfolio", "trading", "settings"], start: (requestOptions) => getPortfolioWorkspace(requestOptions) },
+    {
+      key: "portfolio",
+      category: "workspace",
+      workspaceKeys: ["portfolio", "trading", "settings"],
+      figureScope: portfolioAccountId,
+      start: (requestOptions) => getPortfolioWorkspace({ ...requestOptions, fundAccountId: portfolioAccountId })
+    },
     {
       key: "portfolioMultiAssetCoverage",
       category: "workspace",
@@ -980,6 +1017,11 @@ function mergeRefreshSettlements(
       continue;
     }
 
+    if (entry.key === "portfolio" && portfolioAccessDenied(result.reason)) {
+      next.portfolio = null;
+      delete figureSourceScope.portfolio;
+      delete figureSourceLoadedAt.portfolio;
+    }
     const failedFigureSource = asFigureSource(entry.key);
     if (failedFigureSource) {
       figureSourcesStale = withStaleFigures(figureSourcesStale, failedFigureSource);
@@ -1032,6 +1074,7 @@ function shouldRefreshEntry(
   lastLoadedAt: Partial<Record<RefreshDataKey, number>>,
   now = Date.now()
 ) {
+  if (entry.key === "portfolio" && entry.figureScope !== current.figureSourceScope.portfolio) return true;
   const currentValue = current[entry.key as keyof WorkstationDataState];
   const loadedAt = lastLoadedAt[entry.key];
   return currentValue == null || loadedAt === undefined || now - loadedAt > WORKSPACE_REFRESH_STALE_MS;

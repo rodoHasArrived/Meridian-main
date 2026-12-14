@@ -342,6 +342,37 @@ describe("trading endpoint wiring", () => {
     );
   });
 
+  describe("Portfolio account scope", () => {
+    const account = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+    it("requests only the selected account and verifies the returned identity", async () => {
+      const { signal } = new AbortController();
+      const response = { fundAccountId: account, positions: [] };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => response });
+      await expect(getPortfolioWorkspace({ fundAccountId: ` ${account.toUpperCase()} `, signal })).resolves.toEqual(response);
+      expect(fetchMock).toHaveBeenCalledWith(`/api/workstation/portfolio?fundAccountId=${account}`, expect.objectContaining({ signal }));
+    });
+
+    it.each(["", "  ", "invalid", "00000000-0000-0000-0000-000000000000"])("does not broaden invalid account %j", async fundAccountId => {
+      await expect(getPortfolioWorkspace({ fundAccountId })).rejects.toThrow("valid fund account");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([[account, other], [account, null], [account, undefined], [null, account]])(
+      "rejects a request for %s answered with scope %s", async (fundAccountId, returned) => {
+        fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ fundAccountId: returned, positions: [] }) });
+        await expect(getPortfolioWorkspace({ fundAccountId })).rejects.toThrow("requested account scope");
+      }
+    );
+
+    it("never substitutes an all-account development fixture for a failed scoped response", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 503, text: async () => "Unavailable" });
+      await expect(getPortfolioWorkspace({ fundAccountId: account })).rejects.toMatchObject({ status: 503 });
+      expect(hasDevelopmentFixtureUsage()).toBe(false);
+    });
+  });
+
   it("tracks proxy-served development fixtures from the response header", async () => {
     fetchMock.mockResolvedValue({
       ok: true,
