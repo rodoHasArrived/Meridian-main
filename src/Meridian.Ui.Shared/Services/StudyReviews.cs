@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Sdk;
 using Meridian.Strategies.Services;
 
@@ -28,7 +29,7 @@ internal sealed class StudyReviews
                 || _inFlight.Contains(owner.Account) || ReferenceEquals(_consumed.GetValueOrDefault(owner.Account)?.Snapshot, snapshot))
                 return null;
             var p = snapshot.Positions.Single(x => x.Symbol == carry.Id);
-            if (p.AssetClass != "us_equity" || p.Quantity >= 0 || p.Quantity != decimal.Truncate(p.Quantity))
+            if (p.AssetClass != AlpacaAssetClassCodes.UsEquity || p.Quantity >= 0 || p.Quantity != decimal.Truncate(p.Quantity))
                 return null;
 
             // Approval retries keep this ID. A later review of an identical position must

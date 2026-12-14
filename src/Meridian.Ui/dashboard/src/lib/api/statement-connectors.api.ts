@@ -1,5 +1,5 @@
 // Statement connector library endpoints. Re-exported through @/lib/api.
-import type { FinancingCostCenter, MarginStressRun, MarginStressRunRequest, MarginStressRunSummary, MarginStressRunVerification, ReconciliationBreakQueueAuditEvent, MarginControlCenter, MarginCertificationRequest, MarginCertificationResult, ReconciliationBreakQueueItem, ReconciliationBulkCaseworkRequest, ReconciliationBulkCaseworkResult, ReconciliationCalibrationSummary, StatementConnectorDescriptor, StatementFetchPreviewRequest, StatementFetchSchedule, StatementFetchScheduleUpsertRequest, StatementImportCommitResult, StatementImportPreview, StatementImportPreviewRequest, StatementImportSourceKind, StatementImportRowDisposition, StatementMappingProfile, ReconciliationCaseworkCommand, ReconciliationCaseworkOperationResult, ResolveReconciliationBreakRequest, ReviewReconciliationBreakRequest } from "@/types";
+import type { FinancingCostCenter, MarginStressRun, MarginStressRunRequest, MarginStressRunSummary, MarginStressRunVerification, ReconciliationBreakQueueAuditEvent, MarginControlCenter, MarginCertificationRequest, MarginCertificationResult, ReconciliationBreakQueueItem, ReconciliationBulkCaseworkRequest, ReconciliationBulkCaseworkResult, ReconciliationCalibrationSummary, StatementConnectorDescriptor, StatementFetchPreviewRequest, StatementFetchSchedule, StatementFetchScheduleUpsertRequest, StatementImportAccount, StatementImportCommitResult, StatementImportPreview, StatementImportPreviewRequest, StatementImportSourceKind, StatementImportRowDisposition, StatementMappingProfile, ReconciliationCaseworkCommand, ReconciliationCaseworkOperationResult, ResolveReconciliationBreakRequest, ReviewReconciliationBreakRequest } from "@/types";
 import { RECONCILIATION_API_ENDPOINTS, reconciliationBreakAssignEndpoint, reconciliationBreakAuditEndpoint, reconciliationBreakBulkDryRunEndpoint, reconciliationBreakBulkExecuteEndpoint, reconciliationBreakBulkResultEndpoint, reconciliationBreakBulkStatusEndpoint, reconciliationBreakCommentEndpoint, reconciliationBreakCommentsEndpoint, reconciliationBreakEndpoint, reconciliationBreakQueueEndpoint, reconciliationBreakReopenEndpoint, reconciliationBreakResolutionEndpoint, reconciliationBreakResolveEndpoint, reconciliationBreakReviewEndpoint, reconciliationBreakSupersedeEndpoint, reconciliationBreakRootCauseEndpoint, reconciliationBreakSignOffEndpoint, reconciliationBreakTransitionEndpoint, reconciliationBreakWaiveEndpoint, reconciliationStatementFetchScheduleEndpoint, reconciliationStatementFetchScheduleRunEndpoint, reconciliationStatementMappingProfileEndpoint, financingCostsEndpoint, marginStressRunEndpoint, marginStressRunVerifyEndpoint, STATEMENT_CONNECTOR_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import { isApiError } from "@/lib/api-errors";
 import { deleteJson, getJson, postFormData, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
@@ -52,9 +52,16 @@ export function deleteStatementMappingProfile(profileId: string, options: ApiReq
   return deleteJson<void>(reconciliationStatementMappingProfileEndpoint(profileId), options);
 }
 
+export function getStatementImportAccounts(options: ApiRequestOptions = {}) {
+  return getJson<StatementImportAccount[]>(STATEMENT_CONNECTOR_API_ENDPOINTS.importAccounts, {
+    ...options, allowDevelopmentFallback: false
+  });
+}
+
 export function previewStatementImport(request: StatementImportPreviewRequest, options: ApiRequestOptions = {}) {
   const formData = new FormData();
   formData.append("file", request.file);
+  appendOptionalStatementFormField(formData, "retryReviewId", request.retryReviewId);
   appendOptionalStatementFormField(formData, "connectorId", request.connectorId);
   appendOptionalStatementFormField(formData, "mappingProfileId", request.mappingProfileId);
   formData.append("externalAccountId", request.externalAccountId);
@@ -80,6 +87,8 @@ export function commitStatementImport(
     periodEnd: string;
     toleranceProfileId?: string | null;
     reviewId?: string | null;
+    quarantineToken?: string | null;
+    retryReviewId?: string | null;
     rowDispositions?: StatementImportRowDisposition[];
   },
   options: ApiRequestOptions = {}
@@ -96,6 +105,8 @@ export function commitStatementImport(
   formData.append("periodEnd", request.periodEnd);
   appendOptionalStatementFormField(formData, "toleranceProfileId", request.toleranceProfileId);
   appendOptionalStatementFormField(formData, "reviewId", request.reviewId);
+  appendOptionalStatementFormField(formData, "quarantineToken", request.quarantineToken);
+  appendOptionalStatementFormField(formData, "retryReviewId", request.retryReviewId);
   if (request.rowDispositions?.length) formData.append("rowDispositions", JSON.stringify(request.rowDispositions));
   return postFormData<StatementImportCommitResult>(STATEMENT_CONNECTOR_API_ENDPOINTS.importCommit, formData, options);
 }

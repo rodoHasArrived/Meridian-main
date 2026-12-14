@@ -54,13 +54,17 @@ export const accountingPayload: AccountingScenarioPayload = {
   breakQueue: [
     {
       breakId: "run-42:cash",
+      assignmentOperators: ["analyst.ops", "trading.ops"],
+      ageBand: "2d+",
+      slaState: "Breached",
+      slaDueAt: "2026-01-06T16:00:00Z",
       version: 1,
       permittedCommands: [
         { action: "Resolve", enabled: true, disabledReason: null },
         { action: "Assign", enabled: true, disabledReason: null },
         { action: "Waive", enabled: true, disabledReason: null }
       ],
-      measures: [{ kind: "Value", expected: 120000, actual: 120500, variance: 500, tolerance: 1, unit: "USD" }],
+      measures: [{ kind: "Value", comparisonBasis: "Statement minus ledger", expected: 120000, actual: 120500, variance: 500, tolerance: 1, unit: "USD" }],
       runId: "run-42",
       strategyName: "Paper Index Mean Reversion",
       category: "AmountMismatch",

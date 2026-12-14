@@ -38,19 +38,12 @@ internal static class ReconciliationBreakQueueProjection
             : MapStatementBreakSeverity(statementBreak.Severity, variance, statementBreak.Tolerance);
         var routing = ResolveRouting(category, severity, variance);
         var fingerprint = ComputeStatementBreakFingerprint(statementBreak);
-        var sourceImportId =
-            ExtractStatementImportId(statementBreak.StatementReference)
-            ?? NormalizeOptional(statementBreak.InternalReference);
-        var authorityFingerprint = ComputeSourceFingerprint(
-            "statement-case",
-            fingerprint,
-            sourceImportId,
-            accessScope?.TenantId,
-            accessScope?.CompanyId,
-            accountingScope?.FundProfileId,
-            accountingScope?.LedgerBookId.ToString("D"),
-            accountingScope?.AccountingPeriodId.ToString("D"),
-            accountingScope?.AsOfDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        // Governed publication supplies the run ID separately. A ledger-only evidence reference
+        // (for example internal:journal:...) has no statement row prefix to extract.
+        var sourceImportId = accountingScope is not null && !string.IsNullOrWhiteSpace(statementBreak.InternalReference)
+            ? statementBreak.InternalReference.Trim()
+            : ExtractStatementImportId(statementBreak.StatementReference) ?? NormalizeOptional(statementBreak.InternalReference);
+        var authorityFingerprint = StatementAuthorityFingerprint(fingerprint, sourceImportId, accessScope, accountingScope);
         var sourceReference =
             NormalizeOptional(statementBreak.StatementReference)
             ?? NormalizeOptional(statementBreak.InternalReference)
@@ -108,6 +101,28 @@ internal static class ReconciliationBreakQueueProjection
             CompanyId = accessScope?.CompanyId
         };
     }
+
+    internal static string? LegacyStatementCaseId(ReconciliationBreakQueueItem item,
+        ReconciliationBreakQueueScope access, StatementAccountingScope accounting)
+    {
+        var legacyImport = ExtractStatementImportId(item.SourceReference);
+        return legacyImport is null || string.Equals(item.SourceImportId, legacyImport, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : "statement:" + StatementAuthorityFingerprint(item.SourceFingerprint, legacyImport, access, accounting);
+    }
+
+    private static string StatementAuthorityFingerprint(string? fingerprint, string? sourceImportId,
+        ReconciliationBreakQueueScope? accessScope, StatementAccountingScope? accountingScope)
+        => ComputeSourceFingerprint(
+            "statement-case",
+            fingerprint,
+            sourceImportId,
+            accessScope?.TenantId,
+            accessScope?.CompanyId,
+            accountingScope?.FundProfileId,
+            accountingScope?.LedgerBookId.ToString("D"),
+            accountingScope?.AccountingPeriodId.ToString("D"),
+            accountingScope?.AsOfDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
     public static bool IsOpenStatementBreak(string? status)
         => string.IsNullOrWhiteSpace(status)

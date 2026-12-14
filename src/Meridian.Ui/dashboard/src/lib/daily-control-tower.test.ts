@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { accountingPayload } from "@/scenarios/accounting-payload";
 import { describe, expect, it } from "vitest";
 import { buildAppShellViewState, type AppShellWorkspacePayload } from "@/app-shell.view-model";
 import {
@@ -227,6 +228,15 @@ describe("daily control tower model", () => {
 
     expect(attention).toMatchObject({ total: 1, byWorkspace: { accounting: 1 } });
   });
+});
+
+it("keeps the case's own timestamp when the shell timeline shows only newer events", () => {
+  const shell = buildAppShellViewState({ pathname: "/today", loading: false, error: null, workspaceErrors: {},
+    payload: { ...payload, accounting: accountingPayload } });
+  const model = buildDailyControlTowerModel({ ...shell.workflowContinuity, evidenceTimelineItems: [] }, shell.trustStrip);
+  const row = model.queueRows.find((item) => item.item.reconciliationBreak);
+  expect(row?.proof).toMatchObject({ id: row?.item.id, timestampLabel: "2026-01-01 00:00 UTC", tone: "review" });
+  expect(row?.proofPassportSummary).toContain("Latest evidence: 2026-01-01 00:00 UTC");
 });
 
 describe("buildTodayQueueRows", () => {

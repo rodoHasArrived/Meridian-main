@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 2 of 9
 
-Objects 81-160 of 669. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 671. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -347,12 +347,19 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_CorporateActionProviderReleaseStatusDto["CorporateActionProviderReleaseStatusDto"] {
     }
+    class Meridian_Contracts_SecurityMaster_CorporateActionReportedTermsDto["CorporateActionReportedTermsDto"] {
+        +decimal? AdjustedAmount
+        +DateOnly? DeclarationDate
+        +string NativeSymbol
+        +decimal? OriginalAmount
+    }
     class Meridian_Contracts_SecurityMaster_CorporateActionRestatementEvaluationStates["CorporateActionRestatementEvaluationStates"] {
     }
     class Meridian_Contracts_SecurityMaster_CorporateActionRetainedSourceEvidenceDto["CorporateActionRetainedSourceEvidenceDto"] {
         +string ProviderEventType
         +string RawPayloadJson
         +string RawPayloadSha256
+        +CorporateActionReportedTermsDto? ReportedTerms
         +string Schema
     }
     class Meridian_Contracts_SecurityMaster_CorporateActionScopeMismatchException["CorporateActionScopeMismatchException"] {
@@ -462,8 +469,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_DataQualityRuleCategory["DataQualityRuleCategory"] {
     }
-    class Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity["DataQualityRuleSeverity"] {
-    }
     Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionProcessingCaseDto
     Meridian_Contracts_SecurityMaster_CorporateActionConflictDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictCandidateDto
     Meridian_Contracts_SecurityMaster_CorporateActionConflictMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictDto
@@ -501,6 +506,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_CorporateActionProcessingOptionMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionProcessingCaseDto
     Meridian_Contracts_SecurityMaster_CorporateActionProcessingOptionMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionProcessingOptionDto
     Meridian_Contracts_SecurityMaster_CorporateActionProviderEventIdentityDto --> Meridian_Contracts_SecurityMaster_CorporateActionProviderReleaseStatusDto
+    Meridian_Contracts_SecurityMaster_CorporateActionRetainedSourceEvidenceDto --> Meridian_Contracts_SecurityMaster_CorporateActionReportedTermsDto
     Meridian_Contracts_SecurityMaster_CorporateActionScopeMismatchException --> Meridian_Contracts_SecurityMaster_CorporateActionOperationException
     Meridian_Contracts_SecurityMaster_CorporateActionSourceConflictException --> Meridian_Contracts_SecurityMaster_CorporateActionOperationException
     Meridian_Contracts_SecurityMaster_CorporateActionSourceDisplayMetadataDto --> Meridian_Contracts_SecurityMaster_CorporateActionDissentFieldDto

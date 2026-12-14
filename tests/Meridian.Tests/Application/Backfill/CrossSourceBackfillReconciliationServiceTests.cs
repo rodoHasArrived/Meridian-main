@@ -14,6 +14,25 @@ namespace Meridian.Tests.Application.Backfill;
 /// </summary>
 public sealed class CrossSourceBackfillReconciliationServiceTests
 {
+    [Theory]
+    [InlineData(HistoricalPriceBasis.Unknown, HistoricalPriceBasis.Raw, "PriceBasisMissingEvidence")]
+    [InlineData(HistoricalPriceBasis.Unknown, HistoricalPriceBasis.Unknown, "PriceBasisMissingEvidence")]
+    [InlineData(HistoricalPriceBasis.Raw, HistoricalPriceBasis.SplitAdjusted, "PriceBasisMismatch")]
+    public async Task IncomparablePriceBasis_CannotCloseOnIdenticalPrices(HistoricalPriceBasis first, HistoricalPriceBasis second, string kind)
+    {
+        var date = new DateOnly(2026, 6, 29);
+        var baseline = new FakeHistoricalDataProvider("alpaca", [Bar("SPY", date, 100m, 1000, "alpaca", first)]);
+        var comparison = new FakeHistoricalDataProvider("polygon", [Bar("SPY", date, 100m, 1000, "polygon", second)]);
+        var result = await CreateService([baseline, comparison]).ReconcileDailyAsync(new("SPY", date, date, "alpaca", ["polygon"]));
+        result.IsSlaClosed.Should().BeFalse();
+        result.Discrepancies.Should().ContainSingle().Which.Kind.Should().Be(kind);
+        result.Discrepancies[0].CloseDifferenceRatio.Should().BeNull();
+        result.Discrepancies[0].BaselineClose.Should().Be(100m);
+        result.Discrepancies[0].ComparisonClose.Should().Be(100m);
+        result.ClosureDecision.Status.Should().Be(kind == "PriceBasisMissingEvidence"
+            ? CrossSourceBackfillClosureStatus.BlockedByMissingEvidence : CrossSourceBackfillClosureStatus.BlockedByDiscrepancy);
+    }
+
     [Fact]
     public async Task Scenario_CrossSourceBackfillDrift_ReportsPriceAndVolumeBreak()
     {
@@ -514,8 +533,9 @@ public sealed class CrossSourceBackfillReconciliationServiceTests
         DateOnly sessionDate,
         decimal close,
         long volume,
-        string source)
-        => new(symbol, sessionDate, close, close, close, close, volume, source);
+        string source,
+        HistoricalPriceBasis priceBasis = HistoricalPriceBasis.Raw)
+        => new(symbol, sessionDate, close, close, close, close, volume, source, PriceBasis: priceBasis);
 
     private sealed class FakeHistoricalDataProvider : IHistoricalDataProvider
     {

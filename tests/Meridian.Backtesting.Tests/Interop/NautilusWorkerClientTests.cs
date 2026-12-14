@@ -19,7 +19,7 @@ public sealed class NautilusWorkerClientTests : IDisposable
 
     public void Dispose() => File.Delete(_script);
 
-    private NautilusWorkerClient Client(ScriptedRunner runner, bool allowUntested = false)
+    private NautilusWorkerClient Client(IWorkerProcessRunner runner, bool allowUntested = false)
         => new(new NautilusWorkerOptions
         {
             // Any existing absolute executable; the scripted runner never launches it.
@@ -34,6 +34,30 @@ public sealed class NautilusWorkerClientTests : IDisposable
 
     private const string BuyFill = """{"tradeId":"T-1","barIndex":0,"side":"buy","quantity":"100","price":"100.5","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767646800000000000"}""";
     private const string SellFill = """{"tradeId":"T-2","barIndex":2,"side":"sell","quantity":"100","price":"102.4","fee":"1","feeCurrency":"USD","eventTimeUtcNanos":"1767819600000000000"}""";
+
+    [Fact]
+    public async Task Probe_ContainedWorkerReceivesOnlyAllowlistedEnvironment()
+    {
+        Dictionary<string, string?>? captured = null;
+        var runner = new ContainedWorkerProcessRunner(info =>
+        {
+            captured = new Dictionary<string, string?>(info.Environment);
+            throw new InvalidOperationException("Captured the launch without starting Python.");
+        });
+
+        var result = await Client(runner).ProbeAsync();
+
+        Assert.False(result.IsAvailable);
+        Assert.NotNull(captured);
+        Assert.Equal("1", captured["PYTHONNOUSERSITE"]);
+        Assert.Equal("1", captured["PYTHONDONTWRITEBYTECODE"]);
+        Assert.Empty(captured.Keys.Except(
+        [
+            "DOTNET_ROOT", "DOTNET_ROOT(x86)", "SystemRoot", "WINDIR",
+            "TEMP", "TMP", "TMPDIR", "HOME", "DOTNET_CLI_TELEMETRY_OPTOUT", "DOTNET_NOLOGO",
+            "PYTHONNOUSERSITE", "PYTHONDONTWRITEBYTECODE"
+        ]));
+    }
 
     [Fact]
     public async Task MissingPython_IsUnavailableWithInstallGuidance()

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Sdk;
 using Meridian.Strategies.DecisionAnalysis;
 
@@ -66,12 +67,12 @@ internal static class BrokerDecisionStudy
         {
             if (p is null || string.IsNullOrWhiteSpace(p.Symbol) || !symbols.Add(p.Symbol)
                 || p.Quantity == 0 || p.MarketPrice <= 0 || p.Currency != balance.Currency
-                || (p.AssetClass != "us_equity" && !(reconciled && p.AssetClass == "us_option"))
-                || (p.AssetClass == "us_equity" && Math.Abs(p.MarketValue - p.Quantity * p.MarketPrice) > 0.01m))
+                || (p.AssetClass != AlpacaAssetClassCodes.UsEquity && !(reconciled && p.AssetClass == AlpacaAssetClassCodes.UsOption))
+                || (p.AssetClass == AlpacaAssetClassCodes.UsEquity && Math.Abs(p.MarketValue - p.Quantity * p.MarketPrice) > 0.01m))
                 throw new InvalidDataException("A holding is duplicated, unpriced, unsupported or inconsistent.");
 
             decimal? rate = null;
-            if (p.Quantity < 0 && p.AssetClass == "us_equity")
+            if (p.Quantity < 0 && p.AssetClass == AlpacaAssetClassCodes.UsEquity)
             {
                 var quotes = snapshot.BorrowPositions?.Where(b => b is not null &&
                     string.Equals(b.Symbol, p.Symbol, StringComparison.OrdinalIgnoreCase)).ToArray() ?? [];
@@ -107,7 +108,7 @@ internal static class BrokerDecisionStudy
         string? source = null;
         if (input.Short is { } thesis)
         {
-            var shortPosition = holdings.SingleOrDefault(p => p.AssetClass == "us_equity" && p.Quantity < 0
+            var shortPosition = holdings.SingleOrDefault(p => p.AssetClass == AlpacaAssetClassCodes.UsEquity && p.Quantity < 0
                 && string.Equals(p.Symbol, thesis.Symbol, StringComparison.OrdinalIgnoreCase))
                 ?? throw new ArgumentException("Select an open short equity position.");
             var rate = shortPosition.BorrowRate ?? thesis.AssumedAnnualRate
@@ -157,7 +158,7 @@ internal static class BrokerDecisionStudy
     private static WithdrawalCase Reconstruct(RunWithdrawal terms, List<StudyHolding> holdings, decimal cash,
         IReadOnlyList<OrderState>? orders, string external, Guid account, DateTimeOffset now)
     {
-        if (orders is null || holdings.Any(p => p.AssetClass != "us_equity"))
+        if (orders is null || holdings.Any(p => p.AssetClass != AlpacaAssetClassCodes.UsEquity))
             throw new InvalidDataException("Run withdrawal needs a reconciled equity book.");
         if (string.IsNullOrWhiteSpace(terms.RunId) || terms.PriceChange < -1 || terms.MarginFraction < 0
             || terms.Days is < 1 or > 3660 || terms.AnnualShortRate < 0 || terms.ExitCost < 0)

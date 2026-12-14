@@ -8,6 +8,7 @@
  */
 import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-types";
 import { isActiveTriageSnooze, routeForTriageItem, type OperatorTriageItem } from "@/lib/operator-inbox-triage";
+import { reconciliationBreakKey } from "@/lib/reconciliation-break-links";
 import { normalizeWorkspacePath, WORKSPACES } from "@/lib/workspace";
 import type { WorkspaceKey } from "@/types";
 
@@ -27,6 +28,8 @@ export interface AttentionItem {
   id: string;
   source: AttentionItemSource;
   sourceLabel: string;
+  /** A merged case keeps its inbox identity for commands and its signal identity for evidence. */
+  workspaceSignalId?: string;
   label: string;
   detail: string;
   severity: AttentionSeverity;
@@ -87,13 +90,15 @@ export function attentionItemFromWorkspaceSignal(item: AppShellOperatorFocusItem
     key: attentionItemKey("workspace", item.id),
     id: item.id,
     source: "workspace",
-    sourceLabel: ATTENTION_SOURCE_LABELS.workspace,
+    sourceLabel: item.reconciliationBreak
+      ? item.reconciliationBreak.hasRunSummary ? "Casework · Run summary" : "Casework"
+      : ATTENTION_SOURCE_LABELS.workspace,
     label: item.label,
     detail: item.detail,
     severity: WORKSPACE_SIGNAL_SEVERITY[item.tone],
     owner: null,
     dueAt: null,
-    observedAt: null,
+    observedAt: item.reconciliationBreak?.evidence?.timestampIso ?? null,
     snoozed: false,
     workspaceKey: resolveWorkspaceKey(item.route, item.workspaceLabel),
     workspaceLabel: item.workspaceLabel,
@@ -124,32 +129,45 @@ export function attentionItemFromInbox(item: OperatorTriageItem, now = Date.now(
 const WORK_ITEM_SIGNAL_PREFIX = "work-item:";
 
 /**
- * True when a workspace signal and a loaded shared-inbox item are the same operator work item.
- * The inbox item then stands for both: it carries the owner, due time and snooze, and the work
- * item is listed and counted once.
- */
-export function isSignalInInbox(signalId: string, inboxItems: readonly OperatorTriageItem[] | null | undefined): boolean {
-  if (!inboxItems?.length || !signalId.startsWith(WORK_ITEM_SIGNAL_PREFIX)) {
-    return false;
-  }
-  const workItemId = signalId.slice(WORK_ITEM_SIGNAL_PREFIX.length);
-  return inboxItems.some((item) => item.workItemId === workItemId);
-}
-
-/**
- * The attention list: every workspace signal that is not also a shared-inbox item, then every
- * shared-inbox item. `inboxItems` is null while the shared inbox is loading or unavailable; the
- * list is then the workspace signals alone, on every surface at once.
+ * Merge only exact identities. A reconciliation run can have many breaks, and the inbox's
+ * normalized work item id cannot safely be reversed to recover a break id. Keep the inbox
+ * item as the primary source for filtering, commands, assignment and personal snoozes.
  */
 export function buildAttentionItems(
   workspaceSignals: readonly AppShellOperatorFocusItem[],
   inboxItems: readonly OperatorTriageItem[] | null | undefined,
   now = Date.now()
 ): AttentionItem[] {
-  return [
-    ...workspaceSignals.filter((signal) => !isSignalInInbox(signal.id, inboxItems)).map(attentionItemFromWorkspaceSignal),
-    ...(inboxItems ?? []).map((item) => attentionItemFromInbox(item, now))
-  ];
+  const signals = new Map(workspaceSignals.map((signal) => [signal.id, signal]));
+  const inbox = (inboxItems ?? []).map((item) => {
+    signals.delete(WORK_ITEM_SIGNAL_PREFIX + item.workItemId);
+    const entry = attentionItemFromInbox(item, now);
+    if (item.kind !== "ReconciliationBreak" || !item.runId || !item.breakId) return entry;
+
+    const key = reconciliationBreakKey({ runId: item.runId, breakId: item.breakId });
+    const signal = signals.get(key);
+    if (!signal?.reconciliationBreak) return entry;
+    const account = signal.reconciliationBreak.fundAccountId;
+    if (account && item.fundAccountId && account.toLowerCase() !== item.fundAccountId.toLowerCase()) return entry;
+
+    signals.delete(key);
+    const workspace = attentionItemFromWorkspaceSignal(signal);
+    const severity = attentionSeverityRank(workspace.severity) < attentionSeverityRank(entry.severity)
+      ? workspace.severity : entry.severity;
+    return {
+      ...entry,
+      workspaceSignalId: key,
+      sourceLabel: `${workspace.sourceLabel} · ${entry.sourceLabel}`,
+      label: workspace.label,
+      detail: workspace.detail,
+      workspaceKey: workspace.workspaceKey,
+      workspaceLabel: workspace.workspaceLabel,
+      route: account || !item.fundAccountId ? workspace.route : entry.route,
+      severity,
+      snoozed: severity !== "blocked" && entry.snoozed
+    };
+  });
+  return [...Array.from(signals.values(), attentionItemFromWorkspaceSignal), ...inbox];
 }
 
 export interface AttentionCounts {
