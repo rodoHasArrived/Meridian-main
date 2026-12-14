@@ -8,7 +8,6 @@ using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
 using Meridian.Core.Pipeline;
 using Microsoft.Extensions.Logging;
-using GatewayExecutionMode = Meridian.Execution.Models.ExecutionMode;
 
 namespace Meridian.Execution;
 
@@ -43,7 +42,7 @@ public sealed class PaperTradingGateway :
     private static readonly Models.OrderGatewayCapabilities NativeCapabilities = new(
         SupportedOrderTypes: new[] { OrderType.Market, OrderType.Limit, OrderType.StopMarket, OrderType.StopLimit }.ToFrozenSet(),
         SupportedTimeInForce: new[] { TimeInForce.Day, TimeInForce.GoodTilCancelled, TimeInForce.ImmediateOrCancel, TimeInForce.FillOrKill }.ToFrozenSet(),
-        SupportedExecutionModes: new[] { GatewayExecutionMode.Paper }.ToFrozenSet(),
+        SupportedExecutionModes: new[] { ExecutionMode.Paper }.ToFrozenSet(),
         SupportsOrderModification: true,
         SupportsPartialFills: false,
         ProviderExtensions: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
