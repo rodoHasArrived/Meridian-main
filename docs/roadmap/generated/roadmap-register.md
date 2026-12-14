@@ -1721,7 +1721,7 @@ W10-ALM-001: in_progress; health yellow; evidence in_progress. Registered 2026-1
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-08 |
+| Last reviewed | 2026-12-14 |
 
 ### Current Summary
 
@@ -1730,10 +1730,11 @@ W10-ARRANGE-001: in_progress; health yellow; evidence in_progress. Registered 20
 ### Status References
 
 - Decisions: DEC-FOUNDATION-BOUND-001
-- PR references (not inferred acceptance): [#4028](https://github.com/rodoHasArrived/Meridian-main/pull/4028)
+- PR references (not inferred acceptance): [#4028](https://github.com/rodoHasArrived/Meridian-main/pull/4028), [#4275](https://github.com/rodoHasArrived/Meridian-main/pull/4275)
 - Evidence: [src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs](../../../src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs)
 - Evidence: [src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs](../../../src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs)
 - Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs)
+- Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs)
 - Evidence: [docs/domain/financial-arrangement-builder.md](../../domain/financial-arrangement-builder.md)
 
 

@@ -106,7 +106,11 @@ public sealed class ReconciliationApiServiceTests
         created!.Status.Should().Be(StatementRunStatus.ReviewRequired);
         // The SPY position matches the internal book; cash and fee have no internal counterparts and
         // therefore remain honest unmatched breaks.
+        created.FundProfileId.Should().Be(fundId.ToString("D"));
+        created.FundAccountId.Should().Be(fundAccountId);
         created.MatchSummary!.StatementItemCount.Should().Be(3);
+        created.MatchSummary.AutoMatchedItemCount.Should().Be(1);
+        created.MatchSummary.ReviewRequiredItemCount.Should().Be(2);
         created.MatchSummary.BreakCount.Should().Be(2);
         created.Breaks.Should().HaveCount(2);
         created.Cases.Should().HaveCount(2);
@@ -198,6 +202,32 @@ public sealed class ReconciliationApiServiceTests
             item.Owner == "fund-ops" &&
             item.SlaState == "OnTrack" &&
             item.EscalationLabel == "Assigned");
+    }
+
+    [Theory]
+    [InlineData("InReview", 1, StatementRunStatus.ReviewRequired)]
+    [InlineData("Resolved", 0, StatementRunStatus.Completed)]
+    [InlineData("SignedOff", 0, StatementRunStatus.Completed)]
+    public async Task GetStatementRunAsync_SeparatesRetainedCasesFromPendingReview(
+        string state, int reviewCount, StatementRunStatus expectedStatus)
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var import = StatementImport("run", accountId);
+        var source = new ReconciliationBreakRecord("cash", "run", "run", "run:1", "cash-tolerance-breach", "Cash",
+            500m, 1m, true, import.ImportedAtUtc, state);
+        var service = new ReconciliationApiService(
+            new StubStatementRunWorkflowService(Imports: [import], Breaks: [source]),
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var result = await service.GetStatementRunAsync("run", AlphaScope);
+        result!.FundProfileId.Should().BeNull("the retained run has no accounting profile");
+        result.FundAccountId.Should().Be(accountId);
+        result.Status.Should().Be(expectedStatus);
+        result.MatchSummary!.ReviewRequiredItemCount.Should().Be(reviewCount);
+        result.MatchSummary.BreakCount.Should().Be(1);
     }
 
     [Fact]

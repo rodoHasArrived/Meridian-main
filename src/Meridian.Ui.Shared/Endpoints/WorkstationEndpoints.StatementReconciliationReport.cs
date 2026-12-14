@@ -481,7 +481,8 @@ public static partial class WorkstationEndpoints
         string sourceInstitution,
         string externalAccountId,
         WorkstationTenantContext tenant,
-        HttpContext context)
+        HttpContext context,
+        AccountSummaryDto? listedAccount = null)
     {
         var accounts = context.RequestServices.GetService<IAccountQueryService>();
         var tenancy = context.RequestServices.GetService<IFundProfileTenancyRegistry>();
@@ -493,10 +494,10 @@ public static partial class WorkstationEndpoints
             return EndpointHelpers.Forbidden();
         }
 
-        var account = await accounts
+        var account = listedAccount ?? await accounts
             .GetAccountAsync(accountId, context.RequestAborted)
             .ConfigureAwait(false);
-        if (account is null
+        if (account is null || account.AccountId != accountId
             || !account.IsActive
             || !account.FundId.HasValue
             || account.FundId.Value == Guid.Empty

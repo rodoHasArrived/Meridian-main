@@ -156,12 +156,33 @@ first start: they list duplicate ids, unrecognized settings and thresholds that 
 refuse. After that import, edits to the old file are ignored and reported as a note. Include
 `tolerance-profile-store.json` in the coordinated recovery set.
 
+## Repair a partial CSV import
+
+In **Accounting → Statement import**, select the authorized fund account, verify the source
+institution and external account, and review the period and mapping. When the server can identify
+every rejected mapping by source line and account, confirm the quarantine and choose **Commit valid
+rows**. File structure, account, limit and other statement-wide errors still require a corrected
+preview. This option applies to mapped CSV uploads only.
+
+The **Quarantined** receipt records the accepted rows, failed line numbers, original file and
+operator in the retained intake review. It creates no matching run, journal or close evidence.
+Consult the close cockpit separately for readiness. Keep the review ID and original file if you
+need to leave the screen.
+
+Fix the profile, preview the original file and select **Retry quarantined rows and run matching**.
+After a reload use **Resume a saved quarantine** with the review ID and original account and period.
+Meridian verifies the accepted records and all previously rejected lines before matching the
+complete statement once. A changed accepted record requires a new full review. **Re-run matching**
+on a completed import compares current results with the immutable run and leaves casework intact.
+
 ## Use compatibility ingress and fetch schedules
 
 `POST /api/workstation/reconciliation/statement-imports/commit` remains available for existing
 statement-connector clients, but it is an adapter over this same workflow. It accepts the same
 authenticated tenant/company, account-ownership, exact-period, and optional exact-scope
-constraints. A successful `StatementImportCommitResultDto` now also carries
+constraints. An explicit partial commit sends the retained `reviewId` and preview's
+`quarantineToken` and returns `status: Quarantined`. Submit `retryReviewId` for the original
+quarantine on both the repaired preview and its commit. A completed import also carries
 `statementReconciliationReportWorkflowId`, `statementReconciliationReportStatusRoute`,
 `operationsWorkflowId`, and `accountingScope`. The route returns an error instead of raw-import
 success when the workflow, exact accounting authority, Operations Continuity link, or canonical

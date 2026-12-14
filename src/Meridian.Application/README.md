@@ -11,6 +11,11 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+Cross-source historical reconciliation requires a known common price basis before comparing
+prices or volumes. Missing basis evidence and raw/adjusted mismatches block closure while
+retaining each original observation. Equal numbers alone cannot certify comparable prices.
+Focused coverage: `CrossSourceBackfillReconciliationServiceTests`, `CrossProviderSimulationTests`.
+
 The JSONL pipeline and scheduled retention resolve the same disposition assessor. Maintenance
 requires working-set and strategy-history coverage. A host missing the workstation source preserves
 candidates. A pipeline without maintenance services does not start automatic removal.

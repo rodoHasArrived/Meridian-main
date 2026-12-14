@@ -1,11 +1,11 @@
 {
-  "total_files": 1182,
+  "total_files": 1183,
   "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:31ac451fba17410ce66884534e06142052d7cdd9f4fabe40c691ecf0f18d9541",
+  "signal_digest": "sha256:e3719ae25e14e2f03dc0652ea11ca0642ce7cdfec245e2cb286f052c9d2740f6",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2198,6 +2198,13 @@
     },
     {
       "path": "docs/development/provider-implementation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/provider-simulation-certification.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

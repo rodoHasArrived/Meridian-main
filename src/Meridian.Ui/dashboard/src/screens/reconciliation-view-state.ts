@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useHref, useLocation, useNavigate } from "react-router-dom";
 
-export type ReconciliationQueueStatus = "all" | "Open" | "InReview" | "Resolved" | "Dismissed" | "SignedOff";
+export const reconciliationStatusFilters = ["all", "Active", "Mine", "Open", "InReview", "Resolved", "Dismissed", "SignedOff"] as const;
+export type ReconciliationQueueStatus = (typeof reconciliationStatusFilters)[number];
 export type ReconciliationQueueSort = "default" | "oldest" | "newest" | "severity";
 
 export interface ReconciliationSelectionState {
@@ -24,7 +25,7 @@ const queryKeys = {
 } as const;
 export const RECONCILIATION_VIEW_QUERY_KEYS = Object.values(queryKeys);
 /** The break queue's hideable columns (C4); hidden ones travel in the link so saved views keep them. */
-export const RECONCILIATION_QUEUE_HIDEABLE_COLUMNS = ["category", "owner", "updated", "source"] as const;
+export const RECONCILIATION_QUEUE_HIDEABLE_COLUMNS = ["category", "owner", "updated", "source", "caseId", "account", "age", "detected", "unit", "sla", "slaDue", "followUp"] as const;
 const scopeKeys = ["fundAccountId", "fundId", "fundProfileId", "entityId", "companyId", "organizationId",
   "symbol", "runId", "provider", "from", "to", "date", "asOf"];
 
@@ -37,7 +38,7 @@ export function readReconciliationViewState(search: string) {
     selectedBreakId: params.get(queryKeys.selectedBreakId)?.trim() || null,
     comparisonBreakId: params.get(queryKeys.comparisonBreakId)?.trim() || null,
     queueSearch: params.get(queryKeys.queueSearch) ?? "",
-    queueStatus: (["Open", "InReview", "Resolved", "Dismissed", "SignedOff"].includes(status ?? "") ? status : "all") as ReconciliationQueueStatus,
+    queueStatus: reconciliationStatusFilters.find((value) => value === status) ?? "all",
     queueSort: (["oldest", "newest", "severity"].includes(sort ?? "") ? sort : "default") as ReconciliationQueueSort,
     hiddenColumns: RECONCILIATION_QUEUE_HIDEABLE_COLUMNS.filter((id) => (params.get(queryKeys.hiddenColumns) ?? "").split(",").includes(id)) as string[],
     scopeKey: JSON.stringify(scopeKeys.map((key) => params.get(key)))
