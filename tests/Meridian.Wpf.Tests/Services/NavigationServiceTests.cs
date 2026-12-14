@@ -637,6 +637,13 @@ public sealed class NavigationServiceTests : IDisposable
             service.FindSwitchedOffBackTarget([Entry("TradingHours"), Entry("LiveData")]).Should().BeNull();
             service.FindSwitchedOffBackTarget([Entry("LiveData")]).Should().BeNull("there is no page to go back to");
 
+            service.IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode.Forward, "TradingHours")
+                .Should().BeTrue("the frame can restore content without a matching breadcrumb");
+            service.IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode.Back, "TradingHours").Should().BeTrue();
+            service.IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode.Back, "LiveData").Should().BeFalse();
+            service.IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode.New, "TradingHours").Should().BeFalse();
+            service.IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode.Forward, null).Should().BeFalse();
+
             var raised = 0;
             service.PageAvailabilityChanged += (_, _) => raised++;
             gate.Publish(new Meridian.Core.Config.CapabilityChangedEvent(Meridian.Core.Config.FeatureCapabilityCatalog.TradingHoursKey, true));

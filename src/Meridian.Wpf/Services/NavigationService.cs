@@ -147,15 +147,41 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
 
     public void Initialize(Frame frame, WorkspaceChromePresentationMode presentationMode)
     {
-        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
+        ArgumentNullException.ThrowIfNull(frame);
+        if (_frame is not null)
+        {
+            _frame.Navigating -= OnFrameNavigating;
+        }
+        _frame = frame;
+        _frame.Navigating += OnFrameNavigating;
         _presentationMode = presentationMode;
     }
+
+    // The frame journal can differ from the breadcrumbs after type-based navigation
+    // or a refused page. Check the actual retained content on Back and Forward.
+    private void OnFrameNavigating(object sender, System.Windows.Navigation.NavigatingCancelEventArgs e)
+    {
+        if (ReferenceEquals(e.Navigator, _frame) &&
+            IsHiddenHistoryPage(e.NavigationMode, GetContentPageTag(e.Content)))
+        {
+            e.Cancel = true;
+        }
+    }
+
+    internal bool IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode mode, string? pageTag)
+        => (mode is System.Windows.Navigation.NavigationMode.Back or System.Windows.Navigation.NavigationMode.Forward)
+           && !string.IsNullOrWhiteSpace(pageTag)
+           && FindSwitchedOffCapability(ShellNavigationCatalog.GetCanonicalPageTag(pageTag)) is not null;
 
     /// <summary>
     /// Clears frame and DI state so WPF tests can start from a known navigation baseline.
     /// </summary>
     public void ResetForTests()
     {
+        if (_frame is not null)
+        {
+            _frame.Navigating -= OnFrameNavigating;
+        }
         _frame = null;
         _serviceProvider = null;
         _capabilitySubscription?.Dispose();
