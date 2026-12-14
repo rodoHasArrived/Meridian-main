@@ -117,7 +117,7 @@ loop Live market events arrive
 
     PaperGW -> PaperGW: SimulateFillAsync()\n[fire-and-forget background task]
     PaperGW -> PaperGW: Compute synthetic fill price\n(scaffold price for market orders,\nlimit price for limit orders)
-    PaperGW -> PaperGW: channel.WriteAsync(\nOrderStatusUpdate.Filled)
+    PaperGW -> PaperGW: channel.WriteAsync(\nExecutionReport.Filled)
     deactivate PaperGW
 end
 

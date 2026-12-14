@@ -317,8 +317,9 @@ field is unchanged. `ExecutionWriteEndpointsTests.ClosePositionByKey_*` covers e
 
 This removes a silent divergence; it adds no selection capability. Production paper books are
 constructed with the FIFO default, and carrying a lot identifier from the close request through the
-order to `ConsumeLots` remains open, as do the paper HIFO/SpecificId policy, Backtesting's FIFO
-fallback for a missing specific lot, and the unused `PositionLotSelector`. W10-LOT-002 stays open.
+order to `ConsumeLots` remains open, as do the paper HIFO/SpecificId policy, and Backtesting's FIFO
+fallback for a missing specific lot. The unused `PositionLotSelector` has since been removed (it had no
+production caller and ordered lots differently from the paper book). W10-LOT-002 stays open.
 
 Local regression evidence for [PR #3163](https://github.com/rodoHasArrived/Meridian-main/pull/3163):
 821 execution/shared-basis tests and the complete 417-test Backtesting project passed with zero

@@ -6,7 +6,6 @@ using Meridian.Execution.Interfaces;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
-using GatewayExecutionMode = Meridian.Execution.Models.ExecutionMode;
 
 namespace Meridian.Tests.Execution;
 
@@ -36,7 +35,6 @@ public sealed class OrderGatewayReadOnlyContractTests
             nameof(IOrderGateway.BrokerName),
             nameof(IOrderGateway.Capabilities),
             nameof(IOrderGateway.Mode),
-            nameof(IOrderGateway.StreamOrderUpdatesAsync),
             nameof(IOrderGateway.ValidateOrderAsync));
     }
 
@@ -72,24 +70,31 @@ public sealed class OrderGatewayReadOnlyContractTests
 
         await gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
         await gateway.DidNotReceive().CancelOrderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        // The OMS is the gateway stream's only consumer; the paper simulator hands each report to
+        // one reader, so a second reader would take resting-order fills away from the OMS.
+        gateway.DidNotReceive().StreamExecutionReportsAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task UnifiedExecutionView_StreamNeverReadsTheGatewayReportQueue()
+    public void Implementations_NeverReadTheGatewayReportStream()
     {
-        // The OMS is the gateway stream's only consumer; the paper simulator hands each report to
-        // one reader, so a second reader would take resting-order fills away from the OMS.
-        var gateway = Substitute.For<IExecutionGateway>();
-        gateway.GatewayId.Returns("paper");
-        var view = new OmsGovernedExecutionOrderGateway(gateway, () => null);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        // No view may hold a second reader on the broker's execution reports. Order state is
+        // observed from the OMS (IOrderManager, SubscribeOrderStateChanges), so a view type has no
+        // member that returns a stream of anything.
+        var implementations = typeof(OrderManagementSystem).Assembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IOrderGateway).IsAssignableFrom(type))
+            .ToArray();
 
-        var updates = new List<Meridian.Execution.Models.OrderStatusUpdate>();
-        await foreach (var update in view.StreamOrderUpdatesAsync(cts.Token))
-            updates.Add(update);
-
-        updates.Should().BeEmpty();
-        gateway.DidNotReceive().StreamExecutionReportsAsync(Arg.Any<CancellationToken>());
+        implementations.Should().Contain([typeof(OmsGovernedExecutionOrderGateway), typeof(BrokerageGatewayAdapter)]);
+        foreach (var implementation in implementations)
+        {
+            implementation
+                .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(method => method.ReturnType.IsGenericType
+                    && method.ReturnType.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+                .Select(method => method.Name)
+                .Should().BeEmpty($"{implementation.Name} must not stream order or execution events");
+        }
     }
 
     [Fact]
@@ -106,7 +111,7 @@ public sealed class OrderGatewayReadOnlyContractTests
         await using var sut = new BrokerageGatewayAdapter(CreateMockGateway());
 
         sut.BrokerName.Should().Be("Test Broker");
-        sut.Mode.Should().Be(GatewayExecutionMode.Live);
+        sut.Mode.Should().Be(ExecutionMode.Live);
         sut.Capabilities.Should().NotBeNull();
     }
 
@@ -119,8 +124,37 @@ public sealed class OrderGatewayReadOnlyContractTests
         var result = await sut.ValidateOrderAsync(MarketBuy());
 
         result.IsValid.Should().BeTrue();
+        _ = sut.BrokerName;
+        _ = sut.Mode;
+        _ = sut.Capabilities;
         await gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
         await gateway.DidNotReceive().CancelOrderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        gateway.DidNotReceive().StreamExecutionReportsAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void ExecutionMode_HasOneDefinitionWithPinnedNamesAndNumbers()
+    {
+        // The view, the gateways and the OMS share Meridian.Execution.Sdk.ExecutionMode. Its
+        // numbers reach GET /api/execution/capabilities, whose options write enums as numbers,
+        // so reordering the enum would silently relabel live as simulation for a reader.
+        Enum.GetValues<ExecutionMode>().Select(mode => (mode.ToString(), (int)mode)).Should().Equal(
+            ("Paper", 0), ("Live", 1), ("Simulation", 2));
+        typeof(OrderManagementSystem).Assembly.GetTypes()
+            .Where(type => type.IsEnum && type.Name is nameof(ExecutionMode) or "OrderStatus")
+            .Should().BeEmpty("the execution assembly must not redeclare the Sdk's mode or order status");
+    }
+
+    [Fact]
+    public async Task LiveView_CapabilitiesSerializeTheLiveModeAsItsSdkNumber()
+    {
+        await using var sut = new BrokerageGatewayAdapter(CreateMockGateway());
+
+        using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(
+            sut.Capabilities, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+
+        json.RootElement.GetProperty("supportedExecutionModes").EnumerateArray()
+            .Select(mode => mode.GetInt32()).Should().Equal(1);
     }
 
     [Fact]
@@ -140,7 +174,7 @@ public sealed class OrderGatewayReadOnlyContractTests
 
         view.Should().BeOfType<BrokerageGatewayAdapter>();
         view.BrokerName.Should().Be("Test Broker");
-        view.Mode.Should().Be(GatewayExecutionMode.Live);
+        view.Mode.Should().Be(ExecutionMode.Live);
         await gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
     }
 

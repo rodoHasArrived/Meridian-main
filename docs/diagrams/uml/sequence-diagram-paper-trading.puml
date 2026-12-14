@@ -97,7 +97,7 @@ Portfolio --> Gateway: fill recorded
 deactivate Portfolio
 
 Gateway -> Gateway: Remove order from _workingOrders
-Gateway -> Gateway: channel.WriteAsync(\nOrderStatusUpdate {\n  orderId,\n  status: Filled,\n  filledQty: request.Quantity,\n  averagePrice: fillPrice,\n  updatedAt: UtcNow\n})
+Gateway -> Gateway: channel.WriteAsync(\nExecutionReport {\n  orderId,\n  status: Filled,\n  filledQty: request.Quantity,\n  averagePrice: fillPrice,\n  updatedAt: UtcNow\n})
 note right: Uses EventPipelinePolicy\n.CompletionQueue channel\n(Wait mode, 500 capacity)
 
 deactivate Gateway
@@ -105,7 +105,7 @@ deactivate Gateway
 ' ==================== ORDER STATUS NOTIFICATION ====================
 == Order Status Notification ==
 
-Gateway -> OMS: (OrderStatusUpdate streamed via IAsyncEnumerable)
+Gateway -> OMS: (ExecutionReport streamed via IAsyncEnumerable)
 activate OMS
 
 OMS -> OMS: Dispatch to registered listeners
@@ -126,7 +126,7 @@ activate Gateway
 Gateway -> Gateway: _workingOrders.Remove(orderId, out request)
 
 alt Order found
-    Gateway -> Gateway: channel.WriteAsync(\nOrderStatusUpdate {\n  status: Cancelled\n})
+    Gateway -> Gateway: channel.WriteAsync(\nExecutionReport {\n  status: Cancelled\n})
     Gateway --> ExecCtx: true (cancelled)
 else Order not found (already filled)
     Gateway --> ExecCtx: false (not found)
