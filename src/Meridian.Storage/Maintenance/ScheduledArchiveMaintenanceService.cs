@@ -875,10 +875,12 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
 
         var totalMigrated = 0;
         var totalFailed = 0;
+        var totalSkipped = 0;
         long bytesSaved = 0;
         long bytesProcessed = 0;
 
         var failureErrors = new ConcurrentBag<string>();
+        var skippedReasons = new ConcurrentBag<string>();
 
         var migrationOptions = new MigrationOptions(
             DeleteSource: options.DeleteSourceAfterMigration,
@@ -913,6 +915,17 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
 
                 Interlocked.Add(ref bytesProcessed, result.BytesProcessed);
 
+                // A partition a research working set sealed (or whose sealing is unknown) is kept in
+                // place on purpose: neither migrated nor failed.
+                if (result.Skipped is { Count: > 0 } kept)
+                {
+                    Interlocked.Add(ref totalSkipped, kept.Count);
+                    foreach (var item in kept)
+                        skippedReasons.Add($"Kept {item.SourcePath}: {item.Reason}");
+                    if (result.Success && result.FilesProcessed <= kept.Count)
+                        return;
+                }
+
                 if (result.Success)
                 {
                     Interlocked.Increment(ref totalMigrated);
@@ -936,13 +949,20 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
             execution.LogMessages.AddRange(failureErrors.Take(100));
         }
 
+        if (!skippedReasons.IsEmpty)
+        {
+            execution.LogMessages.AddRange(skippedReasons.Take(100));
+        }
+
         return new MaintenanceResult
         {
             Success = totalFailed == 0,
-            Summary = $"Tier migration: migrated {totalMigrated} files, saved {bytesSaved / 1024.0 / 1024.0:F2} MB",
+            Summary = totalSkipped == 0
+                ? $"Tier migration: migrated {totalMigrated} files, saved {bytesSaved / 1024.0 / 1024.0:F2} MB"
+                : $"Tier migration: migrated {totalMigrated} files, kept {totalSkipped} sealed by research working sets, saved {bytesSaved / 1024.0 / 1024.0:F2} MB",
             TotalFiles = incrementalActions.Count,
             FilesProcessed = totalMigrated,
-            FilesSkipped = 0,
+            FilesSkipped = totalSkipped,
             FilesFailed = totalFailed,
             TotalBytesScanned = bytesProcessed,
             BytesSaved = bytesSaved,

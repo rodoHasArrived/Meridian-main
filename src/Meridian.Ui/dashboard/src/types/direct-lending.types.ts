@@ -192,3 +192,76 @@ export interface LoanObligationFulfillment {
   warnings: string[];
   generatedAt: string;
 }
+
+/**
+ * Mirrors `LoanObligationAgendaDto` in
+ * `src/Meridian.Contracts/DirectLending/LoanObligationAgendaDtos.cs`: every loan's obligation view
+ * placed on one dated list. Totals are per component and currency and never combine currencies. A
+ * loan whose obligations could not be established is listed in `loans`, never counted as zero.
+ */
+export type LoanObligationAgendaAttention = "PastDue" | "DueToday" | "DueSoon" | "Covered" | "Scheduled" | (string & {});
+
+export interface LoanObligationAgendaItem {
+  loanId: string;
+  facilityName?: string | null;
+  projectionRunId: string;
+  loanTermsVersion: number;
+  projectedCashFlowId: string;
+  flowSequenceNumber: number;
+  flowType: string;
+  component: string;
+  dueDate: string;
+  currency: string;
+  expectedAmount: number;
+  attributedAmount: number;
+  outstandingAmount: number;
+  fulfillmentStatus: LoanObligationFulfillmentStatus;
+  timingStatus: LoanObligationTimingStatus;
+  daysPastDue: number;
+  daysLate?: number | null;
+  priorExpectedAmount?: number | null;
+  receiptCount: number;
+  attention: LoanObligationAgendaAttention;
+}
+
+export interface LoanObligationAgendaTotal {
+  component: string;
+  currency: string;
+  loanCount: number;
+  obligationCount: number;
+  expectedAmount: number;
+  attributedAmount: number;
+  outstandingAmount: number;
+  pastDueOutstandingAmount: number;
+  excessAmount: number;
+}
+
+export interface LoanObligationAgendaLoan {
+  loanId: string;
+  facilityName?: string | null;
+  loanStatus: string;
+  viewStatus: LoanObligationViewStatus | "ReadFailed";
+  statusDetail: string;
+  basis?: LoanObligationProjectionBasis | null;
+  obligationCount: number;
+  pastDueCount: number;
+  unattributedReceiptCount: number;
+  possibleDuplicateReceiptCount: number;
+  retiredObligationCount: number;
+  reconciliation?: LoanObligationReconciliationContext | null;
+  warnings: string[];
+}
+
+export interface LoanObligationAgenda {
+  asOf: string;
+  horizonDays: number;
+  dueSoonDays: number;
+  status: LoanObligationViewStatus;
+  statusDetail: string;
+  attributionMethod: string;
+  items: LoanObligationAgendaItem[];
+  totals: LoanObligationAgendaTotal[];
+  loans: LoanObligationAgendaLoan[];
+  warnings: string[];
+  generatedAt: string;
+}

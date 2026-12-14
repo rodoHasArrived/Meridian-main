@@ -19,6 +19,7 @@ public partial class RetentionAssurancePage : Page
     private readonly WpfServices.RetentionAssuranceService _retentionService;
     private readonly WpfServices.LoggingService _loggingService;
     private readonly RetentionAssuranceViewModel _viewModel;
+    private readonly MarketDataLifecycleWorkspace _hostLifecycle;
     private readonly ObservableCollection<LegalHoldItem> _legalHolds = new();
     private readonly ObservableCollection<AuditReportItem> _auditReports = new();
 
@@ -31,6 +32,11 @@ public partial class RetentionAssurancePage : Page
         _viewModel = new RetentionAssuranceViewModel(new RetentionAssuranceClient(_retentionService));
         _viewModel.CleanupCompleted += (_, _) => LoadAuditReports();
         DataContext = _viewModel;
+
+        // The host lifecycle card binds to the shared workspace, which reads the same
+        // /api/storage/lifecycle endpoints as the browser's Market-data retention safety panel.
+        _hostLifecycle = new MarketDataLifecycleWorkspace(new MarketDataLifecycleClient());
+        HostLifecycleCard.DataContext = _hostLifecycle;
 
         LegalHoldsList.ItemsSource = _legalHolds;
         AuditReportsList.ItemsSource = _auditReports;
@@ -47,6 +53,7 @@ public partial class RetentionAssurancePage : Page
         LoadConfiguration();
         LoadAuditReports();
         await RefreshLegalHoldsAsync();
+        await _hostLifecycle.RefreshAsync();
     }
 
     private async System.Threading.Tasks.Task RefreshLegalHoldsAsync()

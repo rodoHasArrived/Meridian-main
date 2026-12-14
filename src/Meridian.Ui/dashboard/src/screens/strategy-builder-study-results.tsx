@@ -1,7 +1,7 @@
 // What each research study returned: the sweep's combinations and two-parameter heatmap, the
 // walk-forward's out-of-sample totals and windows, and the cost ladder with its breakeven. Every
 // response's error, validation findings and warnings are shown the way the single backtest shows them.
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ChartCard, EquityCurve } from "@/components/charts";
 import { MetricTile } from "@/components/data/metric-tile";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -9,13 +9,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { LocalDateText } from "@/components/ui/local-date-text";
-import { formatCount, formatDecimal, pluralizeCount } from "@/lib/format";
+import { formatCount, formatCountOfTotal, formatDecimal, pluralizeCount } from "@/lib/format";
 import type {
   StrategyBuilderCostSensitivityResponse,
   StrategyBuilderSweepResponse,
   StrategyBuilderValidation,
+  StrategyBuilderWalkForwardDiagnostics,
+  StrategyBuilderWalkForwardEvidence,
   StrategyBuilderWalkForwardResponse
 } from "@/types";
+import { DatasetScope } from "@/screens/strategy-builder-source-impact";
 import { SweepHeatmap, WalkForwardBars } from "@/screens/strategy-builder-charts";
 import { SECURITY_MASTER_UNAVAILABLE_TITLE, STUDY_STALE_DETAIL, STUDY_STALE_TITLE } from "@/screens/strategy-builder-screen.copy";
 import { formatAmount, formatShare, formatTradeReturn, NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
@@ -35,6 +38,8 @@ import {
   formatParameterValue,
   objectiveLabel,
   sweepParameterNames,
+  windowStatus,
+  reviewAmount,
   type CostRow,
   type NeighbourRow,
   type SweepRow,
@@ -224,8 +229,57 @@ export function SweepResults({ result, stale, onApply }: {
 // --- Walk-forward ---
 
 export function WalkForwardResults({ result, stale }: { result: StrategyBuilderWalkForwardResponse; stale: boolean }) {
-  const rows = useMemo(() => buildWalkForwardRows(result), [result]);
-  const objective = result.objective;
+  return (
+    <div className="min-w-0 space-y-4" data-testid="strategy-builder-walk-forward-results">
+      <StudyNotices subject="walk-forward study" error={result.error} validation={result.validation} completed={Array.isArray(result.windows)}
+        stale={stale} warnings={result.warnings} />
+      {Array.isArray(result.windows) && <WalkForwardAnalysis result={result} />}
+    </div>
+  );
+}
+
+const chartPageSize = 12;
+function WindowCoverage({ study }: { study: StrategyBuilderWalkForwardDiagnostics }) {
+  const strongest = study.windows.find((window) => window.index === study.strongestIndex);
+  return (
+    <section className="min-w-0 space-y-1 text-sm leading-6" aria-label="Test window coverage">
+      <h4 className="font-semibold">{objectiveLabel(study.basis)} · {formatCountOfTotal(study.measuredWindows, study.windows.length, "window")} measured · {formatCount(study.positiveWindows)} positive</h4>
+      {!study.complete ? (
+        <p className="text-warning">Incomplete coverage. Totals below include only available observations for each measure. See the window table for gaps.</p>
+      ) : (
+        <p className="tabular-nums">
+          Total {reviewAmount(study.total)}.{" "}
+          {strongest && study.withoutStrongest != null ? (
+            <>Without the strongest test period (<LocalDateText value={strongest.testFrom} /> to <LocalDateText value={strongest.testTo} />) the total is {reviewAmount(study.withoutStrongest)}.
+              {study.dependsOnStrongest && <strong className="text-warning"> The gain depends on that period.</strong>}</>
+          ) : "At least two measured windows are needed to omit one."}
+        </p>
+      )}
+      <p className="text-xs leading-5 text-muted-foreground">
+        Measured windows can still lack data for individual instruments or days. Missing results are excluded, never counted as zero.
+        {" "}Amounts use simulated account units. Each window starts fresh. The totals add results without compounding.
+        {" "}Omitting one period keeps the other selections fixed and does not test statistical significance.
+      </p>
+      <DatasetScope identity={study.datasetIdentity} />
+    </section>
+  );
+}
+
+/** Saved and current studies share the server's review basis, including any missing comparisons. */
+export function WalkForwardAnalysis({ result }: { result: StrategyBuilderWalkForwardResponse | StrategyBuilderWalkForwardEvidence }) {
+  const diagnostics = result.diagnostics;
+  const retained = typeof result.windows === "number";
+  const closedTrades = diagnostics && result.outOfSampleNetPnl == null ? null : result.outOfSampleClosedTrades;
+  const rows = useMemo(() => buildWalkForwardRows({
+    windows: Array.isArray(result.windows) ? result.windows : null,
+    diagnostics
+  }), [result.windows, diagnostics]);
+  const paired = useMemo(() => rows.filter(row => row.trainObjective != null && row.testObjective != null), [rows]);
+  const [page, setPage] = useState(0);
+  const lastPage = Math.max(0, Math.ceil(paired.length / chartPageSize) - 1);
+  const current = Math.min(page, lastPage);
+  const start = current * chartPageSize;
+  const objective = result.objective === "RuleContribution" && diagnostics?.basis === "NetPnl" ? "NetPnl" : result.objective;
   const dropOff = describeDropOff(objective, result.meanTrainObjective, result.meanTestObjective);
 
   const columns = useMemo<DenseDataTableColumn<WalkForwardRow>[]>(() => [
@@ -242,63 +296,79 @@ export function WalkForwardResults({ result, stale }: { result: StrategyBuilderW
       id: "parameters", label: "Selected parameters",
       render: (row) => (row.parameters === null ? NOT_AVAILABLE : formatParameterSet(row.parameters) || "Definition as it is")
     },
+    ...(diagnostics ? [{ id: "omit", label: "Total without this window", numeric: true, sortValue: row => row.observation?.withoutWindow, render: row => reviewAmount(row.observation?.withoutWindow) } satisfies DenseDataTableColumn<WalkForwardRow>] : []),
     { id: "trainObjective", label: "Training objective", numeric: true, sortValue: (row) => row.trainObjective, render: (row) => formatObjective(objective, row.trainObjective) },
     { id: "testObjective", label: "Test objective", numeric: true, sortValue: (row) => row.testObjective, render: (row) => formatObjective(objective, row.testObjective) },
-    { id: "testRuleContribution", label: "Test rule contribution", numeric: true, sortValue: (row) => row.testRuleContribution, render: (row) => signed(row.testRuleContribution) },
-    { id: "testTrades", label: "Test closed trades", numeric: true, sortValue: (row) => row.testTrades, render: (row) => formatCount(row.testTrades) },
+    { id: "testRuleContribution", label: "Test rule contribution", numeric: true, sortValue: (row) => row.testRuleContribution, render: (row) => reviewAmount(row.testRuleContribution) },
+    ...(!retained ? [{
+      id: "testTrades", label: "Test closed trades", numeric: true,
+      sortValue: (row) => row.testTrades, render: (row) => formatCount(row.testTrades)
+    } satisfies DenseDataTableColumn<WalkForwardRow>] : []),
     {
-      id: "error", label: "Error",
+      id: "error", label: "Coverage",
       render: (row) => (
         <>
+          {row.observation && <span className="block">{windowStatus[row.observation.status]}</span>}
           <RunError>{row.error}</RunError>
-          {row.trainRunsFailed > 0 ? (
-            <span className="block whitespace-normal text-warning">{pluralizeCount(row.trainRunsFailed, "training run")} failed.</span>
-          ) : null}
+          {row.trainRunsFailed > 0 && <span className="block whitespace-normal text-warning">{pluralizeCount(row.trainRunsFailed, "training run")} failed.</span>}
         </>
       )
     }
-  ], [objective]);
+  ], [objective, retained, diagnostics]);
 
+  const coverageColumns = useMemo<DenseDataTableColumn<WalkForwardRow>[]>(() => [
+    { id: "days", label: "Test trading days", numeric: true, render: row => formatCount(row.observation?.tradingDays) },
+    { id: "netPnl", label: "Test net P&L", numeric: true, sortValue: row => row.observation?.netPnl, render: row => reviewAmount(row.observation?.netPnl) }
+  ], []);
+
+  if (retained && !diagnostics) {
+    return <div className="text-sm">
+      <p>Recorded net P&amp;L {reviewAmount(result.outOfSampleNetPnl)} · Rule contribution {reviewAmount(result.outOfSampleRuleContribution)}</p>
+      <p className="text-muted-foreground">This record lacks per-window evidence. Record a new walk-forward study to inspect coverage and dependence on individual periods.</p>
+    </div>;
+  }
   return (
-    <div className="min-w-0 space-y-4" data-testid="strategy-builder-walk-forward-results">
-      <StudyNotices subject="walk-forward study" error={result.error} validation={result.validation} completed={Array.isArray(result.windows)}
-        stale={stale} warnings={result.warnings} />
-      {Array.isArray(result.windows) ? (
-        <>
-          <section aria-label="Out-of-sample totals" className="min-w-0 space-y-2">
-            <h4 className="text-sm font-semibold text-foreground">Out of sample: the test periods together</h4>
-            <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))]">
-              <MetricTile label="Net P&L" value={signed(result.outOfSampleNetPnl ?? null)} tone={toneOf(result.outOfSampleNetPnl)}
-                ariaLabel={`Out-of-sample net P&L: ${signed(result.outOfSampleNetPnl ?? null)}`} />
-              <MetricTile label="Rule contribution" value={signed(result.outOfSampleRuleContribution ?? null)} tone={toneOf(result.outOfSampleRuleContribution)}
-                ariaLabel={`Out-of-sample rule contribution: ${signed(result.outOfSampleRuleContribution ?? null)}`} />
-              <MetricTile label="Closed trades" value={formatCount(result.outOfSampleClosedTrades)}
-                ariaLabel={`Out-of-sample closed trades: ${formatCount(result.outOfSampleClosedTrades)}`} />
-              <MetricTile label="Win rate" value={formatShare(result.outOfSampleWinRate)}
-                ariaLabel={`Out-of-sample win rate: ${formatShare(result.outOfSampleWinRate)}`} />
-            </div>
-          </section>
-          <section aria-label="Training against out of sample" className="min-w-0 space-y-2">
-            <h4 className="text-sm font-semibold text-foreground">Training against out of sample, by {objectiveLabel(objective)}</h4>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <MetricTile label="Mean training objective" value={formatObjective(objective, result.meanTrainObjective)}
-                ariaLabel={`Mean training objective: ${formatObjective(objective, result.meanTrainObjective)}`} />
-              <MetricTile label="Mean test objective" value={formatObjective(objective, result.meanTestObjective)}
-                tone={toneOf(result.meanTestObjective)}
-                ariaLabel={`Mean test objective: ${formatObjective(objective, result.meanTestObjective)}`} />
-            </div>
-            {dropOff ? <p className="text-sm leading-5 text-foreground" data-testid="strategy-builder-walk-forward-drop-off">{dropOff}</p> : null}
-            <p className="text-xs leading-5 text-muted-foreground">
-              Each window chooses the combination that scored best in its training period, then runs that combination on the test period
-              that follows. The training figure has the benefit of hindsight; the test figure does not. A large fall from one to the other
-              means the chosen parameters fitted the past more than they describe the strategy.
-            </p>
-            <WalkForwardBars rows={rows} objective={objective} />
-          </section>
-          <DenseDataTable ariaLabel="Walk-forward windows" columns={columns} rows={rows} getRowId={(row) => row.id}
-            emptyText="The study returned no windows." />
-        </>
-      ) : null}
+    <div className="min-w-0 space-y-4">
+      {diagnostics ? <WindowCoverage study={diagnostics} /> : <p className="text-sm text-warning">Review coverage and score pairing are unavailable for this study.</p>}
+      <section aria-label="Out-of-sample totals" className="min-w-0 space-y-2">
+        <h4 className="text-sm font-semibold text-foreground">Out of sample · observed test periods</h4>
+        <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))]">
+          <MetricTile label="Net P&L" value={reviewAmount(result.outOfSampleNetPnl)} tone={toneOf(result.outOfSampleNetPnl)}
+            ariaLabel={`Out-of-sample net P&L: ${reviewAmount(result.outOfSampleNetPnl)}`} />
+          <MetricTile label="Rule contribution" value={reviewAmount(result.outOfSampleRuleContribution)} tone={toneOf(result.outOfSampleRuleContribution)}
+            ariaLabel={`Out-of-sample rule contribution: ${reviewAmount(result.outOfSampleRuleContribution)}`} />
+          <MetricTile label="Closed trades" value={formatCount(closedTrades)}
+            ariaLabel={`Out-of-sample closed trades: ${formatCount(closedTrades)}`} />
+          <MetricTile label="Win rate" value={formatShare(result.outOfSampleWinRate)}
+            ariaLabel={`Out-of-sample win rate: ${formatShare(result.outOfSampleWinRate)}`} />
+        </div>
+      </section>
+      <section aria-label="Training against out of sample" className="min-w-0 space-y-2">
+        <h4 className="text-sm font-semibold text-foreground">Training against out of sample, by {objectiveLabel(objective)}</h4>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <MetricTile label="Mean training objective" value={formatObjective(objective, result.meanTrainObjective)}
+            ariaLabel={`Mean training objective: ${formatObjective(objective, result.meanTrainObjective)}`} />
+          <MetricTile label="Mean test objective" value={formatObjective(objective, result.meanTestObjective)}
+            tone={toneOf(result.meanTestObjective)}
+            ariaLabel={`Mean test objective: ${formatObjective(objective, result.meanTestObjective)}`} />
+        </div>
+        {dropOff ? <p className="text-sm leading-5 text-foreground" data-testid="strategy-builder-walk-forward-drop-off">{dropOff}</p> : null}
+        <p className="text-xs leading-5 text-muted-foreground">
+          {diagnostics && <>Both means use only windows with training and test scores ({formatCountOfTotal(diagnostics.pairedObjectives, diagnostics.windows.length, "window")}). </>}
+          Training selects the parameters with hindsight. Different period lengths or market conditions can also affect the scores.
+        </p>
+        {lastPage > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous score pairs</Button>
+            <span role="status" className="text-sm">Pairs {formatCount(start + 1)}–{formatCount(Math.min(start + chartPageSize, paired.length))} of {formatCount(paired.length)}</span>
+            <Button type="button" variant="outline" size="sm" disabled={current === lastPage} onClick={() => setPage(current + 1)}>Next score pairs</Button>
+          </div>
+        )}
+        {paired.length ? <WalkForwardBars rows={paired.slice(start, start + chartPageSize)} objective={objective} />
+          : <p className="text-sm text-muted-foreground">No window has both scores.</p>}
+      </section>
+      <DenseDataTable ariaLabel="Walk-forward windows" columns={diagnostics ? [...columns, ...coverageColumns] : columns}
+        rows={rows} getRowId={(row) => row.id} maxVisibleRows={25} emptyText="The study returned no windows." />
     </div>
   );
 }
