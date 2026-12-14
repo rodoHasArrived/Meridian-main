@@ -51,7 +51,7 @@ ROW_ALPACA = "| `Alpaca` (`alpaca`) | Yes | Yes | Yes | Yes | Yes | Yes | Broker
 
 class CheckProviderCapabilityMatrixTests(unittest.TestCase):
     def run_check(self, folders, rows, count=None):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             build(root, folders, rows, count)
             return module.check(root)
