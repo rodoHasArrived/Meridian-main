@@ -95,6 +95,19 @@ def _first_ring():
     return _sibling("meridian_impact_first_ring", "first_ring.py")
 
 
+_DELEGATE_CS = re.compile(r"\bdelegate\s+[^;(=){}]*?\b([A-Z]\w*)\s*(?:<[^>]*>)?\s*\(")
+
+
+def declared_names(root: Path, relative: str) -> tuple[set[str], set[str]]:
+    """first_ring.declared_names plus C# delegate types, which that shared scanner does not extract."""
+    keep, short = _first_ring().declared_names(root, relative)
+    path = root / relative
+    if path.suffix == ".cs" and path.is_file():
+        for name in _DELEGATE_CS.findall(_read(root, relative)):
+            (keep if len(name) >= 8 else short).add(name)
+    return keep, short
+
+
 def _overlap():
     return _sibling("meridian_impact_pr_overlap", "pr_overlap.py")
 
@@ -280,14 +293,13 @@ class Ownership:
         """Every type and F# module name the project in DIRECTORY compiles, linked inputs included (cached)."""
         if self._declared is None:
             self._declared = {}
-            first_ring = _first_ring()
             for relative in source_files(self.root):
                 if PurePosixPath(relative).suffix not in SOURCE_SUFFIXES or \
                         (relative in self.removed and relative not in self.linked):
                     continue
                 owner = self.of(relative)
                 if owner is not None:
-                    keep, short = first_ring.declared_names(self.root, relative)
+                    keep, short = declared_names(self.root, relative)
                     self._declared.setdefault(owner["path"], set()).update(keep | short)
         return self._declared.get(directory, set())
 
@@ -411,6 +423,11 @@ def removed_types(root: Path, paths: list[str], base: str | None) -> dict[str, l
                 gone_modules = {m for line in lines if line[0] == "-" for m in module.findall(line[1:])}
                 kept_modules = {m for line in lines if line[0] == "+" for m in module.findall(line[1:])}
                 names |= gone_modules - kept_modules
+            if source.endswith(".cs"):
+                lines = [line for line in diff.stdout.splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---")]
+                gone_delegates = {d for line in lines if line[0] == "-" for d in _DELEGATE_CS.findall(line[1:])}
+                kept_delegates = {d for line in lines if line[0] == "+" for d in _DELEGATE_CS.findall(line[1:])}
+                names |= gone_delegates - kept_delegates
             if names:
                 removed[source] = sorted(names)
     return removed
@@ -437,7 +454,6 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
     projects, titles, skills, warnings = load_navigation(root)
     graph = project_graph(root)
     ownership = Ownership(root, projects, graph)
-    first_ring = _first_ring()
     removed_by_file = removed_types(root, paths, base)
 
     changed: list[dict] = []
@@ -447,7 +463,7 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
                        and path.startswith("src/")]
     for path in changed_sources:
         owner = ownership.of(path)
-        keep, too_short = first_ring.declared_names(root, path)
+        keep, too_short = declared_names(root, path)
         names |= keep
         short |= too_short
         changed.append({"path": path, "project": owner["name"] if owner else None,
@@ -479,6 +495,11 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
             declaring.setdefault(name, set()).add(item["projectPath"] or "")
     for name in gone:
         declaring.setdefault(name, set())
+    # Removed from a changed file but still declared elsewhere in its project (a surviving partial):
+    # the type lives on in that project, so keep its owner for same-project and reference filtering.
+    for name, owners in removed_from.items():
+        if name not in gone:
+            declaring.setdefault(name, set()).update(owners)
 
     reach_by_owner = {owner: dependents(graph, owner) | {owner} for owner in owner_directories}
     ring: set[str] = set().union(*reach_by_owner.values()) - set(owner_directories) if owner_directories else set()

@@ -314,6 +314,35 @@ class GitChangeTests(SyntheticRepository):
         self.assertTrue(removed["removed"])
         self.assertEqual(removed["consumers"], {"Meridian.Wpf": ["src/Meridian.Wpf/ViewModels/Validate.cs"]})
 
+    def test_partial_surviving_outside_the_change_keeps_its_owner(self) -> None:
+        self.write(CONTRACT, "namespace Meridian.Contracts.Settlement;\n"
+                             "public sealed partial record SettlementInstructionDto(string Account, decimal Amount);\n")
+        self.write("src/Meridian.Contracts/Settlement/SettlementInstructionDto.More.cs",
+                   "namespace Meridian.Contracts.Settlement;\npublic sealed partial record SettlementInstructionDto;\n")
+        self.commit_all()
+        (self.root / CONTRACT).unlink()
+        entry = self.type_entry(impact.analyse(self.root, impact._plan().collect_changed_paths(self.root)),
+                                "SettlementInstructionDto")
+        self.assertFalse(entry["removed"])
+        self.assertNotIn("Meridian.Contracts", entry["consumers"])
+        self.assertEqual(sorted(entry["nameOnly"]), ["Synth.Storage"])
+        self.assertIn("Synth.Ledger", entry["consumers"])
+
+    def test_delegates_are_searched_when_changed_and_when_removed(self) -> None:
+        callback = "src/Meridian.Contracts/Settlement/SettlementCallback.cs"
+        self.write(callback, "namespace Meridian.Contracts.Settlement;\n"
+                             "public delegate Task<bool> SettlementCallback(SettlementInstructionDto dto);\n")
+        self.write("src/Meridian.Wpf/ViewModels/Callbacks.cs",
+                   "namespace Meridian.Wpf;\nclass Callbacks { SettlementCallback? Cb; }\n")
+        entry = self.type_entry(impact.analyse(self.root, [callback]), "SettlementCallback")
+        self.assertEqual(entry["consumers"], {"Meridian.Wpf": ["src/Meridian.Wpf/ViewModels/Callbacks.cs"]})
+        self.commit_all()
+        (self.root / callback).unlink()
+        removed = self.type_entry(impact.analyse(self.root, impact._plan().collect_changed_paths(self.root)),
+                                  "SettlementCallback")
+        self.assertTrue(removed["removed"])
+        self.assertIn("Meridian.Wpf", removed["consumers"])
+
     def test_analysis_leaves_the_working_tree_unchanged(self) -> None:
         self.commit_all()
         self.write("src/Synth.Ledger/Unrelated.cs", "namespace Synth.Ledger; // user work in progress\n")
