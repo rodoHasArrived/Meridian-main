@@ -1,6 +1,6 @@
 // Data basis for a research backtest: the live data root, or a sealed research working set that the
 // host re-verifies before the run reads it. A working-set run needs no provider or network connection
-// and reads the same bytes on every rerun; a live-data-root run may read different data later.
+// and checks the requested files against a manifest; a live-data-root run may read different data later.
 // The host is the only authority on whether a set can be read. The checks here only explain in
 // advance why it would refuse.
 import { useEffect, useId, useMemo, useState } from "react";
@@ -77,9 +77,9 @@ export function WorkingSetBasisField({ form, error, symbols, onFormChange }: {
         {selected ? (
           <>
             <p>
-              Frozen dataset <code className="font-mono" title={selected.datasetIdentity}>{shortIdentity(selected.datasetIdentity)}</code>:{" "}
-              {selected.symbols.join(", ")}, {describeCoverage(selected).text}. The host re-hashes the sealed files before the run and refuses it
-              if anything changed. No provider or network connection is needed.
+              Sealed manifest <code className="font-mono" title={selected.datasetIdentity}>{shortIdentity(selected.datasetIdentity)}</code>:{" "}
+              {selected.symbols.join(", ")}, {describeCoverage(selected).text}. The host checks the requested files against the manifest before the run and refuses it
+              if they differ. No provider or network connection is needed.
             </p>
             <p>Usage rights: {describeUsageRights(selected.usageRights)}. Corporate actions, dividends and Security Master records are not part of the seal.</p>
           </>
@@ -88,7 +88,7 @@ export function WorkingSetBasisField({ form, error, symbols, onFormChange }: {
         )}
         {state.kind === "loading" ? <p>Loading working sets…</p> : null}
         {state.kind === "failed" ? <p className="text-warning">{state.message}</p> : null}
-        {state.kind === "ready" && sets.length === 0 ? <p>No active working sets. Seal one in Data → Storage to rerun on identical data.</p> : null}
+        {state.kind === "ready" && sets.length === 0 ? <p>No active working sets. Seal one in Data → Storage to check the data before a rerun.</p> : null}
       </div>
       {unlisted ? (
         <p className="mt-1 text-xs leading-5 text-danger">
@@ -111,7 +111,7 @@ export function WorkingSetBasisField({ form, error, symbols, onFormChange }: {
   );
 }
 
-/** What the run read: a verified frozen dataset, or the live data root. */
+/** What the run read: a verified working set, or the live data root. */
 export function BacktestDataBasis({ evidence }: { evidence: ResearchWorkingSetEvidence | null | undefined }) {
   if (!evidence) {
     return (

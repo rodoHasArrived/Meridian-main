@@ -510,7 +510,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
             emptyText="No instruments were reported." />
         </section>
       ) : null}
-      <BacktestDataBasis evidence={result.workingSet} />
+      {result.summary ? <BacktestDataBasis evidence={result.workingSet} /> : null}
       {dataSources.length > 0 ? (
         <section aria-label="Where the bars came from" className="min-w-0 space-y-1" data-testid="strategy-builder-data-sources">
           <h4 className="text-sm font-semibold text-foreground">Where the bars came from</h4>

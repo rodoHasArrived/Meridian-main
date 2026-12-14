@@ -812,6 +812,7 @@ describe("StrategyBuilderScreen", () => {
     await user.click(run);
     const refusal = await screen.findByText("No stored daily bars for AAA between the chosen dates.");
     expect(refusal.closest("[role=alert]")).toHaveTextContent("The backtest did not complete");
+    expect(screen.queryByTestId("strategy-builder-run-data-basis")).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Backtest decisions" })).not.toBeInTheDocument();
 
     vi.mocked(runStrategyBuilderBacktest).mockRejectedValueOnce(new ApiError({ path: "/x", status: 403 }));

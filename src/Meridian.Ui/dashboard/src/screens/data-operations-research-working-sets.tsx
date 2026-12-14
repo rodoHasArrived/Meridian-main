@@ -2,8 +2,8 @@
  * Research working sets panel for Data → Storage assurance.
  *
  * A working set is a sealed, hash-identified selection of market data already stored on this host.
- * A research backtest can read one without a provider or network connection, and a rerun later reads
- * the same bytes or is refused. Before this panel, sealing, verifying and retiring were API-only.
+ * A research backtest can read one without a provider or network connection, after the host
+ * verifies the requested partitions. Before this panel, sealing, verifying and retiring were API-only.
  *
  * The host stays the authority: it hashes the files, decides integrity and keeps retired manifests as
  * evidence. Nothing here copies, exports or deletes market data, and no action is queued or retried
@@ -95,7 +95,7 @@ export function ResearchWorkingSetsPanel({ today = utcToday }: { today?: () => s
       setForm(EMPTY_SEAL_FORM);
       setNotice(
         `Sealed "${manifest.name}" (${manifest.workingSetId}): ${manifest.entries.length} partitions, dataset ${shortIdentity(manifest.datasetIdentity)}. ` +
-        "Retention keeps its data until it is retired."
+        "Keep a backup of the source files. The manifest records hashes only."
       );
       await refresh();
     } catch (reason) {
@@ -131,7 +131,7 @@ export function ResearchWorkingSetsPanel({ today = utcToday }: { today?: () => s
     try {
       const manifest = await retireResearchWorkingSet(retiring.workingSetId, built.reason);
       setRetiring(null);
-      setNotice(`Retired "${manifest.name}". Its manifest is kept as evidence; its data is subject to retention again and backtests can no longer read it.`);
+      setNotice(`Retired "${manifest.name}". Its manifest is kept as evidence; backtests can no longer select it.`);
       await refresh();
     } catch (reason) {
       setActionError(actionMessage(reason, "retire"));
@@ -151,9 +151,8 @@ export function ResearchWorkingSetsPanel({ today = utcToday }: { today?: () => s
           <div>
             <CardTitle id="research-working-sets-title">Research working sets</CardTitle>
             <CardDescription>
-              Frozen, hash-identified copies of the market data already stored on this host. A Strategy Builder backtest can read one
-              without a provider or network connection, and a rerun reads the same bytes or is refused. Sealing and verifying read stored
-              files only; nothing is downloaded, copied or exported.
+              A working set records hashes of market data stored on this host. Before a backtest, the host checks the requested
+              files for changes. Sealing leaves the files in place. Keep a separate backup to protect against changes or deletion.
             </CardDescription>
           </div>
           <PanelReload reload={refresh} failed={listing.kind === "failed"} what="research working sets" />

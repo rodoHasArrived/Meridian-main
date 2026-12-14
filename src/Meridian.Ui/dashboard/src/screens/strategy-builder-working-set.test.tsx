@@ -42,7 +42,7 @@ describe("Strategy Builder data basis", () => {
     expect(screen.getByText(LIVE_DATA_ROOT_NOTICE)).toBeInTheDocument();
   });
 
-  it("selects a frozen dataset, explains what the host would refuse and fills its dates on request", async () => {
+  it("selects a sealed manifest, explains what the host would refuse and fills its dates on request", async () => {
     api.getResearchWorkingSets.mockResolvedValue({ complete: true, problems: [], workingSets: [set] });
     const changes: BacktestForm[] = [];
     render(<Harness symbols={["AAPL", "NVDA"]} initial={{ ...createBacktestForm(), from: "2023-12-01", to: "2024-03-01" }} onChange={(form) => changes.push(form)} />);
@@ -50,7 +50,7 @@ describe("Strategy Builder data basis", () => {
     await screen.findByRole("option", { name: /Working set: large-cap-h1-2024/ });
     await userEvent.selectOptions(select, WS_ID);
 
-    expect(screen.getByText(/Frozen dataset/)).toBeInTheDocument();
+    expect(screen.getByText(/Sealed manifest/)).toBeInTheDocument();
     expect(screen.getByText("dddddddddddd")).toHaveAttribute("title", "d".repeat(64));
     const problems = screen.getByRole("list", { name: "Why the host would refuse this working set" });
     expect(within(problems).getByText("Not in the working set: NVDA.")).toBeInTheDocument();
