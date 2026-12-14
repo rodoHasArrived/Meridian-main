@@ -9,7 +9,7 @@ export type ArrangementFeeBasis = "FixedAmount" | "PercentOfOriginalPrincipal" |
 export type ArrangementPerspective = "Lender" | "Borrower";
 export type ArrangementDiagnosticSeverity = "Info" | "Warning" | "Unsupported" | "Error";
 export type ArrangementSupportLevel = "Supported" | "Partial" | "Unsupported" | "NotApplicable";
-export type ArrangementCashFlowComponent = "Interest" | "CapitalizedInterest" | "Principal" | "Fee";
+export type ArrangementCashFlowComponent = "Interest" | "CapitalizedInterest" | "Principal" | "Fee" | "RedemptionPremium";
 export const ARRANGEMENT_DAY_COUNTS = ["Actual360", "Actual365", "Thirty360", "ActualActualIsda", "ActualActualIcma"] as const;
 
 export interface FinancialArrangementTemplate {
@@ -23,6 +23,8 @@ export interface FinancialArrangementTemplate {
   limitations: string[];
 }
 
+/** Bermudan issuer call from the first call date at a clean price in percent of par; never assumed exercised. */
+export interface ArrangementCallProvision { firstCallDate: string; cleanPricePercentOfPar: string | number }
 export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
 export interface ArrangementRateFixing { resetDate: string; rate: string | number; source: string }
 export interface ArrangementFloatingRateTerms {
@@ -48,6 +50,7 @@ export interface FinancialArrangementDefinition {
   fixedRate?: string | number | null;
   floating?: ArrangementFloatingRateTerms | null;
   fees?: ArrangementFee[] | null;
+  calls?: ArrangementCallProvision[] | null;
   perspective?: ArrangementPerspective;
   schemaVersion?: number;
 }
@@ -82,6 +85,8 @@ export interface ArrangementCashFlowTotals {
   weightedAverageLifeYears: BondDecimal | null;
   firstPaymentDate: string | null;
   lastPaymentDate: string | null;
+  /** Present only for a hypothetical call scenario; included in totalPayments. */
+  redemptionPremium?: BondDecimal;
 }
 
 export interface FinancialArrangementPreview {
@@ -137,4 +142,76 @@ export interface FinancialArrangementComparisonRequest {
   discountRate?: string | number | null;
   discountRateUnit?: ArrangementRateUnit | null;
   rateScenario?: RateScenario;
+}
+
+export interface ArrangementCallScenarioRequest {
+  definition: FinancialArrangementDefinition;
+  asOfDate?: string | null;
+  exerciseDates?: string[] | null;
+  discountRate?: string | number | null;
+  discountRateUnit?: ArrangementRateUnit | null;
+}
+
+export interface ArrangementCallScenario {
+  scenarioId: string;
+  exerciseDate: string | null;
+  callEntryStartDate: string | null;
+  callPricePercentOfPar: BondDecimal | null;
+  cashFlows: ArrangementCashFlowLine[];
+  totals: ArrangementCashFlowTotals;
+  presentValue: BondDecimal | null;
+  effectiveAnnualRate: BondDecimal | null;
+  interestDeltaVsMaturity: BondDecimal | null;
+  totalPaymentsDeltaVsMaturity: BondDecimal | null;
+  engineOutputHash: string;
+  isHypothetical: boolean;
+  isConfirmedRedemption: boolean;
+}
+
+/** The to-maturity base case beside each hypothetical call; never option value or a confirmed redemption. */
+export interface FinancialArrangementCallScenarios {
+  definitionHash: string;
+  asOfDate: string;
+  discountRateFraction: BondDecimal | null;
+  methodology: string;
+  toMaturity: ArrangementCallScenario | null;
+  calls: ArrangementCallScenario[];
+  lowestEffectiveRateScenarioId: string | null;
+  diagnostics: ArrangementDiagnostic[];
+  isHypothetical: boolean;
+  isOptionValue: boolean;
+  isFairValue: boolean;
+  grantsTransactionAuthority: boolean;
+}
+
+export type ArrangementFixingStatus = "Observed" | "MissingObservation" | "ForwardCurveAvailable" | "ForwardCurveRequired";
+
+export interface ArrangementFixingRequirement {
+  periodId: string;
+  accrualStart: string;
+  accrualEnd: string;
+  paymentDate: string;
+  resetDate: string;
+  status: ArrangementFixingStatus;
+  observedRate: BondDecimal | null;
+  source: string | null;
+  allInRateFraction: BondDecimal | null;
+  boundApplied: string | null;
+  paymentInView: boolean;
+  reason: string;
+}
+
+/** Every reference-rate observation a floating arrangement needs; zero is never substituted. */
+export interface FinancialArrangementFixingInventory {
+  definitionHash: string;
+  asOfDate: string;
+  indexName: string | null;
+  methodology: string;
+  requirements: ArrangementFixingRequirement[];
+  unusedFixings: ArrangementRateFixing[];
+  diagnostics: ArrangementDiagnostic[];
+  observedCount: number;
+  missingObservationCount: number;
+  forwardCurveRequiredCount: number;
+  complete: boolean;
 }
