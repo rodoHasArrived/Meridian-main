@@ -3,12 +3,83 @@ using FluentAssertions;
 using Meridian.Application.SecurityMaster.CorporateActions;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage.SecurityMaster;
+using Meridian.Tests.Infrastructure.Providers;
+using Meridian.Tests.TestHelpers;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.SecurityMaster;
 
 public sealed partial class CorporateActionIngestOrchestratorTests
 {
+    [Fact]
+    public async Task FinnhubCorrections_KeepSyntheticIdentityAndChangeVersionWithoutAuthorizingAccounting()
+    {
+        var id = Guid.NewGuid();
+        const string row = """{"symbol":"ACME","date":"2024-01-02","amount":0.375,"adjustedAmount":0.125,"declarationDate":"2023-12-15"}""";
+        var original = await StageFinnhubAsync(id, row);
+        var correction = await StageFinnhubAsync(id, row.Replace("0.125", "0.25"));
+
+        original.ProviderIdentity.SourceEventId.Should().StartWith("evidence-");
+        correction.ProviderIdentity.SourceEventId.Should().Be(original.ProviderIdentity.SourceEventId);
+        correction.ProviderIdentity.SourceEventVersion.Should().NotBe(original.ProviderIdentity.SourceEventVersion);
+        correction.ClaimedEconomicFingerprint.Should().Be(original.ClaimedEconomicFingerprint);
+        correction.ProposedAction.DividendPerShare.Should().Be(0.375m);
+        correction.ProposedAction.Currency.Should().BeNull();
+        correction.ProposedAction.SourceEvidence!.ReportedTerms!.AdjustedAmount.Should().Be(0.25m);
+        correction.SupersedesProposalId.Should().BeNull();
+
+        var store = Substitute.For<ICorporateActionOperationsStore>();
+        store.RecordSourceProposalAsync(Arg.Any<CorporateActionSourceProposalDto>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<CorporateActionSourceProposalDto>());
+        var proposal = await new CorporateActionOperationsService(store).RecordSourceProposalAsync(correction);
+
+        proposal.State.Should().Be(CorporateActionSourceProposalStates.ReviewRequired);
+        proposal.ActionAvailability!.CanAccept.Should().BeFalse();
+        proposal.AcceptedCorporateActionId.Should().BeNull();
+        proposal.InitialCaseId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FinnhubWrongSecurity_WithholdsValidCompanionFamilyFromDurableIngest()
+    {
+        using var handler = new StubHttpMessageHandler(request => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("/split", StringComparison.Ordinal)
+                ? """[{"symbol":"OTHER","date":"2024-01-02","fromFactor":1,"toFactor":2}]"""
+                : """[{"symbol":"ACME","date":"2024-01-02","amount":0.375}]""")
+        });
+        var orchestrator = CreateDurableOrchestrator(Guid.NewGuid(), out var recorded,
+            FinnhubCorporateActionProviderTests.CreateSut(handler));
+
+        var result = await orchestrator.IngestAsync(new CorporateActionIngestRequest(MinimumSourcesToApply: 1));
+
+        recorded.Should().BeEmpty();
+        result.Applied.Should().Be(0);
+        result.Staged.Should().Be(0);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("splits:symbol-mismatch");
+    }
+
+    private static async Task<RecordCorporateActionSourceProposalRequestDto> StageFinnhubAsync(Guid id, string row)
+    {
+        using var handler = new StubHttpMessageHandler(request => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("/split", StringComparison.Ordinal)
+                ? "[]" : $"[{row}]")
+        });
+        var orchestrator = CreateDurableOrchestrator(id, out var recorded,
+            FinnhubCorporateActionProviderTests.CreateSut(handler));
+
+        var result = await orchestrator.IngestAsync(new CorporateActionIngestRequest(MinimumSourcesToApply: 1));
+
+        result.Errors.Should().BeEmpty();
+        result.Applied.Should().Be(0);
+        result.Staged.Should().Be(1);
+        result.Proposals.Should().ContainSingle().Which.AutoApplied.Should().BeFalse();
+        return recorded.Should().ContainSingle().Which;
+    }
+
     [Fact]
     public async Task IngestAsync_TypedMergerPreservesTermsAndRawEvidenceWithoutInferringCurrencyOrAcceptance()
     {
