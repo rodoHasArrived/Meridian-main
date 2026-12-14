@@ -52,7 +52,15 @@ export interface StatementImportRowOutcome {
 export interface StatementImportRowPage { rows: StatementImportReviewRow[]; totalRows: number; offset: number; limit: number }
 export interface StatementImportOutcomePage { rowOutcomes: StatementImportRowOutcome[]; totalRows: number; offset: number; limit: number }
 
+export interface StatementImportAccount {
+  accountId: string;
+  accountCode: string;
+  institution: string;
+}
+
 export interface StatementImportPreview {
+  quarantineToken?: string | null;
+  quarantinedRows?: number[];
   reviewId?: string | null;
   rows?: StatementImportReviewRow[];
   totalRows?: number;
@@ -117,6 +125,8 @@ export interface StatementActivityCompleteness {
 }
 
 export interface StatementImportCommitResult {
+  quarantinedRows?: number[];
+  retryReviewId?: string | null;
   reviewId?: string | null;
   rowOutcomes?: StatementImportRowOutcome[];
   outcomesRoute?: string | null;
@@ -349,6 +359,7 @@ export type StatementImportSourceKind = "broker" | "custodian";
 export type StatementFetchDatasets = "activity" | "positions" | "all";
 
 export interface StatementImportPreviewRequest {
+  retryReviewId?: string | null;
   toleranceProfileId?: string | null;
   file: File;
   connectorId?: string | null;
@@ -1977,6 +1988,7 @@ export type ReconciliationBreakMeasureKind = "Value" | "Quantity" | "CostBasis";
 export type ReconciliationBreakDisposition = "Resolved" | "Waived" | "Superseded";
 
 export interface ReconciliationBreakMeasure {
+  comparisonBasis?: string | null;
   kind: ReconciliationBreakMeasureKind;
   expected: number | null;
   actual: number | null;

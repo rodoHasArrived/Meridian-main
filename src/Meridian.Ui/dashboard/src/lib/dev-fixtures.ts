@@ -1069,7 +1069,7 @@ const fixtureOperatorInbox: OperatorInbox = {
       createdAt: "2026-04-28T18:15:00Z",
       runId: "run-42",
       fundAccountId: null,
-      auditReference: null,
+      auditReference: "run-42:cash",
       workspace: "Accounting",
       targetRoute: "/accounting/reconciliation",
       targetPageTag: "FundReconciliation"
@@ -5924,6 +5924,7 @@ const fixtures = {
     unavailableReason: "Seeded read-only inbox. Use a configured shared host for durable triage actions.",
     items: fixtureOperatorInbox.items.map(item => ({
       ...item, ownerId: null, dueAt: null, version: 0, sourceVersion: null,
+      breakId: item.kind === "ReconciliationBreak" ? item.auditReference : null,
       acknowledgedAt: null, snoozedUntil: null, activity: [],
       capabilities: { canAssign: false, canAcknowledge: false, canSnooze: false,
         canUnsnooze: false, disabledReason: "Seeded read-only inbox; actions are unavailable in this preview." }
@@ -6058,6 +6059,9 @@ const fixtures = {
   [RECONCILIATION_API_ENDPOINTS.statementRuns]: fixtureStatementRuns,
   [RECONCILIATION_API_ENDPOINTS.calibrationSummary]: fixtureCalibrationSummary,
   [STATEMENT_CONNECTOR_API_ENDPOINTS.connectors]: fixtureStatementConnectors,
+  [STATEMENT_CONNECTOR_API_ENDPOINTS.importAccounts]: [
+    { accountId: fixtureOperationsContinuityWorkflow.fundAccountId, accountCode: "PA-DEMO", institution: "Alpaca" }
+  ],
   [STATEMENT_CONNECTOR_API_ENDPOINTS.mappingProfiles]: fixtureStatementMappingProfiles,
   [QUANT_API_ENDPOINTS.templates]: fixtureQuantTemplates,
   [QUANT_API_ENDPOINTS.parameters]: fixtureQuantParameters,

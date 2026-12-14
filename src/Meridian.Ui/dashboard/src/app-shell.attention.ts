@@ -162,8 +162,13 @@ function buildDecisionSignal(
   const items = buildAttentionItems(queue, inboxItems);
   // The one count rule: blocked and action items, excluding snoozed.
   const issueCount = items.filter(needsAttention).length;
-  const summary = summarizeStatusSignals(queue);
-  const worstSignal = summary.clear ? null : selectLeadingDecisionItem(workflowContinuity);
+  const activeIds = new Set(items.filter((item) => !item.snoozed).map((item) =>
+    item.source === "workspace" ? item.id : item.workspaceSignalId ?? `work-item:${item.id}`));
+  const activeQueue = queue.filter((item) => activeIds.has(item.id));
+  const summary = summarizeStatusSignals(activeQueue);
+  const worstSignal = summary.clear ? null : selectLeadingDecisionItem({
+    ...workflowContinuity, operatorFocusCommandItems: activeQueue, operatorFocusItems: activeQueue
+  });
   // A shared-inbox item leads only when it is strictly worse than every workspace signal, so the
   // pill and Today's headline keep naming the same decision otherwise.
   const worstInbox = items
@@ -213,7 +218,7 @@ function buildDecisionSignal(
         actionLabel: worstSignal!.actionLabel,
         // Counted unless it is informational, or its shared-inbox twin is snoozed.
         counted: items.some((item) => needsAttention(item)
-          && (item.id === worstSignal!.id || `work-item:${item.id}` === worstSignal!.id))
+          && (item.id === worstSignal!.id || item.workspaceSignalId === worstSignal!.id || `work-item:${item.id}` === worstSignal!.id))
       };
   const others = issueCount - (leading.counted ? 1 : 0);
   return {

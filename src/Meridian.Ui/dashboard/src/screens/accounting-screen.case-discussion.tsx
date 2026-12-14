@@ -7,6 +7,8 @@ import { FormRow } from "@/components/ui/form";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { formatDateTimeLabel } from "./accounting-screen.formatting";
 import { runReconciliationCaseworkCommand } from "./reconciliation-casework-command";
+import { caseCommandRestriction } from "./reconciliation-break-lifecycle";
+import { handoffDraft, handoffOwner, ReconciliationHandoffFields } from "./reconciliation-handoff";
 import type { ReconciliationBreakQueueItem, ReconciliationCaseworkCommand, ReconciliationCaseworkOperationResult } from "@/types";
 
 export interface CaseDiscussionServices {
@@ -21,8 +23,9 @@ const defaultServices: CaseDiscussionServices = {
 };
 
 /** Mutations use retained versions and the server-authenticated actor, never queue display names. */
-export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = defaultServices }: {
+export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = defaultServices, relatedCases }: {
   breakId: string;
+  relatedCases?: readonly ReconciliationBreakQueueItem[];
   onUpdated?: (item: ReconciliationBreakQueueItem) => void;
   services?: CaseDiscussionServices;
 }) {
@@ -32,6 +35,7 @@ export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = de
   const [note, setNote] = useState("");
   const [mentions, setMentions] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [handoff, setHandoff] = useState(() => handoffDraft());
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +49,7 @@ export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = de
     revision.current += 1;
     loadedFor.current = null;
     setItem(null); setPending(null); setError(null); setStatus(null); setBusy(false); setRequiresReload(false);
-    setNote(""); setMentions(""); setAssignee(""); setReason("");
+    setNote(""); setMentions(""); setAssignee(""); setHandoff(handoffDraft()); setReason(""); setReloadVersion(0);
     return () => { revision.current += 1; };
   }, [breakId, services]);
   useEffect(() => {
@@ -58,7 +62,10 @@ export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = de
       if (loaded.breakId !== breakId) throw new Error("The loaded case does not match the selected case.");
       loadedFor.current = breakId;
       setItem(loaded);
-      setAssignee(loaded.assigneeId ?? loaded.assignedTo ?? "");
+      if (!reloadVersion) {
+        setAssignee(loaded.assigneeId ?? loaded.assignedTo ?? "");
+        setHandoff(handoffDraft(loaded));
+      }
       setRequiresReload(false);
       setError(null);
     }).catch((failure: unknown) => {
@@ -75,8 +82,12 @@ export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = de
     setReloadVersion((value) => value + 1);
   }
 
+  const permission = item?.permittedCommands?.find((entry) => entry.action === "Assign");
+  const restriction = item ? caseCommandRestriction(item, "Assign") : null;
+  const canRoute = !!permission?.enabled && !!(assignee.trim() || handoff.team?.trim()) && !!reason.trim();
   async function submit(action: "AddComment" | "Assign") {
-    if (busy || requiresReload || !item || item.breakId !== breakId || item.version == null || (!pending && (action === "AddComment" ? !note.trim() : !assignee.trim() || !reason.trim()))) return;
+    if (busy || requiresReload || !item || item.breakId !== breakId || item.version == null || (!pending &&
+      (action === "AddComment" ? !note.trim() || restriction : !canRoute))) return;
     const current = revision.current;
     const command: ReconciliationCaseworkCommand = pending ?? {
       // Compatibility field only: the endpoint replaces Actor with the authenticated principal.
@@ -84,7 +95,7 @@ export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = de
       source: "browser-case-discussion", expectedVersion: item.version,
       ...(action === "AddComment"
         ? { note: note.trim(), mentions: [...new Set(mentions.split(",").map((value) => value.trim()).filter(Boolean))], visibility: "Internal" }
-        : { assignee: assignee.trim(), reason: reason.trim() })
+        : { assignee: assignee.trim() || null, handoff, reason: reason.trim() })
     };
     setPending(command); setBusy(true); setError(null); setStatus(null);
     try {
@@ -97,18 +108,21 @@ export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = de
         return;
       }
       if (outcome.kind !== "succeeded") {
-        setError(`${outcome.message}${outcome.kind === "refused" ? " Retry uses the same command identity; no case resolution is implied." : ""}`);
+        if (outcome.kind === "refused") setPending(null);
+        setError(outcome.message);
         return;
       }
       const updated = outcome.item;
-      setItem(updated); setPending(null); onUpdated?.(updated);
+      setItem({ ...updated, permittedCommands: updated.permittedCommands ?? item.permittedCommands,
+        assignmentOperators: updated.assignmentOperators ?? item.assignmentOperators });
+      setPending(null); onUpdated?.(updated);
       if (command.action === "AddComment") { setNote(""); setMentions(""); }
-      else setReason("");
+      else { setReason(""); setHandoff(handoffDraft(updated)); }
       setStatus(command.action === "AddComment" ? "Comment retained in case history." : "Assignment retained in case history.");
     } finally { if (revision.current === current) setBusy(false); }
   }
 
-  const editable = !busy && !pending && !requiresReload && item?.breakId === breakId && item.version != null;
+  const editable = !busy && !pending && !requiresReload && item?.breakId === breakId && item.version != null && !restriction;
   const comments = item?.comments ?? [];
   return (
     <details className="border-t border-border pt-3" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -118,7 +132,8 @@ export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = de
         {error ? <StatusBanner role="alert" tone="warning" title="Casework needs review" detail={error} /> : null}
         {status ? <p role="status" className="text-sm">{status}</p> : null}
         {item ? <>
-          <p className="text-sm text-muted-foreground">Owner: {item.assigneeDisplayName ?? item.assignedTo ?? "Unassigned"}. Discussion and acknowledgement do not resolve this case.</p>
+          <p className="text-sm text-muted-foreground">Owner: {handoffOwner(item)}. Discussion and acknowledgement do not resolve this case.</p>
+          {restriction ? <p role="status">{restriction}</p> : null}
           <ol aria-label="Retained case discussion" className="grid gap-3">
             {comments.map((comment) => <li key={comment.commentId} className="border-b border-border/60 pb-2 text-sm">
               <p className="font-medium">{comment.authorDisplayName || comment.authorId} · <time dateTime={comment.createdAt} className="whitespace-nowrap">{formatDateTimeLabel(comment.createdAt)}</time></p>
@@ -131,9 +146,12 @@ export function ReconciliationCaseDiscussion({ breakId, onUpdated, services = de
           <FormRow label="Comment" labelFor={`${id}-note`}><TextArea id={`${id}-note`} rows={2} className="min-h-20" value={note} disabled={!editable} onChange={(event) => setNote(event.target.value)} /></FormRow>
           <FormRow label="Mention operator IDs (comma separated)" labelFor={`${id}-mentions`}><Input id={`${id}-mentions`} value={mentions} disabled={!editable} onChange={(event) => setMentions(event.target.value)} /></FormRow>
           <Button size="sm" disabled={!editable || !note.trim()} disabledReason="Load a versioned case and enter a comment before submitting." onClick={() => void submit("AddComment")}>Add comment</Button>
-          <FormRow label="Assign to operator ID" labelFor={`${id}-assignee`}><Input id={`${id}-assignee`} value={assignee} disabled={!editable} onChange={(event) => setAssignee(event.target.value)} /></FormRow>
-          <FormRow label="Assignment reason" labelFor={`${id}-reason`}><Input id={`${id}-reason`} value={reason} disabled={!editable} onChange={(event) => setReason(event.target.value)} /></FormRow>
-          <Button size="sm" variant="outline" disabled={!editable || !assignee.trim() || !reason.trim()} disabledReason="Load a versioned case, name an operator and give an assignment reason." onClick={() => void submit("Assign")}>Assign case</Button>
+          {permission?.enabled ? <>
+            <ReconciliationHandoffFields item={item} relatedCases={relatedCases} assignee={assignee} setAssignee={setAssignee}
+              handoff={handoff} onChange={setHandoff} disabled={!editable} />
+            <FormRow label="Assignment reason" labelFor={`${id}-reason`}><Input id={`${id}-reason`} value={reason} disabled={!editable} onChange={(event) => setReason(event.target.value)} /></FormRow>
+            <Button size="sm" variant="outline" disabled={!editable || !canRoute} disabledReason="Load a versioned case, choose an operator or team and give an assignment reason." onClick={() => void submit("Assign")}>Assign case</Button>
+          </> : null}
           {item.version == null ? <p role="status" className="text-sm text-muted-foreground">Case version unavailable; changes are disabled.</p> : null}
         </> : null}
         {pending && !busy ? <Button size="sm" variant="outline" onClick={() => void submit(pending.action === "AddComment" ? "AddComment" : "Assign")}>Retry same casework command</Button> : null}

@@ -23,14 +23,13 @@ import {
   triageSelection, TriageSeverityStatus, triageStateExportValue, triageStateLabel
 } from "@/components/meridian/operator-triage-queue";
 import { useScreenPaletteActions } from "@/components/meridian/command-palette.actions";
-import { useOperatorTriageInbox, type OperatorTriageInboxState } from "@/components/meridian/use-operator-triage-inbox";
+import { triageSearchText, useOperatorTriageInbox, type OperatorTriageInboxState } from "@/components/meridian/use-operator-triage-inbox";
 import { ATTENTION_COUNT_RULE, countAttention, needsAttention } from "@/lib/attention-items";
 import { useQueueKeyboard } from "@/lib/use-queue-keyboard";
 import { SeverityBadge } from "@/components/operations";
 import {
   buildDailyControlTowerModel, buildTodayQueueRows, describeTodayQueueRank, todayQueueRowKey, todayRowVisitTimes, type TodayQueueRow
 } from "@/lib/daily-control-tower";
-import { routeForTriageItem } from "@/lib/operator-inbox-triage";
 import { eyebrowClassName } from "@/design-system/label-case";
 import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { toSeverity } from "@/design-system/status-styles";
@@ -123,22 +122,20 @@ function DailyControlTowerQueue({
   ]);
 
   const search = triage.search.trim().toLowerCase();
-  // Workspace signals have no owner, so "Assigned to me" leaves them out (and says so).
-  const workspaceRows = triage.mineOnly ? [] : search
-    ? model.queueRows.filter((row) => `${row.item.label} ${row.item.detail} ${row.item.workspaceLabel}`.toLowerCase().includes(search))
-    : model.queueRows;
-  // The default view is the count rule itself, so the rows on screen are the rows the sidebar
-  // badges and the Source filter count. "All items" adds informational and snoozed rows;
-  // workspace signals cannot be snoozed, so "Snoozed items" lists inbox rows only.
-  const queueRows = buildTodayQueueRows(workspaceRows, triage.rows, triage.inbox?.items ?? null)
+  // Merge before searching so a case can be found by either source's wording. Use the
+  // inbox identity for owner, visibility and triage actions even if the case title matched.
+  const allRows = buildTodayQueueRows(model.queueRows, triage.inbox?.items ?? []);
+  const queueRows = allRows
+    .filter((row) => row.source === "workspace" ? !triage.mineOnly
+      : triage.owner === "mine" ? row.owner === triage.inbox?.actorId : triage.owner !== "unassigned" || !row.owner)
+    .filter((row) => !search || `${row.label} ${row.detail} ${row.workspaceLabel} ${row.source === "inbox" ? triageSearchText(row.item) : ""}`.toLowerCase().includes(search))
     .filter((row) => triage.visibility === "all" || (triage.visibility === "snoozed" ? row.snoozed : needsAttention(row)))
     .filter((row) => queueSource === "all" || row.source === queueSource);
   const selectedKey = selection?.source === "workspace"
     ? todayQueueRowKey("workspace", selection.id)
     : selection?.source === "inbox" && triage.selectedId ? todayQueueRowKey("inbox", triage.selectedId) : null;
-  const leadingKey = model.leadingRow ? todayQueueRowKey("workspace", model.leadingRow.item.id) : null;
-  const selectedRow = queueRows.find((row) => row.key === selectedKey)
-    ?? queueRows.find((row) => row.key === leadingKey)
+  const selectedRow = queueRows.find((row) => row.key === selectedKey || (selection?.source === "workspace" && row.workspaceSignalId === selection.id))
+    ?? queueRows.find((row) => row.focus && row.focus === model.leadingRow)
     ?? queueRows[0]
     ?? null;
   const selectedInboxItem = selectedRow?.source === "inbox" ? selectedRow.item : null;
@@ -161,7 +158,6 @@ function DailyControlTowerQueue({
 
   // The attention list before any filter, counted by the one rule: the same list and the same
   // rule as the sidebar badges and the masthead pill.
-  const allRows = buildTodayQueueRows(model.queueRows, triage.inbox?.items ?? []);
   const attentionCounts = countAttention(allRows);
   const otherItemCount = allRows.length - attentionCounts.total;
   const inboxState = triage.inbox ? "ready" : triage.error ? "unavailable" : "loading";
@@ -178,20 +174,25 @@ function DailyControlTowerQueue({
       id: "item",
       label: "Item",
       exportValue: (row) => row.label,
-      // One line per item: severity first, then the title. The description is in the detail rail.
+      // Keep merged provenance visible even when the grid hides its Source column.
       render: (row) => (
         <div className="flex min-w-0 max-w-[32rem] items-center gap-2">
           <span className="shrink-0">
             {row.source === "workspace"
               ? <SeverityBadge status={toSeverity(row.focus.badgeVariant)} label={row.focus.statusLabel} />
-              : <TriageSeverityStatus item={row.item} />}
+              : row.item.kind === "ReconciliationBreak" && (row.severity === "action" || row.severity === "blocked")
+                ? <SeverityBadge status={row.severity === "blocked" ? "blocked" : "review"} />
+                : <TriageSeverityStatus item={row.item} />}
           </span>
-          <span className="truncate font-medium text-foreground" title={`${row.label}. ${row.detail}`}>{row.label}</span>
+          <span className="min-w-0">
+            <span className="block truncate font-medium text-foreground" title={`${row.label}. ${row.detail}`}>{row.label}</span>
+            {row.focus?.item.reconciliationBreak ? <span className="block text-xs text-muted-foreground">{row.sourceLabel}</span> : null}
+          </span>
           {(() => { const mark = classifySinceLastVisit(todayRowVisitTimes(row), visitBaseline); return mark ? <SinceLastVisitBadge mark={mark} /> : null; })()}
         </div>
       )
     },
-    { id: "source", label: "Source", priority: "medium", exportValue: (row) => row.sourceLabel, render: (row) => row.sourceLabel },
+    { id: "source", label: "Source", priority: "medium", exportValue: (row) => row.sourceLabel, render: (row) => row.focus?.item.reconciliationBreak ? row.source === "inbox" ? "Shared inbox" : "Workspace signal" : row.sourceLabel },
     { id: "workspace", label: "Workspace", priority: "low", exportValue: (row) => row.workspaceLabel, render: (row) => row.workspaceLabel },
     {
       id: "owner",
@@ -239,16 +240,16 @@ function DailyControlTowerQueue({
       label: "Affected output",
       hideable: true,
       defaultHidden: true,
-      exportValue: (row) => row.source === "workspace" ? row.focus.outputLabel : null,
-      render: (row) => row.source === "workspace" ? row.focus.outputLabel : "See source workspace"
+      exportValue: (row) => row.focus?.outputLabel ?? null,
+      render: (row) => row.focus?.outputLabel ?? "See source workspace"
     },
     {
       id: "evidence",
       label: "Evidence",
       hideable: true,
       defaultHidden: true,
-      exportValue: (row) => row.source === "workspace" ? row.focus.proof?.label ?? null : null,
-      render: (row) => row.source === "workspace" ? row.focus.proof?.label ?? "Evidence not linked" : "Triage activity in detail"
+      exportValue: (row) => row.focus?.proof?.label ?? null,
+      render: (row) => row.focus?.proof?.label ?? (row.source === "workspace" ? "Evidence not linked" : "Triage activity in detail")
     }
   ];
 
@@ -390,7 +391,8 @@ function DailyControlTowerQueue({
             <div className="min-w-0 space-y-2">
               {rankReason ? <p className="text-xs leading-5 text-muted-foreground" data-testid="today-rank-reason"><span className="font-medium text-foreground">Why ranked here: </span>{rankReason}</p> : null}
               {selectedRow.source === "inbox"
-                ? <OperatorTriageDetailRail id={TRIAGE_PANEL_ID} triage={triage} item={selectedRow.item} />
+                ? <OperatorTriageDetailRail id={TRIAGE_PANEL_ID} triage={triage} item={selectedRow.item}
+                    route={selectedRow.route} title={selectedRow.label} caseEvidence={selectedRow.focus?.proof?.timestampLabel} />
                 : <WorkspaceEvidenceRail row={selectedRow} />}
             </div>
           ) : null}
@@ -411,7 +413,7 @@ function QueueRowAction({ row }: { row: TodayQueueRow }) {
       </Link>
     );
   }
-  const route = routeForTriageItem(row.item);
+  const route = row.route;
   return route ? (
     <Link to={route} className={linkClassName} aria-label={`Open ${row.label} in its workspace`}>
       <span>Open in workspace</span>

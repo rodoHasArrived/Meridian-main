@@ -11,6 +11,11 @@ last_reviewed: 2026-12-12
 
 # src/Meridian.Ui/dashboard
 
+The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
+uses scoped case commands for assignment, review and sign-off. The Match page records settlement
+groups separately from the original statement evidence. Re-running the automatic matcher returns
+a comparison preview, while repairing a quarantined CSV creates the complete run.
+
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
 and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
 table view IDs. The host supplies the UTC-day outcome. Filters cover returned differences only.

@@ -11,8 +11,8 @@ import type {
 import { describeDue } from "@/lib/due-urgency";
 import { latestInstant, type SinceLastVisitTimes } from "@/lib/since-last-visit";
 import {
-  ATTENTION_SOURCE_LABELS, attentionItemFromInbox, attentionItemFromWorkspaceSignal, attentionItemKey,
-  attentionSeverityRank, buildAttentionItems, countAttention, isSignalInInbox,
+  ATTENTION_SOURCE_LABELS, attentionItemKey,
+  attentionSeverityRank, buildAttentionItems, countAttention,
   type AttentionCounts, type AttentionItem, type AttentionItemSource
 } from "@/lib/attention-items";
 import type { OperatorTriageItem } from "@/lib/operator-inbox-triage";
@@ -146,7 +146,7 @@ export const TODAY_QUEUE_SOURCE_LABELS = ATTENTION_SOURCE_LABELS;
  */
 export type TodayQueueRow =
   | (AttentionItem & { source: "workspace"; focus: DailyControlTowerFocusRow })
-  | (AttentionItem & { source: "inbox"; item: OperatorTriageItem });
+  | (AttentionItem & { source: "inbox"; item: OperatorTriageItem; focus?: DailyControlTowerFocusRow });
 
 export const todayQueueRowKey = attentionItemKey;
 
@@ -165,16 +165,18 @@ export function buildTodayQueueRows(
   loadedInboxItems: readonly OperatorTriageItem[] | null = inboxItems,
   nowMs: number = Date.now()
 ): TodayQueueRow[] {
-  const rows: TodayQueueRow[] = [
-    ...focusRows.filter((focus) => !isSignalInInbox(focus.item.id, loadedInboxItems)).map((focus): TodayQueueRow => ({
-      ...attentionItemFromWorkspaceSignal(focus.item),
-      source: "workspace",
-      // A workspace signal is observed when its correlated evidence was.
-      observedAt: focus.proof?.timestampIso ?? null,
-      focus
-    })),
-    ...inboxItems.map((item): TodayQueueRow => ({ ...attentionItemFromInbox(item), source: "inbox", item }))
-  ];
+  const focusById = new Map(focusRows.map((focus) => [focus.item.id, focus]));
+  const inboxById = new Map(inboxItems.map((item) => [item.workItemId, item]));
+  const rows: TodayQueueRow[] = [];
+  for (const entry of buildAttentionItems(focusRows.map((focus) => focus.item), loadedInboxItems ?? inboxItems, nowMs)) {
+    if (entry.source === "workspace") {
+      const focus = focusById.get(entry.id)!;
+      rows.push({ ...entry, source: "workspace", observedAt: focus.proof?.timestampIso ?? null, focus });
+    } else {
+      const item = inboxById.get(entry.id);
+      if (item) rows.push({ ...entry, source: "inbox", item, focus: entry.workspaceSignalId ? focusById.get(entry.workspaceSignalId) : undefined });
+    }
+  }
   const observedMs = (row: TodayQueueRow) => {
     const value = Date.parse(row.observedAt ?? "");
     return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY;
@@ -353,7 +355,7 @@ function findProofForItem(
   // Evidence association is deliberately fail-closed. Route, workspace, tone,
   // and list position are presentation attributes, not durable correlation
   // keys, so they must never be used to attach a different event to this row.
-  return evidenceItems.find((proof) => proof.id === item.id) ?? null;
+  return evidenceItems.find((proof) => proof.id === item.id) ?? item.reconciliationBreak?.evidence ?? null;
 }
 
 function findLinkedContextForItem(

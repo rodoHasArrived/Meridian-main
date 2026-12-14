@@ -480,6 +480,7 @@ export const STATEMENT_CONNECTOR_API_ENDPOINTS = {
   connectors: UI_API_ROUTES.ReconciliationStatementConnectors,
   mappingProfiles: UI_API_ROUTES.ReconciliationStatementMappingProfiles,
   mappingProfile: UI_API_ROUTES.ReconciliationStatementMappingProfileById,
+  importAccounts: UI_API_ROUTES.ReconciliationStatementImportAccounts,
   importPreview: UI_API_ROUTES.ReconciliationStatementImportPreview,
   importCommit: UI_API_ROUTES.ReconciliationStatementImportCommit,
   fetchPreview: UI_API_ROUTES.ReconciliationStatementFetchPreview,
@@ -1780,6 +1781,10 @@ export function reconciliationStatementRunBreaksEndpoint(runId: string): string 
   return routeWithParam(UI_API_ROUTES.ReconciliationStatementRunBreaks, "runId", runId);
 }
 
+export function reconciliationStatementRunManualMatchEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.ReconciliationStatementRunManualMatch, "runId", runId);
+}
+
 export function reconciliationStatementRunReconcileEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.ReconciliationStatementRunReconcile, "runId", runId);
 }
@@ -1814,6 +1819,10 @@ export function reconciliationBreakAuditEndpoint(breakId: string): string {
 
 export function reconciliationBreakReviewEndpoint(breakId: string): string {
   return routeWithParam(UI_API_ROUTES.ReconciliationBreakReview, "breakId", breakId);
+}
+
+export function reconciliationBreakAdjustmentEndpoint(breakId: string): string {
+  return routeWithParam(UI_API_ROUTES.ReconciliationBreakAdjustingJournal, "breakId", breakId);
 }
 
 export function reconciliationBreakResolveEndpoint(breakId: string): string {
