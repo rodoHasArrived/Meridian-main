@@ -107,6 +107,19 @@ public sealed class ReconciliationBreakQueueProjectionTests
         item.LifecycleRationale.Should().BeNull();
     }
 
+    [Fact]
+    public void Ledger_only_break_uses_verified_run_id_and_exposes_the_legacy_queue_key()
+    {
+        var accounting = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new(2026, 6, 30));
+        var access = new ReconciliationBreakQueueScope("tenant", "company");
+        var source = Break("run-1") with { StatementReference = "internal:journal:entry-1" };
+        var projected = ReconciliationBreakQueueProjection.ProjectStatement(source, accounting, "account", access);
+        projected.SourceImportId.Should().Be("run-1");
+        var legacy = ReconciliationBreakQueueProjection.ProjectStatement(
+            source with { InternalReference = "internal" }, accounting, "account", access);
+        ReconciliationBreakQueueProjection.LegacyStatementCaseId(projected, access, accounting).Should().Be(legacy.BreakId);
+    }
+
     private static StatementBreakDto Break(string importId)
         => new(
             BreakId: "cash-usd",

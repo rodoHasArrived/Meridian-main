@@ -33,7 +33,7 @@ public sealed class SecurityAssetClassTermsUpgradeWiringTests
         """;
 
     private static SecurityProjectionRecord Record(string terms)
-        => SecurityAssetTermsSchemaRoundTripTests.LegacyProjection("StructuredCredit", Json(terms)) with { SecurityId = SecurityId };
+        => SecurityAssetTermsSchemaRoundTripTests.LegacyProjection("StructuredCredit", SecurityAssetClassTermsUpgraderTests.Json(terms)) with { SecurityId = SecurityId };
 
     private static SecurityDetailDto Detail(string terms)
         => new(
@@ -43,7 +43,7 @@ public sealed class SecurityAssetClassTermsUpgradeWiringTests
             "MRDN 2024-1 A-1",
             "USD",
             JsonSerializer.SerializeToElement(new { currency = "USD" }),
-            Json(terms),
+            SecurityAssetClassTermsUpgraderTests.Json(terms),
             [],
             [],
             3,
@@ -250,8 +250,8 @@ public sealed class SecurityAssetClassTermsUpgradeWiringTests
         var economic = SecurityEconomicDefinitionAdapter.ToEconomicRecord(Record(V1Text));
 
         var projected = SecurityEconomicDefinitionAdapter.ToProjection(economic).AssetSpecificTerms;
-        projected.GetRawText().Should().Be(Json(V1Text).GetRawText(), "the retained version-1 bytes are carried, not restamped");
-        JsonElement.DeepEquals(projected, Json(V1Text)).Should().BeTrue();
+        projected.GetRawText().Should().Be(SecurityAssetClassTermsUpgraderTests.Json(V1Text).GetRawText(), "the retained version-1 bytes are carried, not restamped");
+        JsonElement.DeepEquals(projected, SecurityAssetClassTermsUpgraderTests.Json(V1Text)).Should().BeTrue();
 
         var flattened = SecurityEconomicDefinitionAdapter.ToProjection(economic with { LegacyAssetSpecificTerms = null }).AssetSpecificTerms;
         flattened.GetProperty(SecurityTermsEnvelope.AssetClassTermsVersionKey).GetInt32()
@@ -290,7 +290,7 @@ public sealed class SecurityAssetClassTermsUpgradeWiringTests
         // The wrapper is re-serialized (its encoder escapes '+'), so the comparison is by value.
         JsonElement.DeepEquals(
                 v1.TermsHistory.Should().ContainSingle().Which.ExtensionPayload!.Value.GetProperty("AssetSpecificTerms"),
-                Json(V1Text))
+                SecurityAssetClassTermsUpgraderTests.Json(V1Text))
             .Should().BeTrue("the identity step wraps the stored terms unchanged");
     }
 

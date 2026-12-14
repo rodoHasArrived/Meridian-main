@@ -38,7 +38,7 @@ public sealed partial class WorkstationEndpointsTests
 
         const string breakId = "break-adjustment-hold";
         var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
-        var seeded = BuildBreakQueueItem(breakId, Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")) with
+        var seeded = BuildBankFeeBreak(breakId) with
         {
             FundProfileId = "fund-alpha"
         };
@@ -101,7 +101,7 @@ public sealed partial class WorkstationEndpointsTests
 
         const string breakId = "break-adjustment-waive-hold";
         var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
-        var seeded = BuildBreakQueueItem(breakId, Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")) with
+        var seeded = BuildBankFeeBreak(breakId) with
         {
             FundProfileId = "fund-alpha"
         };

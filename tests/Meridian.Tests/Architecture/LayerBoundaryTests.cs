@@ -290,6 +290,53 @@ public sealed class LayerBoundaryTests
         }
     }
 
+    [Fact]
+    public void WorkerProcessLaunches_MustUseTheEnvironmentAllowlist()
+    {
+        // Existing shell, installation, host lifecycle, filesystem and repo tooling launches
+        // are not script workers. New raw process launch sites require explicit review.
+        HashSet<string> nonWorkers =
+        [
+            "Meridian.Launcher/Program.cs",
+            "Meridian.LifecycleSupervisor/LifecycleSupervisorDatabase.cs",
+            "Meridian.LifecycleSupervisor/LifecycleSupervisorRuntime.cs",
+            "Meridian.Mcp/Tools/AuditTools.cs",
+            "Meridian.Mcp/Tools/ToolProcessExecution.cs",
+            "Meridian.Setup/Program.cs",
+            "Meridian.Storage/Services/FilePermissionsService.cs",
+            "Meridian.Ui.Shared/Services/DesktopWorkstationLaunchService.cs",
+            "Meridian.Wpf/Services/BackendServiceManager.cs",
+            "Meridian.Wpf/Services/SetupWizardStateService.cs",
+            "Meridian.Wpf/ViewModels/DiagnosticsPageViewModel.cs",
+            "Meridian.Wpf/ViewModels/SettingsViewModel.cs",
+            "Meridian.Wpf/ViewModels/WelcomePageViewModel.cs",
+            "Meridian.Wpf/Views/HelpPage.xaml.cs"
+        ];
+
+        var src = Path.Combine(FindRepositoryRoot(), "src");
+        var rawLaunch = new Regex(@"\bProcess\s*\.\s*Start\b|\bnew\s+(?:System\.Diagnostics\.)?Process\s*[({]");
+        var containedLaunch = new Regex(@"\bContainedProcess\s*\.\s*Start\b");
+        foreach (var file in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
+        {
+            var path = Path.GetRelativePath(src, file).Replace('\\', '/');
+            if (path.Split('/').Any(segment => segment is "bin" or "obj" or "node_modules"))
+                continue;
+
+            var source = File.ReadAllText(file);
+            if (containedLaunch.IsMatch(source))
+            {
+                Assert.True(source.Contains("WorkerProcessLauncher.ApplyEnvironmentAllowlist(", StringComparison.Ordinal),
+                    $"{path} must apply the shared environment allowlist before launching a contained worker.");
+            }
+
+            if (!nonWorkers.Contains(path) && rawLaunch.IsMatch(source))
+            {
+                Assert.True(path is "Meridian.ProcessIsolation/ContainedProcess.cs" or "Meridian.ProcessIsolation/WorkerProcessLauncher.cs",
+                    $"{path} must launch workers through the shared process-isolation helpers.");
+            }
+        }
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
