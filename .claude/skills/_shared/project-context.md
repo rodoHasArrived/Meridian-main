@@ -36,8 +36,11 @@ hashes. See `docs/engineering/generated-output-delivery.md` for the exact owners
 - Treat prior baselines and named productization targets as roadmap/status evidence, not development
   ceilings.
 - Expansion lanes such as Backtesting Studio, live-readiness, treasury payment execution,
-  alternative asset operations, forecasting/scenario engines, enterprise risk, client portal, and
+  alternative asset operations, forecasting/scenario engines, client portal, and
   no-code workflow design can proceed when current source, roadmap, or user direction supports them.
+- Enterprise risk, research-data provision, and investment advice are in project scope under
+  `DEC-SCOPE-EXPANSION-001` (2026-12-14); each enters delivery through registry rows with their own
+  licensing, regulatory, and acceptance evidence.
 - MDIF is the required context spine for broad generation, domain modeling, workflow design, and
   architecture-sensitive refactors: load the MDIF framework, vision, domain model, relevant domain
   dictionary pages, and context packs before implementation.
