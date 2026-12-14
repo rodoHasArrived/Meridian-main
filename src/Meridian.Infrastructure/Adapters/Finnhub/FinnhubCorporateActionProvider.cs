@@ -256,7 +256,7 @@ public sealed partial class FinnhubCorporateActionProvider : ICorporateActionPro
             var pay = OptionalDate(record.PayDate);
             var payment = OptionalDate(record.PaymentDate);
             var payable = pay ?? payment;
-            if ((pay.HasValue && payment.HasValue && pay != payment) || recordDate < exDate
+            if ((pay.HasValue && payment.HasValue && pay != payment)
                 || payable < exDate || payable < recordDate || terms.DeclarationDate > window.End)
                 return null;
 

@@ -42,6 +42,18 @@ public sealed partial class CorporateActionIngestOrchestratorTests
     }
 
     [Fact]
+    public async Task FinnhubDividend_RecordDateBeforeExDate_StagesForReview()
+    {
+        const string row = """{"symbol":"ACME","date":"2024-01-03","recordDate":"2024-01-02","payDate":"2024-01-17","amount":5,"currency":"USD"}""";
+
+        var request = await StageFinnhubAsync(Guid.NewGuid(), row);
+
+        request.ProposedAction.RecordDate.Should().Be(new DateOnly(2024, 1, 2));
+        request.ProposedAction.ExDate.Should().Be(new DateOnly(2024, 1, 3));
+        request.ProviderIdentity.ReleaseStatus.Should().Be(CorporateActionProviderReleaseStatusDto.ReviewOnly);
+    }
+
+    [Fact]
     public async Task FinnhubWrongSecurity_WithholdsValidCompanionFamilyFromDurableIngest()
     {
         using var handler = new StubHttpMessageHandler(request => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
