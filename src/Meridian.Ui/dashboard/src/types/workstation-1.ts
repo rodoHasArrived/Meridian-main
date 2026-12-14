@@ -818,6 +818,7 @@ export interface MetricHistoryPoint {
  * enums carry `JsonStringEnumConverter`, so they arrive as names such as "Backtest" or "Completed".
  */
 export interface StrategyRunSummaryApiRecord {
+  parameters?: Record<string, string> | null;
   runId: string;
   strategyId: string;
   strategyName: string;

@@ -134,12 +134,12 @@ runs with `GET /api/workstation/runs/history` and compare them with
 
 In the browser, the Designer lists the backtests retained for the open saved draft under
 **Templates and backtest proof › Retained runs for this design** (read from
-`GET /api/strategies/{documentId}/runs?type=backtest`, which needs `ViewStrategies` or
+`GET /api/strategies/{retainedStrategyId}/runs?type=backtest`, which needs `ViewStrategies` or
 `ManageStrategies`). Each row shows status, total return, net P&L, fills, the strategy version hash,
 a **Simulated** mark for simulated data, and a warning when the run belongs to another execution
 account, and links to its run evidence. The open draft is kept in the URL as
 `/strategy/designer?draft=<documentId>`, so a reload or a shared link reopens the saved draft.
-Reopening never starts a backtest.
+Reopening never starts a backtest. The server supplies the scoped run identifier in the saved draft summary.
 
 Before a run, the engine checks its inputs. What preflight rejects and what each stage reports
 is in [Backtest preflight and stage telemetry](../reference/backtest-preflight-and-stage-telemetry.md).
