@@ -103,6 +103,8 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         var sessions = paperReadiness.Sessions;
         var activeSession = paperReadiness.ActiveSession;
         var replay = paperReadiness.Replay;
+        // Redaction must never upgrade an unexplained host control to Ready.
+        var hostAuditNeedsReview = scope is not null && BuildControlEvidence(auditEntries).Any(static item => !item.IsExplained);
         if (scope is not null)
             auditEntries = ExecutionAuditPublicProjection.ForReadiness(auditEntries, replay?.VerificationAuditId);
 
@@ -119,6 +121,15 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
         var controls = BuildControls(Resolve<ExecutionOperatorControlService>(), auditEntries);
         var riskRuleStatuses = await ResolveRiskRuleStatusesAsync(ct).ConfigureAwait(false);
+        if (scope is not null)
+        {
+            // Runtime rules describe the host portfolio. Keep the control state but never
+            // project its balances or P&L into account, tenant or inbox responses.
+            riskRuleStatuses = riskRuleStatuses.Select(static rule => rule with
+            {
+                Summary = $"Host risk rule status: {rule.State}."
+            }).ToArray();
+        }
         AddExecutionControlWorkItems(workItems, controls, riskRuleStatuses);
 
         var trustGate = await ResolveTrustGateReadinessAsync(ct).ConfigureAwait(false);
@@ -148,7 +159,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
             brokerageStatus,
             executionReconciliation,
             riskRuleStatuses,
-            auditEntries).ToList();
+            auditEntries, hostAuditNeedsReview).ToList();
         if (Resolve<LiveBrokeragePortfolioSyncService>()?.IsActive == true)
         {
             acceptanceGates.Add(new TradingAcceptanceGateDto(
@@ -1585,13 +1596,14 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         WorkstationBrokerageSyncStatusDto? brokerageStatus,
         TradingExecutionReconciliationReadinessDto? executionReconciliation,
         IReadOnlyList<RiskRuleStatusDto> riskRuleStatuses,
-        IReadOnlyList<ExecutionAuditEntry> auditEntries)
+        IReadOnlyList<ExecutionAuditEntry> auditEntries,
+        bool hostAuditNeedsReview)
     {
         var gates = new List<TradingAcceptanceGateDto>
         {
             BuildSessionGate(activeSession, sessions, latestRun),
             BuildReplayGate(activeSession, replay),
-            BuildAuditControlGate(controls, auditEntries)
+            BuildAuditControlGate(controls, auditEntries, hostAuditNeedsReview)
         };
 
         gates.Add(BuildRiskRuleGate(riskRuleStatuses));
@@ -1791,56 +1803,6 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
     }
 
     private sealed record ReplayFreshnessEvaluation(bool IsStale, string Detail, string RequiredNextAction);
-
-    private static TradingAcceptanceGateDto BuildAuditControlGate(
-        TradingControlReadinessDto controls,
-        IReadOnlyList<ExecutionAuditEntry> auditEntries)
-    {
-        if (controls.CircuitBreakerOpen)
-        {
-            return new TradingAcceptanceGateDto(
-                GateId: "audit-controls",
-                Label: "Risk state explainable",
-                Status: TradingAcceptanceGateStatusDto.Blocked,
-                Detail: controls.CircuitBreakerReason ?? "Execution is blocked by an open circuit breaker.");
-        }
-
-        if (auditEntries.Count == 0)
-        {
-            return new TradingAcceptanceGateDto(
-                GateId: "audit-controls",
-                Label: "Risk state explainable",
-                Status: TradingAcceptanceGateStatusDto.ReviewRequired,
-                Detail: "Execution actions need visible audit and control evidence before daily operation.");
-        }
-
-        if (controls.UnexplainedEvidenceCount > 0)
-        {
-            var firstUnexplained = controls.RecentEvidence.FirstOrDefault(static evidence => !evidence.IsExplained);
-            return new TradingAcceptanceGateDto(
-                GateId: "audit-controls",
-                Label: "Risk state explainable",
-                Status: TradingAcceptanceGateStatusDto.ReviewRequired,
-                Detail: $"{controls.UnexplainedEvidenceCount} risk/control audit entr{(controls.UnexplainedEvidenceCount == 1 ? "y is" : "ies are")} missing actor, scope, or rationale.",
-                RunId: firstUnexplained?.RunId,
-                AuditReference: firstUnexplained?.AuditId);
-        }
-
-        if (controls.ManualOverrideCount > 0)
-        {
-            return new TradingAcceptanceGateDto(
-                GateId: "audit-controls",
-                Label: "Risk state explainable",
-                Status: TradingAcceptanceGateStatusDto.ReviewRequired,
-                Detail: $"{controls.ManualOverrideCount} manual override(s) require operator review; {auditEntries.Count} audit entr{(auditEntries.Count == 1 ? "y is" : "ies are")} visible.");
-        }
-
-        return new TradingAcceptanceGateDto(
-            GateId: "audit-controls",
-            Label: "Risk state explainable",
-            Status: TradingAcceptanceGateStatusDto.Ready,
-            Detail: $"{auditEntries.Count} execution audit entr{(auditEntries.Count == 1 ? "y is" : "ies are")} visible and no blocking controls are active.");
-    }
 
     private static TradingAcceptanceGateDto BuildRiskRuleGate(IReadOnlyList<RiskRuleStatusDto> statuses)
     {
