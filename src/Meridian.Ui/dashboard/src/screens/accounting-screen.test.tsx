@@ -4960,7 +4960,8 @@ describe("AccountingScreen", () => {
       "/reporting/evidence?subjectKind=accounting-exceptions&subjectId=active"
     );
     expect(screen.getByRole("treegrid", { name: "Reconciliation break queue" })).toBeInTheDocument();
-    expect(screen.getByRole("treegrid", { name: "Reconciliation break queue" })).not.toHaveTextContent("run-42:cash");
+    // The queue's hideable Case ID column names the case; its comparison detail stays in the inspector.
+    expect(within(screen.getByRole("treegrid", { name: "Reconciliation break queue" })).queryByRole("region", { name: "Comparison" })).not.toBeInTheDocument();
     // The test viewport is the constrained layout: the case inspector opens on request.
     const inspector = await inspectReconciliationBreak(user);
     expect(inspector).toHaveTextContent("run-42:cash");
