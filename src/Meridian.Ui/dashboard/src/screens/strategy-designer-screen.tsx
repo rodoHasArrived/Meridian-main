@@ -70,7 +70,8 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
   const hosted = useHostedDesigner(vm.workbench.document, vm.applyBuilderDocument, fundAccountId);
   const designDocument = vm.workbench.document;
   const savedDocumentId = designDocument.revision ? designDocument.documentId : null;
-  const retained = useDesignerRetainedRuns(savedDocumentId, hosted.run?.runId ?? null);
+  const retainedStrategyId = hosted.drafts.find((draft) => draft.documentId === savedDocumentId)?.retainedStrategyId ?? null;
+  const retained = useDesignerRetainedRuns(retainedStrategyId, hosted.run?.runId ?? null, savedDocumentId);
   const [comparisonSelection, setComparisonSelection] = useState<{ documentId: string | null; runIds: string[] }>({ documentId: null, runIds: [] });
   const [showAllRuns, setShowAllRuns] = useState(false);
   // A selection belongs to one design; opening another draft starts empty.
@@ -85,7 +86,7 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
     documentId: savedDocumentId,
     runIds: selectedRunIds.includes(runId) ? selectedRunIds.filter((id) => id !== runId) : [...selectedRunIds, runId]
   });
-  useDesignerDraftLink(savedDocumentId, hosted.openDraft);
+  useDesignerDraftLink(savedDocumentId, hosted.openDraft, hosted.busy !== null);
 
   return (
     <div className="space-y-6" data-testid="strategy-designer-screen">
@@ -139,37 +140,34 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
  * Keeps the open saved draft in the URL so a reload, a bookmark or a link from elsewhere reopens
  * it. Restoring only reads the saved draft; the operator still chooses when to run a backtest.
  */
-function useDesignerDraftLink(savedDocumentId: string | null, openDraft: (documentId: string) => void) {
+function useDesignerDraftLink(savedDocumentId: string | null, openDraft: (documentId: string) => boolean, busy: boolean) {
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get(DESIGNER_DRAFT_QUERY_KEY)?.trim() || null;
-  const restore = useRef<{ id: string | null; done: boolean }>({ id: requested, done: false });
+  const lastRequest = useRef<string | null>(null);
+  const opening = useRef<string | null>(null);
 
   useEffect(() => {
-    if (restore.current.done) return;
-    restore.current.done = true;
-    if (restore.current.id && restore.current.id !== savedDocumentId) openDraft(restore.current.id);
-    // Run once on mount: later URL edits come from this hook itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const pendingRestore = restore.current.id;
-    if (savedDocumentId) {
-      restore.current.id = null;
-      if (requested === savedDocumentId) return;
-    } else if (pendingRestore && requested === pendingRestore) {
-      // Leave the requested id in place while it opens, or if opening fails, so it is not lost.
-      return;
-    } else if (!requested) {
-      return;
+    if (busy) return;
+    if (requested !== lastRequest.current) {
+      lastRequest.current = requested;
+      opening.current = null;
+      if (requested && requested !== savedDocumentId && openDraft(requested)) {
+        opening.current = requested;
+        return;
+      }
     }
+    // Preserve a failed deep link without navigating away from the open document.
+    if (opening.current && !savedDocumentId) return;
+    opening.current = null;
+    if (requested === savedDocumentId) return;
+    lastRequest.current = savedDocumentId;
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (savedDocumentId) next.set(DESIGNER_DRAFT_QUERY_KEY, savedDocumentId);
       else next.delete(DESIGNER_DRAFT_QUERY_KEY);
       return next;
     }, { replace: true });
-  }, [requested, savedDocumentId, setSearchParams]);
+  }, [busy, openDraft, requested, savedDocumentId, setSearchParams]);
 }
 
 function RetainedRunsPanel({ vm, onRefresh, onToggleRun, onToggleShowAll }: {

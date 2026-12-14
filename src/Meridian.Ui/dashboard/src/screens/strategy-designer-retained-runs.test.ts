@@ -20,6 +20,7 @@ function summary(runId: string, overrides: Partial<StrategyRunSummaryApiRecord> 
     status: "Completed", startedAt: "2024-02-01T14:00:00Z", completedAt: null, datasetReference: null,
     feedReference: "strategy-designer:v1", portfolioId: null, ledgerReference: null, netPnl: -250.5,
     totalReturn: -0.0025, finalEquity: 99749.5, fillCount: 3, lastUpdatedAt: "2024-02-01T14:00:00Z",
+    parameters: { designerDocumentId: "doc", workstationTenantId: "tenant", workstationCompanyId: "company" },
     ...overrides
   };
 }
@@ -131,7 +132,7 @@ describe("buildDesignerRetainedRunsViewModel", () => {
 
 describe("useDesignerRetainedRuns", () => {
   it("does not read run history for an unsaved design", () => {
-    const { result } = renderHook(() => useDesignerRetainedRuns(null, null));
+    const { result } = renderHook(() => useDesignerRetainedRuns(null, null, null));
     expect(result.current.state).toEqual({ kind: "unsaved" });
     expect(getStrategyRuns).not.toHaveBeenCalled();
   });
@@ -142,7 +143,7 @@ describe("useDesignerRetainedRuns", () => {
       summary("foreign", { strategyId: "design-2" }),
       summary("new", { startedAt: "2024-03-01T00:00:00Z" })
     ]);
-    const { result } = renderHook(() => useDesignerRetainedRuns("design-1", null));
+    const { result } = renderHook(() => useDesignerRetainedRuns("design-1", null, "doc"));
 
     await waitFor(() => expect(result.current.state.kind).toBe("ready"));
     expect(getStrategyRuns).toHaveBeenCalledWith("design-1", "backtest", expect.objectContaining({ signal: expect.any(AbortSignal) }));
@@ -150,13 +151,45 @@ describe("useDesignerRetainedRuns", () => {
     expect(state.kind === "ready" ? state.runs.map((run) => run.runId) : []).toEqual(["new", "old"]);
   });
 
+  it("rejects a malformed response or a live run instead of presenting a backtest history", async () => {
+    vi.mocked(getStrategyRuns).mockResolvedValueOnce(null as unknown as StrategyRunSummaryApiRecord[])
+      .mockResolvedValueOnce([summary("wrong-mode", { mode: "Live" })]);
+    const malformed = renderHook(() => useDesignerRetainedRuns("design-1", null, "doc"));
+    await waitFor(() => expect(malformed.result.current.state.kind).toBe("error"));
+    const live = renderHook(() => useDesignerRetainedRuns("design-1", null, "doc"));
+    await waitFor(() => expect(live.result.current.state.kind).toBe("error"));
+  });
+
+  it("never renders the old design's rows under the next document id", async () => {
+    vi.mocked(getStrategyRuns).mockResolvedValueOnce([summary("old")]).mockResolvedValueOnce([]);
+    const observed: string[] = [];
+    const hook = renderHook((id: string) => {
+      const { state } = useDesignerRetainedRuns(id, null, "doc");
+      if (state.kind === "ready") observed.push(id + "/" + state.runs.map((run) => run.runId).join(","));
+      return state;
+    }, { initialProps: "design-1" });
+    await waitFor(() => expect(hook.result.current.kind).toBe("ready"));
+    hook.rerender("design-2");
+    await waitFor(() => expect(observed).toContain("design-2/"));
+    expect(observed).not.toContain("design-2/old");
+  });
+
+  it("never guesses a strategy id or presents unscoped evidence as a saved design run", async () => {
+    const missing = renderHook(() => useDesignerRetainedRuns(null, null, "doc"));
+    expect(missing.result.current.state.kind).toBe("unavailable");
+    expect(getStrategyRuns).not.toHaveBeenCalled();
+    vi.mocked(getStrategyRuns).mockResolvedValueOnce([summary("legacy", { parameters: null })]);
+    const unverified = renderHook(() => useDesignerRetainedRuns("design-1", null, "doc"));
+    await waitFor(() => expect(unverified.result.current.state.kind).toBe("error"));
+  });
+
   it("maps a 403 to a permission state and a 501 to unavailability", async () => {
     vi.mocked(getStrategyRuns).mockRejectedValueOnce(new ApiError({ path: "/api/strategies/design-1/runs", status: 403 }));
-    const denied = renderHook(() => useDesignerRetainedRuns("design-1", null));
+    const denied = renderHook(() => useDesignerRetainedRuns("design-1", null, "doc"));
     await waitFor(() => expect(denied.result.current.state).toEqual({ kind: "denied" }));
 
     vi.mocked(getStrategyRuns).mockRejectedValueOnce(new ApiError({ path: "/api/strategies/design-1/runs", status: 501, detail: "Strategy run service is not registered." }));
-    const unavailable = renderHook(() => useDesignerRetainedRuns("design-1", null));
+    const unavailable = renderHook(() => useDesignerRetainedRuns("design-1", null, "doc"));
     await waitFor(() => expect(unavailable.result.current.state.kind).toBe("unavailable"));
   });
 
@@ -166,7 +199,7 @@ describe("useDesignerRetainedRuns", () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
       .mockResolvedValue([summary("design-2-run", { strategyId: "design-2" })]);
     const { result, rerender } = renderHook(
-      ({ id, key }: { id: string; key: string | null }) => useDesignerRetainedRuns(id, key),
+      ({ id, key }: { id: string; key: string | null }) => useDesignerRetainedRuns(id, key, "doc"),
       { initialProps: { id: "design-1", key: null as string | null } }
     );
 

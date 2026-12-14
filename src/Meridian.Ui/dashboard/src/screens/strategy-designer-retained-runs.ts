@@ -73,35 +73,40 @@ function statusTone(status: string): DesignerRetainedRunRow["statusTone"] {
   }
 }
 
-/**
- * Retained backtests are recorded under the design's document id (`StrategyRunEntry.StrategyId`),
- * so the authoritative `GET /api/strategies/{documentId}/runs?type=backtest` read returns every run
- * this design produced in the caller's tenant scope. The read never starts a run.
- */
-export function useDesignerRetainedRuns(documentId: string | null, refreshKey: string | null) {
-  const [state, setState] = useState<DesignerRetainedRunsState>(documentId ? { kind: "loading" } : { kind: "unsaved" });
+/** Query the server-issued strategy id. The saved document id alone is not a run identity. */
+export function useDesignerRetainedRuns(strategyId: string | null, refreshKey: string | null, draftId: string | null) {
+  const [result, setResult] = useState<{ strategyId: string; state: DesignerRetainedRunsState } | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
-  const current = useRef(documentId);
-  current.current = documentId;
+  const current = useRef(strategyId);
+  current.current = strategyId;
 
   useEffect(() => {
-    if (!documentId) {
-      setState({ kind: "unsaved" });
+    if (!strategyId) {
+      setResult(null);
       return;
     }
 
+    const setState = (state: DesignerRetainedRunsState) => setResult({ strategyId, state });
     const controller = new AbortController();
     setState({ kind: "loading" });
-    getStrategyRuns(documentId, "backtest", { signal: controller.signal })
+    getStrategyRuns(strategyId, "backtest", { signal: controller.signal })
       .then((runs) => {
-        if (controller.signal.aborted || current.current !== documentId) return;
+        if (controller.signal.aborted || current.current !== strategyId) return;
         // The route already filters by strategy id; drop any row that claims another design.
-        const owned = (Array.isArray(runs) ? runs : []).filter((run) => run.strategyId === documentId);
+        if (!Array.isArray(runs) || runs.some((run) => !run || run.mode !== "Backtest" ||
+          typeof run.runId !== "string" || !run.runId.trim() || typeof run.strategyId !== "string" || !run.strategyId.trim())) {
+          throw new Error("The host did not return a valid list of retained backtests.");
+        }
+        const owned = runs.filter((run) => run.strategyId === strategyId);
+        if (owned.some((run) => !draftId || run.parameters?.designerDocumentId !== draftId ||
+          !run.parameters.workstationTenantId || !run.parameters.workstationCompanyId)) {
+          throw new Error("The retained runs could not be verified for this design.");
+        }
         owned.sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
         setState({ kind: "ready", runs: owned });
       })
       .catch((cause: unknown) => {
-        if (controller.signal.aborted || current.current !== documentId) return;
+        if (controller.signal.aborted || current.current !== strategyId) return;
         if (isApiError(cause) && (cause.status === 401 || cause.status === 403)) {
           setState({ kind: "denied" });
         } else if (isApiError(cause) && (cause.status === 501 || cause.status === 503)) {
@@ -111,9 +116,13 @@ export function useDesignerRetainedRuns(documentId: string | null, refreshKey: s
         }
       });
     return () => controller.abort();
-  }, [documentId, refreshKey, reloadCount]);
+  }, [strategyId, refreshKey, reloadCount, draftId]);
 
   const refresh = useCallback(() => setReloadCount((count) => count + 1), []);
+  // Effects run after render. Never paint the previous design's results under a new draft.
+  const state: DesignerRetainedRunsState = !draftId ? { kind: "unsaved" }
+    : !strategyId ? { kind: "unavailable", detail: "Reopen the design after refreshing the saved draft list to verify its run history." }
+    : result?.strategyId === strategyId ? result.state : { kind: "loading" };
   return { state, refresh };
 }
 

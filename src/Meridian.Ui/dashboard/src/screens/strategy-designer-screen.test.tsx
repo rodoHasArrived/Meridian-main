@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import {
   getStrategyDesignerDraft,
   getStrategyDesignerDrafts,
@@ -59,7 +59,7 @@ async function prepareScopedProof(account: string) {
   }]);
   vi.mocked(saveStrategyDesignerDraft).mockImplementation(async ({ document }) => {
     const saved = { ...document, revision: "revision-1" };
-    return { document: saved, summary: { ...saved, cellCount: 2, transitionCount: 0, validationSummary: "Valid" }, validation, trace: [] };
+    return { document: saved, summary: { ...saved, retainedStrategyId: "scoped-" + saved.documentId, cellCount: 2, transitionCount: 0, validationSummary: "Valid" }, validation, trace: [] };
   });
   const view = render(<MemoryRouter><StrategyDesignerScreen fundAccountId={account} /></MemoryRouter>);
   await user.click(screen.getByText("Templates and backtest proof"));
@@ -83,6 +83,7 @@ beforeEach(() => {
 
 function retainedSummary(strategyId: string, runId: string, overrides: Partial<StrategyRunSummaryApiRecord> = {}): StrategyRunSummaryApiRecord {
   return {
+    parameters: { designerDocumentId: strategyId.replace(/^scoped-/, ""), workstationTenantId: "tenant", workstationCompanyId: "company" },
     runId, strategyId, strategyName: "Equity price filter", mode: "Backtest", engine: "MeridianNative",
     status: "Completed", startedAt: "2024-02-01T14:00:00Z", completedAt: "2024-02-01T14:01:00Z",
     datasetReference: "provider-bars/equities/daily", feedReference: "strategy-designer:v1", portfolioId: null,
@@ -162,7 +163,7 @@ describe("StrategyDesignerScreen", () => {
       vi.mocked(getStrategyDesignerDraft).mockResolvedValue(saved);
       return {
         document: saved,
-        summary: { ...saved, cellCount: 2, transitionCount: 0, validationSummary: "Valid" },
+        summary: { ...saved, retainedStrategyId: "scoped-" + saved.documentId, cellCount: 2, transitionCount: 0, validationSummary: "Valid" },
         validation, trace: []
       };
     }).mockRejectedValueOnce(new ApiError({
@@ -277,7 +278,7 @@ describe("StrategyDesignerScreen", () => {
 
     const panel = screen.getByTestId("strategy-designer-retained-runs");
     const list = await within(panel).findByRole("list", { name: "Retained runs for this design" });
-    expect(getStrategyRuns).toHaveBeenLastCalledWith(savedId, "backtest", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(getStrategyRuns).toHaveBeenLastCalledWith("scoped-" + savedId, "backtest", expect.objectContaining({ signal: expect.any(AbortSignal) }));
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("Simulated");
@@ -307,7 +308,8 @@ describe("StrategyDesignerScreen", () => {
   it("reopens a saved draft from the URL without running a backtest", async () => {
     const saved = { ...template, documentId: "linked-design", revision: "revision-3" };
     vi.mocked(getStrategyDesignerDraft).mockResolvedValue(saved);
-    vi.mocked(getStrategyRuns).mockResolvedValue([retainedSummary("linked-design", "linked-run")]);
+    vi.mocked(getStrategyDesignerDrafts).mockResolvedValue([{ ...saved, retainedStrategyId: "scoped-linked-design", cellCount: 2, transitionCount: 0, validationSummary: "Valid" }]);
+    vi.mocked(getStrategyRuns).mockResolvedValue([retainedSummary("scoped-linked-design", "linked-run")]);
 
     render(
       <MemoryRouter initialEntries={["/strategy/designer?draft=linked-design"]}>
@@ -320,6 +322,21 @@ describe("StrategyDesignerScreen", () => {
     const panel = screen.getByTestId("strategy-designer-retained-runs");
     expect(await within(panel).findByRole("link", { name: /Open run evidence for the run started/ }))
       .toHaveAttribute("href", expect.stringContaining("subjectId=linked-run"));
+    expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
+  });
+
+  it("responds to another draft link while the same Designer stays mounted", async () => {
+    vi.mocked(getStrategyDesignerDraft).mockImplementation(async (documentId) => ({ ...template, documentId, revision: "saved" }));
+    render(
+      <MemoryRouter initialEntries={["/strategy/designer?draft=first"]}>
+        <Link to="/strategy/designer?draft=second">Open another design</Link>
+        <StrategyDesignerScreen />
+      </MemoryRouter>
+    );
+    await screen.findByText("Saved draft opened.");
+    await userEvent.click(screen.getByRole("link", { name: "Open another design" }));
+    await screen.findByText("Saved draft opened.");
+    expect(getStrategyDesignerDraft).toHaveBeenLastCalledWith("second");
     expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
   });
 
@@ -342,9 +359,10 @@ describe("StrategyDesignerScreen", () => {
   it("selects two retained runs and opens them in the Strategy comparison view", async () => {
     const saved = { ...template, documentId: "linked-design", revision: "revision-3" };
     vi.mocked(getStrategyDesignerDraft).mockResolvedValue(saved);
+    vi.mocked(getStrategyDesignerDrafts).mockResolvedValue([{ ...saved, retainedStrategyId: "scoped-linked-design", cellCount: 2, transitionCount: 0, validationSummary: "Valid" }]);
     vi.mocked(getStrategyRuns).mockResolvedValue([
-      retainedSummary("linked-design", "newer-run", { startedAt: "2024-02-01T14:00:00Z" }),
-      retainedSummary("linked-design", "older-run", { startedAt: "2024-01-15T14:00:00Z", strategyVersionSha256: "fedcba9876543210" })
+      retainedSummary("scoped-linked-design", "newer-run", { startedAt: "2024-02-01T14:00:00Z" }),
+      retainedSummary("scoped-linked-design", "older-run", { startedAt: "2024-01-15T14:00:00Z", strategyVersionSha256: "fedcba9876543210" })
     ]);
     const user = userEvent.setup();
 
