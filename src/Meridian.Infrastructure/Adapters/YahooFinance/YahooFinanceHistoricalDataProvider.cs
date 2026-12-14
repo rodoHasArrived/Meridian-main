@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Core.Diagnostics;
 using Meridian.Core.Exceptions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Models;
@@ -394,9 +395,10 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
         {
             var errorContent = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var vendorMessage = TryExtractYahooErrorDescription(errorContent, out var description)
-                ? description
-                : response.ReasonPhrase ?? "Unprocessable Entity";
+            var vendorMessage = RuntimeDiagnosticRedactor.SanitizeText(
+                TryExtractYahooErrorDescription(errorContent, out var description)
+                    ? description
+                    : response.ReasonPhrase ?? "Unprocessable Entity");
 
             Log.Warning(
                 "Yahoo Finance rejected {Granularity} intraday chunk for {Symbol} [{From}..{To}]: {Message}",
