@@ -84,6 +84,8 @@ describe("arrangement obligations panel", () => {
     expect(reconciliation).toHaveTextContent("period differences add back to the totals");
     expect(reconciliation).toHaveTextContent("Running difference changes sign on 2028-01-01.");
     expect(reconciliation).toHaveTextContent("Pays up to 50,000 more by 2027-01-01.");
+    expect(reconciliation).toHaveTextContent("Pays up to 3,000 less by 2028-01-01.");
+    expect(reconciliation).not.toHaveTextContent("-3,000 less");
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -105,6 +107,23 @@ describe("arrangement obligations panel", () => {
     expect(sources).toHaveTextContent("Unfixed floater (USD, Lender): excluded · A reset needs a pinned forward curve.");
     expect(sources).toHaveTextContent("retained, not exercised");
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("drops a pending ladder when its as-of date changes so an earlier result never reappears", async () => {
+    let resolve!: (value: FinancialArrangementObligationLadder) => void;
+    api.buildFinancialArrangementObligationLadder.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    render(<FinancialArrangementObligationPanel alternatives={[bullet]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Build obligation ladder" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Building…" })).toBeInTheDocument());
+    const signal = api.buildFinancialArrangementObligationLadder.mock.calls[0][1]?.signal;
+    fireEvent.change(screen.getByLabelText("Ladder as of"), { target: { value: "2026-06-01" } });
+
+    expect(signal?.aborted).toBe(true);
+    expect(screen.getByRole("button", { name: "Build obligation ladder" })).toBeEnabled();
+    resolve(ladder);
+    await Promise.resolve();
+    expect(screen.queryByRole("table", { name: "Obligations by bucket" })).not.toBeInTheDocument();
   });
 
   it("clears a stale result when the arrangements change and reports a failure", async () => {

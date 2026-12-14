@@ -361,7 +361,7 @@ public static class FinancialArrangementObligations
                     own.Clear();
                     break;
                 }
-                var certainty = line.Component == ArrangementCashFlowComponent.Interest && line.RateBasis.StartsWith("ForwardCurve:", StringComparison.Ordinal)
+                var certainty = line.Component == ArrangementCashFlowComponent.Interest && DependsOnCurve(definition, line, asOf)
                     ? ArrangementObligationCertainty.ProjectedFromCurve
                     : ArrangementObligationCertainty.Contractual;
                 own.Add(new(index, line.Date, currency, component.Value, line.ComponentId, certainty, line.Amount, line.RateBasis));
@@ -425,6 +425,24 @@ public static class FinancialArrangementObligations
         ArrangementLadderBucket.Quarter => start.AddMonths(3).AddDays(-1),
         _ => start.AddMonths(1).AddDays(-1)
     };
+
+    /// <summary>
+    /// A floating coupon is contractual only when every rate segment in its accrual period is set
+    /// by an observed fixing on or before the as-of date. The engine splits a period at each reset
+    /// date and prices any segment whose reset is after the as-of date (or has no observation) from
+    /// the pinned curve, so a single curve-priced segment makes the whole coupon projected. The
+    /// builder's rate-basis text names only the observed fixings and cannot be used alone.
+    /// </summary>
+    private static bool DependsOnCurve(FinancialArrangementDefinition definition, ArrangementCashFlowLine line, DateOnly asOf)
+    {
+        if (line.RateBasis.StartsWith("ForwardCurve:", StringComparison.Ordinal))
+            return true;
+        if (definition.Floating is not { } floating || line.AccrualStart is not { } start || line.AccrualEnd is not { } end)
+            return false;
+        var fixings = (floating.Fixings ?? []).Where(f => f is not null).ToArray();
+        var segmentResets = fixings.Select(f => f.ResetDate).Where(d => d > start && d < end).Append(start);
+        return segmentResets.Any(reset => reset > asOf || !fixings.Any(f => f.ResetDate == reset));
+    }
 
     private static decimal Sum(IEnumerable<ArrangementObligationLine> lines, ArrangementObligationComponent component)
         => lines.Where(l => l.Component == component).Sum(l => l.CashAmount);

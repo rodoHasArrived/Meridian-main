@@ -9,6 +9,7 @@ import {
   buildFinancialArrangementObligationLadder,
   compareFinancialArrangementPeriods
 } from "@/lib/api/financial-arrangement-obligations.api";
+import type { BondDecimal } from "@/types/bond-analytics.types";
 import type { ArrangementRateUnit, FinancialArrangementDefinition } from "@/types/financial-arrangement.types";
 import type {
   ArrangementLadderBucket,
@@ -25,6 +26,8 @@ export interface FinancialArrangementObligationPanelProps {
 }
 
 const BUCKETS: ArrangementLadderBucket[] = ["Month", "Quarter", "Year"];
+/** The unsigned magnitude of an exact decimal, for sentences that already say "more" or "less". */
+const magnitude = (value: BondDecimal) => typeof value === "number" ? Math.abs(value) : value.trim().replace(/^-/, "");
 const earliestStart = (alternatives: FinancialArrangementDefinition[]) =>
   alternatives.map((a) => a.startDate).filter(Boolean).sort()[0] ?? "";
 
@@ -41,6 +44,13 @@ export function FinancialArrangementObligationPanel({ alternatives, discountRate
   const [busy, setBusy] = useState<"periods" | "ladder" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef<AbortController | null>(null);
+  const inFlightKind = useRef<"periods" | "ladder" | null>(null);
+  /** A changed ladder input invalidates a pending ladder so an earlier as-of date never reappears. */
+  const changeLadderInput = (apply: () => void) => {
+    if (inFlightKind.current === "ladder") { inFlight.current?.abort(); setBusy(null); }
+    setLadder(null);
+    apply();
+  };
 
   useEffect(() => {
     inFlight.current?.abort();
@@ -55,6 +65,7 @@ export function FinancialArrangementObligationPanel({ alternatives, discountRate
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
+    inFlightKind.current = kind;
     setBusy(kind);
     setError(null);
     try {
@@ -63,7 +74,7 @@ export function FinancialArrangementObligationPanel({ alternatives, discountRate
     } catch (reason) {
       if (!controller.signal.aborted) setError(describeApiError(reason, failure).summary);
     } finally {
-      if (inFlight.current === controller) setBusy(null);
+      if (inFlight.current === controller) { setBusy(null); inFlightKind.current = null; }
     }
   }
 
@@ -84,10 +95,10 @@ export function FinancialArrangementObligationPanel({ alternatives, discountRate
           {busy === "periods" ? "Explaining…" : "Explain by period"}
         </Button>
         <label className="grid gap-1 font-medium text-muted-foreground">Ladder as of
-          <Input aria-label="Ladder as of" type="date" required value={asOfDate} onChange={(e) => { setAsOfDate(e.target.value); setLadder(null); }} />
+          <Input aria-label="Ladder as of" type="date" required value={asOfDate} onChange={(e) => { const value = e.target.value; changeLadderInput(() => setAsOfDate(value)); }} />
         </label>
         <label className="grid gap-1 font-medium text-muted-foreground">Bucket
-          <Select aria-label="Ladder bucket" value={bucket} onChange={(e) => { setBucket(e.target.value as ArrangementLadderBucket); setLadder(null); }}>
+          <Select aria-label="Ladder bucket" value={bucket} onChange={(e) => { const value = e.target.value as ArrangementLadderBucket; changeLadderInput(() => setBucket(value)); }}>
             {BUCKETS.map((b) => <option key={b} value={b}>{b}</option>)}
           </Select>
         </label>
@@ -127,7 +138,7 @@ export function FinancialArrangementObligationPanel({ alternatives, discountRate
                 total {bondDecimalText(r.totalsPaymentsDelta)}).
                 {r.firstDivergenceDate ? ` First differs ${r.firstDivergenceDate}.` : " Identical cash on every date."}
                 {r.largestCumulativeExcessDate ? ` Pays up to ${bondDecimalText(r.largestCumulativeExcess)} more by ${r.largestCumulativeExcessDate}.` : ""}
-                {r.largestCumulativeShortfallDate ? ` Pays up to ${bondDecimalText(r.largestCumulativeShortfall)} less by ${r.largestCumulativeShortfallDate}.` : ""}
+                {r.largestCumulativeShortfallDate ? ` Pays up to ${bondDecimalText(magnitude(r.largestCumulativeShortfall))} less by ${r.largestCumulativeShortfallDate}.` : ""}
                 {r.cumulativeSignChanges.length > 0 ? ` Running difference changes sign on ${r.cumulativeSignChanges.join(", ")}.` : ""}
               </li>
             ))}

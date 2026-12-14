@@ -183,6 +183,34 @@ public sealed class FinancialArrangementObligationTests
     }
 
     [Fact]
+    public void Ladder_labels_a_coupon_projected_when_a_later_reset_in_the_same_period_uses_the_curve()
+    {
+        // One January–April period (single-period loan) with an observed 4% fixing on 1 January and a
+        // reset on 1 February that is after the 15 January as-of date. The engine prices
+        // 1 Feb–1 Apr from the pinned 4% curve, so the coupon depends on the curve even though the
+        // builder's rate basis names only the January fixing. 100,000 × 5% × 90/360 = 1,250 in total.
+        var definition = Floater(4m) with
+        {
+            MaturityDate = new DateOnly(2026, 4, 1),
+            PaymentMonths = 0,
+            Floating = new("SYNTH-SOFR", 1m, Fixings: [
+                new ArrangementRateFixing(Start, 4m, "synthetic-fixing-feed"),
+                new ArrangementRateFixing(new DateOnly(2026, 2, 1), 9m, "synthetic-fixing-feed")])
+        };
+        var request = new FinancialArrangementObligationLadderRequest([definition], new DateOnly(2026, 1, 15), Cutoff,
+            CurvePins: [new("SYNTH-SOFR", CurveId, CurveVersionId)]);
+
+        var ladder = FinancialArrangementObligations.Ladder(request, curves: [Curve("USD")]);
+
+        ladder.IsComplete.Should().BeTrue();
+        var interest = ladder.Lines.Single(l => l.Component == ArrangementObligationComponent.Interest);
+        interest.CashAmount.Should().Be(1_250m, "the 9% value dated after the as-of date is not an observation and is not used");
+        interest.Basis.Should().StartWith("Fixing:2026-01-01", "the builder's basis text names only the observed fixing");
+        interest.Certainty.Should().Be(ArrangementObligationCertainty.ProjectedFromCurve);
+        ladder.CurrencyTotals.Single().ProjectedNet.Should().Be(1_250m);
+    }
+
+    [Fact]
     public void Ladder_uses_only_pinned_curves_in_each_arrangements_own_currency()
     {
         // The only pinned curve is EUR, so the USD floater's April reset has no curve and the floater is excluded.
