@@ -64,6 +64,25 @@ public sealed class JsonlInvestmentThesisStore : IInvestmentThesisStore
         return created;
     }
 
+    /// <summary>
+    /// Whether a parsed line carries the payload its kind requires. A line that parses but has
+    /// lost its payload would otherwise be skipped silently when the history is folded, so it is
+    /// counted as unreadable instead. An unknown kind is damage too.
+    /// </summary>
+    private static bool IsComplete(StoredInvestmentThesisEvent stored) =>
+        stored is { ThesisId.Length: > 0, Kind.Length: > 0, Actor.Length: > 0 } && stored.Kind switch
+        {
+            // A wording without its criteria list is damaged, not a wording with none.
+            InvestmentThesisEventKinds.Stated or InvestmentThesisEventKinds.Revised =>
+                stored.Revision is { Title.Length: > 0, Rationale.Length: > 0, Criteria: not null },
+            InvestmentThesisEventKinds.CandidateLinked =>
+                stored.Candidate is { CandidateId.Length: > 0, RunId.Length: > 0, StrategyId.Length: > 0 },
+            InvestmentThesisEventKinds.CandidateWithdrawn => stored.WithdrawnCandidateId is { Length: > 0 },
+            InvestmentThesisEventKinds.Concluded =>
+                stored.Conclusion is { Conclusion.Length: > 0, EvidenceFingerprint.Length: > 0 },
+            _ => false
+        };
+
     private async Task<InvestmentThesisLoad> LoadCoreAsync(CancellationToken ct)
     {
         if (!File.Exists(_historyPath))
@@ -81,8 +100,7 @@ public sealed class JsonlInvestmentThesisStore : IInvestmentThesisStore
             try
             {
                 var stored = JsonSerializer.Deserialize(line, InvestmentThesisJsonContext.Default.StoredInvestmentThesisEvent);
-                // A wording without its criteria list is damaged, not a wording with none.
-                if (stored is { ThesisId.Length: > 0, Kind.Length: > 0 } && stored.Revision is null or { Criteria: not null })
+                if (stored is not null && IsComplete(stored))
                     events.Add(stored);
                 else
                     unreadable++;

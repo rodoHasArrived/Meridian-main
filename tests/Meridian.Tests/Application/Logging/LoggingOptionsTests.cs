@@ -143,6 +143,24 @@ public sealed class LoggingOptionsTests : IDisposable
     }
 
     [Fact]
+    public void CreateConfiguration_RedactsProviderValuesInTextAndJsonSinks()
+    {
+        var options = new LoggingOptions { JsonFile = true };
+        using (var logger = LoggingSetup.CreateConfiguration(options, _root, new LoggingLevelSwitch()).CreateLogger())
+        {
+            logger.ForContext("SecretKey", "synthetic-key").Warning(
+                "Broker rejected {AccountNumber} {Body}", "ACCT-987654", "Bearer synthetic+/=");
+        }
+
+        foreach (var extension in new[] { "log", "json" })
+        {
+            var file = Directory.GetFiles(Path.Combine(_root, "_logs"), $"meridian-*.{extension}").Single();
+            File.ReadAllText(file).Should().Contain("Broker rejected").And.Contain("[REDACTED]")
+                .And.NotContain("987654").And.NotContain("synthetic");
+        }
+    }
+
+    [Fact]
     public void CreateConfiguration_WithoutTheSwitch_WritesNoJsonFile()
     {
         if (string.Equals(Environment.GetEnvironmentVariable(LoggingSetup.JsonFileEnvironmentVariable), "true", StringComparison.OrdinalIgnoreCase))

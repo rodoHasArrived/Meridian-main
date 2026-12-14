@@ -588,6 +588,52 @@ public sealed class InvestmentThesisTests : IDisposable
     }
 
     [Fact]
+    public async Task AnImportedAnnualizedReturn_IsReadOnItsOwnFigure_WhenTheTotalReturnIsAbsent()
+    {
+        // The import kept the source's own annual rate of 9% but had no total return (stored as 0).
+        // "Annualized at least 5%" is met by the 9%; "total return at least -5%" stays unavailable.
+        var imported = Fixture.Run("bt-import", RunType.Backtest, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31),
+            totalReturn: 0m, maxDrawdown: 0m, summaryOnly: true);
+        imported = (imported with
+        {
+            Metrics = imported.Metrics! with { Metrics = imported.Metrics.Metrics with { AnnualizedReturn = 0.09m } }
+        }).WithStrategyArtifact(Version('a'));
+        await _runs.RecordRunAsync(imported);
+        var thesis = (await _service.StateAsync(Momentum("bt-import") with
+        {
+            Criteria =
+            [
+                new(Tokens.MeasureAnnualizedReturn, 0.05m, Tokens.StageResearch),
+                new(Tokens.MeasureTotalReturn, -0.05m, Tokens.StageResearch)
+            ]
+        }, Scope, Analyst)).Thesis!;
+
+        thesis.Candidates.Single().Research!.Readings.Select(r => (r.Observed, r.Reading)).Should().Equal(
+            ((decimal?)0.09m, Tokens.ReadingMet), ((decimal?)null, Tokens.ReadingUnavailable));
+    }
+
+    [Fact]
+    public async Task ALineThatParsesButLostItsPayload_IsCountedUnreadable_AndBlocksSupport()
+    {
+        var thesis = await StateWithAsync(Backtest("bt-a", Version('a'), 0.131m, 0.08m));
+        thesis = await LinkAsync(thesis.ThesisId, "bt-a");
+        var path = Path.Combine(_root, "strategies", "theses", "theses.jsonl");
+        // A revision whose wording was lost: valid JSON, right thesis, no payload. Folding would
+        // skip it and leave the earlier, looser criteria in force.
+        var damaged = $"{{\"thesisId\":\"{thesis.ThesisId}\",\"sequence\":3,\"kind\":\"revised\",\"tenantId\":\"tenant-a\",\"companyId\":\"company-a\",\"actor\":\"analyst-1\",\"at\":\"2026-12-01T10:00:00+00:00\"}}";
+        await File.AppendAllTextAsync(path, damaged + "\n");
+        await File.AppendAllTextAsync(path, damaged.Replace("\"revised\"", "\"renamed\"") + "\n");
+
+        var read = (await _service.GetAsync(thesis.ThesisId, Scope))!;
+        read.Notes.Should().Contain(n => n.StartsWith("2 stored thesis record(s) could not be read"));
+        read.Current.Revision.Should().Be(1);
+        var refused = await _service.ConcludeAsync(thesis.ThesisId,
+            new(Tokens.ConclusionSupportedSoFar, "Meets all research criteria.", read.EvidenceFingerprint), Scope, Analyst);
+        refused.Outcome.Should().Be(InvestmentThesisOutcome.Invalid);
+        refused.Errors.Should().Contain(e => e.Contains("cannot be confirmed complete"));
+    }
+
+    [Fact]
     public async Task TheHistory_IsAppendOnly_AndAnUnreadableLineIsCountedAndBlocksSupport()
     {
         var thesis = await StateWithAsync(Backtest("bt-a", Version('a'), 0.131m, 0.08m));
