@@ -211,7 +211,9 @@ public partial class ReconciliationBreakQueueRepository
                         or ReconciliationBreakQueueTransitionErrorCode.ResolverSignerConflict
                     || StatementCaseworkHandoffObligation.HasPending(item)))
                 {
-                    reason = validation.Error;
+                    reason = validation.ErrorCode == ReconciliationBreakQueueTransitionErrorCode.ResolverSignerConflict
+                        ? "You resolved this case. Ask another operator to sign it off."
+                        : validation.Error;
                 }
             }
             return new ReconciliationPermittedCommandDto(entry.Item1, reason is null, reason);
@@ -1155,6 +1157,20 @@ public partial class ReconciliationBreakQueueRepository
     private static string FirstNonBlank(params string?[] values)
         => values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value))!;
 
+    // The matched cases enter investigation and resolve together under the same snapshot lock.
+    // The public bulk DTO cannot supply ManualMatchGroup. Other resolves still require an
+    // investigation already in progress. The operator's original version guards both steps.
+    private static ReconciliationCaseworkCommand? ManualMatchReview(
+        ReconciliationBreakQueueItem item, ReconciliationCaseworkCommand command, ReconciliationBulkCaseworkRequest request)
+        => request.ManualMatchGroup is not null && command.Action == ReconciliationCaseworkAction.Resolve
+           && item.LifecycleState == ReconciliationCaseLifecycleState.Open
+            ? new ReconciliationCaseworkCommand(item.BreakId, ReconciliationCaseworkAction.TransitionStatus,
+                command.Actor, command.CommandId + ":review", command.CorrelationId, command.Source,
+                command.ExpectedVersion, Reason: command.Reason,
+                Assignee: string.IsNullOrWhiteSpace(item.AssignedTo) ? command.Actor : null,
+                Status: ReconciliationCaseLifecycleState.Investigating, ActionOrigin: command.ActionOrigin)
+            : null;
+
     private static ReconciliationBreakQueueTransitionResult? ValidateCaseworkCommand(ReconciliationBreakQueueItem item, ReconciliationCaseworkCommand command)
     {
         if (!Enum.IsDefined(command.Action))
@@ -1232,8 +1248,14 @@ public partial class ReconciliationBreakQueueRepository
                 => PreparerApprovalRefusal(item),
             _ when RequiresHumanOrigin(command) && !OperationsOriginGuard.IsHumanOperator(command.ActionOrigin)
                 => Invalid(item, OperationsOriginGuard.RefusalMessage("resolve, sign off, or reopen reconciliation cases"), ReconciliationBreakQueueTransitionErrorCode.MaterialActionRequiresHumanOperator, ["actionOrigin"], RequestedLifecycle(command)),
-            ReconciliationCaseworkAction.Assign when string.IsNullOrWhiteSpace(command.Assignee)
-                => Invalid(item, "Assignee is required.", ReconciliationBreakQueueTransitionErrorCode.MissingActor),
+            _ when command.Handoff is not null && command.Action != ReconciliationCaseworkAction.Assign
+                => Invalid(item, "Handoff details require the assignment action.", ReconciliationBreakQueueTransitionErrorCode.InvalidRequest),
+            ReconciliationCaseworkAction.Assign when string.IsNullOrWhiteSpace(command.Assignee) && string.IsNullOrWhiteSpace(command.Handoff?.Team)
+                => Invalid(item, "An assignee or team is required.", ReconciliationBreakQueueTransitionErrorCode.MissingActor),
+            ReconciliationCaseworkAction.Assign when command.Handoff is { } handoff &&
+                (command.Assignee?.Length > 128 || handoff.Team?.Length > 128 || handoff.Comment?.Length > 2000 ||
+                 command.Assignee?.Any(char.IsControl) == true || handoff.Team?.Any(char.IsControl) == true)
+                => Invalid(item, "Use at most 128 characters per owner or team and 2000 per handoff comment.", ReconciliationBreakQueueTransitionErrorCode.InvalidRequest),
             ReconciliationCaseworkAction.TransitionStatus when command.Status is null
                 => Invalid(item, "Target lifecycle status is required.", ReconciliationBreakQueueTransitionErrorCode.IllegalTransition),
             ReconciliationCaseworkAction.TransitionStatus when command.Status == ReconciliationCaseLifecycleState.Investigating && string.IsNullOrWhiteSpace(item.AssignedTo) && string.IsNullOrWhiteSpace(command.Assignee)
@@ -1375,6 +1397,15 @@ public partial class ReconciliationBreakQueueRepository
             return true;
         }
 
+        if (ReconciliationBreakAdjustmentService.IsLedgerAdjustment(resolutionCode))
+        {
+            // Journal proof must already be linked to the case. HTTP checks the scoped draft, backlink
+            // and current posting state before admission. Never treat a substring of a note as a journal.
+            return (existingEvidence ?? []).Any(value => value.StartsWith(ReconciliationBreakAdjustmentService.JournalLinkScheme, StringComparison.OrdinalIgnoreCase))
+                || (commandEvidence ?? []).Concat(existingEvidence ?? []).Any(value =>
+                    value.StartsWith("ledger-event:", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value["ledger-event:".Length..]));
+        }
+
         var evidence = (commandEvidence ?? [])
             .Concat(existingEvidence ?? [])
             .Append(note ?? string.Empty);
@@ -1396,7 +1427,8 @@ public partial class ReconciliationBreakQueueRepository
         "FxRateSource",
         "TradeBookingError",
         "PricingSource",
-        "CounterpartyError"
+        "CounterpartyError",
+        "SettlementAllocation"
     };
 
     // Root causes added in taxonomy version 2; every other code dates from version 1.
@@ -1406,7 +1438,8 @@ public partial class ReconciliationBreakQueueRepository
         "FxRateSource",
         "TradeBookingError",
         "PricingSource",
-        "CounterpartyError"
+        "CounterpartyError",
+        "SettlementAllocation"
     };
 
     private static readonly HashSet<string> ResolutionCodes = new(StringComparer.OrdinalIgnoreCase)
@@ -1422,10 +1455,10 @@ public partial class ReconciliationBreakQueueRepository
 
     private static readonly Dictionary<string, IReadOnlyList<string>> ResolutionEvidencePrefixes = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["LedgerAdjusted"] = ["ledger-event:", "journal:"],
+        ["LedgerAdjusted"] = ["ledger-event:", ReconciliationBreakAdjustmentService.JournalLinkScheme],
         ["BrokerStatementCorrected"] = ["provider-record:", "statement:"],
         ["SecurityMasterUpdated"] = ["security-master:"],
-        ["AccrualAdjusted"] = ["ledger-event:", "journal:"],
+        ["AccrualAdjusted"] = ["ledger-event:", ReconciliationBreakAdjustmentService.JournalLinkScheme],
         ["EvidenceAccepted"] = ["report-pack:", "evidence:"]
     };
 
@@ -1620,7 +1653,34 @@ public partial class ReconciliationBreakQueueRepository
         switch (command.Action)
         {
             case ReconciliationCaseworkAction.Assign:
-                return item with { AssignedTo = command.Assignee, AssigneeId = command.Assignee, AssigneeDisplayName = command.Assignee, LastUpdatedAt = now };
+                var assignee = string.IsNullOrWhiteSpace(command.Assignee) ? null : command.Assignee.Trim();
+                var assigned = item with
+                {
+                    AssignedTo = assignee,
+                    AssigneeId = assignee,
+                    AssigneeDisplayName = assignee,
+                    LastUpdatedAt = now
+                };
+                if (command.Handoff is not { } handoff)
+                    return assigned;
+
+                if (!string.IsNullOrWhiteSpace(handoff.Comment))
+                {
+                    comments.Add(new ReconciliationCaseComment(
+                        Guid.NewGuid().ToString("N"), null, command.Actor, command.Actor,
+                        ReconciliationCaseCommentVisibility.Internal, handoff.Comment.Trim(), [], now));
+                    assigned = assigned with
+                    {
+                        Comments = comments.ToArray(),
+                        CommentCount = comments.Count(c => c.DeletedAt is null)
+                    };
+                }
+
+                return assigned with
+                {
+                    Team = string.IsNullOrWhiteSpace(handoff.Team) ? null : handoff.Team.Trim(),
+                    FollowUpDueDate = handoff.FollowUpDueDate
+                };
             case ReconciliationCaseworkAction.ChangePriority:
                 return item with { Priority = command.Priority ?? item.Priority, LastUpdatedAt = now };
             case ReconciliationCaseworkAction.TransitionStatus:
@@ -1717,6 +1777,7 @@ public partial class ReconciliationBreakQueueRepository
                 return item with
                 {
                     LifecycleState = ReconciliationCaseLifecycleState.Reopened,
+                    ManualMatchGroup = null,
                     Status = ReconciliationBreakQueueStatus.Open,
                     ResolvedBy = null,
                     ResolvedAt = null,
@@ -1830,56 +1891,6 @@ public partial class ReconciliationBreakQueueRepository
            before.SlaWarningAt != after.SlaWarningAt ||
            before.SlaBreachedAt != after.SlaBreachedAt ||
            !string.Equals(before.SlaPolicyId, after.SlaPolicyId, StringComparison.OrdinalIgnoreCase);
-
-    private ReconciliationBreakQueueAuditEvent CreateAudit(ReconciliationCaseworkCommand command, ReconciliationBreakQueueItem before, ReconciliationBreakQueueItem after, DateTimeOffset now)
-        => new(
-            EventId: Guid.NewGuid().ToString("N"),
-            BreakId: command.BreakId,
-            EventType: ToAuditEventType(command.Action),
-            PreviousStatus: before.Status,
-            NewStatus: after.Status,
-            PreviousLifecycleState: before.LifecycleState,
-            NewLifecycleState: after.LifecycleState,
-            OccurredAt: now,
-            AssignedTo: after.AssignedTo,
-            ReviewedBy: after.ReviewedBy,
-            ResolvedBy: after.ResolvedBy,
-            Note: command.Note,
-            ExceptionRoute: after.ExceptionRoute,
-            ToleranceBand: after.ToleranceBand,
-            RequiredSignoffRole: after.RequiredSignoffRole,
-            SignoffStatus: after.SignoffStatus,
-            ExternalAccountId: after.ExternalAccountId,
-            CustodianId: after.CustodianId,
-            UpstreamSyncCursor: after.UpstreamSyncCursor,
-            Actor: command.Actor,
-            BeforePayload: JsonSerializer.Serialize(before, _jsonOptions),
-            AfterPayload: JsonSerializer.Serialize(after, _jsonOptions),
-            CorrelationId: command.CorrelationId,
-            CommandId: command.CommandId,
-            Source: command.Source,
-            Reason: command.Reason,
-            CausationId: command.CausationId);
-
-    private static string ToAuditEventType(ReconciliationCaseworkAction action)
-        => action switch
-        {
-            ReconciliationCaseworkAction.Assign => "Assigned",
-            ReconciliationCaseworkAction.ChangePriority => "PriorityChanged",
-            ReconciliationCaseworkAction.TransitionStatus => "StatusChanged",
-            ReconciliationCaseworkAction.AddComment => "CommentAdded",
-            ReconciliationCaseworkAction.EditComment => "CommentEdited",
-            ReconciliationCaseworkAction.DeleteComment => "CommentDeleted",
-            ReconciliationCaseworkAction.SetRootCause => "RootCauseSet",
-            ReconciliationCaseworkAction.SetResolution => "ResolutionSet",
-            ReconciliationCaseworkAction.LinkEvidence => "EvidenceLinked",
-            ReconciliationCaseworkAction.SignOff => "SignedOff",
-            ReconciliationCaseworkAction.Reopen => "Reopen",
-            ReconciliationCaseworkAction.Resolve => "ResolutionSet",
-            ReconciliationCaseworkAction.Waive => "Waived",
-            ReconciliationCaseworkAction.Supersede => "Superseded",
-            _ => action.ToString()
-        };
 
     private static string ComputeDispositionEvidenceHash(
         ReconciliationCaseworkCommand command,

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.AssetOperations;
@@ -463,6 +464,35 @@ public sealed record ReconciliationBreakMeasureDto(
     string Unit,
     string? UnavailableReason = null)
 {
+    /// <summary>Direction verified from the signed measure on read. Absent for incomplete or inconsistent pairs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComparisonBasis { get; init; }
+
+    public ReconciliationBreakMeasureDto WithComparisonBasis(bool statement)
+    {
+        string? basis = null;
+        if (Expected is decimal expected && Actual is decimal actual && Variance is decimal residual
+            && string.IsNullOrWhiteSpace(UnavailableReason))
+        {
+            // Use the signed detail, never the queue's unsigned headline. CLR decimal subtraction
+            // can round or overflow for operands at opposite extremes of scale and magnitude.
+            var difference = Scaled(actual) - Scaled(expected);
+            var reported = Scaled(residual);
+            if (difference == reported)
+                basis = statement ? "Statement minus ledger" : "Actual minus expected";
+            else if (-difference == reported)
+                basis = statement ? "Ledger minus statement" : "Expected minus actual";
+        }
+        return this with { ComparisonBasis = basis };
+
+        static BigInteger Scaled(decimal value)
+        {
+            var bits = decimal.GetBits(value);
+            var magnitude = ((BigInteger)(uint)bits[2] << 64) + ((BigInteger)(uint)bits[1] << 32) + (uint)bits[0];
+            return (value < 0m ? -magnitude : magnitude) * BigInteger.Pow(10, 28 - value.Scale);
+        }
+    }
+
     /// <summary>Invariant decimal text accompanies numeric compatibility fields for precise workstation reads.</summary>
     public string? ExpectedExact => Expected?.ToString(CultureInfo.InvariantCulture);
     public string? ActualExact => Actual?.ToString(CultureInfo.InvariantCulture);
@@ -598,6 +628,14 @@ public sealed record ReconciliationBreakQueueItem(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReconciliationBreakLineageDto? Lineage { get; init; }
 
+    /// <summary>Operator follow-up target (UTC date). Does not override the service-level deadline.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? FollowUpDueDate { get; init; }
+
+    /// <summary>Active company operators available for this case. Supplied on authorized detail reads only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AssignmentOperators { get; init; }
+
     /// <summary>Caller-specific command availability; projected at the API boundary, never persisted as authority.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ReconciliationPermittedCommandDto>? PermittedCommands { get; init; }
@@ -611,7 +649,26 @@ public sealed record ReconciliationBreakQueueItem(
     public string? ToleranceBandExact => ToleranceBand?.ToString(CultureInfo.InvariantCulture);
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Reconciliation.RetainedStatementCaseEvidence? StatementEvidence { get; init; }
+
+    /// <summary>Read-time journal evidence. Never copied into the persisted queue or used as posting authority.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReconciliationAdjustmentReview? AdjustmentReview { get; init; }
+
+    /// <summary>Retained decision, separate from the immutable automatic comparison.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatementManualMatchGroupDto? ManualMatchGroup { get; init; }
 }
+
+public sealed record ReconciliationAdjustmentLine(string Side, string AccountPath, string Amount, string Currency);
+
+public sealed record ReconciliationAdjustmentReview(
+    Guid JournalEntryId,
+    string Status,
+    string? PeriodId,
+    IReadOnlyList<ReconciliationAdjustmentLine> Lines,
+    string? ProjectedCashResidual,
+    string Currency,
+    string? BlockedReason);
 
 public sealed record ReconciliationPermittedCommandDto(string Action, bool Enabled, string? DisabledReason);
 
@@ -735,6 +792,9 @@ public sealed record ReconciliationTaxonomySnapshot(
     IReadOnlyList<ReconciliationTaxonomyValue> RootCauses,
     IReadOnlyList<ReconciliationTaxonomyValue> ResolutionCodes);
 
+/// <summary>Assignment metadata only. Routing never grants account access or changes SLA policy.</summary>
+public sealed record ReconciliationHandoffDto(string? Team, DateOnly? FollowUpDueDate, string? Comment);
+
 public sealed record ReconciliationCaseworkCommand(
     string BreakId,
     ReconciliationCaseworkAction Action,
@@ -768,6 +828,10 @@ public sealed record ReconciliationCaseworkCommand(
     /// preserves the established command constructor and deconstruction ABI.
     /// </summary>
     public ReconciliationCaseworkCloseScopeDto? CloseScope { get; init; }
+
+    /// <summary>Explicit handoff replaces team and follow-up date. Omission keeps both.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReconciliationHandoffDto? Handoff { get; init; }
 }
 
 /// <summary>
@@ -805,6 +869,10 @@ public sealed record ReconciliationBulkCaseworkRequest(
     string? ApprovalReference = null,
     string? SupersedingBreakId = null)
 {
+    /// <summary>Server-verified manual selection. The content hash is bound into CommandId and EvidenceLinks.</summary>
+    [JsonIgnore]
+    public StatementManualMatchGroupDto? ManualMatchGroup { get; init; }
+
     /// <summary>Optional guarded versions inspected by the caller. Legacy adapters may omit them.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, long>? ExpectedVersions { get; init; }

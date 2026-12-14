@@ -739,17 +739,14 @@ function operatorFocusTonePriority(tone: AppShellWorkflowContinuityStatusTone): 
   }
 }
 
-// The queue and timeline prefix these three record IDs differently. The suffix
-// is the same break, run, or job ID on the same source record. Do not infer a
-// link from a similar route, summary, severity or workspace.
+// Backfill jobs use a different timeline prefix. Accounting keys already match.
+// Do not infer a link from a similar route, summary, severity or workspace.
 function evidenceKey(issueId: string): string | null {
   const separator = issueId.indexOf(":");
   if (separator < 0) return null;
   const recordId = issueId.slice(separator + 1);
   if (!recordId.trim() || recordId === "undefined" || recordId === "null") return null;
   switch (issueId.slice(0, separator)) {
-    case "break": return `accounting-break:${recordId}`;
-    case "reconciliation-run": return `accounting-reconciliation:${recordId}`;
     case "backfill": return `data-backfill:${recordId}`;
     default: return issueId;
   }

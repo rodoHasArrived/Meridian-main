@@ -34,6 +34,69 @@ public sealed partial class WorkstationEndpointsTests
     private static readonly Guid StatementReportOperationsWorkflowId =
         Guid.Parse("1dca2044-cdbf-4bc4-92c6-d1e23770fd39");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StatementImportAccounts_OnlyListsActiveAuthorizedAccounts(bool foreignOwner)
+    {
+        await using var app = await CreateAppAsync(services => RegisterStatementReportAuthority(
+            services, foreignOwner ? new FundProfileOwnership(StatementReportFundId.ToString("D"), "other", "other") : null));
+        var accounts = await app.GetTestClient().GetFromJsonAsync<StatementImportAccountDto[]>(
+            UiApiRoutes.ReconciliationStatementImportAccounts, ServerJsonOptions);
+        if (foreignOwner)
+            accounts.Should().BeEmpty();
+        else
+            accounts.Should().Equal(new StatementImportAccountDto(StatementReportAccountId, "ACCOUNT-ALLOWED", "Broker Alpha"));
+    }
+
+    [Fact]
+    public async Task StatementImportQuarantine_RequiresScopedConfirmationAndDoesNotPublishIncompleteEvidence()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-statement-quarantine-{Guid.NewGuid():N}");
+        try
+        {
+            var intake = new RecordingStatementReconciliationIntakeAuthority();
+            var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(root));
+            var runs = new EndpointStatementRunWorkflowService();
+            var imports = new StatementImportService(new StatementConnectorRegistry([new CsvStatementConnector(catalog)]),
+                catalog, runs, root);
+            var workflow = new StatementReconciliationReportWorkflowService(imports,
+                new EndpointStatementEvidenceRetainer(), runs, root, logger: null, breakQueue: null, intakeAuthority: intake);
+            await using var app = await CreateAppAsync(services =>
+            {
+                services.AddSingleton(workflow);
+                services.AddSingleton(imports);
+                services.AddSingleton<IStatementReconciliationIntakeAuthority>(intake);
+                RegisterStatementReportAuthority(services);
+            });
+            var client = app.GetTestClient();
+            const string source = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+                + "external-alpha,ONE,1,10,0,position,2026-06-30,USD\n"
+                + "external-alpha,TWO,1,10,0,position,bad-date,USD";
+            using var first = BuildStatementReconciliationReportContent(connectorId: CsvStatementConnector.ConnectorId, source: source);
+            using var response = await client.PostAsync(UiApiRoutes.ReconciliationStatementImportPreview, first);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var preview = await response.Content.ReadFromJsonAsync<StatementImportPreviewDto>(ServerJsonOptions);
+            preview!.QuarantinedRows.Should().Equal(3);
+            using var commit = BuildStatementReconciliationReportContent(connectorId: CsvStatementConnector.ConnectorId, source: source);
+            commit.Add(new StringContent(preview.ReviewId!), "reviewId");
+            commit.Add(new StringContent(preview.QuarantineToken!), "quarantineToken");
+            using var receipt = await client.PostAsync(UiApiRoutes.ReconciliationStatementImportCommit, commit);
+            receipt.StatusCode.Should().Be(HttpStatusCode.OK);
+            var result = await receipt.Content.ReadFromJsonAsync<StatementImportCommitResultDto>(ServerJsonOptions);
+            result!.Status.Should().Be("Quarantined");
+            result.RecordCount.Should().Be(1);
+            result.OperationsWorkflowId.Should().BeNull();
+            result.StatementReconciliationReportWorkflowId.Should().BeNull();
+            intake.PublishCount.Should().Be(0);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task MapWorkstationEndpoints_StatementImportCommit_ShouldDelegateToCanonicalIntakeAuthority()
     {
@@ -482,6 +545,29 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task StatementRunMutations_ManualMatch_RejectsViewOnlyOperatorBeforeLookingUpRecords()
+    {
+        await using var app = await CreateAppAsync(currentUserPermissions: UserPermission.ViewDirectLending);
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            UiApiRoutes.WithParam(UiApiRoutes.ReconciliationStatementRunManualMatch, "runId", "run"),
+            new StatementManualMatchRequestDto([new("case", 1)], "review"), ServerJsonOptions);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task StatementRunRoutes_ManualMatch_HidesUnownedRuns()
+    {
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IReconciliationApiService>(new StubReconciliationApiService());
+            services.AddSingleton<IStatementRunWorkflowService>(new EndpointStatementRunWorkflowService());
+        });
+        var response = await app.GetTestClient().GetAsync(
+            UiApiRoutes.WithParam(UiApiRoutes.ReconciliationStatementRunManualMatch, "runId", "unowned-run"));
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_StatementRunRoutes_ShouldSurfaceRegistrationBlocker()
     {
         await using var app = await CreateAppAsync();
@@ -529,6 +615,8 @@ public sealed partial class WorkstationEndpointsTests
 
         create.StatusCode.Should().Be(HttpStatusCode.Created);
         reconcile.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await reconcile.Content.ReadFromJsonAsync<StatementRunDto>(ServerJsonOptions);
+        preview!.MatchingPreview.Should().Be(new StatementMatchingPreviewDto(2, 1, true));
         service.CreatedRequests.Should().ContainSingle();
         service.CreatedRequests[0].ImportedBy.Should().Be("ops-user");
         service.CreatedRequests[0].ResolvedAccountingScope.Should().Be(

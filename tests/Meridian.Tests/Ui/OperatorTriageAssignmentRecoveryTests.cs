@@ -73,6 +73,8 @@ public sealed class OperatorTriageAssignmentRecoveryTests
             var inbox = await client.GetFromJsonAsync<OperatorInboxTriageDto>("/api/workstation/operator/triage", json);
             var item = Assert.Single(inbox!.Items);
             Assert.Equal(initialSource.Version, item.SourceVersion);
+            Assert.Equal(initialSource.BreakId, item.BreakId);
+            Assert.Equal(initialSource.RunId, item.RunId);
             var request = new OperatorTriageCommand(requestId, OperatorTriageAction.Assign, item.Version,
                 "Assign the retained case to this authorized operator.", actor, ExpectedSourceVersion: item.SourceVersion);
             var path = $"/api/workstation/operator/triage/{Uri.EscapeDataString(item.WorkItemId)}/actions";

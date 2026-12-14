@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CalendarDays, Gauge, GitBranch, ListChecks, Lock, RefreshCcw, Workflow } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { CaseInspector } from "@/screens/case-inspector";
 import { Tabs, TabPanel } from "@/components/ui/tabs";
 import { CLOSE_HUB_TABS, closeHubTabFromSearch, updateWorkstationSearch } from "@/lib/workstation-close-routing";
@@ -1024,6 +1025,7 @@ const timelineColumns: DenseDataTableColumn<OperationsContinuityTimelineRow>[] =
 ];
 
 export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: boolean } = {}) {
+  const operatorId = useSignedInUsername();
   const location = useLocation();
   const navigate = useNavigate();
   const activeCloseTab = closeHubTabFromSearch(location.search);
@@ -1047,6 +1049,26 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
     }
   }, useFundScopeNarrowingContext());
   useOnGlobalRefresh(vm.refresh);
+  const hasOpenBreaks = vm.breakCases.some((row) => row.statusTone === "review" || row.statusTone === "blocked");
+  const reviewParams = new URLSearchParams(location.search);
+  if (closeHub && hasOpenBreaks && vm.selectedWorkflowId) {
+    reviewParams.set("closeTab", "blockers");
+    reviewParams.set("workflowId", vm.selectedWorkflowId);
+    // Workflow cases need not have a corresponding queue record. Address the workflow's
+    // case table and let the user choose which one to investigate.
+    reviewParams.delete("reconciliationBreak");
+  }
+  useEffect(() => {
+    if (closeHub && activeCloseTab === "blockers" && location.hash === "#close-break-cases" && hasOpenBreaks) {
+      // Wait for the tab's tables to measure their rows before scrolling to the case list.
+      const frame = requestAnimationFrame(() => {
+        const cases = document.getElementById("close-break-cases");
+        cases?.focus({ preventScroll: true });
+        cases?.scrollIntoView?.({ block: "start", inline: "nearest" });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [activeCloseTab, closeHub, hasOpenBreaks, location.hash]);
   const [confirmation, setConfirmation] = useState<{ kind: "publish" | "reopen"; row?: FinancialOperationsCommandSpineRow; workflowId: string; version: number; scope: string } | null>(null);
   const scopeIdentity = JSON.stringify(closeScope);
   useEffect(() => { setConfirmation(null); }, [scopeIdentity, vm.selectedWorkflowId]);
@@ -1781,7 +1803,7 @@ blockers: <><section className="grid gap-4"><Card className="panel-surface">
             />
           </CardContent>
         </Card>
-<Card className="panel-surface">
+<Card id="close-break-cases" tabIndex={-1} aria-label={vm.breakCasesLabel} className="panel-surface scroll-mt-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-primary" aria-hidden="true" />
@@ -1811,7 +1833,7 @@ blockers: <><section className="grid gap-4"><Card className="panel-surface">
               onRowSelect={(row) => navigate({ search: updateWorkstationSearch(updateWorkstationSearch(location.search, "closeTab", "blockers"), "reconciliationBreak", row.id), hash: location.hash })}
               getRowSelectAriaLabel={(row) => `Open ${row.caseLabel} case`}
             />
-            {searchParams.get("reconciliationBreak") ? <CaseInspector key={searchParams.get("reconciliationBreak")} caseId={searchParams.get("reconciliationBreak")!} onChanged={() => void vm.refresh()} /> : null}
+            {searchParams.get("reconciliationBreak") ? <CaseInspector operatorId={operatorId} key={searchParams.get("reconciliationBreak")} caseId={searchParams.get("reconciliationBreak")!} onChanged={() => void vm.refresh()} /> : null}
           </CardContent>
         </Card></section></>,
 checklist: <><section className="grid gap-4"><Card className="panel-surface">
@@ -2266,6 +2288,11 @@ evidence: <><section className="grid gap-4">
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Badge variant="outline">{vm.workflowsSummaryLabel}</Badge>
+          {closeHub && hasOpenBreaks && vm.selectedWorkflowId ? (
+            <Button asChild variant="outline" size="sm">
+              <Link to={{ search: reviewParams.toString(), hash: "#close-break-cases" }}>Review breaks</Link>
+            </Button>
+          ) : null}
           {closeHub ? <Button asChild variant="outline" size="sm"><Link to={{ pathname: "/accounting/workflow", search: location.search, hash: "#close-command-center" }}>Valuation and period operations</Link></Button> : null}
           {vm.errorText ? <Button
             type="button"
