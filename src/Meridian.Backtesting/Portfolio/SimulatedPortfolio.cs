@@ -33,6 +33,35 @@ internal sealed partial class SimulatedPortfolio
     private readonly Dictionary<(string Account, string Symbol), Meridian.Contracts.Operations.MarketDataInputEvidenceHistory?> _positionInputs = new();
 
     public bool FailOnLedgerIntegrityBreak { get; init; }
+
+    private Dictionary<string, double> _shortBorrowFeeRates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Annual borrow fee per symbol, charged daily (ACT/365) on short market value net of each
+    /// account's short rebate. See <see cref="BacktestRequest.ShortBorrowFeeRates"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A rate is negative or not finite.</exception>
+    /// <exception cref="ArgumentException">A symbol is blank or appears twice, ignoring case.</exception>
+    public IReadOnlyDictionary<string, double> ShortBorrowFeeRates
+    {
+        get => _shortBorrowFeeRates;
+        init
+        {
+            var rates = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (symbol, rate) in value ?? new Dictionary<string, double>())
+            {
+                if (string.IsNullOrWhiteSpace(symbol))
+                    throw new ArgumentException("A short borrow fee was given for a blank symbol.", nameof(ShortBorrowFeeRates));
+                if (!double.IsFinite(rate) || rate < 0)
+                    throw new ArgumentOutOfRangeException(nameof(ShortBorrowFeeRates), rate,
+                        $"The short borrow fee for {symbol.Trim()} must be a finite rate of zero or more.");
+                if (!rates.TryAdd(symbol.Trim(), rate))
+                    throw new ArgumentException($"A short borrow fee was given twice for {symbol.Trim()}.", nameof(ShortBorrowFeeRates));
+            }
+
+            _shortBorrowFeeRates = rates;
+        }
+    }
     public IReadOnlyList<LedgerIntegrityBreak> LedgerIntegrityBreaks => _ledgerIntegrityBreaks.AsReadOnly();
 
     internal Func<string, DateTimeOffset, IReadOnlyList<JournalEvidenceReference>>? MarketDataEvidence { get; set; }
@@ -467,7 +496,13 @@ internal sealed partial class SimulatedPortfolio
 
             foreach (var (symbol, qty) in account.Positions)
             {
-                if (qty >= 0 || account.Rules.AnnualShortRebateRate == 0)
+                if (qty >= 0)
+                    continue;
+
+                // Net short financing: the account's rebate less the symbol's borrow fee. A
+                // negative net rate is a charge, posted through the same rebate account.
+                var netRate = account.Rules.AnnualShortRebateRate - _shortBorrowFeeRates.GetValueOrDefault(symbol, 0d);
+                if (netRate == 0)
                     continue;
 
                 var lastPrice = _lastPrices.GetValueOrDefault(symbol, 0m);
@@ -475,13 +510,15 @@ internal sealed partial class SimulatedPortfolio
                     continue;
 
                 var shortNotional = Money(symbol, Math.Abs(qty), lastPrice);
-                var rebate = shortNotional * (decimal)(account.Rules.AnnualShortRebateRate / 365.0);
+                var rebate = shortNotional * (decimal)(netRate / 365.0);
                 account.Cash += rebate;
-                _cashFlows.Add(new ShortRebateCashFlow(ts, rebate, symbol, Math.Abs(qty), account.Rules.AnnualShortRebateRate, account.Account.AccountId));
+                _cashFlows.Add(new ShortRebateCashFlow(ts, rebate, symbol, Math.Abs(qty), netRate, account.Account.AccountId));
 
                 _ledger?.PostLines(
                     ts,
-                    $"Short rebate – {symbol} / {account.Account.DisplayName} ({account.Rules.AnnualShortRebateRate:P2} p.a.)",
+                    netRate > 0
+                        ? $"Short rebate – {symbol} / {account.Account.DisplayName} ({netRate:P2} p.a.)"
+                        : $"Short borrow fee – {symbol} / {account.Account.DisplayName} ({-netRate:P2} p.a. net)",
                     [
                         (_chart.Resolve(LedgerAccountRole.Cash, account.Account.AccountId), Math.Max(rebate, 0m), Math.Max(-rebate, 0m)),
                         (_chart.Resolve(LedgerAccountRole.ShortRebateIncome, account.Account.AccountId), Math.Max(-rebate, 0m), Math.Max(rebate, 0m)),

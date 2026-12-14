@@ -571,7 +571,15 @@ separate from income in cash-flow evidence and symbol attribution; short payment
 
 Financing accrues on every calendar date using ACT/365 fixed. Margin interest is charged on the
 debit carried into the day; short rebates and borrow fees then update that debit, so a fee that
-overdraws an account bears interest from the next day and a rebate that repays it stops interest. Sharpe, Sortino, rolling replay
+overdraws an account bears interest from the next day and a rebate that repays it stops interest.
+The short rebate (`FinancialAccountRules.AnnualShortRebateRate`, legacy
+`BacktestRequest.AnnualShortRebateRate`) defaults to 0. Most accounts earn nothing on short-sale
+proceeds, and the earlier 2% default credited every short position. A negative account rate
+charges a general borrow fee. `BacktestRequest.ShortBorrowFeeRates` sets an annual fee per symbol
+(hard-to-borrow names), charged net of the account rebate and posted as one `ShortRebateCashFlow`
+with the net rate (negative for a charge). Symbol fees are part of the realism fingerprint. A run
+that held short positions carries a `short-financing` bias-disclosure item. It is a Caution when a
+rebate was credited or no borrow fee was charged, and Info when fees were charged. Sharpe, Sortino, rolling replay
 metrics, and stitched walk-forward metrics use the same 365-observation annualization because
 the native snapshot series includes weekends. Trade cash flows contain only consideration;
 commission cash flows carry fees separately, and their sum reconciles to the cash movement.
