@@ -2,8 +2,10 @@
 
 These `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
 suites without Docker, knowing which of those suites your change needs, running just the tests that
-name what you changed, seeing which projects and review lanes consume a changed type, finding an existing synthetic fixture, reproducing a pinned financial defect,
-keeping several tasks apart in linked worktrees, and reclaiming build output on any platform. All
+name what you changed, seeing which projects and review lanes consume a changed type, finding an existing
+synthetic fixture, reproducing a pinned financial defect, keeping several tasks apart in linked worktrees,
+reclaiming build output on any platform, and turning a red CI run into the failing tests and the commands
+that rerun them. All
 are plain Python in the existing tooling; nothing new to install.
 
 | Job | Command | Side effects |
@@ -19,10 +21,12 @@ are plain Python in the existing tooling; nothing new to install.
 | See all task worktrees | `python build/python/cli/buildctl.py worktrees [--sizes]` | Read-only; never rewrites another worktree's index |
 | Start a task in its own worktree | `python build/python/cli/buildctl.py worktrees add ledger-fix` | Creates `claude/ledger-fix` and a worktree beside the checkout; current checkout untouched |
 | Reclaim build output | `python build/python/cli/buildctl.py clean [--execute]` | Preview by default; `--execute` deletes regenerable output only |
+| Failing tests of a red CI run | `python build/python/cli/buildctl.py ci-failures [--pr N\|--run ID] [--run-local] [--find-prs]` | GitHub GET requests only; caches the failed jobs' artifacts under `artifacts/ci-failures/<run>/`; `--run-local` runs `buildctl test` or Vitest |
 
 Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
-`make defects Q=...`, `make gated-tests BASE=origin/main`, `make impact [FILE=...] [BASE=origin/main]`, `make first-ring [BASE=origin/main] [RUN=1]`,
-`make worktrees [SIZES=1]`, `make worktree-add TOPIC=... [PREFIX=codex]`, `make clean-generated [EXECUTE=1]`.
+`make defects Q=...`, `make gated-tests BASE=origin/main`, `make impact [FILE=...] [BASE=origin/main]`,
+`make first-ring [BASE=origin/main] [RUN=1]`, `make worktrees [SIZES=1]`, `make worktree-add TOPIC=... [PREFIX=codex]`,
+`make clean-generated [EXECUTE=1]`, `make ci-failures [PR=N|RUN=ID] [LOCAL=1] [FIND_PRS=1]`.
 
 ## Isolated PostgreSQL without Docker (`dev-db`)
 
@@ -317,6 +321,76 @@ python build/python/cli/buildctl.py clean --include-node-modules --include-temp 
   If another run already holds it, `clean` exits 3 and deletes nothing; `buildctl validation-status`
   shows the holder. Rerunning after a partial or interrupted removal finishes the job; exit 1 lists failures.
 - `--json` prints the plan or result. Builds and restores recreate everything it removes.
+
+## Failing tests of a red CI run (`ci-failures`)
+
+When `Meridian CI / quality-gate` fails, the lane summary names the failed step and a whole-lane
+command (`npm --prefix src/Meridian.Ui/dashboard run test` takes about 11 minutes; the .NET roster
+longer). The failing test is inside an uploaded artifact: one of ~30 TRX files in a 29 MB .NET
+archive, or one of ~95 Vitest JSON batches in the browser archive. `ci-failures` reads them and
+prints each failing test, the first lines of its message, where it failed, and one focused command
+per test project or test file:
+
+```text
+$ python build/python/cli/buildctl.py ci-failures --run 49216435788
+Run 49216435788 (pull_request) on codex/execution-cost-evidence @ 61482f9efde5: completed/failure
+Failed jobs: verify-dotnet, quality-gate
+
+Failed tests (1):
+  Meridian.Tests.Architecture.ProviderAssetClassCodeRatchetTests.NoFile_AddsVendorSpelledAssetClassCodes  [tests/Meridian.Tests/Meridian.Tests.csproj]
+    at: tests/Meridian.Tests/Architecture/ProviderAssetClassCodeRatchetTests.cs:73
+    | Expected offenders to be empty because brokerage asset-class codes belong in ProviderAssetClassCodeCatalog; ...
+
+Rerun locally (focused: only the failed tests run, though a .NET project still compiles in full):
+  tests/Meridian.Tests/Meridian.Tests.csproj  (1 test(s))
+    python3 build/python/cli/buildctl.py test --project tests/Meridian.Tests/Meridian.Tests.csproj --profile session:checks-... --filter 'FullyQualifiedName~Meridian.Tests.Architecture.ProviderAssetClassCodeRatchetTests.NoFile_AddsVendorSpelledAssetClassCodes'
+    hosted: gh workflow run targeted-test.yml --ref codex/execution-cost-evidence -f mode=dotnet-filtered -f dotnet_project=... -f 'dotnet_filter=...'
+
+Failed steps:
+  verify-dotnet: Run .NET non-integration test projects
+    bash scripts/ci.sh --lane verify-dotnet
+```
+
+- **Which run.** With no selector it uses the latest `Meridian CI` run for `HEAD`. `--pr N` uses the
+  pull request's head commit, `--sha`, `--branch` (for example `--branch main` when `main` is red) and
+  `--run ID` select directly.
+- **What it downloads.** Only the artifacts of jobs that failed (the integration archive, ~65 MB,
+  only when `integration-gate` failed or with `--include-integrations`). Archives are cached under
+  the git-ignored `artifacts/ci-failures/<run-id>/`, written through a temporary file and renamed, so
+  an interrupted download leaves nothing a rerun would trust; a repeated call reuses them. Archives
+  are read in memory and never extracted. The analysis is kept as `ci-failures.json` beside them.
+- **What it prints.** .NET failures map to `tests/<Assembly>/<Assembly>.csproj` from the test
+  assembly in the TRX, with the warm `--profile` that `recommend-validation` selects (`--fresh` for
+  isolated outputs) and the matching `targeted-test.yml` dispatch. Browser failures print
+  `npx vitest run <file> -t <title>` from the dashboard directory. A roster slice that failed without
+  a failed test (build break, crash, missing evidence) prints its slice filter. Failed steps print
+  the focused command from the same map the CI lane summary uses
+  (`build/scripts/ci/summarize-ci-artifacts.py`), or the lane. A failing class named in
+  `docs/ai/ai-known-errors.md` links that entry.
+- **Secrets.** Messages are shown with ANSI codes removed, runner paths made repository-relative,
+  and connection-string passwords, tokens, URL credentials and the values (and password parts) of
+  local secret-named environment variables replaced with `[redacted]`. The same applies to the
+  retained JSON.
+- **`--run-local`** runs each focused command here (`buildctl test`, with its locking and TRX
+  summary, or Vitest with a JSON report) and classifies every CI failure as `reproduced`,
+  `passed-locally`, `skipped-locally`, `not-found-locally`, or `not-run-platform` (WPF projects off
+  Windows are never run and never reported as passing). It says when local `HEAD` is not the run's
+  commit, or has uncommitted changes, because the rerun then tests different code; use
+  `git worktree add --detach ../ci-<sha> <sha>` to reproduce a run exactly. Exit 1 when a failure
+  reproduces, 0 when none does. A failure that passes locally is not fixed.
+- **`--find-prs`** searches open pull requests whose title, body or comments name a failing class,
+  test file or step (at most five GitHub searches; the run's own PR is excluded). It answers the
+  "If `main` is red, search open PRs for the failing test" rule; matches are text matches, not
+  verified fixes.
+- **Offline and local runs.** `--artifact-zip FILE` reads archives you downloaded, and
+  `--from-dir DIR` reads TRX, Vitest and `steps.tsv` files under a directory. After a local
+  `bash scripts/ci.sh`, `ci-failures --from-dir artifacts` gives the same view of your own run.
+- Exit codes: 0 nothing failed (or nothing reproduced with `--run-local`), 1 failures listed (or
+  reproduced), 2 invalid input, 3 GitHub unavailable (install and authenticate `gh`, set `GH_TOKEN`,
+  or use `--from-dir`/`--artifact-zip`).
+
+These commands shorten the loop from a red check to a focused rerun. They are not the gate: rerun the
+lane or `bash scripts/ci.sh` before pushing the fix, and `Meridian CI / quality-gate` decides.
 
 ## Related
 

@@ -32,7 +32,6 @@ using Meridian.Strategies.Storage;
 using Meridian.Storage.Calendars;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Runtime;
-using Meridian.Ui.Services.Services.Integrations;
 using Meridian.Ui.Shared;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Contracts.Reconciliation;
@@ -303,7 +302,6 @@ public sealed class UiServer : IAsyncDisposable
             builder.Services.AddSingleton(new LoginSessionStoreOptions(Path.Combine(resolvedDataRoot, "identity", "sessions.json")));
             builder.Services.AddWorkstationSharedServices();
             builder.Services.AddStatementFetchSchedulerHostedService();
-            builder.Services.AddOmsIntegrationApiHandlers();
 
             if (_lifecycle is IRuntimeLifecycleControlPlane runtimeLifecycle)
             {

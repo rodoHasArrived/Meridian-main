@@ -2133,6 +2133,7 @@ def build_parser() -> argparse.ArgumentParser:
     from clean_generated import add_parser as add_clean_parser
     from first_ring import add_parser as add_first_ring_parser
     from consumer_impact import add_parser as add_impact_parser
+    from ci_failures import add_parser as add_ci_failures_parser
     add_environment_parser(sub)
     add_integration_env_parser(sub)
     add_push_readiness_parser(sub)
@@ -2145,6 +2146,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_clean_parser(sub)
     add_first_ring_parser(sub)
     add_impact_parser(sub)
+    add_ci_failures_parser(sub)
 
     return parser
 
@@ -2221,6 +2223,9 @@ def main() -> int:
     if args.command == "impact":
         from consumer_impact import cmd_impact
         return cmd_impact(args, REPO_ROOT)
+    if args.command == "ci-failures":
+        from ci_failures import cmd_ci_failures
+        return cmd_ci_failures(args, REPO_ROOT)
     handler = _COMMANDS.get(args.command)
     if handler is None:
         print(f"Unknown command: {args.command}", file=sys.stderr)

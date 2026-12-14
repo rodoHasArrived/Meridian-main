@@ -196,6 +196,33 @@ public static partial class WorkstationEndpoints
         .Produces(404)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationStatementImportAccounts), async (
+            HttpContext context, [FromServices] IAccountQueryService? accounts) =>
+        {
+            var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (accounts is null || !HasReconciliationMutationPermission(context)
+                || string.IsNullOrWhiteSpace(tenant.TenantId) || string.IsNullOrWhiteSpace(tenant.CompanyId))
+                return EndpointHelpers.Forbidden();
+
+            var available = new List<StatementImportAccountDto>();
+            var active = await accounts.ListAccountsAsync(null, true, null, context.RequestAborted).ConfigureAwait(false);
+            foreach (var account in active)
+            {
+                var institution = string.IsNullOrWhiteSpace(account.Institution) ? account.BankDetails?.BankName : account.Institution;
+                if (string.IsNullOrWhiteSpace(institution) || string.IsNullOrWhiteSpace(account.AccountCode))
+                    continue;
+                if (await RequireStatementReconciliationReportAccountOwnershipAsync(
+                        account.AccountId.ToString("D"), institution, account.AccountCode, tenant, context, account)
+                    .ConfigureAwait(false) is null)
+                    available.Add(new(account.AccountId, account.AccountCode, institution));
+            }
+            return Results.Json(available.OrderBy(account => account.AccountCode, StringComparer.OrdinalIgnoreCase), jsonOptions);
+        })
+        .WithName("ListStatementImportAccounts").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
+        .Produces<StatementImportAccountDto[]>(200)
+        .Produces(403)
+        .RequireWorkstationTenantCompanyScope();
+
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationStatementImportPreview), async (
             HttpContext context,
             HttpRequest request,
@@ -259,6 +286,7 @@ public static partial class WorkstationEndpoints
                     scope.ToleranceProfileId, ResolveCurrentActor(context))
                 {
                     AccountingScope = accountingScope,
+                    RetryReviewId = form["retryReviewId"].FirstOrDefault()?.Trim(),
                     TenantId = tenant.TenantId,
                     CompanyId = tenant.CompanyId,
                     AllowAcceptAsBreak = context.RequestServices.GetService<StatementReconciliationReportWorkflowService>()?.SupportsReviewedRowCases == true
@@ -340,11 +368,16 @@ public static partial class WorkstationEndpoints
                 {
                     AccountingScope = scope.AccountingScope,
                     ReviewId = form["reviewId"].FirstOrDefault()?.Trim(),
+                    RetryReviewId = form["retryReviewId"].FirstOrDefault()?.Trim(),
+                    QuarantineToken = form["quarantineToken"].FirstOrDefault()?.Trim(),
                     RowDispositions = StatementImportService.ParseRowDispositions(form["rowDispositions"].FirstOrDefault() ?? string.Empty),
                     TenantId = tenant.TenantId,
                     CompanyId = tenant.CompanyId,
                     AllowAcceptAsBreak = workflowService.SupportsReviewedRowCases
                 };
+                if ((importRequest.QuarantineToken is not null || importRequest.RetryReviewId is not null)
+                    && string.IsNullOrWhiteSpace(importRequest.ReviewId))
+                    return MissingDataUploadPayload("reviewId", "Quarantine and repair require a retained review.");
                 if (!string.IsNullOrWhiteSpace(importRequest.ReviewId))
                 {
                     if (importService is null)
@@ -354,6 +387,11 @@ public static partial class WorkstationEndpoints
                             scope.ExternalAccountId, scope.SourceInstitution, scope.PeriodStart, scope.PeriodEnd, scope.AccountingScope),
                         context.RequestAborted).ConfigureAwait(false);
                     importRequest = importRequest with { AccountingScope = verifiedScope };
+                    if (importRequest.QuarantineToken is not null)
+                    {
+                        var staged = await importService.CommitQuarantineAsync(importRequest, context.RequestAborted).ConfigureAwait(false);
+                        return Results.Json(staged, jsonOptions);
+                    }
                     await importService.ValidateReviewedCommitAsync(importRequest, context.RequestAborted).ConfigureAwait(false);
                 }
                 var execution = await workflowService.StartAsync(

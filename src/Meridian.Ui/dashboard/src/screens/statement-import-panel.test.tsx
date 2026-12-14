@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { describe, expect, it, vi } from "vitest";
+import { reconcileStatementRun } from "@/lib/api/statement-run-detail.api";
 import { StatementImportPanel } from "@/screens/statement-import-panel";
 import type { StatementImportPanelServices } from "@/screens/statement-import-panel.view-model";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
@@ -14,6 +15,8 @@ import type {
   StatementFetchSchedule,
   StatementMappingProfile
 } from "@/types";
+
+vi.mock("@/lib/api/statement-run-detail.api", () => ({ reconcileStatementRun: vi.fn() }));
 
 const connectors: StatementConnectorDescriptor[] = [
   {
@@ -176,6 +179,7 @@ const fetchSchedule: StatementFetchSchedule = {
 
 function makeServices(): StatementImportPanelServices {
   return {
+    getAccounts: vi.fn(async () => [{ accountId: "FUND-A", accountCode: "A-100", institution: "Interactive Brokers" }]),
     getConnectors: vi.fn(async () => connectors),
     listMappingProfiles: vi.fn(async () => profiles),
     upsertMappingProfile: vi.fn(async (profile: StatementMappingProfile) => profile),
@@ -209,7 +213,7 @@ describe("StatementImportPanel", () => {
     expect(services.previewImport).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     expect(services.previewImport).not.toHaveBeenCalled();
@@ -249,7 +253,7 @@ describe("StatementImportPanel", () => {
     expect(detail).toHaveTextContent("Commit import");
 
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     await user.type(screen.getByLabelText("Period end"), "2026-06-30");
@@ -285,7 +289,7 @@ describe("StatementImportPanel", () => {
     expect(screen.getByRole("option", { name: "Built-in generic (built-in)" })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     await user.type(screen.getByLabelText("Period end"), "2026-06-30");
@@ -311,6 +315,75 @@ describe("StatementImportPanel", () => {
     expect(results.violations).toHaveLength(0);
   });
 
+  it("commits valid rows after confirmation and matches the repaired statement without leaving the form", async () => {
+    const user = userEvent.setup();
+    const services = makeServices();
+    const partial = {
+      ...preview,
+      status: "NeedsAttention",
+      recordCount: 197,
+      issues: [{ code: "ROW_INVALID_DATE", severity: "Error", rowNumber: 3, field: "date", message: "Invalid date" }],
+      quarantinedRows: [3, 107, 201],
+      quarantineToken: "bound-review"
+    } satisfies StatementImportPreview;
+    services.previewImport = vi.fn(async (request) => request.mappingProfileId
+      ? { ...preview, recordCount: 200, reviewId: "repaired" }
+      : request.retryReviewId ? { ...partial, quarantineToken: null } : partial);
+    services.commitImport = vi.fn(async (request) => request.retryReviewId
+      ? { ...commitResult, recordCount: 200, retryReviewId: request.retryReviewId }
+      : { ...commitResult, runId: "", recordCount: 197, quarantinedRows: partial.quarantinedRows,
+        status: "Quarantined", reviewId: preview.reviewId });
+    renderWithRouter(<StatementImportPanel services={services} />);
+    await user.selectOptions(screen.getByLabelText("Fund account"), await screen.findByRole("option", { name: "A-100 · Interactive Brokers" }));
+    expect(screen.getByLabelText("Source institution")).toHaveValue("Interactive Brokers");
+    await user.type(screen.getByLabelText("External account"), "U-100");
+    await user.type(screen.getByLabelText("Period start"), "2026-06-01");
+    await user.type(screen.getByLabelText("Period end"), "2026-06-30");
+    await user.upload(screen.getByLabelText<HTMLInputElement>("Statement file", { selector: "input" }),
+      new File(["Symbol\nAAPL"], "statement.csv", { type: "text/csv" }));
+    const commit = await screen.findByRole("button", { name: "Commit valid rows" });
+    expect(commit).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /Quarantine 3 failed rows/ }));
+    await user.click(commit);
+    expect(await screen.findByText(/197 rows accepted/)).toBeInTheDocument();
+    expect(screen.queryByText("Trusted close workflow ready")).not.toBeInTheDocument();
+    expect(services.commitImport).toHaveBeenCalledWith(expect.objectContaining({ quarantineToken: "bound-review", reviewId: preview.reviewId }));
+    await user.selectOptions(screen.getByLabelText("Mapping profile"), "builtin-generic");
+    const retry = screen.getByRole("button", { name: "Retry quarantined rows and run matching" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(services.previewImport).toHaveBeenLastCalledWith(expect.objectContaining({ retryReviewId: preview.reviewId }));
+    await user.click(retry);
+    expect(services.commitImport).toHaveBeenLastCalledWith(expect.objectContaining({ reviewId: "repaired", retryReviewId: preview.reviewId }));
+    vi.mocked(reconcileStatementRun).mockResolvedValue({ matchingPreview: { matchCount: 195, breakCount: 5, agreesWithRetainedRun: false } });
+    await user.click(await screen.findByRole("button", { name: "Re-run matching" }));
+    expect(reconcileStatementRun).toHaveBeenCalledWith("stmt-run-77");
+    expect(await screen.findByText(/195 matches and 5 breaks.*differ from the retained run/)).toBeInTheDocument();
+  });
+
+  it("uses the original quarantine receipt for both preview and commit after opening a fresh form", async () => {
+    const user = userEvent.setup();
+    const services = makeServices();
+    renderWithRouter(<StatementImportPanel services={services} />);
+    await user.click(screen.getByText("Resume a saved quarantine"));
+    const receipt = "sir-" + "a".repeat(64);
+    await user.type(screen.getByLabelText("Quarantine review ID"), receipt);
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.type(screen.getByLabelText("External account"), "U-100");
+    await user.type(screen.getByLabelText("Period start"), "2026-06-01");
+    await user.type(screen.getByLabelText("Period end"), "2026-06-30");
+    await user.upload(screen.getByLabelText<HTMLInputElement>("Statement file", { selector: "input" }),
+      new File(["Symbol\nAAPL"], "statement.csv", { type: "text/csv" }));
+    const retry = screen.getByRole("button", { name: "Retry quarantined rows and run matching" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(services.previewImport).toHaveBeenLastCalledWith(expect.objectContaining({ retryReviewId: receipt }));
+    await user.click(retry);
+    expect(services.commitImport).toHaveBeenCalledWith(expect.objectContaining({
+      retryReviewId: receipt, reviewId: preview.reviewId, quarantineToken: undefined
+    }));
+    expect(await screen.findByText("Statement import committed")).toBeInTheDocument();
+    expect(screen.getByLabelText("Quarantine review ID")).toHaveValue("");
+  });
+
   it("links committed statement imports to Evidence Vault and reconciliation review", async () => {
     const user = userEvent.setup();
     const services = makeServices();
@@ -320,7 +393,7 @@ describe("StatementImportPanel", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Connector")).toBeEnabled());
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     await user.type(screen.getByLabelText("Period end"), "2026-06-30");
@@ -377,7 +450,7 @@ describe("StatementImportPanel", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Connector")).toBeEnabled());
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     await user.type(screen.getByLabelText("Period end"), "2026-06-30");

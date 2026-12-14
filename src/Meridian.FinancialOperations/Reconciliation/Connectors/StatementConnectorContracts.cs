@@ -159,6 +159,11 @@ public sealed record StatementParseResult(
     public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
     public StatementChoiceDto? SelectedStatement { get; init; }
 
+    // Only complete, mapped CSV rows carry physical-line lineage. A structural error can
+    // truncate parsing, so it must never qualify as a row-level quarantine.
+    internal IReadOnlyList<int> CsvSourceLines { get; init; } = [];
+    internal IReadOnlyDictionary<int, string?> CsvRejectedAccounts { get; init; } = new Dictionary<int, string?>();
+
     public bool HasErrors => Issues.Any(static issue =>
         string.Equals(issue.Severity, StatementParseIssue.ErrorSeverity, StringComparison.OrdinalIgnoreCase));
 

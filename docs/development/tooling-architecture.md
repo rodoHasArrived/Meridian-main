@@ -54,6 +54,7 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | Gated-test coverage for a change | `python3 build/python/cli/buildctl.py gated-tests [--base REF] [--unlaned]` | `make gated-tests` |
 | Source consumers and review lanes of a change | `python3 build/python/cli/buildctl.py impact [--file PATH\|--from-git\|--base REF] [--verbose] [--json]` | `make impact` |
 | First-ring tests for a change | `python3 build/python/cli/buildctl.py first-ring [--base REF\|--from-git] [--explain] [--run]` | `make first-ring` |
+| Failing tests of a red CI run | `python3 build/python/cli/buildctl.py ci-failures [--pr N\|--run ID\|--branch B] [--run-local] [--find-prs]` | `make ci-failures` |
 | Fixture and known-defect discovery | `python3 build/python/cli/buildctl.py fixtures [terms]`, `... defects [ID] [--run]` | `make fixtures`, `make defects` |
 
 ## 3) Generated artifacts and ownership

@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { accountingPayload } from "@/scenarios/accounting-payload";
+import { buildAccountingOperatorFocusItems } from "@/screens/accounting-screen.operator-focus";
 import { describe, expect, it } from "vitest";
 import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-types";
 import {
@@ -86,5 +88,34 @@ describe("one work item in both sources", () => {
   it("keeps the workspace signal while the inbox is not loaded", () => {
     expect(buildAttentionItems([signal("work-item:brokerage-sync", "review")], null).map((item) => item.key))
       .toEqual(["workspace:work-item:brokerage-sync"]);
+  });
+});
+
+describe("reconciliation attention identity", () => {
+  const cash = { ...accountingPayload.breakQueue[0], fundAccountId: "fund-a" };
+  const fees = { ...cash, breakId: "run-42:fees" };
+  const run = { ...accountingPayload.reconciliationQueue[0], openBreakCount: 2 };
+  const workspace = (openBreakCount: number) => buildAccountingOperatorFocusItems({
+    accounting: { ...accountingPayload, breakQueue: [cash, fees], reconciliationQueue: [{ ...run, openBreakCount }],
+      cashFlow: { ...accountingPayload.cashFlow!, tone: "success" } }, workflowSummary: null
+  });
+  const cashInbox = inbox("cash", { kind: "ReconciliationBreak", runId: cash.runId, breakId: cash.breakId,
+    fundAccountId: cash.fundAccountId, workspace: "Accounting", targetRoute: "/accounting/reconciliation" });
+
+  it("retains sibling cases and incomplete run summaries, merging only the matching case", () => {
+    expect(workspace(3)).toHaveLength(3);
+    const items = buildAttentionItems(workspace(2), [{ ...cashInbox, tone: "Critical" }], NOW);
+    expect(items).toHaveLength(2);
+    expect(items[0].route).toContain("reconciliationBreak=run-42%3Afees");
+    expect(items[1]).toMatchObject({ id: "cash", source: "inbox", severity: "blocked" });
+    expect(items[1].route).toContain("fundAccountId=fund-a");
+    expect(countAttention(items).severityByWorkspace.accounting).toBe("blocked");
+    expect(countAttention(buildAttentionItems(workspace(2), [{ ...cashInbox, snoozedUntil: "2026-05-15T00:00:00Z" }], NOW)).total).toBe(1);
+  });
+
+  it("never merges across accounts, runs, or an unidentifiable break", () => {
+    for (const mismatch of [{ fundAccountId: "fund-b" }, { runId: "run-43" }, { breakId: null }]) {
+      expect(buildAttentionItems(workspace(2), [{ ...cashInbox, ...mismatch }], NOW)).toHaveLength(3);
+    }
   });
 });

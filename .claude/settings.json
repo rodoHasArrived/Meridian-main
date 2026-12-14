@@ -26,6 +26,12 @@
   "model": "opus",
   "fastMode": false,
   "permissions": {
+    "deny": [
+      "Read(./data/.mdc/**)",
+      "Read(./config/appsettings.json)",
+      "Read(./.env*)",
+      "Read(./**/.env*)"
+    ],
     "global": [
       "read",
       "edit",
