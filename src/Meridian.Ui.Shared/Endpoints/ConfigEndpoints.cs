@@ -187,8 +187,8 @@ public static class ConfigEndpoints
             var changeStatus = await store.UpdateWithChangeStatusAsync(cfg => cfg with { Alpaca = alpaca.ToDomain(cfg.Alpaca) }, ct);
             return Results.Ok(changeStatus);
         }).WithName("UpdateAlpaca")
-        .WithDescription("Updates Alpaca provider connection settings.")
-        .Produces(200).RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .WithDescription("Updates Alpaca connection settings. Save credentials separately in the owned-credential store.")
+        .Produces(200).Produces(400).RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .AddEndpointFilter(requireModifyConfig)
         .RequirePermission(UserPermission.ModifyConfig);
 

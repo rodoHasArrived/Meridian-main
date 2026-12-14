@@ -146,7 +146,7 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
 
             if (!response.IsSuccessStatusCode)
             {
-                var error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var error = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
                 Log.Warning("Tiingo returned {Status} for {Symbol}: {Error}",
                     response.StatusCode, symbol, error);
 

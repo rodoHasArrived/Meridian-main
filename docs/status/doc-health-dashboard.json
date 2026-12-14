@@ -1,11 +1,11 @@
 {
-  "total_files": 1178,
-  "orphaned_count": 346,
+  "total_files": 1182,
+  "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
-  "todo_count": 300,
+  "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:8cd6d7085b63f02761a15affc1a757efd2224a87c77afbb3dcf8fb8ff394d508",
+  "signal_digest": "sha256:7b3d6d475b117b683c9847e44d1c5e3ad84dcb8f42c827abd9c3b8d67c7b655c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -307,7 +307,9 @@
     "docs/docfx/api/index.md",
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
+    "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
+    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2202,6 +2204,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/provider-simulation-certification.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/README.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2778,7 +2787,7 @@
     {
       "path": "docs/engineering/dead-code-inventory.md",
       "has_heading": true,
-      "todo_count": 8,
+      "todo_count": 3,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -3140,6 +3149,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/plans/security-master-review-2026-12-14.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/plans/security-master-review-remediation-plan.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3155,6 +3171,13 @@
     },
     {
       "path": "docs/engineering/plans/ui-shared-decomposition-plan.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -6088,6 +6111,13 @@
     },
     {
       "path": "docs/testing/evidence/wal-checksum-2026-10-07/third-party-notices/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/testing/finnhub-corporate-action-coverage.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

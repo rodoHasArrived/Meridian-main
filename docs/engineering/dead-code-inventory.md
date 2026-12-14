@@ -217,6 +217,20 @@ Checked and kept:
 | `IConfigurationProvider.cs` (`Meridian.Core.Config`) and `ServiceRegistryExtensions` | No implementation or caller, but carry `[ImplementsAdr("ADR-001", ...)]`. | Decide together with `ServiceRegistry`. |
 | WPF `ContextMenuService`, `FloatingPageService` + `FloatingPageWindow`, `StringToBoolConverter`; `Meridian.Ui.Services` `ErrorMessages` | Still unreferenced. | Candidates for a Windows-validated change. |
 
+### 2026-12-14 second pass: duplicate implementations and forwarding wrappers
+
+Baseline `9e6cb407`. A search for compatibility wrappers, forwarding classes and duplicated type
+bodies across `src` and `tests`, with each consumer traced through `using` resolution, DI
+registration and open pull request diffs.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `src/Meridian.Ledger/CurrencyCodeCatalog.cs` | Static wrapper; all six members forwarded to `Meridian.Core.ReferenceData.CurrencyCodeCatalog`. Ten files resolved it through `using Meridian.Ledger;` while eleven others used Core directly. | Removed. The ten consumers now use the Core catalog. Behavior unchanged. |
+| `Meridian.Ui.Shared.Services.OmsIntegrationService` + `InMemoryOmsIntegrationApiHandler`, and `Meridian.Ui.Services.Services.Integrations.OmsIntegrationApiHandler` + `AddOmsIntegrationApiHandlers` | The internal Ui.Shared handler and the Ui.Services handler had identical bodies. `AddWorkstationSharedServices` registered the first and `UiServer` immediately replaced it with the second. | Consolidated into `src/Meridian.Ui.Shared/Services/OmsIntegrationApiHandler.cs`, registered once by `AddWorkstationSharedServices`. The type name keeps no `InMemory` prefix, so production composition is unchanged; AR8-27 still tracks durable storage. |
+| `Iso4217Currencies` (Contracts) vs `CurrencyCodeCatalog` (Core) | Two hand-maintained ISO lists had drifted: Security Master accepted the withdrawn `ANG` and `BGN` and missed `XAD`. | Retained both: they differ on purpose in case rules, historical codes and `GBX`. The Security Master list was corrected and `CurrencyCodeCatalogAgreementTests` now fails when they drift. |
+| `StrategyRunContinuityDetail` / `StrategyRunContinuityDto`, `OperatorInboxDto.WorkItems`, `LedgerAccountSummary.Debits` / `Credits`, `SequenceErrorStatistics.Retained*` | Documented compatibility aliases on public records. | Retain: serialized or public contracts, so not cleanup. |
+| `Meridian.Ui.Shared.Services.ConfigStore` wrapper | Thin wrapper around the Application `ConfigStore` that supplies the web default path. | Retain: it carries the web default; #4248 removed its unused extension. |
+
 ## Removal Rules
 
 - Remove only private members or unreachable branches after checking references, `nameof`, string

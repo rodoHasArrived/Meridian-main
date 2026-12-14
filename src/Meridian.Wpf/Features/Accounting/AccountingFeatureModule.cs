@@ -121,6 +121,7 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         services.AddSingleton<ILedgerReportsApiClient, LedgerReportsApiClient>();
         services.AddSingleton<IFundReconciliationWorkbenchService, FundReconciliationWorkbenchService>();
         services.AddSingleton<IStatementReconciliationWorkbenchService, StatementReconciliationWorkbenchService>();
+        services.AddSingleton<StatementActionsApiClient>();
         services.TryAddSingleton<AccountingPostingService>();
         services.TryAddSingleton<TrialBalanceProjectionService>();
         services.TryAddSingleton<MonthEndCloseStateMachine>();

@@ -113,9 +113,9 @@ public sealed class BackfillProviderEditorTests
     [Fact]
     public async Task Put_RejectsOverCeilingWithoutWriting_ThenSavesSecretFreeOptions()
     {
-        const string retainedSecret = "retained-provider-fixture-secret";
+        var tiingo = new TiingoConfig(Priority: 7);
         var initial = new AppConfig(Backfill: new BackfillConfig(Providers:
-            new BackfillProvidersConfig(Tiingo: new TiingoConfig(ApiToken: retainedSecret))));
+            new BackfillProvidersConfig(Tiingo: tiingo)));
         var (app, store, root) = await CreateApp(UserPermission.ManageProviders | UserPermission.ModifyConfig, initial);
         await using (app)
         {
@@ -130,9 +130,9 @@ public sealed class BackfillProviderEditorTests
             var response = await client.PutAsJsonAsync("/api/backfill/providers/polygon", new BackfillProviderEdit(true, 3, "starter", 20));
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             store.Load().Backfill!.Providers!.Polygon!.RateLimitPerMinute.Should().Be(20);
-            store.Load().Backfill!.Providers!.Tiingo!.ApiToken.Should().Be(retainedSecret);
+            store.Load().Backfill!.Providers!.Tiingo.Should().Be(tiingo);
             var body = await response.Content.ReadAsStringAsync();
-            body.Should().NotContain(retainedSecret).And.NotContain("rejected-fixture-secret");
+            body.Should().NotContain("rejected-fixture-secret");
             using var document = JsonDocument.Parse(body);
             document.RootElement.TryGetProperty("changeImpact", out _).Should().BeTrue();
             document.RootElement.GetProperty("options").EnumerateObject().Select(property => property.Name)

@@ -26,6 +26,7 @@ using Meridian.Platform.Diagnostics;
 using Meridian.Storage;
 using Meridian.Storage.Interfaces;
 using Meridian.Storage.Sinks;
+using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -411,7 +412,7 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
             Id = "err-sensitive",
             Timestamp = DateTimeOffset.UtcNow,
             Level = "ERROR",
-            Message = "Provider failed secretKey=message-secret Authorization: Bearer liveBearerToken123",
+            Message = $"Provider failed secretKey=message-secret Authorization: Bearer liveBearerToken123 {DiagnosticTokenSamples.Input}",
             ExceptionType = typeof(InvalidOperationException).FullName,
             StackTrace = "at Provider.Connect(token=stack-token)",
             Context = "provider.connect?api_key=query-secret&externalAccountId=ACCT-123456",
@@ -427,6 +428,7 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var payload = await response.Content.ReadAsStringAsync();
+        DiagnosticTokenSamples.AssertRedacted(payload);
         payload.Should().Contain("err-sensitive");
         payload.Should().Contain("[REDACTED]");
         payload.Should().NotContain("message-secret");

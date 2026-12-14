@@ -80,6 +80,14 @@ See concrete variable names and binding keys in [Environment Variables](../refer
 
 ## Canonical credential mutation routes
 
+In every deployment posture, including development, omit Alpaca `keyId` and `secretKey` and Polygon
+`apiKey` from configuration updates. `POST /api/config/datasources`, its `/api/config/data-sources`
+alias and `POST /api/config/alpaca` reject plaintext credentials before writing the file.
+Configuration edits also stop if the saved document would retain a plaintext provider credential
+in another section. Migrate and remove legacy values before retrying.
+Use **Manage owned credentials** or `PUT /api/providers/{providerId}/credentials?connectionId={connectionId}`
+for the selected connection.
+
 ### Explicit connection ownership and host selection
 
 Ownership administration requires `ManageCredentials`, `ManageProviders`, and `ModifyConfig`, an
