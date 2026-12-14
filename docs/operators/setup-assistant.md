@@ -220,7 +220,10 @@ CLI `--feature-capabilities`). Each switch reports:
 - `enforcedBy`: the surfaces that honour it, and an `enforcementGap` when switching it off would
   not change every surface;
 - `desktopPageTags`: the desktop pages it hides when off. The desktop workstation leaves them out of
-  navigation and, if one is opened anyway, shows that it is switched off instead of the page;
+  navigation, the command palette and recent pages. Opening a disabled page by link keeps the
+  current page and displays a notification. Back skips disabled pages and stays on the current
+  page if no earlier page is available. Forward stops at a disabled destination. A docked pane
+  explains why the page is unavailable.
 - `setupCapabilityId` / `setupCapabilityLabel`: the capability above that decides whether the
   feature can actually work. A switch that is on does not configure anything.
 
