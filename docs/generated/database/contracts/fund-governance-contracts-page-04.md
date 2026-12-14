@@ -2,7 +2,7 @@
 
 # `fund-governance-contracts` data objects - page 4 of 4
 
-Objects 241-257 of 257. References crossing pages remain available in the dependency manifest.
+Objects 241-275 of 275. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -53,6 +53,111 @@ classDiagram
         +string ToSleeveId
         +string TransferId
     }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceContribution["SleeveRebalanceContribution"] {
+        +decimal DesiredNotional
+        +decimal? DesiredQuantity
+        +string SleeveId
+        +decimal Weight
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceDiagnostic["SleeveRebalanceDiagnostic"] {
+        +string Code
+        +string Message
+        +string? Symbol
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceFunding["SleeveRebalanceFunding"] {
+        +decimal? AvailableCash
+        +decimal? BuyingPower
+        +decimal BuyNotional
+        +decimal CashRequired
+        +decimal EstimatedCost
+        +decimal? FundedBuyNotional
+        +decimal SellNotional
+        +decimal? SettledCash
+        +decimal? Shortfall
+        +SleeveRebalanceFundingStatus Status
+        +decimal? WorkingBuyReserve
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceFundingStatus["SleeveRebalanceFundingStatus"] {
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceHolding["SleeveRebalanceHolding"] {
+        +decimal Quantity
+        +string Symbol
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceLine["SleeveRebalanceLine"] {
+        +IReadOnlyList~SleeveRebalanceContribution~ Contributions
+        +decimal? EstimatedCost
+        +string Explanation
+        +decimal? FundedQuantity
+        +decimal HeldQuantity
+        +decimal? OffsetQuantity
+        +decimal? Price
+        +decimal? ProposedNotional
+        +decimal? ProposedQuantity
+        +SleeveRebalanceSide? Side
+        +bool SleevesOppose
+        +SleeveRebalanceLineStatus Status
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceLineStatus["SleeveRebalanceLineStatus"] {
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalancePlan["SleeveRebalancePlan"] {
+        +string Currency
+        +IReadOnlyList~SleeveRebalanceDiagnostic~ Diagnostics
+        +SleeveRebalanceFunding Funding
+        +bool IsComplete
+        +IReadOnlyList~SleeveRebalanceLine~ Lines
+        +decimal OffsetNotional
+        +string ParentScopeId
+        +string Policy
+        +IReadOnlyList~SleeveRebalanceSleeveSummary~ Sleeves
+        +decimal TotalCapital
+        +decimal TradedNotional
+        +decimal? Turnover
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalancePlanRequest["SleeveRebalancePlanRequest"] {
+        +DateTimeOffset? AsOf
+        +decimal? BuyingPower
+        +string Currency
+        +IReadOnlyList~SleeveRebalanceHolding~? Holdings
+        +string ParentScopeId
+        +SleeveRebalancePolicy? Policy
+        +IReadOnlyList~SleeveRebalancePrice~? Prices
+        +decimal? SettledCash
+        +IReadOnlyList~SleeveTargetBook~ Sleeves
+        +IReadOnlyList~SleeveRebalanceWorkingOrder~? WorkingOrders
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalancePolicy["SleeveRebalancePolicy"] {
+        +bool AllowShort
+        +decimal? CostBasisPoints
+        +bool CountSaleProceeds
+        +int? MaximumPriceAgeSeconds
+        +decimal? MaximumSymbolWeight
+        +decimal? MinimumTradeNotional
+        +decimal? TurnoverBudget
+        +SleeveRebalanceUntargetedTreatment UntargetedHoldings
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalancePrice["SleeveRebalancePrice"] {
+        +DateTimeOffset? ObservedAt
+        +decimal Price
+        +string Symbol
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceSide["SleeveRebalanceSide"] {
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceSleeveSummary["SleeveRebalanceSleeveSummary"] {
+        +decimal Capital
+        +string SleeveId
+        +decimal TargetedNotional
+        +decimal TargetedWeight
+        +decimal UntargetedCapital
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceUntargetedTreatment["SleeveRebalanceUntargetedTreatment"] {
+    }
+    class Meridian_Contracts_FundStructure_SleeveRebalanceWorkingOrder["SleeveRebalanceWorkingOrder"] {
+        +decimal? LimitPrice
+        +string OrderId
+        +decimal RemainingQuantity
+        +SleeveRebalanceSide Side
+        +string Symbol
+    }
     class Meridian_Contracts_FundStructure_SleeveSummaryDto["SleeveSummaryDto"] {
         +IReadOnlyList~Guid~ AccountIds
         +string Code
@@ -65,6 +170,17 @@ classDiagram
         +string Name
         +Guid SleeveId
         +IReadOnlyList~Guid~ StrategyIds
+    }
+    class Meridian_Contracts_FundStructure_SleeveTargetBook["SleeveTargetBook"] {
+        +decimal Capital
+        +string SleeveId
+        +IReadOnlyList~SleeveTargetWeight~ Targets
+    }
+    class Meridian_Contracts_FundStructure_SleeveTargetRebalancePlanner["SleeveTargetRebalancePlanner"] {
+    }
+    class Meridian_Contracts_FundStructure_SleeveTargetWeight["SleeveTargetWeight"] {
+        +string Symbol
+        +decimal Weight
     }
     class Meridian_Contracts_FundStructure_TransferMatchDto["TransferMatchDto"] {
         +decimal? AmountVariance
@@ -138,6 +254,22 @@ classDiagram
     Meridian_Contracts_FundStructure_SleeveCapitalReservationPlan --> Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision
     Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanRequest --> Meridian_Contracts_FundStructure_SleeveCapitalReservationRequest
     Meridian_Contracts_FundStructure_SleeveCapitalReservationPlanRequest --> Meridian_Contracts_FundStructure_SleeveCapitalTransfer
+    Meridian_Contracts_FundStructure_SleeveRebalanceFunding --> Meridian_Contracts_FundStructure_SleeveRebalanceFundingStatus
+    Meridian_Contracts_FundStructure_SleeveRebalanceLine --> Meridian_Contracts_FundStructure_SleeveRebalanceContribution
+    Meridian_Contracts_FundStructure_SleeveRebalanceLine --> Meridian_Contracts_FundStructure_SleeveRebalanceLineStatus
+    Meridian_Contracts_FundStructure_SleeveRebalanceLine --> Meridian_Contracts_FundStructure_SleeveRebalanceSide
+    Meridian_Contracts_FundStructure_SleeveRebalancePlan --> Meridian_Contracts_FundStructure_SleeveRebalanceDiagnostic
+    Meridian_Contracts_FundStructure_SleeveRebalancePlan --> Meridian_Contracts_FundStructure_SleeveRebalanceFunding
+    Meridian_Contracts_FundStructure_SleeveRebalancePlan --> Meridian_Contracts_FundStructure_SleeveRebalanceLine
+    Meridian_Contracts_FundStructure_SleeveRebalancePlan --> Meridian_Contracts_FundStructure_SleeveRebalanceSleeveSummary
+    Meridian_Contracts_FundStructure_SleeveRebalancePlanRequest --> Meridian_Contracts_FundStructure_SleeveRebalanceHolding
+    Meridian_Contracts_FundStructure_SleeveRebalancePlanRequest --> Meridian_Contracts_FundStructure_SleeveRebalancePolicy
+    Meridian_Contracts_FundStructure_SleeveRebalancePlanRequest --> Meridian_Contracts_FundStructure_SleeveRebalancePrice
+    Meridian_Contracts_FundStructure_SleeveRebalancePlanRequest --> Meridian_Contracts_FundStructure_SleeveRebalanceWorkingOrder
+    Meridian_Contracts_FundStructure_SleeveRebalancePlanRequest --> Meridian_Contracts_FundStructure_SleeveTargetBook
+    Meridian_Contracts_FundStructure_SleeveRebalancePolicy --> Meridian_Contracts_FundStructure_SleeveRebalanceUntargetedTreatment
+    Meridian_Contracts_FundStructure_SleeveRebalanceWorkingOrder --> Meridian_Contracts_FundStructure_SleeveRebalanceSide
+    Meridian_Contracts_FundStructure_SleeveTargetBook --> Meridian_Contracts_FundStructure_SleeveTargetWeight
     Meridian_Contracts_FundStructure_TransferMatchDto --> Meridian_Contracts_FundStructure_TransferMatchStatusDto
     Meridian_Contracts_FundStructure_VehicleOperatingViewDto --> Meridian_Contracts_FundStructure_VehicleSummaryDto
 ```

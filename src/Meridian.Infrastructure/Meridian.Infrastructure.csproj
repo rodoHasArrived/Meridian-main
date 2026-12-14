@@ -56,9 +56,6 @@
     <!-- Logging -->
     <PackageReference Include="Serilog" />
 
-    <!-- Validation -->
-    <PackageReference Include="FluentValidation" />
-
     <!-- Performance -->
     <PackageReference Include="SSH.NET" Condition="'$(EnableSftp)' == 'true'" />
 

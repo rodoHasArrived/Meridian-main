@@ -30,6 +30,7 @@ import {
   buildSweepRows,
   buildWalkForwardRows,
   describeDropOff,
+  describeOverfitting,
   describeSelection,
   describeStability,
   formatBasisPoints,
@@ -104,6 +105,7 @@ function RunError({ children }: { children: ReactNode }) {
 /** How far the search itself could explain the best run, and how the runs next to it scored. */
 function SelectionEvidence({ result }: { result: StrategyBuilderSweepResponse }) {
   const selection = useMemo(() => describeSelection(result.selection), [result.selection]);
+  const overfitting = useMemo(() => describeOverfitting(result.overfitting), [result.overfitting]);
   const neighbours = useMemo(() => buildNeighbourRows(result), [result]);
   const stability = describeStability(result.stability);
   const objective = result.objective;
@@ -116,7 +118,7 @@ function SelectionEvidence({ result }: { result: StrategyBuilderSweepResponse })
     { id: "retention", label: "Share of the best objective", numeric: true, render: (row) => formatShare(row.retention) }
   ], [objective]);
 
-  if (!selection && neighbours.length === 0) return null;
+  if (!selection && !overfitting && neighbours.length === 0) return null;
   return (
     <section aria-label="Could the best run be luck" className="min-w-0 space-y-3" data-testid="strategy-builder-sweep-selection">
       <h4 className="text-sm font-semibold text-foreground">Could the best run be luck?</h4>
@@ -140,6 +142,27 @@ function SelectionEvidence({ result }: { result: StrategyBuilderSweepResponse })
             </details>
           ) : null}
         </>
+      ) : null}
+      {overfitting ? (
+        <div className="space-y-3" data-testid="strategy-builder-sweep-overfitting">
+          <Callout tone={overfitting.tone === "success" ? "success" : overfitting.tone === "warning" ? "warning" : "info"}
+            title={overfitting.tone === "warning" ? "The choice did not hold up on the other half" : "Choosing on one half, checking on the other"}>
+            {overfitting.headline}
+          </Callout>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {overfitting.tiles.map((tile) => (
+              <MetricTile key={tile.id} label={tile.label} value={tile.value} tone={tile.tone} ariaLabel={`${tile.label}: ${tile.value}`} />
+            ))}
+          </div>
+          {overfitting.method.length > 0 ? (
+            <details className="text-xs leading-5 text-muted-foreground">
+              <summary className="cursor-pointer font-medium text-foreground">How the split-half check is worked out</summary>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {overfitting.method.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
+              </ul>
+            </details>
+          ) : null}
+        </div>
       ) : null}
       {neighbours.length > 0 ? (
         <>

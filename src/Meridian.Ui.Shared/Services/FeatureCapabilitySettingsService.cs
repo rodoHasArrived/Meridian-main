@@ -77,7 +77,10 @@ public sealed class FeatureCapabilitySettingsService
                     StateSource: resolution.Source.ToString(),
                     IsOverrideIgnored: resolution.IsOverrideIgnored,
                     EnforcedBy: FeatureCapabilityResolver.DescribeEnforcingSurfaces(descriptor),
-                    EnforcementGap: FeatureCapabilityResolver.DescribeEnforcementGap(descriptor));
+                    EnforcementGap: FeatureCapabilityResolver.DescribeEnforcementGap(descriptor),
+                    DesktopPageTags: descriptor.DesktopPageTags ?? Array.Empty<string>(),
+                    SetupCapabilityId: descriptor.SetupCapabilityId,
+                    SetupCapabilityLabel: Meridian.Application.Setup.SetupAssistantPlanner.GetCapabilityLabel(descriptor.SetupCapabilityId));
             }).ToArray(),
             FeatureCapabilityResolver
                 .FindUnrecognizedOverrides(_descriptors, overrides)

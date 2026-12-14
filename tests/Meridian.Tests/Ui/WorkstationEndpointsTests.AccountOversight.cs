@@ -591,8 +591,12 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
             services.AddSingleton(forecasts);
         }, currentUserPermissions: UserPermission.ViewLedgerReports, mapLedgerApi: true);
-        using var response = await app.GetTestClient().PostAsJsonAsync(
-            OversightBaseRoute(bookId, accountId) + "/cash-forecasts/" + baseline.SnapshotId + "?tenantId=forged",
+        var route = OversightBaseRoute(bookId, accountId) + "/cash-forecasts/" + baseline.SnapshotId + "?tenantId=forged";
+        using var invalid = await app.GetTestClient().PostAsJsonAsync(route, new { });
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        forecasts.ReceivedCalls().Should().BeEmpty();
+
+        using var response = await app.GetTestClient().PostAsJsonAsync(route,
             new[] { new AccountCashTimingDto("due", OversightDate) });
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var preview = await response.Content.ReadFromJsonAsync<AccountFundingPreviewDto>(OversightResponseJsonOptions);

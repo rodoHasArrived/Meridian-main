@@ -53,7 +53,45 @@ public sealed record StrategyBuilderResearchRun(
     IReadOnlyList<string>? Warnings = null)
 {
     internal ResearchWorkingSetEvidence? WorkingSet { get; init; }
+
+    /// <summary>
+    /// The weekday returns <see cref="ReturnStatistics"/> was measured on, dated by the close
+    /// each ends at; kept for the study's overfitting estimate and not serialized.
+    /// </summary>
+    internal StrategyBuilderDatedReturns? Returns { get; init; }
 }
+
+/// <summary>A run's weekday returns, each dated by the close it ends at, on one basis.</summary>
+internal sealed record StrategyBuilderDatedReturns(
+    IReadOnlyList<DateOnly> Dates,
+    IReadOnlyList<double> Values,
+    StrategyBuilderReturnBasis Basis);
+
+/// <summary>
+/// Result of combinatorially symmetric cross-validation over several trials' return series.
+/// Sharpe ratios are per period, with no risk-free deduction.
+/// </summary>
+/// <param name="Trials">Series compared.</param>
+/// <param name="Partitions">Contiguous blocks the periods were cut into.</param>
+/// <param name="ObservationsUsed">Periods inside the blocks.</param>
+/// <param name="ObservationsLeftOut">Earliest periods left out so the blocks are the same size.</param>
+/// <param name="Splits">In-sample/out-of-sample splits evaluated: every choice of half the blocks.</param>
+/// <param name="Probability">Share of splits in which the in-sample best ranked at or below the out-of-sample median.</param>
+/// <param name="ProbabilityOfOutOfSampleLoss">Share of splits in which the in-sample best had a negative out-of-sample Sharpe ratio.</param>
+/// <param name="MedianLogit">Median of the logit of the in-sample best's out-of-sample relative rank; above zero means it usually stayed above the median.</param>
+/// <param name="MeanInSampleSharpe">Mean, across splits, of the in-sample best's in-sample Sharpe ratio.</param>
+/// <param name="MeanOutOfSampleSharpe">Mean, across splits, of the same trial's out-of-sample Sharpe ratio.</param>
+public sealed record BacktestOverfittingEstimate(
+    int Trials,
+    int Partitions,
+    int ObservationsUsed,
+    int ObservationsLeftOut,
+    int Splits,
+    double Probability,
+    double ProbabilityOfOutOfSampleLoss,
+    double MedianLogit,
+    double MeanInSampleSharpe,
+    double MeanOutOfSampleSharpe);
 
 /// <summary>Which returns a run's statistics were measured on.</summary>
 public enum StrategyBuilderReturnBasis
@@ -132,6 +170,45 @@ public sealed record StrategyBuilderSelectionEvidence(
     string? Reason = null,
     IReadOnlyList<string>? Method = null);
 
+/// <summary>
+/// How often choosing the best run on one half of the window picks a run that does no better
+/// than the median on the other half, after Bailey, Borwein, López de Prado and Zhu's probability
+/// of backtest overfitting. It complements <see cref="StrategyBuilderSelectionEvidence"/>: it uses
+/// the runs' actual returns rather than assuming the runs are independent. Evidence about this
+/// sample only: it does not predict later results and is not an approval to trade.
+/// </summary>
+/// <param name="Status">Whether the estimate could be worked out; <c>SingleTrial</c> when fewer than two runs had returns.</param>
+/// <param name="Trials">Runs whose returns were compared.</param>
+/// <param name="RunsLeftOut">Runs that produced a result but whose returns could not be compared, because they had none or covered other days or another basis.</param>
+/// <param name="Basis">Which returns were compared.</param>
+/// <param name="Partitions">Contiguous blocks the weekday returns were cut into.</param>
+/// <param name="Splits">Splits of the blocks into two halves that were evaluated.</param>
+/// <param name="Observations">Weekday returns inside the blocks.</param>
+/// <param name="ObservationsLeftOut">Earliest weekday returns left out so the blocks are the same size.</param>
+/// <param name="ProbabilityOfOverfitting">Share of splits in which the run chosen on one half ranked at or below the median on the other.</param>
+/// <param name="ProbabilityOfOutOfSampleLoss">Share of splits in which the chosen run's Sharpe ratio on the other half was negative.</param>
+/// <param name="MedianLogit">Median logit of the chosen run's relative rank on the other half; above zero means usually above the median.</param>
+/// <param name="MeanInSampleAnnualizedSharpe">Average annualized Sharpe ratio of the chosen run on the half it was chosen on.</param>
+/// <param name="MeanOutOfSampleAnnualizedSharpe">Average annualized Sharpe ratio of the same run on the other half.</param>
+/// <param name="Reason">Why nothing was computed.</param>
+/// <param name="Method">The assumptions the figures rest on.</param>
+public sealed record StrategyBuilderOverfittingEvidence(
+    StrategyBuilderSelectionStatus Status,
+    int Trials,
+    int RunsLeftOut = 0,
+    StrategyBuilderReturnBasis? Basis = null,
+    int? Partitions = null,
+    int? Splits = null,
+    int? Observations = null,
+    int? ObservationsLeftOut = null,
+    double? ProbabilityOfOverfitting = null,
+    double? ProbabilityOfOutOfSampleLoss = null,
+    double? MedianLogit = null,
+    double? MeanInSampleAnnualizedSharpe = null,
+    double? MeanOutOfSampleAnnualizedSharpe = null,
+    string? Reason = null,
+    IReadOnlyList<string>? Method = null);
+
 /// <summary>A run one grid step from the best run along one parameter, the others unchanged.</summary>
 /// <param name="Parameter">The parameter that differs.</param>
 /// <param name="Value">Its value in the neighbouring run.</param>
@@ -176,6 +253,7 @@ public sealed record StrategyBuilderSweepRequest(
 /// <param name="Error">Why the study could not run.</param>
 /// <param name="Selection">How far choosing the best of many runs could explain its Sharpe ratio; null when the study did not run.</param>
 /// <param name="Stability">How the runs next to the best one scored; null when no parameter had a neighbouring value.</param>
+/// <param name="Overfitting">How often the run chosen on one half of the window fell to the median or below on the other; null when the study did not run.</param>
 public sealed record StrategyBuilderSweepResponse(
     StrategyBuilderValidation Validation,
     StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution,
@@ -184,7 +262,8 @@ public sealed record StrategyBuilderSweepResponse(
     IReadOnlyList<string>? Warnings = null,
     string? Error = null,
     StrategyBuilderSelectionEvidence? Selection = null,
-    StrategyBuilderParameterStability? Stability = null);
+    StrategyBuilderParameterStability? Stability = null,
+    StrategyBuilderOverfittingEvidence? Overfitting = null);
 
 /// <summary>
 /// Chooses parameters on one period and judges them on the next, repeatedly, so a setting is

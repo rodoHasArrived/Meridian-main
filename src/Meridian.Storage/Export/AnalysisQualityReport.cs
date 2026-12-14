@@ -210,7 +210,7 @@ public sealed class AnalysisQualityReportGenerator
                 Dictionary<string, object?>? record = null;
                 try
                 {
-                    var doc = JsonDocument.Parse(line);
+                    using var doc = JsonDocument.Parse(line);
                     record = new Dictionary<string, object?>();
                     foreach (var prop in doc.RootElement.EnumerateObject())
                     {
