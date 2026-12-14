@@ -1,17 +1,45 @@
 import { OrderLedgerPostings } from "@/components/meridian/order-ledger-postings";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getJournal, getJournalOrder, getJournalSummary, type JournalOrder, type JournalSummary } from "@/lib/api/execution-workflows.api";
-import { formatCurrency, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import { parseExactDecimal } from "@/lib/exact-decimal";
+import { formatCurrencyAmount, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 
-const money = (value: number | null | undefined) => value == null ? VALUE_STATE_LABELS.unavailable : formatCurrency(value);
+const money = (value: number | null | undefined) =>
+  formatCurrencyAmount(value, "USD", { decimals: Math.max(2, parseExactDecimal(value)?.scale ?? 0) });
 type OrderSelection = { orderId: string; attemptId?: string; fromLink?: boolean };
 const matchesSelection = (order: JournalOrder, selected: OrderSelection) =>
   order.orderId === selected.orderId && (selected.attemptId === undefined || order.attemptId === selected.attemptId);
+
+function JournalAmounts({ summary }: { summary: JournalSummary }) {
+  const reconciliation = summary.cashReconciliation;
+  return <>
+    <dl className="grid grid-cols-2 gap-2 text-xs tabular-nums md:grid-cols-3">
+      <div><dt>Gross / net realized P&amp;L</dt><dd>{money(summary.realizedPnl)} / {money(summary.netRealizedPnl)}</dd></div>
+      <div><dt>Commissions / fees</dt><dd>{money(summary.commissions)} / {money(summary.fees)}</dd></div>
+      <div><dt>Explicit slippage charge</dt><dd>{money(summary.explicitSlippageCost)}</dd></div>
+      <div><dt>Net fill cash flow (USD)</dt><dd>{money(summary.netFillCashFlow)}</dd></div>
+      <div><dt>Price shortfall against dispatch quotes</dt><dd>{money(summary.slippage)}</dd></div>
+      <div><dt>Account coverage for selected dates</dt><dd>{summary.coverage}</dd></div>
+    </dl>
+    <p className="text-xs text-muted-foreground">
+      Cash flow includes fill proceeds and purchases after reported charges. Price shortfall measures the fill prices against quotes and adds no cash charge.
+    </p>
+    {reconciliation ? <details className="border-y border-border py-2 text-xs">
+      <summary className="cursor-pointer font-semibold">Reconcile fill cash flow to FIFO · residual {money(reconciliation.residual)}</summary>
+      <dl className="my-2 grid grid-cols-2 gap-2 tabular-nums">
+        <div><dt>Open cost basis · start / end</dt><dd>{money(reconciliation.openingBasis)} / {money(reconciliation.closingBasis)}</dd></div>
+        <div><dt>Deferred entry charges · start / end</dt><dd>{money(reconciliation.openingDeferredCharges)} / {money(reconciliation.closingDeferredCharges)}</dd></div>
+      </dl>
+      Net fill cash flow plus the changes in open basis and deferred entry charges, less net realized P&amp;L, leaves the residual.
+      This operational check cannot establish settlement or verify ledger postings.
+    </details> : <p className="text-xs text-muted-foreground">Fill cash flow to FIFO reconciliation is unavailable for this window.</p>}
+  </>;
+}
 
 export function ExecutionJournalPanel({ accountId }: { accountId?: string | null }) {
   const [orders, setOrders] = useState<JournalOrder[]>([]);
@@ -69,9 +97,9 @@ export function ExecutionJournalPanel({ accountId }: { accountId?: string | null
         <label className="text-xs">Status<Select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{["PendingNew", "Accepted", "PartiallyFilled", "Filled", "PendingCancel", "Cancelled", "Rejected", "Expired"].map((value) => <option key={value}>{value}</option>)}</Select></label>
       </div>
       {error ? <p role="alert">{error}</p> : null}
-      {totals ? <dl className="grid grid-cols-2 gap-2 text-xs md:grid-cols-4"><div><dt>Gross / net realized P&amp;L</dt><dd>{money(totals.realizedPnl)} / {money(totals.netRealizedPnl)}</dd></div><div><dt>Commissions / fees</dt><dd>{money(totals.commissions)} / {money(totals.fees)}</dd></div><div><dt>Execution slippage</dt><dd>{money(totals.slippage)}</dd></div><div><dt>Account coverage for selected dates</dt><dd>{totals.coverage}</dd></div></dl> : null}
+      {totals ? <JournalAmounts summary={totals} /> : null}
       {totals?.attributions?.length ? <div className="text-xs"><h4 className="font-semibold">FIFO attribution to opening strategy and tag</h4><ul>{totals.attributions.map((row, index) => <li key={index}>{row.strategyId ?? "Unattributed"} · {row.runId ?? "No run"} · {row.tag ?? "No tag"}: gross {money(row.grossRealizedPnl)}; net {money(row.netRealizedPnl)}</li>)}</ul></div> : null}
-      <p className="text-xs text-muted-foreground">Totals cover the account and date window. Symbol, strategy, tag and status filter the order list.</p>
+      <p className="text-xs text-muted-foreground">Account totals use fill dates. Symbol, strategy, tag and status filter the order list. Execution quality below uses its own dispatch dates.</p>
       <TableWorkbench<JournalOrder>
         workbenchId="execution-journal"
         sourceKey={JSON.stringify([accountId, symbol, strategy, tag, status, from, to])}

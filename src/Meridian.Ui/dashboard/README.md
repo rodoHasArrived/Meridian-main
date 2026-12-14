@@ -1374,6 +1374,14 @@ routes. Live, unknown and failed brokerage states keep blocking while offering t
 Trading account setup precedes headline results. Orders puts its supporting Trade journal after
 the blotter; with no account it collapses to “Select an account to see its journal”.
 
+Under Trading → Orders, the journal explains how signed fill cash reconciles to realized
+FIFO P&L over fill dates. Execution quality uses dispatch dates and an optional exact run ID.
+Enter a total-cost allowance in basis points to inspect covered attempts. Zero is an explicit
+budget. Clear the field to remove the comparison. The account and strategy results identify
+the number of attempts with complete charges. Inspect a row for its quote, cash and remaining
+units. Changing the scope hides earlier results while the new request runs. No result changes
+a risk limit or order. See [execution quality](../../../docs/engineering/execution-workflows.md#execution-quality).
+
 Required scope controls precede the results they govern. `FinancialRecordExplorerShell.scopeControls`
 provides that position before summaries and record grids. Run Ledger uses it for the searchable
 strategy run and UTC as-of date; unselected or superseded run evidence stays hidden. The date

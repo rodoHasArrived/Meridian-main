@@ -6,14 +6,18 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui.Shared
 
-The [connected decision studies](../../docs/reference/decision-studies.md#connected-workstations) use linked portfolio observations and scoped run evidence. Only an explicitly confirmed short cover can reach the existing order manager.
+The account-scoped execution journal quality GET accepts an optional exact `runId` and
+a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
+apply before retrieving fills. The response separates quote coverage from complete cost
+coverage. The summary GET includes the FIFO cash reconciliation when supported.
+See [execution workflows](../../docs/engineering/execution-workflows.md#execution-quality).
 
-Portfolio cash-ladder composition supplies the configured business-day calendars to the shared Instruments scenario engine. Declared issuer-call and holder-put scenarios use retained projection terms and calendar hashes; floating shocks consume retained per-reset inputs. Scenario blockers remain visible through the existing decision-readiness response; no new approval or payment authority is introduced. The optional `engineVersion` query selects explicit `portfolio-cash-ladder-v1` replay; an unknown version returns a blocked ladder with no contributions that names the unsupported version rather than falling back silently.
+The [connected decision studies](../../docs/reference/decision-studies.md#connected-workstations) use linked portfolio observations and scoped run evidence. Only an explicitly confirmed short cover can reach the existing order manager.
 
 Retention diagnostics use the strategy-run store to enumerate retained backtests. A compatibility
 repository that cannot attest complete history can report known dependencies but cannot establish
