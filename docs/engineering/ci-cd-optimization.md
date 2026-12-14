@@ -509,10 +509,6 @@ history since December 1:
 - `copilot-setup-steps.yml`, the one workflow without top-level permissions or
   `persist-credentials: false`, now has both.
 
-Considered and not changed: narrowing Windows Desktop Build's `build/scripts/ci/**` filter to the
-runner's own scripts. Across 73 PR runs since December 1 whose diff could be read, none was
-triggered by that filter alone.
-
 ### Main-push fan-out and CodeQL build removal — December 7, 2026
 
 Runner queueing, not job execution, set PR wall-clock. Measured Meridian CI runs on December 7
