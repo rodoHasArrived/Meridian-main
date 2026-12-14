@@ -1,21 +1,28 @@
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Workstation;
+using Meridian.TestSupport;
 using Meridian.Ui.Shared.Services;
-using Testcontainers.PostgreSql;
 
 namespace Meridian.Tests.Ui;
 
 [Trait("Category", "Integration")]
 public sealed class OperatorTriagePostgresTests
 {
+    // Integration lanes supply their disposable PostgreSQL service under the ledger variable (the
+    // same rule as the rehearsal and ledger database tests). Resolving it here keeps this test on
+    // that service instead of pulling its own image from a registry; without it a local
+    // Testcontainers server is started, as before.
+    private const string ConnectionStringVariable = "MERIDIAN_LEDGER_CONNECTION_STRING";
+
     [Fact]
     public async Task IndependentWritersRetainOneVersionAndRestartPreservesAuditedTenantIsolation()
     {
-        await using var database = new PostgreSqlBuilder("postgres:16-alpine")
-            .WithDatabase("meridian_triage_test").WithUsername("triage_test")
-            .WithPassword("synthetic-triage-test").Build();
-        await database.StartAsync();
-        var options = new OperatorTriageStoreOptions { ConnectionString = database.GetConnectionString() };
+        await using var server = await PostgresTestServer.CreateAsync(ConnectionStringVariable);
+        var options = new OperatorTriageStoreOptions
+        {
+            ConnectionString = server.ConnectionString,
+            Schema = server.CreateSchemaName("operator_triage")
+        };
         var scope = new OperatorTriageScope("tenant-a", "company-a");
         var now = DateTimeOffset.UtcNow;
         var stores = new[] { new PostgresOperatorTriageStore(options), new PostgresOperatorTriageStore(options) };

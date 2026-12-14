@@ -51,6 +51,11 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
 - `CashFlowMatching/CashFlowMatchingOptimizer` — minimum-cost dedicated portfolio (LP, or MIP with
   whole lots) that funds dated liabilities from supplied per-unit instrument cash flows, then
   re-verifies the published holdings as a decimal cash ledger in the request currency.
+  Optional inputs add committed (non-decision) flows such as existing holdings, a minimum surplus held
+  after every date, a total cost ceiling, group cost-share limits (issuer or security concentration),
+  and a purchase-date formulation. In that formulation, purchases are paid from initial cash plus new
+  money and the objective is minimum new money, with purchase cost as a 10⁻⁶ tie-break. Each limit is
+  re-verified in decimal.
 
 ## Important workflows
 
@@ -64,6 +69,8 @@ win-x86). When it cannot be loaded, `OptimizationEngine.Probe()` and every solve
 
 - QuantScript: `MinimumVariance(...)`, `MatchCashFlows(...)`, `OptimizerAvailability()` globals
   and `PortfolioBuilder.MinimumVariance(...)`.
+- Account ALM: `Meridian.Instruments` `AssetLiabilityDedicationService` (dedicated funding proposals).
+  `Meridian.Instruments` references this project; this project still references no Meridian project.
 
 ### Numerical admission and financial evidence
 
