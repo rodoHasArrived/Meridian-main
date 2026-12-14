@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.Storage.Export;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
 
@@ -41,7 +42,8 @@ public static class AccountActivityStager
         if (content.Length > HoldingsSnapshotStager.MaxSourceBytes)
             throw new ArgumentException($"Activity files are limited to {HoldingsSnapshotStager.MaxSourceBytes} bytes.");
         var profile = profileRecord.Profile;
-        var cashSign = profile.CashSign ?? throw new ArgumentException("The profile does not state its net cash sign convention.");
+        if (profile.CashSign is not { } cashSign || !Enum.IsDefined(cashSign))
+            throw new ArgumentException("The profile does not state a supported net cash sign convention.");
         var sourceHash = Sha256Digest.Compute(content);
         var diagnostics = new List<HoldingsDiagnostic>();
         var rows = new List<StagedActivityRow>();
@@ -229,7 +231,7 @@ public static class AccountActivityStager
                 Block(field, "FieldTooLong", $"'{field}' exceeds {HoldingsSnapshotStager.MaxFieldLength} characters.");
                 return null;
             }
-            if (HoldingsSnapshotStager.LooksLikeFormula(value))
+            if (HoldingsSnapshotStager.LooksLikeFormula(value) || !SurvivesCsvExport(value))
             {
                 Block(field, "UntrustedFormulaText", $"'{field}' looks like spreadsheet formula text and is not imported.");
                 return null;
@@ -418,6 +420,14 @@ public static class AccountActivityStager
         return rejected ? staged : staged with { ContentHash = ContentHash(staged) };
     }
 
+    /// <summary>
+    /// Whether canonical export writes the text back unchanged. The export guard neutralizes every
+    /// semicolon-separated segment that a spreadsheet could evaluate, so such text would come back
+    /// as a different identity on reimport; it is refused at staging instead.
+    /// </summary>
+    internal static bool SurvivesCsvExport(string value)
+        => string.Equals(string.Join(';', value.Split(';').Select(SpreadsheetFormulaGuard.Neutralize)), value, StringComparison.Ordinal);
+
     /// <summary>Converts a stated amount to inflow-positive under the profile's declared convention.</summary>
     private static decimal? Normalize(AccountActivityType type, decimal amount, ActivityCashSignConvention convention, Action<string?, string, string> block)
     {
@@ -427,7 +437,7 @@ public static class AccountActivityStager
                 return amount;
             case ActivityCashSignConvention.OutflowPositive:
                 return -amount;
-            default:
+            case ActivityCashSignConvention.UnsignedByActivityType:
                 if (amount < 0m)
                 {
                     block(AccountActivitySchema.NetCashAmount, "SignedAmountUnderUnsignedConvention",
@@ -435,6 +445,8 @@ public static class AccountActivityStager
                     return null;
                 }
                 return type is AccountActivityType.Buy or AccountActivityType.Fee or AccountActivityType.Withdrawal ? -amount : amount;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(convention), convention, "Unsupported net cash sign convention.");
         }
     }
 
@@ -549,7 +561,11 @@ public static class AccountActivityStager
             }
             if (retained.ContentHash == row.ContentHash)
             {
-                rows[i] = row with { Classification = ActivityRegisterClassification.Unchanged };
+                // A higher revision with the same content still advances the acknowledged revision,
+                // so an older observation arriving later cannot replace it.
+                rows[i] = row.SourceRevision > retained.SourceRevision
+                    ? row with { Classification = ActivityRegisterClassification.Unchanged, SupersedesContentHash = retained.ContentHash }
+                    : row with { Classification = ActivityRegisterClassification.Unchanged };
                 continue;
             }
             if (row.SourceRevision > retained.SourceRevision)

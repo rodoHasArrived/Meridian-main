@@ -111,6 +111,16 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         if (stage.Status == ActivityStageStatus.ReadyWithExclusions && !request.RetainWithExclusions)
             throw new InvalidOperationException(
                 "Some rows are rejected or conflict with retained activity. Retain the other rows explicitly (retainWithExclusions), or correct the file and restage.");
+        // Lock order: profile, then register. Holding the profile lease through the append keeps a
+        // concurrent profile save from landing between the revision check and the write.
+        FileStream? profileLease = null;
+        if (stage.ProfileId != AccountActivitySchema.CanonicalProfileId)
+        {
+            var profilePath = ProfilePath(stage.TenantId, stage.CompanyId, stage.ProfileId);
+            Directory.CreateDirectory(Path.GetDirectoryName(profilePath)!);
+            profileLease = await HoldingsMigrationService.AcquireLeaseAsync(profilePath + ".lock", ct);
+        }
+        await using var heldProfileLease = profileLease;
         var current = await GetProfileAsync(stage.TenantId, stage.CompanyId, stage.ProfileId, null, ct)
             ?? throw new InvalidOperationException("The stage's mapping profile no longer exists; restage the file.");
         if (current.Revision != stage.ProfileRevision || current.ProfileHash != stage.ProfileHash)
@@ -121,7 +131,7 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await using var lease = await HoldingsMigrationService.AcquireLeaseAsync(path + ".lock", ct);
         var register = await ReadRegisterAsync(path, ct);
-        var unchanged = stage.Rows.Count(r => r.Classification == ActivityRegisterClassification.Unchanged);
+        var unchanged = stage.Rows.Count(r => r.Classification == ActivityRegisterClassification.Unchanged && !r.IsRetainable);
         var retainable = stage.Rows.Where(r => r.IsRetainable).ToArray();
         var excluded = stage.Rows.Count(r => r.Disposition != ActivityRowDisposition.Superseded) - retainable.Length - unchanged;
         if (register.Entries.Where(e => e.StageId == stage.StageId).ToArray() is { Length: > 0 } prior)

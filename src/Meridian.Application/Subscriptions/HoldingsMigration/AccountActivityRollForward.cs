@@ -147,13 +147,14 @@ public static class AccountActivityCsvWriter
     public static string Rejections(AccountActivityStage stage)
     {
         ArgumentNullException.ThrowIfNull(stage);
+        var byRow = stage.Diagnostics.Where(d => d.RowNumber is not null).ToLookup(d => d.RowNumber!.Value);
         var builder = new StringBuilder();
         builder.Append(string.Join(',', new[] { "row_number", "disposition", "classification", "codes", "messages" }
             .Concat(stage.SourceHeaders).Select(SpreadsheetFormulaGuard.EscapeCsvCell))).Append('\n');
         foreach (var row in stage.Rows.Where(r => r.Disposition is ActivityRowDisposition.Rejected or ActivityRowDisposition.Duplicate
                      || r.Classification is ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale))
         {
-            var diagnostics = stage.Diagnostics.Where(d => d.RowNumber == row.RowNumber).ToArray();
+            var diagnostics = byRow[row.RowNumber].ToArray();
             var cells = new[]
             {
                 row.RowNumber.ToString(CultureInfo.InvariantCulture), row.Disposition.ToString(), row.Classification?.ToString() ?? string.Empty,

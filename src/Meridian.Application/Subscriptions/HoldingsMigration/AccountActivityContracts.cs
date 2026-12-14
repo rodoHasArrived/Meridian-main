@@ -188,10 +188,14 @@ public sealed record StagedActivityRow(
         _ => null
     };
 
-    /// <summary>Whether this row is the effective observation of its transaction.</summary>
+    /// <summary>
+    /// Whether retaining this row appends an observation: a new transaction, a correction, or an
+    /// unchanged observation under a higher source revision (which advances the revision high-water mark).
+    /// </summary>
     [JsonIgnore]
     public bool IsRetainable => Disposition == ActivityRowDisposition.Accepted
-        && Classification is ActivityRegisterClassification.New or ActivityRegisterClassification.Revision;
+        && (Classification is ActivityRegisterClassification.New or ActivityRegisterClassification.Revision
+            || Classification == ActivityRegisterClassification.Unchanged && SupersedesContentHash is not null);
 }
 
 /// <summary>Native-currency activity totals. Unknown fees are counted, never summed as zero.</summary>

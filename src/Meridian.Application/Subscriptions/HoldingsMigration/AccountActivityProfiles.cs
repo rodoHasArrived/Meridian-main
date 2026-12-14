@@ -29,8 +29,10 @@ public static class AccountActivityProfiles
             errors.Add("The canonical v1 profile is built in and cannot be redefined.");
         if (string.IsNullOrWhiteSpace(profile.SourceSystem) || profile.SourceSystem.Length > 64)
             errors.Add("A source-system namespace (1-64 characters) is required.");
-        if (profile.CashSign is null)
+        if (profile.CashSign is not { } cashSign || !Enum.IsDefined(cashSign))
             errors.Add("State the net cash sign convention (InflowPositive, OutflowPositive or UnsignedByActivityType); it is never assumed.");
+        if (!Enum.IsDefined(profile.DecimalConvention))
+            errors.Add("State the decimal convention (Point or Comma).");
         if (profile.Delimiter is '"' or '\r' or '\n' or '\0')
             errors.Add("The delimiter cannot be a quote, line break or null character.");
         if (profile.DecimalConvention == HoldingsDecimalConvention.Comma && profile.Delimiter == ',')

@@ -371,6 +371,55 @@ public sealed class AccountActivityExchangeTests : IDisposable
             .Should().ThrowAsync<InvalidDataException>().WithMessage("*hash-chain*");
     }
 
+    [Fact]
+    public async Task HigherRevisionWithSameContent_AdvancesTheHighWaterMarkSoOlderRevisionsCannotReplaceIt()
+    {
+        var service = Services(out _);
+        await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,100.00,USD,H-1,1"));
+        var acknowledged = await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,100.00,USD,H-1,3"));
+        acknowledged.Rows.Single().Classification.Should().Be(ActivityRegisterClassification.Unchanged);
+
+        var outOfOrder = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "late.csv",
+            Bytes(File("1,deposit,ACCT-001,2026-12-01,,,,,,,,120.00,USD,H-1,2")));
+
+        outOfOrder.Rows.Single().Classification.Should().Be(ActivityRegisterClassification.Stale, "revision 3 was already acknowledged");
+        var register = await service.GetRegisterAsync(Tenant, Company, "meridian", "ACCT-001");
+        register.Latest().Single().Value.SourceRevision.Should().Be(3);
+        register.Latest().Single().Value.Row.NetCashAmount.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task IdentitiesThatCanonicalExportWouldRewrite_AreRefusedAtStaging()
+    {
+        var stage = Stage(File(
+            "1,deposit,ACCT-001,2026-12-01,,,,,,,,1.00,USD,T;=1,1",
+            "1,deposit,ACCT-001,2026-12-01,,,,,,,,1.00,USD,T;-A,1",
+            "1,deposit,ACCT-001,2026-12-01,,,,,,,,1.00,USD,T;1,1"));
+
+        stage.Rows.Select(r => r.Disposition).Should().Equal(
+            ActivityRowDisposition.Rejected, ActivityRowDisposition.Rejected, ActivityRowDisposition.Accepted);
+
+        var service = Services(out _);
+        var retained = await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,1.00,USD,T;1,1"));
+        var export = AccountActivityCsvWriter.FromRegister(await service.GetRegisterAsync(Tenant, Company, "meridian", "ACCT-001"));
+        var again = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "export.csv",
+            new MemoryStream(Encoding.UTF8.GetBytes(export.Csv)));
+        again.Rows.Single().SourceTransactionId.Should().Be(retained.Rows.Single().SourceTransactionId);
+        again.Rows.Single().Classification.Should().Be(ActivityRegisterClassification.Unchanged);
+    }
+
+    [Fact]
+    public void UndefinedCashSignConvention_IsRefusedRatherThanReadAsUnsigned()
+    {
+        var undefined = AccountActivityProfiles.Canonical with { ProfileId = "undefined-sign", CashSign = (ActivityCashSignConvention)3 };
+
+        AccountActivityProfiles.Validate(undefined).Should().Contain(e => e.Contains("sign convention"));
+        var record = new AccountActivityProfileRecord(undefined, 1, AccountActivityProfiles.Hash(undefined), "t", DateTimeOffset.UnixEpoch);
+        FluentActions.Invoking(() => AccountActivityStager.Stage(Encoding.UTF8.GetBytes(File(FixtureABuy)), "a.csv", record,
+                AccountActivityRegisterSnapshot.Empty, Tenant, Company, "operator-a", DateTimeOffset.UnixEpoch))
+            .Should().Throw<ArgumentException>().WithMessage("*sign convention*");
+    }
+
     private async Task<AccountActivityStage> StageAndRetain(AccountActivityExchangeService service, string csv)
     {
         var stage = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "f.csv", Bytes(csv));

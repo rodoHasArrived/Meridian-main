@@ -36,7 +36,7 @@ Routes: `src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs`.
 | `fees` | Optional magnitude on trades and income. **Empty means unknown, never zero.** |
 | `net_cash_amount` | Required except on transfers. Read under the profile's stated sign convention and stored inflow-positive. |
 | `currency` | Required. ISO 4217 code of the cash amounts. Amounts are never converted or combined across currencies. |
-| `source_transaction_id` | Required. The source system's stable transaction identity; the key for repeated and corrected imports. |
+| `source_transaction_id` | Required. The source system's stable transaction identity; the key for repeated and corrected imports. Text that canonical export would have to rewrite for spreadsheet safety (a `;`-separated part starting with `=`, `+`, `@` or a non-numeric `-`) is rejected, so every accepted identity round-trips unchanged. |
 | `source_revision` | Optional whole number (default `1`). A correction must carry a higher revision. |
 
 Security transfers move units only: a transfer row carrying any price or cash field is rejected; state
@@ -86,7 +86,7 @@ every interpretable row against the register as it stands:
 | Classification | Meaning | Retained? |
 | --- | --- | --- |
 | `New` | No retained observation has this `source_transaction_id`. | Yes |
-| `Unchanged` | The retained observation has the same economic content (`1000.10` and `1000.1` are equal). | No; nothing is added twice |
+| `Unchanged` | The retained observation has the same economic content (`1000.10` and `1000.1` are equal). | No economic change is ever added twice. A higher revision with the same content is recorded only to advance the acknowledged revision, so an older revision arriving later stays `Stale`. |
 | `Revision` | A higher `source_revision` with different content: a correction. The original stays in the register and the new entry names the content it supersedes. | Yes |
 | `Conflict` | Same identity and revision, different content. The source reused an identity; the diagnostic lists the changed fields. | No; blocks until corrected |
 | `Stale` | A lower revision than the one retained, with different content. | No |
