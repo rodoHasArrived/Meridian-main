@@ -261,6 +261,10 @@ public static class UiApiRoutes
     public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
     public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
     public const string StorageLifecycleArchiveIntegrity = "/api/storage/lifecycle/archive-integrity";
+    public const string StorageLifecycleArchiveRetrievalPreview = "/api/storage/lifecycle/archive-retrieval/preview";
+    public const string StorageLifecycleArchiveRetrieval = "/api/storage/lifecycle/archive-retrieval";
+    public const string StorageLifecycleArchiveRetrievals = "/api/storage/lifecycle/archive-retrievals";
+    public const string StorageLifecycleStorageUsage = "/api/storage/lifecycle/storage-usage";
     public const string StorageWorkingSets = "/api/storage/working-sets";
     public const string StorageWorkingSetById = "/api/storage/working-sets/{workingSetId}";
     public const string StorageWorkingSetVerify = "/api/storage/working-sets/{workingSetId}/verify";
