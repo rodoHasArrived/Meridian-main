@@ -739,10 +739,12 @@ function AppShell({
   // Entity and Fund are applied on fund-narrowing routes only once the graph that places accounts
   // under them has loaded; otherwise those screens show every row and the bar says "retained".
   const fundStructureReady = scopeStructure.structure.status === "ready";
+  const [ledgerRead, setLedgerRead] = useState<{ runId: string; asOf: string } | null>(null);
   const scopeOptions = useMemo(() => ({
+    ledgerRead,
     fundStructureReady, scope: operatingScopeInput, search: scopedSearch,
     trading: tradingReadStatus === "available" ? trading : null, portfolio, strategy
-  }), [fundStructureReady, operatingScopeInput, scopedSearch, trading, tradingReadStatus, portfolio, strategy]);
+  }), [ledgerRead, fundStructureReady, operatingScopeInput, scopedSearch, trading, tradingReadStatus, portfolio, strategy]);
   const scopeApplicability = useMemo(
     () => operatingScopeApplicabilityForRoute(pathname, scopeOptions), [pathname, scopeOptions]
   );
@@ -1208,7 +1210,7 @@ function AppShell({
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
-                  <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen />} />
+                  <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen onLedgerRead={setLedgerRead} />} />
                   <Route path="/strategy/*" element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/data/import/start" element={<ImportStartScreen />} />
                   <Route path="/data/quotes" element={<MarketDataScreen />} />

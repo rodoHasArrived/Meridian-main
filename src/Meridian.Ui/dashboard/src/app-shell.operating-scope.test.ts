@@ -64,10 +64,14 @@ describe("operatingScopeDimensionsForRoute", () => {
       window: "Session", pnl: "Unavailable", sharpe: "Unavailable", lastUpdated: "2026-04-28", notes: ""
     }] };
     const search = "?runId=run-a&asOf=2026-04-28";
-    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, strategy })).toEqual(["runId", "window"]);
-    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search: search + "&from=2026-01-01", strategy })).toEqual(["runId"]);
+    const ledgerRead = { runId: "run-a", asOf: "2026-04-28" };
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, strategy })).toEqual([]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, ledgerRead })).toEqual(["runId", "window"]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, ledgerRead: { ...ledgerRead, asOf: "2026-04-27" } })).toEqual([]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, strategy, ledgerRead })).toEqual(["runId", "window"]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search: search + "&from=2026-01-01", strategy, ledgerRead })).toEqual(["runId"]);
     expect(operatingScopeDimensionsForRoute("/strategy/promotions", { search, strategy })).toEqual([]);
-    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search: "?runId=run-a&asOf=2026-02-30", strategy }))
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search: "?runId=run-a&asOf=2026-02-30", strategy, ledgerRead: { ...ledgerRead, asOf: "2026-02-30" } }))
       .toEqual(["runId"]);
     expect(operatingScopeApplicabilityForRoute("/strategy/run-ledger").runId.status).toBe("required");
     expect(operatingScopeApplicabilityForRoute("/strategy/run-ledger?runId=missing", { strategy }).runId.status).toBe("unavailable");

@@ -82,6 +82,8 @@ import {
   useTradingReadinessViewModel,
   useTradingScreenShellViewModel,
   type OrderPreview,
+  type OrderRecovery,
+  type OrderSubmissionIdentity,
   type OrderPreviewEffect,
   type OrderPreviewLevel,
   type OrderPreviewWarning,
@@ -412,6 +414,7 @@ const sessionReplayStatusPanelClass = {
 } as const;
 
 export function TradingScreen({ data, fundAccountId, readStatus }: TradingScreenProps) {
+  const [pending] = React.useState(() => new Map<string, OrderSubmissionIdentity>());
   const crossScreenCounts = useSharedCrossScreenCounts();
   const { pathname } = useLocation();
   const loadedAccount = resolveFigureScope(useWorkspaceFigureContext(), "trading");
@@ -427,12 +430,12 @@ export function TradingScreen({ data, fundAccountId, readStatus }: TradingScreen
   const scopeKey = JSON.stringify([fundAccountId, data.scopedPaperOrderIntentKey, data.brokerage.account, data.brokerage.environment]);
   return (
     <KpiProvider models={{ trading: data, crossScreenCounts }}>
-      <TradingScreenContent key={scopeKey} data={data} fundAccountId={fundAccountId} />
+      <TradingScreenContent key={scopeKey} recovery={{ scopeKey, pending }} data={data} fundAccountId={fundAccountId} />
     </KpiProvider>
   );
 }
 
-function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: TradingScreenProps & { data: TradingWorkspaceResponse }) {
+function TradingScreenContent({ data, fundAccountId: operatingFundAccountId, recovery: orderRecovery }: TradingScreenProps & { data: TradingWorkspaceResponse; recovery: OrderRecovery }) {
   const { pathname, search, hash, key: navigationKey } = useLocation();
   const sharedCounts = useSharedCrossScreenCounts();
   const figureContext = useWorkspaceFigureContext();
@@ -452,6 +455,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
 
   const governedApprovals = useGovernedApprovalsViewModel(LIVE_GOVERNED_APPROVAL_SERVICES);
   const orderTicket = useOrderTicketViewModel({
+    recovery: orderRecovery,
     fundAccountId,
     scopedPaperIntentKey: data?.scopedPaperOrderIntentKey,
     positions: blotterVm.positionsAvailable ? data.positions : null,

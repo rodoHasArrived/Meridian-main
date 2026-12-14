@@ -3266,7 +3266,8 @@ export interface OrderTicketServices {
   previewOrder?: (request: OrderSubmitRequest, signal?: AbortSignal) => Promise<ServerOrderPreview>;
 }
 
-type OrderSubmissionIdentity = { account: string; id: string };
+export type OrderSubmissionIdentity = { account: string; id: string };
+export type OrderRecovery = { scopeKey: string; pending: Map<string, OrderSubmissionIdentity> };
 
 const defaultOrderTicketServices: OrderTicketServices = {
   previewOrder: previewExecutionOrder,
@@ -3278,6 +3279,7 @@ export function useOrderTicketViewModel({
   onOrderAccepted,
   fundAccountId,
   scopedPaperIntentKey,
+  recovery,
   positions = null,
   positionsAvailable,
   ordersAvailable,
@@ -3288,6 +3290,7 @@ export function useOrderTicketViewModel({
   onOrderAccepted?: () => Promise<void> | void;
   fundAccountId?: string | null;
   scopedPaperIntentKey?: string | null;
+  recovery?: OrderRecovery;
   positions?: TradingPosition[] | null;
   positionsAvailable?: boolean;
   ordersAvailable?: boolean;
@@ -3322,8 +3325,10 @@ export function useOrderTicketViewModel({
     setEditor({ scope: normalizedAccountScope, values: {}, acknowledged: false });
   }
   const submittingRef = useRef(false);
-  const unconfirmedSubmissionRef = useRef<OrderSubmissionIdentity | null>(null);
-  const [unconfirmedSubmission, setUnconfirmedSubmission] = useState<OrderSubmissionIdentity | null>(null);
+  const [unconfirmedSubmission, setUnconfirmedSubmission] = useState<OrderSubmissionIdentity | null>(
+    () => recovery?.pending.get(recovery.scopeKey) ?? null
+  );
+  const unconfirmedSubmissionRef = useRef(unconfirmedSubmission);
   const [serverPreview, setServerPreview] = useState<ServerOrderPreview | null>(null);
   const [serverPreviewError, setServerPreviewError] = useState<string | null>(null);
   const [serverPreviewLoading, setServerPreviewLoading] = useState(false);
@@ -3515,6 +3520,9 @@ export function useOrderTicketViewModel({
         window.sessionStorage.setItem(paperIntentStorageKey, JSON.stringify(request));
         pendingPaperIntent.current = request;
       }
+      // The read boundary can unmount this ticket before the response arrives.
+      // Scoped intents have their own durable recovery path.
+      if (submission && !request.intentId && recovery) recovery.pending.set(recovery.scopeKey, submission);
       submitted = true;
       const result = await services.submitOrder(request);
       if (typeof result?.success !== "boolean") {
@@ -3523,6 +3531,7 @@ export function useOrderTicketViewModel({
       if (result.requiresOrderReconciliation) {
         throw new Error(result.errorMessage ?? "Order submission requires reconciliation.");
       }
+      if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
       if (request.intentId) {
         const resolved = result.intentStatus === "Retained" || (!pending && result.intentStatus === "Blocked");
         if (!resolved) {
@@ -3581,6 +3590,7 @@ export function useOrderTicketViewModel({
         setErrorText(`Submission outcome is unconfirmed for ${submission.id}. Inspect the journal and use Run checks again before another submission.`);
         return;
       }
+      if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
       refusal = !submitted && paperIntentStorageKey ? "The browser could not save the paper intent. Enable session storage to submit it."
         : confirmedRefusal ?? toErrorMessage(err, "Order submission failed.");
     } finally {
@@ -3596,7 +3606,7 @@ export function useOrderTicketViewModel({
     }
     setPhase("error");
     setErrorText(refusal);
-  }, [acknowledged, form, fundAccountId, manualEntryDisabledReason, paperIntentStorageKey, refreshAfterSettledOutcome, phase, resetEditor, scopedTermsBlocker, services, serverPreviewBlocked, serverPreview, sessionIntent, setAcknowledged]);
+  }, [acknowledged, form, fundAccountId, manualEntryDisabledReason, paperIntentStorageKey, recovery, refreshAfterSettledOutcome, phase, resetEditor, scopedTermsBlocker, services, serverPreviewBlocked, serverPreview, sessionIntent, setAcknowledged]);
 
   // A delayed handler from the previous account or a revoked review must not send a ticket.
   useLayoutEffect(() => {
@@ -3624,6 +3634,7 @@ export function useOrderTicketViewModel({
       void getJournalOrder(submission.account, submission.id).then((order) => {
         if (unconfirmedSubmissionRef.current !== submission || order.orderId !== submission.id
           || !["Filled", "Cancelled", "Rejected", "Expired"].includes(order.status)) return;
+        if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
         unconfirmedSubmissionRef.current = null;
         setUnconfirmedSubmission(null); setForm(emptyOrderTicketForm); setAcknowledged(false);
         setOrderId(order.orderId); setPhase(order.status === "Filled" ? "submitted" : "error");
