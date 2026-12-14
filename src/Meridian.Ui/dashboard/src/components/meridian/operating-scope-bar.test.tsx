@@ -1,7 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { buildOperatingScopeFromSearch, operatingScopeApplicabilityForRoute, operatingScopeDimensionsForRoute } from "@/app-shell.operating-scope";
+import {
+  buildOperatingScopeFromSearch,
+  operatingScopeApplicabilityForRoute,
+  operatingScopeDimensionsForRoute,
+  STRATEGY_RUN_LEDGER_RUN_SELECT_ID
+} from "@/app-shell.operating-scope";
 import { OperatingScopeBar } from "@/components/meridian/operating-scope-bar";
 
 describe("OperatingScopeBar", () => {
@@ -123,20 +128,26 @@ describe("OperatingScopeBar", () => {
     );
   });
 
-  it("states a required run beside the bar and opens the picker to select one", async () => {
+  it("states a required run beside the bar and moves focus to the screen's run selector", async () => {
     const user = userEvent.setup();
     const onEdit = vi.fn();
     const route = "/strategy/run-ledger";
-    render(<OperatingScopeBar
-      operatingScope={buildOperatingScopeFromSearch("")}
-      onEditOperatingScope={onEdit}
-      scopeApplicability={operatingScopeApplicabilityForRoute(route)}
-    />);
+    render(<>
+      <OperatingScopeBar
+        operatingScope={buildOperatingScopeFromSearch("")}
+        onEditOperatingScope={onEdit}
+        scopeApplicability={operatingScopeApplicabilityForRoute(route)}
+      />
+      <label htmlFor={STRATEGY_RUN_LEDGER_RUN_SELECT_ID}>Strategy run</label>
+      <input id={STRATEGY_RUN_LEDGER_RUN_SELECT_ID} />
+    </>);
 
     const region = screen.getByRole("region", { name: "Operating scope bar" });
     expect(within(region).getByText("Run required for Run ledger")).toBeVisible();
-    await user.click(within(region).getByRole("button", { name: "Select run: Run required for Run ledger" }));
-    expect(onEdit).toHaveBeenCalledTimes(1);
+    await user.click(within(region).getByRole("button", { name: "Choose run: Run required for Run ledger" }));
+    // The picker cannot choose a run; the action lands where one can be chosen.
+    expect(screen.getByRole("textbox", { name: "Strategy run" })).toHaveFocus();
+    expect(onEdit).not.toHaveBeenCalled();
   });
 
   it("states an unavailable account beside the bar with a Review scope action", () => {
@@ -169,6 +180,10 @@ describe("OperatingScopeBar", () => {
     // Without an inline picker the bar offers its own action.
     rerender(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("")} onEditOperatingScope={vi.fn()} accountRequiredTo="trade" />);
     expect(screen.getByRole("button", { name: "Select account: Account required to trade" })).toBeInTheDocument();
+
+    // `all` spans every account, so it does not satisfy the need for one.
+    rerender(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("?fundAccountId=ALL")} onEditOperatingScope={vi.fn()} accountRequiredTo="trade" />);
+    expect(screen.getByText("Account required to trade")).toBeVisible();
 
     // Once an account is in scope the requirement is met.
     rerender(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("?fundAccountId=fund-1")} onEditOperatingScope={vi.fn()} accountRequiredTo="trade" />);

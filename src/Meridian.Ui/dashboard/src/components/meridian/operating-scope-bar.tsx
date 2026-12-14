@@ -24,6 +24,12 @@ import { cn } from "@/lib/utils";
  */
 const UNSCOPED_LABEL = "All authorized scopes";
 
+function focusScopeControl(id: string) {
+  const target = document.getElementById(id);
+  target?.scrollIntoView?.({ block: "center" });
+  target?.focus();
+}
+
 export function OperatingScopeBar({
   operatingScope,
   onEditOperatingScope,
@@ -140,7 +146,12 @@ export function OperatingScopeBar({
         >
           <span className="operating-scope-bar-attention-label">{item.label}</span>
           {/* The inline account picker is the action for a required account when it is shown. */}
-          {onEditOperatingScope && !(item.id === "fundAccountId" && item.kind === "required" && accountPicker) ? (
+          {/* A run is chosen in the screen's own run selector, so that action moves focus there. */}
+          {item.focusTargetId ? (
+            <button type="button" className="operating-scope-bar-attention-action" onClick={() => focusScopeControl(item.focusTargetId!)} aria-label={`${item.actionLabel}: ${item.label}`} aria-controls={item.focusTargetId}>
+              {item.actionLabel}
+            </button>
+          ) : onEditOperatingScope && !(item.id === "fundAccountId" && item.kind === "required" && accountPicker) ? (
             <button type="button" className="operating-scope-bar-attention-action" onClick={onEditOperatingScope} aria-label={`${item.actionLabel}: ${item.label}`}>
               {item.actionLabel}
             </button>

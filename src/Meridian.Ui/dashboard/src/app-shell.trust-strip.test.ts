@@ -40,7 +40,7 @@ describe("buildTrustStripState environment", () => {
   });
 
   it("labels an unloaded session Unknown rather than guessing an environment", () => {
-    expect(build({ session: null }).environment).toMatchObject({ label: "UNKNOWN", variant: "default" });
+    expect(build({ session: null }).environment).toMatchObject({ label: "ENV UNKNOWN", variant: "default" });
     expect(build({ session: null }).items.find((item) => item.id === "mode")).toMatchObject({ value: "Unknown", tone: "review" });
   });
 

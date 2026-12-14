@@ -2,15 +2,18 @@ import type { DataProvenanceKind } from "@/app-shell.data-provenance-badge";
 import type { SessionInfo } from "@/types";
 
 /**
- * The shell's one system-status presentation model. Every shell status surface (the masthead
- * environment badge and trust details, the compact provenance chip, the footer status bar) reads
- * the facts it shows from here, so the same session can never be described two ways.
+ * The shell's system-status presentation model: the execution environment and data provenance
+ * facts, resolved once. Current consumers are the masthead trust strip (environment badge,
+ * provenance qualifier and trust details, via `buildTrustStripState`) and the workspace header's
+ * live-environment alarm. The footer status bar (`buildWorkstationStatusItems`) and the compact
+ * provenance chip (`trustStripProvenance`) do not read it directly yet; the chip derives its kind
+ * from the trust-strip items this model produces. Connectivity, refresh, freshness, readiness and
+ * persistence are not part of this model yet and stay in their own builders; they never change
+ * either fact below.
  *
  * The model keeps separate facts separate:
  * - execution environment: where orders would go (Live, Paper, Research, or Unknown);
  * - data provenance: what the loaded data is (Real, Simulated, Seeded, Sample, or Unknown).
- * Connectivity (provider health), refresh and freshness stay in their own builders
- * (`buildTrustStripState`, `buildWorkstationStatusItems`); they never change either fact above.
  *
  * A session environment never establishes provenance, and unknown provenance is never presented
  * as verified real data.
@@ -22,7 +25,7 @@ export interface ShellExecutionEnvironmentStatus {
   kind: ShellExecutionEnvironmentKind;
   /** Title-case label for detail rows: `Live`, `Paper`, `Research`, `Unknown`, or `Loading`. */
   label: string;
-  /** Uppercase label for the persistent masthead badge. */
+  /** Uppercase label for the persistent masthead badge; Unknown reads `ENV UNKNOWN`. */
   badgeLabel: string;
   /** Badge style; LIVE uses the alarm-red token. */
   variant: "live" | "paper" | "research" | "default";
@@ -44,8 +47,9 @@ export interface ShellSystemStatus {
   environment: ShellExecutionEnvironmentStatus;
   provenance: ShellDataProvenanceStatus;
   /**
-   * A LIVE session showing anything other than verified real data. Hosts must render this as a
-   * persistent, visible warning, never only inside a collapsed disclosure.
+   * A LIVE session showing anything other than verified real data. The masthead keeps the LIVE
+   * badge and the provenance qualifier visible together for it; the workspace header withholds its
+   * real-accounts alarm, which is raised only when a LIVE session agrees with verified real data.
    */
   liveWithUnverifiedData: boolean;
 }
@@ -54,7 +58,8 @@ const ENVIRONMENT_LABELS: Record<ShellExecutionEnvironmentKind, Omit<ShellExecut
   live: { kind: "live", label: "Live", badgeLabel: "LIVE", variant: "live" },
   paper: { kind: "paper", label: "Paper", badgeLabel: "PAPER", variant: "paper" },
   research: { kind: "research", label: "Research", badgeLabel: "RESEARCH", variant: "research" },
-  unknown: { kind: "unknown", label: "Unknown", badgeLabel: "UNKNOWN", variant: "default" }
+  // Qualified so it never reads as the UNKNOWN provenance chip that can sit beside it.
+  unknown: { kind: "unknown", label: "Unknown", badgeLabel: "ENV UNKNOWN", variant: "default" }
 };
 
 const PROVENANCE_LABELS: Record<DataProvenanceKind, string> = {

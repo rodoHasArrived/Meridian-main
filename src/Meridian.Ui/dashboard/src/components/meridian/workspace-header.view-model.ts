@@ -1,5 +1,6 @@
 import type { SessionInfo, WorkspaceSummary } from "@/types";
 import type { DataProvenanceKind } from "@/app-shell.data-provenance-badge";
+import { buildShellSystemStatus } from "@/app-shell.system-status";
 
 export type WorkspaceHeaderBadgeVariant =
   | "default"
@@ -83,7 +84,10 @@ export function buildWorkspaceHeaderViewModel({
   pageTitle,
   dataProvenance = "unknown"
 }: BuildWorkspaceHeaderViewModelOptions): WorkspaceHeaderViewModel {
-  const isLiveEnvironment = session?.environment === "live" && dataProvenance === "real";
+  // The live rule comes from the shared system-status model: a LIVE session agreeing with verified
+  // real data. LIVE with unverified data keeps the masthead's LIVE badge and provenance qualifier.
+  const systemStatus = buildShellSystemStatus({ session, sessionLoading: false, dataProvenance });
+  const isLiveEnvironment = systemStatus.environment.kind === "live" && !systemStatus.liveWithUnverifiedData;
   const refreshLabel = refreshing ? "Refreshing" : "Refresh";
   const refreshDisabledReason = refreshing
     ? `${workspace.label} workspace data is refreshing.`

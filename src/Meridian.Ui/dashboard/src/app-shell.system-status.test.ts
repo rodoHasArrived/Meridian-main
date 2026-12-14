@@ -23,7 +23,7 @@ describe("resolveExecutionEnvironment", () => {
 
   it("is Loading while the session resolves and Unknown once nothing resolved", () => {
     expect(resolveExecutionEnvironment(null, true)).toMatchObject({ kind: "unknown", badgeLabel: "LOADING", resolved: false });
-    expect(resolveExecutionEnvironment(null, false)).toMatchObject({ kind: "unknown", label: "Unknown", resolved: true });
+    expect(resolveExecutionEnvironment(null, false)).toMatchObject({ kind: "unknown", label: "Unknown", badgeLabel: "ENV UNKNOWN", resolved: true });
   });
 
   it("shows a resolved session's environment while workspace data is still loading", () => {

@@ -383,7 +383,7 @@ export function ScopePicker({
             <p id={`${id}-provider-help`} className="mt-1 text-xs text-muted-foreground">{applicability("provider")}</p>
           </div>
           {scopeApplicability?.runId.status === "required" ? (
-            <p className="text-xs text-muted-foreground">Select a run in Strategy to view its ledger.</p>
+            <p className="text-xs text-muted-foreground">Choose a run in the Run ledger's Strategy run field; this picker only keeps or clears a run.</p>
           ) : null}
           {RETAINED_FIELDS.some(([key]) => showRetained(key)) ? (
             <section aria-label="Retained scope" className="rounded-sm border border-border p-3">

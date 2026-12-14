@@ -659,10 +659,18 @@ export interface OperatingScopeAttentionItem {
   kind: "required" | "unavailable";
   /** Visible text, e.g. `Run required for Run ledger` or `Selected account unavailable`. */
   label: string;
-  /** The fix, e.g. `Select run` or `Review scope`. */
+  /** The fix, e.g. `Choose run`, `Select account` or `Review scope`. */
   actionLabel: string;
   detail: string;
+  /**
+   * The on-screen control where the fix is made, when the scope picker cannot make it. A run is
+   * chosen in the Run ledger's own run selector; the picker only retains or clears a run.
+   */
+  focusTargetId?: string;
 }
+
+/** The Run ledger screen's in-screen run selector, the one place a run is chosen. */
+export const STRATEGY_RUN_LEDGER_RUN_SELECT_ID = "strategy-run-ledger-run-select";
 
 /**
  * The required and unavailable scope states for the current screen, in bar order. A required
@@ -681,7 +689,14 @@ export function buildOperatingScopeAttention(
   for (const id of Object.keys(SCOPE_DIMENSION_LABELS) as AppShellOperatingScopeQueryKey[]) {
     const evidence = applicability?.[id];
     const label = SCOPE_DIMENSION_LABELS[id];
-    if (evidence?.status === "required") {
+    if (evidence?.status === "required" && id === "runId") {
+      const dataset = evidence.dataset ?? "this screen";
+      items.push({
+        id, kind: "required", label: `${label} required for ${dataset}`,
+        actionLabel: "Choose run", detail: `Choose a run in the Strategy run field to view ${dataset}.`,
+        focusTargetId: STRATEGY_RUN_LEDGER_RUN_SELECT_ID
+      });
+    } else if (evidence?.status === "required") {
       const dataset = evidence.dataset ?? "this screen";
       items.push({
         id, kind: "required", label: `${label} required for ${dataset}`,
@@ -696,7 +711,9 @@ export function buildOperatingScopeAttention(
     }
   }
   const requiredTo = accountRequiredTo?.trim();
-  if (requiredTo && !fundAccountId?.trim() && !items.some((item) => item.id === "fundAccountId")) {
+  // `all` spans every account, so it does not satisfy a need for one account.
+  const account = fundAccountId?.trim();
+  if (requiredTo && (!account || account.toLowerCase() === "all") && !items.some((item) => item.id === "fundAccountId")) {
     items.unshift({
       id: "fundAccountId", kind: "required", label: `Account required to ${requiredTo}`,
       actionLabel: "Select account", detail: `Select one fund account to ${requiredTo}.`
