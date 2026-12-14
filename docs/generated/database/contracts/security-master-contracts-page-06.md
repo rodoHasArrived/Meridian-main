@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 669. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 670. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -107,6 +107,8 @@ classDiagram
         +StructuredCashFlowScenario Scenario
         +SecurityDetailDto Security
         +SecurityCashFlowSourceDto Source
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityCashFlowRowValidation["SecurityCashFlowRowValidation"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto["SecurityCashFlowSourceDto"] {
         +DateTimeOffset? ClientConfirmedAt
@@ -429,10 +431,6 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint["SecurityForwardCurvePoint"] {
         +DateOnly Date
         +decimal Rate
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityHistoryRequest["SecurityHistoryRequest"] {
-        +Guid SecurityId
-        +int Take
     }
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms

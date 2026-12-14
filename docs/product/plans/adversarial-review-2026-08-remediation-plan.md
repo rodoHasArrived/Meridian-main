@@ -617,7 +617,9 @@ still `in_progress`.
   surface keeps messages, audit queue, and signing keys in process memory and seeds
   `"meridian-local-integration-signing-key"`, accepting unsigned requests
   (`src/Meridian.Ui.Services/Services/Integrations/OmsIntegrationApiHandler.cs:17-25,174`) — and its
-  name lets it slip past the ADR-019 in-memory guard.
+  name lets it slip past the ADR-019 in-memory guard. (2026-12-14: the handler now lives at
+  `src/Meridian.Ui.Shared/Services/OmsIntegrationApiHandler.cs` as the only implementation, registered by
+  `AddWorkstationSharedServices`; its behavior is unchanged and this item stays open.)
   **Change:** add file-backed local and Postgres production stores for the inbox (mirror
   `FileComplianceApprovalStore`) and the projections; return `503` with a named cause instead of
   silently omitting. Mark `OmsIntegrationApiHandler` `[NonProductionOnlyImplementation]`, back it
