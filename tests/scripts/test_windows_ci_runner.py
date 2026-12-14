@@ -80,8 +80,25 @@ class WindowsCiRunnerTests(unittest.TestCase):
                 module.print_class_outcomes([module.runner.TestResult("build-only", "tests.csproj", 0, [])])
             self.assertEqual(output.getvalue(), "")
 
+    def test_default_run_skips_only_subset_slices_that_full_already_covers(self):
+        roster = json.loads((ROOT / "build/ci/windows-test-slices.json").read_text(encoding="utf-8"))
+        manual = {row["name"] for row in roster if row.get("automatic", True) is False}
+        self.assertEqual(manual, {"dev-loop", "position-blotter-route", "operator-inbox-route"})
+        full = next(row for row in roster if row["name"] == "full")
+        for row in roster:
+            if row["name"] in manual:
+                # Positive-only filters in the same project as full: every test they select also
+                # runs in full unless it is integration-tagged, which none of these filters target.
+                self.assertEqual(row["project"], full["project"])
+                self.assertNotIn("!", row["filter"])
+                self.assertNotIn("Integration", row["filter"])
+        self.assertEqual({p.name for p in module.selected_projects([])}, {"full", "supervisor", "setup"})
+        # Manual dispatch can still name any of them.
+        self.assertEqual([p.name for p in module.selected_projects(["dev-loop"])], ["dev-loop"])
+
     def test_every_existing_filter_and_windows_project_remains_selected(self):
-        rows = {p.name: p for p in module.selected_projects([])}
+        rows = {p.name: p for p in module.selected_projects(
+            ["full", "dev-loop", "position-blotter-route", "operator-inbox-route", "supervisor", "setup"])}
         self.assertEqual(set(rows), {"full", "dev-loop", "position-blotter-route", "operator-inbox-route", "supervisor", "setup"})
         for name in ("position-blotter-route", "operator-inbox-route"):
             old = (ROOT / f"scripts/dev/validate-{name}.ps1").read_text(encoding="utf-8")
@@ -104,17 +121,37 @@ class WindowsCiRunnerTests(unittest.TestCase):
             calls.append(cmd)
             return type("Completed", (), {"returncode": 0})()
         def test_slices(projects, **kwargs):
-            self.assertEqual([c[1] for c in calls], ["restore", "build"])
+            self.assertEqual([c[1] for c in calls], ["restore", "build", "build-server"])
             self.assertIn("--no-restore", calls[1])
+            # Parallel by default: no serial or compiler-server opt-outs on the build.
+            self.assertIn("/m", calls[1])
+            self.assertNotIn("/m:1", calls[1])
+            self.assertNotIn("/p:UseSharedCompilation=false", calls[1])
+            self.assertEqual(calls[2], ["dotnet", "build-server", "shutdown"])
             graph = json.loads(Path(calls[0][2]).read_text())["solution"]["projects"]
             self.assertEqual(len(graph), 3)
-            self.assertEqual(len(projects), 6)
+            self.assertEqual(len(projects), 3)
             self.assertEqual(kwargs["properties"], calls[0][3:])
             return [module.runner.TestResult(p.name, p.path, int(i == 1), ["dotnet", "test"])
                     for i, p in enumerate(projects)]
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, patch.object(sys, "argv", ["runner", "--results-dir", tmp]):
             with patch.object(module.platform, "system", return_value="Windows"), patch.object(module.subprocess, "run", side_effect=command), patch.object(module.runner, "run_tests", side_effect=test_slices):
                 self.assertEqual(module.main(), 1)
+
+    def test_serial_build_restores_one_project_at_a_time_without_compiler_server(self):
+        calls = []
+        def command(cmd, **kwargs):
+            calls.append(cmd)
+            return type("Completed", (), {"returncode": 0})()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, \
+                patch.object(sys, "argv", ["runner", "--results-dir", tmp, "--serial-build", "--build-only"]), \
+                patch.object(module.platform, "system", return_value="Windows"), \
+                patch.object(module.subprocess, "run", side_effect=command):
+            self.assertEqual(module.main(), 0)
+        self.assertEqual([c[1] for c in calls], ["restore", "build"])
+        self.assertIn("/m:1", calls[1])
+        self.assertIn("/p:UseSharedCompilation=false", calls[1])
+        self.assertNotIn("/m:1", calls[0])
 
     def test_unicode_build_failure_tail_on_legacy_console_preserves_failure_and_utf8_log(self):
         failure = "Build failed: expected \u2193; caf\u00e9\n"
@@ -139,7 +176,7 @@ class WindowsCiRunnerTests(unittest.TestCase):
                 console.flush()
                 self.assertIn("Build failed: expected \\u2193; caf\u00e9", raw_console.getvalue().decode("cp1252"))
             run_tests.assert_not_called()
-            self.assertEqual([cmd[1] for cmd in calls], ["restore", "build"])
+            self.assertEqual([cmd[1] for cmd in calls], ["restore", "build", "build-server"])
             self.assertIn(failure.encode("utf-8"), (Path(tmp) / "build.log").read_bytes())
             payload = json.loads((Path(tmp) / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual([result["exit_code"] for result in payload["build_results"]], [0, 7])
