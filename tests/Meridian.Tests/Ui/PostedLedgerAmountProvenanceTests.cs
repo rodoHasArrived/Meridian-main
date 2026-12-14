@@ -154,6 +154,20 @@ public sealed class PostedLedgerAmountProvenanceTests
     }
 
     [Fact]
+    public async Task PostedProof_RequiresTheRequestedSideOfTheSelectedLine()
+    {
+        using var fixture = new Fixture();
+        fixture.SetReferences(await fixture.RetainAsync(fixture.SubjectId, "selected-source"));
+
+        var wrongDebit = fixture.SubjectId.Replace(":debit", ":credit", StringComparison.Ordinal);
+        var wrongCredit = fixture.CreditSubjectId.Replace(":credit", ":debit", StringComparison.Ordinal);
+        (await fixture.Service.GetPacketAsync(wrongDebit, fixture.Scope)).Should().BeNull();
+        (await fixture.Service.GetPacketAsync(wrongCredit, fixture.Scope)).Should().BeNull();
+        (await fixture.Service.GetPacketAsync(fixture.SubjectId, fixture.Scope))!.LedgerAmount!.Status
+            .Should().Be(EvidenceStatusDto.Ready);
+    }
+
+    [Fact]
     public async Task MissingSourceEvidence_NeverMakesRootLedgerRecordReadyProof()
     {
         using var fixture = new Fixture();

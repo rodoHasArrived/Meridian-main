@@ -123,6 +123,184 @@ public static class SelectionBiasStatistics
         return values.Sum(value => (value - mean) * (value - mean)) / (values.Count - 1);
     }
 
+    /// <summary>Most partitions a backtest-overfitting estimate splits the returns into.</summary>
+    public const int MaximumOverfittingPartitions = 16;
+
+    /// <summary>Fewest returns each partition of a backtest-overfitting estimate must hold.</summary>
+    public const int MinimumReturnsPerPartition = 10;
+
+    /// <summary>
+    /// The largest even number of partitions, at most <see cref="MaximumOverfittingPartitions"/>,
+    /// that leaves every partition at least <see cref="MinimumReturnsPerPartition"/> returns.
+    /// </summary>
+    /// <returns>Null when even four partitions would be too short.</returns>
+    public static int? OverfittingPartitions(int observations)
+    {
+        for (var partitions = MaximumOverfittingPartitions; partitions >= 4; partitions -= 2)
+        {
+            if (observations / partitions >= MinimumReturnsPerPartition)
+                return partitions;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Probability of backtest overfitting by combinatorially symmetric cross-validation, after
+    /// Bailey, Borwein, López de Prado and Zhu, "The Probability of Backtest Overfitting"
+    /// (Journal of Computational Finance, 2017).
+    /// </summary>
+    /// <param name="returns">
+    /// One series per trial, all of the same length and measured over the same periods.
+    /// </param>
+    /// <param name="partitions">
+    /// Even number of contiguous blocks the periods are cut into. When the length does not divide
+    /// evenly, the earliest periods are left out so every block is the same size.
+    /// </param>
+    /// <remarks>
+    /// Every way of choosing half the blocks is used once as the in-sample half, with the other
+    /// half out of sample. The trial with the highest in-sample Sharpe ratio (the earliest on a
+    /// tie) is located among all trials' out-of-sample Sharpe ratios by its relative rank
+    /// <c>w = rank / (trials + 1)</c>, tied ranks being averaged, and the logit
+    /// <c>ln(w / (1 - w))</c> is recorded. The probability is the share of splits whose logit is
+    /// zero or below, that is, where the in-sample choice did no better than the median out of
+    /// sample. A series that does not vary within a half has a Sharpe ratio of zero there.
+    /// </remarks>
+    /// <returns>Null for fewer than two trials, unequal lengths, an odd or too small partition count, or too few periods.</returns>
+    public static BacktestOverfittingEstimate? ProbabilityOfBacktestOverfitting(IReadOnlyList<IReadOnlyList<double>> returns, int partitions)
+    {
+        ArgumentNullException.ThrowIfNull(returns);
+        var trials = returns.Count;
+        if (trials < 2 || partitions < 2 || partitions % 2 != 0 || partitions > MaximumOverfittingPartitions)
+            return null;
+        var length = returns[0].Count;
+        if (returns.Any(series => series is null || series.Count != length || series.Any(value => !double.IsFinite(value))))
+            return null;
+        var blockSize = length / partitions;
+        if (blockSize < 1)
+            return null;
+        var skip = length - blockSize * partitions;
+
+        // Per block and trial: count is the block size, so only the sum and sum of squares are kept.
+        var sums = new double[partitions, trials];
+        var squares = new double[partitions, trials];
+        for (var trial = 0; trial < trials; trial++)
+        {
+            var series = returns[trial];
+            for (var block = 0; block < partitions; block++)
+            {
+                double sum = 0d, square = 0d;
+                for (var i = skip + block * blockSize; i < skip + (block + 1) * blockSize; i++)
+                {
+                    sum += series[i];
+                    square += series[i] * series[i];
+                }
+
+                sums[block, trial] = sum;
+                squares[block, trial] = square;
+            }
+        }
+
+        var half = partitions / 2;
+        var halfLength = half * blockSize;
+        var logits = new List<double>();
+        var chosenInSample = new List<double>();
+        var chosenOutOfSample = new List<double>();
+        var inSample = new double[trials];
+        var outOfSample = new double[trials];
+        foreach (var training in Combinations(partitions, half))
+        {
+            var isTraining = new bool[partitions];
+            foreach (var block in training)
+                isTraining[block] = true;
+            for (var trial = 0; trial < trials; trial++)
+            {
+                double inSum = 0d, inSquare = 0d, outSum = 0d, outSquare = 0d;
+                for (var block = 0; block < partitions; block++)
+                {
+                    if (isTraining[block])
+                    {
+                        inSum += sums[block, trial];
+                        inSquare += squares[block, trial];
+                    }
+                    else
+                    {
+                        outSum += sums[block, trial];
+                        outSquare += squares[block, trial];
+                    }
+                }
+
+                inSample[trial] = SharpeFromSums(inSum, inSquare, halfLength);
+                outOfSample[trial] = SharpeFromSums(outSum, outSquare, halfLength);
+            }
+
+            var chosen = 0;
+            for (var trial = 1; trial < trials; trial++)
+            {
+                if (inSample[trial] > inSample[chosen])
+                    chosen = trial;
+            }
+
+            int below = 0, level = 0;
+            for (var trial = 0; trial < trials; trial++)
+            {
+                if (outOfSample[trial] < outOfSample[chosen])
+                    below++;
+                else if (outOfSample[trial] == outOfSample[chosen])
+                    level++;
+            }
+
+            var rank = below + (level + 1) / 2d;
+            var relative = rank / (trials + 1d);
+            logits.Add(Math.Log(relative / (1d - relative)));
+            chosenInSample.Add(inSample[chosen]);
+            chosenOutOfSample.Add(outOfSample[chosen]);
+        }
+
+        var ordered = logits.Order().ToArray();
+        var middle = ordered.Length / 2;
+        var median = ordered.Length % 2 == 1 ? ordered[middle] : 0.5 * (ordered[middle - 1] + ordered[middle]);
+        return new BacktestOverfittingEstimate(
+            trials,
+            partitions,
+            blockSize * partitions,
+            skip,
+            logits.Count,
+            logits.Count(logit => logit <= 0d) / (double)logits.Count,
+            chosenOutOfSample.Count(sharpe => sharpe < 0d) / (double)chosenOutOfSample.Count,
+            median,
+            chosenInSample.Average(),
+            chosenOutOfSample.Average());
+    }
+
+    /// <summary>Per-period Sharpe ratio of <paramref name="count"/> values from their sum and sum of squares; zero when they do not vary.</summary>
+    private static double SharpeFromSums(double sum, double square, int count)
+    {
+        if (count < 2)
+            return 0d;
+        var mean = sum / count;
+        var variance = (square - sum * mean) / (count - 1);
+        return variance > 1e-24 ? mean / Math.Sqrt(variance) : 0d;
+    }
+
+    /// <summary>Every choice of <paramref name="size"/> of the indices 0..<paramref name="count"/>-1, in lexicographic order.</summary>
+    private static IEnumerable<int[]> Combinations(int count, int size)
+    {
+        var indices = Enumerable.Range(0, size).ToArray();
+        while (true)
+        {
+            yield return (int[])indices.Clone();
+            var position = size - 1;
+            while (position >= 0 && indices[position] == count - size + position)
+                position--;
+            if (position < 0)
+                yield break;
+            indices[position]++;
+            for (var next = position + 1; next < size; next++)
+                indices[next] = indices[next - 1] + 1;
+        }
+    }
+
     /// <summary>Standard normal cumulative distribution.</summary>
     public static double NormalCdf(double x)
     {

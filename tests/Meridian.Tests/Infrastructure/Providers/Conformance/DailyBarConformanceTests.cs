@@ -62,3 +62,35 @@ public sealed class StooqDailyBarConformanceTests : HistoricalDailyBarConformanc
         return csv.ToString();
     }
 }
+
+/// <summary>
+/// The same guarantees for a CSV vendor added through configuration only: the wire format the
+/// Stooq adapter needed compiled code for is now a definition.
+/// </summary>
+[Trait("Category", "Unit")]
+public sealed class DeclarativeCsvDailyBarConformanceTests : HistoricalDailyBarConformanceSuite
+{
+    protected override string MediaType => "text/csv";
+
+    protected override IHistoricalDataProvider CreateProvider(ScriptedProviderTransport transport)
+    {
+        var runtime = new Meridian.Infrastructure.Adapters.Declarative.DeclarativeConnectorRuntime(
+            new DictionarySecretResolver(new Dictionary<string, string> { ["tabula-key"] = "conformance-secret" }),
+            _ => transport, enableResilience: false);
+        var (providers, report) = runtime.CreateProviders(
+            [DeclarativeConnectorFixtures.Instance("tabula-conformance", definitionPath: "tabula.json")],
+            readDefinition: DeclarativeConnectorFixtures.Definitions(("tabula.json", DeclarativeCsvConnectorTests.TabulaDefinition)));
+        if (providers.Count != 1)
+            throw new InvalidOperationException("Conformance instance failed to register: " +
+                string.Join("; ", report.Failures.SelectMany(static f => f.Diagnostics).Select(static d => d.Message)));
+        return providers[0];
+    }
+
+    protected override string Render(string symbol, IReadOnlyList<ConformanceSession> sessions)
+    {
+        var csv = new StringBuilder("Date,Open,High,Low,Close,Volume,Currency\n");
+        foreach (var s in sessions)
+            csv.Append(CultureInfo.InvariantCulture, $"{s.Date:yyyy-MM-dd},{s.Open},{s.High},{s.Low},{s.Close},{s.Volume},USD\n");
+        return csv.ToString();
+    }
+}
