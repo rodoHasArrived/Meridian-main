@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Exceptions;
 
 namespace Meridian.Infrastructure.Adapters.Core;
@@ -37,10 +38,13 @@ public sealed record CorporateActionFetchResult(
 
     public CorporateActionFetchCoverage? Coverage { get; init; }
 
+    /// <summary>Conflicting source rows for investigation. These are never ingestible observations.</summary>
+    public IReadOnlyList<CorporateActionRetainedSourceEvidenceDto> ConflictingEvidence { get; init; } = [];
+
     private int? _withheldObservationCount;
     public int WithheldObservationCount
     {
-        get => _withheldObservationCount ?? (IsComplete ? 0 : Actions.Count);
+        get => _withheldObservationCount ?? (IsComplete ? 0 : Actions.Count + ConflictingEvidence.Count);
         init => _withheldObservationCount = value;
     }
 
@@ -79,7 +83,10 @@ public sealed record CorporateActionFetchResult(
                     ? CorporateActionFetchStatus.Partial
                     : CorporateActionFetchStatus.Failed;
         return new(results.SelectMany(result => result.Actions).ToArray(), status,
-            results.SelectMany(result => result.Failures).ToArray());
+            results.SelectMany(result => result.Failures).ToArray())
+        {
+            ConflictingEvidence = results.SelectMany(result => result.ConflictingEvidence).ToArray()
+        };
     }
 
     public static bool IsPartialResponse(HttpResponseMessage response)

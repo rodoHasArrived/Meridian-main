@@ -109,17 +109,17 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         var record = new SecurityCashFlowSourceDto(
             request.SecurityId,
             request.SourceKind,
-            DateTimeOffset.UtcNow,
+            _clock.GetUtcNow(),
             request.IsClientOverride,
             request.ClientConfirmedBy,
-            request.IsClientOverride ? DateTimeOffset.UtcNow : null);
+            request.IsClientOverride ? _clock.GetUtcNow() : null);
 
         await _store.UpsertSourceAsync(record, ct).ConfigureAwait(false);
     }
 
     public Task<StructuredCashFlowProjectionDto?> GetProjectionAsync(
         Guid securityId, StructuredCashFlowScenario scenario, CancellationToken ct = default)
-        => GetProjectionAsOfAsync(securityId, scenario, DateTimeOffset.UtcNow, ct);
+        => GetProjectionAsOfAsync(securityId, scenario, _clock.GetUtcNow(), ct);
 
     public async Task<StructuredCashFlowProjectionDto?> GetProjectionAsOfAsync(
         Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken ct = default)
@@ -138,7 +138,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             _logger.LogWarning(
                 "Cash flow source for security {SecurityId} was last updated {DaysAgo} days ago and is marked stale; ledger posting is gated.",
                 securityId,
-                (int)(DateTimeOffset.UtcNow - assignment.LastUpdatedUtc!.Value).TotalDays);
+                (int)(_clock.GetUtcNow() - assignment.LastUpdatedUtc!.Value).TotalDays);
         }
 
         // Client-provided source: no external provider delegation; caller must supply projections directly.
@@ -231,14 +231,14 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             };
     }
 
-    private static StructuredCashFlowStaleness EvaluateStaleness(DateTimeOffset? lastUpdatedUtc)
+    private StructuredCashFlowStaleness EvaluateStaleness(DateTimeOffset? lastUpdatedUtc)
     {
         if (lastUpdatedUtc is not DateTimeOffset lastUpdated)
         {
             return StructuredCashFlowStaleness.Unknown;
         }
 
-        return DateTimeOffset.UtcNow - lastUpdated > StalenessThreshold
+        return _clock.GetUtcNow() - lastUpdated > StalenessThreshold
             ? StructuredCashFlowStaleness.Stale
             : StructuredCashFlowStaleness.Fresh;
     }

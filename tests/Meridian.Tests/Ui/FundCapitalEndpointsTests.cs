@@ -230,6 +230,141 @@ public sealed class FundCapitalEndpointsTests
     }
 
     [Fact]
+    public async Task LiquidityLadderPreview_KeepsCommitmentOutOfCashAndNamesTheShortfall()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewLedgerReports);
+        var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.FundCapitalLiquidityLadderPreview, new
+        {
+            fundId = "synthetic-fund",
+            asOf = "2026-12-14",
+            horizonEnd = "2027-03-31",
+            settledCash = new[] { new { currency = "USD", amount = (decimal?)50_000m, source = "synthetic-bank" } },
+            commitments = new[] { new { commitmentId = "commit-a", investorId = "investor-a", currency = "USD", totalCommitment = 500_000m } },
+            calls = new[] { new { callId = "call-1", commitmentId = "commit-a", dueDate = "2027-01-15", calledAmount = 100_000m } },
+            receipts = new[] { new { receiptId = "rcpt-1", callId = "call-1", receivedDate = "2026-12-10", amount = 80_000m } },
+            redemptions = new[] { new { obligationId = "red-1", investorId = "investor-c", currency = "USD", status = "Dealt", paymentDueDate = "2027-01-10", amount = (decimal?)110_000m } },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var usd = body.RootElement.GetProperty("currencies")[0];
+        Assert.Equal("Complete", usd.GetProperty("status").GetString());
+        Assert.Equal(400_000m, usd.GetProperty("uncalled").GetDecimal());
+        Assert.Equal(20_000m, usd.GetProperty("calledUnpaid").GetDecimal());
+        Assert.Equal(420_000m, usd.GetProperty("unfunded").GetDecimal());
+        // 50,000 − 110,000 on 10 Jan = −60,000; + 20,000 owed on the call on 15 Jan = −40,000.
+        var rows = usd.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("contractualBalance").GetDecimal()).ToArray();
+        Assert.Equal(new[] { 50_000m, -60_000m, -40_000m }, rows);
+        Assert.Equal("Contractual", usd.GetProperty("flows")[0].GetProperty("certainty").GetString());
+        Assert.Equal(60_000m, usd.GetProperty("gaps")[0].GetProperty("shortfall").GetDecimal());
+    }
+
+    [Fact]
+    public async Task ClassReturnPreview_LinksMarksAndBlocksOnMissingPrice()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageLedgerReports);
+        var client = app.GetTestClient();
+        var response = await client.PostAsJsonAsync(UiApiRoutes.FundCapitalClassReturnPreview, new
+        {
+            fundId = "synthetic-fund",
+            shareClassId = "class-a",
+            currency = "USD",
+            marks = new[]
+            {
+                new { date = "2026-06-30", navPerUnit = (decimal?)10m, source = "approved" },
+                new { date = "2026-09-30", navPerUnit = (decimal?)11m, source = "approved" },
+                new { date = "2026-12-15", navPerUnit = (decimal?)10.9m, source = "approved" },
+            },
+            distributions = new[] { new { distributionId = "dist-1", exDate = "2026-12-15", amountPerUnit = 0.1m } },
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using (var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("Complete", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal(0.1m, body.RootElement.GetProperty("cumulativeReturn").GetDecimal());
+        }
+
+        var blocked = await client.PostAsJsonAsync(UiApiRoutes.FundCapitalClassReturnPreview, new
+        {
+            fundId = "synthetic-fund",
+            shareClassId = "class-a",
+            currency = "USD",
+            marks = new[]
+            {
+                new { date = "2026-06-30", navPerUnit = (decimal?)10m, source = "approved" },
+                new { date = "2026-12-31", navPerUnit = (decimal?)null, source = "pending" },
+            },
+        });
+        using (var body = JsonDocument.Parse(await blocked.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("Blocked", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("cumulativeReturn").ValueKind);
+        }
+
+        var single = await client.PostAsJsonAsync(UiApiRoutes.FundCapitalClassReturnPreview, new
+        {
+            fundId = "synthetic-fund",
+            shareClassId = "class-a",
+            currency = "USD",
+            marks = new[] { new { date = "2026-06-30", navPerUnit = (decimal?)10m, source = "approved" } },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, single.StatusCode);
+    }
+
+    [Fact]
+    public async Task SleeveRebalancePreview_NetsSleevesAndScalesPurchasesToSettledCash()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+        var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.FundCapitalSleeveRebalancePreview, new
+        {
+            parentScopeId = "synthetic-account",
+            currency = "USD",
+            settledCash = 5_000m,
+            buyingPower = 40_000m,
+            sleeves = new[]
+            {
+                new { sleeveId = "momentum", capital = 60_000m, targets = new[] { new { symbol = "AAPL", weight = 0.5m } } },
+                new { sleeveId = "value", capital = 40_000m, targets = new[] { new { symbol = "AAPL", weight = 0.25m } } },
+            },
+            holdings = new[] { new { symbol = "AAPL", quantity = 100m } },
+            prices = new[] { new { symbol = "AAPL", price = 200m } },
+            workingOrders = new[] { new { orderId = "ord-1", symbol = "AAPL", side = "Buy", remainingQuantity = 10m, limitPrice = 100m } },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        // Momentum 30,000 / 200 = 150, value 10,000 / 200 = 50: target 200. Held 100 + working 10: buy 90 = 18,000.
+        var line = body.RootElement.GetProperty("lines")[0];
+        Assert.Equal("Proposed", line.GetProperty("status").GetString());
+        Assert.Equal("Buy", line.GetProperty("side").GetString());
+        Assert.Equal(200m, line.GetProperty("targetQuantity").GetDecimal());
+        Assert.Equal(90m, line.GetProperty("proposedQuantity").GetDecimal());
+        // Settled 5,000 less the working buy's 10 × 100 = 4,000 available: 4,000 / 18,000 of 90 = 20.
+        Assert.Equal(20m, line.GetProperty("fundedQuantity").GetDecimal());
+        var funding = body.RootElement.GetProperty("funding");
+        Assert.Equal("Shortfall", funding.GetProperty("status").GetString());
+        Assert.Equal(14_000m, funding.GetProperty("shortfall").GetDecimal());
+        Assert.Equal(40_000m, funding.GetProperty("buyingPower").GetDecimal());
+    }
+
+    [Fact]
+    public async Task SleeveRebalancePreview_RefusesWeightsThatNeedFinancing()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+        var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.FundCapitalSleeveRebalancePreview, new
+        {
+            parentScopeId = "synthetic-account",
+            currency = "USD",
+            settledCash = 5_000m,
+            sleeves = new[] { new { sleeveId = "momentum", capital = 60_000m, targets = new[] { new { symbol = "AAPL", weight = 1.5m } } } },
+            prices = new[] { new { symbol = "AAPL", price = 200m } },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("financing", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task OutOfRangeMagnitudes_AreABadRequestNotAServerError()
     {
         await using var app = await CreateAppAsync(UserPermission.ViewLedgerReports);
@@ -255,9 +390,12 @@ public sealed class FundCapitalEndpointsTests
     [InlineData(UiApiRoutes.FundCapitalAllocationPreview)]
     [InlineData(UiApiRoutes.FundCapitalDealingStrikePreview)]
     [InlineData(UiApiRoutes.FundCapitalSleeveReservationPreview)]
+    [InlineData(UiApiRoutes.FundCapitalSleeveRebalancePreview)]
     [InlineData(UiApiRoutes.FundCapitalDistributionPreview)]
     [InlineData(UiApiRoutes.FundCapitalInvestorStatementPreview)]
     [InlineData(UiApiRoutes.FundCapitalInvestorStatementRestatementPreview)]
+    [InlineData(UiApiRoutes.FundCapitalLiquidityLadderPreview)]
+    [InlineData(UiApiRoutes.FundCapitalClassReturnPreview)]
     public async Task CallerWithoutPermission_IsForbidden(string route)
     {
         await using var app = await CreateAppAsync(UserPermission.ViewMarketData);

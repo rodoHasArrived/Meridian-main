@@ -94,7 +94,7 @@ public sealed class OpenFigiSymbolResolver : ISymbolResolver, IDisposable
 
             if (!response.IsSuccessStatusCode)
             {
-                var error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var error = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
                 _log.Warning("OpenFIGI returned {Status}: {Error}", response.StatusCode, error);
                 return null;
             }

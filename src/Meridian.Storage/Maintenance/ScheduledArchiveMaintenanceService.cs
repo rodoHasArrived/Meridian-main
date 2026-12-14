@@ -875,10 +875,12 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
 
         var totalMigrated = 0;
         var totalFailed = 0;
+        var totalSkipped = 0;
         long bytesSaved = 0;
         long bytesProcessed = 0;
 
         var failureErrors = new ConcurrentBag<string>();
+        var skippedReasons = new ConcurrentBag<string>();
 
         var migrationOptions = new MigrationOptions(
             DeleteSource: options.DeleteSourceAfterMigration,
@@ -913,6 +915,17 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
 
                 Interlocked.Add(ref bytesProcessed, result.BytesProcessed);
 
+                // A partition a research working set sealed (or whose sealing is unknown) is kept in
+                // place on purpose: neither migrated nor failed.
+                if (result.Skipped is { Count: > 0 } kept)
+                {
+                    Interlocked.Add(ref totalSkipped, kept.Count);
+                    foreach (var item in kept)
+                        skippedReasons.Add($"Kept {item.SourcePath}: {item.Reason}");
+                    if (result.Success && result.FilesProcessed <= kept.Count)
+                        return;
+                }
+
                 if (result.Success)
                 {
                     Interlocked.Increment(ref totalMigrated);
@@ -936,13 +949,20 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
             execution.LogMessages.AddRange(failureErrors.Take(100));
         }
 
+        if (!skippedReasons.IsEmpty)
+        {
+            execution.LogMessages.AddRange(skippedReasons.Take(100));
+        }
+
         return new MaintenanceResult
         {
             Success = totalFailed == 0,
-            Summary = $"Tier migration: migrated {totalMigrated} files, saved {bytesSaved / 1024.0 / 1024.0:F2} MB",
+            Summary = totalSkipped == 0
+                ? $"Tier migration: migrated {totalMigrated} files, saved {bytesSaved / 1024.0 / 1024.0:F2} MB"
+                : $"Tier migration: migrated {totalMigrated} files, kept {totalSkipped} sealed by research working sets, saved {bytesSaved / 1024.0 / 1024.0:F2} MB",
             TotalFiles = incrementalActions.Count,
             FilesProcessed = totalMigrated,
-            FilesSkipped = 0,
+            FilesSkipped = totalSkipped,
             FilesFailed = totalFailed,
             TotalBytesScanned = bytesProcessed,
             BytesSaved = bytesSaved,
@@ -1146,6 +1166,9 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         CancellationToken ct)
     {
         var retentionDays = options.OverrideRetentionDays ?? _storageOptions.RetentionDays ?? 365;
+        if (_retentionSweep is not null)
+            return _retentionSweep.RunAgeAsync(retentionDays, options, execution, ct);
+
         var cutoffDate = DateTime.UtcNow.AddDays(-retentionDays);
         var deletedFiles = 0;
         long bytesRecovered = 0;
@@ -1158,11 +1181,6 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
             .Where(f => MarketDataRetentionScope.IsEligible(_storageOptions.RootPath, f))
             .Select(f => new FileInfo(f))
             .Where(f => f.LastWriteTimeUtc < cutoffDate);
-
-        // With an assessor wired, disposal is guarded by preservation holds and retained
-        // dependencies, revalidated per file, and evidenced by receipts.
-        if (_dispositionAssessor is not null)
-            return RunGuardedRetentionEnforcementAsync(allFiles.ToList(), retentionDays, options, execution, ct);
 
         foreach (var file in allFiles)
         {

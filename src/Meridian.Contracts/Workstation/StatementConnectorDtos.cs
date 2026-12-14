@@ -186,6 +186,8 @@ public sealed record StatementImportPreviewDto(
     string Status,
     string NextAction = default!)
 {
+    public string? QuarantineToken { get; init; }
+    public IReadOnlyList<int> QuarantinedRows { get; init; } = [];
     public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
     public IReadOnlyList<StatementAccountSnapshotPreviewDto>? AccountSnapshots { get; init; } = [];
     public IReadOnlyList<StatementActivitySubtypeSummaryDto>? ActivitySubtypeSummaries { get; init; } = [];
@@ -197,6 +199,8 @@ public sealed record StatementImportPreviewDto(
     public int TotalRows { get; init; }
     public string? RowsRoute { get; init; }
 }
+
+public sealed record StatementImportAccountDto(Guid AccountId, string AccountCode, string Institution);
 
 public sealed record StatementImportCommitResultDto(
     string RunId,
@@ -210,6 +214,8 @@ public sealed record StatementImportCommitResultDto(
     string Status,
     string NextAction)
 {
+    public IReadOnlyList<int> QuarantinedRows { get; init; } = [];
+    public string? RetryReviewId { get; init; }
     public EvidenceVaultIdentityDto? EvidenceVaultIdentity { get; init; }
     public string? EvidenceWorkbenchRoute { get; init; }
     public string? ReconciliationRoute { get; init; }

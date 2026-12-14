@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import { apiGetJson } from "@/lib/api/http-client";
-import { getSignedInUsername } from "@/lib/api/auth.api";
+import { getSignedInOperator, getSignedInUsername } from "@/lib/api/auth.api";
 
 vi.mock("@/lib/api/http-client", () => ({ apiGetJson: vi.fn() }));
 
@@ -32,4 +32,18 @@ describe("getSignedInUsername", () => {
     get.mockRejectedValueOnce(failure);
     await expect(getSignedInUsername()).rejects.toBe(failure);
   });
+});
+
+
+it("distinguishes company and permission changes without relying on permission order", async () => {
+  const profile = { username: "alice", role: "Operator", companyId: "A", permissionNames: ["Read", "Manage"] };
+  get.mockResolvedValueOnce(profile)
+    .mockResolvedValueOnce({ ...profile, permissionNames: ["Manage", "Read"] })
+    .mockResolvedValueOnce({ ...profile, companyId: "B" })
+    .mockResolvedValueOnce({ ...profile, permissionNames: ["Read"] });
+  const operator = await getSignedInOperator();
+  expect(operator?.username).toBe("alice");
+  expect(await getSignedInOperator()).toEqual(operator);
+  expect((await getSignedInOperator())?.identity).not.toBe(operator?.identity);
+  expect((await getSignedInOperator())?.identity).not.toBe(operator?.identity);
 });

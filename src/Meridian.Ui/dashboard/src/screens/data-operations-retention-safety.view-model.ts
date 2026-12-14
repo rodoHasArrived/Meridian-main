@@ -6,6 +6,7 @@
  * before it is sent, and turn blocking references into links where Meridian has a page for them.
  */
 
+import { formatNumber } from "@/lib/format";
 import { formatBytes, type MaintenanceTone } from "@/screens/data-operations-maintenance.view-model";
 import type {
   MarketDataDispositionDecision,
@@ -274,12 +275,16 @@ export function buildReceiptRows(log: MarketDataDispositionReceiptLog): ReceiptR
   const interrupted = new Set(log.interruptedReceiptIds);
   return log.receipts.map((receipt) => {
     const deleted = receipt.files.filter((file) => file.outcome === "Deleted");
+    const limit = receipt.policy.maxTotalBytes;
+    const rule = limit == null
+      ? `${receipt.policy.retentionDays} days`
+      : `Storage limit of ${formatNumber(limit)} bytes`;
     return {
       receiptId: receipt.receiptId,
       executionId: receipt.executionId,
       phase: receipt.phase,
       recordedAtUtc: receipt.recordedAtUtc,
-      policyLabel: `${receipt.policy.retentionDays} days · ${retentionAuthorityLabel(receipt.policy.authority)}`,
+      policyLabel: `${rule} · ${retentionAuthorityLabel(receipt.policy.authority)}`,
       fileCount: receipt.files.length,
       deletedCount: deleted.length,
       deletedBytes: deleted.reduce((total, file) => total + file.sizeBytes, 0),

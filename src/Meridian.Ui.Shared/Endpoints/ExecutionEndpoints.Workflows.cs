@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
@@ -70,12 +71,31 @@ public static partial class ExecutionEndpoints
                 scope: WorkflowScope(context), from: from, to: to).ConfigureAwait(false);
             return Results.Json(summary, ExecutionWorkflowJsonContext.Default.JournalSummary);
         }).RequirePermission(UserPermission.ViewTrades);
-        group.MapGet("/execution-quality", async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) =>
+        group.MapGet("/execution-quality", async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, string? budgetBasisPoints,
+            string? runId, HttpContext context) =>
         {
             if (await AuthorizeWorkflowRead(accountId, context, jsonOptions).ConfigureAwait(false) is { } failure)
                 return failure;
+            if (context.Request.Query.Any(parameter => parameter.Value.Count > 1))
+                return Results.BadRequest("Supply each execution quality parameter only once.");
+            if (runId is not null && string.IsNullOrWhiteSpace(runId))
+                return Results.BadRequest("Supply a nonblank run ID or omit the filter.");
+            if (from >= to)
+                return Results.BadRequest("The start must precede the exclusive end.");
+
+            decimal? budget = null;
+            if (budgetBasisPoints is not null)
+            {
+                // Preserve zero as an explicit allowance. A malformed scenario must never become an unbudgeted read.
+                var separator = budgetBasisPoints.IndexOf('.');
+                if ((separator >= 0 && budgetBasisPoints.Length - separator - 1 > 24)
+                    || !decimal.TryParse(budgetBasisPoints, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+                    || value is < 0m or > ExecutionJournal.MaxBudgetBasisPoints)
+                    return Results.BadRequest($"Enter a budget from 0 to {ExecutionJournal.MaxBudgetBasisPoints} basis points with up to 24 decimal places.");
+                budget = value;
+            }
             var quality = await context.RequestServices.GetRequiredService<ExecutionJournal>().ExecutionQualityAsync(accountId, context.RequestAborted,
-                scope: WorkflowScope(context), from: from, to: to).ConfigureAwait(false);
+                scope: WorkflowScope(context), from: from, to: to, budgetBasisPoints: budget, runId: runId).ConfigureAwait(false);
             return Results.Json(quality, ExecutionWorkflowJsonContext.Default.JournalExecutionQuality);
         }).RequirePermission(UserPermission.ViewTrades);
 

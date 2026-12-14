@@ -100,6 +100,11 @@ currency, UTC economic date, signed timing differences, knowledge cutoffs and ch
 `Paid` is a legacy date flag without settlement evidence. Prefer the two accrual lists over the legacy
 summary bounds. A refusal provides a reason and no timing evidence,
 so no zero delta is implied.
+Each changed payment date can carry `InterestChanges` by exact retained accrual window.
+Window amounts, earning principal, unrounded interest and fractional factors serialize as
+decimal strings to preserve precision. Missing sides denote absent windows. A changed date
+can have zero net cash change when interest allocation or segment evidence differs. No
+segment evidence means the earning basis is unknown. Older responses omit the list.
 `ISecurityMasterCashFlowService.EvaluateProjectionAsync` evaluates selected terms against one frozen
 source without retaining calculation evidence. These contracts add no posting authority.
 
@@ -2670,7 +2675,9 @@ Deposit and Repo declare `Balance` (decided 2026-11-25): they are valued at thei
 balance, a quote does not scale the value, and accrued interest stays on the accrual path. The
 unit-kind overload keeps the legacy rule, and `SecurityQuoteConventionCoverageTests` pins the two
 routes to agree for every other catalogued class. `Iso4217Currencies` lists the ISO 4217 codes
-(plus the CNH and GBX market codes) that Security Master validation recognises. Contractual
+(plus the CNH and GBX market codes) that Security Master validation recognises; its ISO codes must
+match the current transaction codes of `Meridian.Core.ReferenceData.CurrencyCodeCatalog`, which
+`CurrencyCodeCatalogAgreementTests` enforces. Contractual
 cash-flow prepayment survival is computed in decimal (`survival-cpr-smm-psa-v2`); runs recorded
 under `-v1` replay with the original double arithmetic, and runs with no survival-rate assumption
 keep recording v1 so their evidence hashes are unchanged. `CommitmentLot` (commitment,

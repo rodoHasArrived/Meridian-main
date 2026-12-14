@@ -11,7 +11,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>
 /// The financial arrangement builder: list supported templates, preview a hypothetical arrangement,
-/// compare alternatives, preview an amendment and exchange complete calculation evidence. Every call
+/// compare alternatives, preview an amendment, project hypothetical calls, list required fixings and
+/// exchange complete calculation evidence. Every call
 /// is a calculation only — no server record, security or loan is created, and no ledger, cash or order
 /// effect follows. The analyst can retain an exported packet as a file and reproduce its economics.
 /// </summary>
@@ -96,5 +97,29 @@ public static class FinancialArrangementEndpoints
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementEvidenceReplay>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementCallScenarios, (ArrangementCallScenarioRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null)
+                    return Results.BadRequest("An arrangement definition is required.");
+                return Results.Json(service.CallScenarios(request, ct), jsonOptions);
+            })
+            .WithName("PreviewFinancialArrangementCallScenarios")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementCallScenarios>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementFixingRequirements, async (FinancialArrangementPreviewRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null)
+                    return Results.BadRequest("An arrangement definition is required.");
+                return Results.Json(await service.FixingRequirementsAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("ListFinancialArrangementFixingRequirements")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementFixingInventory>().Produces(StatusCodes.Status400BadRequest);
     }
 }

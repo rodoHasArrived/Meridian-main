@@ -13,6 +13,28 @@ namespace Meridian.Tests.Storage;
 [Collection("Sequential")]
 public sealed class DataDateParsingTests
 {
+    [Fact]
+    public async Task GapInventory_CancelledFirstRecordRead_PropagatesToScanner()
+    {
+        using var directory = new TestDirectory();
+        var path = Path.Combine(directory.Path, "AAPL_bar.jsonl");
+        await File.WriteAllTextAsync(path, """{"date":"2024-01-15"}""");
+        var analyzer = new DataGapAnalyzer(directory.Path);
+        var inventory = new SymbolDataInventory { Symbol = "AAPL" };
+
+        // Enter the file reader after the scanner's per-file cancellation check.
+        var analyze = typeof(DataGapAnalyzer).GetMethod("AnalyzeFileAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var cancelled = new CancellationToken(canceled: true);
+        var read = (Task)analyze.Invoke(analyzer, [path, inventory, cancelled])!;
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+        error.CancellationToken.Should().Be(cancelled);
+        inventory.TotalFiles.Should().Be(0);
+
+        var retry = await analyzer.GetSymbolInventoryAsync("AAPL");
+        retry.DailyBarDates.Should().ContainSingle().Which.Should().Be(new DateOnly(2024, 1, 15));
+    }
+
     [Theory]
     [InlineData("Asia/Tokyo", "2024-01-15", 15)]
     [InlineData("America/New_York", "2024-01-15", 15)]

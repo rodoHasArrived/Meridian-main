@@ -99,14 +99,18 @@ public sealed partial class StatementImportService
         if (parse.Records.Count == 0)
             return preview;
 
+        if (!parse.HasErrors)
+            await ValidateRepairAsync(request, parse, ct).ConfigureAwait(false);
+        var lines = QuarantinableLines(request, parse);
         var binding = ComputeReviewBinding(request, parse);
         var reviewId = "sir-" + Sha256Digest.ComputeUtf8(binding);
-        var canExclude = !parse.HasErrors && parse.TotalRetainedRows == parse.Records.Count;
+        var canExclude = request.RetryReviewId is null && !parse.HasErrors && parse.TotalRetainedRows == parse.Records.Count;
         var rows = parse.Records.Select((record, index) => new StatementImportReviewRowDto(
             "row-" + Sha256Digest.ComputeUtf8($"{reviewId}\n{index}"), index, null, ToReviewRecord(record),
-            [], canExclude, parse.HasErrors ? "Correct the blocking source or mapping errors before excluding normalized rows."
+            [], canExclude, request.RetryReviewId is not null ? "Retry includes all previously accepted and repaired rows."
+                : parse.HasErrors ? "Correct the blocking source or mapping errors before excluding normalized rows."
                 : !canExclude ? "Supplemental account, activity, lot, or borrow evidence has no exact row mapping; exclude rows in the source and preview again." : null,
-            !parse.HasErrors && request.AllowAcceptAsBreak)).ToArray();
+            request.RetryReviewId is null && !parse.HasErrors && request.AllowAcceptAsBreak)).ToArray();
         var snapshot = new StatementImportReviewSnapshot(reviewId, binding, request.TenantId!, request.CompanyId!,
             request.FundAccountId, request.ExternalAccountId, request.SourceInstitution, request.SourceKind,
             request.PeriodStart, request.PeriodEnd, request.AccountingScope, rows);
@@ -117,6 +121,9 @@ public sealed partial class StatementImportService
         return preview with
         {
             ReviewId = reviewId,
+            QuarantinedRows = lines,
+            QuarantineToken = lines.Length == 0 ? null : QuarantineToken(reviewId, lines, AcceptedDigest(parse.Records)),
+            NextAction = lines.Length == 0 ? preview.NextAction : $"Commit {parse.Records.Count} valid rows and quarantine {lines.Length} failed mappings, or repair the mapping now.",
             Rows = rows.Take(ReviewPageSize).ToArray(),
             TotalRows = rows.Length,
             RowsRoute = ReviewRoute(reviewId, "rows")
@@ -161,15 +168,23 @@ public sealed partial class StatementImportService
 
     public async Task<StatementImportCommitResultDto> CommitAsync(StatementImportCommitRequest request, CancellationToken ct = default)
     {
+        if (request.QuarantineToken is not null)
+            return await CommitQuarantineAsync(request, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(request.ReviewId))
         {
-            if (request.RowDispositions.Count != 0)
-                throw new InvalidDataException("Row dispositions require the exact retained import review.");
+            if (request.RowDispositions.Count != 0 || request.RetryReviewId is not null)
+                throw new InvalidDataException("Row decisions or repairs require the exact retained import review.");
             return await CommitCoreAsync(request, ct).ConfigureAwait(false);
         }
         RequireReviewScope(request);
         var review = await GetReviewAsync(request.ReviewId, request.TenantId!, request.CompanyId!, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The retained preview is unavailable in this scope. Preview the statement again.");
+        if (request.RetryReviewId == request.ReviewId)
+            throw new InvalidDataException("A repair needs a fresh preview.");
+        await using var parentLease = request.RetryReviewId is null ? null
+            : await AcquireReviewLeaseAsync(request.RetryReviewId, ct).ConfigureAwait(false);
+        if (request.RetryReviewId is not null)
+            await ValidateCurrentReviewAsync(request, review, ct).ConfigureAwait(false);
         var commandHash = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
             request.RowDispositions.OrderBy(row => row.RowId, StringComparer.Ordinal).ToArray(),
             StatementImportReviewJsonContext.Default.StatementImportRowDispositionDtoArray));
@@ -199,6 +214,7 @@ public sealed partial class StatementImportService
         result = result with
         {
             ReviewId = review.ReviewId,
+            RetryReviewId = request.RetryReviewId,
             RowOutcomes = outcomes.Take(ReviewPageSize).ToArray(),
             TotalRows = outcomes.Length,
             OutcomesRoute = ReviewRoute(review.ReviewId, "outcomes"),
@@ -206,6 +222,11 @@ public sealed partial class StatementImportService
                 ? $"{outcomes.Count(row => row.Status == "Excluded")} normalized row(s) excluded with retained reasons. Review the import outcomes and reconciliation cases."
                 : result.NextAction
         };
+        if (request.RetryReviewId is { } parentId)
+        {
+            var parent = await ReadQuarantineAsync(parentId, ct).ConfigureAwait(false);
+            await WriteQuarantineAsync(parent with { CompletedReviewId = review.ReviewId }, ct).ConfigureAwait(false);
+        }
         var receipt = new StatementImportReviewReceipt(commandHash, request.ImportedBy, DateTimeOffset.UtcNow, result, outcomes);
         await AtomicFileWriter.WriteAsync(receiptPath, JsonSerializer.SerializeToUtf8Bytes(receipt,
             StatementImportReviewJsonContext.Default.StatementImportReviewReceipt), ct).ConfigureAwait(false);
@@ -259,12 +280,14 @@ public sealed partial class StatementImportService
             throw new InvalidDataException("Statement source validation failed. Correct the source before importing.");
         EnsureParsedAccountAuthority(request.Document, parse, request.ExternalAccountId);
         EnsureSelectedStatementPeriod(request, parse);
+        await ValidateRepairAsync(request, parse, ct).ConfigureAwait(false);
         if (!string.Equals(review.Binding, ComputeReviewBinding(request, parse), StringComparison.Ordinal))
             throw new InvalidOperationException("The source, mapping, or scope changed since preview.");
     }
 
     private static string ComputeReviewBinding(StatementImportCommitRequest request, StatementParseResult parse)
-        => string.Join('\n', request.TenantId, request.CompanyId, request.SourceKind.Trim().ToLowerInvariant(),
+        => (request.RetryReviewId is null ? string.Empty : $"retry:{request.RetryReviewId}\n")
+           + string.Join('\n', request.TenantId, request.CompanyId, request.SourceKind.Trim().ToLowerInvariant(),
             request.SourceInstitution.Trim(), request.FundAccountId.Trim(), request.ExternalAccountId.Trim(),
             request.PeriodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), request.PeriodEnd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             request.ToleranceProfileId?.Trim() ?? StatementToleranceProfile.DefaultProfileId,
@@ -321,7 +344,8 @@ public sealed partial class StatementImportService
     {
         if (reviewId.Length != 68 || !reviewId.StartsWith("sir-", StringComparison.Ordinal) || reviewId.AsSpan(4).ContainsAnyExcept("0123456789abcdef"))
             throw new InvalidDataException("Invalid retained review id.");
-        var path = _retainedPathGuard.ResolvePath("reconciliation", "statement-import-reviews", $"{reviewId}.{kind}.json");
+        var name = kind == "source" ? $"{reviewId}.source" : $"{reviewId}.{kind}.json";
+        var path = _retainedPathGuard.ResolvePath("reconciliation", "statement-import-reviews", name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         return path;
     }
@@ -352,9 +376,15 @@ public sealed record StatementImportReviewSnapshot(
 
 internal sealed record StatementImportReviewReceipt(
     string CommandHash, string Actor, DateTimeOffset CommittedAtUtc, StatementImportCommitResultDto Result,
-    IReadOnlyList<StatementImportRowOutcomeDto> Outcomes);
+    IReadOnlyList<StatementImportRowOutcomeDto> Outcomes)
+{
+    public string? CompletedReviewId { get; init; }
+    public string? AcceptedDigest { get; init; }
+    public string? ToleranceProfileId { get; init; }
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(StatementCanonicalRecord[]))]
 [JsonSerializable(typeof(StatementImportReviewSnapshot))]
 [JsonSerializable(typeof(StatementImportReviewReceipt))]
 [JsonSerializable(typeof(StatementImportRowDispositionDto[]))]

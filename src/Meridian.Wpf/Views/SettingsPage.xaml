@@ -137,6 +137,13 @@
                                                                    FontSize="11"
                                                                    Margin="0,5,0,0"
                                                                    AutomationProperties.AutomationId="SettingsCapabilityEnforcementGap" />
+                                                        <TextBlock Text="{Binding SetupDependency}"
+                                                                   Visibility="{Binding HasSetupDependency, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                   Foreground="{StaticResource ConsoleTextMutedBrush}"
+                                                                   TextWrapping="Wrap"
+                                                                   FontSize="11"
+                                                                   Margin="0,3,0,0"
+                                                                   AutomationProperties.AutomationId="SettingsCapabilitySetupDependency" />
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="1"
                                                                 Orientation="Horizontal"
