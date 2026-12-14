@@ -8,6 +8,13 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { runIntercompanyWorkQueueSmoke } from "../../src/Meridian.Ui/dashboard/scripts/smoke-intercompany-work-queue.mjs";
 import {
+  SHELL_GEOMETRY_BUDGET,
+  SHELL_GEOMETRY_TARGET,
+  describeShellGeometry,
+  measureShellGeometry,
+  resolveShellGeometryBudget
+} from "../../src/Meridian.Ui/dashboard/scripts/shell-geometry.mjs";
+import {
   createScreenshotApiResolver,
   loadScreenshotScenarioModule,
   scenarioCapture,
@@ -648,7 +655,8 @@ export const CAPTURE_CONTENT_ISSUE_KINDS = [
   "nav-row-budget",
   "chart-without-table",
   "detail-rail-clipped",
-  "chart-label-overlap"
+  "chart-label-overlap",
+  "shell-geometry"
 ];
 
 /** How often the same "… unavailable" line may repeat in a route's main content. */
@@ -731,7 +739,7 @@ export function isSlugIdentifier(token) {
  *     two x-axis dates. Measured by the caller.
  * Returns one entry per distinct offending excerpt.
  */
-export function findCaptureContentIssues(text, { unexplainedDisabledActions = [], statusContradictions = [], truncatedBadges = [], unsourcedPositionTables = [], primaryTaskIssues = [], failureNoticeIssues = [], wrappedDetailValues = [], uncuedOverflowTables = [], monospaceProse = [], navRowIssues = [], chartsWithoutTables = [], clippedDetailPanels = [], overlappingChartLabels = [] } = {}) {
+export function findCaptureContentIssues(text, { unexplainedDisabledActions = [], statusContradictions = [], truncatedBadges = [], unsourcedPositionTables = [], primaryTaskIssues = [], failureNoticeIssues = [], wrappedDetailValues = [], uncuedOverflowTables = [], monospaceProse = [], navRowIssues = [], chartsWithoutTables = [], clippedDetailPanels = [], overlappingChartLabels = [], shellGeometryIssues = [] } = {}) {
   const issues = [];
   const seen = new Set();
   const record = (kind, excerpt) => {
@@ -814,6 +822,9 @@ export function findCaptureContentIssues(text, { unexplainedDisabledActions = []
   for (const pair of overlappingChartLabels) {
     record("chart-label-overlap", String(pair));
   }
+  for (const issue of shellGeometryIssues) {
+    record("shell-geometry", String(issue));
+  }
   for (const line of findRepeatedUnavailableLines(content)) {
     record("repeated-unavailable", line);
   }
@@ -858,6 +869,7 @@ export function describeCaptureContentIssues(captureName, issues) {
     + "Name records by display name and keep identifiers and request paths in technical details; use pluralizeCount "
     + "for counts and withIndefiniteArticle for a/an before a generated name; write for operators, not about the system; give a disabled primary button a disabledReason; "
     + "show latency only as a duration; leave an undeclared basis off the strip; never clip a status badge; "
+    + "keep the shell within its geometry budget (masthead height, workbench top, no sideways page scroll); "
     + "a 'Saved views unavailable' notice in a capture means a missing fixture. "
     + "A route that cannot comply yet lists the kind with a reason under allowedContentIssues in the route catalog.";
 }
@@ -975,6 +987,26 @@ export function describePrimaryTaskPosition(primaryTask, measuredTop) {
   const maxTop = Number.isFinite(primaryTask.maxTop) ? primaryTask.maxTop : 600;
   if (measuredTop === null || measuredTop === undefined) return `${primaryTask.selector} not found`;
   return measuredTop > maxTop ? `${primaryTask.selector} starts at ${Math.round(measuredTop)}px (limit ${maxTop}px)` : null;
+}
+
+/**
+ * Shell geometry (masthead height, #workbench-content top, page horizontal overflow) against a
+ * budget, as issue lines. Shared with the workstation smoke through shell-geometry.mjs.
+ */
+export { describeShellGeometry };
+
+/**
+ * A capture's shell geometry result: issues against the enforced budget (with the route's
+ * `shellGeometry` overrides applied) and report-only misses against the routine target.
+ */
+export function evaluateCaptureShellGeometry(capture, probe) {
+  // A probe that did not return a measurement (no page object) reports nothing.
+  const budget = resolveShellGeometryBudget(SHELL_GEOMETRY_BUDGET, capture?.shellGeometry);
+  return {
+    budget,
+    issues: describeShellGeometry(budget, probe),
+    targetMisses: describeShellGeometry(SHELL_GEOMETRY_TARGET, probe)
+  };
 }
 
 /** More alerts or Retry buttons than the route allows, as issue lines. */
@@ -1577,7 +1609,13 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
         .map((chart) => chart.getAttribute("aria-label") ?? ""))
     : [];
   const chartsWithoutTables = Array.isArray(chartsWithoutTablesProbe) ? chartsWithoutTablesProbe : [];
-  const contentIssues = partitionCaptureContentIssues(mainText, capture, { unexplainedDisabledActions, statusContradictions, truncatedBadges, unsourcedPositionTables, primaryTaskIssues, failureNoticeIssues, wrappedDetailValues, uncuedOverflowTables, monospaceProse, navRowIssues, chartsWithoutTables, clippedDetailPanels, overlappingChartLabels });
+  // Shell geometry: masthead height, where the workbench starts and whether the page scrolls
+  // sideways. Budget breaches block (kind "shell-geometry"); routine-target misses are report-only.
+  const shellGeometryMeasurement = await page.evaluate(measureShellGeometry);
+  const shellGeometryProbe = shellGeometryMeasurement && typeof shellGeometryMeasurement === "object" ? shellGeometryMeasurement : null;
+  const shellGeometry = evaluateCaptureShellGeometry(capture, shellGeometryProbe);
+  const shellGeometryIssues = shellGeometry.issues;
+  const contentIssues = partitionCaptureContentIssues(mainText, capture, { unexplainedDisabledActions, statusContradictions, truncatedBadges, unsourcedPositionTables, primaryTaskIssues, failureNoticeIssues, wrappedDetailValues, uncuedOverflowTables, monospaceProse, navRowIssues, chartsWithoutTables, clippedDetailPanels, overlappingChartLabels, shellGeometryIssues });
   if (contentIssues.blocking.length > 0) {
     throw new Error(describeCaptureContentIssues(capture.name, contentIssues.blocking));
   }
@@ -1643,6 +1681,7 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
     severityBadges,
     holdingsTables,
     ...(capture.primaryTask?.selector ? { primaryTaskTop } : {}),
+    shellGeometry: { probe: shellGeometryProbe, targetMisses: shellGeometry.targetMisses },
     // Exceptions the route catalog grants this capture, kept visible in the manifest.
     ...(contentIssues.allowed.length > 0 ? { allowedContentIssues: contentIssues.allowed } : {}),
     durationSeconds: Number(((Date.now() - started) / 1000).toFixed(2)),

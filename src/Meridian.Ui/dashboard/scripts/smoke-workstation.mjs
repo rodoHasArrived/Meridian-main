@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { chromiumLaunchOptions } from "./design-system-smoke-helpers.mjs";
+import { SHELL_GEOMETRY_BUDGET, SHELL_GEOMETRY_TARGET, SHELL_GEOMETRY_TARGET_VIEWPORT, describeShellGeometry, measureShellGeometry } from "./shell-geometry.mjs";
 import { A11Y_ROUTES, checkInspectorFocusNotObscured, compareAxeFindings, nextAxeBaseline, readAxeBaseline, runAxe, writeAxeBaseline } from "./smoke-workstation-a11y.mjs";
 import { createScreenshotApiResolver, loadScreenshotScenarioModule, setupScenarioApiMocking } from "../../../../scripts/dev/web-screenshot-scenarios.mjs";
 
@@ -286,6 +287,17 @@ async function main() {
       throw new Error(`Smoke screenshot is unexpectedly small: ${screenshot.length} bytes`);
     }
 
+    // Shell geometry at the smoke viewport and the 1366x768 laptop target: the budget fails the
+    // smoke; routine-target misses are recorded only.
+    manifest.shellGeometry = await measureShellGeometryAcrossViewports(page, [
+      { id: "smoke", width: 1440, height: 1100 },
+      { id: "laptop-target", ...SHELL_GEOMETRY_TARGET_VIEWPORT }
+    ]);
+    const shellGeometryBreaches = manifest.shellGeometry.viewports.flatMap((entry) => entry.issues.map((issue) => `${entry.width}x${entry.height}: ${issue}`));
+    if (shellGeometryBreaches.length > 0) {
+      throw new Error(`Shell geometry exceeds its budget: ${shellGeometryBreaches.join(" | ")}`);
+    }
+
     if (!flags.has("skip-a11y")) {
       manifest.accessibility = await runAccessibilityChecks({
         page,
@@ -334,6 +346,27 @@ async function main() {
     await fs.mkdir(path.dirname(manifestPath), { recursive: true });
     await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   }
+}
+
+async function measureShellGeometryAcrossViewports(page, viewports) {
+  const original = page.viewportSize();
+  const results = [];
+  try {
+    for (const viewport of viewports) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.waitForTimeout(150);
+      const probe = await page.evaluate(measureShellGeometry);
+      results.push({
+        ...viewport,
+        probe,
+        issues: describeShellGeometry(SHELL_GEOMETRY_BUDGET, probe),
+        targetMisses: describeShellGeometry(SHELL_GEOMETRY_TARGET, probe)
+      });
+    }
+  } finally {
+    if (original) await page.setViewportSize(original);
+  }
+  return { budget: SHELL_GEOMETRY_BUDGET, target: SHELL_GEOMETRY_TARGET, viewports: results };
 }
 
 async function runAccessibilityChecks({ page, baseUrl, dashboardDir, timeoutMs, writeBaseline }) {
