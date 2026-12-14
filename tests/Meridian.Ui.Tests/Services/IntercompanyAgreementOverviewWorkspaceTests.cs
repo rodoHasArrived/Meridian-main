@@ -96,9 +96,22 @@ public sealed class IntercompanyAgreementOverviewWorkspaceTests
         workspace.SelectedBook = workspace.Books.Single();
 
         workspace.SelectedBookDetail.Should().Contain("txn-1 · 2026-11-01 · Pending")
-            .And.Contain("Showing the first 1 of 30. The full list is at /api/ledger/intercompany/proposals.")
-            .And.Contain("Expiring · Open · 3 days overdue");
+            .And.Contain("Showing the first 1 of 30. The full list is on the Fund Ledger Counterpart proposals tab.")
+            .And.Contain("Expiring · Open · 3 days overdue")
+            .And.Contain("Continue on the Fund Ledger Lifecycle queue tab.")
+            .And.Contain("Continue on the Fund Ledger Balance confirmation tab.")
+            .And.NotContain("/api/");
+        // Refused, not-applicable and unavailable sections get no pointer: their source screen would answer the same way.
+        workspace.SelectedBookDetail.Should().NotContain("Accounting profiles tab")
+            .And.NotContain("Accrual schedules tab");
     }
+
+    [Theory]
+    [InlineData("Aged breaks", "the Fund Ledger Counterpart proposals tab")]
+    [InlineData("Accrual schedules", "the Fund Ledger Accrual schedules tab")]
+    [InlineData("Profiles", "the browser workstation's Accounting → Consolidation → Entity operations → Accounting profiles tab")]
+    public void SourceDestination_NamesAnOpenableScreen(string section, string expected)
+        => IntercompanyAgreementOverviewWorkspace.SourceDestination(section).Should().Be(expected);
 
     private static IWorkstationIntercompanyAgreementApiClient Client() => Substitute.For<IWorkstationIntercompanyAgreementApiClient>();
 

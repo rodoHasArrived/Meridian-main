@@ -154,10 +154,10 @@ describe("reading retained evidence", () => {
     expect(evidenceHeadline({ record: record({
       kind: "WalkForward",
       walkForward: { windows: 3, windowsScored: 2, outOfSampleRuleContribution: 200, outOfSampleClosedTrades: 12 } as never
-    }) })).toBe("Out of sample, rules added +200.00 over 2 of 3 windows");
+    }) })).toBe("Out of sample, 2 of 3 windows scored · Review coverage unknown");
     expect(evidenceHeadline({ record: record({
       kind: "WalkForward", walkForward: { windows: 1, windowsScored: 0, outOfSampleRuleContribution: null } as never
-    }) })).toBe(`Out of sample, rules added ${NOT_AVAILABLE} over 0 of 1 window`);
+    }) })).toBe("Out of sample, 0 of 1 window scored · Review coverage unknown");
     expect(evidenceHeadline({ record: record({
       kind: "CostSensitivity", costSensitivity: { levels: [{ slippageBasisPoints: 0 }, { slippageBasisPoints: 20 }], breakevenSlippageBasisPoints: 12.5 }
     }) })).toBe("Break-even at 12.5 bp of slippage");

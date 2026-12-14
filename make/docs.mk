@@ -54,7 +54,8 @@ gen-context: ## Generate project-context.md from code annotations
 		--xml-docs src/Meridian/bin/Release/net10.0/Meridian.xml
 	@echo "$(GREEN)Generated docs/generated/project-context.md$(NC)"
 
-verify-adrs: ## Verify ADR implementation links are valid
+verify-adrs: ## Verify ADR index status and ADR implementation links
+	@python3 build/scripts/docs/check-adr-index-status.py --summary
 	@echo "$(BLUE)Verifying ADR implementation links...$(NC)"
 	@dotnet build $(DOCGEN_PROJECT) -c Release -v q
 	@dotnet run --project $(DOCGEN_PROJECT) --no-build -c Release -- verify-adrs \

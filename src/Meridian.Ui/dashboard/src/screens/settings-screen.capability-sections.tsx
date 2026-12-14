@@ -80,7 +80,11 @@ export function SettingsRuntimeCapabilitiesSection({ vm, onFeatureCapabilityTogg
                   {capability.workspaceLabel ? <SettingsChip label="Workspace" value={capability.workspaceLabel} /> : null}
                   <SettingsChip label="Default" value={capability.defaultLabel} />
                   <SettingsChip label="Config" value={capability.overrideLabel} />
+                  {capability.canToggle ? <SettingsChip label="Read by" value={capability.enforcedByLabel} /> : null}
                 </div>
+                {capability.enforcementGapNote ? (
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground" role="note">{capability.enforcementGapNote}</p>
+                ) : null}
                 {capability.ignoredOverrideNote ? (
                   <p className="mt-2 text-xs leading-5 text-warning-foreground" role="note">{capability.ignoredOverrideNote}</p>
                 ) : null}

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
@@ -15,7 +16,11 @@ namespace Meridian.Ui.Shared.Endpoints;
 public sealed record CashFlowShadowCompareRequest(IReadOnlyList<Guid> SecurityIds, DateOnly? ValuationDate);
 
 /// <summary>An observed pool factor for an effective date.</summary>
-public sealed record RecordFactorObservationRequest(DateOnly EffectiveDate, decimal Factor, string Source, string? EvidenceRef);
+public sealed record RecordFactorObservationRequest(
+    [property: JsonRequired] DateOnly EffectiveDate,
+    [property: JsonRequired] decimal Factor,
+    string Source,
+    string? EvidenceRef);
 
 public static partial class SecurityMasterEndpoints
 {
@@ -98,11 +103,46 @@ public static partial class SecurityMasterEndpoints
                 var result = await service.RecordAsync(securityId, request.EffectiveDate, request.Factor, request.Source, request.EvidenceRef, ResolveActor(context), ct).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
+            catch (AppSecurityMaster.FactorCaseDeliveryException ex)
+            {
+                // The append committed. A blind retry could become a new restatement.
+                return Results.Json(new
+                {
+                    ex.Observation,
+                    CaseStatus = "Unconfirmed",
+                    Recovery = ex.Message
+                }, jsonOptions, statusCode: StatusCodes.Status202Accepted);
+            }
             catch (ArgumentException ex)
             {
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
             }
         })
-        .WithName("RecordSecurityFactorObservation").RequirePermission(UserPermission.ModifySecurityMaster);
+        .WithName("RecordSecurityFactorObservation").RequirePermission(UserPermission.ModifySecurityMaster)
+        .Produces(StatusCodes.Status202Accepted);
+
+        group.MapGet(UiApiRoutes.SecurityMasterFactorRecovery, async (
+            Guid securityId, Guid? startId, int? take,
+            [FromServices] AppSecurityMaster.SecurityFactorObservationService service, CancellationToken ct) =>
+        {
+            if (take is < 1 or > AppSecurityMaster.SecurityFactorObservationService.MaxPageSize)
+                return Results.Problem("Choose a page size from 1 through 100.", statusCode: StatusCodes.Status400BadRequest);
+            var page = await service.InspectAsync(securityId, startId, take ?? 50, ct).ConfigureAwait(false);
+            return page is null ? Results.NotFound() : Results.Json(page, jsonOptions);
+        })
+        .WithName("InspectSecurityFactorRecovery")
+        .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster);
+
+        group.MapPost(UiApiRoutes.SecurityMasterFactorRecoverCase, async (
+            Guid securityId, Guid observationId, HttpContext context,
+            [FromServices] AppSecurityMaster.SecurityFactorObservationService service, CancellationToken ct) =>
+        {
+            var authorization = RequireSecurityMasterMutationPermission(context);
+            if (authorization is not null)
+                return authorization;
+            var result = await service.RecoverAsync(securityId, observationId, ct).ConfigureAwait(false);
+            return result is null ? Results.NotFound() : Results.Json(result, jsonOptions);
+        })
+        .WithName("RecoverSecurityFactorCase").RequirePermission(UserPermission.ModifySecurityMaster);
     }
 }

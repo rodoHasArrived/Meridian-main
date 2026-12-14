@@ -79,14 +79,23 @@ public sealed partial class BrokeragePortfolioSyncService
         return projection.AccountState;
     }
 
-    // A view synced for an account the fund account is no longer linked to says nothing about the
-    // account it is linked to now.
+    private static bool SameBrokerageAccount(WorkstationBrokerageAccountLinkDto link, Guid accountId,
+        string providerId, string externalAccountId) =>
+        link.FundAccountId == accountId
+        && string.Equals(link.ProviderId, providerId, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(link.ExternalAccountId, externalAccountId, StringComparison.Ordinal);
+
+    // The same provider can expose an account identifier on multiple connections.
+    private static bool SameBrokerageLink(WorkstationBrokerageAccountLinkDto left, WorkstationBrokerageAccountLinkDto right) =>
+        SameBrokerageAccount(left, right.FundAccountId, right.ProviderId, right.ExternalAccountId)
+        && string.Equals(left.ConnectionId, right.ConnectionId, StringComparison.Ordinal);
+
     private async Task<bool> IsForActiveLinkAsync(FundAccountBrokerageSyncActivityDto projection, CancellationToken ct)
     {
         var link = await LoadLinkAsync(projection.FundAccountId, ct).ConfigureAwait(false);
-        return link is null
-            || (string.Equals(projection.Link.ProviderId, link.ProviderId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(projection.Link.ExternalAccountId, link.ExternalAccountId, StringComparison.Ordinal));
+        // A directly requested sync can have no saved link. Its projection owns the identity.
+        return projection.Link.FundAccountId == projection.FundAccountId
+            && (link is null || SameBrokerageLink(projection.Link, link));
     }
 }
 

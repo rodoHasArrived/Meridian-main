@@ -54,18 +54,24 @@ public enum ProviderSafetyMode : byte
 public static class ProviderSafetyModes
 {
     /// <summary>
-    /// Relative strictness. <see cref="ProviderSafetyMode.SameInstitutionOnly"/> currently routes
-    /// exactly like <see cref="ProviderSafetyMode.NoAutomaticFailover"/> (it never activates a backup),
-    /// so the two rank equally.
+    /// Relative strictness. <see cref="ProviderSafetyMode.SameInstitutionOnly"/> may activate a
+    /// configured backup that reaches the same account at the same institution, so it is stricter
+    /// than <see cref="ProviderSafetyMode.HealthAwareFailover"/> and less strict than
+    /// <see cref="ProviderSafetyMode.NoAutomaticFailover"/>, which never activates a backup.
     /// </summary>
     public static int Strictness(ProviderSafetyMode mode) => mode switch
     {
         ProviderSafetyMode.HealthAwareFailover => 0,
-        ProviderSafetyMode.NoAutomaticFailover or ProviderSafetyMode.SameInstitutionOnly => 1,
-        ProviderSafetyMode.ManualApprovalRequired => 2,
-        ProviderSafetyMode.ResearchOnly => 3,
+        ProviderSafetyMode.SameInstitutionOnly => 1,
+        ProviderSafetyMode.NoAutomaticFailover => 2,
+        ProviderSafetyMode.ManualApprovalRequired => 3,
+        ProviderSafetyMode.ResearchOnly => 4,
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown provider safety mode.")
     };
+
+    /// <summary>True when the mode may select a configured backup for an unhealthy primary.</summary>
+    public static bool AllowsAutomaticFailover(ProviderSafetyMode mode)
+        => mode is ProviderSafetyMode.HealthAwareFailover or ProviderSafetyMode.SameInstitutionOnly;
 
     /// <summary>Capabilities that act on, or report for, a specific account.</summary>
     public static bool IsAccountCapability(ProviderCapabilityKind capability)
@@ -352,7 +358,16 @@ public sealed record ProviderRouteDecision(
     double LatencyScore = 0,
     double DataQualityScore = 0,
     double CoverageScore = 0,
-    double PolicyGateScore = 0);
+    double PolicyGateScore = 0,
+    string? FailoverForConnectionId = null)
+{
+    /// <summary>
+    /// True for a backup that exists only to stand in for <see cref="FailoverForConnectionId"/> at the
+    /// same institution. It is never selected while that primary is healthy.
+    /// </summary>
+    public bool IsSameInstitutionStandby
+        => FailoverForConnectionId is not null && SafetyMode == ProviderSafetyMode.SameInstitutionOnly;
+}
 
 /// <summary>
 /// Full route evaluation result including skipped candidates.

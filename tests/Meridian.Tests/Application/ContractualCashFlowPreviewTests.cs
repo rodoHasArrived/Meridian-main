@@ -27,6 +27,16 @@ public sealed class ContractualCashFlowPreviewTests
             dayCount = "ACT/365"
         }), [], [], 1, new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), null);
 
+    // Digests captured with the pre-converter request contract at 518d72c6.
+    [Theory]
+    [InlineData(StructuredCashFlowScenario.Base, "6415b101a68fc6123a30228c0c977e76e76d926e2a65b328b5f19693ce7b9afc")]
+    [InlineData(StructuredCashFlowScenario.Down200, "ff7056fbc9a318a734015a4b442ea743e142cbfebf9f1823508da89b68e25896")]
+    public void Scenario_selection_preserves_retained_request_digests(
+        StructuredCashFlowScenario scenario, string historicalDigest)
+    {
+        ContractualCashFlowEngine.Hash(Request with { RateScenario = scenario }).Should().Be(historicalDigest);
+    }
+
     [Fact]
     public async Task Preview_uses_recorded_terms_cutoff_and_preserves_declared_percent_coupon_units()
     {

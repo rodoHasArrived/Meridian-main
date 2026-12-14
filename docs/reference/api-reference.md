@@ -352,6 +352,11 @@ All endpoints return errors in a consistent format:
 
 ### High-Risk Operational and Security Surfaces
 
+For reconciliation, posting, close and provider acquisition, the
+[High-Consequence API Contracts](high-consequence-api-contracts.md) page gives the permission each
+handler enforces, its request and response types, and its refusal outcomes. Some of these
+refusals return `200` with a status body.
+
 These routes are prioritized for operator hardening, permission checks, and mutation-rate-limit monitoring.
 
 #### Path-First Validation Index (Area 5 Priority)
@@ -1077,6 +1082,37 @@ governance admin surface.
 | GET | `/api/environment-designer/runtime/versions/{versionId}` | Fetch the runtime projection for a specific published version. |
 
 
+### Workstation financial values
+
+These reads retain legacy display fields for existing clients. New consumers should use the
+optional `WorkstationFinancialValueDto` object when available. The absence of that object means
+no exact evidence was supplied. Never parse a formatted label to recover an amount.
+
+| Read | Exact evidence |
+| --- | --- |
+| `GET /api/workstation/portfolio` and `GET /api/workstation/portfolio/summary` | Metric cards supply exact gross and net exposure, independent realized and unrealized P&L, cash, book value and open position count when supported. Only marked positions contribute to exposure. P&L can retain observations without a current mark. |
+| `GET /api/workstation/trading` and Portfolio | `WorkstationTradingPositionRow` can include signed `quantityValue` and `contractMultiplierValue` for a verified book. Trading sets `positionsAvailable` to distinguish unavailable data from a verified empty list. |
+| `GET /api/portfolio/household` | Each authorized `BrokerageHouseholdAccountDto` can carry `cashValue`, `equityValue` and `buyingPowerValue`. Each `BrokerageHouseholdPositionDto` can carry `quantityUnit` (shares or contracts when known), `quantityValue`, `averageEntryPriceValue`, `marketPriceValue`, `marketValueAmount` and `unrealizedPnlValue`. |
+
+For a scoped book, send a single authorized `fundAccountId` GUID. The Portfolio workspace
+echoes the verified identity. A mismatched or unsupported scope withholds the figures and
+position rows. A verified flat book has an exact `PositionCount` of zero. Check this evidence
+before treating an empty list as flat. Account-scoped reads exclude unallocated run history.
+
+`exactValue` is signed invariant decimal text. Preserve all digits through JSON parsing and
+formatting. `currency` can be absent for a quantity or unknown for money. `basis` identifies
+the measure. `observedAtUtc` carries the source observation, when known.
+
+`FinancialAvailabilityConverter` writes `WorkstationFinancialAvailability` as a string.
+`Complete` describes coverage for this measure only. `Partial` carries a positive `coveredCount`
+below `totalCount`. `Stale` retains the last value. `Unavailable` carries no decimal and may
+include `unavailableReason`. Neither coverage nor a completed refresh establishes mark freshness.
+
+Household exact values require retained evidence of snapshot completeness. Per-currency
+`BrokerageHouseholdCurrencyTotalDto` totals can carry `cashValue` and `equityValue`.
+Buying power remains account-specific. A legacy Alpaca unrealized P&L of zero is ambiguous because the provider
+can omit that field. Use the availability state and keep currencies separate.
+
 ### Workstation Accounting Control Routes (v1 additive compatibility)
 
 The workstation accounting-control workflows use additive-compatible v1 contracts.
@@ -1165,7 +1201,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**522 declarations** from **70 source files**.
+**525 declarations** from **72 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1311,16 +1347,16 @@ Source: [src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs](../../src/M
 | `/api/loans/{loanId}/journals` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1271](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1271) |
 | `/api/journals/{journalEntryId}/post` | POST | `async (Guid journalEntryId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1279](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1279) |
 | `/api/loans/{loanId}/reconcile` | POST | `async (Guid loanId, ReconcileLoanRequest? request, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1302](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1302) |
-| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1352](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1352) |
-| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1360](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1360) |
-| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1369](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1369) |
-| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1378](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1378) |
-| `/api/servicer-reports` | POST | `(JsonElement body, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | — | [L1401](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1401) |
-| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1423](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1423) |
-| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1433](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1433) |
-| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1442](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1442) |
-| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1451](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1451) |
-| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1471](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1471) |
+| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1380](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1380) |
+| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1388](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1388) |
+| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1397](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1397) |
+| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1406](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1406) |
+| `/api/servicer-reports` | POST | `(JsonElement body, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | — | [L1429](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1429) |
+| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1451](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1451) |
+| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1461](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1461) |
+| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1470](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1470) |
+| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1479](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1479) |
+| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1499](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1499) |
 
 ### EnvironmentDesignerEndpoints
 
@@ -1866,6 +1902,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitio
 | `/api/ledger/consolidation/transitions/preview` | POST | `async (ConsolidationTransitionRequestDto request, HttpContext context) => …` | `Results.Json`; `Results.Conflict`; `Results.BadRequest` | — | [L51](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs#L51) |
 | `/api/ledger/consolidation/transitions/activate` | POST | `async (ApproveConsolidationTransitionRequestDto request, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Conflict`; `Results.BadRequest` | — | [L68](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs#L68) |
 
+### LedgerEndpoints.EconomicEventCoverage
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/economic-event-coverage` | GET | `async (string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerEconomicEventCoverageDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerEconomicEventCoverage")` | [L21](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs#L21) |
+
 ### LedgerEndpoints.EntityControls
 
 Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs)
@@ -1909,6 +1953,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs](.
 | --- | --- | --- | --- | --- | --- |
 | `/api/ledger/books/{ledgerBookId}/periods/{periodId}/comparison` | GET | `async (Guid ledgerBookId, Guid periodId, Guid? baselinePeriodId, DateTimeOffset? asOf, AccountingBasisKindDto? accountingBasis, PostedComparisonMeasureDto? measure, string? explainAccountKey, string? expectedPopulationHash, HttpContext context) => …` | `Produces<PostedPeriodComparisonDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.BadRequest`; `Results.Json`; `Results.NotFound` | `WithName("GetPostedLedgerPeriodComparison")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L19) |
 | `/api/ledger/books/{ledgerBookId}/execution-journal-entries` | GET | `async (Guid ledgerBookId, Guid? fillId, string? orderId, HttpContext context) => …` | `Produces<IReadOnlyList<LedgerJournalEntryDto>>(200)`; `Produces(400)`; `Produces(403)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionJournalLineage")` | [L74](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L74) |
+
+### LedgerEndpoints.SourceEventDuplicateAudit
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/source-event-duplicates` | GET | `async (Guid ledgerBookId, HttpContext context) => …` | `Produces<LedgerSourceEventDuplicateGroup[]>(200)`; `Produces(403)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetLedgerBookSourceEventDuplicates")` | [L17](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs#L17) |
 
 ### MoneyMarketFundEndpoints
 
@@ -2004,13 +2056,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.c
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
 | `/api/provider-routing/connections` | POST | `(CreateOwnedProviderConnectionRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Results.Json` | `WithName("CreateOwnedProviderConnection")` | [L22](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L22) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials` | PUT | `(string connectionId, BindProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("BindProviderRuntimeCredentials")` | [L28](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L28) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials/status` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("GetProviderRuntimeCredentialApplicationStatus")` | [L34](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L34) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials/apply` | POST | `(string connectionId, ApplyProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("ApplyProviderRuntimeCredentials")` | [L40](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L40) |
-| `/api/provider-routing/connections/{connectionId}/credentials/migration-preview` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("PreviewProviderCredentialOwnershipMigration")` | [L46](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L46) |
-| `/api/provider-routing/connections/{connectionId}/credentials/migrate` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("MigrateProviderCredentialOwnership")` | [L52](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L52) |
-| `/api/provider-routing/connections/{connectionId}/credentials/rollback` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("RollbackProviderCredentialOwnership")` | [L55](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L55) |
-| `/api/provider-routing/connections/{connectionId}/credentials/finalize` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("FinalizeProviderCredentialOwnership")` | [L58](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L58) |
+| `/api/provider-routing/connections/{connectionId}/institution` | PUT | `(string connectionId, SetProviderConnectionInstitutionRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Produces<ProviderConnectionDto>(StatusCodes.Status200OK)`; `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("SetProviderConnectionInstitution")`; `WithDescription("States, corrects or clears the institution label on one owned connection. Nothing else on the connection changes.")` | [L30](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L30) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials` | PUT | `(string connectionId, BindProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("BindProviderRuntimeCredentials")` | [L56](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L56) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials/status` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("GetProviderRuntimeCredentialApplicationStatus")` | [L62](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L62) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials/apply` | POST | `(string connectionId, ApplyProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("ApplyProviderRuntimeCredentials")` | [L68](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L68) |
+| `/api/provider-routing/connections/{connectionId}/credentials/migration-preview` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("PreviewProviderCredentialOwnershipMigration")` | [L74](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L74) |
+| `/api/provider-routing/connections/{connectionId}/credentials/migrate` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("MigrateProviderCredentialOwnership")` | [L80](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L80) |
+| `/api/provider-routing/connections/{connectionId}/credentials/rollback` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("RollbackProviderCredentialOwnership")` | [L83](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L83) |
+| `/api/provider-routing/connections/{connectionId}/credentials/finalize` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("FinalizeProviderCredentialOwnership")` | [L86](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L86) |
 
 ### ProviderEndpoints
 
@@ -2124,8 +2177,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1319](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1319) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1322](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1322) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1321) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1324](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1324) |
 
 ### WorkstationEndpoints.OperatorTriage
 

@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-12
+**Reviewed:** 2026-12-14
 
 The original review covered `85e7388ee`. The source comparison update builds on `8bd80e52`.
 The evidence uses synthetic stored
@@ -48,6 +48,62 @@ in the caller's tenant and company:
 | `GET …/research/evidence/{evidenceId}` | One record with the definition it was run on. |
 | `POST …/research/evidence/{evidenceId}/reproduce` | Re-run a retained backtest and record the comparison. |
 
+## Reading walk-forward evidence
+
+In **Strategy → Strategy Builder**, set the training and test lengths, parameter choices
+and objective. Use **Run walk-forward study** to explore. Save the definition and choose
+**Record walk-forward** under **Retained research** to have the server run the study on
+that revision. This is a new run. Use **Inspect windows** to read the recorded choices
+later, including after a revision. The definition supplies unchanged parameters. Each
+row lists only the values selected from the grid.
+
+1. Check coverage first. Each window trains on earlier data and tests on the next period.
+   Test periods cannot overlap. A step longer than the test period leaves gaps. The last
+   test can be shorter. Each period starts with fresh capital, positions and indicator
+   history. Short tests can therefore miss trades.
+2. Inspect the training choices. Selection uses the highest finite training objective on
+   observed trading days, keeping the first tie. Failed runs, missing scores and empty
+   periods can shrink the choice set. The chart and means use only pairs with both scores
+   and observed test days. Scores in unlike regimes or periods of different length can
+   differ for reasons other than overfitting.
+3. Read the assessment separately from the selection objective. With rules, the amount
+   is net P&L minus the same simulation with rules off. Without rules it is net P&L.
+   Both are in simulated account units after modeled costs. A missing baseline can
+   leave a measurable net gain while the rule contribution remains unknown. A measured
+   zero counts. An empty test, failed test, missing selection or missing required baseline
+   leaves the assessment incomplete. Inspect available subtotals, then investigate the gap
+   and record a fresh study. With no observed tests the server refuses retention.
+4. For complete studies, add the amounts without compounding. With at least two tests,
+   subtract each amount from this sum in turn. The strongest test is the earliest maximum.
+   A gain of 1,250 followed by a loss of 625 leaves 625 overall and −625 without the
+   strongest period. A positive result that becomes zero or negative merits investigation.
+   This diagnostic keeps all other choices fixed. It does not retrain later windows, test
+   significance, correct for earlier experiments or change the positive-result threshold.
+   A satisfied line conveys neither future profitability nor permission to trade.
+
+See the [investment decision review](walk-forward-investment-review.md) for adjacent execution and portfolio risks.
+
+A measured period can contain instrument gaps. Check warnings, source comparisons and
+the session calendar. A sealed working set verifies its stored partitions and records a
+dataset identity. A missing weekday can be a holiday. Sealed grid runs read sequentially
+to respect replay leases. Unsealed bars can change even during a study. Imported dividends
+are frozen within the study. An identity for sealed bars does not freeze Security Master
+terms or establish point-in-time universe membership.
+
+The optional `diagnostics` property on the study response and saved walk-forward record
+uses zero-based indexes. `windowsScored` still counts observed tests. `measuredWindows`
+counts those with the required amount. The two objective means now use the same population.
+Available net and contribution subtotals exclude tests without observations. Only
+`diagnostics.total` requires complete measurement. The existing 1,000-run limit allows at
+most 500 test rows. The file holds neither the training simulations nor a second fill log.
+
+Older records remain readable. For rules, earlier totals cannot establish baseline coverage
+and need a new study for a favorable finding. For a hold-only strategy the earlier observed
+count can still establish net coverage. The store excludes structurally inconsistent
+receipts as unreadable. These checks do not authenticate file contents. Back up the research
+directory before downgrading. Earlier strict JSON readers can reject the new field.
+No database migration, new route or execution permission is needed.
+
 ## How the review reads evidence
 
 The review is computed on each read from the retained records. It stores nothing.
@@ -57,7 +113,7 @@ The review is computed on each read from the retained records. It stores nothing
 | Definition | Yes | The saved definition validates without errors | Missing |
 | Thesis | Yes | A thesis is recorded for the definition | Missing |
 | Backtest | Yes | A backtest of the saved revision is retained, within the age limit, and its latest re-run did not diverge | Missing, or stale when too old or diverged |
-| Out of sample | Yes | A walk-forward study of the saved revision is retained and the rules added to the baseline out of sample (the net result, for a definition without trade rules) | Missing, stale, or review when no window scored or the contribution is zero or negative |
+| Out of sample | Yes | A walk-forward study of the saved revision is retained and the rules added to the baseline out of sample (the net result, for a definition without trade rules) | Missing or stale, or review when any test lacks the required amount, baseline coverage is unverified or the combined result is zero or negative |
 | Cost sensitivity | Yes | A cost study is retained and the break-even slippage is above the slippage the backtest assumed, or the result stays positive across levels that reach that assumed slippage | Missing, stale, or review when the break-even is at or below the assumed slippage or the rules add nothing at the cheapest level |
 | Rule contribution | No | The latest backtest's rules added to the rules-off baseline after costs | Review; not applicable without trade rules |
 | Variants tried | No | A sweep is retained, the saved parameters are the ones it selected, and the trials-adjusted probability is at least 0.95 | Missing or review; not applicable without parameters |

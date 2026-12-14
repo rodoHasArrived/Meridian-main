@@ -46,7 +46,9 @@ public static partial class LedgerEndpoints
         MapPostedPeriodComparisonEndpoints(app, jsonOptions);
         MapExecutionJournalLineageEndpoint(app, jsonOptions);
         MapBasisReconciliationEndpoint(app, jsonOptions);
+        MapEconomicEventCoverageEndpoint(app, jsonOptions);
         MapBookIdentityHistoryEndpoint(app, jsonOptions);
+        MapSourceEventDuplicateAuditEndpoint(app, jsonOptions);
         MapCloseSnapshotEndpoints(app);
         MapFiscalYearCloseEndpoints(app, jsonOptions);
         MapBookFxSettlementEndpoints(app, jsonOptions);

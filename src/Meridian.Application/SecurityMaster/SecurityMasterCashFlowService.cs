@@ -124,6 +124,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
     public async Task<StructuredCashFlowProjectionDto?> GetProjectionAsOfAsync(
         Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken ct = default)
     {
+        EnsureDefinedScenario(scenario);
         var assignment = await _store.GetSourceAsync(securityId, ct).ConfigureAwait(false);
         if (assignment is null)
         {
@@ -211,6 +212,14 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
 
         var providerProjection = await provider.GetProjectedCashFlowsAsync(
             securityId, isin, asOf, scenario, ct).ConfigureAwait(false);
+
+        if (providerProjection is not null && providerProjection.Scenario != scenario)
+        {
+            var reason = $"Provider '{provider.ProviderId}' returned scenario '{providerProjection.Scenario}' for requested scenario '{scenario}'.";
+            return new StructuredCashFlowProjectionDto(securityId, assignment.SourceKind, scenario, asOf, [],
+                staleness, assignment.LastUpdatedUtc, BlockedReason: reason)
+            { Blocker = new SecurityCashFlowBlockerDto("ProviderScenarioMismatch", reason) };
+        }
 
         // Stamp freshness onto provider projections too so every consumer sees a consistent gate.
         return providerProjection is null
@@ -919,6 +928,12 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         public const string Code = "InvertedCapFloor";
     }
 
+    private static void EnsureDefinedScenario(StructuredCashFlowScenario scenario)
+    {
+        if (!Enum.IsDefined(scenario))
+            throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "Unknown structured cash-flow scenario.");
+    }
+
     private static decimal ScenarioRateShift(StructuredCashFlowScenario scenario)
         => scenario switch
         {
@@ -929,6 +944,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             StructuredCashFlowScenario.Down200 => -0.02m,
             StructuredCashFlowScenario.Down300 => -0.03m,
             StructuredCashFlowScenario.Stress => 0.03m,
+            // Live calls validate the scenario at ingress. Frozen receipts replay their original arithmetic.
             _ => 0m
         };
 

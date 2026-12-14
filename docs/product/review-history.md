@@ -10,6 +10,7 @@ and evidence available to each author; they do not establish current delivery or
 
 ## Planning and Acceptance Records
 
+- [Retained strategy run losses and evidence across the workstation (2026-12-13)](reviews/run-window-investigation-2026-12-13.md) covers the shared-window research comparison, financial interpretation and remaining product opportunities.
 - [Single-principal attestation policy proposal (2026-11-02)](history/single-principal-attestation-policy-proposal-2026-11-02.md) and [synthetic acceptance matrix](history/single-principal-attestation-acceptance-matrix-2026-11-02.md) are draft decision inputs for `W14-ATTEST-001`, registered by merged PR #3358. They compare eligibility and exclusions, preserve existing approval controls, and leave owner adoption and independent Security/Accounting review outstanding; they implement no exception or metric.
 - [Product Plans](plans/README.md#next-work-determinations) owns the latest prioritization pointer
   and retained next-work determinations, including [2026-10-02](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-02.md)
@@ -26,6 +27,20 @@ and evidence available to each author; they do not establish current delivery or
   [Depth Slate](plans/w10-depth-slate-2026-07.md) preserve delivery rationale. These plans do not
   replace registry status or release evidence.
 
+## Financial connectivity reviews
+
+| Review | Scope at the time of review |
+|---|---|
+| [Deposit balance evidence (2026-12-10)](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-plaid-balance-evidence.md) | Plaid deposit balance admission rules, four integration paths and treasury and reconciliation priorities |
+| [Servicer identity (2026-12-10)](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md) | Loan identification and conflicting Security Master references |
+| [External financial connectivity review: the order terms a broker connection accepts](reviews/financial-connectivity/financial-connectivity-review-2026-12-07-broker-order-terms.md) | Orders outside a brokerage gateway's declared order types, time in force, session, fractional or short-sale terms refused before dispatch; declared terms in preview and on the order ticket; ranked follow-ups |
+| [External financial connectivity review: public reference-rate publishers](reviews/financial-connectivity/financial-connectivity-review-2026-12-07-reference-rates.md) | New York Fed rate fixings and ECB exchange fixings as credential-free sources, loan index fixings compared with and recorded from the publisher, FX rate-set quotes filled from a dated reference fixing; ranked follow-ups |
+| [External financial connectivity review: what a connection can do](reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md) | One capability rule for router and operator report, order execution refused on read-only connections, unsupported REST paging refused; ranked follow-ups |
+| [External financial connectivity review: transfers between accounts](reviews/financial-connectivity/financial-connectivity-review-2026-12-06-cash-in-transit.md) | Cash in transit between a fund's own accounts, loan identification on servicer statements, and the opportunities ranked behind them |
+| [External financial connectivity review: treasury cash basis](reviews/financial-connectivity/financial-connectivity-review-2026-12-06.md) | Per-currency external cash, unobserved accounts and reported pending settlement; ranked follow-ups |
+| [External financial connectivity review](reviews/financial-connectivity/financial-connectivity-review-2026-12-05.md) | Account-scoped statement intake, ranked integration opportunities and financial review questions |
+| [Statement selection (2026-12-05)](reviews/financial-connectivity/financial-connectivity-review-2026-12-05-statement-selection.md) | Account-scoped statement selection for reconciliation |
+
 ## Dated Review and Design Annotations
 
 The annotations below are preserved from the product landing page. Terms such as "landed," "open,"
@@ -33,17 +48,19 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [From financing totals to retained events (2026-12-13)](reviews/financing-events-2026-12-13.md) traces the statement investigation, ranks seven proposals and records the product and workflow review.
+- [Bank statement authority in transfer tracing (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md) examines corrected wires, competing batches and the next account and financing controls.
 - [From a quality exception to comparable evidence (2026-12-12)](reviews/provider-investigation-2026-12-12.md) covers provider comparison, historical ticker scope, the product capability map and follow-up experiments.
 - [Investment discovery and bond research origination (2026-12-10)](reviews/bond-opportunity-origination-2026-12-10.md)
   assesses 19 opportunities and traces a retained bond screen and comparison workflow against the
   December 10 baseline.
-- The 2026-12-10 financial connectivity review records the Plaid deposit balance admission rules,
-  compares four integration paths, and ranks the next treasury and reconciliation work. [Financial connectivity review](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-plaid-balance-evidence.md)
 - [Financial Intelligence Opportunities (2026-12-09)](reviews/financial-intelligence-opportunities-2026-12-09.md) —
   dated assessment at `8a26ac6e` with 25 scored opportunities, competitive evidence, three flagship
   hypotheses and an outcome-based proposed roadmap. Selects a posted-balance explanation inside
   the existing Accounting comparison, preserving source scope, unknown contributions and journal
   proof. Implementation and validation receipts are bounded in the assessment; changes no registry status.
+- [Investment Discovery Review, research readiness (2026-12-13)](reviews/investment-discovery-review-2026-12-13.md) checks whether each member of a frozen research population has stored history that supports a backtest window, and lets the population backtest leave out, with reasons, the members whose history cannot. Changes no status.
+- [Investment Discovery Review, third batch (2026-12-12)](reviews/investment-discovery-review-2026-12-12.md) adds daily monitoring of saved screens with an explained run history, an operator inbox item for unreviewed shortlist changes, and an optional source cross-check kept with a frozen population. Changes no status.
 - [Investment Discovery Review, second batch (2026-12-08)](reviews/investment-discovery-review-2026-12-08.md) checks whether a discovery shortlist depends on the provider read and relates candidates to current holdings by Security Master identity, with issuer concentration. Changes no status.
 - [Investment Discovery Review (2026-12-07)](reviews/investment-discovery-review-2026-12-07.md) records what investment information Meridian actually holds, ranks nineteen discovery opportunities, and selects point-in-time screens, explained rankings, saved screens and frozen research populations that feed the Strategy Builder universe scan. Changes no status.
 - [Lot Direction and Product Development Review (2026-12-06)](reviews/lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
@@ -162,16 +179,14 @@ finding into implementation work.
 - [Report-run Status Stream Blueprint (2026-07)](../engineering/blueprints/web-ui-report-run-stream-blueprint-2026-07.md) —
   delivered design for the `report-run:<id>` stream and the generic `StreamBroadcaster<TPayload>`;
   supersedes the fan-out blueprint's `workspace` / `inbox` topic proposal
-- Every plan and blueprint is catalogued in the single
-  [Plans and Blueprints Register](../engineering/blueprints/README.md), which names each plan's
-  home folder and also records the shared migration-ordinal, precision, route-prefix, and
-  cross-blueprint contracts
+- The [Plans and Blueprints Register](../engineering/blueprints/README.md) routes to each plan
+  or its owning collection and records shared migration ordinals, precision, route prefixes and
+  cross-blueprint contracts.
 - [Browser Workstation UI Improvements Brainstorm (2026-07)](brainstorms/web-ui-improvements-brainstorm-2026-07.md) —
   nine grounded browser-workstation UX ideas with effort/impact triage, platform-bet analysis,
   and sequencing
 - [Browser Workstation UI Improvements Implementation Plan (2026-07)](../engineering/plans/web-ui-improvements-implementation-plan-2026-07.md) —
-  phased, code-ready implementation plan for the nine brainstorm ideas with per-phase file
-  anchors, contracts, test plans, and validation commands
+  superseded by the [November UX review](../engineering/plans/web-workstation-ux-review-plan-2026-11.md). The July plan preserves the original phase mapping.
 - [Excel Onboarding Workbook & Provider Connection UX Brainstorm (2026-07)](brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md) —
   five grounded ideas for populating security-master, entity, ledger, and account data via a
   prepared Excel workbook (download → fill → upload → review → governed commit) and tying

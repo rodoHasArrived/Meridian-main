@@ -59,6 +59,33 @@ public static class SetupAssistantEndpoints
             .Produces<SetupAssistantPlanDto>(200)
             .Produces(400)
             .RequireAuthenticatedSession();
+
+        // Read-only: lists the proposed and current data directories and measures free space.
+        // It never creates a directory, moves data, or writes configuration.
+        app.MapPost(UiApiRoutes.SetupAssistantDataRootPreview, (SetupDataRootPreviewRequestDto request, SetupDataRootService service) =>
+                Results.Ok(service.Preview(request?.ProposedDataRoot)))
+            .WithTags("Setup assistant")
+            .WithName("PreviewSetupAssistantDataRoot")
+            .Produces<SetupDataRootPreviewDto>(200)
+            .RequireAuthenticatedSession()
+            .RequirePermission(UserPermission.ModifyConfig);
+
+        // The one host-configuration write the Setup Assistant performs. It saves DataRoot in the
+        // same configuration document as the storage settings, only after the re-evaluated preview
+        // allows it and the operator acknowledged its consequences. It moves no data, and the
+        // running host keeps its current directory until it restarts.
+        app.MapPut(UiApiRoutes.SetupAssistantDataRoot, async (ApplySetupDataRootRequestDto request, SetupDataRootService service, CancellationToken ct) =>
+            {
+                var result = await service.ApplyAsync(request, ct).ConfigureAwait(false);
+                return result.Applied ? Results.Ok(result) : Results.UnprocessableEntity(result);
+            })
+            .WithTags("Setup assistant")
+            .WithName("ApplySetupAssistantDataRoot")
+            .Produces<SetupDataRootApplyResultDto>(200)
+            .Produces<SetupDataRootApplyResultDto>(422)
+            .RequireAuthenticatedSession()
+            .RequirePermission(UserPermission.ModifyConfig)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
 
     private static string CurrentUser(HttpContext context) =>

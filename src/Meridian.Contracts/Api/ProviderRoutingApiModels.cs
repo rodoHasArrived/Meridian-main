@@ -274,3 +274,100 @@ public sealed record ProviderConnectionCapabilityRowDto(
     bool RequiresExplicitBinding,
     bool RequiresProductionReady,
     bool PolicyIsDefault);
+
+/// <summary>Request to state, correct or clear the institution label on one owned connection.</summary>
+/// <param name="InstitutionId">The institution as the operator names it. Null or blank clears the label.</param>
+public sealed record SetProviderConnectionInstitutionRequest(string? InstitutionId);
+
+/// <summary>
+/// The connections one tenant holds with one institution, and what they are configured to do between
+/// them. An institution is only the label stated on each connection: nothing is inferred from the
+/// provider family, the display name or the account. Like the capability report this is Meridian's
+/// configuration; it is not evidence of what the institution has granted, holds or owes.
+/// </summary>
+/// <param name="InstitutionKey">The comparison key for the stated label; null when no institution is stated.</param>
+/// <param name="InstitutionLabel">The label as first stated; a fixed phrase when none is stated.</param>
+/// <param name="InstitutionStated">False for the group of connections that state no institution.</param>
+/// <param name="LabelVariants">Every distinct spelling that compares as this institution.</param>
+/// <param name="RetiredConnectionCount">Retired connections that stated this institution; their evidence is retained.</param>
+public sealed record ProviderInstitutionRelationshipDto(
+    string? InstitutionKey,
+    string InstitutionLabel,
+    bool InstitutionStated,
+    IReadOnlyList<string> LabelVariants,
+    IReadOnlyList<ProviderInstitutionConnectionDto> Connections,
+    IReadOnlyList<ProviderInstitutionAccountDto> ExternalAccounts,
+    IReadOnlyList<ProviderInstitutionCapabilityDto> Capabilities,
+    IReadOnlyList<ProviderInstitutionBackupDto> Backups,
+    int RetiredConnectionCount,
+    IReadOnlyList<string> Observations,
+    IReadOnlyList<string> Notes);
+
+/// <summary>One connection within an institution relationship.</summary>
+/// <param name="StatedInstitution">The label as stated on this connection; null when none is stated.</param>
+public sealed record ProviderInstitutionConnectionDto(
+    string ConnectionId,
+    string DisplayName,
+    string ProviderFamilyId,
+    string ConnectionType,
+    string ConnectionMode,
+    bool Enabled,
+    bool ProductionReady,
+    string? ExternalAccountId,
+    string? CredentialEnvironment,
+    string? StatedInstitution = null);
+
+/// <summary>
+/// One external account at the institution in one environment, and the connections that reach it.
+/// Connections that name no external account are not listed here.
+/// </summary>
+/// <param name="CredentialEnvironment">
+/// The stated credential environment; "paper" for a paper-mode connection that states none; null
+/// when nothing states it.
+/// </param>
+public sealed record ProviderInstitutionAccountDto(
+    string ExternalAccountId,
+    string? CredentialEnvironment,
+    IReadOnlyList<string> ConnectionIds);
+
+/// <summary>One capability across the institution's connections.</summary>
+/// <param name="Capability">The <c>ProviderCapabilityKind</c> name.</param>
+/// <param name="SendsInstructions">True when using the capability sends an instruction to the institution.</param>
+/// <param name="Sources">Each connection that offers or is bound to the capability, with its own state.</param>
+public sealed record ProviderInstitutionCapabilityDto(
+    string Capability,
+    bool IsAccountCapability,
+    bool SendsInstructions,
+    IReadOnlyList<ProviderInstitutionCapabilitySourceDto> Sources);
+
+/// <summary>One connection's standing for one capability; the values are those of the capability report.</summary>
+public sealed record ProviderInstitutionCapabilitySourceDto(
+    string ConnectionId,
+    string? ExternalAccountId,
+    string Support,
+    string State);
+
+/// <summary>
+/// What the routing policy decides about one backup listed on a binding whose primary is at this
+/// institution. The decision is the router's own. A listed backup that is not one of the tenant's
+/// connections is not reported.
+/// </summary>
+/// <param name="SafetyMode">The mode in force for the binding, after any allowed override.</param>
+/// <param name="Outcome">
+/// <c>Eligible</c>, <c>FailoverNotAllowedByMode</c>, <c>ExcludedByPolicyConnectionList</c>,
+/// <c>ExcludedByPolicyFamilyList</c>, <c>PrimaryInstitutionNotStated</c>,
+/// <c>BackupInstitutionNotStated</c>, <c>DifferentInstitution</c>, <c>DifferentExternalAccount</c>,
+/// <c>DifferentEnvironment</c>, <c>DifferentOwner</c>, <c>PrimaryDisabled</c>,
+/// <c>PrimaryDoesNotOfferCapability</c>, <c>BackupDisabled</c>, <c>BackupDoesNotOfferCapability</c> or
+/// <c>BackupNotProductionReady</c>.
+/// </param>
+/// <param name="WouldBeUsed">True only when the backup could be selected for an unhealthy primary.</param>
+public sealed record ProviderInstitutionBackupDto(
+    string BindingId,
+    string Capability,
+    string PrimaryConnectionId,
+    string BackupConnectionId,
+    string SafetyMode,
+    string Outcome,
+    bool WouldBeUsed,
+    string Reason);

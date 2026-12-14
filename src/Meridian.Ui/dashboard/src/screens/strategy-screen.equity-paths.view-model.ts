@@ -9,8 +9,8 @@ import type { StrategyRunLibraryServices } from "@/screens/strategy-screen.view-
 import type { EquityCurveSummary, StrategyRunRecord } from "@/types";
 
 // The existing equity-curve client (already used by the Portfolio drill-in); no new endpoint.
-export function defaultGetRunEquityCurve(runId: string): Promise<EquityCurveSummary> {
-  return workstationApi.getRunEquityCurve(runId);
+export function defaultGetRunEquityCurve(runId: string, signal?: AbortSignal): Promise<EquityCurveSummary> {
+  return workstationApi.getRunEquityCurve(runId, signal);
 }
 
 const defaultEquityPathServices = { getRunEquityCurve: defaultGetRunEquityCurve };

@@ -988,6 +988,10 @@ then verify PR and merge-group events report all four contexts. Inspect classic 
 as an administrator as well as rulesets; the planning account received HTTP 403 for classic
 protection, so readable rulesets are not a complete inventory of existing requirements.
 
+For `main-protection`, pair the required `quality-gate` check with a merge queue or require
+branches to be up to date before merging. Confirm that new commits invalidate earlier results
+and that a PR with a missing or cancelled check cannot merge.
+
 ### Generated repair and maintenance activation
 
 The maintained producer catalog covers the workstation bundle (a CI artifact, not committed),

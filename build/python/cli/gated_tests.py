@@ -369,7 +369,7 @@ def gated_coverage(root: Path, changed_paths: list[str], classes: list[GatedClas
         if path.startswith("src/") and PurePosixPath(path).suffix in {".sql", ".json"} and len(stem) >= MIN_TYPE_NAME:
             stems.setdefault(PurePosixPath(path).name, path)
     needles = {**types, **stems}
-    pattern = re.compile(r"(?<![\w.])(" + "|".join(sorted(map(re.escape, needles), key=len, reverse=True)) + r")(?!\w)") \
+    pattern = re.compile(r"(?<!\w)(" + "|".join(sorted(map(re.escape, needles), key=len, reverse=True)) + r")(?!\w)") \
         if needles else None
     texts: dict[str, str] = {}
     matched: list[GatedClass] = []

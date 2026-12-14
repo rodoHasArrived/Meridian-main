@@ -1,0 +1,22 @@
+{
+  "id": "portfolio-exposure",
+  "label": "Gross exposure",
+  "value": "Partial valuation",
+  "delta": "",
+  "tone": "warning",
+  "comparisonPeriod": null,
+  "basis": null,
+  "asOf": null,
+  "source": null,
+  "numberPassport": null,
+  "financialValue": {
+    "exactValue": "9007199254740993.01",
+    "currency": "EUR",
+    "basis": "GrossExposure",
+    "observedAtUtc": "2026-11-30T21:00:00+00:00",
+    "availability": "Partial",
+    "coveredCount": 2,
+    "totalCount": 3,
+    "unavailableReason": "One mark missing"
+  }
+}

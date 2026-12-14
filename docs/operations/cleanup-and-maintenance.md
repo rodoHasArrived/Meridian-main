@@ -25,6 +25,17 @@ workspace:
 pwsh ./scripts/dev/cleanup-generated.ps1 -IncludeVisualStudio -IncludeNodeModules -IncludeTemp -IncludeLogs -Execute
 ```
 
+On Linux, macOS, or anywhere without PowerShell, use the equivalent portable command (same
+categories, preview by default, refused while a `buildctl` build or test holds the validation lock):
+
+```bash
+python build/python/cli/buildctl.py clean --include-visual-studio --include-node-modules --include-temp --include-logs
+python build/python/cli/buildctl.py clean --include-visual-studio --include-node-modules --include-temp --include-logs --execute
+```
+
+`python build/python/cli/buildctl.py worktrees --sizes` shows how much each linked worktree would
+reclaim. See [local development tools](../development/local-dev-tools.md#reclaiming-build-output-on-any-platform-clean).
+
 The script protects tracked content before deleting candidates. `-IncludeTemp` removes known
 generated `.tmp` children and dashboard temp output, but intentionally avoids arbitrary PR or
 worktree-looking temp folders unless they match a known generated-output pattern.

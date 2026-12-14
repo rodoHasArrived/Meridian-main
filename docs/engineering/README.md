@@ -30,6 +30,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **CI/CD ownership and rollout:** [CI/CD validation ownership](ci-cd-optimization.md)
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
+- [Partners’ capital binding and retained verification measurements (2026-12-13)](capital-binding-performance-2026-12-13.md)
 - **Runtime workload review (2026-12-10):** [Tax-lot basis adjustment measurements, financial regressions and 23 optimization opportunities](runtime-performance-tax-lot-review-2026-12-10.md)
 - **Runtime performance review.** [Native backtest finalization and the opportunity portfolio](runtime-performance-review-2026-12-10.md).
 - **Open-source financial technology acquisition (2026-12-07):** [Candidate register, ranked opportunities, and the governed HiGHS optimization batch](open-source-fintech-acquisition-assessment-2026-12-07.md) *(dated assessment; roadmap registries remain authoritative)*
@@ -68,12 +69,11 @@ Canonical ownership rule:
 
 ## Plans and Blueprints
 
-Every planning document has one home and one register entry. The
-[Plans and Blueprints Register](blueprints/README.md) is the **single index of every plan and
-blueprint in the repository**. It names the home folder for each kind:
-code-ready designs in [`blueprints/`](blueprints/README.md), engineering working plans in
-[`plans/`](plans/README.md), and product delivery plans in
-[`../product/plans/`](../product/plans/README.md). It also records the shared conventions (ledger
+The [Plans and Blueprints Register](blueprints/README.md) indexes
+[engineering plans](blueprints/README.md#working-plans) and [technical designs](blueprints/README.md#blueprints).
+Use [plan sets](plans/README.md#plan-sets) to identify the starting point for overlapping plans.
+[Product Plans](../product/plans/README.md) owns delivery slates and dated prioritization inputs.
+The register also records the shared conventions (ledger
 migration ordinals, DDL precision, API route prefixes, enum extension, terminology) and the
 cross-blueprint contracts that stop two independently written designs from colliding.
 
@@ -177,6 +177,8 @@ there. Do not bypass GitHub branch protections; for PR-ready publishing, use a
 `codex/<short-task-name>` or `claude/<short-task-name>` branch (either agent prefix is accepted)
 and a pull request targeting `main`.
 
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
 Production Certification, including pull requests and merge groups. Rehearse its suites locally

@@ -2,13 +2,13 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-11
+**Reviewed:** 2026-12-13
 **Governance:** Level 2 (financially consequential: commission schedules and simulation results)
 
 This is the technical integration assessment for reusing code from QuantConnect LEAN and
 NautilusTrader in Meridian, and the record of the first four implementation batches (batch 2,
 limit orders across engines, is §5a; batch 3, stop orders, is §5b; batch 4, bar liquidity and
-participation-limited fills, is §5c). It covers what was
+participation-limited fills, is §5c; batch 5, day and immediate-or-cancel time in force, is §5d). It covers what was
 inspected, what was adopted and how, what was rejected and why, and how to extend the integration
 without creating a second provider, accounting or execution architecture.
 
@@ -112,6 +112,8 @@ source level* and are not used to justify implementation.
 | `LeanEquityStopFillRule` (batch 3) | `Common/Orders/Fills/EquityFillModel.cs`, `StopMarketFill` and `StopLimitFill` | Selective source port of the trade-bar rules | Yes — explicit bar input; zero slippage; trigger state carried by the caller instead of `StopTriggered`/`StopTriggeredTime` |
 | `StopFillConventionTests` (LEAN cases) | `Tests/Common/Orders/Fills/EquityFillModelTests.StopMarketFill.cs` (`PerformsStopMarketFillBuy/Sell`, `StopMarketOrderFillsAtOpenWithUnfavourableGap`) and `EquityFillModelTests.StopLimitFill.cs` (both tests) | Test cases re-expressed | n/a |
 | `LimitFillConventionTests` (LEAN cases) | `Tests/Common/Orders/Fills/EquityFillModelTests.LimitFill.cs` (`PerformsLimitFillBuy/Sell`, `LimitOrderFillsAtLimitPriceWithFavorableGap`, `LimitOrderFillsAtOpenWithFavorableGap`) | Test cases re-expressed (bars and limits) | n/a |
+| `LeanDayTimeInForceRule` (batch 5) | `Common/Orders/TimeInForces/DayTimeInForce.cs`, `IsOrderExpired` (equity/option/future and crypto branches), with the non-inclusive search of `Common/Securities/SecurityExchangeHours.cs` `GetNextMarketClose`, at `ae2f7e1d9e38` | Selective source port | Yes — explicit session closes instead of `Security`/exchange hours; returns the expiry instant; Forex/CFD and market-on-close branches not ported |
+| `TimeInForceInteropTests` (LEAN cases) | `Tests/Common/Orders/TimeInForces/TimeInForceTests.cs` (`DayTimeInForceEquityOrderExpiresAtMarketClose`, the close column of `DayTimeInForceEquityMarketOnCloseOrderExpiresAtEndOfCloseDay`, `DayTimeInForceCryptoOrderExpiresAtMidnightUtc`) | Test cases re-expressed | n/a |
 | `tools/interop/nautilus_worker.py` | Calls NautilusTrader public API (`BacktestEngine`, `Equity`, `PerContractFeeModel`, `FillModel`, `Strategy`) | Meridian-authored client of an unmodified library | n/a |
 
 Implemented independently by Meridian (not upstream code): `EngineScenario`, `EngineRunResult`,
@@ -427,6 +429,135 @@ Independent expectation: next-bar uncapped 159,654 | next-bar 10% cap 196,970.90
    reference and the native adapter refuse such schedules rather than model a short sale in a cash
    account.
 
+## 5d. Batch 5 — day and immediate-or-cancel time in force across engines
+
+**Date and baseline:** 2026-12-13, `origin/main` @ `518d72c6673d34082ba6f8403da960270f5d0eb8`.
+**Upstream inspected:** QuantConnect/Lean `ae2f7e1d9e381c3b77f0506757271d1f6d4bcaaf` (master, 2026-12-11),
+`Common/Orders/TimeInForces/*`, `Common/Securities/SecurityExchangeHours.cs` and
+`Tests/Common/Orders/TimeInForces/TimeInForceTests.cs`. The NautilusTrader 1.231.0 wheel was installed
+from PyPI, and its shipped `backtest/engine.pyx` was read and run.
+
+This batch implements opportunity #41. Batches 1–4 ran limit and stop orders only as good-til-cancelled.
+Real strategies more often use day orders, and sometimes immediate-or-cancel (IOC) orders. On daily
+bars both are ambiguous. An order placed at a session's close may belong to that session or to the
+next one. "Immediately" may mean against the close the order was placed at, or against the next bar.
+This batch names each reading as a declared assumption, makes every engine declare the one it uses,
+and checks each engine against the independent expectation for its own declaration.
+
+### What the engines actually do
+
+| Engine | Day order placed at bar N's close | IOC limit placed at bar N's close |
+|---|---|---|
+| QuantConnect LEAN (`DayTimeInForce`, ported) | Expires at the first session close strictly **after** the order time (`GetNextMarketClose` is non-inclusive), so it works through bar N+1. Crypto day orders expire at the next midnight UTC | LEAN has no IOC time in force |
+| Meridian native, next-bar timing | The `BacktestEngine` day-end sweep removes it at the end of the first session that traded after submission, which is bar N+1 | Evaluated on bar N+1 alone under the run's limit rule; the unfilled part is cancelled (`BarTimeInForce`) |
+| NautilusTrader 1.231.0 venue (observed) | **Never expires.** `OrderMatchingEngine.iterate` expires only orders with an `expire_time_ns` (GTD); a `TimeInForce.DAY` order rests like GTC. A DAY buy @ 99.00 placed on day 1 filled on day 3 | Judged once, at submission, against the last price (`_process_limit_order`). A marketable order fills at the submission close; any other is cancelled at the submission timestamp |
+| Meridian's NautilusTrader adapter 1.4.0 | Submits `TimeInForce.DAY`, then **cancels the order itself** in `on_bar` of the first bar after submission. The venue has already matched that bar, so the order works through bar N+1. The worker reports each cancellation as a warning | Left to the venue |
+
+### The named conventions
+
+| Key | Value | Used by |
+|---|---|---|
+| `dayTimeInForceConvention` | `day-expires-at-first-session-close-after-submission` | LEAN (ported rule), Meridian native, NautilusTrader through the adapter |
+| | `day-not-expired-by-venue-works-as-gtc` | NautilusTrader's venue left alone. This is a reference value for quantifying the gap; no engine run declares it |
+| `immediateOrCancelConvention` | `ioc-first-bar-after-submission-then-cancel` | Meridian native |
+| | `ioc-at-submission-close-then-cancel` | NautilusTrader 1.231.0 |
+
+Both keys are declared **only** when a scenario has such orders. Good-til-cancelled scenarios keep
+their scenario, assumption and result hashes exactly. A test pins the five built-in scenarios to the
+hashes they had on the baseline.
+
+### What shipped
+
+- **LEAN source port (Apache-2.0, modified):** `LeanDayTimeInForceRule` carries
+  `DayTimeInForce.IsOrderExpired`'s equity/option/future branch and crypto branch, together with the
+  non-inclusive session search of `SecurityExchangeHours.GetNextMarketClose`. It returns the expiry
+  instant instead of a bool. The Forex/CFD 17:00 New York cut-off and the market-on-close extension
+  are not ported. LEAN's own test cases are re-expressed in `TimeInForceInteropTests`: expiry at
+  16:00 and not at 15:59:59, the 2016-11-25 early close, an order placed after the close, and the
+  crypto midnight-UTC expiry. A further case covers an order placed exactly at a close. The port is
+  catalogued as `quantconnect.lean.day-time-in-force`.
+- **Scenario contract:** `ScheduledOrder.TimeInForce` (`GoodTilCancelled` by default, `Day`, `ImmediateOrCancel`).
+  Validation refuses any time in force without a characterised rule on some engine: day or IOC
+  market orders, IOC stop orders, day stop-limit orders, and undefined values. It also refuses two
+  orders that differ only in time in force, because their fills could not be told apart.
+  `NormalizedFill` carries the time in force, and fills group by it.
+- **Reference calculation 1.4.0** limits each order to the bars its time-in-force convention allows.
+  It refuses a scenario with day or IOC orders and no named convention, never guessing one.
+- **Native runner 1.4.0** passes `TimeInForce.Day`/`ImmediateOrCancel` to the engine and declares the
+  matching conventions.
+- **Worker and client 1.4.0** send each order's time in force and report `dayExpiryModel`,
+  `venueDayExpiry` and `iocModel`. The client maps those reports to a named convention only when
+  they are exactly these values; anything else maps to `unknown`, which never looks comparable. The
+  client also **refuses** a reported fill for a day order stamped after its session ended, or for an
+  IOC order after its submission bar. Day orders on intraday bars are refused, because the adapter
+  cannot tell where a session ends there.
+- **Reconciler:** a day or IOC order's missing, extra or late fill is attributed to its
+  time-in-force convention first and to the price rule second. Its fill price is attributed to the
+  price rule first.
+- **Operator workflow:** `--cross-engine-check --scenario time-in-force-ladder` prints each engine's
+  declared day/IOC rules and the time-in-force label of each fill. It also prints a sensitivity table
+  per engine family, and writes `time-in-force-convention-sensitivity.json` next to the manifests.
+  LEAN is left out of that table because it has no IOC.
+
+### Observed output (abridged, this container)
+
+```
+--cross-engine-check --scenario time-in-force-ladder           (scenario hash 3c9353ca68fa977a…)
+meridian.native-backtest (adapter 1.4.0): Completed
+  day orders day-expires-at-first-session-close-after-submission, IOC orders ioc-first-bar-after-submission-then-cancel
+  ioc sell 100 @ 100.8 (b1) | ioc buy 100 @ 100.6 (b1) | day stop buy 100 @ 101.2 (b1) | market buy 300 @ 100.8   cash 59654 USD
+  matches the independent expectation for its declared convention
+nautechsystems.nautilus-trader@1.231.0 (adapter 1.4.0): Completed
+  warning: day order …-3 submitted at bar 0 was cancelled by the adapter after bar 1 (the venue does not expire DAY orders)
+  day orders day-expires-at-first-session-close-after-submission, IOC orders ioc-at-submission-close-then-cancel
+  market buy 300 @ 100.5 (b0) | ioc buy 100 @ 100.5 (b0) | day buy 100 @ 99.8 (b1) | day stop buy 100 @ 101.2 (b1)   cash 39694 USD
+  matches the independent expectation for its declared convention
+Native vs NautilusTrader: differ; assumptions are not identical — every difference attributed
+  MissingFill immediate-or-cancel limit sell @ 100.8 [explained by immediateOrCancelConvention]
+  FillTime    immediate-or-cancel limit buy @ 100.6  [explained by immediateOrCancelConvention]
+  ExtraFill   day limit buy @ 99.8                   [explained by limitFillConvention]
+Day/IOC sensitivity (next-bar midpoint market fills): meridian-conservative 59,654 | meridian-optimistic 49,713 |
+  nautilus-trader-1.231.0 39,604 | nautilus-trader-1.231.0-venue-day 59,702 USD
+```
+
+Two executions produced identical assumption hashes, reproducibility keys and result hashes for both
+engines. The retained evidence is in
+[`docs/testing/evidence/external-engine-interop-2026-12-13/`](../testing/evidence/external-engine-interop-2026-12-13/).
+The two `manifest.*.inputs.json` files omit the derived `reproducibilityKey` field.
+It is a SHA-256 digest of the scenario hash, component ID, engine version, adapter version
+and assumptions hash, separated by line feeds. Run `python tests/scripts/test_interop_evidence.py`
+to reconstruct the original CLI output and verify each complete file against its recorded SHA-256.
+The CLI manifest schema is unchanged.
+
+With the interpreter absent, the NautilusTrader entry was an explicit `Unavailable` with the install
+instruction, and the native run and its check still completed.
+
+### Findings
+
+1. **NautilusTrader's simulated venue does not expire DAY orders in bar backtests.** An adapter that
+   only passed `TimeInForce.DAY` through would have reported fills that a real venue never gives.
+   On this ladder that is two extra fills (day sell @ 101.50 on bar 2 and day stop sell @ 99.50 on
+   bar 3) and +20,098 USD of cash. `TimeInForceObservationTests` pins the behaviour, so an upgrade
+   that starts expiring DAY orders is detected. Whether to report it upstream is a review item.
+2. **"Immediate" means different bars on each engine.** On the ladder, Meridian fills the IOC sell
+   @ 100.80 when bar 1 trades through it, and NautilusTrader cancels it at submission. The IOC buy
+   @ 100.60 fills on both, a bar apart and 0.10 apart. Neither engine is wrong. They answer different
+   questions, and comparing them without the declared convention would suggest a pricing error.
+3. **A day order changes the conservative outcome, not only the optimistic one.** Under
+   Meridian's conservative rule, the day buy @ 99.80 is only touched on bar 1. Good-til-cancelled, it
+   would fill when bar 3 trades through; as a day order it expires unfilled.
+4. **LEAN's non-inclusive close matters on bars.** An order placed exactly at a session close
+   belongs to the next session in LEAN. Meridian's next-bar day-end sweep gives the same answer. A
+   reading that treats the submission session as "today" would expire every day order placed at a
+   daily close without a chance to fill.
+
+### Limits of this batch
+
+Day orders are supported only on one-bar-per-session scenarios. Good-til-date, fill-or-kill,
+at-the-open and at-the-close orders are not in the scenario contract. IOC is supported for plain
+limits only. The native engine still has no "IOC at submission" mode, so the two IOC readings
+cannot be compared on one engine. The NautilusTrader day expiry is the adapter's, not the venue's.
+
 ## 6. Findings by investigative pass
 
 **A — Direct code reuse.** LEAN's 170+ indicator files (`Indicators/`) depend on `IndicatorBase`,
@@ -570,7 +701,10 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 42 | Characterise NautilusTrader split fills for limit and stop orders above a quarter of bar volume (marketable limits split taker/maker across bars) | NautilusTrader `fill_limit_order`, `liquidity_consumption` | Worker | Probe + worker | M / medium | LGPL (unmodified) | Keep refusing | 46 | R |
 | 43 | Aggregate (per-bar, across orders) participation cap in the native engine | Meridian `ParticipationBudget` | `BacktestRequest` | Native | S–M / medium | — | Document per-order behaviour | 44 | ✓ (#4095; reference and batch 4 tests follow it) |
 | 40 | Characterise NautilusTrader stop-limit bar fills (path-dependent, observed outside bar range) and either name the rule or report upstream | NautilusTrader `crates/execution/src/matching_engine` trigger handling | Worker | Probe + worker | S–M / low | LGPL (unmodified) | Keep refusing | 50 | R |
-| 41 | Day and IOC time in force across engines | Meridian `BarTimeInForce`; NautilusTrader `TimeInForce.DAY/IOC`; LEAN `TimeInForce` | Scenario contract | Worker + native | M / medium | — | GTC only | 48 | R |
+| 41 | Day and IOC time in force across engines | Meridian `BarTimeInForce`; NautilusTrader `TimeInForce.DAY/IOC`; LEAN `TimeInForce` | Scenario contract | Worker + native | M / medium | — | GTC only | 48 | ✓ (batch 5; LEAN `DayTimeInForce` ported) |
+| 44 | Good-til-date orders across engines (LEAN `GoodTilDateTimeInForce`, NautilusTrader GTD `expire_time`, Meridian has no GTD) | LEAN `Common/Orders/TimeInForces/GoodTilDateTimeInForce.cs`; NautilusTrader `support_gtd_orders` | Scenario contract, `Sdk.TimeInForce` | Source port + worker + native | M / medium | Apache-2.0 | Day only | 45 | R (needs a native GTD time in force first) |
+| 45 | "IOC at submission" mode in the native engine, so both IOC readings run on one engine | Meridian `BarTimeInForce` | `FillTiming.SameBarClose` + IOC | Native | S / low | — | Reference-only comparison | 40 | D (behaviour change needs product decision) |
+| 46 | Report NautilusTrader DAY non-expiry in bar backtests upstream, with the pinned reproducer | `crates/execution/src/matching_engine` / `backtest/engine.pyx` `iterate` | Upstream issue | — | S / low | — | Adapter workaround | 38 | R (review item) |
 | 39 | Native "trade-through gap at open" mode matching LEAN exactly | Uses #35 | `FillConservatism` | Native | S / low | — | Document the one-bar difference | 41 | D (behaviour change needs product decision) |
 
 ## 8. Licensing and third-party component inventory
@@ -583,6 +717,7 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | Exchange/broker rate tables inside LEAN fee models | As of LEAN commit | Facts published by brokers | Data in ported code | Yes | Attribution via provenance | Rates change; schedules are versioned by upstream commit and must not be presented as current broker pricing without verification |
 | QuantConnect LEAN equity stop-fill rules (2 methods, ported; batch 3) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanEquityStopFillRule.cs`; this inventory | None beyond the fee-model port |
 | QuantConnect LEAN equity limit-fill rule (1 method, ported; batch 2) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanEquityLimitFillRule.cs`; this inventory | None beyond the fee-model port |
+| QuantConnect LEAN day time-in-force expiry (1 method plus the session-search rule, ported; batch 5) | `ae2f7e1d9e38` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanDayTimeInForceRule.cs`; catalogued as `quantconnect.lean.day-time-in-force`; the existing `THIRD-PARTY-NOTICES.LEAN.txt` covers it | LEAN still has no `NOTICE` file at `ae2f7e1d9e38`; recheck on upgrade |
 
 Process separation does not by itself settle LGPL questions; it is chosen here because Meridian
 neither ships nor modifies NautilusTrader. No commercial datasets, credentials or restricted
@@ -648,7 +783,10 @@ reference data are included; all test and CLI data is synthetic.
 
 Tests live in `tests/Meridian.Backtesting.Tests/Interop/` (73 tests in batch 1, 119 after batch 2)
 and `tests/scripts/test_nautilus_worker.py` (5, then 8); batch 3 brings these to 157 and 11, and
-batch 4 to 176 and 13 (`BarLiquidityInteropTests` plus one real-engine test):
+batch 4 to 176 and 13 (`BarLiquidityInteropTests` plus one real-engine test). Batch 5 adds
+`TimeInForceInteropTests` (34 tests) and one real-engine test, for 297 interop tests on the batch 5
+branch (other work had added interop tests since batch 4), and brings the worker tests to 16
+(`TimeInForceObservationTests` pins the venue behaviour):
 
 | Scenario from the brief | Coverage |
 |---|---|
@@ -657,22 +795,24 @@ batch 4 to 176 and 13 (`BarLiquidityInteropTests` plus one real-engine test):
 | 3 Cross-engine comparison | Native vs reference (exact), native vs submission-close (all attributed), deliberate fee change identified and attributed, same-assumption drift flagged unexplained, tolerance handling; batch 2: native limit ladder vs reference under both conservatism modes (exact), native vs LEAN rule (one order differs, attributed to `limitFillConvention`, cash Δ 100), same-convention limit price drift flagged unexplained, undeclared limit convention never presumed equal |
 | 4 Provider data identity | Scenario validation rejects malformed bars/short sales; fee schedules refuse currency mismatches; request carries no canonical id. Provider-observation quarantine itself is out of scope for this batch |
 | 5 Unavailability | Missing Python, missing package, unvalidated version, crash, timeout, cancellation |
-| 6 Idempotency | Duplicate fill ids fail closed; out-of-order fills matched correctly; unmatched and over-fills fail closed |
+| 6 Idempotency | Duplicate fill ids fail closed; out-of-order fills matched correctly; unmatched and over-fills fail closed; batch 5: a fill for a day order stamped after its session ended, or a fill whose time in force matches no scheduled order, fails the run |
 | 7 Authority | Results typed as observations; no interop type references ledger/execution (design-level, see §9) |
-| 8 Capability mismatch | Batch 3: NautilusTrader stop-limit refused before launch with the observed reason; stops already through the market, missing/off-grid stops and mismatched price fields refused by validation. Earlier: futures, multipliers, off-grid limit prices, fractional quantity rejected before any process starts; unported fee branches unsupported; worker refuses non-GTC limits, unknown order types and market orders carrying a limit; a limit scenario without a named convention is refused by the reference |
-| 9 Version drift | Engine version, dataset and assumption changes each change the experiment key; formatting-only changes do not; batch 2: conservative vs optimistic native runs are different experiments; result hashes distinguish which limit order filled |
+| 8 Capability mismatch | Batch 5: day/IOC market orders, IOC stops, day stop-limits, undefined time-in-force values and orders that differ only in time in force are refused by validation; day orders on intraday bars are refused by the client and the worker; a day/IOC scenario without named conventions is refused by the reference. Batch 3: NautilusTrader stop-limit refused before launch with the observed reason; stops already through the market, missing/off-grid stops and mismatched price fields refused by validation. Earlier: futures, multipliers, off-grid limit prices, fractional quantity rejected before any process starts; unported fee branches unsupported; worker refuses non-GTC limits, unknown order types and market orders carrying a limit; a limit scenario without a named convention is refused by the reference |
+| 9 Version drift | Batch 5: good-til-cancelled scenarios are pinned to their baseline hashes; a day or IOC order changes the scenario hash; an unrecognised `dayExpiryModel` or `iocModel` maps to `unknown` and is never comparable; the NautilusTrader DAY/IOC observation is pinned in Python. Engine version, dataset and assumption changes each change the experiment key; formatting-only changes do not; batch 2: conservative vs optimistic native runs are different experiments; result hashes distinguish which limit order filled |
 | 10 Numerical integrity | Batch 4: NautilusTrader print sizes match `compute_bar_quarter_sizes` for divisible, odd, tiny and zero volumes, and the last-print replay matches observed close-at-low and flat-bar cases; the thin-liquidity split (503 + 297, 450 + 150, one tick through) matches the real engine exactly and reproduces byte for byte; the native 10% cap matches the reference exactly; capped-versus-uncapped differences are all attributed to `barLiquidityConvention`; a split that no declared assumption explains is shown to be unexplained; schedules that a cap would turn into short sales are refused before any engine runs. Batch 3: touch-at-stop never fills better than the stop and always inside the bar (swept); no stop-limit convention fills worse than its limit, and only the optimistic one can fill outside the bar (swept); LEAN stop parity cases; the NautilusTrader stop-limit range violation is pinned in Python. Earlier: 1%-of-trade-value cap below minimum, INR vs USD, maker/taker and base/quote currency fees, per-currency cash comparison; batch 2: limit price protection swept over 8,721 bar shapes, touch-convention gap fills pinned, price-grid validation, limit fills worse than their limit fail the NautilusTrader run, a limit fill matching no scheduled limit fails it |
 
 Validation commands run for this batch are listed in the pull request under "Checks actually run".
-The five real-engine tests (three for batches 1–2, one stop-market ladder for batch 3, one thin-liquidity scenario for batch 4) run against NautilusTrader only when `MERIDIAN_NAUTILUS_PYTHON` is set;
+The six real-engine tests (three for batches 1–2, one stop-market ladder for batch 3, one thin-liquidity scenario for batch 4, one time-in-force ladder for batch 5) run against NautilusTrader only when `MERIDIAN_NAUTILUS_PYTHON` is set;
 otherwise they log that the real-engine path was **not** exercised. Standard CI does not install
 NautilusTrader, so CI covers the unavailable path and all fake-runner tests only.
 
 ## 12. Known limitations
 
 - Scenarios are single-instrument, single-currency, cash-account, daily or minute bars, market and
-  good-til-cancelled limit, stop-market and stop-limit orders, flat per-unit commission. No day or
-  IOC time in force (#41), no stops already through the market at submission. NautilusTrader runs
+  good-til-cancelled limit, stop-market and stop-limit orders, flat per-unit commission. Day limit
+  and stop-market orders and IOC limit orders since batch 5 (§5d), day orders on one-bar-per-session
+  scenarios only; no good-til-date (#44), fill-or-kill or auction time in force; no stops already
+  through the market at submission. NautilusTrader runs
   no stop-limit orders (#40). The native adapter supports USD only (legacy single account).
 - Batch 4: liquidity conventions cover market orders. A native participation cap is refused with
   limit or stop orders. NautilusTrader limit and stop orders larger than a quarter of a bar's volume
@@ -697,6 +837,9 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 - Financial review that LEAN's fee models are acceptable as *modelled* broker costs and that the
   unsupported branches are the right refusals.
 - Operator acceptance of the CLI workflow and exit-code semantics.
+- Batch 5: financial review of the day and IOC conventions in §5d, of the adapter cancelling
+  NautilusTrader DAY orders itself rather than leaving them to the venue, and a decision on reporting
+  the venue behaviour upstream (#46).
 - Batch 4: financial review of the liquidity conventions in §5c, including the shared per-bar
   participation budget the reference now mirrors (finding 3, #43).
 - Batch 3: financial review of the stop conventions in §5b, and whether the NautilusTrader stop-limit
@@ -709,9 +852,10 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 1. Fee schedules in backtest presets and the workstation (#7, #12), plus IBKR futures and crypto
    exchange schedules (#29, #30), plus broker-cost comparison (#31).
 2. LEAN market-hours and symbol-properties as attributed Security Master reference observations (#5, #6).
-3. Day/IOC time in force (#41), characterise NautilusTrader stop-limit (#40) and oversized limit and
-   stop fills (#42), then L2 book scenarios through the worker for matching-engine comparison (#9).
-   Participation-limited market fills (#38) shipped in batch 4.
+3. Characterise NautilusTrader stop-limit (#40) and oversized limit and stop fills (#42), then L2
+   book scenarios through the worker for matching-engine comparison (#9). Participation-limited
+   market fills (#38) shipped in batch 4; day and IOC time in force (#41) shipped in batch 5, with
+   good-til-date (#44) the natural follow-on once the native engine has a GTD time in force.
 4. Indicator registry over Skender, then selective LEAN indicator ports with upstream tests (#21, #20).
 ## December 11 assessment and implementation
 

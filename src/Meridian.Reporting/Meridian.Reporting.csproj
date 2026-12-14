@@ -15,5 +15,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <!-- Only the reporting reader may supply the full retained journal projection. -->
+    <InternalsVisibleTo Include="Meridian.Reporting.ReadModels" />
   </ItemGroup>
 </Project>

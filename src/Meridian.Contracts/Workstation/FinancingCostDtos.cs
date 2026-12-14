@@ -102,7 +102,39 @@ public sealed record FinancingCostCurrencyDto(
     decimal? UnclassifiedBasis = null,
     int UnclassifiedEventCount = default,
     DateOnly? FirstEventDate = null,
-    DateOnly? LastEventDate = null);
+    DateOnly? LastEventDate = null)
+{
+    /// <summary>Optional drill-through from the same statement read as the totals.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FinancingEventEvidenceDto? Evidence { get; init; }
+}
+
+/// <summary>
+/// Exact signed amounts for the entire account, currency and date selection as invariant decimal
+/// strings. A missing basis total means no events on that basis. Events are the latest 50 by
+/// effective instant. Compare the list length with the sum of the parent row's three event counts
+/// to detect truncation independently of provider paging completeness.
+/// </summary>
+public sealed record FinancingEventEvidenceDto(
+    string? ChargedNet,
+    string? AccruedNotCharged,
+    string? UnclassifiedBasis,
+    IReadOnlyList<FinancingEventDto> Events);
+
+/// <summary>
+/// One retained observation. Only Charged contributes to charged net. Accrued and Unclassified
+/// contribute to their own totals. The event identifier may be absent or repeated. EvidencePath
+/// identifies the contributing statement relative to the data root.
+/// </summary>
+public sealed record FinancingEventDto(
+    string? EventId,
+    string Kind,
+    string Basis,
+    string? Symbol,
+    string SignedAmount,
+    DateTimeOffset EffectiveAtUtc,
+    DateTimeOffset RetainedAtUtc,
+    string EvidencePath);
 
 /// <summary>
 /// A provider-reported borrow position from the account's most recent retained statement. The rate

@@ -66,6 +66,10 @@ public static class ReportAmountBindingBuilder
             .Select(static mapping => mapping.JournalEntryId).ToHashSet();
         var cashActivity = statements.LineMappings.Where(mapping => cashActivityJournals.Contains(mapping.JournalEntryId)).ToArray();
         var pnlActivity = statements.LineMappings.Where(static mapping => mapping.ProfitAndLossRowKey is not null).ToArray();
+        ILookup<Guid, int>? journalPositions = null;
+        string? lastCapitalKey = null;
+        LedgerStatementControlLineMapping[] lastMovements = [];
+
         foreach (var row in statements.Rows)
         {
             var matches = (row.Statement switch
@@ -92,7 +96,7 @@ public static class ReportAmountBindingBuilder
                 "Cash Bridge" when row.RowKey == "exchange-rate-effects" => cashRows.Where(map => statements.Definition.CashFxRevaluationJournalIds.Contains(map.JournalEntryId)),
                 "Cash Bridge" => cashActivity,
                 "Partners' Capital" when row.RowKey == "ending-capital" => statements.LineMappings.Where(static map => map.AccountType is LedgerAccountType.Equity or LedgerAccountType.Revenue or LedgerAccountType.Expense),
-                "Partners' Capital" when capitalMappings.Contains(row.RowKey) => RelatedCapitalInputs(row, capitalMappings[row.RowKey], statements.LineMappings),
+                "Partners' Capital" when capitalMappings.Contains(row.RowKey) => RelatedCapitalInputs(row),
                 "Partners' Capital" => statements.LineMappings.Where(static map => map.AccountType is LedgerAccountType.Revenue or LedgerAccountType.Expense),
                 "Agreement Controls" => statements.LineMappings,
                 _ => []
@@ -107,6 +111,38 @@ public static class ReportAmountBindingBuilder
             result.Add(new(identity, label, row.Amount, statements.Currency,
                 snapshot.Scope, matches.Select(static map => map.JournalEntryId).Distinct().ToArray(),
                 matches.Select(static map => map.LedgerEntryId).ToArray()));
+        }
+
+        IEnumerable<LedgerStatementControlLineMapping> RelatedCapitalInputs(LedgerStatementControlRow row)
+        {
+            var accountLines = capitalMappings[row.RowKey];
+            if (row.Measure == "Opening")
+                return accountLines.Where(static map => map.IsOpening);
+            if (row.Measure == "Closing")
+                return accountLines;
+
+            // Adjacent movement measures share support. Keep just one selection, since a
+            // joint journal can support many investors and includes every counterpart line.
+            if (lastCapitalKey != row.RowKey)
+            {
+                if (!accountLines.Any(static map => !map.IsOpening))
+                    return [];
+
+                journalPositions ??= Enumerable.Range(0, statements.LineMappings.Count)
+                    .ToLookup(index => statements.LineMappings[index].JournalEntryId);
+
+                // Restore population order even if a counterpart precedes the capital line
+                // or lines from multiple journals are interleaved.
+                lastMovements = accountLines.Where(static map => !map.IsOpening)
+                    .Select(static map => map.JournalEntryId)
+                    .Distinct()
+                    .SelectMany(id => journalPositions[id])
+                    .Order()
+                    .Select(index => statements.LineMappings[index])
+                    .ToArray();
+                lastCapitalKey = row.RowKey;
+            }
+            return lastMovements;
         }
     }
 
@@ -153,18 +189,6 @@ public static class ReportAmountBindingBuilder
     public static string ComparativeIdentity(ReportAmountStatementRowDto current, Guid priorPeriodId)
         => StatementRowIdentity(new LedgerStatementControlRow(current.Statement, current.RowKey, "", current.Measure, 0m),
             new LedgerStatementComparisonDefinition(priorPeriodId, default, default, 0, "", []));
-
-    private static IEnumerable<LedgerStatementControlLineMapping> RelatedCapitalInputs(
-        LedgerStatementControlRow row, IEnumerable<LedgerStatementControlLineMapping> accountLines,
-        IReadOnlyList<LedgerStatementControlLineMapping> population)
-    {
-        if (row.Measure == "Opening")
-            return accountLines.Where(static map => map.IsOpening);
-        if (row.Measure == "Closing")
-            return accountLines;
-        var journalIds = accountLines.Where(static map => !map.IsOpening).Select(static map => map.JournalEntryId).ToHashSet();
-        return population.Where(map => journalIds.Contains(map.JournalEntryId));
-    }
 
     public static bool MatchesRetained(ReportingLedgerPopulationSnapshot snapshot)
         => TryReplayRetained(snapshot, out _);

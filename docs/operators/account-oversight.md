@@ -107,6 +107,23 @@ snapshot instead, the lock stays and the banner states that your decision was no
 When Security Master is not configured, close-price routes report unavailability rather than
 empty history.
 
+When a line reports no supported retained source observations, open **Maintain pricing sources**
+and load the security. Below the source hierarchy, **Source prices and selection preview** lets an
+operator with Modify Security Master permission retain a dated source observation with an
+explicit quote unit and optional quotation evidence (basis, status, settlement date and basis).
+Observations are never replaced: a different value for the same source and time is refused, and
+after an uncertain write only the unchanged observation can be retried. **Load latest
+observations** lists each source's latest observation and whether this account's hierarchy
+consults it. **Evaluate and retain selection receipt** applies the hierarchy in force at an
+explicit UTC pricing cutoff (and optional knowledge cutoff) and shows the selected source, price,
+unit, freshness or stale fallback, hierarchy version and deviation of every comparable source.
+Each evaluation retains a receipt that **Replay retained selection** returns unchanged. When
+nothing qualifies, the panel shows the server's reason; a host without a pricing store says so.
+The preview neither prepares nor approves a close price; prepare a close-price input at the same
+cutoffs to retain it for review. The routes are `POST /api/security-master/{securityId}/raw-price`,
+`GET .../price-comparison` and `GET .../price-golden-copy?accountId=&asOf=&knownAt=` (or
+`&receiptId=` to replay).
+
 Use **Cash forecast** to import a scoped forecast handoff, inspect its opening/closing cash,
 expected and actual flows, three dates, declared FX, source reviews and factor revisions, then
 capture it explicitly. The downloadable template leaves required amounts and reviewed evidence

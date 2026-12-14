@@ -11,6 +11,15 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Storage
 
+Factor observations use the append-only table from migration 078. Every PostgreSQL writer must use
+the same schema and per-security transaction lock. Deploy all writers together. The recording stamp
+is the database clock or one microsecond after the previous stamp, whichever is later. Tied historical
+rows keep their UUID order. The recovery query reads a page and looks up the previous observation per
+effective date, including predecessors outside the page. Exception inserts share the queue transaction
+lock from migration 077 and match the category, security and event UUID suffix even for closed cases.
+No schema migration is required. Page sizes bound returned rows, not the cost of sorting one security's
+history or locating cases by suffix. Measure these queries before adding indexes.
+
 Archive audit verification streams one captured chain-log generation instead of materializing
 the entire log before checking its first entry. It retains every source-file, entry-hash and
 predecessor check, preserves first-failure evidence, and treats requested cancellation as an

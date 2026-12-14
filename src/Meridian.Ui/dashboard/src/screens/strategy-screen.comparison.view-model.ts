@@ -1,10 +1,11 @@
 // Strategy run comparison (UX Phase E). Split out of strategy-screen.view-model.ts as it was touched:
 // the selection rule for compare and diff, and the overlay model for the selected runs' equity and
 // drawdown. Pure functions only; the view model owns state and requests.
+import { parseExactDecimal } from "@/lib/exact-decimal";
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
 import { formatText } from "@/screens/strategy-screen.formatters";
 import type { PromoteState, StrategyCommand, StrategyCommandState } from "@/screens/strategy-screen.view-model";
-import type { EquityCurvePoint, StrategyRunRecord } from "@/types";
+import type { EquityCurvePoint, RunComparisonRow, StrategyRunRecord } from "@/types";
 
 /** Compare holds at most this many runs. Diff stays two-run. */
 export const RUN_COMPARE_MAX = 4;
@@ -31,99 +32,205 @@ export interface RunCurveInput {
   label: string;
   points: readonly EquityCurvePoint[] | null;
   error: string | null;
+  comparison?: RunComparisonRow;
 }
 
 export interface RunComparisonSeries {
   runId: string;
   label: string;
   points: number[];
+  slot: number;
+}
+
+export interface WindowPoint {
+  observed: string;
+  index: number;
+  drawdown: number;
+  peakIndex: number;
+}
+
+export interface WindowPath {
+  runId: string;
+  label: string;
+  comparison?: RunComparisonRow;
+  values: WindowPoint[];
+  carries: number;
+  decline: { peak: number; trough: number; recovery: number | null } | null;
 }
 
 export interface RunComparisonOverlay {
-  /** Dates on the shared axis (YYYY-MM-DD). */
+  /** All alignment dates. Plot indices and episode indices refer to this axis. */
+  days: string[];
+  paths: WindowPath[];
+  plotted: number[];
   labels: string[];
-  /** Equity rebased to 100 at the start of the shared window. */
   equity: RunComparisonSeries[];
-  /** Drawdown from each run's peak within the window, in percent (≤ 0). */
   drawdown: RunComparisonSeries[];
   window: { start: string; end: string };
-  /** Runs left out of the charts, with the reason, e.g. "Run B: equity curve unavailable". */
   omitted: string[];
   equityTable: ChartAccessibleData;
   drawdownTable: ChartAccessibleData;
 }
 
-/** At most this many dates are drawn; longer windows are sampled evenly, always keeping both ends. */
 export const RUN_OVERLAY_MAX_POINTS = 120;
 
-function dayOf(value: string): string {
-  return value.slice(0, 10);
+interface Observation { day: string; equity: number }
+
+function readCurve(input: RunCurveInput): Observation[] | string {
+  if (input.error === "identity") return "curve identity mismatch";
+  if (input.error === "denied") return "access denied";
+  if (input.error) return "equity curve unavailable";
+  if (!input.points || input.points.length < 2) return "fewer than two equity points";
+
+  // DateOnly on the wire. Accept legacy midnight timestamps without shifting calendar days.
+  const points: Observation[] = [];
+  for (const point of input.points) {
+    const date = point?.date;
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T00:00:00(?:\.0+)?Z)?$/.test(date)
+      || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date.slice(0, 10)) {
+      return "invalid observation date";
+    }
+    if (!Number.isFinite(point.totalEquity)) return "missing or invalid equity";
+    points.push({ day: date.slice(0, 10), equity: point.totalEquity });
+  }
+  points.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
+  if (points.some((point, i) => point.day === points[i - 1]?.day)) return "duplicate observation date";
+  return points;
 }
 
-/**
- * Aligns the selected runs on one date axis for overlay charts. Runs cover different periods, so
- * the charts show only the dates every drawn run shares (latest start to earliest end). Each run's
- * value on a date is its last recorded value on or before it; equity is rebased to 100 at the
- * window start and drawdown is measured from the run's peak inside the window. With fewer than two
- * drawable runs or no shared dates it returns the reason instead.
- */
+function openingIndex(points: Observation[], start: string) {
+  let i = 0;
+  while (i + 1 < points.length && points[i + 1]!.day <= start) i++;
+  return i;
+}
+
+// Compare ratios using the decimal representations available from the JSON client.
+// Rounding two ratios separately can move a tied loss to a later, unrecovered episode.
+function isDeeper(equity: number, peak: number, worstEquity: number, worstPeak: number) {
+  if (peak === worstPeak) return equity < worstEquity;
+  const a = parseExactDecimal(equity)!;
+  const b = parseExactDecimal(peak)!;
+  const c = parseExactDecimal(worstEquity)!;
+  const d = parseExactDecimal(worstPeak)!;
+  const left = (a.negative ? -a.units : a.units) * d.units * 10n ** BigInt(c.scale + b.scale);
+  const right = (c.negative ? -c.units : c.units) * b.units * 10n ** BigInt(a.scale + d.scale);
+  return left < right;
+}
+
+// Compare only within a run. Cash and the service's whole-run drawdown are different measures.
+function align(input: RunCurveInput, points: Observation[], days: string[]): WindowPath {
+  let cursor = openingIndex(points, days[0]!);
+  const base = points[cursor]!.equity;
+  let peak = base;
+  let peakIndex = 0;
+  let trough = 0;
+  let worstEquity = base;
+  let worstPeak = base;
+  let carries = 0;
+  const values = days.map((day, i) => {
+    if (cursor + 1 < points.length && points[cursor + 1]!.day === day) cursor++;
+    const { day: observed, equity } = points[cursor]!;
+    if (observed !== day) carries++;
+    // Keep the last actual high before the first deepest decline. A carry cannot reset it.
+    if (observed === day && equity >= peak) {
+      peak = equity;
+      peakIndex = i;
+    }
+    const drawdown = ((equity - peak) / peak) * 100;
+    if (observed === day && equity < peak && isDeeper(equity, peak, worstEquity, worstPeak)) {
+      worstEquity = equity;
+      worstPeak = peak;
+      trough = i;
+    }
+    return { observed, index: (equity / base) * 100, drawdown, peakIndex };
+  });
+  const recovery = values.findIndex((value, i) => i > trough && value.drawdown === 0);
+  return {
+    runId: input.runId, label: input.label, comparison: input.comparison, values, carries,
+    decline: trough === 0 ? null : { peak: values[trough]!.peakIndex, trough, recovery: recovery < 0 ? null : recovery }
+  };
+}
+
+/** Preserve both ends, index extrema and the worst episode of each of at most four runs. */
+function plotIndices(days: string[], paths: WindowPath[]) {
+  const indices = days.map((_, i) => i);
+  if (days.length <= RUN_OVERLAY_MAX_POINTS) return indices;
+  const keep = new Set([0, days.length - 1]);
+  for (const { values, decline } of paths) {
+    let low = 0;
+    let high = 0;
+    values.forEach((v, i) => {
+      if (v.index < values[low]!.index) low = i;
+      if (v.index > values[high]!.index) high = i;
+    });
+    keep.add(low).add(high);
+    if (decline) {
+      keep.add(decline.peak).add(decline.trough);
+      if (decline.recovery !== null) keep.add(decline.recovery);
+    }
+  }
+  const rest = indices.filter((i) => !keep.has(i));
+  const slots = RUN_OVERLAY_MAX_POINTS - keep.size;
+  for (let i = 0; i < slots; i++) keep.add(rest[Math.floor((i + 0.5) * rest.length / slots)]!);
+  return [...keep].sort((a, b) => a - b);
+}
+
 export function buildRunComparisonOverlay(inputs: readonly RunCurveInput[]): RunComparisonOverlay | { unavailable: string; omitted: string[] } {
   const omitted: string[] = [];
-  const runs = inputs.flatMap((input) => {
-    const points = (input.points ?? [])
-      .filter((point) => Number.isFinite(point.totalEquity) && Number.isFinite(Date.parse(point.date)))
-      .map((point) => ({ day: dayOf(point.date), equity: point.totalEquity }))
-      .sort((left, right) => left.day.localeCompare(right.day));
-    if (input.error || points.length < 2) {
-      omitted.push(`${input.label}: ${input.error ? "equity curve unavailable" : "fewer than two equity points"}`);
-      return [];
-    }
-    return [{ ...input, points }];
+  let runs = inputs.flatMap((input) => {
+    const points = readCurve(input);
+    if (typeof points !== "string") return [{ input, points }];
+    omitted.push(`${input.label}: ${points}`);
+    return [];
   });
-  if (runs.length < 2) return { unavailable: "Select at least two runs with retained equity curves to overlay them.", omitted };
-  const start = runs.map((run) => run.points[0]!.day).sort().at(-1)!;
-  const end = runs.map((run) => run.points.at(-1)!.day).sort()[0]!;
-  if (start > end) return { unavailable: "The selected runs share no dates, so their curves cannot be overlaid.", omitted };
 
-  const allDays = [...new Set(runs.flatMap((run) => run.points.map((point) => point.day)))].filter((day) => day >= start && day <= end).sort();
-  const days = allDays.length <= RUN_OVERLAY_MAX_POINTS
-    ? allDays
-    : Array.from({ length: RUN_OVERLAY_MAX_POINTS }, (_, slot) => allDays[Math.round((slot * (allDays.length - 1)) / (RUN_OVERLAY_MAX_POINTS - 1))]!);
-
-  const equity: RunComparisonSeries[] = [];
-  const drawdown: RunComparisonSeries[] = [];
-  for (const run of runs) {
-    let cursor = 0;
-    const values = days.map((day) => {
-      while (cursor + 1 < run.points.length && run.points[cursor + 1]!.day <= day) cursor += 1;
-      return run.points[cursor]!.equity;
+  const bounds = () => ({
+    start: runs.map(({ points }) => points[0]!.day).sort().at(-1)!,
+    end: runs.map(({ points }) => points.at(-1)!.day).sort()[0]!
+  });
+  // A rejected short series must not continue to constrain the usable window.
+  while (runs.length >= 2) {
+    const { start, end } = bounds();
+    if (start > end) return { unavailable: "The selected runs share no dates, so their curves cannot be overlaid.", omitted };
+    const eligible = runs.filter(({ input, points }) => {
+      const opening = openingIndex(points, start);
+      if (start < end && points[opening]!.day < start && points[opening + 1]!.day > end) {
+        omitted.push(`${input.label}: no observations inside the shared window`);
+        return false;
+      }
+      if (points[opening]!.equity > 0) return true;
+      omitted.push(`${input.label}: equity at the window start is not positive`);
+      return false;
     });
-    const base = values[0]!;
-    if (!(base > 0)) {
-      omitted.push(`${run.label}: equity at the window start is not positive`);
-      continue;
-    }
-    const rebased = values.map((value) => (value / base) * 100);
-    let peak = Number.NEGATIVE_INFINITY;
-    const dd = rebased.map((value) => { peak = Math.max(peak, value); return (value / peak - 1) * 100; });
-    equity.push({ runId: run.runId, label: run.label, points: rebased });
-    drawdown.push({ runId: run.runId, label: run.label, points: dd });
+    if (eligible.length === runs.length) break;
+    runs = eligible;
   }
-  if (equity.length < 2) return { unavailable: "Select at least two runs with retained equity curves to overlay them.", omitted };
+  if (runs.length < 2) return { unavailable: "Select at least two runs with retained equity curves to overlay them.", omitted };
+  const { start, end } = bounds();
+  if (start === end) return { unavailable: "Only one shared date. Comparing changes requires at least two dates.", omitted };
 
-  const table = (series: RunComparisonSeries[], caption: string): ChartAccessibleData => ({
+  const days = [...new Set(runs.flatMap(({ points }) => points.map((point) => point.day)))].filter((day) => day >= start && day <= end).sort();
+  const paths = runs.map(({ input, points }) => align(input, points, days));
+  const plotted = plotIndices(days, paths);
+  const labels = plotted.map((i) => days[i]!);
+  const series = (field: "index" | "drawdown") => paths.map(({ runId, label, values }) => ({
+    runId, label, slot: inputs.findIndex((input) => input.runId === runId), points: plotted.map((i) => values[i]![field])
+  }));
+  const equity = series("index");
+  const drawdown = series("drawdown");
+  const table = (entries: RunComparisonSeries[], caption: string): ChartAccessibleData => ({
     caption,
-    columns: ["Date", ...series.map((entry) => entry.label)],
-    rows: days.map((day, index) => [day, ...series.map((entry) => Math.round(entry.points[index]! * 100) / 100)])
+    columns: ["Date", ...entries.map((entry) => entry.label)],
+    rows: labels.map((day, i) => [day, ...entries.map((entry, j) => {
+      const observed = paths[j]!.values[plotted[i]!]!.observed;
+      const value = Math.round(entry.points[i]! * 10000) / 10000;
+      return observed === day ? value : `${value} carried from ${observed}`;
+    })])
   });
   return {
-    labels: days,
-    equity,
-    drawdown,
-    window: { start, end },
-    omitted,
-    equityTable: table(equity, `Equity rebased to 100 on ${start}, ${start} to ${end}`),
-    drawdownTable: table(drawdown, `Drawdown from each run's peak within ${start} to ${end}, percent`)
+    days, paths, plotted, labels, equity, drawdown, window: { start, end }, omitted,
+    equityTable: table(equity, `Plotted equity rebased to 100 on ${start}, ${start} to ${end}`),
+    drawdownTable: table(drawdown, `Plotted drawdown from each run's peak within ${start} to ${end}, percent`)
   };
 }
 

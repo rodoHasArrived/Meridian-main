@@ -11,6 +11,10 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Contracts
 
+In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
+signed decimal strings for the three full-period totals and each retained event. Absent
+amounts indicate no observation on that basis. Summary-only JSON omits `Evidence`.
+
 `FixedIncome/BondPortfolioWorkflowDtos.cs` adds opt-in combined rate/spread stress and optional
 native-currency comparison/attribution evidence. `IncludeCombinedRateSpread=false` is omitted
 from JSON, and absent `ScenarioAnalysis`/`RateSpreadAttribution` remain absent for old snapshots.
@@ -90,12 +94,11 @@ tenant/company scope, exact revision and canonical version, previous and propose
 coverage with an explicit `Complete`/`Partial`/`Unavailable` completeness, periods, report impact,
 optional before/after calculation receipts and typed issues. Approve and publish requests accept an
 optional `ImpactReceiptId`; omitted requests keep their previous JSON shape.
-`SecurityCashFlowReceiptDiffCalculator.Compare` (Security Master review Priority 4, C3) turns a
-retained bond receipt's Before and After calculations into a per-payment-date
-`SecurityCashFlowReceiptDiff`: old and new interest and principal, their deltas, the change
-(`Unchanged`/`Changed`/`Added`/`Removed`) and whether the date was already paid at the receipt's
-economic date. It is pure and derived on read, so the receipt's digest is unchanged. A missing or
-blocked side, differing market inputs or a non-bond class return a status and reason with no periods,
+`SecurityCashFlowReceiptDiffCalculator.Compare` derives date-level changes from retained bond and
+structured-credit calculations. Compare only `Available` results. `Timing` carries the instrument
+currency, UTC economic date, signed timing differences, knowledge cutoffs and changed observations.
+`Paid` is a legacy date flag without settlement evidence. Prefer the two accrual lists over the legacy
+summary bounds. A refusal provides a reason and no timing evidence,
 so no zero delta is implied.
 `ISecurityMasterCashFlowService.EvaluateProjectionAsync` evaluates selected terms against one frozen
 source without retaining calculation evidence. These contracts add no posting authority.

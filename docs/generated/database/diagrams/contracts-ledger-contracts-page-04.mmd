@@ -1,5 +1,71 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_CloseCalendarMilestoneDto["CloseCalendarMilestoneDto"] {
+        +int ApprovedSignOffCount
+        +string? BlockerReason
+        +int DependencyCount
+        +string DisplayName
+        +DateOnly DueDate
+        +IReadOnlyList~string~ EvidenceLinks
+        +bool IsBlocked
+        +bool IsPeriodLocked
+        +bool IsSatisfied
+        +string MilestoneId
+        +string Owner
+        +int RequiredSignOffCount
+    }
+    class Meridian_Contracts_Ledger_CloseDeadlineAdjustmentDto["CloseDeadlineAdjustmentDto"] {
+    }
+    class Meridian_Contracts_Ledger_CloseDeadlineAnchorDto["CloseDeadlineAnchorDto"] {
+    }
+    class Meridian_Contracts_Ledger_CloseDeadlineDayCountDto["CloseDeadlineDayCountDto"] {
+    }
+    class Meridian_Contracts_Ledger_CloseDeadlineRuleDto["CloseDeadlineRuleDto"] {
+        +CloseDeadlineAdjustmentDto Adjustment
+        +CloseDeadlineAnchorDto Anchor
+        +CloseDeadlineDayCountDto DayCount
+        +int OffsetDays
+        +string TaskId
+    }
+    class Meridian_Contracts_Ledger_CloseDependencyDto["CloseDependencyDto"] {
+        +string DependencyId
+        +string DependsOnTaskId
+        +string Reason
+    }
+    class Meridian_Contracts_Ledger_CloseEvidenceReviewDto["CloseEvidenceReviewDto"] {
+        +IReadOnlyList~string~ EvidenceLinks
+        +string IssueCode
+        +string Notes
+        +DateTimeOffset ReviewedAtUtc
+        +string ReviewedBy
+        +string ReviewId
+        +string? TargetId
+    }
+    class Meridian_Contracts_Ledger_CloseLedgerPeriodRequest["CloseLedgerPeriodRequest"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string ClosedBy
+        +LedgerPeriodCloseKindDto CloseKind
+        +string? Notes
+        +string RequiredSignoffRole
+        +string ToleranceProfileId
+    }
+    class Meridian_Contracts_Ledger_CloseOperatingCoverageItemDto["CloseOperatingCoverageItemDto"] {
+        +int BlockingIssueCount
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ BlockingIssues
+        +string ControlId
+        +int EvidenceCount
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Label
+        +string RequiredAction
+        +AccountingReadinessStateDto State
+    }
+    class Meridian_Contracts_Ledger_ClosePeriodLockResultDto["ClosePeriodLockResultDto"] {
+        +bool IsLocked
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ Issues
+        +VerifiedOperationOutcome Outcome
+        +ClosePeriodPlanDto? Plan
+        +OperationsTransitionResultDto? Transition
+    }
     class Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto["ClosePeriodPlanConfigurationDto"] {
         +DateTimeOffset? ConfiguredAtUtc
         +string? ConfiguredBy
@@ -599,100 +665,16 @@ classDiagram
         +string? Reason
         +Guid RequestId
     }
-    class Meridian_Contracts_Ledger_DimensionMappingProfileDto["DimensionMappingProfileDto"] {
-        +AccountingCertificationStateDto CertificationState
-        +string DisplayName
-        +LedgerDimensionSetDto ExternalDimensions
-        +LedgerDimensionSetDto MeridianDimensions
-        +string ProfileId
-        +string ProviderId
-        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
-    }
-    class Meridian_Contracts_Ledger_DraftIntercompanyProfileRepinsRequest["DraftIntercompanyProfileRepinsRequest"] {
-        +int AgreementVersion
-        +string Reason
-        +Guid RequestId
-    }
-    class Meridian_Contracts_Ledger_ExecuteAccountingRuleTestCasesRequestDto["ExecuteAccountingRuleTestCasesRequestDto"] {
-        +string Actor
-        +string? CompanyId
-        +string? CorrelationId
-        +string FundProfileId
-        +Guid? LedgerBookId
-        +string? TenantId
-        +IReadOnlyList~AccountingRuleTestCaseDto~ TestCases
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportCertificationDto["ExternalGlExportCertificationDto"] {
-        +string Actor
-        +string CertificationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +DateTimeOffset RecordedAtUtc
-        +AccountingCertificationStateDto State
-        +string Summary
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportLineDto["ExternalGlExportLineDto"] {
-        +string AccountName
-        +decimal Credit
-        +string Currency
-        +decimal Debit
-        +IReadOnlyList~string~ EvidenceLinks
-        +string ExportLineId
-        +string ExternalAccountId
-        +LedgerDimensionSetDto? ExternalDimensions
-        +string MeridianAccountCode
-        +LedgerDimensionSetDto? MeridianDimensions
-        +decimal NetAmount
-        +string ReconciliationRowId
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportPackageDto["ExternalGlExportPackageDto"] {
-        +ExternalGlExportCertificationDto? Certification
-        +string? CompanyId
-        +DateTimeOffset CreatedAtUtc
-        +string CreatedBy
-        +IReadOnlyList~string~ EvidenceLinks
-        +string ExportPackageId
-        +string FundProfileId
-        +IReadOnlyList~ExternalGlExportLineDto~ GeneratedLines
-        +IReadOnlyList~Guid~ JournalEntryIds
-        +Guid? LedgerBookId
-        +string? MappingContentHash
-        +string? MappingProfileId
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto["ExternalGlExportPackageManifestDto"] {
-        +AccountingCertificationStateDto CertificationState
-        +string? CompanyId
-        +string ContentHash
-        +string ContentType
-        +IReadOnlyList~string~ EvidenceLinks
-        +string ExportPackageId
-        +bool ExternalPostingAllowed
-        +string FileName
-        +string FundProfileId
-        +DateTimeOffset GeneratedAtUtc
-        +IReadOnlyList~ExternalGlExportLineDto~ GeneratedLines
-        +Guid? LedgerBookId
-    }
-    class Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto["ExternalGlExportReconciliationSafeguardStateDto"] {
-    }
-    class Meridian_Contracts_Ledger_ExternalGlMappingProfileDto["ExternalGlMappingProfileDto"] {
-        +IReadOnlyDictionary~string__string~ AccountMappings
-        +AccountingCertificationStateDto CertificationState
-        +ExternalGlDestination? CertifiedPostingDestination
-        +IReadOnlyList~DimensionMappingProfileDto~ DimensionMappings
-        +string DisplayName
-        +string ProfileId
-        +string ProviderId
-        +DateTimeOffset UpdatedAtUtc
-    }
-    class Meridian_Contracts_Ledger_FactorPaydownPreparationDto["FactorPaydownPreparationDto"] {
-        +IReadOnlyDictionary~string__string~ Components
-        +OpenLotFactorPaydownInstructionDto Instruction
-        +AssetLotMutationInstructionDto LotMutation
-        +string PreparationFingerprint
-        +ProjectAssetAccountingEventRequestDto ProjectRequest
-    }
+    Meridian_Contracts_Ledger_CloseCalendarMilestoneDto --> Meridian_Contracts_Ledger_CloseTaskStatusDto
+    Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAdjustmentDto
+    Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineAnchorDto
+    Meridian_Contracts_Ledger_CloseDeadlineRuleDto --> Meridian_Contracts_Ledger_CloseDeadlineDayCountDto
+    Meridian_Contracts_Ledger_ClosePeriodLockResultDto --> Meridian_Contracts_Ledger_ClosePeriodPlanDto
     Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto --> Meridian_Contracts_Ledger_ClosePlanPreparationLineageDto
     Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto --> Meridian_Contracts_Ledger_CloseTaskConfigurationDto
+    Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseCalendarMilestoneDto
+    Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseEvidenceReviewDto
+    Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseOperatingCoverageItemDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_ClosePeriodPlanConfigurationDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_ClosePostingGateDto
     Meridian_Contracts_Ledger_ClosePeriodPlanDto --> Meridian_Contracts_Ledger_CloseTaskDto
@@ -702,16 +684,19 @@ classDiagram
     Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto
     Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
     Meridian_Contracts_Ledger_ClosePlanTemplateDto --> Meridian_Contracts_Ledger_ClosePreparationHistoryDto
+    Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
     Meridian_Contracts_Ledger_ClosePlanTemplateTaskDto --> Meridian_Contracts_Ledger_CloseTaskConfigurationDto
     Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingBalanceDto
     Meridian_Contracts_Ledger_ClosePostingGateDto --> Meridian_Contracts_Ledger_ClosePostingGateStateDto
     Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto
     Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationIssueDto
     Meridian_Contracts_Ledger_ClosePreparationPreviewDto --> Meridian_Contracts_Ledger_ClosePreparationTaskDto
+    Meridian_Contracts_Ledger_ClosePreparationTaskDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
     Meridian_Contracts_Ledger_ClosePreparationTaskDto --> Meridian_Contracts_Ledger_CloseTaskDependencyConfigurationDto
     Meridian_Contracts_Ledger_ClosePreparationTaskDto --> Meridian_Contracts_Ledger_CloseTaskSignOffRequirementConfigurationDto
     Meridian_Contracts_Ledger_CloseTaskConfigurationDto --> Meridian_Contracts_Ledger_CloseTaskDependencyConfigurationDto
     Meridian_Contracts_Ledger_CloseTaskConfigurationDto --> Meridian_Contracts_Ledger_CloseTaskSignOffRequirementConfigurationDto
+    Meridian_Contracts_Ledger_CloseTaskDto --> Meridian_Contracts_Ledger_CloseDependencyDto
     Meridian_Contracts_Ledger_CloseTaskDto --> Meridian_Contracts_Ledger_CloseSignOffDto
     Meridian_Contracts_Ledger_CloseTaskDto --> Meridian_Contracts_Ledger_CloseSignOffRequirementDto
     Meridian_Contracts_Ledger_CloseTaskDto --> Meridian_Contracts_Ledger_CloseTaskStatusDto
@@ -743,9 +728,3 @@ classDiagram
     Meridian_Contracts_Ledger_ConsolidationViewDto --> Meridian_Contracts_Ledger_ConsolidationDraftSummaryDto
     Meridian_Contracts_Ledger_ConsolidationViewDto --> Meridian_Contracts_Ledger_ConsolidationMatchDto
     Meridian_Contracts_Ledger_ConsolidationViewDto --> Meridian_Contracts_Ledger_ConsolidationRequestDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
-    Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
-    Meridian_Contracts_Ledger_ExternalGlMappingProfileDto --> Meridian_Contracts_Ledger_DimensionMappingProfileDto

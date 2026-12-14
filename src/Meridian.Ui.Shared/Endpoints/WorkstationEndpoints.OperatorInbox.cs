@@ -1,6 +1,8 @@
 using System.Globalization;
 using Meridian.Application.Monitoring;
+using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Meridian.Strategies.Models;
@@ -48,7 +50,12 @@ public static partial class WorkstationEndpoints
 
         if (CanViewReconciliationBreakQueue(context))
         {
-            await AddReconciliationBreakWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
+            await AddReconciliationBreakWorkItemsAsync(context, fundAccountId, workItems, asOf).ConfigureAwait(false);
+        }
+
+        if (HasRunReviewInboxPermission(context))
+        {
+            await AddDiscoveryMonitorWorkItemsAsync(context, workItems).ConfigureAwait(false);
         }
 
         var operatorInbox = context.RequestServices.GetService<IOperatorInboxService>();
@@ -63,6 +70,7 @@ public static partial class WorkstationEndpoints
         PreferCanonicalReconciliationBreakWorkItems(workItems);
 
         var items = workItems
+            .Where(item => !fundAccountId.HasValue || !item.FundAccountId.HasValue || item.FundAccountId == fundAccountId)
             .GroupBy(static item => item.WorkItemId, StringComparer.OrdinalIgnoreCase)
             .Select(static group => group
                 .OrderByDescending(static item => item.Tone)
@@ -201,6 +209,72 @@ public static partial class WorkstationEndpoints
         }
     }
 
+    /// <summary>
+    /// Saved discovery screens of the caller's tenant and company whose recent runs changed the
+    /// shortlist, could not read a previously shortlisted candidate, or failed, and have not been
+    /// reviewed. Strategy-view callers may read saved screens, so they receive these. The item
+    /// points at the screen; it never proposes an order.
+    /// </summary>
+    private static async Task AddDiscoveryMonitorWorkItemsAsync(HttpContext context, List<OperatorWorkItemDto> workItems)
+    {
+        if (context.RequestServices.GetService<StrategyBuilderDiscoveryStore>() is not { } store)
+            return;
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        if (!tenant.HasTenantScope || !TenantReadPredicate.IsResolvedTenant(tenant.CompanyId))
+            return;
+
+        var scope = ResolveDesignerScope(context);
+        if (string.IsNullOrWhiteSpace(scope.TenantId) || string.IsNullOrWhiteSpace(scope.CompanyId))
+            return;
+
+        var screens = await store.ListScreensAsync(scope.TenantId, scope.CompanyId, context.RequestAborted).ConfigureAwait(false);
+        foreach (var saved in screens)
+        {
+            if (BuildDiscoveryMonitorWorkItem(saved) is { } item)
+                workItems.Add(item);
+        }
+    }
+
+    internal static OperatorWorkItemDto? BuildDiscoveryMonitorWorkItem(StrategyBuilderDiscoverySavedScreen saved)
+    {
+        var pending = StrategyBuilderDiscoveryStore.AwaitingReview(saved);
+        if (pending.Count == 0)
+            return null;
+
+        var newest = pending[0];
+        var entered = pending.Where(e => !e.FirstRun).SelectMany(e => e.Entered).Select(c => c.Symbol).Distinct(StringComparer.Ordinal).ToArray();
+        var left = pending.SelectMany(e => e.Left).Select(c => c.Symbol).Distinct(StringComparer.Ordinal).ToArray();
+        var unresolved = pending.SelectMany(e => e.Unresolved).Select(c => c.Symbol).Distinct(StringComparer.Ordinal).ToArray();
+        var failures = pending.Count(e => e.Error is not null);
+        var incomplete = pending.Count(e => e.Error is null && !e.Complete);
+
+        var parts = new List<string>();
+        if (entered.Length > 0)
+            parts.Add($"joined: {string.Join(", ", entered.Take(6))}{(entered.Length > 6 ? $" and {entered.Length - 6} more" : "")}");
+        if (left.Length > 0)
+            parts.Add($"left: {string.Join(", ", left.Take(6))}{(left.Length > 6 ? $" and {left.Length - 6} more" : "")}");
+        if (unresolved.Length > 0)
+            parts.Add($"could not be read: {string.Join(", ", unresolved.Take(6))}");
+        if (failures > 0)
+            parts.Add(failures == 1 ? $"one run failed ({newest.Error ?? pending.First(e => e.Error is not null).Error})" : $"{failures} runs failed");
+        if (incomplete > 0)
+            parts.Add(incomplete == 1 ? "one run was incomplete" : $"{incomplete} runs were incomplete");
+
+        var membership = entered.Length + left.Length > 0;
+        return new OperatorWorkItemDto(
+            WorkItemId: BuildOperatorInboxScopedId("discovery-screen", $"{saved.ScreenId}-{newest.RanAt.UtcTicks}"),
+            Kind: OperatorWorkItemKindDto.DiscoveryMembershipChange,
+            Label: membership ? $"Discovery shortlist changed: {saved.Name}" : $"Discovery screen needs attention: {saved.Name}",
+            Detail: $"{pending.Count} unreviewed run{(pending.Count == 1 ? "" : "s")}, latest as of {newest.AsOf:yyyy-MM-dd}; {string.Join("; ", parts)}. "
+                + "Review the explanations in Strategy Builder discovery. This is research information, not an instruction to trade.",
+            Tone: OperatorWorkItemToneDto.Warning,
+            CreatedAt: newest.RanAt,
+            AuditReference: saved.ScreenId,
+            Workspace: "Strategy",
+            TargetRoute: UiApiRoutes.WorkstationStrategyBuilderDiscoverySavedScreens,
+            TargetPageTag: "StrategyShell");
+    }
+
     private static async Task AddRunReviewPacketWorkItemsAsync(
         HttpContext context,
         Guid? fundAccountId,
@@ -218,11 +292,14 @@ public static partial class WorkstationEndpoints
         {
             var scope = ResolveStrategyRunReadScope(context);
             var authorizedAccount = await ResolveAuthorizedBrokerageAccountAsync(fundAccountId, context).ConfigureAwait(false);
-            var runs = await readService
-                .GetRunsAsync(new StrategyRunHistoryQuery(Limit: 6), scope, context.RequestAborted)
-                .ConfigureAwait(false);
+            const int recentRunLimit = 6;
+            var runs = fundAccountId.HasValue
+                ? await readService.GetRunsAsync(strategyId: null, runType: null, scope: scope, ct: context.RequestAborted).ConfigureAwait(false)
+                : await readService.GetRunsAsync(new StrategyRunHistoryQuery(Limit: recentRunLimit), scope, context.RequestAborted).ConfigureAwait(false);
 
             var reviewRuns = runs
+                .Where(run => !fundAccountId.HasValue || run.FundAccountId == fundAccountId)
+                .Take(recentRunLimit)
                 .Where(ShouldSurfaceRunReviewWorkItems)
                 .OrderByDescending(GetRunReviewTimestamp)
                 .ToArray();
@@ -288,6 +365,7 @@ public static partial class WorkstationEndpoints
 
     private static async Task AddReconciliationBreakWorkItemsAsync(
         HttpContext context,
+        Guid? fundAccountId,
         List<OperatorWorkItemDto> workItems,
         DateTimeOffset asOf)
     {
@@ -306,6 +384,8 @@ public static partial class WorkstationEndpoints
                 ledgerBookId: null,
                 ct: context.RequestAborted).ConfigureAwait(false);
             workItems.AddRange(reconciliationBreaks
+                .Where(item => !fundAccountId.HasValue || string.IsNullOrWhiteSpace(item.FundAccountId) ||
+                    Guid.TryParse(item.FundAccountId, out var owner) && owner == fundAccountId)
                 .Where(static item => item.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview)
                 .Select(MapReconciliationBreakWorkItem));
         }

@@ -7,6 +7,7 @@ import { accountingPayload } from "@/scenarios/accounting-payload";
 import { ApprovalInboxScreen } from "@/screens/finance-standard-pages-screen";
 import { ReconciliationQueueSummaryCard } from "@/screens/accounting-screen.operations-panels";
 import { buildReconciliationQueuePanelViewState } from "@/screens/accounting-screen.reconciliation.view-model";
+import normalJournal from "@/test/fixtures/manual-journal-workbench.json";
 import { requireFirst } from "@/test/fixtures";
 import { renderWithRouter } from "@/test/render";
 import { installScenario } from "@/test/scenarios";
@@ -52,8 +53,17 @@ describe("shared accounting scenarios", () => {
     expect(workbench.ledgerBooks.map((book) => book.baseCurrency)).toEqual(["EUR"]);
     expect(JSON.stringify(workbench)).not.toContain("\"USD\"");
 
-    installScenario("accounting.normal");
-    const normal = await getManualJournalEntryWorkbench({ fundProfileId: "default-fund" });
+    const normalScenario = getScenario("accounting.normal");
+    const { fundProfileId } = normalJournal;
+    installScenario({
+      ...normalScenario,
+      responses: [...normalScenario.responses, {
+        method: "GET", path: `${WORKSTATION_API_ENDPOINTS.manualJournalEntryWorkbench}?fundProfileId=${fundProfileId}`,
+        response: { status: 200, body: normalJournal }
+      }]
+    });
+    const normal = await getManualJournalEntryWorkbench({ fundProfileId });
+    expect(normal.fundProfileId).toBe(fundProfileId);
     expect(normal.drafts.some((item) => item.currency === "EUR")).toBe(false);
   });
 

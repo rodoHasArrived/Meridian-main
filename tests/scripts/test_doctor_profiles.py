@@ -502,6 +502,10 @@ if [[ "$1" == --version ]]; then printf '11.6.0\\n'; elif [[ " $* " == *" ci "* 
         self.shim("actionlint", "printf '1.7.12\\n'\n")
         self.shim("promtool", "exit 0\n")
         self.shim("docker-compose", "printf 'Docker Compose version v2.39.4\\n'\n")
+        installer = self.root / "scripts/dev/install-git-hooks.sh"
+        installer.parent.mkdir(parents=True, exist_ok=True)
+        installer.write_text('printf "install-hooks %s\\n" "$#" >> "$DOCTOR_TEST_LOG"\n'
+                             'exit "${DOCTOR_TEST_HOOK_EXIT:-0}"\n', encoding="utf-8")
 
     def shim(self, tool: str, source: str) -> None:
         target = self.bin / tool
@@ -515,10 +519,12 @@ if [[ "$1" == --version ]]; then printf '11.6.0\\n'; elif [[ " $* " == *" ci "* 
         calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
         return result, calls
 
-    def run_setup(self, *flags, **updates):
+    def run_setup(self, *flags, strict=True, **updates):
         environment = {**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""), "DOCTOR_TEST_LOG": str(self.log)}
         environment.update(updates)
-        args = [self.bash, "scripts/ai/setup.sh", "--strict", "--no-install-dotnet", "--skip-ai-helper", "--skip-context", "--skip-config", *flags]
+        args = [self.bash, "scripts/ai/setup.sh", "--no-install-dotnet", "--skip-ai-helper", "--skip-context", "--skip-config", *flags]
+        if strict:
+            args.append("--strict")
         result = subprocess.run(args, cwd=self.root, env=environment, text=True, capture_output=True, timeout=20)
         calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
         return result, calls
@@ -587,6 +593,15 @@ exit 99
                 elif lane == "quality-gate":
                     install = next(index for index, line in enumerate(calls) if line.startswith("npm --prefix"))
                     self.assertLess(install, write, calls)
+
+    def test_setup_attempts_hooks_without_force_and_respects_strict_mode(self) -> None:
+        for strict in (False, True):
+            with self.subTest(strict=strict):
+                self.log.unlink(missing_ok=True)
+                result, calls = self.run_setup("--skip-restore", "--skip-node", strict=strict, DOCTOR_TEST_HOOK_EXIT="2")
+                self.assertEqual([line for line in calls if line.startswith("install-hooks")], ["install-hooks 0"])
+                self.assertEqual(result.returncode, 1 if strict else 0, result.stdout + result.stderr)
+                self.assertIn("Failed: Install Meridian Git hooks", result.stderr)
 
     def test_setup_skip_node_does_not_require_node_or_python_extras(self) -> None:
         result, calls = self.run_setup("--skip-node", DOCTOR_TEST_MISSING_TOOLS="node,npm", DOCTOR_TEST_MISSING_PACKAGE="Pillow", DOCTOR_TEST_RESTORE_EXIT="0")

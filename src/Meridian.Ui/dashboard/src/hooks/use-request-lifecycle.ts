@@ -125,6 +125,8 @@ export function useRequestLifecycle({
     }
   }));
 
+  const initialStatus = useRef(status);
+
   const isCurrentVersion = useCallback((version: number) => (
     mountedRef.current && versionRef.current === version
   ), []);
@@ -180,13 +182,18 @@ export function useRequestLifecycle({
     }
   }, [abortedMessage, clearScheduledRetry]);
 
-  const invalidate = useCallback(() => {
+  const invalidate = useCallback(({ resetStatus = false }: { resetStatus?: boolean } = {}) => {
     clearScheduledRetry();
     versionRef.current += 1;
     controllerRef.current?.abort();
     controllerRef.current = null;
     inFlightRef.current = false;
     if (mountedRef.current) {
+      // A different dataset cannot inherit the previous scope's success time or error.
+      if (resetStatus) {
+        setStatus({ ...initialStatus.current, version: versionRef.current });
+        return;
+      }
       const settledAt = new Date().toISOString();
       setStatus((current) => ({
         ...current,

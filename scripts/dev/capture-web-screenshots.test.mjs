@@ -996,6 +996,33 @@ test("holdings total check flags a headline shown over rows that cannot be summe
   assert.deepEqual(mixed.conflicts, []);
 });
 
+test("holdings total check requires explicit coverage for a partial exposure and verifies the valued rows", () => {
+  const table = {
+    loadedCount: 3, total: "1275000.00", rowAmounts: ["1250000.00", "25000.00", ""], rowCurrencies: ["USD", "USD", "USD"]
+  };
+  const headline = { status: "available", value: "1275000.00", currency: "USD", coveredCount: 2, totalCount: 3 };
+  const check = (rows = {}, metric = {}) => checkHoldingsTotals([
+    holdingsCapture({ ...table, ...rows }, { ...headline, ...metric }, "$1,275,000.00")
+  ]).conflicts;
+  assert.deepEqual(check(), []);
+  assert.equal(check({}, { coveredCount: 1 }).length, 1);
+  assert.equal(check({}, { totalCount: 2 }).length, 1);
+  assert.equal(check({}, { value: "1275000.01" }).length, 1);
+  assert.equal(check({ rowAmounts: ["1250000.00", "25000.00", "invalid"] }).length, 1);
+  assert.equal(check({ rowAmounts: ["1250000.00", "25000.00", "0"] }).length, 1);
+  assert.equal(check({ rowCurrencies: ["USD", "EUR", "USD"] }).length, 1);
+  assert.equal(check({ totalCurrency: "EUR" }).length, 1);
+  assert.equal(check({}, { currency: "EUR" }).length, 1);
+});
+
+test("holdings total check preserves all 28 fractional decimal places", () => {
+  const amount = "0.1234567890123456789012345678";
+  const table = { rowAmounts: [amount, "0"], total: amount };
+  const headline = { status: "available", value: amount, currency: "USD" };
+  assert.deepEqual(checkHoldingsTotals([holdingsCapture(table, headline)]).conflicts, []);
+  assert.equal(checkHoldingsTotals([holdingsCapture(table, { ...headline, value: amount.slice(0, -1) })]).conflicts.length, 1);
+});
+
 test("holdings total check skips filtered tables and failed captures", () => {
   assert.equal(checkHoldingsTotals([holdingsCapture({ rowAmounts: ["7159"], rowCurrencies: ["USD"] })]).checkedCount, 0);
   assert.equal(checkHoldingsTotals([{ ...holdingsCapture({ rowAmounts: ["1", "2"] }), status: "failed" }]).checkedCount, 0);

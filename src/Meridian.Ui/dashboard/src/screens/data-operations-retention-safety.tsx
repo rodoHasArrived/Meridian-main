@@ -30,6 +30,8 @@ import {
   placeMarketDataPreservationHold,
   releaseMarketDataPreservationHold
 } from "@/lib/api/market-data-lifecycle.api";
+import { ArchiveIntegritySection } from "@/screens/data-operations-archive-integrity";
+import { StorageUsageSection } from "@/screens/data-operations-storage-usage";
 import { formatBytes } from "@/screens/data-operations-maintenance.view-model";
 import {
   EMPTY_HOLD_FORM,
@@ -307,6 +309,10 @@ export function MarketDataRetentionSafety() {
         </section>
 
         <DispositionReceiptsSection state={receipts} />
+
+        <ArchiveIntegritySection />
+
+        <StorageUsageSection />
       </CardContent>
     </section>
   );

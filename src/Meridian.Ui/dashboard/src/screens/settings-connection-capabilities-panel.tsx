@@ -28,7 +28,7 @@ const supportLabel: Record<ProviderCapabilitySupport, string> = {
   RefusedByConnectionMode: "Refused by the connection mode"
 };
 
-const stateLabel: Record<ProviderCapabilityConfigurationState, string> = {
+export const stateLabel: Record<ProviderCapabilityConfigurationState, string> = {
   Configured: "Set up",
   NotBound: "No binding",
   BlockedByConnectionMode: "Not routed: connection mode",
@@ -39,7 +39,7 @@ const stateLabel: Record<ProviderCapabilityConfigurationState, string> = {
 };
 
 /** Capability names arrive as PascalCase kinds; the operator reads them as words. */
-function capabilityLabel(capability: string): string {
+export function capabilityLabel(capability: string): string {
   if (capability === "PnLStream") return "P&L stream";
   const words = capability.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);

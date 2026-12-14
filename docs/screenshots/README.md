@@ -68,6 +68,15 @@ manual run. Its default is `true`, which opens a refresh PR on a per-run
 both pass, then closes older open refresh PRs. Repository rules forbid force-pushes, so a run never
 reuses an existing branch. A failure to open the refresh PR fails the job.
 
+Both web and desktop refreshes publish only from the default branch. They run
+`python build/python/cli/buildctl.py regen --fix` before proposing the validated catalog and
+reviewed generated changes together. Configure the repository secret `SCREENSHOT_PR_TOKEN` with
+a token scoped to this repository that can trigger PR workflows, such as a fine-grained personal
+access token with **Contents** and **Pull requests** read/write permissions. Publication fails
+without that secret because the default Actions token cannot trigger the required CI runs.
+Artifact-only captures and PR validation do not need this secret. Dispatching from any branch
+other than the default branch produces artifacts only.
+
 Each job retains one 14-day archive containing `captures/*.png`, `manifest.json`, and `summary.md`.
 The Actions job summary reports capture, validation, and refresh-PR outcomes, the checked-out commit,
 per-route attempts, and failures. Artifact names include the run attempt so reruns are distinguishable.

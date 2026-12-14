@@ -17,6 +17,7 @@ import {
   validateStrategyBuilderDefinition
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
+import { getResearchWorkingSets } from "@/lib/api/research-working-sets.api";
 import type {
   SecurityMasterEntry,
   StrategyBuilderBacktestResponse,
@@ -53,6 +54,10 @@ vi.mock("@/lib/api", async () => {
     validateStrategyBuilderDefinition: vi.fn()
   };
 });
+
+vi.mock("@/lib/api/research-working-sets.api", () => ({ getResearchWorkingSets: vi.fn() }));
+
+const WORKING_SET_ID = "ws-0123456789abcdef0123456789abcdef";
 
 const exampleDefinition: StrategyDefinition = {
   name: "Pair rotation",
@@ -254,6 +259,7 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validate(definition));
   vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(getResearchWorkingSets).mockResolvedValue({ complete: true, problems: [], workingSets: [] });
 });
 
 describe("StrategyBuilderScreen", () => {
@@ -323,6 +329,44 @@ describe("StrategyBuilderScreen", () => {
       expect(results.queryByRole("region", { name })).not.toBeInTheDocument();
     }
     expect(results.queryByText(/Baseline/)).not.toBeInTheDocument();
+  });
+
+  it("runs a research backtest against a sealed working set and shows the frozen data basis", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getResearchWorkingSets).mockResolvedValue({
+      complete: true, problems: [], workingSets: [{
+        workingSetId: WORKING_SET_ID, name: "pair-2024", purpose: null, symbols: ["AAA", "BBB"], from: "2024-01-02", to: "2024-01-31",
+        eventTypes: [], datasetIdentity: "c".repeat(64), partitionCount: 44, totalBytes: 4096, coveredWeekdays: 44, expectedWeekdays: 44,
+        sources: ["stooq"], usageRights: "NotEstablished", sealedBy: "researcher", sealedAtUtc: "2026-12-01T00:00:00Z",
+        isActive: true, retiredAtUtc: null, retireReason: null
+      }]
+    });
+    vi.mocked(runStrategyBuilderBacktest).mockResolvedValue({
+      ...backtestResponse,
+      workingSet: {
+        workingSetId: WORKING_SET_ID, name: "pair-2024", datasetIdentity: "c".repeat(64), sealedAtUtc: "2026-12-01T00:00:00Z",
+        verifiedAtUtc: "2026-12-13T00:00:00Z", partitionsVerified: 44, coverageGaps: [], usageRights: "NotEstablished"
+      }
+    });
+    renderScreen();
+    await loadExample(user);
+    await validationRegion().findByText("Runnable");
+
+    const basis = screen.getByLabelText("Market data the run reads");
+    await screen.findByRole("option", { name: /Working set: pair-2024/ });
+    await user.selectOptions(basis, WORKING_SET_ID);
+    await user.click(screen.getByRole("button", { name: "Use the working set's dates" }));
+    expect(screen.getByLabelText("From date")).toHaveValue("2024-01-02");
+    expect(screen.getByLabelText("To date")).toHaveValue("2024-01-31");
+    const run = screen.getByRole("button", { name: /Run research backtest/ });
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+
+    await waitFor(() => expect(runStrategyBuilderBacktest).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0]).toMatchObject({ from: "2024-01-02", to: "2024-01-31", workingSetId: WORKING_SET_ID });
+    const results = within(await screen.findByTestId("strategy-builder-backtest-results"));
+    expect(results.getByRole("heading", { name: "Data basis: working set pair-2024" })).toBeInTheDocument();
+    expect(results.getByText(/44 partitions verified/)).toBeInTheDocument();
   });
 
   async function runBacktest(user: ReturnType<typeof userEvent.setup>, response: StrategyBuilderBacktestResponse) {
@@ -768,6 +812,7 @@ describe("StrategyBuilderScreen", () => {
     await user.click(run);
     const refusal = await screen.findByText("No stored daily bars for AAA between the chosen dates.");
     expect(refusal.closest("[role=alert]")).toHaveTextContent("The backtest did not complete");
+    expect(screen.queryByTestId("strategy-builder-run-data-basis")).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Backtest decisions" })).not.toBeInTheDocument();
 
     vi.mocked(runStrategyBuilderBacktest).mockRejectedValueOnce(new ApiError({ path: "/x", status: 403 }));

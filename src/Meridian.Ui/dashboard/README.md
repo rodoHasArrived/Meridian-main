@@ -6,10 +6,23 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui/dashboard
+
+Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
+evidence. The caller specifies money or quantity. The formatter preserves the original decimal
+digits and never uses a legacy display label to recover an amount.
+
+Phase 0 regression cases run with
+`npm --prefix src/Meridian.Ui/dashboard run test -- integrity financial-value use-workstation-data.test`
+from the repository root. In fixture mode open `/workstation/portfolio?scenario=integrity.partial`
+for the unpriced holding. The other scenarios are `integrity.large`, `integrity.failed`,
+`integrity.denied`, `integrity.orders` and `integrity.quality-failed`. The test harness
+`installScenario` rejects undeclared requests by default. Its optional `expectedRequests`
+checks the method, path, query, order and count. Each `it.fails` assertion documents an
+outstanding defect and becomes a regular assertion when its numbered task lands.
 
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
 and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
@@ -183,10 +196,12 @@ scan stopped at its limit, and a load failure implies no drift-free result.
 
 `SecurityImpactPreview` shows `SecurityCashFlowDiff` (`security-cash-flow-diff.tsx`) for a retained impact
 receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previews/{receiptId}/cash-flow-diff`
-and lists each changed payment date with its accrual window, old and new interest, and interest and
-principal change; unchanged dates are hidden behind a toggle, and dates already paid at the receipt's
-economic date are marked. When the server reports the comparison unavailable (a non-bond, a missing or
-blocked calculation, or differing market inputs) the panel shows its reason and implies no change.
+and shows comparable bond and structured-credit schedules in instrument currency. Inspect the
+earlier, same-day and later changes and the first largest cumulative principal difference. Expand
+factor differences for observed inputs. Show unchanged dates to audit the full comparison.
+Payment dates provide no settlement evidence. For an unavailable comparison inspect the reason
+and raw calculations, then refresh the preview after resolving missing inputs. An older server
+without timing evidence requires an update before this panel will display comparison amounts.
 
 ## Governed security creation
 
@@ -1025,20 +1040,12 @@ Rendering (UX Phase F):
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
 
-The holdings table, the headline figures and the holding detail panel read one model,
-`lib/holdings-model.ts`, so they cannot disagree. Values the source supplies are shown
-unchanged. When the source omits them, the model derives two row figures and says so:
-
-- Market value: the last recorded value (quantity × recorded price), marked "Stale" with the
-  price date, or "no price date" when the source gave none. A mark the shared valuation policy
-  rates Current is not marked stale.
-- Weight: the holding's share of the headline total exposure, with that basis in the tooltip.
-
-A value that does not exist renders "—" with the reason as a tooltip and screen-reader text,
-never a sentence in the cell. Currency has its own column: the supplied ISO code, or USD for a
-"$" amount under the same rule the headline total uses. The line under the table restates the
-headline total. Headline aggregates are unchanged: missing or mixed denominations still
-withhold them.
+The holdings table, headline figures and holding detail panel read `lib/holdings-model.ts`.
+The portfolio source supplies the signed exact market value with quotation and multiplier
+already applied. Mark freshness appears separately. A row needs both a supplied weight
+and its basis to display a weight. Currency comes from the three-letter currency field.
+Missing figures show a dash with an explanation. The browser cannot infer dollars from a
+currency symbol or use simulated study P&L to fill gaps in holdings.
 
 The screenshot harness independently reads `[data-kpi-rendered-value]`, checks it
 against the registry display annotation, then compares KPI ID + applied scope across
@@ -3942,6 +3949,13 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   validation findings and `warnings`, like a refused backtest. A study runs as the builder's one
   request in flight, so every other command waits for it. Apply writes a sweep row's parameter
   values into the definition being edited; it does not save.
+- **Walk-forward evidence.** Both the current result and **Inspect windows** in retained
+  research use `WalkForwardAnalysis`. It charts matched training and test scores, shows
+  selected parameters and distinguishes missing tests or baselines from measured zero.
+  Each omission total holds the other selections fixed. This differs from *By period*,
+  which uses one definition instead of selecting anew on earlier training data.
+  See [coverage and interpretation](../../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence)
+  and [sealed working sets](../../../docs/operators/research-working-sets.md).
 - **By period and Combine.** `strategy-builder-portfolio-studies.tsx` adds two more study tabs.
   *By period* (`/periods`) splits the run by calendar year, quarter or month and states whether
   the result rests on one period: the result without the best period, how many periods gained,
@@ -4468,3 +4482,22 @@ Financing figures that the host reports as `null` (unmeasured run financing) ren
   shared `VALUE_STATE_LABELS.unavailable` label.
 - `SecurityChangeHistoryPanel` renders it read-only in the Security Master schedules tab, with loading,
   error and empty states. Tests: `screens/security-master-change-history.test.tsx`.
+
+### Investigate statement financing
+
+Open **Accounting → Margin Control → Financing costs by account**. Apply inclusive UTC event dates
+or leave them open. This read spans authorized accounts regardless of the shell's narrower selection.
+**Inspect events** shows the three full-window totals and the newest 50 events per account and
+currency. Inspect a statement source for retained ID, effective time, retention time and relative
+path. The connector may supply defaults. Verify the original before relying on a zero or timestamp.
+Search and group selection affect only loaded lines. Escape returns to the row. Narrow the period
+to see older activity. Even one day may be truncated. Incomplete provider paging is a separate warning.
+
+**Inspect fees** starts at the check's symbol and latest charged fee day. The fee check uses a
+magnitude while events retain cash signs. Accrued and unknown-basis amounts stay outside charged
+net. Events without a currency remain individually inspectable. The browser withholds their sums.
+No ledger match, rate, certification or payment is produced.
+
+The dashboard requests `includeEvents=true` on the existing financing costs read. An older host
+may return only totals. A denied request clears the panel. Other refresh errors leave the previous
+window labelled and allow retry. See the [workflow review](../../../docs/product/reviews/financing-events-2026-12-13.md).
