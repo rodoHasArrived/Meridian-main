@@ -1,6 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ActivityLogProvider, useActivityLog } from "@/lib/activity-log/store";
 import { renderWithRouter } from "@/test/render";
 import { WorkstationUtilities } from "@/components/meridian/workstation-utilities";
 import { resetActivationProgressForTests } from "@/lib/first-run/activation";
@@ -47,6 +49,16 @@ afterEach(() => {
   apiPostJson.mockReset();
   resetActivationProgressForTests();
 });
+
+function RecordActivity({ count }: { count: number }) {
+  const { record } = useActivityLog();
+  useEffect(() => {
+    for (let index = 0; index < count; index += 1) {
+      record({ kind: "action", title: `Action ${index + 1}` });
+    }
+  }, [count, record]);
+  return null;
+}
 
 async function openUtilities() {
   const user = userEvent.setup();
@@ -138,5 +150,66 @@ describe("WorkstationUtilities", () => {
 
     expect(onOpenActivity).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Workstation utilities" })).not.toBeInTheDocument());
+  });
+
+  it("moves focus to the first reachable item when opened", async () => {
+    renderWithRouter(<WorkstationUtilities session={session} onOpenActivity={vi.fn()} />);
+    await openUtilities();
+
+    expect(screen.getByRole("button", { name: "Activity history" })).toHaveFocus();
+  });
+
+  it("skips the activity entry when layout CSS hides it on wide screens", async () => {
+    const style = document.createElement("style");
+    style.textContent = ".workstation-utilities__constrained-only { display: none; }";
+    document.head.appendChild(style);
+    try {
+      renderWithRouter(<WorkstationUtilities session={session} onOpenActivity={vi.fn()} />);
+      await openUtilities();
+
+      expect(screen.getByRole("button", { name: "Open desktop workstation" })).toHaveFocus();
+    } finally {
+      style.remove();
+    }
+  });
+
+  it("carries the unseen-activity count on its trigger for constrained layouts", async () => {
+    renderWithRouter(
+      <ActivityLogProvider storage={null}>
+        <RecordActivity count={3} />
+        <WorkstationUtilities session={session} onOpenActivity={vi.fn()} />
+      </ActivityLogProvider>
+    );
+
+    const trigger = await screen.findByRole("button", { name: "Workstation utilities, 3 new activity" });
+    expect(screen.getByTestId("workstation-utilities-unseen")).toHaveClass("workstation-utilities__constrained-only");
+    expect(trigger).toHaveTextContent("3");
+  });
+
+  it("shows no unseen-activity badge when nothing is new", () => {
+    renderWithRouter(
+      <ActivityLogProvider storage={null}>
+        <WorkstationUtilities session={session} onOpenActivity={vi.fn()} />
+      </ActivityLogProvider>
+    );
+
+    expect(screen.getByRole("button", { name: "Workstation utilities" })).toBeInTheDocument();
+    expect(screen.queryByTestId("workstation-utilities-unseen")).not.toBeInTheDocument();
+  });
+
+  it("closes when focus moves out of the disclosure", async () => {
+    renderWithRouter(
+      <>
+        <WorkstationUtilities session={session} />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    await openUtilities();
+    expect(screen.getByRole("dialog", { name: "Workstation utilities" })).toBeInTheDocument();
+
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Workstation utilities" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Workstation utilities" })).toHaveAttribute("aria-expanded", "false");
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FocusEvent } from "react";
 import { History, ListChecks, MonitorUp, SlidersHorizontal } from "lucide-react";
 import { Popover } from "@/components/ui/popover";
 import { GettingStartedSheet, useActivationProgress } from "@/features/first-run/activation-progress";
@@ -28,6 +28,22 @@ const ITEM_CLASS =
   "flex w-full items-center gap-2 rounded-[var(--radius-button)] px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-secondary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--interaction-focus)] aria-disabled:opacity-60";
 
 /**
+ * The first enabled button the operator can actually reach. Entries hidden by layout CSS (the
+ * constrained-only activity entry on wide screens) cannot take focus, so they are skipped.
+ */
+function firstVisibleButton(panel: HTMLElement | null): HTMLElement | null {
+  if (!panel) return null;
+  const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>("button"));
+  return (
+    buttons.find((button) => {
+      if (button.disabled) return false;
+      const constrained = button.closest<HTMLElement>(".workstation-utilities__constrained-only");
+      return !constrained || window.getComputedStyle(constrained).display !== "none";
+    }) ?? null
+  );
+}
+
+/**
  * Masthead Utilities disclosure: the secondary items that do not need to sit in the primary
  * masthead row. Environment, trust summary, the critical decision pill and notifications stay
  * in the primary masthead; this holds the completed getting-started checklist, the desktop
@@ -54,7 +70,7 @@ export function WorkstationUtilities({
 
   useEffect(() => {
     if (!open) return;
-    panelRef.current?.querySelector<HTMLElement>("button")?.focus();
+    firstVisibleButton(panelRef.current)?.focus();
   }, [open]);
 
   const close = () => {
@@ -69,6 +85,14 @@ export function WorkstationUtilities({
     }
     setLaunch((current) => (current.kind === "pending" ? current : { kind: "idle" }));
     setOpen(true);
+  };
+
+  // Tabbing past the last item leaves the disclosure: close it without pulling focus back.
+  const handlePanelBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node)) return;
+    if (panelRef.current?.contains(next) || triggerRef.current?.contains(next)) return;
+    setOpen(false);
   };
 
   const openChecklist = () => {
@@ -105,7 +129,6 @@ export function WorkstationUtilities({
       <button
         ref={triggerRef}
         type="button"
-        aria-label="Workstation utilities"
         title="Workstation utilities"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -113,6 +136,20 @@ export function WorkstationUtilities({
         className="workstation-utilities-trigger relative inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-button)] border border-border/60 bg-transparent text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--interaction-focus)]"
       >
         <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+        <span className="sr-only">Workstation utilities</span>
+        {activityLog.unseenCount > 0 ? (
+          // The standalone activity trigger (and its badge) is hidden on constrained layouts, so
+          // the utilities trigger carries the unseen-activity signal there instead.
+          <span className="workstation-utilities__constrained-only" data-testid="workstation-utilities-unseen">
+            <span className="sr-only">, {activityLog.unseenCount} new activity</span>
+            <span
+              aria-hidden="true"
+              className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-background bg-primary px-1 font-mono text-xs font-semibold leading-none text-background"
+            >
+              {activityLog.unseenCount > 99 ? "99+" : activityLog.unseenCount}
+            </span>
+          </span>
+        ) : null}
       </button>
 
       <Popover
@@ -123,7 +160,7 @@ export function WorkstationUtilities({
         ariaLabel="Workstation utilities"
         className="max-w-[300px]"
       >
-        <div ref={panelRef} className="space-y-3">
+        <div ref={panelRef} className="space-y-3" onBlur={handlePanelBlur}>
           <section aria-label="Operator session" className="space-y-1">
             <h3 className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">Operator session</h3>
             {session ? (
