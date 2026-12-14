@@ -140,10 +140,21 @@ public sealed record DeclarativeHistoricalBarsCapability
     /// <summary>Format of <c>{{startDate}}</c> and <c>{{endDate}}</c>. Default <c>yyyy-MM-dd</c>.</summary>
     public string? RequestDateFormat { get; init; }
 
-    /// <summary>Path to the array of rows, for example <c>$.data</c>. Use <c>$</c> for a top-level array.</summary>
+    /// <summary>
+    /// <c>json</c> (default) or <c>csv</c>. With <c>csv</c> each response page is a delimited table
+    /// with a header row; <see cref="Fields"/> then name header columns instead of JSON paths,
+    /// <see cref="RowsPath"/> and <see cref="Pagination"/> must be omitted, and an empty cell is a
+    /// missing value (never zero).
+    /// </summary>
+    public string? ResponseFormat { get; init; }
+
+    /// <summary>CSV options; only allowed when <see cref="ResponseFormat"/> is <c>csv</c>.</summary>
+    public DeclarativeCsvFormat? Csv { get; init; }
+
+    /// <summary>Path to the array of rows, for example <c>$.data</c>. Use <c>$</c> for a top-level array. JSON only.</summary>
     public string? RowsPath { get; init; }
 
-    /// <summary>Row field paths, relative to each row.</summary>
+    /// <summary>Row field paths relative to each row (JSON), or header column names (CSV).</summary>
     public DeclarativeBarFieldMap? Fields { get; init; }
 
     /// <summary>Optional cursor pagination.</summary>
@@ -151,6 +162,13 @@ public sealed record DeclarativeHistoricalBarsCapability
 
     /// <summary>Required financial meaning of each row.</summary>
     public DeclarativeBarSemantics? Semantics { get; init; }
+}
+
+/// <summary>How a CSV response page is read.</summary>
+public sealed record DeclarativeCsvFormat
+{
+    /// <summary>Field delimiter: <c>,</c> (default), <c>;</c>, <c>|</c> or a tab.</summary>
+    public string? Delimiter { get; init; }
 }
 
 /// <summary>Where each bar value is found in a row.</summary>

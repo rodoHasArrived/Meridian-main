@@ -1,10 +1,11 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-13
+**Date:** 2026-03-04 | **Updated:** 2026-12-14
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
-strategy-run position accounting projection (2026-12-13); private-capital report-output linking (2026-12-13)
+strategy-run position accounting projection (2026-12-13); private-capital report-output linking (2026-12-13);
+strategy-run reconciliation position checks and continuity (2026-12-14)
 
 ---
 
@@ -322,7 +323,46 @@ once-per-journal rule failed all nine cases.
 
 **Still open, not changed here.** The projector still rebuilds a ledger from the journals it is
 given, and `ReconciliationProjectionService.BuildPositionChecks` still rescans both position sets
-for each key during a reconciliation run.
+for each key during a reconciliation run. That rescan was addressed 2026-12-14; see
+"Strategy-Run Reconciliation Position Checks and Continuity" below.
+
+---
+
+## Strategy-Run Reconciliation Position Checks and Continuity (2026-12-14)
+
+**Scope:** the "Still open" item above. Every strategy-run reconciliation
+(`ReconciliationRunService.RunCoreAsync`) builds exact quantity and basis checks per position scope
+and then saves the run with first-observation continuity over its retained history.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Position checks grew with the square of the positions: 8,000 positions a side cost 10.8 s and 19.6 GB per run | For each distinct scope key, `BuildPositionChecks` scanned both populations and rebuilt every row's key string | Rows are grouped by key once, with the same case-insensitive equality, input order, first spelling and key order |
+| Continuity grew with checks × unresolved observations | A break or match with no exact identity match scanned every unresolved observation for one with the same check key | Unresolved observations are indexed by check key; the exact-identity-first and single-compatible rules are unchanged |
+
+| Benchmark | Positions | Before | After |
+|---|---:|---:|---:|
+| `BuildPositionChecks` | 500 | 42.8 ms, 77.6 MB | 0.79 ms, 0.87 MB |
+| `BuildPositionChecks` | 2,000 | 826.5 ms, 1,230 MB | 5.05 ms, 3.5 MB |
+| `BuildPositionChecks` | 8,000 | 10,753 ms, 19,646 MB | 25.8 ms, 13.7 MB |
+| `SaveWithFirstObservationContinuity` (4 retained runs) | 500 | 12.7 ms, 14.7 MB | 11.0 ms, 14.1 MB |
+| `SaveWithFirstObservationContinuity` (4 retained runs) | 2,000 | 104.2 ms, 58.6 MB | 65.9 ms, 56.3 MB |
+| `SaveWithFirstObservationContinuity` (4 retained runs) | 8,000 | 542.8 ms, 234 MB | 223.3 ms, 225 MB |
+
+Same host and settings as above (in-process toolchain, `warmupCount 2, iterationCount 10`). The
+500-position save change is within the run-to-run spread. Evidence and method:
+[results/reconciliation-run-projection-2026-12-14](results/reconciliation-run-projection-2026-12-14/README.md).
+
+**Financial equivalence.** `ReconciliationRunProjectionEquivalenceTests` keeps both replaced
+implementations verbatim as oracles and requires identical checks and identical normalized run
+histories over seeded populations with duplicate, case-variant, whitespace-variant and unscoped
+position scopes, closed rows, missing evidence and unit, currency, security and cutoff
+disagreements, and over sequential saves with case-variant check ids, legacy unscoped breaks,
+several bank entities and cases, every break status, tied creation times and repeated run ids.
+
+**Still open, not changed here.** Each save re-normalizes and re-hashes the identity of every
+break and match in the strategy run's whole retained history, and the file repository rewrites
+every retained reconciliation run on each save. Both grow with history size. Bounding them
+changes the retained-history contract and is not a performance-only change.
 
 ---
 
