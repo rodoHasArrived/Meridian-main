@@ -628,6 +628,15 @@ public sealed class NavigationServiceTests : IDisposable
                 "navigation through the interface takes the base overload and must be refused too");
             service.NavigateTo(typeof(TradingHoursPage)).Should().BeFalse("navigation by page type is refused too");
 
+            // Back restores page instances from the frame journal without opening them again, so
+            // the page Back would return to is checked against the switches as they stand now.
+            static Meridian.Ui.Services.Contracts.NavigationEntry Entry(string tag) => new() { PageTag = tag };
+            service.FindSwitchedOffBackTarget([Entry("LiveData"), Entry("TradingHours")])!.CapabilityKey
+                .Should().Be(Meridian.Core.Config.FeatureCapabilityCatalog.TradingHoursKey,
+                    "a page switched off after it was visited must not come back through Back");
+            service.FindSwitchedOffBackTarget([Entry("TradingHours"), Entry("LiveData")]).Should().BeNull();
+            service.FindSwitchedOffBackTarget([Entry("LiveData")]).Should().BeNull("there is no page to go back to");
+
             var raised = 0;
             service.PageAvailabilityChanged += (_, _) => raised++;
             gate.Publish(new Meridian.Core.Config.CapabilityChangedEvent(Meridian.Core.Config.FeatureCapabilityCatalog.TradingHoursKey, true));

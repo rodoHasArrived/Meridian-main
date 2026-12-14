@@ -419,8 +419,37 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     {
         if (_frame?.CanGoBack ?? false)
         {
+            // The frame journal restores page instances without passing through
+            // NavigateToPageCore, so a page whose switch was turned off after it was visited
+            // would come back. Explain it instead, as forward navigation does.
+            var history = GetBreadcrumbs();
+            var switchedOff = FindSwitchedOffBackTarget(history);
+            if (switchedOff is not null)
+            {
+                var targetPageTag = ShellNavigationCatalog.GetCanonicalPageTag(history[1].PageTag);
+                LoggingService.Instance.LogInfo(
+                    "Back navigation to a page switched off by a feature capability was refused.",
+                    ("page", targetPageTag),
+                    ("capability", switchedOff.CapabilityKey));
+                _frame.Navigate(new Page { Content = CreateCapabilitySwitchedOffContent(targetPageTag, switchedOff) });
+                return;
+            }
+
             _frame.GoBack();
         }
+    }
+
+    /// <summary>
+    /// Returns the switched-off capability that hides the page Back would restore, or null when
+    /// that page may open. <paramref name="history"/> is newest first: the current page, then the
+    /// page Back returns to.
+    /// </summary>
+    internal Meridian.Core.Config.FeatureCapabilityDescriptor? FindSwitchedOffBackTarget(IReadOnlyList<NavigationEntry> history)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        return history.Count > 1 && !string.IsNullOrWhiteSpace(history[1].PageTag)
+            ? FindSwitchedOffCapability(ShellNavigationCatalog.GetCanonicalPageTag(history[1].PageTag))
+            : null;
     }
 
     /// <inheritdoc />
