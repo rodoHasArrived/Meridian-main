@@ -146,6 +146,7 @@ public sealed record StrategyBuilderCostEvidence(
 /// <param name="SelectedObjective">Objective of the best run.</param>
 /// <param name="Selection">How far choosing the best of the runs could explain its Sharpe ratio.</param>
 /// <param name="WorstRetention">Smallest share of the best run's objective kept by a neighbouring run.</param>
+/// <param name="Overfitting">How often the run chosen on one half of the window fell to the median or below on the other; null on records kept before it was measured.</param>
 public sealed record StrategyBuilderSweepEvidence(
     StrategyBuilderObjective Objective,
     IReadOnlyList<StrategyBuilderParameterRange> Parameters,
@@ -155,7 +156,8 @@ public sealed record StrategyBuilderSweepEvidence(
     IReadOnlyDictionary<string, double>? SelectedParameters,
     double? SelectedObjective,
     StrategyBuilderSelectionEvidence? Selection,
-    double? WorstRetention);
+    double? WorstRetention,
+    StrategyBuilderOverfittingEvidence? Overfitting = null);
 
 /// <summary>One source's run in a retained source comparison.</summary>
 /// <param name="Source">The source, as recorded on the stored bars.</param>
