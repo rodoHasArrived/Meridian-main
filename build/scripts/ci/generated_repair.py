@@ -281,11 +281,11 @@ def relay_skip_reason(api: "GitHub", event: str, pr: dict) -> str | None:
     """Why a pull request event must not request generation, or None when it may."""
     if pr.get("draft"):
         return "Draft pull request: generated repair runs once it is marked ready for review"
-    labelled = REPAIR_LABEL in {label.get("name") for label in pr.get("labels", [])}
     if event == "pull_request_target":
+        # Retained for source runs created before the trigger was retired (2026-12-14); no
+        # workflow starts on pull_request_target now, so the CI signal is the only relay.
+        labelled = REPAIR_LABEL in {label.get("name") for label in pr.get("labels", [])}
         return None if labelled else f"Pull request updates request repair only with the {REPAIR_LABEL} label"
-    if labelled:
-        return f"The {REPAIR_LABEL} label already requests repair on each pull request update"
     if not ci_reports_stale(api, pr["head"]["sha"]):
         return "Meridian CI did not report stale generated files for the current head"
     return None

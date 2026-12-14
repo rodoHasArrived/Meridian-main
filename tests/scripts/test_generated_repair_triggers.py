@@ -31,13 +31,14 @@ class GeneratedRepairTriggerTests(unittest.TestCase):
         cls.publisher = load("generated-repair-publish.yml")
         cls.ci = load("meridian-ci.yml")
 
-    def test_pull_request_updates_need_the_label_and_a_ready_pull_request(self):
-        target = self.repair["on"]["pull_request_target"]
-        self.assertEqual(target["types"], ["opened", "synchronize", "reopened", "ready_for_review", "labeled"])
+    def test_pull_request_updates_never_start_a_repair_directly(self):
+        # pull_request_target deliveries ended in startup_failure from 2026-12-03 and the
+        # label path was never used; repairs come from the CI signal or a dispatch.
+        for workflow in (self.repair, self.publisher):
+            self.assertNotIn("pull_request_target", workflow["on"])
+            self.assertNotIn("pull_request", workflow["on"])
         condition = self.repair["jobs"]["generate"]["if"]
-        self.assertIn(f"contains(github.event.pull_request.labels.*.name, '{repair.REPAIR_LABEL}')", condition)
-        self.assertIn(f"github.event.label.name == '{repair.REPAIR_LABEL}'", condition)
-        self.assertIn("github.event.pull_request.draft != true", condition)
+        self.assertNotIn("labels", condition)
         self.assertIn("github.event_name == 'workflow_dispatch'", condition)
 
     def test_ci_signal_runs_only_for_failed_same_repository_pull_request_ci(self):

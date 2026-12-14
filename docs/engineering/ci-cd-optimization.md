@@ -463,6 +463,39 @@ script test suite 7.1 (run 47874446911).
 
 Expected job time is about 9 minutes; confirm on post-merge runs.
 
+### Retired pull_request_target triggers and test-free CodeQL — December 14, 2026
+
+Evidence from the 1,000 most recent workflow runs (14:47–20:11Z, December 14) and per-workflow
+history since December 1:
+
+- *Every `pull_request_target` delivery failed to start.* Generated Repair and Generated Repair
+  Publisher were the only `pull_request_target` workflows. From 2026-12-03 04:03Z every such run
+  ended in `startup_failure` (58 on December 12, 166 on December 13, 370 on December 14; the last
+  good run was 2026-12-02 21:18Z). Neither file changed and nothing merged to `main` in that window,
+  while the same files' `workflow_run` and `workflow_dispatch` events kept starting, so the cause is
+  outside the workflow text and is not visible through the API. Each PR head carried
+  `startup_failure` check suites, and CI metrics counted them as failures. The
+  `generated-repair` label path that the Generated Repair trigger served was never used (no PR has
+  carried the label), and the publisher's merge trigger duplicated its `push` trigger.
+  Both triggers are removed. Repairs now start from the Meridian CI stale-output signal, the
+  publisher's refresh of stale open PRs after `main` advances (which covers generated-file
+  conflicts, where pull request CI does not start), or a manual dispatch. The trusted script no
+  longer declines the CI signal for a labelled PR. Run metadata, provenance binding and
+  publication rules are unchanged.
+- *CodeQL no longer analyzes `tests/`.* `Analyze csharp` ran 46 times at a median 25.9 minutes
+  (1,159 of 5,762 runner-minutes, about 20%); its analysis step alone took a median 25.0 minutes,
+  and 43 of 44 runs analyzed. `tests/` holds 1.05M of 2.38M C# lines and ships in no product.
+  `paths-ignore` applies to C# because both languages use `build-mode: none`. A test-only PR now
+  keeps both required `Analyze <language>` checks green without analysis, as for documentation.
+  Shipped sources under `src/` keep full coverage. Confirm the per-run saving on post-merge runs;
+  revert by removing the `tests` entry and the detector's `TESTS_ROOT` rule.
+- `copilot-setup-steps.yml`, the one workflow without top-level permissions or
+  `persist-credentials: false`, now has both.
+
+Considered and not changed: narrowing Windows Desktop Build's `build/scripts/ci/**` filter to the
+runner's own scripts. Across 73 PR runs since December 1 whose diff could be read, none was
+triggered by that filter alone.
+
 ### Main-push fan-out and CodeQL build removal — December 7, 2026
 
 Runner queueing, not job execution, set PR wall-clock. Measured Meridian CI runs on December 7

@@ -1,11 +1,10 @@
 name: Generated Repair Publisher
 
 on:
-  # Explicitly refresh after a PR merge; pushes also cover other main advances.
-  # No pull-request checkout or code runs in this credentialed workflow.
-  pull_request_target:
-    types: [closed]
-    branches: [main]
+  # A merged pull request advances main, so the push trigger refreshes after merges and
+  # every other main advance. No pull-request checkout or code runs in this credentialed
+  # workflow. The former pull_request_target (closed) trigger was retired on 2026-12-14:
+  # from 2026-12-03 every delivery ended in startup_failure, and push already covered it.
   push:
     branches: [main]
   schedule:
@@ -105,9 +104,7 @@ jobs:
           retention-days: 30
 
   refresh:
-    if: >-
-      github.event_name != 'workflow_run'
-      && (github.event_name != 'pull_request_target' || github.event.pull_request.merged == true)
+    if: github.event_name != 'workflow_run'
     name: Refresh stale open PR branches after main advances
     runs-on: ubuntu-latest
     timeout-minutes: 30

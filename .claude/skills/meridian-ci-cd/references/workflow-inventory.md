@@ -57,7 +57,7 @@ on a trigger or purpose stated here.
 
 | Workflow | File |
 |---|---|
-| Generated Repair | `generated-repair.yml` (read-only `pull_request_target`) |
+| Generated Repair | `generated-repair.yml` (read-only; Meridian CI `workflow_run` signal or dispatch) |
 | Generated Repair Publisher | `generated-repair-publish.yml` (App token, validated provenance) |
 
 ## Release and certification

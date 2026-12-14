@@ -62,12 +62,18 @@ class RepairOutcomeTests(unittest.TestCase):
             self.assertEqual(result["status"], expected)
             api.request.assert_not_called()
 
-    def test_ci_signal_defers_to_the_label_and_skips_drafts(self):
-        for pr in (labelled(), pull(draft=True)):
-            api = ci_api([source_run(event="workflow_run", head_sha=BASE), pr], stale_heads={HEAD})
-            with self.subTest(pr=pr):
-                result = repair.inspect(Path("."), api, 99, 1, "main")
-            self.assertEqual(result["status"], "noop")
+    def test_ci_signal_skips_drafts(self):
+        api = ci_api([source_run(event="workflow_run", head_sha=BASE), pull(draft=True)], stale_heads={HEAD})
+        result = repair.inspect(Path("."), api, 99, 1, "main")
+        self.assertEqual(result["status"], "noop")
+
+    def test_ci_signal_repairs_labelled_pull_requests(self):
+        # The label no longer starts a repair (its pull_request_target trigger is retired),
+        # so a labelled pull request must not be left without the CI-signal path.
+        api = ci_api([source_run(event="workflow_run", head_sha=BASE), labelled()], stale_heads={HEAD})
+        with mock.patch.object(repair, "fetch_pr"), mock.patch.object(repair, "loop_suppressed", return_value=False):
+            result = repair.inspect(Path("."), api, 99, 1, "main")
+        self.assertEqual(result["status"], "retry")
 
     def test_ci_signal_prepare_rebinds_base_and_ignores_superseded_heads(self):
         moved = pull()

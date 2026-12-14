@@ -192,8 +192,8 @@ class MaintenanceWorkflowTests(unittest.TestCase):
         workflow = self.workflow("generated-repair-publish.yml")
         events = workflow.get("on", workflow.get(True))
         self.assertIn("main", events["push"]["branches"])
-        self.assertEqual(events["pull_request_target"]["types"], ["closed"])
-        self.assertIn("main", events["pull_request_target"]["branches"])
+        # A merge is a main push; the retired pull_request_target (closed) trigger duplicated it.
+        self.assertNotIn("pull_request_target", events)
         self.assertIn("schedule", events)
         self.assertIn("workflow_dispatch", events)
 
@@ -213,8 +213,6 @@ class MaintenanceWorkflowTests(unittest.TestCase):
             return eval(compile(parsed, "<refresh-event-guard>", "eval"), {"__builtins__": {}}, {})
 
         for event, merged, expected in (
-            ("pull_request_target", True, True),
-            ("pull_request_target", False, False),
             ("push", False, True),
             ("schedule", False, True),
             ("workflow_dispatch", False, True),
