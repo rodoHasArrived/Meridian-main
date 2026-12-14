@@ -17,7 +17,7 @@ import type {
   StrategyBuilderThesis
 } from "@/types";
 import { NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
-import { formatBasisPoints } from "@/screens/strategy-builder-studies.view-model";
+import { formatBasisPoints, objectiveLabel, reviewAmount } from "@/screens/strategy-builder-studies.view-model";
 
 export const SAVE_FIRST_EMPTY_STATE = "Save the definition to keep research for it.";
 export const DIRTY_RECORD_REASON = "Save your changes first: evidence is recorded for the saved revision.";
@@ -203,7 +203,12 @@ export function evidenceHeadline({ record }: Pick<StrategyBuilderEvidenceEntry, 
   }
   if (record.kind === "WalkForward" && record.walkForward) {
     const study = record.walkForward;
-    return `Out of sample, rules added ${known(study.outOfSampleRuleContribution) ? signed(study.outOfSampleRuleContribution) : NOT_AVAILABLE} over ${study.windowsScored} of ${pluralizeCount(study.windows, "window")}`;
+    const detail = study.diagnostics;
+    if (!detail) {
+      return `Out of sample, ${study.windowsScored} of ${pluralizeCount(study.windows, "window")} scored · Review coverage unknown`;
+    }
+    const qualifier = !detail.complete ? "Incomplete" : detail.dependsOnStrongest ? "Gain depends on one window" : reviewAmount(detail.total);
+    return `${objectiveLabel(detail.basis)} · ${detail.measuredWindows} of ${pluralizeCount(study.windows, "window")} measured · ${qualifier}`;
   }
   if (record.kind === "CostSensitivity" && record.costSensitivity) {
     const breakeven = record.costSensitivity.breakevenSlippageBasisPoints;

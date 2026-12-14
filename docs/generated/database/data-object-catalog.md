@@ -4,7 +4,7 @@
 
 This is a source inventory of public DTOs and related contract objects. Database-to-contract links are explicit module associations; they do not assert one-to-one structural equivalence.
 
-- Public contract objects: 4758
+- Public contract objects: 4762
 - Namespaces: 65
 
 ## Classifications
@@ -14,7 +14,7 @@ This is a source inventory of public DTOs and related contract objects. Database
 | `catalog` | 14 |
 | `class` | 465 |
 | `configuration` | 21 |
-| `dto` | 2211 |
+| `dto` | 2215 |
 | `enum` | 615 |
 | `event` | 7 |
 | `payload` | 64 |
@@ -30,7 +30,7 @@ This is a source inventory of public DTOs and related contract objects. Database
 
 - [`ledger-contracts`](contracts/ledger-contracts.md): 683 objects; mapped schemas: `ledger`.
 - [`security-master-contracts`](contracts/security-master-contracts.md): 669 objects; mapped schemas: `security_master`.
-- [`direct-lending-contracts`](contracts/direct-lending-contracts.md): 144 objects; mapped schemas: `security_master`.
+- [`direct-lending-contracts`](contracts/direct-lending-contracts.md): 148 objects; mapped schemas: `security_master`.
 - [`asset-operations-contracts`](contracts/asset-operations-contracts.md): 159 objects; mapped schemas: `asset_operations`.
 - [`fund-governance-contracts`](contracts/fund-governance-contracts.md): 257 objects; mapped schemas: `fund_accounts`, `fund_structure`.
 - [`banking-contracts`](contracts/banking-contracts.md): 12 objects; mapped schemas: `banking`.

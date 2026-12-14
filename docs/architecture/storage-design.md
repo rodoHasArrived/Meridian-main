@@ -543,6 +543,10 @@ Read-only and operator endpoints (`StorageLifecycleEndpoints`):
 | `POST /api/storage/lifecycle/holds/{holdId}/release` | ManageStorage | Releases with a required `reason`; the record is kept |
 | `GET /api/storage/lifecycle/disposition-receipts` | ViewDiagnostics or ManageStorage | Latest receipts and the ids of interrupted runs |
 | `GET /api/storage/lifecycle/archive-integrity?maxItems=` | ViewDiagnostics or ManageStorage | Read-only; re-hashes archived partitions against their tier-transition receipts (see 2c) |
+| `GET /api/storage/lifecycle/archive-retrieval/preview?logicalPath=` | ViewDiagnostics or ManageStorage | Read-only; whether the latest verified archive of a partition can be copied back, and where (see 2d) |
+| `POST /api/storage/lifecycle/archive-retrieval` | ManageStorage | Copies the reviewed archive back (`logicalPath`, `expectedReceiptId`, `reason`); never overwrites, keeps the archive (see 2d) |
+| `GET /api/storage/lifecycle/archive-retrievals` | ViewDiagnostics or ManageStorage | Retrieval receipts and the ids of interrupted retrievals |
+| `GET /api/storage/lifecycle/storage-usage` | ViewDiagnostics or ManageStorage | Read-only; space by information class, market data by tier, event type and age, partitions in more than one tier (see 2e) |
 
 `POST /api/admin/retention/apply` (ManageStorage) runs the `RetentionEnforcement` task through this
 guard and reports what happened: `filesDeleted`, `bytesFreed`, `filesPreserved`, the execution id and
@@ -601,6 +605,75 @@ changes the physical representation, not the partition's financial identity:
   data** section that runs the check, puts missing or changed archives first, and lists migrations
   that did not complete. It has no destructive action.
 
+### 2d. Verified Archive Retrieval (Implemented)
+
+A partition that tier migration moved out of its original location stayed in its archive tier, and
+the only way to put it back was to copy files by hand, with nothing to show the copy matched. `MarketDataArchiveRetrievalService` copies an archived partition back to
+the location its tier-transition receipt recorded as the source, as a verified copy.
+
+| Step | Behaviour |
+|---|---|
+| Identity | A retrieval names the tier-independent logical path (`AAPL/Trade/2024-01-02.jsonl`). The latest successful tier-transition receipt for it supplies the archive location, the original location and the payload hash. |
+| Preview (read-only) | Re-hashes the archived copy and reports `Retrievable`, `AlreadyAvailable` (a file is at the original location), `NoArchiveRecorded`, `ArchiveMissing`, `ArchiveAltered`, `ArchiveUnreadable`, `ArchiveUnverifiable` (copied without a hash), `DestinationNotPermitted` or `UnsupportedRepresentation`. Writes nothing. |
+| Authorization | `ManageStorage`, an authenticated actor and a reason. The request carries the receipt id the operator reviewed; if a later migration or edit changed the latest receipt the request is refused as `StalePreview`. |
+| Revalidation | Under a per-partition gate the whole assessment runs again before anything is written. |
+| Destination guard | The recorded original location must lie inside the storage root or a configured tier, outside system directories, and resolve to the same logical path. A receipt edited to point elsewhere is refused, never followed. |
+| Materialization | An `Intent` receipt is retained first (if it cannot be written, nothing is written). The archive is decompressed into a `.retrieving` staging file beside the destination (no reader treats that suffix as market data), written plain or gzip to match the original representation, fsynced and re-hashed against the receipt, then renamed into place **without overwrite**. A file that appeared at the destination meanwhile wins and the retrieval fails. |
+| Failure and cancellation | The staging file is removed, the destination stays empty and an `Outcome: Failed` receipt is retained. A crash leaves an intent without an outcome (reported as interrupted) and at most a `.retrieving` file. |
+| Archive | Never removed or changed. After retrieval the partition exists in two tiers until one copy is migrated again; both copies stay subject to holds, retained dependents and the guarded sweep (section 2a). |
+| Evidence | `{root}/_lifecycle/market-data-archive-retrievals.jsonl` (schema v1): retrieval id, phase, logical path, archive receipt id, archive and destination paths, expected and materialized hashes, size, actor, reason, outcome. An unsupported schema is refused (409). |
+
+Limits: only partitions archived by tier migration with a retained receipt can be retrieved, and
+only into `.jsonl` or gzip JSONL. A verified retrieval shows the data is what was archived, not that
+the original observations were correct.
+
+**One read per partition across tiers.** A verified copy that kept its source, or a retrieved
+archive, leaves one partition in two tier folders. `JsonlReplayer` (backtests and replay) reading a
+directory that holds `_lifecycle/market-data-tier-transitions.jsonl` passes its candidate files
+through `MarketDataTierCopyFilter`: files that receipts connect as copies form one group, the
+original location (a receipt source that is never a target) is kept, and the others are dropped
+only after every member's current decompressed payload hashes the same. Copies that disagree, or a
+receipt log that cannot be read, refuse the replay instead of guessing. Files no receipt connects
+are never merged, because two providers' files with the same name are different observations.
+Replay discovery also skips `_lifecycle`, so receipt logs are never read as market data. Other
+readers (DuckDB queries, the memory-mapped reader, catalog scans) do not apply this filter yet.
+
+Operator surface: in the browser **Market-data retention safety → Archived market data** section, a
+verified archive whose original is gone offers **Preview retrieval**. The preview shows the readiness,
+source and destination and the limitations; **Retrieve verified copy** is enabled only with a reason,
+and the host's refusal (stale preview, occupied destination, altered archive) is shown with the
+refreshed assessment.
+
+Desktop: the WPF **Retention Assurance** page has a **Host market-data lifecycle** card with the same
+four views (disposition preview with a what-if period, archived market data with retrieval, and
+storage use by information class). It binds to `MarketDataLifecycleWorkspace` over
+`MarketDataLifecycleClient` in `Meridian.Ui.Services`, which read the same endpoints into the host's
+own records. A host that does not offer the services, a missing permission and an unreadable
+receipt log are each shown as such, never as an empty or verified result. Retrieval needs a preview
+of the selected archive and a reason, and sends the receipt id the preview showed.
+
+### 2e. Storage Use by Information Class (Implemented)
+
+`StorageUsageReporter` lists file sizes under the storage root and every configured tier (including
+tiers outside the root) and groups them by what the files hold, decided by location:
+
+| Class | Where | Governed by |
+|---|---|---|
+| `MarketData` | JSONL (any compression) and Parquet outside system and record-store directories | Market-data retention, subject to holds and retained dependents |
+| `FinancialAndOperationalRecords` | `MarketDataRetentionScope.ProtectedTopLevelDirectories` (`ledger`, `execution`, `reconciliation`, `portfolios`, ...) | Their owning domains; never market-data retention |
+| `LifecycleEvidence` | `_lifecycle` (holds, receipts, working-set manifests) | Kept as evidence |
+| `WriteAheadLog` | `_wal`, `wal` | The storage pipeline |
+| `SystemState` | Other `_`/`.` directories (catalog, dedup, temp) | The storage pipeline |
+| `Unclassified` | Other files in the market-data area (sidecars, staging, locks) | — |
+
+Market data is also broken down by tier, event type and age since last write, with the number of
+logical partitions (`MarketDataStorageLocation.LogicalPath`) and the partitions held in more than one
+tier. Their extra copies are reported as additional copy bytes, not asserted equal (tier receipts and
+the archive integrity check say whether they are). Sizes are on-disk lengths, not decompressed sizes
+or allocated blocks; a measurement stops after 2,000,000 files and says its totals are lower bounds.
+The browser **Market-data retention safety** panel shows it as **Storage use by information class**.
+The older `GET /api/admin/storage/usage` (per top-level folder) is unchanged.
+
 ### 2b. Research Working Sets for Offline Research (Implemented)
 
 Operator procedure: [Backtests on a Frozen Dataset](../operators/research-working-sets.md). The browser
@@ -624,6 +697,7 @@ read.
 | Completeness | Per symbol: weekdays expected, weekdays with a dated partition, and the missing weekdays. Holidays are not excluded and a covered day is not proof of a complete day; the manifest says so. The backtest's own input coverage remains the session-level evidence. |
 | Usage rights | `NotEstablished`. Meridian does not record provider licensing terms, so sealing grants no export or sharing right, and no endpoint exports a working set. |
 | Retention | `ResearchWorkingSetMarketDataDependencySource` reports each active working set (symbols, from the earliest sealed partition's day to the range end, every event type) as a dependent, so section 2a keeps its data. An unreadable manifest makes the source `Unavailable`, which preserves every candidate. Retiring a working set keeps its manifest and stops the protection. |
+| Tier migration | A move (`DeleteSource`) leaves a partition an active working set sealed where it is and reports it in `MigrationResult.Skipped` with the working-set ids; scheduled maintenance counts it as kept (`FilesSkipped`), not migrated or failed. Before deleting each source the move re-reads the sealed index (`ResearchWorkingSetSealedPartitions`, re-parsed only when a manifest file changes); a working set sealed after the copy keeps the source and records the copy as `CopiedVerified`. While any manifest cannot be read, sealing is unknown and nothing is moved. Copies that keep their source are not restricted. Retiring the working set allows the move. |
 
 **Replay gate.** `BacktestRequest.ResearchWorkingSetId` (and `StrategyBuilderBacktestRequest.WorkingSetId`)
 binds a run to a working set. Before replay the engine calls `FileResearchWorkingSetStore.CheckReplayAsync`
