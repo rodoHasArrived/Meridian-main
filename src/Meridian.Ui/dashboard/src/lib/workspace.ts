@@ -588,8 +588,9 @@ export function legacyWorkspaceRedirect(pathname: string, search = "", hash = ""
   }
 
   if (firstSegment === "data-operations" && pathSegments(pathname)[1] === "backfills") {
+    // The legacy Backfill queue lands on the mounted Backfill queue view, not Ingestion operations.
     const suffix = pathname.slice("/data-operations/backfills".length);
-    return `${WORKSTATION_ROUTE_CATALOG.dataOperations}${suffix}${search}${hash}`;
+    return `${WORKSTATION_ROUTE_CATALOG.dataBackfills}${suffix}${search}${hash}`;
   }
 
   if (firstSegment === "overview") {

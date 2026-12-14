@@ -112,7 +112,7 @@ describe("workspace metadata", () => {
 
   it("preserves legacy suffix, query, and hash when building redirects", () => {
     expect(legacyWorkspaceRedirect("/data-operations/backfills", "?provider=alpaca", "#queue")).toBe(
-      "/data/operations?provider=alpaca#queue"
+      "/data/backfills?provider=alpaca#queue"
     );
     // /data/backfills is the mounted Backfill queue view, not a legacy alias.
     expect(legacyWorkspaceRedirect("/data/backfills", "?provider=alpaca", "#queue")).toBeNull();

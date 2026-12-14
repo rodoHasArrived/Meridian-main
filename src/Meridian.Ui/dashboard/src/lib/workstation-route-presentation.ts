@@ -1,5 +1,12 @@
+import { matchPath } from "react-router-dom";
 import type { WorkspaceKey } from "@/types";
 import {
+  DATA_WORKSTATION_SCREEN_ROUTES,
+  PORTFOLIO_WORKSTATION_SCREEN_ROUTES,
+  SETTINGS_PROVIDER_SCREEN_ROUTE_PATTERNS,
+  SETTINGS_WORKSTATION_SCREEN_ROUTES,
+  STRATEGY_WORKSTATION_SCREEN_ROUTES,
+  TRADING_WORKSTATION_SCREEN_ROUTES,
   normalizeWorkspacePath,
   resolveWorkstationRouteBreadcrumbLabel,
   workspaceForKey,
@@ -11,6 +18,8 @@ import { WORKSPACE_NAVIGATION_FEATURES } from "@/lib/workstation-features";
 export const DAILY_CONTROL_TOWER_LABEL = "Daily Control Tower";
 /** The sidebar, breadcrumb and browser tab name for the Daily Control Tower. */
 export const DAILY_CONTROL_TOWER_NAVIGATION_LABEL = "Today";
+/** Page name for a route the workstation does not mount. */
+export const ROUTE_NOT_FOUND_LABEL = "Route not found";
 export const DAILY_CONTROL_TOWER_DESCRIPTION =
   "Ranked operator decisions across Trading, Portfolio, Accounting, Reporting, Strategy, Data, and Settings.";
 
@@ -34,6 +43,55 @@ export interface WorkstationRoutePresentation {
   isHome: boolean;
   /** A record detail route (".../detail" or an instrument dossier) rather than a destination. */
   isDetail: boolean;
+  /** No mounted route matches: the shell renders the route-not-found state. */
+  isNotFound: boolean;
+}
+
+/**
+ * Every route pattern the shell's <Routes> mounts (app.tsx), other than the catch-all "*" that
+ * renders NotFoundScreen. app.test keeps this list in step with app.tsx so the title and
+ * announcement for an unmounted path say "Route not found" instead of inventing a page name.
+ */
+export const WORKSTATION_MOUNTED_ROUTE_PATTERNS: readonly string[] = [
+  "/",
+  "/today",
+  "/records/instrument/:id",
+  "/trading/readiness",
+  ...TRADING_WORKSTATION_SCREEN_ROUTES,
+  "/portfolio/family-office",
+  "/portfolio/loan-book",
+  "/portfolio/nav",
+  "/portfolio/cash-ladder",
+  "/portfolio/asset-detail",
+  ...PORTFOLIO_WORKSTATION_SCREEN_ROUTES,
+  "/accounting/*",
+  "/reporting/*",
+  "/strategy/covered-call",
+  "/strategy/builder",
+  "/strategy/designer",
+  "/strategy/formula-workbench",
+  "/strategy/quant-lab",
+  "/strategy/run-ledger",
+  ...STRATEGY_WORKSTATION_SCREEN_ROUTES,
+  "/data/import/start",
+  "/data/quotes",
+  "/data/watchlist",
+  "/data/alerts",
+  "/data/evidence",
+  "/data/security-master",
+  "/data/security-master/*",
+  ...DATA_WORKSTATION_SCREEN_ROUTES,
+  ...SETTINGS_WORKSTATION_SCREEN_ROUTES,
+  ...SETTINGS_PROVIDER_SCREEN_ROUTE_PATTERNS,
+  "/overview/*",
+  "/research/*",
+  "/data-operations/*",
+  "/governance/*"
+];
+
+export function isMountedWorkstationRoute(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  return WORKSTATION_MOUNTED_ROUTE_PATTERNS.some((pattern) => matchPath({ path: pattern, end: true }, normalized) !== null);
 }
 
 export function isWorkstationHomePath(pathname: string): boolean {
@@ -57,11 +115,28 @@ export function resolveWorkstationRoutePresentation(
       documentTitle: `${DAILY_CONTROL_TOWER_NAVIGATION_LABEL} - Meridian`,
       announcement: `${DAILY_CONTROL_TOWER_NAVIGATION_LABEL} loaded.`,
       isHome: true,
-      isDetail: false
+      isDetail: false,
+      isNotFound: false
     };
   }
 
   const workspace = workspaceForKey(normalizeWorkspacePath(normalizedPath));
+  if (!isMountedWorkstationRoute(normalizedPath)) {
+    // Do not name a page that does not exist: the tab, heading and announcement agree with the
+    // route-not-found state the body renders.
+    return {
+      workspaceKey: workspace.key,
+      workspaceLabel: workspace.label,
+      pageTitle: ROUTE_NOT_FOUND_LABEL,
+      navigationLabel: ROUTE_NOT_FOUND_LABEL,
+      documentTitle: `${ROUTE_NOT_FOUND_LABEL} - ${workspace.label} - Meridian`,
+      announcement: `${ROUTE_NOT_FOUND_LABEL}.`,
+      isHome: false,
+      isDetail: false,
+      isNotFound: true
+    };
+  }
+
   const pageLabel = resolveNavigationLabel(normalizedPath, search, workspace.key)
     ?? resolveWorkstationRouteBreadcrumbLabel(normalizedPath, workspace, search);
   const parts = pageLabel === workspace.label ? [workspace.label] : [pageLabel, workspace.label];
@@ -74,7 +149,8 @@ export function resolveWorkstationRoutePresentation(
     documentTitle: `${parts.join(" - ")} - Meridian`,
     announcement: `${parts.join(", ")} loaded.`,
     isHome: false,
-    isDetail: /\/detail$/.test(normalizedPath) || normalizedPath.startsWith("/records/instrument/")
+    isDetail: /\/detail$/.test(normalizedPath) || normalizedPath.startsWith("/records/instrument/"),
+    isNotFound: false
   };
 }
 

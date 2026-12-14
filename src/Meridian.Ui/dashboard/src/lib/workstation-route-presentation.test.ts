@@ -1,6 +1,12 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { resolveWorkstationRoutePresentation } from "@/lib/workstation-route-presentation";
+import {
+  WORKSTATION_MOUNTED_ROUTE_PATTERNS,
+  isMountedWorkstationRoute,
+  resolveWorkstationRoutePresentation
+} from "@/lib/workstation-route-presentation";
 import { WORKSPACE_NAVIGATION_FEATURES } from "@/lib/workstation-features";
 import { WORKSPACES, workspacePath } from "@/lib/workspace";
 
@@ -14,7 +20,8 @@ describe("resolveWorkstationRoutePresentation", () => {
       documentTitle: "Today - Meridian",
       announcement: "Today loaded.",
       isHome: true,
-      isDetail: false
+      isDetail: false,
+      isNotFound: false
     });
   });
 
@@ -73,5 +80,54 @@ describe("resolveWorkstationRoutePresentation", () => {
       pageTitle: "Instrument dossier"
     });
     expect(resolveWorkstationRoutePresentation("/accounting/journal-entries").isDetail).toBe(false);
+  });
+
+  it.each([
+    ["/trading/does-not-exist", "Trading"],
+    ["/strategy/runs", "Strategy"],
+    ["/portfolio/positions", "Portfolio"],
+    ["/data/unknown", "Data"],
+    ["/settings/unknown", "Settings"]
+  ])("names unmounted %s as route not found", (pathname, workspaceLabel) => {
+    expect(resolveWorkstationRoutePresentation(pathname)).toMatchObject({
+      workspaceLabel,
+      pageTitle: "Route not found",
+      navigationLabel: "Route not found",
+      documentTitle: `Route not found - ${workspaceLabel} - Meridian`,
+      announcement: "Route not found.",
+      isNotFound: true
+    });
+  });
+
+  it("keeps catch-all and parameterized routes known", () => {
+    expect(isMountedWorkstationRoute("/accounting/anything")).toBe(true);
+    expect(isMountedWorkstationRoute("/reporting/anything")).toBe(true);
+    expect(isMountedWorkstationRoute("/settings/providers/alpaca/setup")).toBe(true);
+    expect(isMountedWorkstationRoute("/records/instrument/sec-1")).toBe(true);
+    expect(isMountedWorkstationRoute("/records/unknown/sec-1")).toBe(false);
+  });
+
+  it("lists every literal route path app.tsx mounts", () => {
+    const appSource = readFileSync(fileURLToPath(new URL("../app.tsx", import.meta.url)), "utf8");
+    const literalPaths = [...appSource.matchAll(/<Route path="([^"]+)"/g)].map((match) => match[1]).filter((path) => path !== "*");
+    expect(literalPaths.length).toBeGreaterThan(30);
+    expect(WORKSTATION_MOUNTED_ROUTE_PATTERNS).toContain("/accounting/*");
+    for (const path of literalPaths) {
+      // Literal paths under a catch-all ("/accounting/*") are covered by that pattern.
+      const sample = path.replace(/:[^/]+/g, "sample").replace(/\*$/, "sample");
+      expect(isMountedWorkstationRoute(sample), path).toBe(true);
+    }
+  });
+
+  // app.tsx derives the data-loading lane from workspaceKey; legacy roots load the lane they redirect to.
+  it.each([
+    ["/research/runs", "strategy"],
+    ["/data-operations/backfills", "data"],
+    ["/governance", "accounting"],
+    ["/data/security-master", "accounting"],
+    ["/records/instrument/sec-1", "portfolio"],
+    ["/records/unknown", "trading"]
+  ])("resolves the workspace lane of %s to %s", (pathname, workspaceKey) => {
+    expect(resolveWorkstationRoutePresentation(pathname).workspaceKey).toBe(workspaceKey);
   });
 });

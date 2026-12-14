@@ -512,10 +512,10 @@ describe("command palette view model", () => {
     expect(coveredCallModel.filteredItems.map((item) => item.id)).toContain("route:strategy-covered-call");
     expect(coveredCallModel.items.find((item) => item.id === "route:strategy-covered-call")).toMatchObject({
       kind: "route",
-      label: "Covered call backtest",
+      label: "Covered call",
       route: "/strategy/covered-call",
       statusLabel: "Current",
-      commandLabel: "Stay on Covered call backtest",
+      commandLabel: "Stay on Covered call",
       active: true
     });
     expect(providerModel.filteredItems.map((item) => item.id)).toContain("route:data-providers");
@@ -539,10 +539,10 @@ describe("command palette view model", () => {
     expect(externalGlModel.filteredItems.map((item) => item.id)).toContain("route:accounting-external-gl-reconciliation");
     expect(externalGlModel.items.find((item) => item.id === "route:accounting-external-gl-reconciliation")).toMatchObject({
       kind: "route",
-      label: "External GL reconciliation",
+      label: "External GL",
       route: "/accounting/reconciliation/external-gl",
       statusLabel: "Current",
-      commandLabel: "Stay on External GL reconciliation",
+      commandLabel: "Stay on External GL",
       active: true
     });
     expect(priceAlertsModel.filteredItems.map((item) => item.id)).toContain("route:data-alerts");
