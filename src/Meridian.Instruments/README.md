@@ -24,6 +24,13 @@ Account asset-liability analysis projects fixed-rate borrower arrangements throu
 builder. Outbound principal, interest and fees feed the existing funding ladder and explicit
 discounting workflow as projected liabilities. See [the methodology](../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
 
+`AssetLiabilityDedicationService` (`alm-dedication-v1`) turns an account funding shortfall into a
+minimum-new-money purchase proposal from Security Master bond candidates. It reuses the accepted
+holdings, the shared bond model's per-100 schedules and costs, and the governed
+`CashFlowMatchingOptimizer` in `Meridian.Optimization`. Mandate limits are hard constraints, and
+infeasibility is reported rather than relaxed. See
+[dedicated funding](../../docs/operators/bond-workflows.md#find-dedicated-funding-for-a-liability-shortfall).
+
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
 counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
 
