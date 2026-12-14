@@ -30,7 +30,7 @@ namespace Meridian.Infrastructure.Adapters.AlphaVantage;
     EnvironmentVariables = new[] { "ALPHA_VANTAGE_API_KEY", "ALPHAVANTAGE__APIKEY" },
     DisplayName = "API Key",
     Description = "Alpha Vantage API key from https://www.alphavantage.co/support/#api-key")]
-public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvider
+public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvider
 {
     private const string ApiBaseUrl = "https://www.alphavantage.co/query";
 
@@ -184,63 +184,6 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
         }
     }
 
-    /// <summary>
-    /// Get intraday historical bars. This is the unique capability of Alpha Vantage.
-    /// </summary>
-    /// <remarks>
-    /// Free tier only returns 1-2 months of intraday data.
-    /// </remarks>
-    public async Task<IReadOnlyList<IntradayBar>> GetIntradayBarsAsync(
-        string symbol,
-        string interval,
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ValidateSymbol(symbol);
-        ValidateApiKey();
-
-        // Validate interval
-        var normalizedInterval = NormalizeInterval(interval);
-        if (!SupportedIntervals.Contains(normalizedInterval))
-            throw new ArgumentException($"Unsupported interval: {interval}. Supported: {string.Join(", ", SupportedIntervals)}", nameof(interval));
-
-        var normalizedSymbol = NormalizeSymbol(symbol);
-        var url = $"{ApiBaseUrl}?function=TIME_SERIES_INTRADAY&symbol={normalizedSymbol}&interval={normalizedInterval}&outputsize=full&adjusted=true&extended_hours=true&apikey={_apiKey}";
-
-        Log.Information("Requesting Alpha Vantage {Interval} intraday data for {Symbol}", normalizedInterval, symbol);
-
-        try
-        {
-            var json = await ExecuteGetAndReadAsync(url, symbol, "intraday bars", ct).ConfigureAwait(false);
-            if (json is null)
-                return Array.Empty<IntradayBar>();
-
-            // Alpha Vantage returns 200 OK with error/rate limit messages in body
-            if (IsRateLimitResponse(json))
-            {
-                throw CreateRateLimitException($"Alpha Vantage rate limit exceeded for {symbol}", symbol);
-            }
-
-            if (json.Contains("\"Error Message\""))
-            {
-                return Array.Empty<IntradayBar>();
-            }
-
-            var bars = ParseIntradayResponse(json, normalizedInterval, symbol, from, to);
-
-            Log.Information("Fetched {Count} {Interval} bars for {Symbol} from Alpha Vantage",
-                bars.Count, normalizedInterval, symbol);
-            return bars.OrderBy(b => b.Timestamp).ToList();
-        }
-        catch (JsonException ex)
-        {
-            Log.Error(ex, "Failed to parse Alpha Vantage intraday response for {Symbol}", symbol);
-            throw new InvalidOperationException($"Failed to parse Alpha Vantage intraday data for {symbol}", ex);
-        }
-    }
-
     private void ValidateApiKey()
     {
         if (string.IsNullOrEmpty(_apiKey))
@@ -321,66 +264,6 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
         return bars;
     }
 
-    private List<IntradayBar> ParseIntradayResponse(
-        string json,
-        string normalizedInterval,
-        string symbol,
-        DateTimeOffset? from,
-        DateTimeOffset? to)
-    {
-        var timeSeriesKey = $"Time Series ({normalizedInterval})";
-        using var doc = JsonDocument.Parse(json);
-
-        if (!doc.RootElement.TryGetProperty(timeSeriesKey, out var timeSeries))
-        {
-            Log.Warning("No intraday data returned from Alpha Vantage for {Symbol}", symbol);
-            return new List<IntradayBar>();
-        }
-
-        var bars = new List<IntradayBar>();
-
-        foreach (var prop in timeSeries.EnumerateObject())
-        {
-            if (!DateTimeOffset.TryParse(prop.Name, out var timestamp))
-                continue;
-
-            // Skip if outside requested range
-            if (from.HasValue && timestamp < from.Value)
-                continue;
-            if (to.HasValue && timestamp > to.Value)
-                continue;
-
-            var price = prop.Value;
-
-            if (!TryParseDecimalFromJson(price, "1. open", out var open))
-                continue;
-            if (!TryParseDecimalFromJson(price, "2. high", out var high))
-                continue;
-            if (!TryParseDecimalFromJson(price, "3. low", out var low))
-                continue;
-            if (!TryParseDecimalFromJson(price, "4. close", out var close))
-                continue;
-            TryParseLongFromJson(price, "5. volume", out var volume);
-
-            if (!IsValidOhlc(open, high, low, close))
-                continue;
-
-            bars.Add(new IntradayBar(
-                Symbol: symbol.ToUpperInvariant(),
-                Timestamp: timestamp,
-                Interval: normalizedInterval,
-                Open: open,
-                High: high,
-                Low: low,
-                Close: close,
-                Volume: volume,
-                Source: Name
-            ));
-        }
-
-        return bars;
-    }
-
     private static string NormalizeInterval(string interval)
     {
         return interval.ToLowerInvariant().Replace(" ", "") switch
@@ -409,23 +292,6 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
             return false;
         return long.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
     }
-
-    private static bool TryParseDecimalFromJson(JsonElement element, string propertyName, out decimal result)
-    {
-        result = 0m;
-        if (!element.TryGetProperty(propertyName, out var prop))
-            return false;
-        return decimal.TryParse(prop.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-    }
-
-    private static bool TryParseLongFromJson(JsonElement element, string propertyName, out long result)
-    {
-        result = 0;
-        if (!element.TryGetProperty(propertyName, out var prop))
-            return false;
-        return long.TryParse(prop.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-    }
-
 
     private sealed class AlphaVantageDailyAdjustedResponse
     {

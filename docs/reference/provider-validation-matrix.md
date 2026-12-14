@@ -12,6 +12,19 @@ This matrix is Meridian's active Wave 1 evidence gate. Every row must point to e
 
 For current per-family implementation state, owner, risk and next action, use the [adapter readiness registry](../source/data/adapter-readiness.yml) and its [generated matrix](../source/generated/adapter-readiness-matrix.md). [`provider-integration-status.md`](provider-integration-status.md) is an archived per-broker board kept for history.
 
+## Alpha Vantage intraday acquisition
+
+`AlphaVantageHistoricalDataProviderTests` exercises the [intraday endpoint](https://www.alphavantage.co/documentation/#intraday) with synthetic HTTP responses. Historical access depends on subscription and instrument coverage. Each month consumes a separately paced request from the shared credential budget.
+
+- Supply both inclusive instants to request the intersecting New York calendar months. The adapter accepts up to 12 months per call from January 2000. Split longer ranges at Eastern month boundaries. A single bound is rejected. Omit both for the provider's rolling full output.
+- `GetIntradayBarsAsync` retains fully adjusted prices and extended hours by default. Use `AcquireIntradayAsync` with `AlphaVantageIntradayPolicy` for raw prices or regular hours and retain its result with the dataset. The price basis records the request, since the response does not certify adjustments. Regular hours enforce 09:30 inclusive to 16:00 exclusive Eastern, without holiday or early-close validation. Volume is the reported nonnegative whole count, including explicit zero. No adjusted volume is inferred.
+- The adapter checks symbol, interval, full output and Eastern zone before interpreting wall times. It rejects ambiguous or nonexistent times, duplicate keys, wrong months, inconsistent OHLC, missing or unrepresentable volume and malformed collections. A present empty series is valid. Provider failures stop the acquisition without returning partial bars.
+- Window evidence includes the retrieval instant, source zone, received and retained counts and first and last retained UTC observations. Failure data includes `FailedWindow` and `ValidatedWindows` for decoded provider, JSON and HTTP request failures. Evidence is returned in memory. It cannot establish that every scheduled bar was published or that an adjustment was known at simulation time.
+
+### Downstream boundary
+
+The adapter returns SDK `IntradayBar` values. No production caller currently routes this method into historical backfill. `JsonlBackfillBarWriter` stores `HistoricalBar`, and `CrossSourceBackfillReconciliationService` indexes by session date. Mapping multiple intraday rows to that key would lose distinct timestamps. The composed strategy and backtest engine consume historical bar events. `BarMidpointFillModel` and `ParticipationBudget` also use `HistoricalBar`. This acquisition path therefore changes no persisted history, strategy inputs, fills or accounting. Future replay integration must preserve UTC bar identity, interval, policy and window evidence and establish when each bar became available before simulating execution.
+
 ## Legend
 
 - ✅ Closed with executable repo evidence
