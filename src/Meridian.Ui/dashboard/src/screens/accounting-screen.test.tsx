@@ -4959,12 +4959,25 @@ describe("AccountingScreen", () => {
       "href",
       "/reporting/evidence?subjectKind=accounting-exceptions&subjectId=active"
     );
-    expect(screen.getByRole("treegrid", { name: "Reconciliation break queue" })).toBeInTheDocument();
-    expect(screen.getByRole("treegrid", { name: "Reconciliation break queue" })).not.toHaveTextContent("run-42:cash");
+    const queue = screen.getByRole("treegrid", { name: "Reconciliation break queue" });
+    expect(within(queue).getByText("Case ID")).toBeInTheDocument();
+    expect(within(queue).getByText("run-42:cash")).toBeInTheDocument();
     // The test viewport is the constrained layout: the case inspector opens on request.
     const inspector = await inspectReconciliationBreak(user);
     expect(inspector).toHaveTextContent("run-42:cash");
     expect(within(inspector).getByRole("region", { name: "Comparison" })).toBeInTheDocument();
+  });
+
+  it("keeps the case ID in the inspector when the queue column is hidden", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getReconciliationBreakQueue).mockResolvedValueOnce(data.breakQueue);
+
+    await renderAccountingScreen(data, "/accounting/exceptions?reconciliationColumns=caseId");
+
+    const queue = screen.getByRole("treegrid", { name: "Reconciliation break queue" });
+    expect(queue).toHaveTextContent("Cash variance needs review");
+    expect(queue).not.toHaveTextContent("run-42:cash");
+    expect(await inspectReconciliationBreak(user)).toHaveTextContent("run-42:cash");
   });
 
   it("renders calibration tolerance profiles as selectable row-detail evidence", async () => {
