@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as directLendingApi from "@/lib/api/direct-lending.api";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
@@ -11,10 +11,18 @@ import hostPortfolio from "@/test/fixtures/loan-portfolio.host.json";
 
 vi.mock("@/lib/api/direct-lending.api", () => ({
   getLoanPortfolioSummary: vi.fn(),
-  getLoanObligations: vi.fn()
+  getLoanObligations: vi.fn(),
+  getLoanObligationAgenda: vi.fn()
 }));
 
 const api = vi.mocked(directLendingApi);
+
+beforeEach(() => {
+  api.getLoanObligationAgenda.mockResolvedValue({
+    asOf: "2026-10-15", horizonDays: 90, dueSoonDays: 7, status: "Current", statusDetail: "No loan is in the book.",
+    attributionMethod: "oldest-due-first-by-component-and-currency/v1", items: [], totals: [], loans: [], warnings: [], generatedAt: "2026-10-15T12:00:00Z"
+  });
+});
 
 afterEach(() => {
   vi.resetAllMocks();

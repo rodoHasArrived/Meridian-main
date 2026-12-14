@@ -72,6 +72,32 @@ public sealed class DirectLendingEndpointsTests
     }
 
     [Fact]
+    public async Task ObligationAgenda_ListsUnprojectedLoansWithoutMutation_AndValidatesTheWindows()
+    {
+        var service = new InMemoryDirectLendingService();
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service));
+        using var client = app.GetTestClient();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+
+        using var response = await client.GetAsync("/api/loans/obligations/agenda?asOf=2026-06-30&horizonDays=30&dueSoonDays=5");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var agenda = await response.Content.ReadFromJsonAsync<LoanObligationAgendaDto>();
+        agenda!.AsOf.Should().Be(new DateOnly(2026, 6, 30));
+        agenda.HorizonDays.Should().Be(30);
+        agenda.DueSoonDays.Should().Be(5);
+        agenda.Status.Should().Be("Unavailable", "the only loan has no projection, which is not the same as nothing due");
+        agenda.Items.Should().BeEmpty();
+        agenda.Loans.Should().ContainSingle().Which.LoanId.Should().Be(loan.LoanId);
+        (await service.GetProjectionsAsync(loan.LoanId)).Should().BeEmpty("the agenda never requests a projection");
+        (await service.GetReconciliationRunsAsync(loan.LoanId)).Should().BeEmpty();
+
+        using var badHorizon = await client.GetAsync("/api/loans/obligations/agenda?horizonDays=5000");
+        badHorizon.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var badDueSoon = await client.GetAsync("/api/loans/obligations/agenda?dueSoonDays=91");
+        badDueSoon.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task DerivedWrites_ExhaustOwnedLimiter_Return429WithRetryAfterWithoutExtraMutation()
     {
         using var quiet = new Meridian.Tests.Application.Composition.ProductionEnvironmentQuietScope();

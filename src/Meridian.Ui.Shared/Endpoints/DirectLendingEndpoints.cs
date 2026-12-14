@@ -1349,6 +1349,34 @@ public static partial class DirectLendingEndpoints
         .AddEndpointFilter(requireViewDirectLending)
         .Produces<LoanObligationFulfillmentDto>().Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
 
+        // Read-only: the same per-loan obligation views placed on one dated list across the book. A loan that
+        // cannot be read is listed as such rather than counted as zero.
+        app.MapGet(UiApiRoutes.DirectLendingObligationAgenda, async (DateOnly? asOf, int? horizonDays, int? dueSoonDays, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+                return ServiceUnavailable();
+            var horizon = horizonDays ?? LoanObligationFulfillmentReader.DefaultHorizonDays;
+            var dueSoon = dueSoonDays ?? LoanObligationAgendaReader.DefaultDueSoonDays;
+            var errors = new Dictionary<string, string[]>();
+            if (horizon is < 0 or > DirectLendingServicingScheduleSupport.MaxPreviewDays)
+                errors["horizonDays"] = ["The horizon must be between 0 and 3660 calendar days."];
+            if (dueSoon is < 0 or > LoanObligationAgendaReader.MaxDueSoonDays)
+                errors["dueSoonDays"] = [$"The due-soon window must be between 0 and {LoanObligationAgendaReader.MaxDueSoonDays} calendar days."];
+            if (errors.Count > 0)
+                return Results.ValidationProblem(errors);
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var now = clock.GetUtcNow();
+            var agenda = await LoanObligationAgendaReader.ReadAsync(service,
+                asOf ?? DateOnly.FromDateTime(now.UtcDateTime), horizon, dueSoon, now, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(agenda, jsonOptions);
+        })
+        .WithName("GetDirectLendingObligationAgenda")
+        .WithTags("Direct Lending")
+        .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending)
+        .AddEndpointFilter(requireViewDirectLending)
+        .Produces<LoanObligationAgendaDto>().Produces(StatusCodes.Status400BadRequest);
+
         group.MapGet("/{loanId:guid}/reconciliation-runs", async (Guid loanId, HttpContext context) =>
         {
             var service = ResolveService(context);

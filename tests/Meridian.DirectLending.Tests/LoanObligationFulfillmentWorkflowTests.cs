@@ -97,6 +97,37 @@ public sealed class LoanObligationFulfillmentWorkflowTests
         (await service.GetProjectionsAsync(loan.LoanId)).Should().BeEmpty("reading never requests a projection");
     }
 
+    [Fact]
+    public async Task Agenda_PlacesEachLoansObligationsOnOneList_WithoutProjectingReconcilingOrPosting()
+    {
+        var service = new InMemoryDirectLendingService();
+        var projected = await CreateDrawnLoanAsync(service, 100m);
+        var unprojected = await CreateDrawnLoanAsync(service, 50m);
+        await service.RequestProjectionAsync(projected.LoanId);
+        await service.ApplyMixedPaymentAsync(projected.LoanId, new ApplyMixedPaymentRequest(60m, new DateOnly(2026, 6, 30),
+            new PaymentBreakdownDto(0m, 0m, 0m, 0m, 60m), "principal-60"));
+        var journalsBefore = (await service.GetJournalsAsync(projected.LoanId)).Count;
+
+        var agenda = await LoanObligationAgendaReader.ReadAsync(service, Maturity, 0, 7, ReadAt);
+
+        var single = await ReadAsync(service, projected.LoanId);
+        agenda.Items.Where(item => item.LoanId == projected.LoanId).Select(item => (item.ProjectedCashFlowId, item.OutstandingAmount))
+            .Should().BeEquivalentTo(single.Obligations.Select(row => (row.ProjectedCashFlowId, row.OutstandingAmount)),
+                "the agenda reuses the loan's own obligation view rather than recomputing it");
+        var principal = agenda.Items.Single(item => item.LoanId == projected.LoanId && item.Component == "Principal");
+        principal.OutstandingAmount.Should().Be(40m);
+        principal.Attention.Should().Be("DueToday");
+        agenda.Loans.Single(loan => loan.LoanId == unprojected.LoanId).ViewStatus.Should().Be("Unavailable");
+        agenda.Items.Should().NotContain(item => item.LoanId == unprojected.LoanId);
+        agenda.Status.Should().Be("Partial");
+
+        // A repeat read (for example after a restart) is identical and creates nothing.
+        (await LoanObligationAgendaReader.ReadAsync(service, Maturity, 0, 7, ReadAt)).Should().BeEquivalentTo(agenda, options => options.WithStrictOrdering());
+        (await service.GetProjectionsAsync(unprojected.LoanId)).Should().BeEmpty("reading the agenda never requests a projection");
+        (await service.GetReconciliationRunsAsync(projected.LoanId)).Should().BeEmpty();
+        (await service.GetJournalsAsync(projected.LoanId)).Should().HaveCount(journalsBefore, "reading posts nothing");
+    }
+
     private static Task<LoanObligationFulfillmentDto> ReadAsync(InMemoryDirectLendingService service, Guid loanId) =>
         LoanObligationFulfillmentReader.ReadAsync(service, loanId, Maturity, 0, ReadAt)!;
 

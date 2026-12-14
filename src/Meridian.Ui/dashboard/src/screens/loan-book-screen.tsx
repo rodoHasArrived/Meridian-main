@@ -31,6 +31,7 @@ import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
 import { LoanMaturityView, maturityBucketId } from "@/screens/loan-maturity-view";
 import { LoanIndexFixingSection } from "@/screens/loan-index-fixings";
 import { LoanObligationsPanel } from "@/screens/loan-obligations-panel";
+import { LoanObligationAgendaPanel } from "@/screens/loan-obligation-agenda-panel";
 
 const toneClassName: Record<LoanBookTone, string> = {
   default: "text-foreground",
@@ -233,6 +234,9 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             {view.currencyNotice ? <p className="text-sm text-muted-foreground">{view.currencyNotice}</p> : null}
 
             {resolved ? <LoanMaturityView summary={resolved} selectedId={maturityFilter} onSelect={(id) => updateSelection(id)} /> : null}
+
+            {/* Dated obligations across the book; choosing one opens that facility's own obligation view below. */}
+            {summary === undefined ? <LoanObligationAgendaPanel selectedLoanId={selectedLoanId} onSelectLoan={(id) => updateSelection(maturityFilter, id)} /> : null}
 
             <DenseDataTable
               columns={loanColumns}
