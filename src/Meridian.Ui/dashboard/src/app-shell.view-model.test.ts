@@ -452,7 +452,7 @@ describe("app shell view model", () => {
         {
           id: "mode",
           label: "Environment",
-          value: "Demo",
+          value: "Paper",
           tone: "review"
         },
         {
@@ -512,7 +512,7 @@ describe("app shell view model", () => {
 
     // LIVE is identity, announced by the alarm-red badge, not a warning on its own...
     expect(liveSimulatedState.trustStrip.items.find((item) => item.id === "mode")).toMatchObject({
-      value: "Demo",
+      value: "Live",
       tone: "review",
       href: null
     });
@@ -559,8 +559,8 @@ describe("app shell view model", () => {
     });
 
     expect(researchRealState.trustStrip.items.find((item) => item.id === "mode")).toMatchObject({
-      value: "Demo",
-      detail: "The Ops session is operating in research mode, shown as Demo."
+      value: "Research",
+      detail: "The Ops session is operating in research mode."
     });
     expect(researchRealState.trustStrip.items.find((item) => item.id === "source")).toMatchObject({
       value: "REAL",

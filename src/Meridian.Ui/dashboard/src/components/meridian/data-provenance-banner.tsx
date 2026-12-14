@@ -17,11 +17,15 @@ export interface DataProvenanceBannerProps {
    */
   environment?: SessionInfo["environment"] | null;
   /**
-   * The masthead environment badge already names this provenance beside PAPER / DEMO, so the
+   * The masthead environment badge already names this provenance beside PAPER / RESEARCH, so the
    * banner shrinks to a thin top-edge stripe instead of repeating the label at full width.
    */
   labeledInMasthead?: boolean;
-  /** Persistent masthead chip. Its enclosing status disclosure owns recovery controls. */
+  /**
+   * Persistent masthead chip. Its enclosing status disclosure owns recovery controls and is the
+   * live region that announces it, so the chip carries no status role of its own (one safety
+   * message, one announcement).
+   */
   compact?: boolean;
 }
 
@@ -69,9 +73,6 @@ export function DataProvenanceBanner({
     return (
       <span
         className="workstation-provenance-chip"
-        role={badge.role}
-        aria-live={badge.ariaLive}
-        aria-label={badge.ariaLabel}
         title={badge.ariaLabel}
         data-testid={`data-provenance-${badge.provenance}`}
       >

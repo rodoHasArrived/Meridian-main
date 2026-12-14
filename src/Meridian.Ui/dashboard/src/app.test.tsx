@@ -335,7 +335,7 @@ async function openScopePicker(user: ReturnType<typeof userEvent.setup>) {
 /** Workflow context lives in the scope picker, collapsed under the scope controls. */
 async function openShellContext(user: ReturnType<typeof userEvent.setup>) {
   const dialog = await openScopePicker(user);
-  const summary = within(dialog).getByText("Workflow context").closest("summary")!;
+  const summary = within(dialog).getByText("Workflow", { selector: ".workflow-continuity-flow-label" }).closest("summary")!;
   if (!summary.closest("details")?.open) await user.click(summary);
 }
 
@@ -964,7 +964,7 @@ describe("App", () => {
     });
     expect(within(trustDetails).getByLabelText("Build 0.1.0. Current Meridian web release."))
       .toHaveTextContent("Buildv0.1.0");
-    expect(within(trustDetails).getByLabelText(/^Environment Demo\./)).toHaveTextContent("EnvironmentDemo");
+    expect(within(trustDetails).getByLabelText(/^Environment Paper\./)).toHaveTextContent("EnvironmentPaper");
     expect(within(trustDetails).getByRole("link", { name: /Data provenance SEEDED/ }))
       .toHaveTextContent("ProvenanceSEEDED");
     expect(within(trustDetails).getByRole("link", {
@@ -1116,7 +1116,7 @@ describe("App", () => {
     expect(scopeBar()).toHaveAccessibleName("Operating scope: Subject MSFT");
     expect(screen.queryByText("/data/quotes?symbol=MSFT")).not.toBeInTheDocument();
     // Workflow context lives in the scope chip's popover, not in the header row.
-    expect(screen.queryByText("Workflow context")).not.toBeInTheDocument();
+    expect(screen.queryByText("Workflow", { selector: ".workflow-continuity-flow-label" })).not.toBeInTheDocument();
     expect(screen.queryByText("Import → Validate → Reconcile → Investigate → Approve → Report")).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Market Data To Paper workflow steps" })).not.toBeInTheDocument();
 

@@ -783,6 +783,12 @@ button.operating-scope-bar-button:focus-visible { outline: 2px solid var(--inter
 .operating-scope-bar-segment-unset .operating-scope-bar-value { font-weight: 500; }
 .operating-scope-bar-segment-retained .operating-scope-bar-value { color: var(--ws-text-muted); font-weight: 500; }
 .operating-scope-bar-sep { color: var(--ws-text-muted); }
+.operating-scope-bar-segment-unavailable .operating-scope-bar-value { color: hsl(var(--warning)); }
+.operating-scope-bar-attention { display: inline-flex; flex-shrink: 0; align-items: center; gap: 0.375rem; border: 1px solid currentColor; border-radius: 2px; padding: 0.125rem 0.375rem; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.operating-scope-bar-attention-required { color: hsl(var(--warning)); }
+.operating-scope-bar-attention-unavailable { color: hsl(var(--danger)); }
+.operating-scope-bar-attention-action { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.operating-scope-bar-attention-action:focus-visible { outline: 2px solid var(--interaction-focus); outline-offset: 2px; }
 /* Workflow context inside the scope picker: a plain disclosure under the scope controls. */
 .scope-picker-workflow-context { margin-top: 0.75rem; border-top: 1px solid var(--ws-border); padding-top: 0.5rem; }
 .scope-picker-workflow-context .workflow-continuity-operator-flow,

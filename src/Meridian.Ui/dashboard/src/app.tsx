@@ -1161,6 +1161,7 @@ function AppShell({
                   valueLabels={scopeBarValueLabels}
                   // Trading works one fund account at a time, so its account step is in the bar.
                   accountPicker={pathname.startsWith("/trading") || pathname.startsWith("/data/quotes") ? <ScopeBarAccountPicker normalize={normalizeFundAccountGuid} invalidMessage="Trading needs a fund account with a GUID id." /> : undefined}
+                  accountRequiredTo={pathname.startsWith("/trading") ? "trade" : undefined}
                 />
                 {shell.canRenderRoutes && recordWorkspaceContext ? <RecordWorkspaceHandoff context={recordWorkspaceContext} /> : null}
               </>

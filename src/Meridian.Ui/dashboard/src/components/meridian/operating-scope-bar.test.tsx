@@ -122,4 +122,56 @@ describe("OperatingScopeBar", () => {
       "No selected scope dimensions apply on this screen. Retained for other screens: Entity entity-1, Fund fund-9."
     );
   });
+
+  it("states a required run beside the bar and opens the picker to select one", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    const route = "/strategy/run-ledger";
+    render(<OperatingScopeBar
+      operatingScope={buildOperatingScopeFromSearch("")}
+      onEditOperatingScope={onEdit}
+      scopeApplicability={operatingScopeApplicabilityForRoute(route)}
+    />);
+
+    const region = screen.getByRole("region", { name: "Operating scope bar" });
+    expect(within(region).getByText("Run required for Run ledger")).toBeVisible();
+    await user.click(within(region).getByRole("button", { name: "Select run: Run required for Run ledger" }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it("states an unavailable account beside the bar with a Review scope action", () => {
+    const route = "/trading/orders?fundAccountId=invalid-account";
+    render(<OperatingScopeBar
+      operatingScope={buildOperatingScopeFromSearch(route.split("?")[1])}
+      onEditOperatingScope={vi.fn()}
+      scopeApplicability={operatingScopeApplicabilityForRoute(route)}
+    />);
+
+    const region = screen.getByRole("region", { name: "Operating scope bar" });
+    expect(within(region).getByText("Selected account unavailable")).toBeVisible();
+    expect(within(region).getByRole("button", { name: "Review scope: Selected account unavailable" })).toBeInTheDocument();
+    expect(within(region).getByText("invalid-account").closest(".operating-scope-bar-segment"))
+      .toHaveClass("operating-scope-bar-segment-unavailable");
+  });
+
+  it("says an account is required to trade and leaves the action to the inline account picker", () => {
+    const { rerender } = render(<OperatingScopeBar
+      operatingScope={buildOperatingScopeFromSearch("")}
+      onEditOperatingScope={vi.fn()}
+      accountRequiredTo="trade"
+      accountPicker={<button type="button">Choose account</button>}
+    />);
+
+    const region = screen.getByRole("region", { name: "Operating scope bar" });
+    expect(within(region).getByText("Account required to trade")).toBeVisible();
+    expect(within(region).queryByRole("button", { name: /^Select account/ })).toBeNull();
+
+    // Without an inline picker the bar offers its own action.
+    rerender(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("")} onEditOperatingScope={vi.fn()} accountRequiredTo="trade" />);
+    expect(screen.getByRole("button", { name: "Select account: Account required to trade" })).toBeInTheDocument();
+
+    // Once an account is in scope the requirement is met.
+    rerender(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("?fundAccountId=fund-1")} onEditOperatingScope={vi.fn()} accountRequiredTo="trade" />);
+    expect(screen.queryByText("Account required to trade")).toBeNull();
+  });
 });

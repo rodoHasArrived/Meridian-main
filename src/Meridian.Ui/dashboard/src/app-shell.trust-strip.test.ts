@@ -25,7 +25,7 @@ describe("buildTrustStripState environment", () => {
   it.each([
     ["live", "LIVE", "live"],
     ["paper", "PAPER", "paper"],
-    ["research", "DEMO", "research"]
+    ["research", "RESEARCH", "research"]
   ] as const)("maps a %s session to the %s badge", (environment, label, variant) => {
     expect(build({ session: session(environment) }).environment).toEqual({ label, variant, dataLabel: "SEEDED" });
   });
@@ -39,8 +39,19 @@ describe("buildTrustStripState environment", () => {
     expect(build({ loading: true, session: session("live") }).environment).toMatchObject({ label: "LIVE", variant: "live" });
   });
 
-  it("falls back to the safe Demo label when no session is loaded", () => {
-    expect(build({ session: null }).environment).toMatchObject({ label: "DEMO", variant: "research" });
+  it("labels an unloaded session Unknown rather than guessing an environment", () => {
+    expect(build({ session: null }).environment).toMatchObject({ label: "UNKNOWN", variant: "default" });
+    expect(build({ session: null }).items.find((item) => item.id === "mode")).toMatchObject({ value: "Unknown", tone: "review" });
+  });
+
+  it("labels a research session Research, never Demo, whatever the data", () => {
+    for (const dataProvenance of ["real", "seeded", "unknown"] as const) {
+      const state = build({ session: session("research"), usingDevelopmentFixtures: false, dataProvenance });
+      expect(state.environment.label).toBe("RESEARCH");
+      const mode = state.items.find((item) => item.id === "mode")!;
+      expect(mode.value).toBe("Research");
+      expect(mode.detail).not.toMatch(/demo/i);
+    }
   });
 
   // The badge is the one place that says what the operator is looking at, so the data
@@ -94,17 +105,22 @@ const options = {
 };
 
 describe("shell trust evidence", () => {
-  it.each(["seeded", "simulated", "sample", "unknown"] as const)("never labels %s evidence Live despite a live session", (dataProvenance) => {
+  it.each(["seeded", "simulated", "sample", "unknown"] as const)("keeps the Live environment separate from %s provenance", (dataProvenance) => {
     const state = buildTrustStripState({ ...options, dataProvenance });
     const mode = state.items.find((item) => item.id === "mode")!;
-    expect(mode.value).not.toBe("Live");
+    // The environment row names the execution environment; provenance stays on its own row.
+    expect(mode.value).toBe("Live");
+    expect(mode.detail).toMatch(dataProvenance === "unknown" ? /provenance is unverified/ : /Non-real data is loaded/);
+    // No readiness navigation until the live session agrees with verified real data.
     expect(mode.href).toBeNull();
     expect(mode.tone).toBe("review");
+    expect(state.environment).toMatchObject({ label: "LIVE", variant: "live", dataLabel: dataProvenance.toUpperCase() });
     expect(state.items.find((item) => item.id === "source")?.value).toBe(dataProvenance.toUpperCase());
   });
   it("fixture usage outranks even a real provenance claim", () => {
     const state = buildTrustStripState({ ...options, usingDevelopmentFixtures: true, dataProvenance: "real" });
-    expect(state.items.find((item) => item.id === "mode")?.value).toBe("Demo");
+    expect(state.items.find((item) => item.id === "mode")?.value).toBe("Live");
+    expect(state.environment.dataLabel).toBe("SEEDED");
     expect(state.items.find((item) => item.id === "source")?.value).toBe("SEEDED");
   });
   it("preserves live readiness navigation for real evidence", () => {
