@@ -23,6 +23,14 @@ public sealed record FeatureCapabilitySettingsResponse(
 /// <param name="IsOverrideIgnored">
 /// True when configuration turns a permanent capability off; the override has no effect.
 /// </param>
+/// <param name="EnforcedBy">
+/// The workstation surfaces whose behaviour changes when the capability is switched off
+/// (<c>BrowserWorkstation</c>, <c>WpfWorkstation</c>). Empty when no surface reads the switch.
+/// </param>
+/// <param name="EnforcementGap">
+/// What switching the capability off would fail to change, or null when every workstation
+/// surface honours it or it cannot be switched off.
+/// </param>
 public sealed record FeatureCapabilityToggleDto(
     string CapabilityKey,
     string DisplayName,
@@ -35,7 +43,9 @@ public sealed record FeatureCapabilityToggleDto(
     string? DisabledReason,
     string? Workspace = null,
     string StateSource = "Default",
-    bool IsOverrideIgnored = false);
+    bool IsOverrideIgnored = false,
+    IReadOnlyList<string>? EnforcedBy = null,
+    string? EnforcementGap = null);
 
 /// <summary>
 /// A configured feature-capability override whose key matches no declared capability.

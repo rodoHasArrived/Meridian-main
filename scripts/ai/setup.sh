@@ -372,6 +372,7 @@ main() {
         write_agents_context
     fi
 
+    run_or_warn "Install Meridian Git hooks" bash scripts/dev/install-git-hooks.sh
     write_status_file
     log "Setup complete"
     log "Environment file: .ai/env.sh"

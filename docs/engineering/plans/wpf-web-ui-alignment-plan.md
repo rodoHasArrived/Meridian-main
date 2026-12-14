@@ -185,6 +185,22 @@ and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation on
 | `GET /api/workstation/strategy/builder/definitions/{definitionId}/research` (`StrategyBuilderResearchFile`: thesis, evidence list and the readiness review computed by `StrategyBuilderEvidenceService.Review`) | `strategy-builder-evidence.tsx` (`StrategyBuilderEvidencePanel`) below the studies | Not ported. Show the server's requirement lines, statuses and details as given; do not recompute them or derive a score. |
 | `PUT …/research/thesis`, `POST …/research/evidence`, `POST …/research/evidence/{evidenceId}/reproduce` | Thesis form, record buttons and "Run again" in the same panel | Not ported. Send `expectedRevision` and never a definition; surface the 409 message and reload. |
 
+## Market-data lifecycle delta — 2026-12-14
+
+The browser **Market-data retention safety** panel (Data → Storage assurance) gained archive
+retrieval and storage use by information class alongside its disposition preview and archive
+integrity check. The desktop now has all four on the **Retention Assurance** page (host holds were
+already there).
+
+| Shared seam | Browser | WPF |
+| --- | --- | --- |
+| `GET /api/storage/lifecycle/disposition-preview` | `data-operations-retention-safety.tsx` | **Host market-data lifecycle** card on `RetentionAssurancePage` via `MarketDataLifecycleWorkspace` (`Meridian.Ui.Services`) |
+| `GET /api/storage/lifecycle/archive-integrity` | `data-operations-archive-integrity.tsx` | Same card: problems first, failed migrations listed |
+| `GET …/archive-retrieval/preview`, `POST …/archive-retrieval` | `data-operations-archive-retrieval.tsx` | Same card: preview of the selected archive, reason required, sends the previewed receipt id; shows the host's refusal and refreshed assessment |
+| `GET /api/storage/lifecycle/storage-usage` | `data-operations-storage-usage.tsx` | Same card: classes with share, market data by tier and age |
+
+Not ported: the browser's disposal-receipt list (the desktop keeps its local audit reports).
+
 ## Reactivation Summary
 
 - The WPF app (`src/Meridian.Wpf/`) already projects the seven canonical workspaces — Trading,

@@ -1,12 +1,13 @@
 import { resolveDevFixture } from "../lib/dev-fixtures";
 import { cloneFixture } from "../lib/dev-fixtures/fixture-resolver";
 import { accountingScenarios } from "./accounting";
+import { integrityScenarios } from "./financial-integrity";
 import type { ApiScenario, ScenarioResponse } from "./types";
 
 export type { ApiScenario, ScenarioResponse, ScenarioRoute, ScenarioProblem } from "./types";
 export { accountingPayload } from "./accounting";
 
-export const scenarios = accountingScenarios;
+export const scenarios = { ...accountingScenarios, ...integrityScenarios };
 export type ScenarioId = keyof typeof scenarios;
 export const scenarioHeader = "x-meridian-scenario";
 
@@ -24,13 +25,13 @@ export function scenarioPreviewUrl(scenario: ApiScenario): string {
 }
 
 /** Explicit overrides first; known read-only development fixtures supply shell dependencies. */
-export function resolveScenarioResponse(scenario: ApiScenario, input: string, method = "GET"): ScenarioResponse | undefined {
+export function resolveScenarioResponse(scenario: ApiScenario, input: string, method = "GET", explicitOnly = false): ScenarioResponse | undefined {
   const url = new URL(input, "http://meridian.local");
   const normalizedMethod = method.toUpperCase();
   const route = scenario.responses.find((candidate) => {
     const expected = new URL(candidate.path, "http://meridian.local");
     return (candidate.method === normalizedMethod || (normalizedMethod === "HEAD" && candidate.method === "GET")) && expected.pathname === url.pathname &&
-      (!expected.search || expected.search === url.search);
+      expected.search === url.search;
   });
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
@@ -41,6 +42,11 @@ export function resolveScenarioResponse(scenario: ApiScenario, input: string, me
   if (route) {
     return { ...cloneFixture(route.response), headers: { ...headers, ...route.response.headers } };
   }
+  // A mismatched scope on a declared route must not fall through to an
+  // unscoped fixture. Browser previews can still load unrelated shell reads.
+  if (explicitOnly || scenario.responses.some((candidate) =>
+    new URL(candidate.path, "http://meridian.local").pathname === url.pathname
+  )) return undefined;
   // Never let a mutation accidentally match a GET fixture. Dynamic fixture patterns
   // are anchored by the existing resolver; unknown siblings cannot prefix-match.
   if (normalizedMethod !== "GET" && normalizedMethod !== "HEAD") return undefined;
@@ -53,15 +59,22 @@ export function unexpectedScenarioRequest(scenario: ApiScenario, input: string, 
 }
 
 /** Consumers assert the recorded violations even when application code catches fetch errors. */
-export function createScenarioRuntime(scenario: ApiScenario, { strict = false }: { strict?: boolean } = {}) {
+export function createScenarioRuntime(
+  scenario: ApiScenario,
+  { strict = false, explicitOnly = strict }: { strict?: boolean; explicitOnly?: boolean } = {}
+) {
   const unexpectedRequests: string[] = [];
+  const requests: string[] = [];
   const resolve = (input: string, method = "GET") => {
-    const response = resolveScenarioResponse(scenario, input, method);
+    const url = new URL(input, "http://meridian.local");
+    requests.push(`${method.toUpperCase()} ${url.pathname}${url.search}`);
+    const response = resolveScenarioResponse(scenario, input, method, explicitOnly);
     if (!response && strict) unexpectedRequests.push(unexpectedScenarioRequest(scenario, input, method));
     return response;
   };
   return {
     resolve,
+    requests,
     unexpectedRequests,
     assertNoUnexpectedRequests() {
       if (unexpectedRequests.length) throw new Error(unexpectedRequests.join("\n"));

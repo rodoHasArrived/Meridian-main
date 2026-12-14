@@ -53,14 +53,10 @@ public static partial class WorkstationEndpoints
         }
 
         var brokerPortfolio = context.RequestServices.GetService<IPortfolioState>() as BrokeragePortfolioState;
-        if (!await CanReadBrokerPortfolioAsync(brokerPortfolio, fundAccountId, context).ConfigureAwait(false))
-        {
-            // The trading blotter hides this book too, and shows no orders, until the owning
-            // account is selected and authorized.
-            oms = null;
-        }
+        if (!await CanReadTradingBookAsync(oms, brokerPortfolio, fundAccountId, context).ConfigureAwait(false))
+            return null;
 
-        var visible = SelectVisibleOpenOrders(oms, brokerPortfolio, fundAccountId);
+        var visible = await SelectVisibleOrdersAsync(oms.GetOpenOrders(), fundAccountId, context).ConfigureAwait(false);
         return new WorkstationCrossScreenCount(visible.Count, CrossScreenCountDefinitions.OpenOrdersDefinition);
     }
 

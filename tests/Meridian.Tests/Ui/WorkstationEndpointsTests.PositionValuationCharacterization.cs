@@ -49,13 +49,13 @@ public sealed partial class WorkstationEndpointsTests
                 .ToDictionary(static row => row.GetProperty("symbol").GetString()!);
             rows.Should().HaveCount(3, route);
 
-            AssertRow(rows["AAPL"], "Long", "100", "150.00", "200.00", "+$5K", "+$20K", "150", "200.00", "5000.00", "20000.00");
-            AssertRow(rows["TSLA"], "Short", "40", "300.00", "250.00", "+$2K", "+$10K", "300", "250.00", "2000.00", "10000.00");
-            AssertRow(rows["NVDA"], "Long", "10", "500.00", "—", "-$123.45", "—", "500", null, "-123.45", null);
+            AssertRow(rows["AAPL"], "Long", "100", "150.00", "200.00", "5,000 · Currency unavailable", "20,000 · Currency unavailable", "150", "200.00", "5000.00", "20000.00");
+            AssertRow(rows["TSLA"], "Short", "40", "300.00", "250.00", "2,000 · Currency unavailable", "10,000 · Currency unavailable", "300", "250.00", "2000.00", "10000.00");
+            AssertRow(rows["NVDA"], "Long", "10", "500.00", "—", "-123.45 · Currency unavailable", "—", "500", null, "-123.45", null);
 
             var risk = payload.RootElement.GetProperty("risk");
-            risk.GetProperty("grossExposure").GetString().Should().Be("+$35K", route);
-            risk.GetProperty("netExposure").GetString().Should().Be("+$15K", route);
+            risk.GetProperty("grossExposure").GetString().Should().Be("35,000 · Currency unavailable", route);
+            risk.GetProperty("netExposure").GetString().Should().Be("15,000 · Currency unavailable", route);
             // Total P&L is the state's own -123.45 against a 250,000 book: -0.04938%. To one decimal
             // that is zero, and the existing formatter drops the sign of a value that rounds to zero.
             risk.GetProperty("maxDrawdown").GetString().Should().Be("0.0%", route);
@@ -92,8 +92,9 @@ public sealed partial class WorkstationEndpointsTests
         tradingRisk.GetProperty("state").GetString().Should().Be(expectedState);
         portfolioRisk.GetProperty("state").GetString().Should().Be(expectedState);
         // The wording differs by page on purpose; only the classification is shared.
-        tradingRisk.GetProperty("summary").GetString().Should().Be(tradingSummary);
-        portfolioRisk.GetProperty("summary").GetString().Should().Be(portfolioSummary);
+        const string basis = " Risk exposure includes unmarked positions at cost.";
+        tradingRisk.GetProperty("summary").GetString().Should().Be(tradingSummary + basis);
+        portfolioRisk.GetProperty("summary").GetString().Should().Be(portfolioSummary + basis);
         tradingRisk.GetProperty("maxDrawdown").GetString().Should().Be(expectedRatio);
         portfolioRisk.GetProperty("maxDrawdown").GetString().Should().Be(expectedRatio);
     }

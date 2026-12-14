@@ -211,7 +211,7 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   files directly. The question-to-tool table is under "Ledger tool routing" in
   `src/Meridian.Mcp/README.md`.
 - Operations reads over MCP: to triage a session or investigate an exception, use
-  `get_operator_inbox`, `list_reconciliation_breaks`, `get_reconciliation_break`,
+  `get_operator_inbox`, `get_feature_capabilities`, `list_reconciliation_breaks`, `get_reconciliation_break`,
   `get_reconciliation_break_history`, `get_close_readiness`, `search_security_master`,
   `get_security_master_record`, `get_security_master_history` or `search_audit_trail`. They are
   GET-only through the operator's own workstation session; none assigns, resolves, approves or
@@ -290,6 +290,8 @@ CI/CD ownership: Meridian CI runs the four canonical `scripts/ci.sh` lanes; lega
 runs Secret Scan and nightly/manual coverage. See `docs/engineering/ci-cd-optimization.md`
 for measurement gates, human governance review, and the separate administrator rollout.
 
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
 Production Certification, including pull requests and merge groups.
