@@ -6,10 +6,15 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui
+
+Trading → Orders uses the shared execution journal to reconcile retained fill cash to FIFO
+and inspect an exact run against an optional cost budget. The browser shows the covered
+population separately from all priced orders. See the
+[operator workflow](../../docs/engineering/execution-workflows.md#execution-quality).
 
 In Accounting → Margin Control, the browser can trace charged net and the latest daily
 borrow fee check to retained statement lines. Unknown currencies withhold sums. See the
