@@ -66,7 +66,7 @@ const providerFamilyAliases = new Map<string, string>([
   ["qbo-fixture", "quickbooks-fixture"]
 ]);
 
-function canonicalCredentialProviderFamily(value: string | null | undefined): string {
+export function canonicalCredentialProviderFamily(value: string | null | undefined): string {
   const normalized = value?.trim().toLowerCase() ?? "";
   return providerFamilyAliases.get(normalized) ?? normalized;
 }

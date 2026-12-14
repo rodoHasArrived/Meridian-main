@@ -123,6 +123,9 @@ function mockWorkstationData(overrides: Partial<WorkstationDataSnapshot>) {
     figureSourcesStale: [],
     figureSourceScope: {},
     workspaceRefresh: { phase: overrides.loading ? "refreshing" : "idle", lastSucceededAt: null },
+    providerAuthorityCurrent: false,
+    accountingReadStatus: overrides.accounting ? "available" : "unavailable",
+    reportingReadStatus: overrides.reporting ? "available" : "unavailable",
     tradingReadStatus: overrides.trading ? "available" : "unavailable",
     refreshStatus: idleRequestStatus("workstation overview refresh"),
     tradingRefreshStatus: idleRequestStatus("trading workspace refresh"),
@@ -1297,7 +1300,7 @@ describe("App", () => {
       // Only the account changed; the rest of the scope is kept.
       expect(params.get("symbol")).toBe("MSFT");
     });
-    expect(scopeBar()).toHaveAccessibleName(`Operating scope: Account ${fundAccountId}, Subject MSFT`);
+    expect(scopeBar()).toHaveAccessibleName(`Operating scope: Account ${fundAccountId} Not available, Subject MSFT Retained`);
     expect(screen.queryByLabelText("Fund account")).not.toBeInTheDocument();
     // Links built from the scope carry it, so a followed or copied link opens in the same scope.
     const portfolioLink = within(screen.getAllByRole("navigation").find((nav) => within(nav).queryByRole("link", { name: /Portfolio/ }))!)

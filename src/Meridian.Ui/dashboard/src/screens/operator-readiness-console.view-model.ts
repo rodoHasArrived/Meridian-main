@@ -1,3 +1,4 @@
+import { strategyPerformance } from "@/lib/strategy-performance";
 import { isOpenBreakStatus } from "@/lib/cross-screen-counts";
 import { caseVarianceLabel } from "./reconciliation-case-values";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -712,14 +713,17 @@ function buildSelectedEvidenceDetail(
 }
 
 function buildLatestRunRows(runs: StrategyRunRecord[]): ReadinessConsoleRowBase[] {
-  return runs.slice(0, 5).map((run) => ({
-    id: run.id,
-    label: run.strategyName,
-    value: run.status,
-    detail: `${run.mode} run on ${run.engine}; ${run.notes}`,
-    meta: `${run.id} · ${run.lastUpdated} · P&L ${run.pnl} · Sharpe ${run.sharpe}`,
-    level: run.status === "Needs Review" ? "review" : run.status === "Completed" ? "ready" : "neutral"
-  }));
+  return runs.slice(0, 5).map((run) => {
+    const { pnl, totalReturn, sharpe } = strategyPerformance(run);
+    return {
+      id: run.id,
+      label: run.strategyName,
+      value: run.status,
+      detail: `${run.mode} run on ${run.engine}. ${run.notes}`,
+      meta: `${run.id} · ${run.lastUpdated} · P&L ${pnl} · Total return ${totalReturn} · Sharpe ${sharpe}`,
+      level: run.status === "Needs Review" ? "review" : run.status === "Completed" ? "ready" : "neutral"
+    };
+  });
 }
 
 function buildActiveSessionFacts(readiness: TradingOperatorReadiness | null): ReadinessConsoleRowBase[] {

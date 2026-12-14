@@ -69,6 +69,14 @@ a personal view. Ledger reporting permissions alone do not grant access.
 
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 
+The quality dashboard projects backfill eligibility per request. Both the gap list and symbol
+details disable remediation without storage management permission or a configured service.
+The command checks authorization and the selected dashboard revision again. A completed
+backfill does not establish that the original gap has closed.
+
+Reporting readiness passes the authenticated tenant and company to journal and reconciliation
+reads. A failed dependency cannot supply an empty set of blockers for the requested run.
+
 Options chain and quote responses forward optional provider observation evidence through refresh
 and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
 from receipt time, so a delayed underlying cannot appear current because the option quote is current.
@@ -130,6 +138,21 @@ through the same scope and permissions and returns its read-only per-payment-dat
 The scope comes from the authenticated workstation tenant/company through
 `WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
 are stored under the workstation data directory, separated by scope.
+
+## Trading and Portfolio evidence
+
+Both workspaces use the execution gateway's routing mode and connection state. An absent
+gateway leaves the environment and connection unknown, even when the selected book has
+positions or a retained paper run. Only an authorized book supplies the account identity.
+Heartbeat, order ingress, fill feed health and fill venue remain unavailable without direct
+observations. The selected gateway and the manual-entry restriction share one mode reading.
+Order limits and average fill prices retain every significant decimal, including sub-cent prices.
+
+When runtime guardrails are unavailable, the risk panel can compare cumulative book P&L
+with a positive portfolio value. Its summary identifies the comparison and any positions
+carried at cost. A missing P&L or nonpositive book value leaves that assessment unavailable.
+The legacy maximum drawdown and buying power usage fields carry an em dash until historical
+drawdown and measured utilization are available. Live guardrail measurements remain separate.
 
 ## Reviewed order submission
 

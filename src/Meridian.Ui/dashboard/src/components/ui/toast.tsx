@@ -102,7 +102,7 @@ export function Toast({ className, onDismiss, toast }: { className?: string; onD
     >
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold">{toast.title}</div>
-        {toast.detail ? <div className="mt-0.5 font-mono text-xs leading-5 text-muted-foreground">{toast.detail}</div> : null}
+        {toast.detail ? <div className="mt-0.5 font-mono text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{toast.detail}</div> : null}
       </div>
       {toast.action ? (
         <button

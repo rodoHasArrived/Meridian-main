@@ -42,10 +42,13 @@ export function OperatingScopeBar({
       ? { ...segment, applied: scopeApplicability[segment.id].status === "applied" } : segment);
   const unscoped = !allSegments.some((segment) => segment.isSet);
   const segments = allSegments.filter((segment) => segment.isSet);
-  const spoken = unscoped ? UNSCOPED_LABEL : segments.map((segment) => `${segment.label} ${segment.value}`).join(", ");
   const applied = segments.filter((segment) => segment.isSet && segment.applied);
   const unavailable = segments.filter((segment) => scopeApplicability?.[segment.id].status === "unavailable");
   const retained = segments.filter((segment) => !segment.applied && !unavailable.includes(segment));
+  const statusLabel = (segment: (typeof segments)[number]) => unavailable.includes(segment) ? VALUE_STATE_LABELS.unavailable : "Retained";
+  const spoken = unscoped ? UNSCOPED_LABEL : segments.map((segment) =>
+    [segment.label, segment.value, !segment.applied && statusLabel(segment)].filter(Boolean).join(" ")
+  ).join(", ");
   const describe = (items: typeof segments) => items.map((segment) => `${segment.label} ${segment.value}`).join(", ");
   const explainScope = retained.length > 0 || unavailable.length > 0 || (scopeApplicability && applied.length > 0);
   const description = (segment: (typeof segments)[number]) => {
@@ -57,7 +60,7 @@ export function OperatingScopeBar({
 
   const value = (
     <>
-      <span className="operating-scope-bar-label" aria-hidden="true">Scope</span>
+      <span className="operating-scope-bar-label" aria-hidden="true">Scope</span>{" "}
       <span className="operating-scope-bar-segments" aria-hidden="true">
         {unscoped ? (
           <span className="operating-scope-bar-segment" title="Not narrowed: covers everything you are authorized to see, and each screen's default date range">
@@ -73,11 +76,11 @@ export function OperatingScopeBar({
             )}
             title={description(segment)}
           >
-            {index > 0 ? <span className="operating-scope-bar-sep">›</span> : null}
-            <span className="operating-scope-bar-dimension">{segment.label}</span>
+            {index > 0 ? <span className="operating-scope-bar-sep"> › </span> : null}
+            <span className="operating-scope-bar-dimension">{segment.label}</span>{" "}
             <span className="operating-scope-bar-value">{segment.value}</span>
             {!segment.applied ? (
-              <span className="text-xs text-muted-foreground">{unavailable.includes(segment) ? VALUE_STATE_LABELS.unavailable : "Retained"}</span>
+              <span className="text-xs text-muted-foreground"> {statusLabel(segment)}</span>
             ) : null}
           </span>
         ))}

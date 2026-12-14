@@ -61,5 +61,5 @@ export function useWorkstationOperator() {
     removeItem: key => { if (identity) window.sessionStorage.removeItem(`${key}:${identity}`); }
   }), [identity]);
 
-  return { verificationFailed, ready: operator.caller !== undefined, username: operator.caller?.username ?? null, generation: operator.generation, storage, verify };
+  return { verificationFailed, canManageCredentials: operator.caller?.canManageCredentials === true, ready: operator.caller !== undefined, username: operator.caller?.username ?? null, generation: operator.generation, storage, verify };
 }

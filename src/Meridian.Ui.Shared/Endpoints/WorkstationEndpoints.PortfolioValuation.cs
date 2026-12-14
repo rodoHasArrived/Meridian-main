@@ -18,7 +18,6 @@ public static partial class WorkstationEndpoints
         IReadOnlyList<IPosition> Positions,
         decimal Cash,
         decimal Value,
-        decimal BuyingPower,
         decimal? Realized,
         decimal Unrealized,
         string? Currency,
@@ -75,7 +74,7 @@ public static partial class WorkstationEndpoints
             var prices = snapshot.Positions
                 .Where(static p => p.ValuationBasis == BrokeragePositionValuationBasis.ProviderReported)
                 .ToDictionary(static p => p.Symbol, static p => p.MarketPrice, StringComparer.OrdinalIgnoreCase);
-            return new(positions, snapshot.Balance.Cash, snapshot.Balance.Equity, snapshot.Balance.BuyingPower,
+            return new(positions, snapshot.Balance.Cash, snapshot.Balance.Equity,
                 null, snapshot.Positions.Sum(static p => p.UnrealizedPnl), snapshot.Balance.Currency, id,
                 snapshot.AccountSnapshot?.AsOf, prices);
         }
@@ -102,7 +101,7 @@ public static partial class WorkstationEndpoints
                     || ownerId != accountId.Value || owner.Value != p.ExactQuantity)))
                 return null;
             return new(account.Positions, account.Cash, equity,
-                account.BuyingPower, account.RealisedPnl, account.UnrealisedPnl,
+                account.RealisedPnl, account.UnrealisedPnl,
                 CurrencyCodeCatalog.TryNormalizeRecognized(account.FunctionalCurrency, out var code) ? code : null, accountId);
         }
 
@@ -111,7 +110,7 @@ public static partial class WorkstationEndpoints
         var holdings = portfolio.Positions.Values.ToArray();
         if (holdings.Any(static p => p.OwnerQuantities.Count != 0 || p.ContractMultiplier <= 0m))
             return null;
-        return new(holdings, portfolio.Cash, portfolio.PortfolioValue, portfolio.BuyingPower,
+        return new(holdings, portfolio.Cash, portfolio.PortfolioValue,
             portfolio is INonCumulativePnlPortfolioState ? null : portfolio.RealisedPnl,
             portfolio.UnrealisedPnl, null);
     }

@@ -123,6 +123,9 @@ async function openStudies(user: ReturnType<typeof userEvent.setup>, tab: string
   render(<MemoryRouter><StrategyBuilderScreen /></MemoryRouter>);
   await user.click(await screen.findByRole("button", { name: "Load example: Pair rotation" }));
   await within(screen.getByTestId("strategy-builder-validation")).findByText("Runnable");
+  // The previous definition's badge stays visible while the example is being checked.
+  const backtest = within(screen.getByTestId("strategy-builder-backtest"));
+  await waitFor(() => expect(backtest.getByRole("button", { name: /Run research backtest/ })).toBeEnabled());
   fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2024-01-01" } });
   fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2024-12-31" } });
   await user.click(studies().getByRole("tab", { name: tab }));
