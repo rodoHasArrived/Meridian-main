@@ -337,7 +337,7 @@ public static class FinancialArrangementBuilder
         ArgumentNullException.ThrowIfNull(request.Definition);
         try
         {
-            return CalculatePreview(request, calendars, curves);
+            return CalculatePreview(request, calendars, curves, exercises: null);
         }
         catch (OverflowException) when (HasOpeningBalanceFee(request.Definition))
         {
@@ -350,8 +350,13 @@ public static class FinancialArrangementBuilder
         }
     }
 
-    private static FinancialArrangementPreview CalculatePreview(FinancialArrangementPreviewRequest request,
-        IBusinessDayCalendarSource? calendars, IReadOnlyList<CashFlowCurveSnapshot>? curves)
+    /// <summary>
+    /// The shared calculation. <paramref name="exercises"/> carries hypothetical call selections for a
+    /// call scenario only; the ordinary preview never passes any, so exercise is never assumed.
+    /// </summary>
+    internal static FinancialArrangementPreview CalculatePreview(FinancialArrangementPreviewRequest request,
+        IBusinessDayCalendarSource? calendars, IReadOnlyList<CashFlowCurveSnapshot>? curves,
+        IReadOnlyList<SelectedCashFlowExercise>? exercises)
     {
         var d = request.Definition;
         var hash = Hash(d);
@@ -379,6 +384,7 @@ public static class FinancialArrangementBuilder
         try
         {
             var engineRequest = new ContractualCashFlowRequest(asOf, cutoff, RateScenario: request.RateScenario,
+                Exercises: exercises is { Count: > 0 } ? exercises : null,
                 CurvePins: request.CurvePins is { Count: > 0 } pins ? pins : null, ContractOverride: contract);
             result = feePeriods is null
                 ? ContractualCashFlowEngine.Calculate(contract, engineRequest, calendars, curves ?? [], FinancialArrangementVersions.Builder, hash)
@@ -420,7 +426,11 @@ public static class FinancialArrangementBuilder
             var principal = e.ScheduledPrincipal + e.ForecastPrepayment + e.RedeemedPrincipal;
             if (principal != 0)
                 lines.Add(new(e.Date, ArrangementCashFlowComponent.Principal, StreamId, sign * principal, null, null,
-                    e.OpeningBalance, e.ClosingBalance, e.ClosingBalance == 0 && e.Date == result.Events[^1].Date ? "FinalRepayment" : "ScheduledRepayment"));
+                    e.OpeningBalance, e.ClosingBalance, e.RedeemedPrincipal != 0 ? "HypotheticalCallRedemption"
+                        : e.ClosingBalance == 0 && e.Date == result.Events[^1].Date ? "FinalRepayment" : "ScheduledRepayment"));
+            if (e.RedemptionPremium != 0)
+                lines.Add(new(e.Date, ArrangementCashFlowComponent.RedemptionPremium, StreamId, sign * e.RedemptionPremium, null, null,
+                    e.OpeningBalance, e.ClosingBalance, "HypotheticalCallPremium"));
         }
         var paymentDates = feePeriods?.Select(p => p.PaymentDate).ToArray()
             ?? ContractualCashFlowEngine.PaymentDates(contract, contract.Streams[0], calendars);
@@ -481,12 +491,14 @@ public static class FinancialArrangementBuilder
         var capitalized = Sum(ArrangementCashFlowComponent.CapitalizedInterest);
         var principal = Sum(ArrangementCashFlowComponent.Principal);
         var fees = Sum(ArrangementCashFlowComponent.Fee);
+        var premium = Sum(ArrangementCashFlowComponent.RedemptionPremium);
         var principalLines = lines.Where(l => l.Component == ArrangementCashFlowComponent.Principal).ToArray();
         decimal? wal = principal == 0 ? null
             : decimal.Round(principalLines.Sum(l => normalize(l.Amount) * (l.Date.DayNumber - asOf.DayNumber) / 365m) / principal, 8, MidpointRounding.AwayFromZero);
         var cash = lines.Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest).ToArray();
-        return new(interest, capitalized, principal, fees, interest + principal + fees, finalBalance, wal,
-            cash.Length == 0 ? null : cash.Min(l => l.Date), cash.Length == 0 ? null : cash.Max(l => l.Date));
+        return new(interest, capitalized, principal, fees, interest + principal + fees + premium, finalBalance, wal,
+            cash.Length == 0 ? null : cash.Min(l => l.Date), cash.Length == 0 ? null : cash.Max(l => l.Date))
+        { RedemptionPremium = premium };
     }
 
     private static string RateBasis(FinancialArrangementDefinition d, ContractualCashFlowEvent e, DateOnly asOf, StructuredCashFlowScenario scenario)
@@ -546,7 +558,7 @@ public static class FinancialArrangementBuilder
                     : calculated ? ArrangementSupportLevel.Supported : ArrangementSupportLevel.Unsupported,
                 "Fee obligations are contractual amounts only; accounting recognition (capitalization, amortization, expense) is not determined."),
             new("CallOptionality", d.Calls is not { Count: > 0 } ? ArrangementSupportLevel.NotApplicable : ArrangementSupportLevel.Partial,
-                "Call rights are retained and their eligible dates reported; the projection runs to maturity, exercise is never assumed and option value is not calculated."),
+                "Call rights are retained and their eligible dates reported; the projection runs to maturity and exercise is never assumed. Hypothetical call scenarios are available separately; option value is not calculated."),
             new("AnalyticalComparison", calculated ? ArrangementSupportLevel.Supported : ArrangementSupportLevel.Unsupported,
                 "Totals, weighted-average life, a single-rate discounted value and effective annual cost against other arrangements."),
             new("HypotheticalOverride", contract is null || HasOpeningBalanceFee(d) ? ArrangementSupportLevel.Unsupported
