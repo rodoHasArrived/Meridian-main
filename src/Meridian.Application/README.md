@@ -100,6 +100,10 @@ scope. Only the original maker stages; the reviewer must differ from maker and s
 cannot approve. The service requires PostgreSQL Security Master, revision and ledger stores. See the
 [operator procedure](../../docs/operators/security-master-repairs-and-evidence.md).
 
+Replay, posting and impact comparison share `SecurityCashFlowRowValidation` in Contracts.
+Comparison uses only the retained schedules. Posting additionally requires matching lot
+history and retains its own accounting checks.
+
 `SecurityMasterImpactPreviewService` retains an immutable, content-addressed impact receipt for a
 governed Security Master draft: full previous and proposed terms (built by the shared
 `SecurityMasterProposedTermsBuilder` that publication also uses), typed before/after cash-flow
