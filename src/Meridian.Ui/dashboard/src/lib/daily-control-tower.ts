@@ -1,7 +1,6 @@
 import type {
   AppShellDecisionBrief,
   AppShellEvidenceTimelineItem,
-  AppShellLinkedContextItem,
   AppShellOperatorFocusItem,
   AppShellTrustStripItem,
   AppShellTrustStripState,
@@ -11,8 +10,8 @@ import type {
 import { describeDue } from "@/lib/due-urgency";
 import { latestInstant, type SinceLastVisitTimes } from "@/lib/since-last-visit";
 import {
-  ATTENTION_SOURCE_LABELS, attentionItemFromInbox, attentionItemFromWorkspaceSignal, attentionItemKey,
-  attentionSeverityRank, buildAttentionItems, countAttention, isSignalInInbox,
+  ATTENTION_SOURCE_LABELS, attentionItemKey,
+  attentionSeverityRank, buildAttentionItems, countAttention,
   type AttentionCounts, type AttentionItem, type AttentionItemSource
 } from "@/lib/attention-items";
 import type { OperatorTriageItem } from "@/lib/operator-inbox-triage";
@@ -111,7 +110,7 @@ export function buildDailyControlTowerModel(
   trustStrip: AppShellTrustStripState
 ): DailyControlTowerModel {
   const focusItems = selectDailyControlTowerQueueItems(viewModel);
-  const queueRows = focusItems.map((item) => buildFocusRow(item, viewModel));
+  const queueRows = focusItems.map(buildFocusRow);
   const leadingItemId = selectLeadingDecisionItem(viewModel)?.id ?? null;
   const leadingRow = queueRows.find((row) => row.item.id === leadingItemId) ?? queueRows[0] ?? null;
   const decision = viewModel.decisionBrief;
@@ -126,7 +125,7 @@ export function buildDailyControlTowerModel(
     nextActionLabel: decision.actionLabel,
     nextActionHref: decision.actionHref,
     nextActionAriaLabel: decision.actionAriaLabel,
-    evidenceLabel: buildDecisionEvidenceLabel(decision.evidenceLabel, leadingRow, viewModel.evidenceTimelineItems[0] ?? null),
+    evidenceLabel: decision.evidenceLabel ?? "No evidence linked",
     queueRows,
     leadingRow,
     trustItems: trustStrip.items,
@@ -146,7 +145,7 @@ export const TODAY_QUEUE_SOURCE_LABELS = ATTENTION_SOURCE_LABELS;
  */
 export type TodayQueueRow =
   | (AttentionItem & { source: "workspace"; focus: DailyControlTowerFocusRow })
-  | (AttentionItem & { source: "inbox"; item: OperatorTriageItem });
+  | (AttentionItem & { source: "inbox"; item: OperatorTriageItem; focus?: DailyControlTowerFocusRow });
 
 export const todayQueueRowKey = attentionItemKey;
 
@@ -165,16 +164,18 @@ export function buildTodayQueueRows(
   loadedInboxItems: readonly OperatorTriageItem[] | null = inboxItems,
   nowMs: number = Date.now()
 ): TodayQueueRow[] {
-  const rows: TodayQueueRow[] = [
-    ...focusRows.filter((focus) => !isSignalInInbox(focus.item.id, loadedInboxItems)).map((focus): TodayQueueRow => ({
-      ...attentionItemFromWorkspaceSignal(focus.item),
-      source: "workspace",
-      // A workspace signal is observed when its correlated evidence was.
-      observedAt: focus.proof?.timestampIso ?? null,
-      focus
-    })),
-    ...inboxItems.map((item): TodayQueueRow => ({ ...attentionItemFromInbox(item), source: "inbox", item }))
-  ];
+  const focusById = new Map(focusRows.map((focus) => [focus.item.id, focus]));
+  const inboxById = new Map(inboxItems.map((item) => [item.workItemId, item]));
+  const rows: TodayQueueRow[] = [];
+  for (const entry of buildAttentionItems(focusRows.map((focus) => focus.item), loadedInboxItems ?? inboxItems, nowMs)) {
+    if (entry.source === "workspace") {
+      const focus = focusById.get(entry.id)!;
+      rows.push({ ...entry, source: "workspace", observedAt: focus.proof?.timestampIso ?? null, focus });
+    } else {
+      const item = inboxById.get(entry.id);
+      if (item) rows.push({ ...entry, source: "inbox", item, focus: entry.workspaceSignalId ? focusById.get(entry.workspaceSignalId) : undefined });
+    }
+  }
   const observedMs = (row: TodayQueueRow) => {
     const value = Date.parse(row.observedAt ?? "");
     return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY;
@@ -209,19 +210,13 @@ export function dailyControlTowerProofPassportLabels(): string[] {
   return [...proofPassportLabels];
 }
 
-function buildFocusRow(
-  item: AppShellOperatorFocusItem,
-  viewModel: AppShellWorkflowContinuityViewModel
-): DailyControlTowerFocusRow {
-  const proof = findProofForItem(item, viewModel.evidenceTimelineItems);
-  const linkedContext = findLinkedContextForItem(item, viewModel.linkedContextItems);
+function buildFocusRow(item: AppShellOperatorFocusItem): DailyControlTowerFocusRow {
+  const proof = item.proof ?? null;
   const outputLabel = outputLabelForRoute(item.route, item.workspaceLabel);
   const statusLabel = statusLabelForTone(item.tone);
   const proofPassportItems = buildProofPassportItems({
     item,
     proof,
-    linkedContext,
-    viewModel,
     outputLabel
   });
 
@@ -252,20 +247,16 @@ export function describeFocus(label: string, tone: AppShellWorkflowContinuitySta
 function buildProofPassportItems({
   item,
   proof,
-  linkedContext,
-  viewModel,
   outputLabel
 }: {
   item: AppShellOperatorFocusItem;
   proof: AppShellEvidenceTimelineItem | null;
-  linkedContext: AppShellLinkedContextItem | null;
-  viewModel: AppShellWorkflowContinuityViewModel;
   outputLabel: string;
 }): DailyControlTowerProofPassportItem[] {
   const source = proof?.workspaceLabel ?? item.workspaceLabel;
   const freshness = proof?.timestampLabel ?? "No timestamped evidence";
-  const reconciliation = linkedContext?.statusLabel ?? viewModel.linkedContextPostureLabel;
-  const approvals = approvalsLabelForTone(item.tone);
+  const reconciliation = proof?.id.startsWith("accounting-break:") || proof?.id.startsWith("accounting-reconciliation:")
+    ? proof : null;
   const evidencePacket = proof?.label ?? "No evidence packet linked";
   const auditTrail = proof?.timestampIso ?? "Audit timestamp unavailable";
 
@@ -285,13 +276,13 @@ function buildProofPassportItems({
     {
       id: "reconciliation",
       label: "Reconciliation",
-      value: reconciliation,
-      detail: linkedContext?.detail ?? viewModel.linkedContextSummary
+      value: reconciliation?.label ?? "No reconciliation linked",
+      detail: reconciliation?.detail ?? "No reconciliation record is linked to this item."
     },
     {
       id: "approvals",
       label: "Approvals",
-      value: approvals,
+      value: item.signoffStatus?.trim() || "Approval evidence unavailable",
       detail: item.actionLabel
     },
     {
@@ -321,50 +312,6 @@ function buildProofPassportItems({
   ];
 }
 
-/**
- * The hero's evidence line for the leading decision. Evidence association is fail-closed (see
- * findProofForItem): the workstation's latest evidence event is this decision's evidence only
- * when it is the event correlated with the leading row. Without a correlated event the line says
- * so and names the latest event as workstation context, which is the same answer the Freshness
- * card gives for the row instead of a timestamp that reads as proof for it.
- */
-function buildDecisionEvidenceLabel(
-  decisionEvidenceLabel: string | null,
-  leadingRow: DailyControlTowerFocusRow | null,
-  latestEvidence: AppShellEvidenceTimelineItem | null
-): string {
-  if (!leadingRow) {
-    return decisionEvidenceLabel ?? "No evidence linked";
-  }
-
-  if (leadingRow.proof) {
-    return `Linked evidence: ${leadingRow.proof.workspaceLabel} ${leadingRow.proof.timestampLabel}`;
-  }
-
-  return latestEvidence
-    ? `No evidence linked to this item. Latest workstation evidence: ${latestEvidence.workspaceLabel} ${latestEvidence.timestampLabel}`
-    : "No evidence linked to this item";
-}
-
-function findProofForItem(
-  item: AppShellOperatorFocusItem,
-  evidenceItems: AppShellEvidenceTimelineItem[]
-): AppShellEvidenceTimelineItem | null {
-  // Evidence association is deliberately fail-closed. Route, workspace, tone,
-  // and list position are presentation attributes, not durable correlation
-  // keys, so they must never be used to attach a different event to this row.
-  return evidenceItems.find((proof) => proof.id === item.id) ?? null;
-}
-
-function findLinkedContextForItem(
-  item: AppShellOperatorFocusItem,
-  linkedContextItems: AppShellLinkedContextItem[]
-): AppShellLinkedContextItem | null {
-  return linkedContextItems.find((context) => routeFingerprint(context.route) === routeFingerprint(item.route))
-    ?? linkedContextItems.find((context) => context.workspaceLabel === item.workspaceLabel)
-    ?? null;
-}
-
 function routeFingerprint(route: string): string {
   return route.split(/[?#]/, 1)[0] || "/";
 }
@@ -392,19 +339,6 @@ function badgeVariantForTone(tone: AppShellWorkflowContinuityStatusTone): DailyC
       return "success";
     case "pending":
       return "outline";
-  }
-}
-
-function approvalsLabelForTone(tone: AppShellWorkflowContinuityStatusTone): string {
-  switch (tone) {
-    case "blocked":
-      return "Blocked";
-    case "review":
-      return "Review required";
-    case "pending":
-      return "Pending";
-    case "ready":
-      return "Ready";
   }
 }
 

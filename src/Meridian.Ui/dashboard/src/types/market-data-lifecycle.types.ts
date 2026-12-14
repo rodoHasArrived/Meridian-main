@@ -27,6 +27,8 @@ export type MarketDataDependencyCoverageStatus = "Complete" | "Unavailable";
 
 export interface MarketDataRetentionPolicyBasis {
   retentionDays: number;
+  /** Capacity receipts carry this limit and use zero for the inapplicable day count. */
+  maxTotalBytes?: number | null;
   authority: MarketDataRetentionPolicyAuthority;
   explanation: string;
 }
@@ -179,5 +181,101 @@ export interface MarketDataArchiveIntegrityReport {
   unverifiableCount: number;
   items: MarketDataArchiveIntegrityItem[];
   failedTransitions: MarketDataFailedTierTransition[];
+  limitations: string[];
+}
+
+export type MarketDataArchiveRetrievalReadiness =
+  | "Retrievable"
+  | "AlreadyAvailable"
+  | "NoArchiveRecorded"
+  | "ArchiveMissing"
+  | "ArchiveAltered"
+  | "ArchiveUnreadable"
+  | "ArchiveUnverifiable"
+  | "DestinationNotPermitted"
+  | "UnsupportedRepresentation";
+
+/**
+ * `GET /api/storage/lifecycle/archive-retrieval/preview`: read-only assessment of copying one
+ * archived partition back to its original location. A retrieval must name `receiptId`.
+ */
+export interface MarketDataArchiveRetrievalPreview {
+  preparedAtUtc: string;
+  logicalPath: string;
+  scope: MarketDataPartitionScope | null;
+  receiptId: string | null;
+  archivedAtUtc: string | null;
+  archiveTier: string | null;
+  archiveRelativePath: string | null;
+  archiveBytes: number | null;
+  destinationTier: string | null;
+  destinationRelativePath: string | null;
+  expectedSha256: string | null;
+  actualSha256: string | null;
+  readiness: MarketDataArchiveRetrievalReadiness | string;
+  canRetrieve: boolean;
+  explanation: string;
+  limitations: string[];
+}
+
+export interface MarketDataArchiveRetrievalRequest {
+  logicalPath: string;
+  expectedReceiptId: string;
+  reason: string;
+}
+
+export type MarketDataArchiveRetrievalStatus = "Retrieved" | "Refused" | "StalePreview" | "Failed";
+
+/** `POST /api/storage/lifecycle/archive-retrieval`: 201 Retrieved; 409 Refused or StalePreview; 500 Failed. */
+export interface MarketDataArchiveRetrievalResult {
+  status: MarketDataArchiveRetrievalStatus | string;
+  retrievalId: string | null;
+  destinationRelativePath: string | null;
+  materializedSha256: string | null;
+  materializedBytes: number | null;
+  explanation: string;
+  assessment: MarketDataArchiveRetrievalPreview;
+}
+
+export type StoredInformationClass =
+  | "MarketData"
+  | "FinancialAndOperationalRecords"
+  | "LifecycleEvidence"
+  | "WriteAheadLog"
+  | "SystemState"
+  | "Unclassified";
+
+export interface StorageUsageBucket {
+  name: string;
+  bytes: number;
+  files: number;
+}
+
+export interface StorageUsageClass {
+  informationClass: StoredInformationClass | string;
+  description: string;
+  bytes: number;
+  files: number;
+  contributors: StorageUsageBucket[];
+}
+
+export interface MarketDataUsage {
+  logicalPartitions: number;
+  multiTierPartitions: number;
+  additionalCopyBytes: number;
+  byTier: StorageUsageBucket[];
+  byEventType: StorageUsageBucket[];
+  byAge: StorageUsageBucket[];
+  multiTierExamples: string[];
+}
+
+/** `GET /api/storage/lifecycle/storage-usage`: read-only space by information class. */
+export interface StorageUsageReport {
+  measuredAtUtc: string;
+  totalBytes: number;
+  totalFiles: number;
+  truncated: boolean;
+  classes: StorageUsageClass[];
+  marketData: MarketDataUsage;
   limitations: string[];
 }

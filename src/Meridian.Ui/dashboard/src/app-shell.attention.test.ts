@@ -94,6 +94,13 @@ function build(overrides: Partial<Parameters<typeof buildAppShellViewState>[0]> 
 }
 
 describe("app shell attention state", () => {
+  it.each(["loading", "failed"] as const)("does not claim an all-clear while the shared inbox is %s", (inboxRead) => {
+    const { attention } = build({ inboxRead });
+    expect(attention.clear).toBe(false);
+    expect(attention.ariaLabel).not.toContain("All clear");
+    expect(attention.signals.find(signal => signal.id === "inbox")?.value).toBe(inboxRead === "failed" ? "Unavailable" : "Loading");
+  });
+
   it("is all clear when nothing needs the operator", () => {
     const { attention } = build();
 
@@ -277,7 +284,7 @@ describe("app shell attention state", () => {
     });
 
     // The footer says the read failed; the issue itself is the masthead's to name (P1).
-    const footer = buildWorkstationStatusItems({ workspaceLabel: "Trading", refreshing: false, hasError: Boolean(error) });
+    const footer = buildWorkstationStatusItems({ refresh: { phase: "failed", lastSucceededAt: null } });
     expect(footer.find((item) => item.key === "sync")).toMatchObject({ status: "err" });
     expect(footer.find((item) => item.key === "attention")).toBeUndefined();
   });
@@ -331,7 +338,7 @@ describe("app shell attention state", () => {
       payload: { ...emptyPayload, trading: tradingWithWorkItems, data: providers("Warning") }
     });
     expect(attention.title).toBe("Brokerage sync failed");
-    const footer = buildWorkstationStatusItems({ workspaceLabel: "Trading", refreshing: false, hasError: false });
+    const footer = buildWorkstationStatusItems({ refresh: { phase: "idle", lastSucceededAt: null } });
     expect(footer.map((item) => item.value).join(" ")).not.toContain("Brokerage sync failed");
   });
 });

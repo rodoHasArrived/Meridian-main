@@ -40,6 +40,7 @@ internal static class SecurityMasterReportingLookup
         return SwallowAsync(
             log,
             symbol,
+            ct,
             () => securityMaster.GetByIdentifierAsync(
                 SecurityIdentifierKind.Ticker,
                 symbol,
@@ -70,6 +71,7 @@ internal static class SecurityMasterReportingLookup
             return await SwallowAsync(
                     log,
                     symbol,
+                    ct,
                     () => pointInTimeQuery.GetReportingReferenceByIdentifierAsOfAsync(
                         SecurityIdentifierKind.Ticker,
                         symbol,
@@ -114,17 +116,24 @@ internal static class SecurityMasterReportingLookup
         => SwallowAsync(
             log,
             symbol,
+            ct,
             () => securityMaster.GetEconomicDefinitionByIdAsync(securityId, ct));
 
     private static async Task<T?> SwallowAsync<T>(
         ILogger log,
         string? symbol,
+        CancellationToken ct,
         Func<Task<T?>> lookup)
         where T : class
     {
         try
         {
             return await lookup().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled report must not complete with this security treated as unknown.
+            throw;
         }
         catch (Exception ex)
         {

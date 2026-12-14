@@ -85,7 +85,8 @@ Require a successful `Meridian CI / quality-gate` on the exact PR head SHA befor
 A pending, cancelled, skipped, or missing check does not qualify.
 When GitHub Actions fails:
 
-1. Inspect the failure.
+1. Inspect the failure. `python build/python/cli/buildctl.py ci-failures --pr <n>` lists the failing
+   tests with their messages and focused rerun commands (`--find-prs` when `main` is red).
 2. Correct the underlying problem.
 3. Rerun relevant focused checks, plus `bash scripts/ci.sh` if applicable or required.
 4. Push a new commit to the same pull-request branch.

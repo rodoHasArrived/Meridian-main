@@ -58,7 +58,7 @@ internal static class ReconciliationRunContinuity
     private static IReadOnlyList<ReconciliationRunDetail> NormalizeHistory(
         IEnumerable<ReconciliationRunDetail> history)
     {
-        var active = new Dictionary<string, ActiveObservation>(StringComparer.Ordinal);
+        var active = new ActiveObservations();
         var normalizedRuns = new List<ReconciliationRunDetail>();
 
         foreach (var run in history)
@@ -68,14 +68,14 @@ internal static class ReconciliationRunContinuity
                 .ToArray();
             foreach (var match in matches)
             {
-                CloseCompatibleObservations(active, Descriptor(match));
+                active.CloseCompatible(Descriptor(match));
             }
 
             var breaks = new List<ReconciliationBreakDto>(run.Breaks.Count);
             foreach (var breakItem in run.Breaks.Select(item => NormalizeBreak(item, run.Summary)))
             {
                 var descriptor = Descriptor(breakItem);
-                var compatible = FindCompatibleObservations(active, descriptor);
+                var compatible = active.FindCompatible(descriptor);
                 var firstObservedAt = compatible
                     .Select(static item => item.FirstObservedAt)
                     .Append(breakItem.FirstObservedAt ?? run.Summary.CreatedAt)
@@ -83,7 +83,7 @@ internal static class ReconciliationRunContinuity
 
                 foreach (var observation in compatible)
                 {
-                    active.Remove(observation.Identity);
+                    active.Remove(observation);
                 }
 
                 var normalizedBreak = breakItem with { FirstObservedAt = firstObservedAt };
@@ -91,13 +91,13 @@ internal static class ReconciliationRunContinuity
 
                 if (IsUnresolvedStatus(normalizedBreak.Status))
                 {
-                    active[descriptor.Identity] = new ActiveObservation(
+                    active.Set(new ActiveObservation(
                         descriptor.Identity,
                         descriptor.CheckKey,
                         descriptor.BankEntityId,
                         descriptor.SourceScope,
                         descriptor.CorrelationKeys,
-                        firstObservedAt);
+                        firstObservedAt));
                 }
             }
 
@@ -199,32 +199,88 @@ internal static class ReconciliationRunContinuity
 
     private static string NormalizeCheckKey(string checkId) => checkId.Trim().ToLowerInvariant();
 
-    private static IReadOnlyList<ActiveObservation> FindCompatibleObservations(
-        IReadOnlyDictionary<string, ActiveObservation> active,
-        ObservationDescriptor descriptor)
+    /// <summary>Unresolved observations by identity, with a secondary index by check key.</summary>
+    /// <remarks>
+    /// A compatible observation always shares the descriptor's check key, so looking one up reads
+    /// only the observations of that check instead of every unresolved observation of the run
+    /// history. Which observations qualify is unchanged: the exact identity first, otherwise the
+    /// single scope-compatible observation of the same check key, and none when that is ambiguous.
+    /// </remarks>
+    private sealed class ActiveObservations
     {
-        if (active.TryGetValue(descriptor.Identity, out var exact))
+        private readonly Dictionary<string, ActiveObservation> _byIdentity = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<ActiveObservation>> _byCheckKey = new(StringComparer.Ordinal);
+
+        public IReadOnlyList<ActiveObservation> FindCompatible(ObservationDescriptor descriptor)
         {
-            return [exact];
+            if (_byIdentity.TryGetValue(descriptor.Identity, out var exact))
+            {
+                return [exact];
+            }
+
+            if (!_byCheckKey.TryGetValue(descriptor.CheckKey, out var sameCheck))
+            {
+                return [];
+            }
+
+            ActiveObservation? single = null;
+            foreach (var item in sameCheck)
+            {
+                if (!ScopesAreCompatible(item, descriptor))
+                {
+                    continue;
+                }
+
+                // Legacy rows can omit scope. Carry or close them only when the mapping is unambiguous;
+                // an unscoped row must never merge incidents from multiple bank entities or cases.
+                if (single is not null)
+                {
+                    return [];
+                }
+
+                single = item;
+            }
+
+            return single is null ? [] : [single];
         }
 
-        var compatible = active.Values
-            .Where(item =>
-                string.Equals(item.CheckKey, descriptor.CheckKey, StringComparison.Ordinal)
-                && ScopesAreCompatible(item, descriptor))
-            .ToArray();
-        // Legacy rows can omit scope. Carry or close them only when the mapping is unambiguous;
-        // an unscoped row must never merge incidents from multiple bank entities or cases.
-        return compatible.Length == 1 ? compatible : [];
-    }
-
-    private static void CloseCompatibleObservations(
-        Dictionary<string, ActiveObservation> active,
-        ObservationDescriptor descriptor)
-    {
-        foreach (var observation in FindCompatibleObservations(active, descriptor))
+        public void CloseCompatible(ObservationDescriptor descriptor)
         {
-            active.Remove(observation.Identity);
+            foreach (var observation in FindCompatible(descriptor))
+            {
+                Remove(observation);
+            }
+        }
+
+        public void Set(ActiveObservation observation)
+        {
+            if (_byIdentity.TryGetValue(observation.Identity, out var replaced))
+            {
+                Remove(replaced);
+            }
+
+            _byIdentity.Add(observation.Identity, observation);
+            if (!_byCheckKey.TryGetValue(observation.CheckKey, out var sameCheck))
+            {
+                _byCheckKey.Add(observation.CheckKey, sameCheck = []);
+            }
+
+            sameCheck.Add(observation);
+        }
+
+        public void Remove(ActiveObservation observation)
+        {
+            if (!_byIdentity.Remove(observation.Identity, out var removed))
+            {
+                return;
+            }
+
+            var sameCheck = _byCheckKey[removed.CheckKey];
+            sameCheck.Remove(removed);
+            if (sameCheck.Count == 0)
+            {
+                _byCheckKey.Remove(removed.CheckKey);
+            }
         }
     }
 

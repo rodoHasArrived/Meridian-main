@@ -2,6 +2,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Storage.Lifecycle;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
+using Meridian.Strategies.Storage;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -19,7 +20,7 @@ namespace Meridian.Ui.Shared.Services;
 /// </remarks>
 public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDependencySource
 {
-    public const string SourceName = "strategy-run-history";
+    public const string SourceName = MarketDataDependencyCoverage.StrategyRunHistory;
     public const string DependencyKind = "RetainedBacktest";
 
     private readonly IStrategyRepository _runs;
@@ -33,6 +34,7 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
 
     public async Task<MarketDataDependencyScan> ScanAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var dependencies = new List<MarketDataDependency>();
         var endedWithoutResult = 0;
         try
@@ -55,7 +57,17 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            return MarketDataDependencyScan.Unavailable(SourceName, $"Strategy-run history could not be read: {ex.Message}");
+            return new MarketDataDependencyScan(SourceName, MarketDataDependencyCoverageStatus.Unavailable, dependencies,
+                $"Strategy-run history could not be read: {ex.Message}");
+        }
+
+        // IStrategyRepository.GetAllRunsAsync has an empty compatibility default. Only the
+        // host's StrategyRunStore is known to enumerate the entire history. Preserve known
+        // dependencies from other adapters without certifying their coverage for disposal.
+        if (_runs is not StrategyRunStore)
+        {
+            return new MarketDataDependencyScan(SourceName, MarketDataDependencyCoverageStatus.Unavailable, dependencies,
+                "This repository cannot attest complete strategy-run history for market-data disposal.");
         }
 
         var detail = endedWithoutResult > 0

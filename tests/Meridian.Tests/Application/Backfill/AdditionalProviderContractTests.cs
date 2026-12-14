@@ -143,7 +143,7 @@ public sealed class AdditionalProviderContractTests
         var httpClient = CreateMockHttpClient(FinnhubResponses.ValidAaplCandles);
         using var provider = new FinnhubHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
 
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var bars = await provider.GetDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 4));
 
         bars.Should().NotBeEmpty();
         bars.Should().AllSatisfy(bar =>
@@ -194,7 +194,7 @@ public sealed class AdditionalProviderContractTests
         var httpClient = CreateMockHttpClient(FinnhubResponses.ValidAaplCandles);
         using var provider = new FinnhubHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
 
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var bars = await provider.GetDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 4));
 
         bars.Should().BeInAscendingOrder(b => b.SessionDate);
     }

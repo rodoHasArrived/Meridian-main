@@ -53,6 +53,18 @@ function fakeServices(overrides: Partial<BreakLifecycleServices> = {}): BreakLif
 }
 
 describe("buildBreakLifecycleModel", () => {
+  it("uses the server decision even on a resolved case and explains self sign-off before submission", async () => {
+    const services = fakeServices();
+    const reason = "You resolved this case. Ask another operator to sign it off.";
+    const resolved = item("Resolved", { resolvedBy: "ana", permittedCommands: [{ action: "SignOff", enabled: false, disabledReason: reason }] });
+    render(<BreakLifecyclePanel item={resolved} onUpdated={vi.fn()} services={services} operatorId="ana" />);
+    expect(screen.getByRole("button", { name: "Sign off" })).toBeDisabled();
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(services.signOff).not.toHaveBeenCalled();
+    expect(buildBreakLifecycleModel(item("Resolved", { resolvedBy: "ANA" }), "ana")!.actions.find(a => a.id === "signOff")?.enabled).toBe(false);
+    expect(buildBreakLifecycleModel(item("Investigating", { permittedCommands: [] }))!.actions.every(a => !a.enabled)).toBe(true);
+  });
+
   it("offers no lifecycle decisions when the payload has no lifecycle state", () => {
     expect(buildBreakLifecycleModel(item(null))).toBeNull();
   });

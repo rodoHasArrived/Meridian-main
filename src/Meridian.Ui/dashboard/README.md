@@ -6,10 +6,19 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui/dashboard
+
+The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
+uses scoped case commands for assignment, review and sign-off. The Match page records settlement
+groups separately from the original statement evidence. Re-running the automatic matcher returns
+a comparison preview, while repairing a quarantined CSV creates the complete run.
+
+Data → Storage assurance distinguishes age previews from automatic writer capacity enforcement.
+A capacity receipt displays the host byte limit. An unavailable dependency source blocks both
+host checks. See [market-data disposal](../../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
 
 Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
 evidence. The caller specifies money or quantity. The formatter preserves the original decimal
@@ -199,6 +208,11 @@ receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previ
 and shows comparable bond and structured-credit schedules in instrument currency. Inspect the
 earlier, same-day and later changes and the first largest cumulative principal difference. Expand
 factor differences for observed inputs. Show unchanged dates to audit the full comparison.
+Use the unchanged-cash filter to isolate dates whose accrual evidence changed despite equal
+interest and principal totals. Expand **Review interest by window** for retained coupon amounts
+and earning balances. A missing window differs from zero interest. The factors on each segment
+are opening and post-event fractions of original principal. No ownership or posting is inferred.
+The footer covers all dates even while filtered.
 Payment dates provide no settlement evidence. For an unavailable comparison inspect the reason
 and raw calculations, then refresh the preview after resolving missing inputs. An older server
 without timing evidence requires an update before this panel will display comparison amounts.
@@ -949,6 +963,14 @@ Portfolio defaults to Live holdings. The source selector reveals retained run re
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
 
+Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
+sleeve targets, holdings, prices, working orders and settled cash to
+`POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
+settled cash covers and the findings to read first. The browser parses text and does no sizing.
+Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
+equity rows and reported cash only, and says what it left out. The panel has no submit action;
+editing any input clears a prepared plan.
+
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
 mirrored by the shared catalog at `/api/workstation/kpi-definitions`. A strip states one shared
 population once ("Covers: …") and mixed populations under each figure, and publishes it as
@@ -1040,20 +1062,12 @@ Rendering (UX Phase F):
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
 
-The holdings table, the headline figures and the holding detail panel read one model,
-`lib/holdings-model.ts`, so they cannot disagree. Values the source supplies are shown
-unchanged. When the source omits them, the model derives two row figures and says so:
-
-- Market value: the last recorded value (quantity × recorded price), marked "Stale" with the
-  price date, or "no price date" when the source gave none. A mark the shared valuation policy
-  rates Current is not marked stale.
-- Weight: the holding's share of the headline total exposure, with that basis in the tooltip.
-
-A value that does not exist renders "—" with the reason as a tooltip and screen-reader text,
-never a sentence in the cell. Currency has its own column: the supplied ISO code, or USD for a
-"$" amount under the same rule the headline total uses. The line under the table restates the
-headline total. Headline aggregates are unchanged: missing or mixed denominations still
-withhold them.
+The holdings table, headline figures and holding detail panel read `lib/holdings-model.ts`.
+The portfolio source supplies the signed exact market value with quotation and multiplier
+already applied. Mark freshness appears separately. A row needs both a supplied weight
+and its basis to display a weight. Currency comes from the three-letter currency field.
+Missing figures show a dash with an explanation. The browser cannot infer dollars from a
+currency symbol or use simulated study P&L to fill gaps in holdings.
 
 The screenshot harness independently reads `[data-kpi-rendered-value]`, checks it
 against the registry display annotation, then compares KPI ID + applied scope across
@@ -1368,6 +1382,14 @@ routes. Live, unknown and failed brokerage states keep blocking while offering t
 Trading account setup precedes headline results. Orders puts its supporting Trade journal after
 the blotter; with no account it collapses to “Select an account to see its journal”.
 
+Under Trading → Orders, the journal explains how signed fill cash reconciles to realized
+FIFO P&L over fill dates. Execution quality uses dispatch dates and an optional exact run ID.
+Enter a total-cost allowance in basis points to inspect covered attempts. Zero is an explicit
+budget. Clear the field to remove the comparison. The account and strategy results identify
+the number of attempts with complete charges. Inspect a row for its quote, cash and remaining
+units. Changing the scope hides earlier results while the new request runs. No result changes
+a risk limit or order. See [execution quality](../../../docs/engineering/execution-workflows.md#execution-quality).
+
 Required scope controls precede the results they govern. `FinancialRecordExplorerShell.scopeControls`
 provides that position before summaries and record grids. Run Ledger uses it for the searchable
 strategy run and UTC as-of date; unselected or superseded run evidence stays hidden. The date
@@ -1376,6 +1398,19 @@ and period choices in the header, including loading/empty/error recovery, instea
 readonly scope fields. Reconciliation run selection uses the same combobox before run details.
 Comboboxes support Arrow keys, Enter, Escape, Tab, linked labels, active-option announcements, and
 optional required, validation and help semantics. Choosing a scope never grants trading authority.
+
+The route can carry more context than its dataset uses. `operatingScopeApplicabilityForRoute`
+labels symbol and historical date as retained on Orders. An account becomes applied to Orders,
+Positions or Portfolio holdings only when the response confirms the requested account and the
+relevant data is available. A missing or mismatched account cannot fall back to the whole book.
+Clearing scope also clears its persisted selection.
+
+The shell rechecks the signed-in operator on tab focus, page restore and manual refresh. Changing
+operator, company or permissions resets the shell. Scoped reads discard superseded responses and
+withdraw old rows and confirmations when account ownership changes. A refresh timestamp describes
+request completion. Observation freshness comes from the page's own evidence. Today links proof to
+the selected issue. Data Assurance retries a failed dataset independently, and only a successful
+empty response establishes a zero count.
 
 Focused regression coverage includes `app.test.tsx`, `workspace-header.test.tsx`,
 `workspace-views-menu.test.tsx`, `workflow-context-disclosure.test.tsx`, `scope-picker.test.tsx`,
@@ -3957,6 +3992,13 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   validation findings and `warnings`, like a refused backtest. A study runs as the builder's one
   request in flight, so every other command waits for it. Apply writes a sweep row's parameter
   values into the definition being edited; it does not save.
+- **Walk-forward evidence.** Both the current result and **Inspect windows** in retained
+  research use `WalkForwardAnalysis`. It charts matched training and test scores, shows
+  selected parameters and distinguishes missing tests or baselines from measured zero.
+  Each omission total holds the other selections fixed. This differs from *By period*,
+  which uses one definition instead of selecting anew on earlier training data.
+  See [coverage and interpretation](../../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence)
+  and [sealed working sets](../../../docs/operators/research-working-sets.md).
 - **By period and Combine.** `strategy-builder-portfolio-studies.tsx` adds two more study tabs.
   *By period* (`/periods`) splits the run by calendar year, quarter or month and states whether
   the result rests on one period: the result without the best period, how many periods gained,
@@ -4056,6 +4098,7 @@ analytical read with no development fallback and no posting action. See
 <!-- source-roadmap-traceability:begin module=SRC-UI-DASHBOARD -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |

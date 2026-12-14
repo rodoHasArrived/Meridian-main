@@ -1,3 +1,4 @@
+import { accountingPayload } from "@/scenarios/accounting-payload";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { useLocation } from "react-router-dom";
@@ -103,10 +104,12 @@ const payload: AppShellWorkspacePayload = {
 function renderScreen({
   refreshing = false,
   search = "?symbol=MSFT",
+  source = payload,
   visitServices
 }: {
   refreshing?: boolean;
   search?: string;
+  source?: AppShellWorkspacePayload;
   visitServices?: Partial<SurfaceVisitServices>;
 } = {}) {
   const shell = buildAppShellViewState({
@@ -115,7 +118,7 @@ function renderScreen({
     loading: false,
     error: null,
     workspaceErrors: {},
-    payload
+    payload: source
   });
   return renderWithRouter(
     <DailyControlTowerScreen
@@ -138,6 +141,38 @@ async function renderLoaded(options: Parameters<typeof renderScreen>[0] = {}) {
   await screen.findByRole("row", { name: "Cash break triage" });
   return result;
 }
+
+it("lists the same case once across casework, run summary and inbox, with review severity and retained evidence", async () => {
+  const item: OperatorTriageItem = { ...inboxBlocker, tone: "Warning", ownerId: "operator-1",
+    runId: "run-42", breakId: "run-42:cash", dueAt: "2026-06-01T18:00:00Z" };
+  vi.mocked(getOperatorTriageInbox).mockResolvedValue({ ...inboxResponse, items: [item] });
+  const buildShell = (inboxItems: OperatorTriageItem[]) => buildAppShellViewState({
+    pathname: "/today", loading: false, error: null, workspaceErrors: {}, inboxItems, dataProvenance: "real",
+    payload: {
+      ...payload, trading: null,
+      data: { ...payload.data!, providers: [{ ...payload.data!.providers[0], status: "Healthy" }] },
+      accounting: { ...accountingPayload, cashFlow: { ...accountingPayload.cashFlow!, tone: "success" } }
+    }
+  });
+  expect(buildShell([{ ...item, snoozedUntil: new Date(Date.now() + 60_000).toISOString() }]).attention.clear).toBe(true);
+  expect(buildShell([{ ...item, tone: "Critical" }]).attention).toMatchObject({ statusLabel: "Blocked", moreCount: 0 });
+  const shell = buildShell([item]);
+  expect(shell.attention.items).toHaveLength(1);
+  expect(shell.attention).toMatchObject({ title: "Cash variance needs review", statusLabel: "Review", moreCount: 0 });
+  expect(buildWorkspaceAttentionCounts(shell.workflowContinuity, [item])).toMatchObject({
+    total: 1, byWorkspace: { accounting: 1 }, bySource: { workspace: 0, inbox: 1 }
+  });
+  renderWithRouter(<DailyControlTowerScreen viewModel={shell.workflowContinuity} trustStrip={shell.trustStrip} attention={shell.attention} />);
+  await waitFor(() => expect(gridRowKeys()).toEqual(["inbox:cash-break"]));
+  const row = screen.getByRole("row", { name: "Cash variance needs review" });
+  expect(row).toHaveTextContent("Casework · Run summary · Shared inbox");
+  expect(row).toHaveTextContent("Review");
+  expect(row).not.toHaveTextContent("Blocked");
+  expect(row).toHaveTextContent("operator-1");
+  expect(within(row).getByRole("link")).toHaveAttribute("href", "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=run-42%3Acash");
+  expect(screen.getByText("Case updated 2026-01-01 00:00 UTC")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled();
+});
 
 describe("DailyControlTowerScreen new since you last looked", () => {
   beforeEach(() => {
@@ -353,6 +388,21 @@ describe("DailyControlTowerScreen", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Cash break triage");
   });
 
+  it("identifies the selected account alongside shared items in the inbox", async () => {
+    const fundAccountId = "10000000-0000-0000-0000-000000000001";
+    await renderLoaded({ search: `?fundAccountId=${fundAccountId}` });
+    expect(screen.getByRole("group", { name: "Inbox filters" })).toHaveTextContent("Selected account and shared items");
+  });
+
+  it("withholds a zero count and all-clear message when the only queue source fails", async () => {
+    vi.mocked(getOperatorTriageInbox).mockRejectedValue(new Error("Forbidden"));
+    renderScreen({ source: { ...payload, trading: null, data: null } });
+    await screen.findByRole("alert");
+    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("Queue count incomplete");
+    expect(screen.getByText("The shared inbox is unavailable.")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing needs attention|No loaded items need attention|All clear/i)).not.toBeInTheDocument();
+  });
+
   it("keeps workspace signals when the shared inbox fails, and storage-unavailable actions disabled", async () => {
     vi.mocked(getOperatorTriageInbox).mockRejectedValue(new Error("Forbidden"));
     const { container, unmount } = renderScreen();
@@ -442,18 +492,30 @@ describe("DailyControlTowerScreen", () => {
       name: "Report pack approval waiting"
     });
     expect(reportPackRow).not.toHaveAttribute("aria-selected", "true");
+    const initial = screen.getByRole("region", { name: /Brokerage sync failed evidence summary/i });
+    expect(within(initial).getByRole("status")).toHaveTextContent("2026-05-14 20:00 UTC");
+    expect(initial).toHaveTextContent("audit-1");
+    expect(initial).not.toHaveTextContent("audit-2");
 
     await user.click(reportPackRow);
 
     // Selection moved without navigating away: the evidence region now reflects
     // the clicked row, and the pressed state follows it.
     expect(reportPackRow).toHaveAttribute("aria-selected", "true");
-    expect(
-      screen.getByRole("region", { name: /Report pack approval waiting evidence summary/i })
-    ).toBeInTheDocument();
+    const report = screen.getByRole("region", { name: /Report pack approval waiting evidence summary/i });
+    expect(within(report).getByRole("status")).toHaveTextContent("2026-05-14 21:00 UTC");
+    expect(report).toHaveTextContent("audit-2");
+    expect(report).not.toHaveTextContent("audit-1");
+    expect(report).not.toHaveTextContent("20:00 UTC");
     expect(
       screen.getByRole("row", { name: "Brokerage sync failed" })
     ).not.toHaveAttribute("aria-selected", "true");
+
+    await user.click(screen.getByRole("row", { name: "Alpaca provider warning" }));
+    const provider = screen.getByRole("region", { name: /Alpaca provider warning evidence summary/i });
+    expect(within(provider).getByRole("status")).toHaveTextContent("No timestamped evidence is linked yet");
+    expect(provider).not.toHaveTextContent(/audit-1|audit-2|21:00 UTC/);
+    expect(provider).toHaveTextContent("No evidence packet linked");
   });
 
   it("shows the combined ranked queue without a scope selection", async () => {

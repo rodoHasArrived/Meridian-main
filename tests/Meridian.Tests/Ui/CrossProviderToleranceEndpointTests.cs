@@ -370,7 +370,7 @@ public sealed class CrossProviderToleranceEndpointTests
                     if (include is not null && !include(date))
                         continue;
                     var c = close(date);
-                    bars.Add(new HistoricalBar(symbol, date, c, c + 1, c - 1, c, 1000, name, 0));
+                    bars.Add(new HistoricalBar(symbol, date, c, c + 1, c - 1, c, 1000, name, 0, PriceBasis: HistoricalPriceBasis.Raw));
                 }
 
                 return bars;
@@ -393,7 +393,7 @@ public sealed class CrossProviderToleranceEndpointTests
                 for (var date = from!.Value; date <= to!.Value; date = date.AddDays(1))
                 {
                     var c = close(date, to.Value);
-                    bars.Add(new HistoricalBar(symbol, date, c, c + 1, c - 1, c, 1000, name, 0));
+                    bars.Add(new HistoricalBar(symbol, date, c, c + 1, c - 1, c, 1000, name, 0, PriceBasis: HistoricalPriceBasis.Raw));
                 }
 
                 return bars;

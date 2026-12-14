@@ -173,6 +173,12 @@ public static partial class WorkstationEndpoints
         var snoozed = OperatorTriagePolicy.IsSnoozed(personal, work.Tone, DateTimeOffset.UtcNow);
         var canAssign = available && CanAssignTriage(work, context)
             && (work.Kind != OperatorWorkItemKindDto.ReconciliationBreak || source is not null);
+        // The authorized queue projection carries the exact case id even if the secondary
+        // triage read fails. Policy alerts of the same kind do not necessarily name a case.
+        var breakId = work.Kind == OperatorWorkItemKindDto.ReconciliationBreak &&
+            work.WorkItemId.StartsWith("reconciliation-break-", StringComparison.OrdinalIgnoreCase)
+            ? work.AuditReference
+            : source?.BreakId;
         return new OperatorTriageItemDto(work.WorkItemId, work.Label, work.Detail, work.Workspace, work.TargetRoute,
             work.Tone, work.CreatedAt, source?.AssignedTo ?? state.AssigneeId, source?.SlaDueAt, state.Version, source?.Version,
             personal?.AcknowledgedAt, snoozed ? personal?.SnoozedUntil : null,
@@ -181,7 +187,8 @@ public static partial class WorkstationEndpoints
             state.Activity.Where(activity => activity.Action == OperatorTriageAction.Assign || activity.ActorId == actor
                 || activity.SubjectActorId == actor).ToArray(),
             work.FundAccountId ?? (Guid.TryParse(source?.FundAccountId, out var sourceAccountId) ? sourceAccountId : null),
-            work.RunId, work.Scope, work.Kind, work.TargetPageTag);
+            work.RunId, work.Scope, work.Kind, work.TargetPageTag,
+            BreakId: breakId);
     }
 
     private static async Task<OperatorTriageResult> ApplyOperatorTriageAsync(string workItemId, OperatorTriageCommand request,

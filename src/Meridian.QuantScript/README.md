@@ -55,6 +55,11 @@ containment. Normal build and publish targets place a complete worker artifact u
 `workers/quant-script`; missing worker/runtime artifacts or failed containment cause the run to
 fail closed.
 
+Immediately before launch, `Meridian.ProcessIsolation.WorkerProcessLauncher` clears the inherited
+environment for QuantScript, Nautilus and desktop RunMat workers. Only runtime roots, system,
+home and temporary directories are retained. The launcher disables .NET telemetry and startup banners.
+Provider variables and `MDC_*` settings stay in the host.
+
 The parent and worker communicate over inherited anonymous pipes with a length-prefixed,
 versioned, bounded JSON protocol. Standard output and error are separate bounded streams and are
 not protocol channels. Host market-data access crosses only a typed `IQuantDataContext` RPC seam.

@@ -42,6 +42,34 @@ describe("SecurityCashFlowDiff", () => {
     expect(screen.getByText("Interest +1,250.00")).toBeInTheDocument();
   });
 
+  it("isolates unchanged cash and preserves exact earning factors, absent windows and zero interest", async () => {
+    const diff = available();
+    const corrected = period("2026-07-01", 0, 0);
+    corrected.change = "Changed";
+    corrected.interestChanges = [{
+      window: { start: "2026-01-01", end: "2026-07-01" },
+      before: null,
+      after: {
+        interest: "0", hasUnsegmentedInterest: false,
+        segments: [{ start: "2026-01-01", end: "2026-07-01", referencePrincipal: "800",
+          unroundedInterestAmount: "0", factor: "0.800000000000000001", factorAfter: "0" }]
+      }
+    }];
+    diff.periods.push(corrected);
+    diff.changedPeriodCount++;
+    vi.mocked(getSecurityCashFlowDiff).mockResolvedValue(diff);
+    render(<SecurityCashFlowDiff receiptId={receiptId} />);
+    const table = await screen.findByRole("table", { name: "Cash flows by payment date" });
+    await userEvent.click(screen.getByLabelText(/Only show accrual changes/));
+    expect(within(table).queryByText("2026-10-01")).not.toBeInTheDocument();
+    await userEvent.click(within(table).getByText(/Review interest by window/));
+    expect(within(table).getByText(/no matching window/)).toBeVisible();
+    expect(within(table).getByText(/scheduled interest 0/)).toBeVisible();
+    expect(within(table).getByText(/Factor 0.800000000000000001 → 0/)).toBeVisible();
+    await userEvent.click(screen.getByLabelText(/Only show accrual changes/));
+    expect(within(table).getByText("2026-10-01")).toBeVisible();
+  });
+
   it("distinguishes zero from missing factors and clears a previous receipt immediately", async () => {
     const diff = available();
     diff.timing = { ...diff.timing!, assetClass: "StructuredCredit", peakDate: "2026-10-01", peakPrincipalDelta: 13000,
