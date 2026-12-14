@@ -25,7 +25,7 @@ describe("semantic shell dimensions", () => {
     const tokens = rule(shell, ":root");
     expect(Object.fromEntries(tokens)).toMatchObject({
       "--shell-masthead-height": "3rem",
-      "--shell-title-min-height": "2.75rem",
+      "--shell-title-min-height": "2.5rem",
       "--shell-scope-min-height": "2.5rem",
       "--shell-rail-width": "14rem",
       "--shell-content-inset": "0.75rem",
@@ -46,6 +46,10 @@ describe("semantic shell dimensions", () => {
     // The workbench body shares the header's inline gutter and uses the compact top inset.
     expect(rule(shell, ".workbench-scroll").get("padding")).toBe("var(--shell-content-inset) var(--shell-gutter-inline) 1.25rem");
     expect(rule(shell, ".workspace-header-shell.workstation-header-row", "(max-width: 980px)").get("padding")).toBe("0.375rem var(--shell-content-inset)");
+
+    // The live-environment banner follows the same gutters as the header row at both widths.
+    expect(rule(shell, ".workstation-live-banner").get("padding-inline")).toBe("var(--shell-gutter-inline)");
+    expect(rule(shell, ".workstation-live-banner", "(max-width: 980px)").get("padding-inline")).toBe("var(--shell-content-inset)");
   });
 
   it("uses floors, never caps, so shell rows grow instead of clipping warnings", () => {

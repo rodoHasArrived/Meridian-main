@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Popover } from "@/components/ui/popover";
+import { ContextMenu } from "@/components/ui/context-menu";
 import { isTopModalOverlay, isTopOverlay, openOverlayCount, pushOverlay, removeOverlay } from "@/components/ui/overlay-stack";
 
 describe("overlay stack", () => {
@@ -100,5 +101,42 @@ describe("overlay stack", () => {
 
     await user.keyboard("{Escape}");
     expect(dialogChange).toHaveBeenCalledWith(false);
+  });
+
+  it("closes a context menu opened inside a dialog before the dialog", async () => {
+    const user = userEvent.setup();
+    const dialogChange = vi.fn();
+    const menuClose = vi.fn();
+
+    function Harness() {
+      const [menuOpen, setMenuOpen] = useState(false);
+      return (
+        <Dialog open onOpenChange={dialogChange}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Orders</DialogTitle></DialogHeader>
+            <button type="button" onClick={() => setMenuOpen(true)}>More</button>
+            <ContextMenu
+              open={menuOpen}
+              position={{ x: 10, y: 10 }}
+              label="Order actions"
+              items={[{ id: "cancel", label: "Cancel order" }]}
+              onClose={() => { menuClose(); setMenuOpen(false); }}
+            />
+          </DialogContent>
+        </Dialog>
+      );
+    }
+
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Cancel order" })).toHaveFocus());
+    expect(openOverlayCount()).toBe(2);
+
+    await user.keyboard("{Escape}");
+
+    expect(menuClose).toHaveBeenCalledTimes(1);
+    expect(dialogChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu", { name: "Order actions" })).not.toBeInTheDocument();
+    expect(openOverlayCount()).toBe(1);
   });
 });

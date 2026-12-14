@@ -90,7 +90,7 @@ export function WorkspaceHeader({
     <header className="border-b border-border bg-card" aria-busy={viewModel.ariaBusy}>
       {viewModel.liveBanner ? (
         <div
-          className="flex items-center gap-3 border-b px-4 py-2 lg:px-6"
+          className="workstation-live-banner flex items-center gap-3 border-b py-2"
           style={{
             backgroundColor: "var(--state-live-bg)",
             borderColor: "var(--state-live-bd)",
