@@ -684,3 +684,17 @@ decisions:
       - W13-OMS-001
       - W11-PASSPORT-001
       - W11-COVER-001
+  - id: DEC-SCOPE-EXPANSION-001
+    title: Move research-data provision, investment advice and enterprise risk into project scope
+    status: accepted
+    decided_on: 2026-12-14
+    owner_lane: Core Team
+    summary: >-
+      The repository owner directed on 2026-12-14 that research-data provision and investment advice,
+      previously excluded in design charter Section 1.3, and enterprise risk, previously a deferred
+      lane, are included in project scope. Each area enters delivery through registry rows that declare
+      data-licensing and redistribution terms, regulatory posture, retained evidence and acceptance
+      criteria. Advice and risk outputs never place orders, post entries or release reports without the
+      authority the charter requires. The decision registers no row and changes no rank, status,
+      acceptance, deployment envelope or release authority, and it reopens no other deferred lane.
+    related_roadmap_items: []
