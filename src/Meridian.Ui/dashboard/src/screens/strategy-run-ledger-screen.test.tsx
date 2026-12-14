@@ -67,6 +67,27 @@ async function renderRunLedger(initialEntry = "/strategy/run-ledger") {
 }
 
 describe("StrategyRunLedgerScreen", () => {
+  it("reports the actual run and cutoff after both reads, clearing them on unmount", async () => {
+    const onRead = vi.fn();
+    const { unmount } = renderWithRouter(<StrategyRunLedgerScreen onLedgerRead={onRead} />, {
+      initialEntries: ["/strategy/run-ledger?runId=historical&asOf=2026-03-01"]
+    });
+    await waitForAsyncEffects();
+    expect(onRead).toHaveBeenLastCalledWith({ runId: "historical", asOf: "2026-03-01" });
+    unmount();
+    expect(onRead).toHaveBeenLastCalledWith(null);
+  });
+
+  it("withholds the applied scope after a failed journal read", async () => {
+    vi.mocked(api.getRunLedgerJournal).mockRejectedValueOnce(new Error("offline"));
+    const onRead = vi.fn();
+    renderWithRouter(<StrategyRunLedgerScreen onLedgerRead={onRead} />, {
+      initialEntries: ["/strategy/run-ledger?runId=historical"]
+    });
+    await waitForAsyncEffects();
+    expect(onRead).not.toHaveBeenCalledWith(expect.objectContaining({ runId: "historical" }));
+  });
+
   it("keeps run and date choices before dependent summaries and results", async () => {
     await renderRunLedger("/strategy/run-ledger?runId=unknown-run&asOf=2026-06-30&scenario=retained");
 

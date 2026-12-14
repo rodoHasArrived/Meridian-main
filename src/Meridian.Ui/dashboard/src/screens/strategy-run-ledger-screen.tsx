@@ -42,7 +42,9 @@ import type {
  * (adversarial-program-review-2026-08-25 §1). The fund's posted journal now owns the Accounting
  * ledger surface; run evidence belongs next to the runs that produced it.
  */
-export function StrategyRunLedgerScreen() {
+export function StrategyRunLedgerScreen({ onLedgerRead }: {
+  onLedgerRead?: (read: { runId: string; asOf: string } | null) => void;
+} = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const runId = searchParams.get("runId")?.trim() || null;
   const requestedDate = searchParams.get("asOf") ?? "";
@@ -122,11 +124,18 @@ export function StrategyRunLedgerScreen() {
     setJournalErrorText(null);
     setJournalLoading(true);
 
+    // Only these two run-scoped reads establish that the ledger filters applied.
+    // The workspace summary may omit older, accessible runs.
+    let successfulReads = 0;
+    const recordRead = () => {
+      if (++successfulReads === 2) onLedgerRead?.({ runId, asOf: asOfDate });
+    };
     const cutoff = asOf ? { asOf } : undefined;
     getRunTrialBalance(runId, cutoff, { signal: controller.signal })
       .then((rows) => {
         if (!controller.signal.aborted) {
           setTrialBalanceRows(rows);
+          recordRead();
           // Resolved from the rows themselves rather than reset to a fixed basis: see
           // resolveAvailableAccountingBasis for why neither keeping nor pinning the selection works.
           setSelectedBasis(resolveAvailableAccountingBasis(rows));
@@ -149,6 +158,7 @@ export function StrategyRunLedgerScreen() {
       .then((lines) => {
         if (!controller.signal.aborted) {
           setJournalLines(lines);
+          recordRead();
         }
       })
       .catch(() => {
@@ -165,8 +175,9 @@ export function StrategyRunLedgerScreen() {
 
     return () => {
       controller.abort();
+      onLedgerRead?.(null);
     };
-  }, [asOf, runId]);
+  }, [asOf, asOfDate, runId, onLedgerRead]);
 
   usePageRefreshPhase(
     explorerLoading || trialBalanceLoading || journalLoading ? "refreshing"

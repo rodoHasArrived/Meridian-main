@@ -1,3 +1,4 @@
+import { OrderRecoveryProvider } from "@/hooks/order-recovery";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { screen, fireEvent, waitFor, within } from "@testing-library/react";
@@ -382,10 +383,10 @@ async function renderTradingScreen(
 function WithHeaderRefresh({ children }: { children: ReactNode }) {
   const [sequence, setSequence] = useState(0);
   return (
-    <GlobalRefreshProvider sequence={sequence}>
+    <OrderRecoveryProvider><GlobalRefreshProvider sequence={sequence}>
       <button type="button" onClick={() => setSequence((value) => value + 1)}>Header refresh</button>
       {children}
-    </GlobalRefreshProvider>
+    </GlobalRefreshProvider></OrderRecoveryProvider>
   );
 }
 
@@ -1106,6 +1107,35 @@ describe("TradingScreen", () => {
     await screen.findByText(/audit: audit-promo-1/i);
     await screen.findByText(/override: override-9/i);
     await screen.findByText(/notes: Checked replay consistency/i);
+  });
+
+  it("retains the unconfirmed client identity through a failed poll without a paper intent key", async () => {
+    const user = userEvent.setup();
+    const account = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
+    const book = { ...data, fundAccountId: account, scopedPaperOrderIntentKey: null };
+    const { rerender } = await renderTradingScreen(book, "/trading/orders", account);
+    vi.mocked(api.submitOrder).mockRejectedValueOnce(new Error("Connection lost"));
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "10");
+    await screen.findByText("Checked; submission will revalidate.");
+    await user.click(screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i }));
+    await user.click(screen.getByRole("button", { name: "Submit order request" }));
+    await screen.findAllByText(/Submission outcome is unconfirmed/);
+    const id = vi.mocked(api.submitOrder).mock.calls[0][0].clientOrderId;
+    expect(id).toMatch(/^meridian-/);
+    const refresh = (status: "failed" | "available") => rerender(
+      <TestMemoryRouter initialEntries={["/trading/orders"]}><WithHeaderRefresh>
+        <TradingScreen data={status === "failed" ? null : book} readStatus={status} fundAccountId={account} />
+      </WithHeaderRefresh></TestMemoryRouter>
+    );
+    refresh("failed");
+    expect(screen.queryByRole("button", { name: "New order" })).not.toBeInTheDocument();
+    refresh("available");
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    expect(await screen.findByText(new RegExp("Submission " + id + " is unconfirmed"))).toBeVisible();
+    expect(screen.getByRole("button", { name: "Submit order request" })).toBeDisabled();
+    expect(api.submitOrder).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes execution controls after control-affecting actions", async () => {

@@ -325,6 +325,7 @@ export const FUND_SCOPE_NARROWED_ROUTES: readonly string[] = [
  * or entity, so only then are Entity and Fund applied there. Without it they stay "retained".
  */
 export interface OperatingScopeRouteOptions {
+  ledgerRead?: { runId: string; asOf: string } | null;
   fundStructureReady?: boolean;
   search?: string;
   scope?: AppShellOperatingScopeInput;
@@ -622,7 +623,8 @@ export function operatingScopeApplicabilityForRoute(
     if (!requested.runId) {
       if (!scope.runId) status.runId = { status: "required", dataset };
     } else if (requested.runId === scope.runId && params.get("runId")?.trim() === requested.runId
-        && options.strategy?.runs.some((run) => run.id === requested.runId)) {
+        && options.ledgerRead?.runId === requested.runId
+        && options.ledgerRead.asOf === (params.get("asOf") ?? "")) {
       status.runId = { status: "applied", dataset };
       if (LocalDate.fromISO(requested.asOf) && params.get("asOf") === scope.asOf
           && !scope.from && !scope.to && !scope.date) {

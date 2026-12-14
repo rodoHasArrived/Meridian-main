@@ -1121,6 +1121,32 @@ describe("useWorkstationData", () => {
     expect(result.current.tradingRefreshStatus.backoff.nextRetryDelayMs).toBeNull();
   });
 
+  it("withdraws the shared order count on a same-account denial, including late sibling results", async () => {
+    const counts = {
+      asOf: "2026-01-01T00:00:00Z", openOrders: { count: 5, definition: "orders" },
+      providers: { healthy: 2, total: 3, definition: "providers" }, openBreaks: null
+    };
+    vi.mocked(operatorApi.getCrossScreenCounts).mockResolvedValueOnce(counts).mockResolvedValueOnce(counts);
+    const { result } = renderHook(() => useWorkstationData());
+    await act(() => resolveRefreshBatch(0, "initial"));
+    expect(result.current.crossScreenCounts?.openOrders?.count).toBe(5);
+    let batch!: Promise<void>;
+    act(() => { batch = result.current.refresh(); });
+    vi.mocked(api.getTradingWorkspace).mockRejectedValueOnce(
+      createApiErrorFromResponseBody("/api/workstation/trading", 403, "Access denied")
+    );
+    await act(() => result.current.refreshTrading());
+    expect(result.current.crossScreenCounts).toEqual({ ...counts, openOrders: null });
+    vi.mocked(api.getTradingWorkspace).mockResolvedValueOnce(integrityTrading);
+    await act(() => result.current.refreshTrading());
+    await act(async () => {
+      await resolveRefreshBatch(1, "superseded");
+      await batch;
+    });
+    expect(result.current.trading).toEqual(integrityTrading);
+    expect(result.current.crossScreenCounts).toEqual({ ...counts, openOrders: null });
+  });
+
   it("a newer Trading poll wins over a still-pending full batch, including its evidence timestamp", async () => {
     const { result } = renderHook(() => useWorkstationData());
     await act(() => resolveRefreshBatch(0, "initial"));
