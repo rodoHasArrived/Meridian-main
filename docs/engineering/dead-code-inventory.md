@@ -191,6 +191,21 @@ registration and open pull request diffs.
 | `StrategyRunContinuityDetail` / `StrategyRunContinuityDto`, `OperatorInboxDto.WorkItems`, `LedgerAccountSummary.Debits` / `Credits`, `SequenceErrorStatistics.Retained*` | Documented compatibility aliases on public records. | Retain: serialized or public contracts, so not cleanup. |
 | `Meridian.Ui.Shared.Services.ConfigStore` wrapper | Thin wrapper around the Application `ConfigStore` that supplies the web default path. | Retain: it carries the web default; #4248 removed its unused extension. |
 
+### 2026-12-14 third pass: last transitional docs lane and unused package references
+
+Baseline `c5dfe771`. Each consumer below was traced through C#, TypeScript, Python tooling, skills
+(all three host copies), docs and open pull request diffs.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `docs/operations/` (transitional lane) | Four files remained: a README, two redirect stubs and one live guide. `validate-docs-structure.py` warned on the folder in every run. | Retired. The live guide moved to `docs/development/cleanup-and-maintenance.md`. The README and the `operator-runbook.md` and `live-execution-controls.md` stubs were removed. The `docs/operators/README.md` legacy-path table still maps every old path. The validator now treats a recreated `docs/operations/` as an unexpected folder. |
+| `SetupAssistantPlanner.LiveExecutionDocumentation` | Operators enabling live execution were sent to the `live-execution-controls.md` redirect stub. | Now names `docs/engineering/live-trading-engine.md`, which documents `Execution:Brokerage:LiveExecutionEnabled`. `SetupAssistantDocumentationLinkTests` fails when any Setup Assistant `*Documentation` path is missing, under `docs/operations/` or a redirect stub. |
+| `docs/security/security-remediation-backlog.md` weekly cadence | Cited a "Security remediation cadence" section of `docs/operations/operator-runbook.md`. That section exists in neither runbook, including the pinned archive copy. | Dangling citation replaced with a note. The weekly review rule is unchanged. |
+| Codex `doc_route.py` `operations` route | Recommended creating docs in `docs/operations/`, with a special `prefer-docs-operators-for-new-doc` branch. | The `operations` kind now aliases `docs/operators/`, and the special branch and its flag are removed. |
+| `Swashbuckle.AspNetCore` in `Meridian.Ui.Shared` (2026-12-14 candidate) | No Swashbuckle type, `AddSwaggerGen` or `UseSwagger` call in the project; Swagger is wired in the `Meridian` host. | Project reference removed; the host keeps its reference and the central version. |
+| Test project package references (2026-12-14 candidates) | No use: `Microsoft.AspNetCore.Mvc.Testing` in `Meridian.Execution.Tests` (no `WebApplicationFactory` or `TestServer`); `System.Reactive` in `Meridian.Tests` (only the BCL `IObservable<T>`); `Npgsql` in `Meridian.Demo.Tests` and `Meridian.Rehearsal.Tests`; `Microsoft.Extensions.TimeProvider.Testing` in `Meridian.Connectivity.Fix.Tests`. | Removed. `Meridian.Tests` keeps `Mvc.Testing` (it uses `TestServer`), and `Meridian.Rehearsal.Tests` keeps `TimeProvider.Testing` (`FakeTimeProvider`). Central versions stay because other projects still reference each package. |
+| Direct project references found transitive-only on 2026-12-14 (`Meridian.Documents` → `Meridian.Contracts`, `Meridian.Execution.Tests` → `Domain` / `Identity` / `Reporting`, `Meridian.Storage.Tests` → `Infrastructure`) | Removing a reference that also arrives transitively changes no compiled code, so a successful build proves nothing. | Retain. The reference is declaration-only, and removal changes architecture-test inputs for no behavior gain. |
+
 ## Removal Rules
 
 - Remove only private members or unreachable branches after checking references, `nameof`, string
