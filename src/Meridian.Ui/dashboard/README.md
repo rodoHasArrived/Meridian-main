@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
+uses scoped case commands for assignment, review and sign-off. The Match page records settlement
+groups separately from the original statement evidence. Re-running the automatic matcher returns
+a comparison preview, while repairing a quarantined CSV creates the complete run.
+
 Data → Storage assurance distinguishes age previews from automatic writer capacity enforcement.
 A capacity receipt displays the host byte limit. An unavailable dependency source blocks both
 host checks. See [market-data disposal](../../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).

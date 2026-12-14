@@ -1262,6 +1262,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
         {
             StatementSelector = command.Import.Document.StatementSelector,
             ReviewId = command.Import.ReviewId,
+            RetryReviewId = command.Import.RetryReviewId,
             RowDispositions = command.Import.RowDispositions
         };
         var workflow = new StatementReconciliationReportWorkflowDto(
@@ -1322,6 +1323,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
         {
             AccountingScope = request.AccountingScope,
             ReviewId = request.ReviewId,
+            RetryReviewId = request.RetryReviewId,
             RowDispositions = request.RowDispositions,
             TenantId = snapshot.Workflow.TenantId,
             CompanyId = snapshot.Workflow.CompanyId,
@@ -1667,6 +1669,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
             && SemanticIdentityEquals(request.ToleranceProfileId, import.ToleranceProfileId)
             && string.Equals(request.StatementSelector, import.Document.StatementSelector, StringComparison.Ordinal)
             && string.Equals(request.ReviewId, import.ReviewId, StringComparison.Ordinal)
+            && string.Equals(request.RetryReviewId, import.RetryReviewId, StringComparison.Ordinal)
             && request.RowDispositions.SequenceEqual(import.RowDispositions);
         if (identityMatches)
         {
@@ -1923,6 +1926,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
     {
         public string? StatementSelector { get; init; }
         public string? ReviewId { get; init; }
+        public string? RetryReviewId { get; init; }
         public IReadOnlyList<StatementImportRowDispositionDto> RowDispositions { get; init; } = [];
     }
 
