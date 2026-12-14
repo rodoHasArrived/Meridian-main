@@ -13,6 +13,7 @@
 | Contents used | `lib/netstandard2.0/Highs.Native.dll` (managed wrapper generated from `highs/interfaces/highs_csharp_api.cs`) and `runtimes/<rid>/native/highs.{dll,so,dylib}` for win-x64/x86/arm64, linux-x64/arm64, osx-x64/arm64 |
 | Transitive dependencies | None declared (netstandard2.0 group is empty) |
 | Integration mechanism | Native .NET package dependency, consumed only by `Solvers/HighsOptimizationBackend.cs` |
+| Upstream capabilities used | Dual simplex/IPM (LP), active-set QP, and branch-and-cut MIP (`highs/mip/HighsMipSolver.cpp` at the commit above). Consumers: minimum variance, cash-flow matching, asset-liability dedication and, since 2026-12-14, `LotRelief/LotReliefOptimizer` (integer lot quantities). |
 | Modification status | Unmodified. Meridian adds four `DllImport`s against the documented HiGHS C API (`Highs_versionMajor/Minor/Patch`, `Highs_githash`) to record the loaded runtime version |
 | Redistribution obligations | Keep the MIT notice below with distributions that include the native library |
 | Known restrictions | No mixed-integer QP; QP solver is active-set (convex only); the wrapper exposes no interrupt callback, so solves are bounded by `time_limit` rather than cancellation |
@@ -23,7 +24,8 @@
 1. Review the new release notes and the `highs_csharp_api.cs` diff at the new commit.
 2. Update `Directory.Packages.props`, the `PackageVersion`/`UpstreamCommit` constants in
    `Solvers/HighsOptimizationBackend.cs`, and this file.
-3. Run `dotnet test tests/Meridian.QuantScript.Tests --filter "FullyQualifiedName~Optimization"`.
+3. Run `dotnet test tests/Meridian.QuantScript.Tests --filter "FullyQualifiedName~Optimization"` and
+   `dotnet test tests/Meridian.Optimization.Tests` (includes the lot-relief MIP and dominance suite).
    `Probe_ReportsReviewedHighsRuntimeVersionAndProvenance` fails if the loaded native runtime does
    not match the reviewed version, so a silent bump cannot pass.
 4. Independent review is required for solver upgrades because they can change recommended weights
