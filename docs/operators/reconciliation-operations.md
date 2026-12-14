@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-14
 
 This lane is the canonical operator procedure page for reconciliation exception response, recovery prioritization, and evidence capture.
 
@@ -11,6 +11,66 @@ This lane is the canonical operator procedure page for reconciliation exception 
 - Use this page for active reconciliation posture, break handling flow, and escalation routing.
 - Use [reference lookup tables](../reference/reconciliation-break-taxonomy.md) for taxonomy, severity, and reason code definitions.
 - Use [provider status artifacts](../reference/provider-integration-status.md) for provider-linked reconciliation impact.
+
+## Broker cash against a statement
+
+Use this comparison to investigate a statement charge, late receipt or missing transaction.
+It has no effect on journal balances, statement-to-book cases or close readiness.
+
+1. Explicitly link the brokerage account in Portfolio. Run a scoped sync that retrieves
+   portfolio and activity together. Request activity covering the statement period, allowing
+   for nearby posting dates. Only the latest verified raw delivery is compared. A cumulative
+   inbox, an old link and a failed refresh carrying forward earlier rows cannot supply it.
+2. Import a separate statement through Accounting. Use the institution's configured provider ID,
+   the exact external account identifier and the intended fund account. The institution and
+   external identifier must also be bound to the account. Complete statement validation and
+   retain the run with its book and accounting period. Broker activity JSON is refused even
+   if renamed. Confirm independent origin with the issuer for other file types.
+3. Open **Accounting → Reconciliation → Statement runs and import evidence**. Select the
+   run, open **Cash**, check the fund account and inclusive dates, then choose **Compare broker cash**.
+   The server takes account, book and period from the authorized run. It never calls a broker.
+4. Filter **Findings** by category or investigation status. Search for a transaction ID or
+   source row. Check both dates, currency, sign and source references. For example, a USD 2 fee
+   debit on the statement and a USD 3.25 broker debit produce a difference of USD −1.25.
+   **Claim investigation** records the signed-in operator and time. The difference stays open.
+5. For missing or stale activity, verify the range and refresh the scoped sync separately.
+   Compare again. Select **Retained review** to check the previous evidence and claimant.
+   Retrying identical inputs reopens the original review. New evidence creates a separate
+   comparison. A later match never closes a previous exception.
+
+### Reading the findings
+
+- This is a provisional observation comparison. Counts cover the selected delivery only.
+  A complete response page, an empty queue or zero differences cannot prove period coverage.
+  A late posting can also appear in the next period. Never sum findings across reviews.
+- The statement trade date determines membership. Broker dates use UTC. A shared transaction
+  ID can link activity up to three calendar days outside the period for timing review only.
+  Different trade, settlement or posting dates remain open. The three-day window is a search
+  limit, independent of settlement policy.
+- Unique, case-sensitive transaction IDs take precedence. Only a statement without an ID
+  can fall back to a unique same-type, symbol, currency, date and signed-amount pair.
+  Duplicate candidates stay visible. Different currencies are never converted or netted.
+  Generic activity codes, conflicting evidence, reported zeroes without proof of presence
+  and future postings require verification. Missing legs have no calculated difference.
+- Standalone fees are signed cash movements. Embedded commissions stay separate and
+  unverified because the broker cash row supplies no comparable commission field. Holdings,
+  cash balances and security fills are outside this comparison. Review fill charges separately.
+
+### Access and recovery
+
+Reading requires reconciliation visibility, the authorized tenant and company, and scoped
+`ViewTrades` access to the active fund account. Comparing and claiming also require a named
+session and account-scoped `ManageDirectLending` or administrative authority. A conflict
+requires reloading the review. The first investigator retains the claim. There is no dismiss,
+resolve, adjustment or posting action here.
+
+The workstation exposes GET and POST on
+`/api/workstation/reconciliation/statement-runs/{runId}/broker-cash`. GET accepts an
+optional `reviewId`. POST compares the retained inputs. POST to the same path plus
+`/investigate` accepts only a review ID and row ID for the signed-in investigator.
+Keep the host-local `reconciliation/broker-statement-cash` directory with the retained
+statement and brokerage evidence in protected backups. Restore the complete partition
+if an index or comparison fails integrity verification. Never delete an index to retry.
 
 ## Reconciliation Triage Sequence
 

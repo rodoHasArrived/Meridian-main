@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+`BrokerStatementCash` loads only for the active statement run's Cash tab. Operators can
+filter unresolved differences, inspect native amounts and source identifiers, compare again
+and reopen earlier investigations. Read-only users see retained reviews. Accounting case
+shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
 Data → Storage assurance distinguishes age previews from automatic writer capacity enforcement.
 A capacity receipt displays the host byte limit. An unavailable dependency source blocks both
 host checks. See [market-data disposal](../../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).

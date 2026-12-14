@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui
 
+In Accounting → Reconciliation, the Cash tab on a statement run compares broker activity
+with statement transactions. A claim records the investigator and leaves each discrepancy open.
+The [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement)
+explains evidence and access requirements.
+
 The [browser Strategy Builder](dashboard/README.md#strategy-builder) displays the same
 server-measured walk-forward evidence in current studies and saved revision details.
 The asset host does not calculate trading results or promotion eligibility.
