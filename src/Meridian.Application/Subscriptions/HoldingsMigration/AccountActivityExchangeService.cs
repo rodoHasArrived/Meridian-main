@@ -1,0 +1,292 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Meridian.Application.UI;
+using Meridian.Contracts.Integrity;
+using Meridian.Storage.Archival;
+
+namespace Meridian.Application.Subscriptions.HoldingsMigration;
+
+/// <summary>
+/// File-based account-activity exchange: revisioned mapping profiles, read-only retained stages
+/// classified against the account's activity register, hash-bound retention of source observations,
+/// canonical export and the opening → activity → closing roll-forward reconciliation.
+/// The register holds source observations only. Retaining activity grants no posting authority and
+/// changes no position, cash balance, ledger journal or closed period.
+/// </summary>
+public sealed class AccountActivityExchangeService(ConfigStore configuration, HoldingsMigrationService holdings)
+{
+    public async Task<AccountActivityProfileRecord> SaveProfileAsync(
+        string tenantId, string companyId, AccountActivityProfile profile, string actor, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        var errors = AccountActivityProfiles.Validate(profile);
+        if (errors.Count > 0)
+            throw new ArgumentException(string.Join(" ", errors));
+        var path = ProfilePath(tenantId, companyId, profile.ProfileId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await using var lease = await HoldingsMigrationService.AcquireLeaseAsync(path + ".lock", ct);
+        var history = File.Exists(path) ? await ReadProfileHistoryAsync(path, ct) : [];
+        var hash = AccountActivityProfiles.Hash(profile);
+        if (history.LastOrDefault() is { } latest && latest.ProfileHash == hash)
+            return latest;
+        var record = new AccountActivityProfileRecord(profile, history.Count + 1, hash, actor, DateTimeOffset.UtcNow);
+        await AtomicFileWriter.WriteAsync(path, JsonSerializer.Serialize(history.Append(record).ToArray(),
+            AccountActivityJsonContext.Default.AccountActivityProfileRecordArray), ct);
+        return record;
+    }
+
+    /// <summary>The latest revision, or a named historical revision for evidence review.</summary>
+    public async Task<AccountActivityProfileRecord?> GetProfileAsync(
+        string tenantId, string companyId, string profileId, int? revision = null, CancellationToken ct = default)
+    {
+        if (profileId == AccountActivitySchema.CanonicalProfileId)
+            return revision is null or 1 ? AccountActivityProfiles.CanonicalRecord : null;
+        if (!HoldingsMigrationProfiles.IsValidProfileId(profileId))
+            throw new ArgumentException("Profile id must be 1-64 lowercase letters, digits or hyphens.");
+        var path = ProfilePath(tenantId, companyId, profileId);
+        if (!File.Exists(path))
+            return null;
+        var history = await ReadProfileHistoryAsync(path, ct);
+        return revision is null ? history.LastOrDefault() : history.SingleOrDefault(r => r.Revision == revision);
+    }
+
+    /// <summary>
+    /// Interprets one file and classifies it against the register of its source system and account.
+    /// Restaging identical bytes through the same profile revision against the same register head
+    /// returns the retained stage unchanged.
+    /// </summary>
+    public async Task<AccountActivityStage> StageAsync(
+        string tenantId, string companyId, string actor, string profileId, string fileName, Stream content, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var profile = await GetProfileAsync(tenantId, companyId, profileId, null, ct)
+            ?? throw new ArgumentException($"Mapping profile '{profileId}' does not exist.");
+        var bytes = await HoldingsMigrationService.ReadBoundedAsync(content, HoldingsSnapshotStager.MaxSourceBytes, ct);
+        var now = DateTimeOffset.UtcNow;
+        var stage = AccountActivityStager.Stage(bytes, fileName, profile, AccountActivityRegisterSnapshot.Empty, tenantId, companyId, actor, now);
+        if (stage.AccountId is not null)
+        {
+            var register = await ReadRegisterAsync(RegisterPath(tenantId, companyId, profile.Profile.SourceSystem, stage.AccountId), ct);
+            if (register.Entries.Count > 0)
+                stage = AccountActivityStager.Stage(bytes, fileName, profile, register, tenantId, companyId, actor, now);
+        }
+        var path = StagePath(tenantId, companyId, stage.StageId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await using var lease = await HoldingsMigrationService.AcquireLeaseAsync(path + ".lock", ct);
+        if (File.Exists(path))
+            return await ReadStageAsync(path, ct);
+        stage = Seal(stage);
+        await AtomicFileWriter.WriteAsync(path, JsonSerializer.Serialize(stage, AccountActivityJsonContext.Default.AccountActivityStage), ct);
+        return stage;
+    }
+
+    public async Task<AccountActivityStage?> GetStageAsync(string tenantId, string companyId, string stageId, CancellationToken ct = default)
+    {
+        var path = StagePath(tenantId, companyId, stageId);
+        if (!File.Exists(path))
+            return null;
+        var stage = await ReadStageAsync(path, ct);
+        if (stage.TenantId != tenantId || stage.CompanyId != companyId || stage.StageId != stageId)
+            throw new InvalidDataException("The retained stage belongs to another scope.");
+        return stage;
+    }
+
+    /// <summary>
+    /// Appends exactly the previewed new transactions and corrections to the account's register.
+    /// The caller's stage hash, the profile's current revision and the register head the preview was
+    /// classified against must all still hold; otherwise the file must be restaged and reviewed.
+    /// Retrying a retained stage appends nothing.
+    /// </summary>
+    public async Task<AccountActivityRetentionReceipt> RetainAsync(
+        AccountActivityStage stage, AccountActivityRetainRequest request, string actor, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(stage);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        if (!Sha256Digest.FixedEquals(stage.StageHash, request.ExpectedStageHash ?? string.Empty))
+            throw new InvalidOperationException("The previewed stage does not match this request; review the current stage and retain its hash.");
+        if (stage.Status == ActivityStageStatus.Blocked || stage.AccountId is null)
+            throw new InvalidOperationException("The stage has file-level blocking diagnostics; correct the file and restage.");
+        if (stage.Status == ActivityStageStatus.ReadyWithExclusions && !request.RetainWithExclusions)
+            throw new InvalidOperationException(
+                "Some rows are rejected or conflict with retained activity. Retain the other rows explicitly (retainWithExclusions), or correct the file and restage.");
+        var current = await GetProfileAsync(stage.TenantId, stage.CompanyId, stage.ProfileId, null, ct)
+            ?? throw new InvalidOperationException("The stage's mapping profile no longer exists; restage the file.");
+        if (current.Revision != stage.ProfileRevision || current.ProfileHash != stage.ProfileHash)
+            throw new InvalidOperationException(
+                $"Mapping profile {stage.ProfileId} changed from revision {stage.ProfileRevision} to {current.Revision} after this preview; restage the file and review it again.");
+
+        var path = RegisterPath(stage.TenantId, stage.CompanyId, stage.SourceSystem, stage.AccountId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await using var lease = await HoldingsMigrationService.AcquireLeaseAsync(path + ".lock", ct);
+        var register = await ReadRegisterAsync(path, ct);
+        var unchanged = stage.Rows.Count(r => r.Classification == ActivityRegisterClassification.Unchanged);
+        var retainable = stage.Rows.Where(r => r.IsRetainable).ToArray();
+        var excluded = stage.Rows.Count(r => r.Disposition != ActivityRowDisposition.Superseded) - retainable.Length - unchanged;
+        if (register.Entries.Where(e => e.StageId == stage.StageId).ToArray() is { Length: > 0 } prior)
+            return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId, true,
+                prior.Count(e => e.SupersedesContentHash is null), prior.Count(e => e.SupersedesContentHash is not null), unchanged, excluded,
+                prior[0].PreviousEntryHash, register.HeadHash, register.Entries.Count, prior[0].RetainedBy, prior[0].RetainedAtUtc);
+        if (!Sha256Digest.FixedEquals(register.HeadHash, stage.RegisterHeadHash))
+            throw new InvalidOperationException(
+                "The account's activity register changed after this preview; restage the file so new, unchanged and corrected rows are classified against the current register.");
+
+        var entries = register.Entries.ToList();
+        var previous = register.HeadHash;
+        var at = DateTimeOffset.UtcNow;
+        foreach (var row in retainable)
+        {
+            var entry = new AccountActivityRegisterEntry(entries.Count + 1, row.SourceTransactionId!, row.SourceRevision, row.ContentHash!,
+                row.SupersedesContentHash, row, stage.StageId, stage.StageHash, stage.ProfileId, stage.ProfileRevision,
+                stage.SourceContentHash, actor, at, previous, string.Empty);
+            entry = entry with { EntryHash = EntryHash(entry) };
+            entries.Add(entry);
+            previous = entry.EntryHash;
+        }
+        if (retainable.Length > 0)
+            await AtomicFileWriter.WriteAsync(path, JsonSerializer.Serialize(entries.ToArray(),
+                AccountActivityJsonContext.Default.AccountActivityRegisterEntryArray), ct);
+        return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId, false,
+            retainable.Count(r => r.Classification == ActivityRegisterClassification.New),
+            retainable.Count(r => r.Classification == ActivityRegisterClassification.Revision),
+            unchanged, excluded, register.HeadHash, previous, entries.Count, actor, at);
+    }
+
+    public Task<AccountActivityRegisterSnapshot> GetRegisterAsync(
+        string tenantId, string companyId, string sourceSystem, string accountId, CancellationToken ct = default)
+        => ReadRegisterAsync(RegisterPath(tenantId, companyId, sourceSystem, accountId), ct);
+
+    /// <summary>
+    /// Rolls an opening holdings stage forward through one activity source (a stage, or the retained
+    /// register of a source system) and compares the result with a closing holdings stage. Read-only.
+    /// </summary>
+    public async Task<AccountActivityRollForwardReport> RollForwardAsync(
+        string tenantId, string companyId, string openingStageId, string closingStageId, ActivityCashDateBasis cashDateBasis,
+        string? activityStageId, string? activitySourceSystem, CancellationToken ct = default)
+    {
+        if ((activityStageId is null) == (activitySourceSystem is null))
+            throw new ArgumentException("Name exactly one activity source: an activity stage, or the source system whose retained register to read.");
+        var opening = await holdings.GetStageAsync(tenantId, companyId, openingStageId, ct)
+            ?? throw new ArgumentException("The opening holdings stage does not exist.");
+        var closing = await holdings.GetStageAsync(tenantId, companyId, closingStageId, ct)
+            ?? throw new ArgumentException("The closing holdings stage does not exist.");
+        if (opening.AccountId is null)
+            throw new ArgumentException("The opening holdings stage has no single account.");
+        IReadOnlyCollection<StagedActivityRow> rows;
+        string label;
+        if (activityStageId is not null)
+        {
+            var stage = await GetStageAsync(tenantId, companyId, activityStageId, ct)
+                ?? throw new ArgumentException("The activity stage does not exist.");
+            if (stage.Status == ActivityStageStatus.Blocked)
+                throw new ArgumentException("The activity stage is blocked; correct the file and restage.");
+            if (stage.AccountId != opening.AccountId)
+                throw new ArgumentException($"The activity stage describes account '{stage.AccountId}', not '{opening.AccountId}'.");
+            rows = stage.Rows.Where(r => r.Disposition == ActivityRowDisposition.Accepted
+                && r.Classification is not (ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale)).ToArray();
+            label = $"activity-stage:{stage.StageId} ({stage.SourceSystem}/{stage.SourceFileName})";
+        }
+        else
+        {
+            var register = await GetRegisterAsync(tenantId, companyId, activitySourceSystem!, opening.AccountId, ct);
+            rows = register.Latest().Values.Select(e => e.Row).ToArray();
+            label = $"activity-register:{activitySourceSystem}/{opening.AccountId} (head {register.HeadHash[..12]}, {register.Entries.Count} observations)";
+        }
+        return AccountActivityRollForward.Reconcile(opening, label, rows, closing, cashDateBasis);
+    }
+
+    public static string EntryHash(AccountActivityRegisterEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(entry with { EntryHash = string.Empty },
+            AccountActivityJsonContext.Default.AccountActivityRegisterEntry));
+    }
+
+    private static async Task<AccountActivityRegisterSnapshot> ReadRegisterAsync(string path, CancellationToken ct)
+    {
+        if (!File.Exists(path))
+            return AccountActivityRegisterSnapshot.Empty;
+        await using var stream = File.OpenRead(path);
+        var entries = await JsonSerializer.DeserializeAsync(stream, AccountActivityJsonContext.Default.AccountActivityRegisterEntryArray, ct)
+            ?? throw new InvalidDataException("The retained activity register is unreadable.");
+        var previous = AccountActivityRegisterSnapshot.GenesisHash;
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var entry = entries[i];
+            if (entry.Sequence != i + 1 || entry.PreviousEntryHash != previous || entry.EntryHash != EntryHash(entry)
+                || entry.ContentHash != AccountActivityStager.ContentHash(entry.Row) || entry.Row.SourceTransactionId != entry.SourceTransactionId)
+                throw new InvalidDataException($"The retained activity register failed its hash-chain check at entry {i + 1}.");
+            previous = entry.EntryHash;
+        }
+        return new AccountActivityRegisterSnapshot(previous, entries);
+    }
+
+    private static AccountActivityStage Seal(AccountActivityStage stage)
+    {
+        var unsealed = stage with { EvidenceHash = null };
+        return unsealed with
+        {
+            EvidenceHash = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(unsealed, AccountActivityJsonContext.Default.AccountActivityStage))
+        };
+    }
+
+    private static async Task<AccountActivityStage> ReadStageAsync(string path, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        var stage = await JsonSerializer.DeserializeAsync(stream, AccountActivityJsonContext.Default.AccountActivityStage, ct)
+            ?? throw new InvalidDataException("The retained stage is unreadable.");
+        if (stage.EvidenceHash is null || !Sha256Digest.FixedEquals(Seal(stage).EvidenceHash, stage.EvidenceHash))
+            throw new InvalidDataException("The retained stage failed its content-hash check.");
+        return stage;
+    }
+
+    private static async Task<IReadOnlyList<AccountActivityProfileRecord>> ReadProfileHistoryAsync(string path, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        var history = await JsonSerializer.DeserializeAsync(stream, AccountActivityJsonContext.Default.AccountActivityProfileRecordArray, ct)
+            ?? throw new InvalidDataException("The retained profile history is unreadable.");
+        for (var i = 0; i < history.Length; i++)
+        {
+            if (history[i].Revision != i + 1 || history[i].ProfileHash != AccountActivityProfiles.Hash(history[i].Profile))
+                throw new InvalidDataException("The retained profile history failed its revision or content-hash check.");
+        }
+        return history;
+    }
+
+    private string Root(string tenantId, string companyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
+        return Path.Combine(configuration.GetDataRoot(), "account-activity-exchange", Sha256Digest.ComputeUtf8(tenantId + "\n" + companyId));
+    }
+
+    private string ProfilePath(string tenantId, string companyId, string profileId)
+        => Path.Combine(Root(tenantId, companyId), "profiles", profileId + ".json");
+
+    private string RegisterPath(string tenantId, string companyId, string sourceSystem, string accountId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceSystem);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        return Path.Combine(Root(tenantId, companyId), "registers", Sha256Digest.ComputeUtf8(sourceSystem + "\n" + accountId) + ".json");
+    }
+
+    private string StagePath(string tenantId, string companyId, string stageId)
+    {
+        if (stageId.Length != 32 || !stageId.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+            throw new ArgumentException("A stage id is 32 lowercase hexadecimal characters.");
+        return Path.Combine(Root(tenantId, companyId), "stages", stageId + ".json");
+    }
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(AccountActivityProfile))]
+[JsonSerializable(typeof(AccountActivityProfileRecord))]
+[JsonSerializable(typeof(AccountActivityProfileRecord[]))]
+[JsonSerializable(typeof(AccountActivityStage))]
+[JsonSerializable(typeof(AccountActivityRegisterEntry))]
+[JsonSerializable(typeof(AccountActivityRegisterEntry[]))]
+[JsonSerializable(typeof(AccountActivityRetainRequest))]
+[JsonSerializable(typeof(AccountActivityRetentionReceipt))]
+[JsonSerializable(typeof(AccountActivityRollForwardReport))]
+public partial class AccountActivityJsonContext : JsonSerializerContext;
