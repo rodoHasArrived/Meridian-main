@@ -444,6 +444,37 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Blocked `pull_request_target` triggers removed — December 14, 2026 (cicd-optimization-006)
+
+**Measured problem.** GitHub blocks `pull_request_target` by default in public repositories from
+2026-12-02 unless an Actions event policy allows it
+([changelog](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2)).
+Meridian has no such policy. Every `pull_request_target` run of Generated Repair and Generated
+Repair Publisher since 2026-12-03T04:03Z ended in `startup_failure` with no job and no run name;
+the last non-blocked run was 2026-12-02T20:22Z, and the five runs inside the 2026-11-16
+16:00–18:00Z brownout also ended in `startup_failure`. The API reported 1,305
+`pull_request_target` runs for 2026-12-08 to 2026-12-14, all `startup_failure`. Each attaches a failed `Generated Repair` check suite to the PR head
+commit, so every open PR showed a red, non-required check, and `ci-metrics.py` and
+`release-readiness.py` count `startup_failure` as a failure.
+
+Nothing was lost by the block: the `generated-repair` label that gated the Generated Repair path
+has never been applied to any PR, and the publisher's `closed` trigger duplicated its `push: main`
+trigger, which every merge produces.
+
+**Change.** Both workflows drop `pull_request_target`. Generated Repair keeps its CI-signal
+`workflow_run` and default-branch `workflow_dispatch` paths; the publisher's refresh runs on
+push, schedule and dispatch. Because the label path can no longer run, the trusted script no
+longer makes a labelled PR defer to it on the CI-signal path; a labelled PR now follows the same
+stale-output rule as any other. A stray `pull_request_target` source run still needs the label
+before the publisher relays it. No required check, permission, secret or environment changed.
+
+**Expected effect.** No more `startup_failure` runs or failed check suites from these triggers
+(about 186 a day over the last week). They used no runner minutes, so there are none to save.
+
+**Rollback.** Revert this change and allow `pull_request_target` for
+`.github/workflows/generated-repair.yml` and `.github/workflows/generated-repair-publish.yml` in
+an Actions event policy. The policy is a repository-owner settings change and is out of scope here.
+
 ### Docs/workflow lane: one fewer generation pass, four script-test processes — December 7, 2026
 
 `verify-docs-workflows` took 13–15 minutes in one job: docs generation 6.6 and the repository

@@ -63,12 +63,14 @@ class DraftPullRequestGatingTests(unittest.TestCase):
         self.assertNotIn("pull_request.draft", text)
 
     def test_generated_repair_skips_drafts_and_runs_when_ready(self) -> None:
-        # ci-health-013 extends the draft skip to Generated Repair. Its pull_request_target
-        # job condition skips drafts without a runner; Meridian CI's workflow_run payload has
-        # no draft flag, so the trusted script rechecks the PR (generated_repair.relay_skip_reason).
+        # ci-health-013 extends the draft skip to Generated Repair. Meridian CI's workflow_run
+        # payload has no draft flag, so the trusted script rechecks the PR
+        # (generated_repair.relay_skip_reason); main-advance refresh skips drafts too. The
+        # pull_request_target trigger is gone (cicd-optimization-006), so no event-payload
+        # draft check remains in the job condition.
         workflow = load("generated-repair.yml")
-        self.assertIn("ready_for_review", workflow["on"]["pull_request_target"]["types"])
-        self.assertIn("github.event.pull_request.draft != true", workflow["jobs"]["generate"]["if"])
+        self.assertNotIn("pull_request_target", workflow["on"])
+        self.assertIn("workflow_run", workflow["on"])
 
 
 if __name__ == "__main__":
