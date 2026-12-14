@@ -1375,6 +1375,7 @@
         "Meridian.Identity",
         "Meridian.Infrastructure",
         "Meridian.Platform",
+        "Meridian.ProcessIsolation",
         "Meridian.QuantScript",
         "Meridian.QuantScript.Worker",
         "Meridian.Reporting",
@@ -2347,6 +2348,7 @@
         "Meridian.Identity",
         "Meridian.Infrastructure",
         "Meridian.Platform",
+        "Meridian.ProcessIsolation",
         "Meridian.QuantScript",
         "Meridian.QuantScript.Worker",
         "Meridian.Reporting",
@@ -4442,6 +4444,11 @@
       "from": "Meridian.Wpf",
       "to": "Meridian.Platform",
       "reason": "Meridian.Wpf references Meridian.Platform directly via project reference."
+    },
+    {
+      "from": "Meridian.Wpf",
+      "to": "Meridian.ProcessIsolation",
+      "reason": "Meridian.Wpf references Meridian.ProcessIsolation directly via project reference."
     },
     {
       "from": "Meridian.Wpf",
