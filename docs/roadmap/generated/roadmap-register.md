@@ -1291,7 +1291,7 @@ W9-REPORT-005: accepted; health green; evidence complete. Bounded client-report 
 ### Status References
 
 - Decisions: DEC-W9-ACCEPTANCE-001
-- PR references (not inferred acceptance): [#2525](https://github.com/rodoHasArrived/Meridian-main/pull/2525)
+- PR references (not inferred acceptance): [#2595](https://github.com/rodoHasArrived/Meridian-main/pull/2595)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-REPORT-005.md)
 - Evidence: [docs/product/history/w9-operator-acceptance-2026-08-29.md](../../product/history/w9-operator-acceptance-2026-08-29.md)
 - Evidence: [src/Meridian.Ledger/PartnersCapitalStatementLayout.cs](../../../src/Meridian.Ledger/PartnersCapitalStatementLayout.cs)
@@ -1386,7 +1386,7 @@ W9-SAFETY-007: accepted; health green; evidence complete. Acceptance retains OCO
 ### Status References
 
 - Decisions: DEC-W9-ACCEPTANCE-004
-- PR references (not inferred acceptance): [#1](https://github.com/rodoHasArrived/Meridian-main/pull/1), [#2](https://github.com/rodoHasArrived/Meridian-main/pull/2), [#3](https://github.com/rodoHasArrived/Meridian-main/pull/3), [#4](https://github.com/rodoHasArrived/Meridian-main/pull/4), [#2945](https://github.com/rodoHasArrived/Meridian-main/pull/2945)
+- PR references (not inferred acceptance): [#2993](https://github.com/rodoHasArrived/Meridian-main/pull/2993)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W9-SAFETY-007.md)
 - Evidence: [docs/roadmap/data/decision-log.yml](../data/decision-log.yml)
 - Evidence: [src/Meridian.Execution/Services/ExecutionOperatorControlService.cs](../../../src/Meridian.Execution/Services/ExecutionOperatorControlService.cs)
@@ -1680,7 +1680,7 @@ W9-REHEARSAL-012: in_progress; health green; evidence in_progress. Phase 1 imple
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-08 |
+| Last reviewed | 2026-12-14 |
 
 ### Current Summary
 
@@ -1689,7 +1689,7 @@ W10-ALM-001: in_progress; health yellow; evidence in_progress. Registered 2026-1
 ### Status References
 
 - Decisions: DEC-FOUNDATION-BOUND-001
-- PR references (not inferred acceptance): [#4020](https://github.com/rodoHasArrived/Meridian-main/pull/4020)
+- PR references (not inferred acceptance): [#4020](https://github.com/rodoHasArrived/Meridian-main/pull/4020), [#4190](https://github.com/rodoHasArrived/Meridian-main/pull/4190)
 - Evidence: [src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs](../../../src/Meridian.Instruments/FixedIncome/AssetLiabilityEngine.cs)
 - Evidence: [src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs](../../../src/Meridian.Instruments/FixedIncome/AssetLiabilityAnalysisService.cs)
 - Evidence: [tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs](../../../tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs)
@@ -1933,16 +1933,16 @@ W10-MARK-001: in_progress; health green; evidence in_progress. Shared fail-close
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-10 |
+| Last reviewed | 2026-12-14 |
 
 ### Current Summary
 
-W10-STRESS-001: in_progress; health yellow; evidence in_progress. User-authorized joint rate/spread revaluation adds native-currency paired coverage, interaction and retained inspection. Draft implementation; independent human review and hosted checks remain required. No transaction authority is introduced.
+W10-STRESS-001: in_progress; health yellow; evidence in_progress. User-authorized joint rate/spread revaluation adds native-currency paired coverage, interaction and retained inspection. Implementation merged in PR 4151; independent human review remains required. No transaction authority is introduced.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#4151](https://github.com/rodoHasArrived/Meridian-main/pull/4151)
 - Evidence: [src/Meridian.Instruments/FixedIncome/BondPortfolioWorkflowServices.cs](../../../src/Meridian.Instruments/FixedIncome/BondPortfolioWorkflowServices.cs)
 - Evidence: [src/Meridian.Instruments/FixedIncome/BondPortfolioScenarioAnalysisBuilder.cs](../../../src/Meridian.Instruments/FixedIncome/BondPortfolioScenarioAnalysisBuilder.cs)
 - Evidence: [src/Meridian.Ui/dashboard/src/components/meridian/account-bond-risk-result.tsx](../../../src/Meridian.Ui/dashboard/src/components/meridian/account-bond-risk-result.tsx)
@@ -2977,7 +2977,7 @@ W11-PACK-002: accepted; health green; evidence complete. Accepted by the owner (
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-14 |
 
 ### Current Summary
 
@@ -2986,7 +2986,7 @@ W12-BOOK-001: in_progress; health green; evidence in_progress. Multi-book founda
 ### Status References
 
 - Decisions: DEC-FUND-OPERATIONS-DIRECTION-001
-- PR references (not inferred acceptance): [#4005](https://github.com/rodoHasArrived/Meridian-main/pull/4005), [#4016](https://github.com/rodoHasArrived/Meridian-main/pull/4016), [#4087](https://github.com/rodoHasArrived/Meridian-main/pull/4087)
+- PR references (not inferred acceptance): [#4005](https://github.com/rodoHasArrived/Meridian-main/pull/4005), [#4016](https://github.com/rodoHasArrived/Meridian-main/pull/4016), [#4087](https://github.com/rodoHasArrived/Meridian-main/pull/4087), [#4203](https://github.com/rodoHasArrived/Meridian-main/pull/4203), [#4224](https://github.com/rodoHasArrived/Meridian-main/pull/4224), [#4241](https://github.com/rodoHasArrived/Meridian-main/pull/4241)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W12-BOOK-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
 
