@@ -291,7 +291,14 @@ public sealed record StatementRunDto(
     string? ImportId = null,
     string? FundProfileId = null,
     Guid? FundAccountId = null,
-    string? Notes = null);
+    string? Notes = null)
+{
+    public StatementMatchingPreviewDto? MatchingPreview { get; init; }
+}
+
+/// <summary>Fresh matching against current ledger inputs. The retained run and dispositions are unchanged.</summary>
+public sealed record StatementMatchingPreviewDto(int MatchCount, int BreakCount, bool AgreesWithRetainedRun);
+
 /// <summary>
 /// Request to create a statement reconciliation run from an already accessible source file.
 /// Endpoint implementations keep import and reconciliation behavior in shared services.
@@ -381,3 +388,26 @@ public sealed record StatementRunExceptionDto(
     bool ToleranceBreached,
     string CreatedAtUtc,
     string Status);
+
+/// <summary>One exact allocation from a verified statement run. Both sides of a proposed pair share a case.</summary>
+public sealed record StatementMatchCandidateDto(
+    string BreakId, long Version, bool IsStatement, string Reference, string Amount, string Currency,
+    string Activity, DateOnly TradeDate, string? Symbol, string Quantity, string RecordId);
+
+public sealed record StatementManualMatchGroupDto(
+    string MatchGroupId, string Actor, string Reason, DateTimeOffset MatchedAtUtc,
+    IReadOnlyList<StatementMatchCandidateDto> Members);
+
+public sealed record StatementManualMatchWorkspaceDto(
+    string RunId, string FundAccountId, string ExternalAccountId,
+    IReadOnlyList<StatementMatchCandidateDto> Candidates, IReadOnlyList<StatementManualMatchGroupDto> Groups,
+    bool CanMatch = false)
+{
+    public IReadOnlyList<string> PendingGroupIds { get; init; } = [];
+    public IReadOnlyList<string> RetryableGroupIds { get; init; } = [];
+}
+
+public sealed record StatementMatchSelectionDto(string BreakId, long Version);
+
+/// <summary>The server derives actor, scope, sides and amounts. The client chooses whole versioned cases.</summary>
+public sealed record StatementManualMatchRequestDto(IReadOnlyList<StatementMatchSelectionDto> Selection, string Reason);

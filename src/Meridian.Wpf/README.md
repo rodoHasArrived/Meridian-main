@@ -851,6 +851,15 @@ Fund Ledger trial-balance and journal grids project the canonical ledger dimensi
 shared DTOs, including fund, entity, sleeve, strategy, investor, capital-account, instrument,
 tax-lot, cost-center, counterparty, organization, portfolio, book, account, customer, vendor, and
 project scope, while detail inspectors continue to show external-GL dimensions for selected rows.
+Fund Ledger → Reconciliation provides statement import and manual matching. Load authorized accounts,
+choose a file and period, then preview. The reviewed commit uses those same bytes and scope.
+Eligible CSV mapping failures require explicit quarantine confirmation. Retained clean rows wait
+for a new preview of the original file with the corrected profile and prior review ID before matching.
+The re-run previews current ledger matching without replacing the original result. Manual matches
+select whole versioned cases on both sides, require exact amount and quantity balance and an operator
+rationale, and display retained groups and any pending handoff. The original operator can retry
+a pending handoff from its retained selection and reason.
+
 Fund Ledger reconciliation actions call the shared workstation reconciliation endpoints and inspect
 the returned verified outcome before displaying
 success. Assign, resolve, waive, and supersede commands therefore surface blocked prerequisites,
