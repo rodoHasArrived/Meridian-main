@@ -97,7 +97,7 @@ Portfolio --> Gateway: fill recorded
 deactivate Portfolio
 
 Gateway -> Gateway: Remove order from _workingOrders
-Gateway -> Gateway: channel.WriteAsync(\nExecutionReport {\n  orderId,\n  status: Filled,\n  filledQty: request.Quantity,\n  averagePrice: fillPrice,\n  updatedAt: UtcNow\n})
+Gateway -> Gateway: channel.WriteAsync(\nExecutionReport {\n  OrderId,\n  OrderStatus: Filled,\n  FilledQuantity: request.Quantity,\n  FillPrice: fillPrice,\n  Timestamp: UtcNow\n})
 note right: Uses EventPipelinePolicy\n.CompletionQueue channel\n(Wait mode, 500 capacity)
 
 deactivate Gateway
@@ -126,7 +126,7 @@ activate Gateway
 Gateway -> Gateway: _workingOrders.Remove(orderId, out request)
 
 alt Order found
-    Gateway -> Gateway: channel.WriteAsync(\nExecutionReport {\n  status: Cancelled\n})
+    Gateway -> Gateway: channel.WriteAsync(\nExecutionReport {\n  OrderStatus: Cancelled\n})
     Gateway --> ExecCtx: true (cancelled)
 else Order not found (already filled)
     Gateway --> ExecCtx: false (not found)

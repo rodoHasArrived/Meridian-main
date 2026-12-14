@@ -76,11 +76,11 @@ public sealed class OrderGatewayReadOnlyContractTests
     }
 
     [Fact]
-    public void Implementations_NeverReadTheGatewayReportStream()
+    public void Implementations_DeclareNoStreamingMember()
     {
-        // No view may hold a second reader on the broker's execution reports. Order state is
-        // observed from the OMS (IOrderManager, SubscribeOrderStateChanges), so a view type has no
-        // member that returns a stream of anything.
+        // Order state is observed from the OMS (IOrderManager, SubscribeOrderStateChanges), so a
+        // view type declares no member that returns a stream. This checks the shape only; the view
+        // tests below assert that reading a view never opens the broker's execution-report stream.
         var implementations = typeof(OrderManagementSystem).Assembly.GetTypes()
             .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IOrderGateway).IsAssignableFrom(type))
             .ToArray();

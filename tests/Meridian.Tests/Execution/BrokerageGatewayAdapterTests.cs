@@ -276,15 +276,4 @@ public sealed class BrokerageGatewayAdapterTests
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("limit price");
     }
-
-    // ── Helpers ────────────────────────────────────────────────────────
-
-    private static async IAsyncEnumerable<T> AsyncEnumerableOf<T>(params T[] items)
-    {
-        foreach (var item in items)
-        {
-            await Task.Yield();
-            yield return item;
-        }
-    }
 }
