@@ -253,6 +253,7 @@ public sealed partial class BacktestEngine(
         var portfolio = new SimulatedPortfolio(accounts, request.DefaultBrokerageAccountId, commissionModel, ledger, startTimestamp, lotConventions)
         {
             FailOnLedgerIntegrityBreak = request.FailOnLedgerIntegrityBreak,
+            ShortBorrowFeeRates = request.ShortBorrowFeeRates ?? new Dictionary<string, double>(),
             MarketDataEvidence = inputEvidence.PriceEvidence,
             MarketDataInputEvidence = inputEvidence.PriceInputEvidence,
             SecurityIdentity = symbol => resolvedIdentities.GetValueOrDefault(symbol)?.SecurityId
@@ -410,7 +411,8 @@ public sealed partial class BacktestEngine(
             missingSecurityMasterSymbols,
             inactiveSecurityMasterSymbols,
             delistingMonitor,
-            storedCorporateActionsApplied: portfolioActionAccounting);
+            storedCorporateActionsApplied: portfolioActionAccounting,
+            snapshots: allSnapshots);
         var ledgerIntegrityBreaks = portfolio.LedgerIntegrityBreaks;
         if (ledgerIntegrityBreaks.Count > 0)
         {
@@ -1175,13 +1177,65 @@ public sealed partial class BacktestEngine(
     /// run used, where the universe came from, and every detected data-quality issue that could
     /// flatter the numbers. Items are ordered most severe first.
     /// </summary>
+    /// <summary>
+    /// Says how a run that held short positions financed them. Crediting a rebate, or charging no
+    /// borrow fee, flatters a short strategy: most accounts earn nothing on short-sale proceeds,
+    /// and hard-to-borrow names can cost several percent a year.
+    /// </summary>
+    internal static BiasDisclosureItem? BuildShortFinancingDisclosure(IReadOnlyList<PortfolioSnapshot> snapshots)
+    {
+        // Configuration can include accounts and securities that were never used. Only report
+        // posted net payments, and check coverage separately for each short account-day.
+        var charged = new SortedSet<string>(StringComparer.Ordinal);
+        var uncharged = false;
+        var maxRebate = 0d;
+        foreach (var snapshot in snapshots)
+        {
+            var financed = new HashSet<(string? Account, string Symbol)>();
+            foreach (var flow in snapshot.DayCashFlows.OfType<ShortRebateCashFlow>())
+            {
+                if (flow.Amount == 0m)
+                    continue;
+                financed.Add((flow.AccountId, flow.Symbol));
+                if (flow.Amount < 0m)
+                    charged.Add(flow.Symbol);
+                else
+                    maxRebate = Math.Max(maxRebate, flow.AnnualRebateRate);
+            }
+            foreach (var account in snapshot.Accounts.Values)
+            {
+                if (account.Positions.Values.Any(position => position.ExactQuantity < 0m
+                    && !financed.Contains((account.AccountId, position.Symbol))))
+                    uncharged = true;
+            }
+        }
+
+        var fees = charged.Count == 0 ? "No net borrow fee was charged."
+            : $"Net borrow fees were charged on {string.Join(", ", charged)}.";
+        if (uncharged)
+            fees += " Some short positions had no net financing payment. Check hard-to-borrow costs.";
+
+        if (maxRebate > 0)
+        {
+            return new BiasDisclosureItem(
+                "short-financing", BiasSeverity.Caution, "Short rebate credited",
+                FormattableString.Invariant($"Net rebates reached {maxRebate * 100:0.00}% a year. Most accounts receive no rebate on short-sale proceeds. ") + fees);
+        }
+        if (charged.Count == 0 && !uncharged)
+            return null;
+        return new BiasDisclosureItem(
+            "short-financing", uncharged ? BiasSeverity.Caution : BiasSeverity.Info,
+            charged.Count == 0 ? "Short borrow cost not modelled" : "Short borrow fees charged", fees);
+    }
+
     private static BiasDisclosureReport BuildBiasDisclosure(
         BacktestRequest request,
         bool corporateActionsApplied,
         IReadOnlyList<string> missingSecurityMasterSymbols,
         IReadOnlyList<string> inactiveSecurityMasterSymbols,
         DelistingMonitor? delistingMonitor,
-        bool storedCorporateActionsApplied = false)
+        bool storedCorporateActionsApplied = false,
+        IReadOnlyList<PortfolioSnapshot>? snapshots = null)
     {
         var items = new List<BiasDisclosureItem>();
         var universeIsExplicit = request.Symbols is { Count: > 0 };
@@ -1277,6 +1331,9 @@ public sealed partial class BacktestEngine(
                 "delisting-liquidation-failed", BiasSeverity.Warning, "Delisting liquidation rejected by account rules",
                 $"Forced liquidation failed for: {string.Join(", ", delistingMonitor.FailedLiquidationSymbols.Distinct(StringComparer.OrdinalIgnoreCase))}. These positions remain open at stale marks."));
         }
+
+        if (snapshots is not null && BuildShortFinancingDisclosure(snapshots) is { } shortFinancing)
+            items.Add(shortFinancing);
 
         items.Add(new BiasDisclosureItem(
             "in-sample", BiasSeverity.Caution, "Single-period result — not validated out-of-sample",
