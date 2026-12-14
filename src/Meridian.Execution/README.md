@@ -1045,6 +1045,13 @@ provider activity ID/lineage; changed evidence under the same ID is refused. Exp
 rescans discover late arrivals earlier than the watermark. The inbox retains evidence for the
 existing governed statement importer and does not authorize journal entries.
 
+`ImportWithHistoryAsync` returns `CoveredIntervals` independently of the retained event set.
+Only a complete cash-capable bounded read extends the interval union. Empty pages count if
+verified. A new checkpoint checksum binds the windows to the provider, account, cursor and
+activity index. Older checkpoints start without interval evidence. Contradictory rescans,
+inconsistent cursor counts and missing monetary rows block acceptance before any checkpoint
+advance. A failed import leaves the previous evidence available for investigation.
+
 Paper trade producers retain investing cash-flow attribution for gross acquisitions, disposals,
 short proceeds and covers; realized gain/loss and basis relief are not additional cash movements.
 Margin borrowing and repayment are independent balanced financing journals, so cash-flow exports

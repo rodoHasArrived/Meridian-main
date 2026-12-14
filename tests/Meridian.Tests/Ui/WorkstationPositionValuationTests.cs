@@ -1,6 +1,11 @@
 using FluentAssertions;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Domain.Collectors;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
+using Meridian.Ledger;
+using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
 
 namespace Meridian.Tests.Ui;
@@ -10,6 +15,136 @@ namespace Meridian.Tests.Ui;
 /// </summary>
 public sealed class WorkstationPositionValuationTests
 {
+    private static readonly DateTimeOffset Close = new(2026, 11, 30, 21, 0, 0, TimeSpan.Zero);
+    private static readonly DateOnly ValuationDate = new(2026, 11, 30);
+
+    [Fact]
+    public void ResolveObservedMark_PairsEachPriceWithItsOwnUtcTime()
+    {
+        var publisher = new TestMarketEventPublisher();
+        var quotes = new QuoteCollector(publisher);
+        var trades = new TradeDataCollector(publisher);
+        var tradeTime = Close.AddMinutes(-5);
+        trades.OnTrade(new Meridian.Domain.Models.MarketTradeUpdate(
+            tradeTime, "MSFT", 98.25m, 50, AggressorSide.Buy, 1, Source: "TEST"));
+
+        var trade = WorkstationEndpoints.ResolveObservedMark("MSFT", quotes, trades);
+        trade.Price.Should().Be(98.25m);
+        trade.ObservedAtUtc.Should().Be(tradeTime);
+
+        // A crossed quote has no usable midpoint. Keep the trade's time as well as its price.
+        quotes.OnQuote(new MarketQuoteUpdate(Close, "MSFT", 101m, 100, 99m, 100, Source: "TEST"));
+        WorkstationEndpoints.ResolveObservedMark("MSFT", quotes, trades).Should().Be(trade);
+        quotes.OnQuote(new MarketQuoteUpdate(Close.ToOffset(TimeSpan.FromHours(5)), "MSFT", 99m, 100, 101m, 100, Source: "TEST"));
+        var quote = WorkstationEndpoints.ResolveObservedMark("MSFT", quotes, trades);
+        quote.Price.Should().Be(100m);
+        quote.ObservedAtUtc.Should().Be(Close);
+        quote.ObservedAtUtc!.Value.Offset.Should().Be(TimeSpan.Zero);
+        var missing = WorkstationEndpoints.ResolveObservedMark("UNKNOWN", quotes, trades);
+        missing.Price.Should().BeNull();
+        missing.ObservedAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public void ValueHolding_ShortFractionalHolding_SeparatesSignedValueAndAbsoluteExposure()
+    {
+        var position = new ExecutionPosition("SYNTH", -10, 4.50m, 0m, 0m)
+        {
+            ExactQuantity = -10.125m,
+            ContractMultiplier = 100m
+        };
+
+        var holding = WorkstationEndpoints.ValueHolding(position, 4.25m, true,
+            Close.ToOffset(TimeSpan.FromHours(5)), ValuationDate, " eur ", "fund-a", DailyPortfolioPriceConfidence.Medium);
+
+        holding.MarketValue.Should().Be(-4_303.125m);
+        holding.UnrealizedPnl.Should().Be(253.125m);
+        Exact(holding.Row.MarketValue).Should().Be(-4_303.125m);
+        Exact(holding.Row.ExposureExact).Should().Be(4_303.125m);
+        Exact(holding.Row.UnrealizedPnlExact).Should().Be(253.125m);
+        holding.Row.Currency.Should().Be("EUR");
+        holding.Row.Exposure.Should().EndWith(" EUR");
+        holding.Row.UnrealizedPnl.Should().EndWith(" EUR");
+        holding.ObservedAtUtc.Should().Be(Close);
+        var assessment = holding.Row.MarkFreshness!;
+        assessment.Status.Should().Be("Current");
+        assessment.FinancialAccountId.Should().Be("fund-a");
+        assessment.ObservedOn.Should().Be(ValuationDate);
+        assessment.AgeDays.Should().Be(0);
+        assessment.PolicyVersion.Should().Be(ValuationFreshnessPolicy.Default.Version);
+    }
+
+    [Theory]
+    [InlineData(null, DailyPortfolioPriceConfidence.High, "observation date")]
+    [InlineData(0, null, "confidence")]
+    [InlineData(0, DailyPortfolioPriceConfidence.Low, "confidence")]
+    [InlineData(-4, DailyPortfolioPriceConfidence.High, "4 days old")]
+    [InlineData(1, DailyPortfolioPriceConfidence.High, "after valuation date")]
+    public void ValueHolding_PriceAloneDoesNotMakeAMarkCurrent(
+        int? offsetDays, DailyPortfolioPriceConfidence? confidence, string reason)
+    {
+        DateTimeOffset? observedAt = offsetDays.HasValue ? Close.AddDays(offsetDays.Value) : null;
+        var position = new ExecutionPosition("MSFT", 2, 10m, 0m, 0m);
+
+        var holding = WorkstationEndpoints.ValueHolding(position, 12m, true, observedAt, ValuationDate,
+            currency: "XXX", confidence: confidence);
+
+        holding.Row.MarkFreshness!.Status.Should().Be("ReviewRequired");
+        holding.Row.MarkFreshness.BlockReason.Should().Contain(reason);
+        holding.Row.Currency.Should().BeNull();
+        holding.Row.UnrealizedPnl.Should().Be("4 · Currency unavailable");
+        holding.Row.Exposure.Should().Be("24 · Currency unavailable");
+        holding.ObservedAtUtc.Should().Be(observedAt);
+        holding.MarketValue.Should().Be(24m);
+    }
+
+    [Theory]
+    [InlineData("USD", "+$1.25M", "-$12.5K")]
+    [InlineData("EUR", "1250000 EUR", "-12500.75 EUR")]
+    [InlineData(null, "1,250,000 · Currency unavailable", "-12,500.75 · Currency unavailable")]
+    [InlineData("XXX", "1,250,000 · Currency unavailable", "-12,500.75 · Currency unavailable")]
+    public void ValueHolding_OnlyUsesTheDollarSignWhenUsdIsEstablished(
+        string? currency, string exposure, string unrealized)
+    {
+        var position = new ExecutionPosition("SYNTH", 1, 1_262_500.75m, 0m, 0m);
+        var row = WorkstationEndpoints.ValueHolding(position, 1_250_000m, true, Close, ValuationDate, currency).Row;
+
+        row.Exposure.Should().Be(exposure);
+        row.UnrealizedPnl.Should().Be(unrealized);
+        row.UnrealizedPnlExact.Should().Be("-12500.75");
+        row.ExposureExact.Should().Be("1250000");
+    }
+
+    [Fact]
+    public void ValueHolding_NoRetainedBrokerPnl_DistinguishesUnavailableFromMarkedZero()
+    {
+        var position = new ExecutionPosition("MSFT", 2, 10m, 0m, 0m);
+        var missing = WorkstationEndpoints.ValueHolding(position, null, true, null, ValuationDate, hasRetainedPnl: false);
+        var marked = WorkstationEndpoints.ValueHolding(position, 10m, true, Close, ValuationDate, hasRetainedPnl: false);
+
+        missing.UnrealizedPnl.Should().BeNull();
+        missing.Row.UnrealizedPnlExact.Should().BeNull();
+        missing.Row.UnrealizedPnl.Should().Be("—");
+        marked.UnrealizedPnl.Should().Be(0m);
+        marked.Row.UnrealizedPnlExact.Should().Be("0");
+        marked.Row.UnrealizedPnl.Should().NotBe("—");
+    }
+
+    [Fact]
+    public void ValueHolding_WithoutAuthorizedScope_DoesNotExposeAccountOrAddFinancialEvidence()
+    {
+        var position = new ExecutionPosition("MSFT", 2, 10m, 0m, 0m);
+        var holding = WorkstationEndpoints.ValueHolding(position, 12m, false, Close, ValuationDate, "USD", "fund-a");
+
+        holding.MarketValue.Should().BeNull();
+        holding.ObservedAtUtc.Should().BeNull();
+        holding.Row.MarketValue.Should().BeNull();
+        holding.Row.Currency.Should().BeNull();
+        (holding.Row.MarkFreshness?.FinancialAccountId).Should().BeNull();
+        holding.Row.QuantityValue.Should().BeNull();
+        holding.Row.ContractMultiplierValue.Should().BeNull();
+    }
+
     [Fact]
     public void BuildTradingPositionRow_OptionContract_AppliesTheMultiplierToPnlAndExposure()
     {
@@ -37,8 +172,9 @@ public sealed class WorkstationPositionValuationTests
             MarkQuotation = PositionPriceQuotation.PercentOfPar
         };
 
-        var row = WorkstationEndpoints.BuildTradingPositionRow(position, 98.60m);
+        var row = WorkstationEndpoints.BuildTradingPositionRow(position, 98.60m, includeExact: true);
 
+        Exact(row.MarketValue).Should().Be(98_600m);
         Exact(row.UnrealizedPnlExact).Should().Be(100m);
         Exact(row.ExposureExact).Should().Be(98_600m);
         row.MarkPrice.Should().Be("98.60");
@@ -85,9 +221,14 @@ public sealed class WorkstationPositionValuationTests
     {
         var position = new ExecutionPosition("AAPL", 100, 150m, 42.5m, 0m);
 
-        var row = WorkstationEndpoints.BuildTradingPositionRow(
-            position, mark is null ? null : decimal.Parse(mark, System.Globalization.CultureInfo.InvariantCulture));
+        var holding = WorkstationEndpoints.ValueHolding(position, mark is null ? null : D(mark), true, Close, ValuationDate);
+        var row = holding.Row;
 
+        holding.MarketValue.Should().BeNull();
+        holding.ObservedAtUtc.Should().BeNull();
+        holding.UnrealizedPnl.Should().Be(42.5m);
+        row.MarketValue.Should().BeNull();
+        row.MarkFreshness.Should().BeNull();
         row.MarkPrice.Should().Be("—");
         row.MarkPriceExact.Should().BeNull();
         row.Exposure.Should().Be("—");

@@ -257,6 +257,114 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
         await read.Should().ThrowAsync<System.Text.Json.JsonException>();
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.PartialContent, null)]
+    [InlineData(HttpStatusCode.Accepted, null)]
+    [InlineData(HttpStatusCode.OK, "bytes 0-99/200")]
+    [InlineData(HttpStatusCode.OK, "invalid-range")]
+    public async Task Scenario_PartialBridgeResponse_RejectsEvenWellFormedSnapshots(HttpStatusCode status, string? range)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/accounts"] = "[]",
+            ["/portfolio/rh-roth"] = """
+                {
+                  "account": { "providerId": "robinhood", "accountId": "rh-roth", "displayName": "Roth",
+                               "status": "active", "currency": "USD", "retrievedAt": "2026-05-07T12:00:00Z" },
+                  "balance": { "cash": 100, "equity": 100, "buyingPower": 100, "currency": "USD" },
+                  "positions": [], "retrievedAt": "2026-05-07T12:00:00Z", "isComplete": true
+                }
+                """,
+            ["/activity/rh-roth?since="] = """
+                {
+                  "providerId": "robinhood", "accountId": "rh-roth", "retrievedAt": "2026-05-07T12:00:00Z",
+                  "orders": [], "fills": [], "cashTransactions": []
+                }
+                """
+        }, statusCode: status, contentRange: range);
+
+        var accounts = () => adapter.GetAccountsAsync(timeout.Token);
+        var portfolio = () => adapter.GetPortfolioSnapshotAsync("rh-roth", timeout.Token);
+        var activity = () => adapter.GetActivitySnapshotAsync("rh-roth", ct: timeout.Token);
+
+        await accounts.Should().ThrowAsync<InvalidOperationException>().WithMessage("*incomplete response*");
+        await portfolio.Should().ThrowAsync<InvalidOperationException>().WithMessage("*incomplete response*");
+        await activity.Should().ThrowAsync<InvalidOperationException>().WithMessage("*incomplete response*");
+    }
+
+    [Theory]
+    [InlineData("coverage", """{"fromInclusive":"2026-05-06T00:00:00Z","untilExclusive":"2026-05-07T00:00:00Z"}""")]
+    [InlineData("Coverage", """{"vendorExtension":true}""")]
+    public async Task Scenario_UnboundedBridge_KeepsCashAndCursorWithoutAcceptingCoverage(string field, string claim)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/activity/rh-roth?since="] = $$"""
+                {
+                  "providerId": "robinhood", "accountId": "rh-roth", "retrievedAt": "2026-05-07T12:00:00Z",
+                  "orders": [], "fills": [], "cashTransactionsSupported": true,
+                  "cashTransactions": [
+                    { "transactionId": "fee-1", "transactionType": "FEE", "amount": -2.50,
+                      "currency": "USD", "postedAt": "2026-05-06T12:00:00Z" }
+                  ],
+                  "cursor": { "lastEventId": "fee-1", "highWatermark": "2026-05-06T12:00:00Z",
+                              "pageCount": 1, "sourceRecordCount": 1, "isComplete": true },
+                  "{{field}}": {{claim}}
+                }
+                """
+        });
+
+        var snapshot = await adapter.GetActivitySnapshotAsync("rh-roth", ct: timeout.Token);
+
+        snapshot.CashTransactions.Should().ContainSingle().Which.Amount.Should().Be(-2.50m);
+        snapshot.Cursor!.IsComplete.Should().BeTrue();
+        snapshot.Coverage.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[null]")]
+    public async Task Scenario_NullBridgeCashEvidence_RefusesTheRead(string transactions)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/activity/rh-roth?since="] = $$"""
+                {
+                  "providerId": "robinhood", "accountId": "rh-roth", "retrievedAt": "2026-05-07T12:00:00Z",
+                  "orders": [], "fills": [], "cashTransactions": {{transactions}}
+                }
+                """
+        });
+
+        var read = () => adapter.GetActivitySnapshotAsync("rh-roth", ct: timeout.Token);
+        await read.Should().ThrowAsync<System.Text.Json.JsonException>();
+    }
+
+    [Theory]
+    [InlineData("other", "rh-roth", "2026-05-07T12:00:00Z")]
+    [InlineData("robinhood", "RH-ROTH", "2026-05-07T12:00:00Z")]
+    [InlineData("robinhood", "rh-roth", "0001-01-01T00:00:00Z")]
+    public async Task Scenario_WrongActivityScopeOrUnsetRetrievalTime_RefusesTheRead(
+        string provider, string account, string retrievedAt)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/activity/rh-roth?since="] = $$"""
+                {
+                  "providerId": "{{provider}}", "accountId": "{{account}}", "retrievedAt": "{{retrievedAt}}",
+                  "orders": [], "fills": [], "cashTransactions": []
+                }
+                """
+        });
+
+        var read = () => adapter.GetActivitySnapshotAsync("rh-roth", ct: timeout.Token);
+        await read.Should().ThrowAsync<InvalidDataException>();
+    }
+
     // A payload with no balance has always failed the sync, which keeps the last good balance. It
     // must not be turned into a zero balance on the way through.
     [Fact]
@@ -375,7 +483,8 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
         IReadOnlyDictionary<string, string> responses,
         string accessToken = "test-token",
         ILogger<RobinhoodReadOnlyBrokerageSyncAdapter>? logger = null,
-        HttpStatusCode statusCode = HttpStatusCode.OK)
+        HttpStatusCode statusCode = HttpStatusCode.OK,
+        string? contentRange = null)
     {
         var options = new RobinhoodReadOnlyBrokerageOptions(
             AccessToken: accessToken,
@@ -383,7 +492,7 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
             PortfolioEndpointTemplate: "https://aggregator.example.test/portfolio/{accountId}",
             ActivityEndpointTemplate: "https://aggregator.example.test/activity/{accountId}?since={since}");
         return new RobinhoodReadOnlyBrokerageSyncAdapter(
-            new FixedHttpClientFactory(new FixedResponseHandler(responses, statusCode)),
+            new FixedHttpClientFactory(new FixedResponseHandler(responses, statusCode, contentRange)),
             options,
             logger ?? NullLogger<RobinhoodReadOnlyBrokerageSyncAdapter>.Instance);
     }
@@ -398,7 +507,8 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
 
     private sealed class FixedResponseHandler(
         IReadOnlyDictionary<string, string> responses,
-        HttpStatusCode statusCode = HttpStatusCode.OK) : HttpMessageHandler
+        HttpStatusCode statusCode,
+        string? contentRange) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -413,10 +523,10 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
                 });
             }
 
-            return Task.FromResult(new HttpResponseMessage(statusCode)
-            {
-                Content = new StringContent(json)
-            });
+            var content = new StringContent(json);
+            if (contentRange is not null)
+                content.Headers.TryAddWithoutValidation("Content-Range", contentRange).Should().BeTrue();
+            return Task.FromResult(new HttpResponseMessage(statusCode) { Content = content });
         }
     }
 }

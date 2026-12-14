@@ -1,7 +1,9 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging;
 
@@ -54,8 +56,20 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
     // must fail the read before constructor defaults can turn them into accepted evidence.
     private static readonly JsonSerializerOptions ActivityOptions = new(JsonOptions)
     {
-        RespectRequiredConstructorParameters = true
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
+        AllowDuplicateProperties = false,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ExcludeBridgeCoverage } }
     };
+
+    // The bridge accepts only a lower bound. A cursor or an extra JSON field cannot attest
+    // to a bounded, fully paged read. Leave the extension unmapped as in the legacy contract.
+    private static void ExcludeBridgeCoverage(JsonTypeInfo type)
+    {
+        if (type.Type == typeof(BrokerageActivitySnapshotDto))
+            type.Properties.Remove(type.Properties.Single(property =>
+                string.Equals(property.Name, nameof(BrokerageActivitySnapshotDto.Coverage), StringComparison.OrdinalIgnoreCase)));
+    }
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly RobinhoodReadOnlyBrokerageOptions _options;
@@ -186,7 +200,7 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
         Describe(BrokerageBalanceGaps.Currency, "balance currency");
     }
 
-    public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
+    public async Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
         string externalAccountId,
         DateTimeOffset? since = null,
         CancellationToken ct = default)
@@ -196,7 +210,18 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
             RequireEndpoint(_options.ActivityEndpointTemplate, "activity"),
             externalAccountId,
             since);
-        return GetJsonAsync<BrokerageActivitySnapshotDto>(endpoint, ct, ActivityOptions);
+        var snapshot = await GetJsonAsync<BrokerageActivitySnapshotDto>(endpoint, ct, ActivityOptions).ConfigureAwait(false);
+        if (!string.Equals(snapshot.ProviderId, ProviderId, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(snapshot.AccountId, externalAccountId, StringComparison.Ordinal)
+            || snapshot.RetrievedAt == default)
+            throw new InvalidDataException("The brokerage bridge did not identify the requested activity and retrieval time.");
+
+        // Nullable annotations do not enforce collection element nullability.
+        if (snapshot.Orders.Any(row => row is null) || snapshot.Fills.Any(row => row is null)
+            || snapshot.CashTransactions.Any(row => row is null || row.PostedAt == default)
+            || snapshot.Activities?.Any(row => row is null) == true || snapshot.CorporateActions?.Any(row => row is null) == true)
+            throw new JsonException("The brokerage bridge returned an incomplete activity record.");
+        return snapshot;
     }
 
     private async Task<T> GetJsonAsync<T>(string endpoint, CancellationToken ct, JsonSerializerOptions? options = null)
@@ -218,6 +243,13 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
                 "Robinhood read-only brokerage sync failed with status {StatusCode}.",
                 (int)response.StatusCode);
             throw new InvalidOperationException($"Robinhood read-only sync endpoint failed with status {(int)response.StatusCode}.");
+        }
+
+        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.Contains("Content-Range"))
+        {
+            _logger.LogWarning("Robinhood read-only brokerage sync received an incomplete response with status {StatusCode}.",
+                (int)response.StatusCode);
+            throw new InvalidOperationException("Robinhood read-only sync endpoint returned an incomplete response.");
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);

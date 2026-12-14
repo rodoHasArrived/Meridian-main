@@ -30,7 +30,8 @@ public sealed record WorkstationMetricCard(
     string? Source = null,
     NumberPassportReferenceDto? NumberPassport = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<WorkstationMetricHistoryPointDto>? History = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HistoryBasis = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HistoryBasis = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? FinancialValue = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AmountPassportReferenceDto? AmountPassport { get; init; }
@@ -364,7 +365,9 @@ public sealed record WorkstationTradingPositionRow(
     string? AveragePriceExact = null,
     string? MarkPriceExact = null,
     string? UnrealizedPnlExact = null,
-    string? ExposureExact = null);
+    string? ExposureExact = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? QuantityValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? ContractMultiplierValue = null);
 
 /// <summary>
 /// A single open-order row shown in the trading workstation orders table.
@@ -467,7 +470,13 @@ public sealed record WorkstationTradingPayload(
     IReadOnlyList<WorkstationModeComparisonGroup> Comparisons,
     WorkstationRunDrillInLinks? DrillIn,
     WorkstationManualOrderEntry? ManualOrderEntry = null,
-    string? ScopedPaperOrderIntentKey = null);
+    string? ScopedPaperOrderIntentKey = null)
+{
+    /// <summary>True only for an authorized position population, including a verified empty book.
+    /// A missing flag on a legacy payload does not establish availability.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PositionsAvailable { get; init; }
+}
 
 // ---------------------------------------------------------------------------
 // /api/workstation/accounting and /api/workstation/reporting (legacy alias: /api/workstation/governance)
@@ -994,9 +1003,12 @@ public sealed record WorkstationPortfolioPayload(
     WorkstationTradingRiskState Risk,
     WorkstationTradingBrokerageState Brokerage,
     IReadOnlyList<WorkstationPortfolioRunRow> Runs,
-    WorkstationAccountingCashFlowSummaryPayload? CashFlow);
-
-
+    WorkstationAccountingCashFlowSummaryPayload? CashFlow)
+{
+    /// <summary>Verified account owning the returned book. Omitted for unavailable and whole-book reads.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? FundAccountId { get; init; }
+}
 
 public sealed record WorkstationPortfolioSummaryTelemetry(
     long RefreshLatencyMs,

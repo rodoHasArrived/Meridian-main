@@ -135,6 +135,8 @@ describe("trading shell loading state", () => {
     expect(shell.loadingState.routeLabel).toBe("Position book");
     expect(shell.loadingState.chips).toContainEqual({ label: "Snapshots", value: "Pending" });
     expect(shell.headerChips).toContainEqual({ label: "Account", value: "-" });
+    expect(shell.workflowStrip.chips).toContainEqual({ label: "Positions", value: "Not available" });
+    expect(shell.headerChips).not.toContainEqual(expect.objectContaining({ value: "0" }));
   });
 });
 
@@ -448,6 +450,7 @@ describe("trading blotter view model", () => {
     expect(state.executionDetailId).toBe("trading-execution-detail");
     expect(state.selectedPosition).toEqual(expect.objectContaining({
       title: "TSLA",
+      subtitle: "Short · Quantity 25",
       statusLabel: "Review required",
       statusTone: "warning",
       ariaLabel: "Position detail for TSLA"
@@ -490,6 +493,24 @@ describe("trading blotter view model", () => {
     const empty = buildTradingBlotterViewModel({ data: { ...tradingWorkspace, openOrders: [], fills: [] } });
     expect(empty.selectedExecution).toBeNull();
     expect(empty.executionEmptyText).toBe("No open orders or recent fills in this session.");
+  });
+
+  it("withholds records and counts when positions are unavailable without hiding open orders", () => {
+    const withheld = { ...tradingWorkspace, positionsAvailable: false };
+    const blotter = buildTradingBlotterViewModel({ data: withheld, selectedPositionId: "tsla-short-1" });
+    expect(blotter).toMatchObject({
+      positionsAvailable: false, hasPositions: false, positionRows: [], selectedPosition: null,
+      selectedPositionRecord: null, selectedPositionRowId: null, positionEmptyText: "Positions unavailable."
+    });
+    expect(blotter.orderRows).toHaveLength(withheld.openOrders.length);
+    expect(blotter.fillRows).toHaveLength(withheld.fills.length);
+    const options = { pathname: "/trading", activeWorkflowPanel: null };
+    const shell = buildTradingScreenShellViewModel({ ...options, data: withheld });
+    expect(shell.workflowStrip.chips).toContainEqual({ label: "Positions", value: "Not available" });
+    const empty = buildTradingScreenShellViewModel({
+      ...options, data: { ...tradingWorkspace, positionsAvailable: true, positions: [] }
+    });
+    expect(empty.workflowStrip.chips).toContainEqual({ label: "Positions", value: "0" });
   });
 
   it("keeps unavailable and empty states in the view model", () => {
@@ -1367,6 +1388,26 @@ describe("trading confirmation view model", () => {
     expect(result.current.canConfirm).toBe(false);
   });
 
+  it("invalidates a pending close if the position book becomes unavailable", async () => {
+    const services: TradingConfirmServices = {
+      cancelOrder: vi.fn(), cancelAllOrders: vi.fn(), closePosition: vi.fn(),
+      pauseStrategy: vi.fn(), stopStrategy: vi.fn(), updateExecutionCircuitBreaker: vi.fn()
+    };
+    const { result, rerender } = renderHook((positionsAvailable: boolean) =>
+      useTradingConfirmViewModel({ services, positionsAvailable }), { initialProps: true });
+    act(() => {
+      result.current.openConfirm({ kind: "close-position", positionKey: "paper:AAPL", symbol: "AAPL" });
+      result.current.setReviewAcknowledged(true);
+    });
+    expect(result.current.canConfirm).toBe(true);
+    rerender(false);
+    expect(result.current.open).toBe(false);
+    expect(result.current.canConfirm).toBe(false);
+    rerender(true);
+    await act(() => result.current.executeConfirm());
+    expect(services.closePosition).not.toHaveBeenCalled();
+  });
+
   it("passes fund account scope into close-position confirmations", async () => {
     const acceptedResult: TradingActionResult = {
       actionId: "act-close",
@@ -1897,6 +1938,21 @@ describe("buildOrderPreview", () => {
     expect(preview.priceSource).toBe("none");
     expect(preview.warnings).toEqual([]);
     expect(preview.summaryLine).toMatch(/Order preview will appear/);
+  });
+
+  it("distinguishes an unavailable position book from a verified flat position", () => {
+    const form = { symbol: "AAPL", side: "Sell", type: "Limit", quantity: 10, limitPrice: 125 } as const;
+    for (const book of [{}, { positions: null }, { positions: [longAaplPosition], positionsAvailable: false }]) {
+      const preview = buildOrderPreview({ form, risk: healthyRisk, ...book });
+      expect(preview).toMatchObject({
+        available: false, existing: null, effect: null, notional: null, resultingSignedQuantity: null,
+        referencePrice: null, resultingPositionLabel: "Not available", riskNote: null
+      });
+      expect(preview.ariaSummary).toMatch(/impact is unavailable/i);
+      expect(preview.effectDetail).not.toMatch(/flat|short|long/i);
+    }
+    const empty = buildOrderPreview({ form, risk: healthyRisk, positions: [], positionsAvailable: true });
+    expect(empty).toMatchObject({ available: true, effect: "open-short", resultingSignedQuantity: -10 });
   });
 
   it("uses the limit price as the reference and computes notional for limit orders", () => {

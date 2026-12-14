@@ -579,34 +579,59 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 "The exclusive activity upper bound must be later than the lower bound.");
         }
 
+        // Freeze the upper bound across every page of a resumable read. An initial
+        // unbounded import has no defensible start, even when it returns events.
+        var readStartedAt = DateTimeOffset.UtcNow;
+        var providerUntil = untilExclusive;
+        if (providerUntil is null && since > DateTimeOffset.MinValue && since < readStartedAt)
+            providerUntil = readStartedAt;
         var account = await RequireRequestedAccountAsync(externalAccountId, ct).ConfigureAwait(false);
-        var providerAfter = untilExclusive.HasValue && since is { } inclusiveStart
+        var providerAfter = providerUntil.HasValue && since is { } inclusiveStart
             ? inclusiveStart == DateTimeOffset.MinValue
                 ? null
-                : inclusiveStart.AddTicks(-1)
+                : inclusiveStart.ToUniversalTime().AddTicks(-1)
             : since;
         var openOrdersTask = GetOpenOrdersAsync(ct);
-        var activitiesTask = GetAccountActivitiesAsync(providerAfter, untilExclusive, ct);
+        var activitiesTask = GetAccountActivitiesAsync(providerAfter, providerUntil, ct);
 
         await Task.WhenAll(openOrdersTask, activitiesTask).ConfigureAwait(false);
 
         var openOrders = await openOrdersTask.ConfigureAwait(false);
         var activityResult = await activitiesTask.ConfigureAwait(false);
-        var activities = activityResult.Activities;
-        if (untilExclusive.HasValue)
+        var retrievedAt = DateTimeOffset.UtcNow;
+        // Alpaca v2 filters creation time. A cash effective date can be earlier, and
+        // late postings can still arrive. Check the original pages for coverage
+        // before an exact statement filters out rows. Ordinary sync keeps late rows.
+        var coverage = since is { } from && from != DateTimeOffset.MinValue
+            && providerUntil is { } until && until <= readStartedAt && until <= retrievedAt
+            ? new BrokerageActivityCoverageDto(from.ToUniversalTime(), until.ToUniversalTime()) : null;
+        foreach (var activity in activityResult.Activities)
         {
-            activities = EnforceHalfOpenActivityWindow(activities, since, untilExclusive.Value);
+            ct.ThrowIfCancellationRequested();
+            var occurredAt = ParseActivityTimestamp(activity);
+            if (coverage is not null && (occurredAt < coverage.FromInclusive || occurredAt >= coverage.UntilExclusive
+                || activity.CreatedAt is { } created && (created < coverage.FromInclusive || created >= coverage.UntilExclusive)
+                || string.IsNullOrWhiteSpace(activity.Id)))
+                coverage = null;
         }
 
-        // Validate the provider strings before the typed snapshot can replace malformed
-        // monetary evidence with zero or null. Statement intake only sees the typed values.
+        var activities = untilExclusive is { } end
+            ? EnforceHalfOpenActivityWindow(activityResult.Activities, since, end)
+            : activityResult.Activities;
+        static bool IsFill(AlpacaAccountActivityResponse activity) =>
+            activity.ActivityType?.Trim().ToUpperInvariant() is "FILL" or "TRADE";
+
         foreach (var activity in activities)
         {
+            // A correction/cancellation cannot be booked as an additional cash movement.
+            if (activity.Status is { } status && !string.Equals(status, "executed", StringComparison.OrdinalIgnoreCase)
+                && !IsFill(activity))
+                throw new InvalidDataException("Alpaca non-trading activity requires status or correction review.");
             ValidateStatementActivityAmounts(activity);
         }
 
         var fills = activities
-            .Where(static activity => string.Equals(activity.ActivityType, "FILL", StringComparison.OrdinalIgnoreCase))
+            .Where(IsFill)
             .Select(activity => new BrokerageFillSnapshotDto(
                 FillId: BuildActivityId(activity),
                 OrderId: activity.OrderId,
@@ -619,8 +644,10 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 Commission: ParseNullableDecimal(activity.Commission)))
             .ToArray();
 
+        // A non-cash event such as a stock split can have no cash leg at all. Keep
+        // its typed evidence without manufacturing a zero-valued cash observation.
         var cashTransactions = activities
-            .Where(static activity => !string.Equals(activity.ActivityType, "FILL", StringComparison.OrdinalIgnoreCase))
+            .Where(static activity => !IsFill(activity) && activity.NetAmount is not null)
             .Select(activity => new BrokerageCashTransactionDto(
                 TransactionId: BuildActivityId(activity),
                 TransactionType: activity.ActivityType ?? "unknown",
@@ -634,7 +661,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         return new BrokerageActivitySnapshotDto(
             ProviderId: GatewayId,
             AccountId: account.AccountId,
-            RetrievedAt: DateTimeOffset.UtcNow,
+            RetrievedAt: retrievedAt,
             Orders: openOrders
                 .Select(static order => new BrokerageOrderSnapshotDto(
                     OrderId: order.OrderId,
@@ -659,7 +686,11 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 HighWatermark: activities.Count == 0 ? null : activities.Max(ParseActivityTimestamp),
                 PageCount: activityResult.PageCount,
                 SourceRecordCount: activityResult.SourceRecordCount,
-                IsComplete: true));
+                IsComplete: true))
+        {
+            CashTransactionsSupported = true,
+            Coverage = coverage
+        };
     }
 
     /// <inheritdoc />
@@ -993,11 +1024,16 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 : $"{basePath}&page_token={Uri.EscapeDataString(pageToken)}";
             using var response = await client.GetAsync(path, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
+            if (response.StatusCode != System.Net.HttpStatusCode.OK || response.Content.Headers.Contains("Content-Range"))
+                throw new InvalidDataException("Alpaca returned an incomplete activity page.");
 
             var page = await response.Content.ReadFromJsonAsync(
                     AlpacaBrokerageSerializerContext.Default.AlpacaAccountActivityResponseArray,
                     ct)
                 .ConfigureAwait(false) ?? throw new InvalidDataException("Alpaca activity pagination returned null instead of an activity array.");
+            if (page.Length > AccountActivityPageSize || page.Any(static row => row is null))
+                throw new InvalidDataException("Alpaca returned an invalid activity page.");
+            ct.ThrowIfCancellationRequested();
             pageCount++;
             activities.AddRange(page);
             if (page.Length < AccountActivityPageSize)
@@ -1030,12 +1066,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         var retained = new List<AlpacaAccountActivityResponse>(activities.Count);
         foreach (var activity in activities)
         {
-            if (!TryGetActivityTimestamp(activity, out var occurredAt))
-            {
-                throw new InvalidDataException(
-                    "Alpaca activity response omitted the timestamp required to enforce an exact statement period.");
-            }
-
+            var occurredAt = ParseActivityTimestamp(activity);
             if ((!since.HasValue || occurredAt >= since.Value) && occurredAt < untilExclusive)
             {
                 retained.Add(activity);
@@ -1452,7 +1483,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
 
         Validate(activity.Qty, "qty", isFill);
         Validate(activity.Price ?? activity.PerShareAmount, "price", isFill);
-        Validate(activity.NetAmount, "net_amount", requiresCash);
+        Validate(activity.NetAmount, "net_amount", requiresCash || subtype == BrokerageActivitySubtype.Other);
         Validate(activity.Commission, "commission", required: false);
         // Validate both supplied fields even when price takes precedence over per_share_amount.
         Validate(activity.PerShareAmount, "per_share_amount", required: false);
@@ -1680,31 +1711,11 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
 
     private static DateTimeOffset ParseActivityTimestamp(AlpacaAccountActivityResponse activity)
     {
-        return TryGetActivityTimestamp(activity, out var occurredAt)
-            ? occurredAt
-            : DateTimeOffset.UtcNow;
-    }
-
-    private static bool TryGetActivityTimestamp(
-        AlpacaAccountActivityResponse activity,
-        out DateTimeOffset occurredAt)
-    {
-        if (activity.TransactionTime.HasValue)
-        {
-            occurredAt = activity.TransactionTime.Value;
-            return true;
-        }
-
-        if (activity.Date.HasValue)
-        {
-            occurredAt = new DateTimeOffset(
-                activity.Date.Value.ToDateTime(TimeOnly.MinValue),
-                TimeSpan.Zero);
-            return true;
-        }
-
-        occurredAt = default;
-        return false;
+        if (activity.TransactionTime is { } timestamp && timestamp != DateTimeOffset.MinValue)
+            return timestamp;
+        if (activity.TransactionTime is null && activity.Date is { } date && date != DateOnly.MinValue)
+            return new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        throw new InvalidDataException("Alpaca activity has no valid source timestamp or effective date.");
     }
 
     private static bool ReadMetadataString(
@@ -1921,6 +1932,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     {
         [JsonPropertyName("id")] public string? Id { get; set; }
         [JsonPropertyName("activity_type")] public string? ActivityType { get; set; }
+        [JsonPropertyName("status")] public string? Status { get; set; }
         [JsonPropertyName("created_at")] public DateTimeOffset? CreatedAt { get; set; }
         [JsonPropertyName("transaction_time")] public DateTimeOffset? TransactionTime { get; set; }
         [JsonPropertyName("date")] public DateOnly? Date { get; set; }

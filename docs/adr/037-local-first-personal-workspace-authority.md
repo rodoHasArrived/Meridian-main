@@ -246,7 +246,11 @@ public interface IPersonalWorkspaceStore
 
 - The WPF desktop should exchange its workspace templates through the same item contract, as a new
   kind. It should also show host identity and classification in its connection banner.
-- Offline research working sets need dataset identity and completeness (separate ADR).
+- Offline research working sets now have dataset identity, completeness and a browser surface
+  (**Data › Storage** and the Strategy Builder **Data basis**). See
+  [storage design §2b](../architecture/storage-design.md#2b-research-working-sets-for-offline-research-implemented).
+  Still open: desktop selection, and sealing corporate actions, dividends and Security Master
+  records alongside the market data.
 - Governed offline drafts need revalidation on reconnect (separate ADR; never automatic replay).
 - Execution, approval and other consequential surfaces should refuse to run against an
   `unclassified` installation, or one with a `clonedFromInstallationId`, without an explicit

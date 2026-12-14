@@ -450,7 +450,7 @@ public static partial class FundAccountEndpoints
             var view = await sync.GetActivityAsync(accountId, context.RequestAborted).ConfigureAwait(false);
             return view is null
                 ? Results.NotFound()
-                : Results.Json(view, jsonOptions);
+                : Results.Json(view with { AccountAliasDigests = null, CashHistoryChecksum = null }, jsonOptions);
         })
         .WithName("GetAccountBrokerageSyncActivity").WithTags("Fund Accounts").RequirePermission(UserPermission.ViewTrades)
         .Produces<FundAccountBrokerageSyncActivityDto>(StatusCodes.Status200OK)
@@ -568,14 +568,14 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
-            var q = context.Request.Query;
-            var from = DateOnly.TryParse(q["from"], out var parsedFrom) ? parsedFrom : (DateOnly?)null;
-            var to = DateOnly.TryParse(q["to"], out var parsedTo) ? parsedTo : (DateOnly?)null;
+            if (!TryReadCashWindow(context.Request.Query, out var from, out var to))
+                return Results.BadRequest("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.");
             var performance = await sync.GetPerformanceAsync(accountId, from, to, context.RequestAborted).ConfigureAwait(false);
             return Results.Json(performance, jsonOptions);
         })
         .WithName("GetAccountBrokeragePerformance").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<BrokeragePortfolioPerformanceDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status501NotImplemented);
 
         group.MapGet("/{accountId:guid}/cash-flow", async (Guid accountId, HttpContext context) =>
@@ -587,14 +587,14 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
-            var q = context.Request.Query;
-            var from = DateOnly.TryParse(q["from"], out var parsedFrom) ? parsedFrom : (DateOnly?)null;
-            var to = DateOnly.TryParse(q["to"], out var parsedTo) ? parsedTo : (DateOnly?)null;
+            if (!TryReadCashWindow(context.Request.Query, out var from, out var to))
+                return Results.BadRequest("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.");
             var cashFlow = await sync.GetCashFlowAsync(accountId, from, to, context.RequestAborted).ConfigureAwait(false);
             return Results.Json(cashFlow, jsonOptions);
         })
         .WithName("GetAccountBrokerageCashFlow").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<BrokerageCashFlowSummaryDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status501NotImplemented);
 
         // ── Balance snapshots ─────────────────────────────────────────────────
@@ -1293,6 +1293,25 @@ public static partial class FundAccountEndpoints
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         return !string.IsNullOrWhiteSpace(tenant.TenantId)
             && await registry.IsAccessibleAsync(fund.ToString("D"), tenant.TenantId, tenant.CompanyId, ct).ConfigureAwait(false);
+    }
+
+    private static bool TryReadCashWindow(IQueryCollection query, out DateOnly? from, out DateOnly? to)
+    {
+        static bool Read(IQueryCollection query, string name, out DateOnly? date)
+        {
+            date = null;
+            if (!query.TryGetValue(name, out var values))
+                return true;
+            if (values.Count != 1 || !DateOnly.TryParseExact(values[0], "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed)
+                || parsed == DateOnly.MaxValue)
+                return false;
+            date = parsed;
+            return true;
+        }
+
+        to = null;
+        return Read(query, "from", out from) && Read(query, "to", out to) && !(from > to);
     }
 
     private static async Task<WorkstationBrokerageSyncRunRequestDto?> ReadBrokerageSyncRequestAsync(

@@ -14,6 +14,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
 {
     private static readonly DateTimeOffset CashClose = new(2026, 7, 31, 20, 0, 0, TimeSpan.Zero);
 
+    private static readonly DateTimeOffset CashEnd = new(2026, 8, 1, 0, 0, 0, TimeSpan.Zero);
+
     [Fact]
     public Task Scenario_OffsettingUsdAndCadFlows_PreserveNativeCurrencyAndBlockBothReturns()
         => WithCashHistoryAsync([
@@ -75,9 +77,9 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             new("charge", "FEE", -0.25m, "USD", CashClose.AddDays(-1))
         ], async (service, id, activity, ct) =>
         {
+            activity.Window = new(CashEnd.AddDays(-1), CashEnd);
             activity.Rows =
             [
-                new("charge", "FEE", -0.25m, "USD", CashClose.AddDays(-1)),
                 new("income", "DIV", 1.123456789012345678m, "USD", CashClose),
                 new("other", "UNKNOWN", -0.50m, "USD", CashClose)
             ];
@@ -117,6 +119,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             await service.RunSyncAsync(id, ct: ct);
             activity.Rows = [];
             activity.Events = [];
+            activity.Window = null;
             await service.RunSyncAsync(id, ct: ct);
 
             var flow = await service.GetCashFlowAsync(id, null, null, ct);
@@ -167,6 +170,130 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
                 .Should().ThrowAsync<OperationCanceledException>();
         });
 
+    [Fact]
+    public Task Coverage_GapSurvivesRestartAndOnlyTheMissingReadUnlocksPerformance()
+        => WithCashHistoryAsync([new("opening", "DEPOSIT", 100m, "USD", CashEnd.AddDays(-3))],
+            async (service, id, activity, ct) =>
+            {
+                activity.Window = new(CashEnd.AddDays(-1), CashEnd);
+                activity.Rows = [new("interest", "INT", 0.25m, "USD", CashEnd.AddTicks(-1))];
+                await service.RunSyncAsync(id, ct: ct);
+
+                var restarted = new BrokeragePortfolioSyncService(
+                    new BrokeragePortfolioSyncOptions(activity.Root, TimeSpan.FromHours(1), activity.ProviderId),
+                    [], [new FixedPortfolioAdapter(activity.ProviderId, CashClose)], [activity], activity.Services,
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance);
+                var july29 = new DateOnly(2026, 7, 29);
+                var july31 = new DateOnly(2026, 7, 31);
+                var cash = await restarted.GetCashFlowAsync(id, july29, july31, ct);
+                cash.Coverage!.Status.Should().Be("Gaps");
+                cash.Coverage.CoveredIntervals.Should().Equal(
+                    new BrokerageActivityIntervalDto(CashEnd.AddDays(-3), CashEnd.AddDays(-2)),
+                    new BrokerageActivityIntervalDto(CashEnd.AddDays(-1), CashEnd));
+                cash.Coverage.MissingIntervals.Should().Equal(
+                    new BrokerageActivityIntervalDto(CashEnd.AddDays(-2), CashEnd.AddDays(-1)));
+                cash.NetCashFlow.Should().BeNull();
+                cash.CurrencyTotals.Should().ContainSingle().Which.NetCashFlow.Should().Be(100.25m);
+                var blocked = await restarted.GetPerformanceAsync(id, null, null, ct);
+                blocked.Coverage.Should().BeEquivalentTo(cash.Coverage);
+                AssertPerformanceUnavailable(blocked);
+
+                // A complete empty fetch proves an interval; a watermark or missing page does not.
+                activity.Rows = [];
+                activity.Window = new(CashEnd.AddDays(-2), CashEnd.AddDays(-1));
+                await restarted.RunSyncAsync(id, ct: ct);
+                await restarted.RunSyncAsync(id, ct: ct);
+                var performance = await restarted.GetPerformanceAsync(id, july29, july31, ct);
+                performance.Coverage!.Status.Should().Be("Covered");
+                performance.Coverage.CoveredIntervals.Should().Equal(
+                    new BrokerageActivityIntervalDto(CashEnd.AddDays(-3), CashEnd));
+                performance.Coverage.MissingIntervals.Should().BeEmpty();
+                performance.NetCashFlow.Should().Be(100.25m);
+                performance.CashAdjustedReturn.Should().Be(4899.75m);
+                performance.Warnings.Should().Contain(message => message.Contains("creation time"));
+                var open = await restarted.GetCashFlowAsync(id, null, null, ct);
+                open.TransactionCount.Should().Be(2);
+                open.Coverage!.Status.Should().Be("NoWindow");
+                var tooWide = await restarted.GetPerformanceAsync(id, july29.AddDays(-1), july31, ct);
+                AssertPerformanceUnavailable(tooWide);
+                tooWide.Warnings.Should().Contain(message => message.Contains("endpoints"));
+            }, activity => activity.Window = new(CashEnd.AddDays(-3), CashEnd.AddDays(-2)));
+
+    [Theory]
+    [InlineData(null, "Unverified")]
+    [InlineData(false, "Unsupported")]
+    [InlineData(true, "Unverified")]
+    public Task Coverage_CompleteEmptyPageWithoutAnAttestedWindow_CannotProveZeroCash(bool? capable, string expected)
+        => WithCashHistoryAsync([], async (service, id, _, ct) =>
+        {
+            var result = await service.GetPerformanceAsync(id, null, null, ct);
+            result.Coverage!.Status.Should().Be(expected);
+            result.Coverage.CoveredIntervals.Should().BeEmpty();
+            result.Coverage.MissingIntervals.Should().Equal(new BrokerageActivityIntervalDto(CashEnd.AddDays(-3), CashEnd));
+            AssertPerformanceUnavailable(result);
+        }, activity =>
+        {
+            activity.Window = null;
+            activity.CashSupported = capable;
+        });
+
+    [Fact]
+    public Task Coverage_ClipsSubdayReadsAndDoesNotRoundUpTheClosingDay()
+        => WithCashHistoryAsync([], async (service, id, _, ct) =>
+        {
+            var result = await service.GetPerformanceAsync(id, null, null, ct);
+            AssertPerformanceUnavailable(result);
+            result.Coverage!.MissingIntervals.Should().Equal(
+                new BrokerageActivityIntervalDto(CashEnd.AddDays(-3), CashEnd.AddDays(-3).AddTicks(1)),
+                new BrokerageActivityIntervalDto(CashEnd.AddTicks(-1), CashEnd));
+            var middle = await service.GetCashFlowAsync(id, new DateOnly(2026, 7, 30), new DateOnly(2026, 7, 30), ct);
+            middle.Coverage!.Status.Should().Be("Covered");
+            middle.Coverage.CoveredIntervals.Should().Equal(new BrokerageActivityIntervalDto(CashEnd.AddDays(-2), CashEnd.AddDays(-1)));
+            middle.TransactionCount.Should().Be(0);
+            middle.Currency.Should().BeNull("there is no evidence of a transaction currency");
+        }, activity => activity.Window = new(CashEnd.AddDays(-3).AddTicks(1), CashEnd.AddTicks(-1)));
+
+    [Theory]
+    [InlineData("rows")]
+    [InlineData("intervals")]
+    [InlineData("malformed")]
+    public Task Coverage_DamagedHistory_DoesNotCertifyOrDisplayUntrustedCash(string damage)
+        => WithCashHistoryAsync([new("trusted", "DEPOSIT", 5m, "USD", CashClose)], async (service, id, activity, ct) =>
+        {
+            var path = Path.Combine(activity.Root, "activity-history", $"{id:N}.json");
+            var original = await File.ReadAllTextAsync(path, ct);
+            var history = System.Text.Json.Nodes.JsonNode.Parse(original)!;
+            if (damage == "rows")
+                history["cashTransactions"]![0]!["amount"] = 999m;
+            else if (damage == "malformed")
+                history["cashTransactions"]![0] = null;
+            else
+                history["coveredIntervals"]![0]!["fromInclusive"] = CashEnd.AddYears(-5);
+            await File.WriteAllTextAsync(path, history.ToJsonString(), ct);
+            var cash = await service.GetCashFlowAsync(id, null, null, ct);
+            cash.Coverage!.Status.Should().Be("Incomplete");
+            cash.NetCashFlow.Should().BeNull();
+            cash.Entries.Should().ContainSingle().Which.Amount.Should().Be(5m);
+            AssertPerformanceUnavailable(await service.GetPerformanceAsync(id, null, null, ct));
+            await File.WriteAllTextAsync(path, original, ct);
+            (await service.GetPerformanceAsync(id, null, null, ct)).CashAdjustedReturn.Should().Be(4995m);
+        });
+
+    [Fact]
+    public Task Coverage_SeveralValuationsOnOneDay_RequireAnUnambiguousDailySeries()
+        => WithCashHistoryAsync([], async (service, id, activity, ct) =>
+        {
+            var before = await service.GetPerformanceAsync(id, null, null, ct);
+            before.NetCashFlow.Should().Be(0m);
+            before.CashAdjustedReturn.Should().Be(5000m);
+            var accounts = activity.Services.GetRequiredService<IFundAccountService>();
+            await accounts.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
+                id, new DateOnly(2026, 7, 31), "USD", 130_000m, "manual-close"), ct);
+            var repeated = await service.GetPerformanceAsync(id, null, null, ct);
+            AssertPerformanceUnavailable(repeated);
+            repeated.Warnings.Should().Contain(message => message.Contains("Multiple valuations"));
+        });
+
     private static void AssertPerformanceUnavailable(BrokeragePortfolioPerformanceDto performance)
     {
         performance.HasSufficientHistory.Should().BeFalse();
@@ -181,7 +308,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
 
     private static async Task WithCashHistoryAsync(
         IReadOnlyList<BrokerageCashTransactionDto> rows,
-        Func<BrokeragePortfolioSyncService, Guid, CashWindowAdapter, CancellationToken, Task> verify)
+        Func<BrokeragePortfolioSyncService, Guid, CashWindowAdapter, CancellationToken, Task> verify,
+        Action<CashWindowAdapter>? arrange = null)
     {
         var root = CreateTempRoot();
         try
@@ -189,7 +317,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var ct = timeout.Token;
             var activity = new CashWindowAdapter { Rows = rows };
-            var time = new FixedTimeProvider(CashClose);
+            arrange?.Invoke(activity);
+            var time = new FixedTimeProvider(CashEnd.AddMinutes(-1));
             var (service, services) = CreateService(root, new FixedPortfolioAdapter("alpaca", CashClose),
                 activity, includeSecurityLookup: true, timeProvider: time);
             await using var provider = services;
@@ -201,7 +330,9 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             await accounts.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
                 id, new DateOnly(2026, 7, 29), "USD", 120_000m, "manual-opening-balance"), ct);
             await service.RunSyncAsync(id, ct: ct);
-            time.UtcNow = CashClose.AddMinutes(1);
+            time.UtcNow = CashEnd.AddSeconds(-1);
+            activity.Root = root;
+            activity.Services = provider;
             await verify(service, id, activity, ct);
         }
         finally
@@ -210,9 +341,14 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         }
     }
 
-    private sealed class CashWindowAdapter : IBrokerageActivitySync
+    private sealed class CashWindowAdapter(string providerId = "alpaca") : IBrokerageActivitySync
     {
-        public string ProviderId => "alpaca";
+        public string ProviderId => providerId;
+        public string Root { get; set; } = string.Empty;
+        public IServiceProvider Services { get; set; } = null!;
+        public BrokerageActivityCoverageDto? Window { get; set; } = new(CashEnd.AddDays(-30), CashEnd);
+        public DateTimeOffset RetrievedAt { get; init; } = CashEnd;
+        public bool? CashSupported { get; set; } = true;
         public IReadOnlyList<BrokerageCashTransactionDto> Rows { get; set; } = [];
         public IReadOnlyList<BrokerageActivityEventDto> Events { get; set; } = [];
         public bool Complete { get; set; } = true;
@@ -222,8 +358,9 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         {
             ct.ThrowIfCancellationRequested();
             return Task.FromResult(new BrokerageActivitySnapshotDto(
-                ProviderId, externalAccountId, CashClose, [], [], Rows, Activities: Events,
-                Cursor: new BrokerageActivityCursorDto(null, null, 1, Rows.Count, Complete)));
+                ProviderId, externalAccountId, RetrievedAt, [], [], Rows, Activities: Events,
+                Cursor: new BrokerageActivityCursorDto(null, null, 1, Rows.Count, Complete))
+            { CashTransactionsSupported = CashSupported, Coverage = Window });
         }
     }
 }

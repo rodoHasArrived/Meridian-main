@@ -92,7 +92,9 @@ export const accountingScenarios = {
   ]),
   "accounting.non-usd": accountingScenario("non-usd", { status: 200, body: eurAccountingPayload }, populatedTexts, [
     // A EUR manual journal draft and book, so Journal Entries renders a non-USD book too.
-    { method: "GET", path: WORKSTATION_API_ENDPOINTS.manualJournalEntryWorkbench, response: { status: 200, body: eurManualJournalWorkbench } }
+    { method: "GET", path: WORKSTATION_API_ENDPOINTS.manualJournalEntryWorkbench, response: { status: 200, body: eurManualJournalWorkbench } },
+    { method: "GET", path: `${WORKSTATION_API_ENDPOINTS.manualJournalEntryWorkbench}?fundProfileId=${eurManualJournalWorkbench.fundProfileId}`,
+      response: { status: 200, body: eurManualJournalWorkbench } }
   ]),
   "accounting.delayed": accountingScenario("delayed", { status: 200, body: accountingPayload, delayMs: 1500 }, populatedTexts),
   "accounting.forbidden": accountingScenario("forbidden", {

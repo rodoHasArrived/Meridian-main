@@ -208,6 +208,7 @@ public sealed partial class BrokeragePortfolioSyncService
         BrokeragePortfolioSnapshotDto? portfolio = null;
         BrokerageActivitySnapshotDto? activity = null;
         BrokerageActivitySnapshotDto? retainedActivity = null;
+        IReadOnlyList<BrokerageActivityCoverageDto> coveredIntervals = [];
 
         if (portfolioAdapter is not null)
         {
@@ -247,11 +248,12 @@ public sealed partial class BrokeragePortfolioSyncService
             try
             {
                 var imported = await new BrokerActivityImportService(ActivityInbox(link))
-                    .ImportWithHistoryAsync(new ScopedActivityReader(activityAdapter,
+                    .ImportWithHistoryAsync(new ScopedActivityReader(activityAdapter, _timeProvider,
                         () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active) && active == runtime),
                         link.ExternalAccountId, request.Since, ct).ConfigureAwait(false);
                 activity = imported.Current;
                 retainedActivity = imported.Retained;
+                coveredIntervals = imported.CoveredIntervals;
                 if (activity.Cursor?.IsComplete == false)
                     warnings.Add("The broker returned partial activity. Retry synchronization before using totals.");
             }
@@ -308,15 +310,18 @@ public sealed partial class BrokeragePortfolioSyncService
             portfolioMissing: portfolio is null,
             activityMissing: activity is null);
 
+        var retainedCash = MapCashTransactions(retainedActivity);
+        if (coveredIntervals.Count > 0)
+            projection = projection with { CashHistoryChecksum = CashHistoryChecksum(retainedCash, coveredIntervals) };
+
         await PersistProjectionAsync(projection, ct).ConfigureAwait(false);
-        if (activity is not null)
+        if (retainedActivity is not null)
         {
-            var history = retainedActivity ?? activity;
             await AppendActivityHistoryAsync(projection with
             {
-                Fills = MapFills(history.Fills),
-                CashTransactions = MapCashTransactions(history)
-            }, ct).ConfigureAwait(false);
+                Fills = MapFills(retainedActivity.Fills),
+                CashTransactions = retainedCash
+            }, coveredIntervals, ct).ConfigureAwait(false);
         }
 
         if (portfolio is not null &&
@@ -535,9 +540,10 @@ public sealed partial class BrokeragePortfolioSyncService
                 if (projection is not null
                     && projection.FundAccountId == candidate.FundAccountId
                     && await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false)
+                    && MatchesHouseholdScope(projection, passportTenantId, passportCompanyId)
                     && (providerFilter is null || string.Equals(projection.Link.ProviderId, providerFilter, StringComparison.OrdinalIgnoreCase)))
                 {
-                    projections.Add(projection);
+                    projections.Add(projection with { Status = RefreshStatus(projection.Status) });
                 }
             }
         }
@@ -559,9 +565,13 @@ public sealed partial class BrokeragePortfolioSyncService
                 SyncedAt: projection.SyncedAt,
                 PositionCount: projection.Positions.Count,
                 CashTransactionCount: projection.CashTransactions.Count,
-                Warnings: projection.Status.Warnings)
-            { LinkId = projection.Link.LinkId })
+                Warnings: projection.Status.Warnings,
+                CashValue: BalanceValue(projection, projection.Balance?.Cash, "Cash"),
+                EquityValue: BalanceValue(projection, projection.Balance?.Equity, "Equity"),
+                BuyingPowerValue: BalanceValue(projection, projection.Balance?.BuyingPower, "BuyingPower"))
+            { LinkId = projection.Link.LinkId, Environment = projection.Link.Environment })
             .ToArray();
+        accounts = MarkDuplicateHouseholdLinks(accounts, projections);
         var positions = projections
             .SelectMany(projection => projection.Positions.Select((position, index) => new BrokerageHouseholdPositionDto(
                 FundAccountId: projection.FundAccountId,
@@ -578,7 +588,13 @@ public sealed partial class BrokeragePortfolioSyncService
                 Security: position.Security,
                 Description: position.Description,
                 PositionId: position.PositionId,
-                Currency: position.Currency)
+                Currency: position.Currency,
+                QuantityValue: PositionValue(projection, position.Quantity, "SignedQuantity"),
+                AverageEntryPriceValue: PositionValue(projection, position.AverageEntryPrice, "AverageEntryPrice", position.Currency),
+                MarketPriceValue: ValuationValue(projection, position, position.MarketPrice, "MarketPrice"),
+                MarketValueAmount: ValuationValue(projection, position, position.MarketValue, "MarketValue"),
+                UnrealizedPnlValue: ValuationValue(projection, position, position.UnrealizedPnl, "UnrealizedPnl"),
+                QuantityUnit: HouseholdQuantityUnit(projection.Link.ProviderId, position.AssetClass))
             {
                 AccruedInterest = position.AccruedInterest,
                 ValuationBasis = position.ValuationBasis,
@@ -589,6 +605,12 @@ public sealed partial class BrokeragePortfolioSyncService
         var warnings = new List<string>();
         if (projections.Count == 0)
             warnings.Add("No brokerage sync projections match the requested provider.");
+        if (accounts.Any(static account => account.HasDuplicateLink))
+            warnings.Add("Possible duplicate links. Check the fund mappings before combining these balances.");
+        if (accounts.Where(static account => account.Currency is not null)
+            .GroupBy(static account => account.Currency)
+            .Any(HasMixedEnvironments))
+            warnings.Add("Balances from different brokerage environments cannot be combined in the same currency total.");
         var unknownCurrency = accounts.Count(static account => account.Currency is null);
         if (unknownCurrency > 0)
             warnings.Add($"{unknownCurrency} account(s) did not report a balance currency and are excluded from household totals.");
@@ -600,31 +622,6 @@ public sealed partial class BrokeragePortfolioSyncService
             Accounts: accounts,
             Positions: positions,
             Warnings: warnings);
-    }
-
-    internal static IReadOnlyList<BrokerageHouseholdCurrencyTotalDto> BuildCurrencyTotals(IReadOnlyList<BrokerageHouseholdAccountDto> accounts)
-        => accounts
-            .Where(static account => account.Currency is not null)
-            .GroupBy(static account => account.Currency!, StringComparer.Ordinal)
-            .OrderBy(static group => group.Key, StringComparer.Ordinal)
-            .Select(static group => new BrokerageHouseholdCurrencyTotalDto(
-                Currency: group.Key,
-                Cash: SumKnown(group.Select(static account => account.Cash)),
-                Equity: SumKnown(group.Select(static account => account.Equity)),
-                AccountCount: group.Count()))
-            .ToArray();
-
-    private static decimal? SumKnown(IEnumerable<decimal?> values)
-    {
-        var total = 0m;
-        foreach (var value in values)
-        {
-            if (value is not { } known)
-                return null;
-            total += known;
-        }
-
-        return total;
     }
 
     private async Task<FundAccountBrokerageSyncActivityDto> BuildProjectionAsync(
@@ -759,6 +756,8 @@ public sealed partial class BrokeragePortfolioSyncService
                     Description: action.Description))
                 .ToArray() ?? [])
         {
+            AccountAliasDigests = ProviderAliasDigests(link, portfolio?.AccountSnapshot),
+            PortfolioRetrievedAt = portfolio?.RetrievedAt,
             AccountState = BrokerReportedAccountState.From(fundAccountId, link, portfolio, attemptedAt)
         };
     }
@@ -864,6 +863,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 Balance = prior.Balance,
                 Positions = prior.Positions,
                 AmountPassportSnapshot = prior.AmountPassportSnapshot,
+                AccountAliasDigests = prior.AccountAliasDigests,
+                PortfolioRetrievedAt = prior.PortfolioRetrievedAt,
                 AccountState = prior.AccountState ?? result.AccountState
             };
             status = status with
@@ -917,7 +918,8 @@ public sealed partial class BrokeragePortfolioSyncService
     /// re-reports replaces its earlier copy. The history is supplementary evidence: a failure to
     /// read or write it is logged and never fails the sync or alters the projection.
     /// </summary>
-    private async Task AppendActivityHistoryAsync(FundAccountBrokerageSyncActivityDto projection, CancellationToken ct)
+    private async Task AppendActivityHistoryAsync(FundAccountBrokerageSyncActivityDto projection,
+        IReadOnlyList<BrokerageActivityCoverageDto> coveredIntervals, CancellationToken ct)
     {
         try
         {
@@ -957,7 +959,8 @@ public sealed partial class BrokeragePortfolioSyncService
                     cashTransactions,
                     projection.Link.ConnectionId,
                     projection.Link.Environment,
-                    projection.Link.LinkId),
+                    projection.Link.LinkId,
+                    coveredIntervals),
                 ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -982,7 +985,11 @@ public sealed partial class BrokeragePortfolioSyncService
             var history = await JsonSerializer
                 .DeserializeAsync<BrokerageActivityHistory>(stream, JsonOptions, ct)
                 .ConfigureAwait(false);
-            return (history, history is not null);
+            if (history?.CashTransactions is null || history.Fills is null
+                || history.CashTransactions.Any(static row => row is null || string.IsNullOrWhiteSpace(row.TransactionId))
+                || history.Fills.Any(static row => row is null || string.IsNullOrWhiteSpace(row.FillId)))
+                return (null, false);
+            return (history, true);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -1856,7 +1863,8 @@ public sealed partial class BrokeragePortfolioSyncService
         IReadOnlyList<FundAccountBrokerageCashTransactionDto> CashTransactions,
         string? ConnectionId = null,
         string? Environment = null,
-        Guid? LinkId = null);
+        Guid? LinkId = null,
+        IReadOnlyList<BrokerageActivityCoverageDto>? CoveredIntervals = null);
 
     private sealed record BrokerageSyncCursor(
         Guid FundAccountId,

@@ -1,4 +1,8 @@
-import { decimalText, formatKpiMoney, positionMoney, resolveKpi, type ResolvedKpi } from "@/lib/kpi-registry";
+import { isFinancialValue } from "@/lib/financial-value";
+import { formatFinancialValue } from "@/lib/financial-value-format";
+import { resolveKpi, type ResolvedKpi } from "@/lib/kpi-registry";
+import { isTaxDecimalText as isExactDecimal } from "@/lib/ledger-tax-results-format";
+import { presentMarkFreshness } from "@/lib/mark-freshness";
 import type { PortfolioWorkspaceResponse, TradingPosition } from "@/types";
 
 /**
@@ -9,7 +13,7 @@ export interface HoldingFigure {
   display: string;
   reason: string | null;
   stale: boolean;
-  /** Short marker beside a stale value, such as "Stale · priced 2026-05-07". */
+  /** Mark status beside a retained value. Missing assessments never imply a current or stale mark. */
   staleLabel: string | null;
 }
 
@@ -39,81 +43,50 @@ export const MISSING_FIGURE = "—";
 const present = (display: string, reason: string | null = null): HoldingFigure => ({ display, reason, stale: false, staleLabel: null });
 const missing = (reason: string): HoldingFigure => ({ display: MISSING_FIGURE, reason, stale: false, staleLabel: null });
 
-interface Decimal { units: bigint; scale: number }
-
-function parseDecimal(value: string | null | undefined): Decimal | null {
-  const text = value?.trim().replace(/−/g, "-");
-  if (!text) return null;
-  const match = /^([+-]?)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,18})?)$/.exec(text);
-  if (!match) return null;
-  const [whole, fraction = ""] = match[2].replace(/,/g, "").split(".");
-  return { units: BigInt(`${whole}${fraction}`) * (match[1] === "-" ? -1n : 1n), scale: fraction.length };
+function resolveCurrency({ currency }: TradingPosition): string | null {
+  const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+  return /^[A-Z]{3}$/.test(code) ? code : null;
 }
 
-const abs = (value: bigint) => (value < 0n ? -value : value);
-
-/** Round half away from zero to cents; amounts with fewer decimals are left as they are. */
-function toCents(value: Decimal): Decimal {
-  if (value.scale <= 2) return value;
-  const divisor = 10n ** BigInt(value.scale - 2);
-  const magnitude = abs(value.units);
-  const rounded = magnitude / divisor + (magnitude % divisor * 2n >= divisor ? 1n : 0n);
-  return { units: value.units < 0n ? -rounded : rounded, scale: 2 };
-}
-
-function resolveCurrency(position: TradingPosition): string | null {
-  const supplied = position.currency?.trim().toUpperCase();
-  if (supplied) return /^[A-Z]{3}$/.test(supplied) ? supplied : null;
-  // The same rule the headline total uses: a "$" amount in the workstation contract is USD.
-  return positionMoney(position.exposure)?.currency ?? null;
-}
-
-function marketValueFigure(position: TradingPosition, currencyCode: string | null): HoldingFigure {
-  const supplied = position.marketValue?.trim();
-  if (supplied) {
-    return currencyCode
-      ? present(supplied)
-      : present(supplied, "The source supplied this value without a currency.");
+function marketValueFigure(position: TradingPosition, currency: string | null): HoldingFigure {
+  if (!isExactDecimal(position.marketValue)) {
+    return missing("The source did not supply an exact market value for this holding.");
   }
 
-  const quantity = parseDecimal(position.quantity);
-  // A recorded price may be bare ("188.40") or carry its own denomination ("$188.40").
-  const mark = parseDecimal(position.markPrice) ?? positionMoney(position.markPrice, currencyCode);
-  if (!quantity || !mark) return missing("No market value or recorded price was supplied for this holding.");
-  if (!currencyCode) return missing("The source did not supply a currency for this holding.");
+  // The source supplies the signed value, already adjusted for the instrument quotation and multiplier.
+  const display = formatFinancialValue({ exactValue: position.marketValue, currency, availability: "Complete" }, "money");
+  const assessment = position.markFreshness;
+  const mark = presentMarkFreshness(assessment);
+  if (!mark.reviewRequired) return present(display);
 
-  const sign = position.side === "Short" ? -1n : 1n;
-  const value = toCents({ units: abs(quantity.units) * mark.units * sign, scale: quantity.scale + mark.scale });
-  const display = formatKpiMoney({ ...value, currency: currencyCode }, false, true);
-  const observedOn = position.markFreshness?.observedOn ?? null;
-  const basis = `Last recorded value: quantity ${position.quantity} × recorded price ${position.markPrice}.`;
-  if (position.markFreshness?.status === "Current") return present(display, basis);
+  if (!assessment) return { ...present(display, mark.reason), staleLabel: "Freshness unknown" };
+  const { observedOn, blockReason } = assessment;
+  if (assessment.status === "Stale") {
+    return {
+      display,
+      reason: blockReason || "The last recorded mark is stale.",
+      stale: true,
+      staleLabel: observedOn ? `Stale · priced ${observedOn}` : "Stale · observation date unavailable"
+    };
+  }
   return {
-    display,
-    reason: `${basis} ${observedOn ? `The price was last observed on ${observedOn}.` : "The source did not supply a price date."} No current price is available.`,
-    stale: true,
-    staleLabel: observedOn ? `Stale · priced ${observedOn}` : "Stale · no price date"
+    ...present(display, blockReason || "The source flagged this mark for review."),
+    staleLabel: observedOn ? `Review required · observed ${observedOn}` : "Review required"
   };
 }
 
-function weightFigure(position: TradingPosition, exposureAmount: Decimal | null, total: ResolvedKpi): HoldingFigure {
-  if (position.weight?.trim() && position.weightBasis?.trim()) return present(position.weight.trim(), position.weightBasis.trim());
-  if (total.status !== "available") return missing(`Weight needs a total exposure, and that is unavailable: ${total.delta || "not supplied"}.`);
-  if (!exposureAmount) return missing("The exposure for this holding has no readable amount.");
-  const totalAmount = totalExposureAmount(total);
-  if (!totalAmount || Number(totalAmount) === 0) return missing("Total exposure is zero, so no weight can be calculated.");
-  const share = Number(decimalText(exposureAmount)) / Number(totalAmount) * 100;
-  return present(`${share.toFixed(1)}%`, `Share of total exposure (${total.value}).`);
+function weightFigure({ weight, weightBasis }: TradingPosition): HoldingFigure {
+  if (!weight?.trim() || !weightBasis?.trim()) {
+    return missing("The source did not supply both a weight and its calculation basis.");
+  }
+  return present(weight.trim(), weightBasis.trim());
 }
 
-/** The headline total as a plain decimal, read from the figure's canonical value. */
+/** The same scoped financial evidence as the headline, with all retained decimal places. */
 export function totalExposureAmount(total: ResolvedKpi): string | null {
-  try {
-    const value = (JSON.parse(total.canonicalValue) as { value?: unknown }).value;
-    return typeof value === "string" || typeof value === "number" ? String(value) : null;
-  } catch {
-    return null;
-  }
+  const value = total.financialValue;
+  return total.id === "portfolio.total-exposure" && total.status === "available" && isFinancialValue(value)
+    ? value.exactValue ?? null : null;
 }
 
 export function buildHoldingsModel(portfolio: PortfolioWorkspaceResponse | null | undefined): HoldingsModel {
@@ -121,14 +94,13 @@ export function buildHoldingsModel(portfolio: PortfolioWorkspaceResponse | null 
   const totalExposure = resolveKpi("portfolio.total-exposure", models);
   const rows = (portfolio?.positions ?? []).map((position): HoldingsModelRow => {
     const currencyCode = resolveCurrency(position);
-    const exposure = positionMoney(position.exposure, position.currency);
-    const exposureAmount = exposure ? { units: abs(exposure.units), scale: exposure.scale } : null;
     return {
       currencyCode,
       currency: currencyCode ? present(currencyCode) : missing("The source did not supply a currency for this holding."),
       marketValue: marketValueFigure(position, currencyCode),
-      weight: weightFigure(position, exposureAmount, totalExposure),
-      exposureAmount: exposureAmount ? decimalText(exposureAmount) : null
+      weight: weightFigure(position),
+      exposureAmount: isExactDecimal(position.exposureExact) && !position.exposureExact.startsWith("-")
+        ? position.exposureExact : null
     };
   });
   return {
@@ -158,9 +130,11 @@ export interface HoldingsTotalLine { exposure: string; exposureAmount: string | 
 
 export function holdingsTotalLine({ totalExposure }: HoldingsModel): HoldingsTotalLine {
   const unavailable = totalExposure.status === "unavailable";
+  // The table has no separate KPI caption. Keep any coverage or stale warning beside the figure.
+  const display = [totalExposure.value, totalExposure.delta].filter(Boolean).join(" · ");
   return {
-    exposure: unavailable ? MISSING_FIGURE : totalExposure.value,
-    exposureAmount: totalExposure.status === "available" ? totalExposureAmount(totalExposure) : null,
+    exposure: unavailable ? MISSING_FIGURE : display,
+    exposureAmount: totalExposureAmount(totalExposure),
     currency: totalExposure.currency ?? null,
     reason: unavailable ? totalExposure.delta || "Total exposure is unavailable." : null
   };

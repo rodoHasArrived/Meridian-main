@@ -56,16 +56,21 @@ public sealed partial class AlpacaBrokerageGateway
                 completenessIssues.Add("Account trading restrictions were not reported.");
         }
 
+        var accountNumber = NormalizeOptional(account?.AccountNumber);
+        var providerAccountId = NormalizeOptional(account?.Id);
         if (evidence is not null)
         {
+            // Retain both names from this response in raw portfolio evidence, even
+            // when the link uses the UUID. A delimiter must not add a third identity.
+            if (accountNumber is not null && providerAccountId is not null
+                && !accountNumber.Contains(',') && !providerAccountId.Contains(','))
+                evidence[BrokerageExternalAccountMetadata.AccountIdAliases] = string.Join(",", accountNumber, providerAccountId);
             if (account?.AccountBlocked is null)
                 evidence["accountBlockReported"] = "false";
             if (account?.TransfersBlocked is null)
                 evidence["transferBlockReported"] = "false";
         }
 
-        var accountNumber = NormalizeOptional(account?.AccountNumber);
-        var providerAccountId = NormalizeOptional(account?.Id);
         var cash = ParseNullableDecimal(account?.Cash);
         var equity = ParseNullableDecimal(account?.Equity);
         var buyingPower = ParseNullableDecimal(account?.BuyingPower);

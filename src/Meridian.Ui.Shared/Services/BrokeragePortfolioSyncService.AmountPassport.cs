@@ -69,7 +69,7 @@ public sealed partial class BrokeragePortfolioSyncService
             return null;
         var freshness = SnapshotFreshness(snapshot.AsOf, _timeProvider.GetUtcNow());
         return PositionFields.ToDictionary(field => field, field => PositionReference(snapshot, row, field,
-            position.Currency, position.ValuationBasis, field switch
+            projection.Link.ProviderId, position.Currency, position.ValuationBasis, field switch
             {
                 "quantity" => position.Quantity,
                 "average-price" => position.AverageEntryPrice,
@@ -80,10 +80,13 @@ public sealed partial class BrokeragePortfolioSyncService
     }
 
     private static AmountPassportReferenceDto PositionReference(BrokerageAmountPassportSnapshotDto snapshot, int row,
-        string field, string? currency, string? valuationBasis, decimal value, string freshness)
+        string field, string providerId, string? currency, string? valuationBasis, decimal value, string freshness)
     {
         var valuation = field is "mark" or "market-value" or "unrealized-pnl";
-        var origin = value == 0m && !snapshot.IsComplete ? "unavailable" : !valuation ? "sourced" : valuationBasis switch
+        var missing = (value == 0m && !snapshot.IsComplete)
+            || AmbiguousPositionZero(providerId, value)
+            || (field == "unrealized-pnl" && AmbiguousUnrealizedZero(providerId, value));
+        var origin = missing ? "unavailable" : !valuation ? "sourced" : valuationBasis switch
         {
             nameof(BrokeragePositionValuationBasis.ProviderReported) => "sourced",
             nameof(BrokeragePositionValuationBasis.CostDerived) when field != "unrealized-pnl" => "estimated",
@@ -120,7 +123,7 @@ public sealed partial class BrokeragePortfolioSyncService
         };
         var snapshot = new BrokerageAmountPassportSnapshotDto(scope, raw.CapturedAt, portfolio.RetrievedAt, identity.Revision, portfolio.IsComplete);
         var freshness = SnapshotFreshness(portfolio.RetrievedAt, _timeProvider.GetUtcNow());
-        var reference = PositionReference(snapshot, row, field, position.Currency,
+        var reference = PositionReference(snapshot, row, field, raw.ProviderId, position.Currency,
             position.ValuationBasis.ToString(), value, freshness.Status);
         if (identity != reference.Identity)
             throw new AmountPassportScopeMismatchException();
@@ -157,10 +160,13 @@ public sealed partial class BrokeragePortfolioSyncService
             [], history, warnings, blocked: freshness.Status == "blocked");
     }
 
+    private string SnapshotAgeStatus(TimeSpan age) =>
+        age < -MaximumProviderFutureSkew ? "blocked" : age > _options.StaleAfter ? "stale" : "current";
+
     private AmountPassportFreshnessDto SnapshotFreshness(DateTimeOffset observedAt, DateTimeOffset evaluatedAt)
     {
         var age = evaluatedAt - observedAt;
-        var status = age < -MaximumProviderFutureSkew ? "blocked" : age > _options.StaleAfter ? "stale" : "current";
+        var status = SnapshotAgeStatus(age);
         return new(status, evaluatedAt, $"Brokerage sync snapshot maximum age {_options.StaleAfter.TotalMinutes.ToString("G", CultureInfo.InvariantCulture)} minutes",
             status == "blocked" ? "The source timestamp is after the allowed provider clock window."
                 : status == "stale" ? "Stale source snapshot. Review is required before relying on it."
@@ -186,7 +192,7 @@ public sealed partial class BrokeragePortfolioSyncService
         var matches = successor.Portfolio.Positions.Select((item, index) => (item, index))
             .Where(candidate => !string.IsNullOrWhiteSpace(position.PositionId) && candidate.item.PositionId == position.PositionId)
             .ToArray();
-        var next = matches.Length == 1 ? PositionReference(current, matches[0].index, field,
+        var next = matches.Length == 1 ? PositionReference(current, matches[0].index, field, successor.ProviderId,
             matches[0].item.Currency, matches[0].item.ValuationBasis.ToString(), 0m, "current").Identity : null;
         history.Add(new(next is null ? "newer-snapshot" : "successor", current.ContentHash, next is null
             ? "A newer account snapshot is retained. No exact successor position was identified."

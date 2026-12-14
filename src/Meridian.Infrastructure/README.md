@@ -286,6 +286,13 @@ for IB, Alpaca and Robinhood mark missing broker amounts on the balance snapshot
 nullable reported fields when comparing evidence. IB derives an account's environment only
 from the verified managed-account set for the current session.
 
+Alpaca freezes the upper bound of a past `since` query before reading the first page.
+Unbounded reads and out-of-window postings do not attest coverage. Ordinary imports retain
+late rows. Unresolved corrections or partial responses require review. Alpaca supplies
+confirmed number and UUID aliases in raw account evidence for duplicate checks. Its API
+selects by creation time and an activity date may describe settlement. The Robinhood
+read-only bridge cannot verify bounded retrieval and ignores unsolicited window claims.
+
 Robinhood replacement submits only after
 confirmed cancellation with cumulative fill evidence, for the intended total less chain fills.
 Unconfirmed Robinhood replacement attempts retain their reference and reconcile exact broker

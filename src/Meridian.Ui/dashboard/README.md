@@ -11,6 +11,19 @@ last_reviewed: 2026-12-12
 
 # src/Meridian.Ui/dashboard
 
+Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
+evidence. The caller specifies money or quantity. The formatter preserves the original decimal
+digits and never uses a legacy display label to recover an amount.
+
+Phase 0 regression cases run with
+`npm --prefix src/Meridian.Ui/dashboard run test -- integrity financial-value use-workstation-data.test`
+from the repository root. In fixture mode open `/workstation/portfolio?scenario=integrity.partial`
+for the unpriced holding. The other scenarios are `integrity.large`, `integrity.failed`,
+`integrity.denied`, `integrity.orders` and `integrity.quality-failed`. The test harness
+`installScenario` rejects undeclared requests by default. Its optional `expectedRequests`
+checks the method, path, query, order and count. Each `it.fails` assertion documents an
+outstanding defect and becomes a regular assertion when its numbered task lands.
+
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
 and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
 table view IDs. The host supplies the UTC-day outcome. Filters cover returned differences only.
@@ -1301,11 +1314,21 @@ not visible to you not shown."). Without the
 structure read (loading, or the read failed) nothing is narrowed and the note says why. Server
 payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCOPE_NARROWED_ROUTES`):
 
-- Portfolio > Brokerage sync (`/portfolio/brokerage-sync`): household accounts and positions, with
-  household totals re-summed over the accounts kept. Other Portfolio routes keep the whole household.
-  **Check broker access** explicitly requests all authorized linked catalogs. **Review sync and
-  cash flow** reads the selected account's retained evidence, restrictions and native-currency
-  flows. See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
+- Portfolio > Brokerage sync (`/portfolio/brokerage-sync`) narrows household accounts and positions.
+  The server supplies household totals by currency and withholds affected totals for potential
+  duplicate links or mixed environments. After narrowing, the browser can show a single unflagged
+  account's balance for its currency. It never adds balances or clears a duplicate warning by
+  filtering out another link. Individual account evidence stays available for investigation.
+  Other Portfolio routes keep the whole household.
+  **Check broker access** explicitly requests all authorized linked catalogs. Select an account,
+  optionally choose **From** and **Through** (both inclusive UTC dates), then choose **Review
+  sync and cash flow**. The dates filter retained cash and performance reads only. Changing the
+  period clears previous results. Review each currency independently and check the covered and
+  missing intervals, whose end instants are exclusive. A complete latest fetch can coexist with
+  earlier gaps. For a provisional cash-adjusted change, choose fully covered days with balances
+  on both endpoints. The server subtracts all net cash activity, including unclassified cash.
+  Late postings can change this figure. It does not certify investment return or settlement.
+  See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
 - Accounting > Close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close

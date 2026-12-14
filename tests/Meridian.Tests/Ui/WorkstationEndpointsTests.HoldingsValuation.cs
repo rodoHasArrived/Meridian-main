@@ -22,7 +22,7 @@ public sealed partial class WorkstationEndpointsTests
         var publisher = new Meridian.Tests.TestHelpers.TestMarketEventPublisher();
         var quotes = new QuoteCollector(publisher);
         quotes.OnQuote(new MarketQuoteUpdate(
-            Timestamp: DateTimeOffset.UtcNow, Symbol: "MSFT", BidPrice: 419.50m, BidSize: 200,
+            Timestamp: IntegrityClose, Symbol: "MSFT", BidPrice: 419.50m, BidSize: 200,
             AskPrice: 420.50m, AskSize: 200, StreamId: "TEST", Venue: "TEST", Source: "TEST"));
         var position = new ExecutionPosition("MSFT", (long)exactQuantity, 400m, 0m, 0m)
         {
@@ -32,6 +32,7 @@ public sealed partial class WorkstationEndpointsTests
         await using var app = await CreateAppAsync(services =>
         {
             RegisterRunReadServices(services);
+            services.AddSingleton<TimeProvider>(new IntegrityClock(0));
             services.AddSingleton<IPortfolioState>(new LiveMarkTestPortfolioState(position));
             services.AddSingleton(quotes);
         }, currentUserPermissions: UserPermission.ViewTrades);
@@ -47,7 +48,17 @@ public sealed partial class WorkstationEndpointsTests
             .Should().Be(decimal.Parse(expectedPnl, CultureInfo.InvariantCulture));
         decimal.Parse(holding.GetProperty("exposureExact").GetString()!, CultureInfo.InvariantCulture)
             .Should().Be(decimal.Parse(expectedExposure, CultureInfo.InvariantCulture));
-        foreach (var field in new[] { "quantity", "side", "unrealizedPnlExact", "exposureExact" })
+        var expectedSigned = side == "Short" ? $"-{expectedExposure}" : expectedExposure;
+        decimal.Parse(holding.GetProperty("marketValue").GetString()!, CultureInfo.InvariantCulture)
+            .Should().Be(decimal.Parse(expectedSigned, CultureInfo.InvariantCulture));
+        foreach (var row in new[] { holding, tradingPosition })
+        {
+            var freshness = row.GetProperty("markFreshness");
+            freshness.GetProperty("observedOn").GetString().Should().Be("2026-11-30");
+            freshness.GetProperty("status").GetString().Should().Be("ReviewRequired",
+                "collector quotes do not supply valuation confidence");
+        }
+        foreach (var field in new[] { "quantity", "side", "marketValue", "unrealizedPnlExact", "exposureExact" })
             holding.GetProperty(field).GetString().Should().Be(tradingPosition.GetProperty(field).GetString());
         portfolio.RootElement.GetProperty("risk").GetProperty("grossExposure").GetString()
             .Should().Be(trading.RootElement.GetProperty("risk").GetProperty("grossExposure").GetString());

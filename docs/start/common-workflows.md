@@ -140,8 +140,9 @@ is in [Backtest preflight and stage telemetry](../reference/backtest-preflight-a
 Builder run. The engine refuses the run if a requested symbol or date is outside the set or a
 sealed file has changed. A recorded Builder result can be rerun with its **Reproduce** action,
 which reports `Reproduced`, `Diverged` (an input such as bars, dividends, corporate actions,
-Security Master records or the engine changed) or `CouldNotRun`. The browser does not yet let
-you choose a working set; pass it through the API. See
+Security Master records or the engine changed) or `CouldNotRun`. In the browser, seal and verify
+working sets in **Data › Storage › Research working sets**, then choose one under **Data basis** on
+the Strategy Builder backtest card. The result names the data basis it read. See
 [Backtests on a Frozen Dataset](../operators/research-working-sets.md).
 
 **Desktop app:** **Strategy › Studio › Backtest** runs the engine in process rather than through

@@ -12,7 +12,7 @@ on:
         required: false
         default: "scripts/dev/web-screenshot-routes.json"
       create_pr:
-        description: Open a catalog refresh pull request after capture and validation pass.
+        description: Open a validated refresh pull request when dispatched on the default branch.
         type: boolean
         required: false
         default: true
@@ -39,6 +39,7 @@ on:
       - "tests/scripts/test_refresh_screenshots_workflow.py"
       - "tests/scripts/test_validate_screenshot_captures.py"
       - "tests/scripts/test_summarize_web_screenshots.py"
+      - ".github/actions/prepare-screenshot-refresh/action.yml"
       - ".github/workflows/web-screenshot-capture.yml"
 
 permissions:
@@ -68,9 +69,6 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
-    permissions:
-      contents: write
-      pull-requests: write
 
     steps:
       - name: Check out repository
@@ -224,7 +222,8 @@ jobs:
           --require-fresh
 
       - name: Stage validated catalog refresh
-        if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule') && steps.validate_web.outcome == 'success' }}
+        id: stage_catalog
+        if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule') && steps.validate_web.outcome == 'success' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         env:
           OUTPUT_DIR: ${{ steps.validate_output_dir.outputs.safe_output_dir }}
         run: |
@@ -233,16 +232,19 @@ jobs:
           find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.png' -delete
           cp "$CAPTURE_DIR"/*.png "$OUTPUT_DIR/"
 
+      - name: Regenerate reviewed outputs for the screenshot catalog
+        id: prepare_refresh
+        if: ${{ steps.stage_catalog.outcome == 'success' }}
+        uses: ./.github/actions/prepare-screenshot-refresh
+        with:
+          pr-token-configured: ${{ secrets.SCREENSHOT_PR_TOKEN != '' }}
+
       - name: Open screenshot refresh pull request
         id: refresh_pr
-        if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule') && steps.validate_web.outcome == 'success' }}
+        if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule') && steps.validate_web.outcome == 'success' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
-          # A PR opened with the default GITHUB_TOKEN starts no other workflows,
-          # so the required checks would never run on it. SCREENSHOT_PR_TOKEN
-          # (a GitHub App or fine-grained token with contents and pull-requests
-          # write) lets them run; without it the PR still opens, unchecked.
-          token: ${{ secrets.SCREENSHOT_PR_TOKEN || github.token }}
+          token: ${{ secrets.SCREENSHOT_PR_TOKEN }}
           # Each run publishes on its own branch. create-pull-request rebuilds
           # its branch from the base, so reusing one fixed branch needs a
           # force-push, and repository rules forbid force-pushes (run
@@ -257,9 +259,10 @@ jobs:
             route identity, and image-quality checks passed before staging this catalog.
 
             Capture evidence: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-            Review the rendered routes before merging.
+            Review the rendered routes and confirm Meridian CI passed on this head before merging.
           add-paths: |
             ${{ steps.validate_output_dir.outputs.safe_output_dir }}/*.png
+            ${{ steps.prepare_refresh.outputs.reviewed-paths }}
           delete-branch: true
 
       - name: Close superseded screenshot refresh PRs
@@ -268,7 +271,7 @@ jobs:
         with:
           branch-prefix: automation/web-screenshot-capture
           keep-pr-number: ${{ steps.refresh_pr.outputs.pull-request-number }}
-          token: ${{ secrets.SCREENSHOT_PR_TOKEN || github.token }}
+          token: ${{ secrets.SCREENSHOT_PR_TOKEN }}
 
       - name: Summarize web screenshot run
         if: ${{ always() }}
@@ -296,7 +299,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # Validation only. This job renders the proposed commit and reports; it
-    # writes no branch and opens no PR; write scopes belong to dispatch only.
+    # writes no branch, opens no PR and receives no publication token.
     permissions:
       contents: read
 

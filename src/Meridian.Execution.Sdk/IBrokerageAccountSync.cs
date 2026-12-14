@@ -2,6 +2,15 @@ using System.Text.Json.Serialization;
 
 namespace Meridian.Execution.Sdk;
 
+/// <summary>
+/// For read adapters whose endpoint can switch between environments. This is the adapter's
+/// current request destination, not permission to submit an order or an account entitlement.
+/// </summary>
+public interface IBrokerageSyncEnvironment
+{
+    string SyncEnvironment { get; }
+}
+
 /// <summary>Opaque connection epoch; changes revoke portfolio evidence without exposing credentials.</summary>
 public interface IBrokerageConnectionState
 {
@@ -189,6 +198,10 @@ public sealed record BrokeragePositionSnapshotDto(
 /// <summary>Whether the value is an observed mark or a cost-derived placeholder.</summary>
 public enum BrokeragePositionValuationBasis { Unavailable, ProviderReported, CostDerived }
 
+/// <summary>UTC bounds actually read by the provider, including the start and excluding the end.
+/// This is retrieval evidence, independent of event watermarks, posting finality and settlement.</summary>
+public sealed record BrokerageActivityCoverageDto(DateTimeOffset FromInclusive, DateTimeOffset UntilExclusive);
+
 public sealed record BrokerageActivitySnapshotDto(
     string ProviderId,
     string AccountId,
@@ -203,6 +216,10 @@ public sealed record BrokerageActivitySnapshotDto(
     /// <summary>False for execution-only feeds. An empty fill feed cannot attest to zero cash movements.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CashTransactionsSupported { get; init; }
+
+    /// <summary>Only complete, explicitly cash-capable reads may establish a bounded history window.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BrokerageActivityCoverageDto? Coverage { get; init; }
 }
 
 /// <summary>Broker-neutral margin regime reported for an external account.</summary>

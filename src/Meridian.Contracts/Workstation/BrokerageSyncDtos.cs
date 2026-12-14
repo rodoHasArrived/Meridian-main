@@ -46,6 +46,38 @@ public sealed record WorkstationBrokerageSyncRunRequestDto(
     public string? Environment { get; init; }
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<BrokerageDiscoveryStatusDto>))]
+public enum BrokerageDiscoveryStatusDto
+{
+    Unavailable = 0,
+    Success,
+    NoVisibleAccounts,
+    Partial,
+    NotRegistered,
+    InvalidResponse
+}
+
+/// <summary>
+/// One scoped catalog read. The count includes only accounts the caller may see. Support means
+/// an adapter is registered, and establishes neither account entitlement nor transaction authority.
+/// </summary>
+public sealed record BrokerageCatalogOutcomeDto(
+    string ProviderId,
+    BrokerageDiscoveryStatusDto Status,
+    int AccountCount,
+    bool PortfolioSupported,
+    bool ActivitySupported);
+
+/// <summary>
+/// Discovery covers authorized links only. Completeness says whether each of those links could be
+/// matched to a catalog entry. It does not attest to the freshness or completeness of a portfolio.
+/// </summary>
+public sealed record BrokerageAccountDiscoveryDto(
+    IReadOnlyList<WorkstationBrokerageAccountDto> Accounts,
+    IReadOnlyList<BrokerageCatalogOutcomeDto> Providers,
+    int UnverifiedLinks,
+    bool IsComplete);
+
 public sealed record WorkstationBrokerageAccountDto(
     string ProviderId,
     string AccountId,
@@ -164,6 +196,17 @@ public sealed record AlpacaBrokerageConnectionRequestDto(
     string? SecretKey,
     string? Environment = "paper");
 
+/// <summary>Half-open UTC bounds of a broker activity read or a gap between reads.</summary>
+public sealed record BrokerageActivityIntervalDto(DateTimeOffset FromInclusive, DateTimeOffset UntilExclusive);
+
+/// <summary>Read coverage as of synchronization. A covered window does not establish settlement or finality.</summary>
+public sealed record BrokerageActivityCoverageReportDto(
+    string Status,
+    DateTimeOffset? FromInclusive,
+    DateTimeOffset? UntilExclusive,
+    IReadOnlyList<BrokerageActivityIntervalDto> CoveredIntervals,
+    IReadOnlyList<BrokerageActivityIntervalDto> MissingIntervals);
+
 public sealed record BrokeragePortfolioPerformancePointDto(
     DateOnly Date,
     decimal Equity,
@@ -193,6 +236,7 @@ public sealed record BrokeragePortfolioPerformanceDto(
     string? Currency = null,
     DateTimeOffset? SyncedAt = null)
 {
+    public BrokerageActivityCoverageReportDto? Coverage { get; init; }
     public Guid? LinkId { get; init; }
     // Existing clients keep numeric fields. Browser clients can avoid a round trip through doubles.
     public string? NetCashFlowExact => NetCashFlow?.ToString(CultureInfo.InvariantCulture);
@@ -249,6 +293,7 @@ public sealed record BrokerageCashFlowSummaryDto(
     IReadOnlyList<BrokerageCashFlowCurrencyTotalDto>? CurrencyTotals = null,
     DateTimeOffset? SyncedAt = null)
 {
+    public BrokerageActivityCoverageReportDto? Coverage { get; init; }
     public Guid? LinkId { get; init; }
 }
 
@@ -266,9 +311,14 @@ public sealed record BrokerageHouseholdAccountDto(
     DateTimeOffset SyncedAt,
     int PositionCount,
     int CashTransactionCount,
-    IReadOnlyList<string> Warnings)
+    IReadOnlyList<string> Warnings,
+    WorkstationFinancialValueDto? CashValue = null,
+    WorkstationFinancialValueDto? EquityValue = null,
+    WorkstationFinancialValueDto? BuyingPowerValue = null)
 {
     public Guid? LinkId { get; init; }
+    public string? Environment { get; init; }
+    public bool HasDuplicateLink { get; init; }
 }
 
 public sealed record BrokerageHouseholdPositionDto(
@@ -287,7 +337,13 @@ public sealed record BrokerageHouseholdPositionDto(
     string? Description = null,
     string? PositionId = null,
     string? Currency = null,
-    MarkFreshnessAssessmentDto? MarkFreshness = null)
+    MarkFreshnessAssessmentDto? MarkFreshness = null,
+    WorkstationFinancialValueDto? QuantityValue = null,
+    WorkstationFinancialValueDto? AverageEntryPriceValue = null,
+    WorkstationFinancialValueDto? MarketPriceValue = null,
+    WorkstationFinancialValueDto? MarketValueAmount = null,
+    WorkstationFinancialValueDto? UnrealizedPnlValue = null,
+    string? QuantityUnit = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? AccruedInterest { get; init; }
@@ -307,7 +363,9 @@ public sealed record BrokerageHouseholdCurrencyTotalDto(
     string Currency,
     decimal? Cash,
     decimal? Equity,
-    int AccountCount);
+    int AccountCount,
+    WorkstationFinancialValueDto? CashValue = null,
+    WorkstationFinancialValueDto? EquityValue = null);
 
 /// <summary>
 /// The synchronized brokerage household. Totals are grouped by currency and never summed across
@@ -419,6 +477,18 @@ public sealed record FundAccountBrokerageSyncActivityDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BrokerageAmountPassportSnapshotDto? AmountPassportSnapshot { get; init; }
+
+    /// <summary>Provider-confirmed equivalent account identifiers, digested for household duplicate checks only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AccountAliasDigests { get; init; }
+
+    /// <summary>Binds a coverage claim to the retained cash rows for this sync.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CashHistoryChecksum { get; init; }
+
+    /// <summary>Provider retrieval time retained even when no amount passport was requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PortfolioRetrievedAt { get; init; }
 
     /// <summary>
     /// What the broker last reported about the account itself. Null on a view retained before this

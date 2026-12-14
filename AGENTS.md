@@ -38,11 +38,13 @@ GitHub repository rules allow, use the pull-request workflow:
 5. Run the checks for the change's Level 1/2/3 tier in `docs/ai/solo-developer-workflow.md#verification-tiers` (routine, financial/architectural, sensitive/destructive); attempt `bash scripts/ci.sh` when proportionate or required, and state precisely if it was not run.
 6. Never claim a check passed when it failed, was unavailable, or was not attempted.
 7. Commit the completed change to the feature branch.
-8. Run `bash scripts/dev/install-git-hooks.sh` as the first command of every session. Before every push:
+8. Run `bash scripts/dev/install-git-hooks.sh` as the first command of every session.
+   Codex setup (`scripts/ai/setup.sh`) also runs this installer. Before every push:
    (a) `dotnet build` and test every touched project (`buildctl.py recommend-validation`);
    (b) `python build/python/cli/buildctl.py regen --fix` and commit the outputs in the same push;
    (c) the pre-push hook checks whitespace, regen freshness, and the fast ratchets (file size,
-   inline SHA-256, test skip register). Never push a commit you have not compiled. Do not set
+   inline SHA-256, test skip register, dashboard type barrel, duplicate helpers).
+   Never push a commit you have not compiled. Do not set
    `MERIDIAN_SKIP_REGEN_CHECK`. Run `make verify-fast` (or `bash scripts/ci.sh --lane verify-fast`)
    when proportionate; known CI ratchets are in `docs/ai/ai-known-errors.md`.
    (d) `python build/python/cli/buildctl.py push-readiness [--run-pre-push]` predicts those hook
@@ -60,6 +62,8 @@ GitHub repository rules allow, use the pull-request workflow:
 10. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
     build on its branch or name it in the body under `Overlaps`.
     `python build/python/cli/buildctl.py pr-overlap` lists them (read-only) and prints the line.
+    If `main` is red, search open PRs for the failing test or check name before opening a fix.
+    Build on an existing fix PR when one covers the failure.
 11. Open or update a pull request targeting `main`. Fill `.github/pull_request_template.md`
     verbatim. Keep hand-authored changes under ~80 files per PR; split larger work into stacked
     PRs.
@@ -74,6 +78,8 @@ GitHub repository rules allow, use the pull-request workflow:
 
 GitHub Actions is the authoritative integration-test result. A successful test run
 inside the Codex environment does not replace the required GitHub Actions check.
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 When GitHub Actions fails:
 
 1. Inspect the failure.

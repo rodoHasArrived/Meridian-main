@@ -1,7 +1,7 @@
 /**
  * Every position surface names where its rows come from, so a symbol that reads differently on two
  * screens is visibly two sources rather than one contradictory figure. Trading shows the brokerage
- * session for the selected account; Portfolio shows live holdings across every account, or the
+ * session for the selected account; Portfolio shows live holdings for its verified scope, or the
  * records retained by one run.
  */
 export type PositionSourceKind = "paper-session" | "live-session" | "live-holdings" | "retained-run" | "brokerage-household" | "execution-gateway";
@@ -34,8 +34,9 @@ export function describeBrokerageSessionSource(brokerage: {
   return { kind, accountRef, label: qualifier ? `${base} (${qualifier})` : base };
 }
 
-export function describeLiveHoldingsSource(): PositionSource {
-  return { kind: "live-holdings", accountRef: null, label: "Live holdings · all accounts" };
+export function describeLiveHoldingsSource(fundAccountId?: string | null): PositionSource {
+  const accountRef = maskAccountRef(fundAccountId);
+  return { kind: "live-holdings", accountRef, label: accountRef ? `Live holdings · account ${accountRef}` : "Live holdings · all accounts" };
 }
 
 export function describeRetainedRunSource(runId: string | null | undefined, asOf: string | null | undefined): PositionSource {

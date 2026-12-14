@@ -28,6 +28,32 @@ test("default accounting screenshots use the typed payload without a JSON copy",
   resolver.assertNoUnexpectedRequests();
 });
 
+test("default Portfolio captures carry a consistent marked book independent of the brokerage household", async () => {
+  const fixtures = JSON.parse(await readFile(path.join(repoRoot, "scripts/dev/web-screenshot-fixtures.json"), "utf8"));
+  const resolver = createScreenshotApiResolver(source.module, fixtures.routes, { strict: true });
+  const book = resolver.resolve("/api/workstation/portfolio").body;
+  // 38 AAPL at 188.40 (cost 142.20) and 120 VTI at 254.50 (cost 205.00).
+  assert.deepEqual(book.positions.map(row => [row.symbol, row.marketValue]), [
+    ["AAPL", "7159.20"], ["VTI", "30540.00"]
+  ]);
+  const expected = [
+    ["portfolio-total-exposure", "GrossMarketValue", "37699.20"],
+    ["portfolio-unrealized-pnl", "MarkedPnl", "7695.60"],
+    ["portfolio-cash", "Cash", "87500.00"],
+    ["portfolio-value", "BookValue", "125199.20"]
+  ];
+  for (const [id, basis, amount] of expected) {
+    const cards = book.metrics.filter(metric => metric.id === id);
+    assert.equal(cards.length, 1, id);
+    const value = cards[0].financialValue;
+    assert.equal(value?.exactValue, amount, id);
+    assert.equal(value.currency, "USD");
+    assert.equal(value.basis, basis);
+    assert.equal(value.availability, "Complete");
+  }
+  resolver.assertNoUnexpectedRequests();
+});
+
 test("the shared accounting payload retains the approval inbox capture's populated queue", async () => {
   const routeConfig = JSON.parse(await readFile(path.join(repoRoot, "scripts/dev/web-screenshot-routes.json"), "utf8"));
   const capture = routeConfig.captures.find((item) => item.path === "/accounting/approvals/inbox");
@@ -124,7 +150,11 @@ test("the first-run fixture cannot answer unknown children or activation writes"
 test("scenario captures carry the preview selector and derive readiness from the same payload", () => {
   for (const id of Object.keys(source.module.scenarios)) {
     const scenario = source.module.getScenario(id);
-    const capture = scenarioCapture({ name: "accounting", path: "/accounting/reconciliation?filter=open" }, scenario, source.module);
+    const preview = new URL(scenario.previewPath, "http://localhost");
+    const capture = scenarioCapture({ name: id, path: `${preview.pathname}?filter=open` }, scenario, source.module);
+    const parameters = new URL(capture.path, "http://localhost").searchParams;
+    assert.equal(parameters.get("filter"), "open");
+    for (const [key, value] of preview.searchParams) assert.equal(parameters.get(key), value);
     assert.equal(new URL(capture.path, "http://localhost").searchParams.get("scenario"), id);
     assert.equal(capture.previewUrl, source.module.scenarioPreviewUrl(scenario));
     assert.deepEqual(capture.waitForTexts, scenario.waitForTexts);
@@ -133,6 +163,22 @@ test("scenario captures carry the preview selector and derive readiness from the
   }
   const normal = source.module.getScenario("accounting.normal");
   assert.ok(normal.waitForTexts.includes(source.module.accountingPayload.reconciliationQueue[0].strategyName));
+});
+
+test("scoped financial screenshots do not silently use unscoped balances", () => {
+  const resolver = createScreenshotApiResolver(source.module, {
+    "/api/workstation/portfolio": { outdated: true }
+  }, { scenarioId: "integrity.denied", strict: true });
+  assert.equal(resolver.resolve("/api/workstation/portfolio").status, 403);
+  assert.throws(() => resolver.resolve("/api/workstation/portfolio?account=B"), /Unexpected API request/);
+});
+
+test("custom financial datasets retain headings without waiting for other accounts' sample rows", () => {
+  const capture = { name: "portfolio", path: "/portfolio", waitForText: "Execution-linked holdings", waitForTexts: ["VTI"] };
+  const scenario = source.module.getScenario("integrity.partial");
+  const selected = scenarioCapture(capture, scenario, source.module);
+  assert.equal(selected.waitForText, capture.waitForText);
+  assert.deepEqual(selected.waitForTexts, ["Total exposure", "NVDA"]);
 });
 
 test("populated scenarios preserve each selected route's readiness contract", async () => {

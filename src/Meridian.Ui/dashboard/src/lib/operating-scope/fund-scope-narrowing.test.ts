@@ -9,7 +9,7 @@ import {
   narrowInlineAccountOptions,
   narrowRowsToFundScope
 } from "@/lib/operating-scope/fund-scope-narrowing";
-import { buildHouseholdCurrencyTotals } from "@/lib/brokerage-household-totals";
+import { buildHouseholdCurrencyTotals, householdTotalLabel } from "@/lib/brokerage-household-totals";
 import { collectScopeStructureOptions, UNAVAILABLE_SCOPE_STRUCTURE } from "@/lib/operating-scope/structure-options";
 import type { BrokerageHouseholdAccount, BrokerageHouseholdPortfolio, BrokerageHouseholdPosition } from "@/types";
 
@@ -174,7 +174,7 @@ describe("narrowHouseholdPortfolioToFundScope", () => {
     warnings: []
   };
 
-  it("narrows accounts and positions and recomputes currency totals over the accounts kept", () => {
+  it("narrows accounts and positions and retains only the selected account balance", () => {
     const { portfolio, accounts } = narrowHouseholdPortfolioToFundScope(household, STRUCTURE, { fundId: "F-1" });
     expect(accounts.status).toBe("applied");
     expect(accounts.unknownCount).toBe(1);
@@ -183,22 +183,50 @@ describe("narrowHouseholdPortfolioToFundScope", () => {
     expect(portfolio?.currencyTotals).toEqual([{ currency: "USD", cash: 10, equity: 100, accountCount: 1 }]);
   });
 
-  it("keeps currencies apart and reports an unknown balance as null, not zero", () => {
+  it("withholds multi-account totals without a matching scoped calculation", () => {
     expect(buildHouseholdCurrencyTotals([
       { ...account("A-1", 100, 10), currency: "USD" },
       { ...account("A-3", 200, 20), currency: "EUR", equity: null },
       { ...account("H-9", 300, 30), currency: "eur" },
       { ...account("H-10", 400, 40), currency: null }
     ])).toEqual([
-      { currency: "EUR", cash: 50, equity: null, accountCount: 2 },
+      { currency: "EUR", cash: null, equity: null, accountCount: 2 },
       { currency: "USD", cash: 10, equity: 100, accountCount: 1 }
     ]);
+  });
+
+  it("preserves a single scoped balance exactly and withholds household evidence after removing accounts", () => {
+    const first = { ...account("A-1", 100, 10), cashValue: {
+      availability: "Complete" as const, currency: "USD", exactValue: "10.00000000000001"
+    } };
+    const source = { ...household, accounts: [first, account("A-2", 200, 20), account("A-3", 300, 30)] };
+    const fund = narrowHouseholdPortfolioToFundScope(source, STRUCTURE, { fundId: "F-1" });
+    expect(householdTotalLabel(fund.portfolio, "cash")).toBe("$10.00000000000001");
+
+    const entity = narrowHouseholdPortfolioToFundScope(source, STRUCTURE, { entityId: "E-A" });
+    expect(entity.portfolio?.accounts).toHaveLength(2);
+    expect(householdTotalLabel(entity.portfolio, "cash")).toBe("USD Not available");
   });
 
   it("returns the household unchanged without the graph", () => {
     const result = narrowHouseholdPortfolioToFundScope(household, UNAVAILABLE_SCOPE_STRUCTURE, { fundId: "F-1" });
     expect(result.portfolio).toBe(household);
     expect(result.accounts.status).toBe("unavailable");
+  });
+
+  it("cannot turn a possible duplicate into a total by filtering away its other link", () => {
+    const flagged = {
+      ...account("A-1", 100, 10), hasDuplicateLink: true,
+      cashValue: { availability: "Complete" as const, currency: "USD", exactValue: "10.001" }
+    };
+    const source = {
+      ...household,
+      accounts: [flagged, { ...flagged, fundAccountId: "A-3" }]
+    };
+    const { portfolio } = narrowHouseholdPortfolioToFundScope(source, STRUCTURE, { fundId: "F-1" });
+    expect(portfolio?.accounts).toEqual([flagged]);
+    expect(portfolio?.currencyTotals).toEqual([{ currency: "USD", cash: null, equity: null, accountCount: 1 }]);
+    expect(householdTotalLabel(portfolio, "cash")).toBe("USD withheld (possible duplicate link)");
   });
 });
 

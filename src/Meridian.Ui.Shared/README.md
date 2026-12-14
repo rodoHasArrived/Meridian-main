@@ -4742,6 +4742,13 @@ Conflicting evidence under one ID or corrupted accepted records fails closed. In
 retrievals retain evidence without advancing the resume watermark. A caller can supply `Since` to
 rescan for arrivals earlier than the retained watermark; no API page-token durability is assumed.
 
+Cash and performance reads in `BrokeragePortfolioSyncService.Performance.cs` compare the
+accepted cash checksum to the active link's retained history. They clip activity intervals
+to inclusive UTC dates and report gaps without filling them from balance changes. Performance
+requires matching, unambiguous valuation dates and full read coverage. The household checks
+visible projections for duplicate provider identities and incompatible environments before
+summing cash or equity. It retains the account rows when a total is unavailable.
+
 Fund cash-and-financing summaries and the accounting cash-flow endpoints report financing as
 `null` ("unavailable") when any contributing run's financing coverage is unavailable, instead of
 summing placeholder zeros into a total that reads as complete.
