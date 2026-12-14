@@ -222,19 +222,6 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         try
         {
             var canonicalPageTag = ShellNavigationCatalog.GetCanonicalPageTag(pageTag);
-            var switchedOff = FindSwitchedOffCapability(canonicalPageTag);
-            if (switchedOff is not null)
-            {
-                // The page is switched off in Settings. Say so on screen instead of opening it
-                // or failing silently, and report the navigation as not having happened.
-                LoggingService.Instance.LogInfo(
-                    "Navigation to a page switched off by a feature capability was refused.",
-                    ("page", canonicalPageTag),
-                    ("capability", switchedOff.CapabilityKey));
-                _frame?.Navigate(new Page { Content = CreateCapabilitySwitchedOffContent(canonicalPageTag, switchedOff) });
-                return false;
-            }
-
             var requestedPageType = GetPageType(pageTag) ?? GetPageType(canonicalPageTag);
             if (requestedPageType is null)
             {
@@ -308,6 +295,21 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     /// <inheritdoc />
     protected override bool NavigateToPageCore(string pageTag, Type pageType, object? parameter)
     {
+        // Every navigation path (by tag through either overload or the interface, or by type)
+        // reaches this method, so the feature-switch check lives here. A switched-off page is
+        // explained on screen instead of opened, and the navigation reports that it did not happen.
+        var canonicalPageTag = ShellNavigationCatalog.GetCanonicalPageTag(pageTag);
+        var switchedOff = FindSwitchedOffCapability(canonicalPageTag);
+        if (switchedOff is not null)
+        {
+            LoggingService.Instance.LogInfo(
+                "Navigation to a page switched off by a feature capability was refused.",
+                ("page", canonicalPageTag),
+                ("capability", switchedOff.CapabilityKey));
+            _frame?.Navigate(new Page { Content = CreateCapabilitySwitchedOffContent(canonicalPageTag, switchedOff) });
+            return false;
+        }
+
         if (_frame == null)
             return false;
 

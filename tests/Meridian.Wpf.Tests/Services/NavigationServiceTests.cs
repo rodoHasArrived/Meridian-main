@@ -624,6 +624,9 @@ public sealed class NavigationServiceTests : IDisposable
             System.Windows.Automation.AutomationProperties.GetAutomationId(content)
                 .Should().Be("FeatureCapabilitySwitchedOff", "a docked pane explains the switch instead of opening the page");
             service.NavigateTo("TradingHours").Should().BeFalse("the page was not opened");
+            ((INavigationService)service).NavigateTo("TradingHours").Should().BeFalse(
+                "navigation through the interface takes the base overload and must be refused too");
+            service.NavigateTo(typeof(TradingHoursPage)).Should().BeFalse("navigation by page type is refused too");
 
             var raised = 0;
             service.PageAvailabilityChanged += (_, _) => raised++;
