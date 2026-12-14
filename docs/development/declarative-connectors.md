@@ -6,8 +6,9 @@
 
 ## What this is
 
-A declarative connector lets an operator or developer add a REST/JSON historical-price provider
-that Meridian has never seen, without writing or compiling C#. You write a definition file that
+A declarative connector lets an operator or developer add a REST historical-price provider that
+returns JSON or CSV (see [CSV responses](#csv-responses)) and that Meridian has never seen, without
+writing or compiling C#. You write a definition file that
 describes the API and its financial meaning, add one or more provider instances to configuration,
 and restart. Each instance becomes an ordinary `IHistoricalDataProvider`, so backfill, composite
 failover, coverage resume and every downstream consumer use it unchanged.

@@ -175,7 +175,9 @@ the [generated Adapter Readiness Matrix](docs/source/generated/adapter-readiness
 [Provider Validation Matrix](docs/reference/provider-validation-matrix.md). They cover adapter
 capabilities, implementation limits and scoped validation evidence. For a connection on your
 installation, start with [Provider Credential Operations](docs/operators/provider-credentials.md).
-Configuration-defined REST/JSON connectors support [daily historical bars](docs/development/declarative-connectors.md).
+Configuration-defined [declarative connectors](docs/development/declarative-connectors.md) add a REST
+provider without code: daily historical bars from JSON or CSV responses and, optionally, cash
+dividends and splits, which always stay review-only.
 
 ## Architecture
 
