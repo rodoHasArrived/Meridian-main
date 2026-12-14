@@ -248,7 +248,7 @@ public sealed class LedgerReconciliationContractCompatibilityTests
             "SourceFileHash", "MappingProfileId", "MappingProfileVersion", "ToleranceProfileId",
             "ToleranceProfileVersion", "ImportedBy", "ImportedAtUtc", "ValidationIssues",
             "Positions", "CashBalances", "Transactions", "MatchSummary", "Breaks", "Cases",
-            "ImportId", "FundProfileId", "FundAccountId", "Notes");
+            "ImportId", "FundProfileId", "FundAccountId", "Notes", "MatchingPreview");
 
         AssertMembers(typeof(StatementSourceDto),
             "SourceId", "SourceKind", "SourceSystem", "AccountId", "AccountName", "Currency",

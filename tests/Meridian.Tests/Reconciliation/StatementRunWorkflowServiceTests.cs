@@ -34,6 +34,36 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PreviewMatching_RechecksCurrentBookWithoutReplacingRetainedEvidence()
+    {
+        var path = await WriteStatementAsync("preview.csv",
+            "EXT-1,,0,0,2500.25,cash,2026-05-31,,USD,,");
+        var populations = new StubPopulationProvider(new InternalReconciliationPopulations([],
+            [new InternalCashBalance("i-cash", "EXT-1", "USD", 2000.25m, "internal:cash", new DateOnly(2026, 5, 31))], []));
+        var workflow = CreateWorkflow(populations);
+        var original = await workflow.CreateAsync(Request(path));
+        original.Breaks.Should().ContainSingle();
+        File.Delete(path);
+
+        var same = await workflow.PreviewMatchingAsync(original);
+        same!.AgreesWithRetainedRun.Should().BeTrue();
+        populations.Current = new InternalReconciliationPopulations([],
+            [new InternalCashBalance("i-cash", "EXT-1", "USD", 2500.25m, "internal:cash", new DateOnly(2026, 5, 31))], []);
+        var preview = await workflow.PreviewMatchingAsync(original);
+        preview!.AgreesWithRetainedRun.Should().BeFalse();
+        preview.BreakCount.Should().Be(0);
+        preview.MatchCount.Should().Be(1);
+
+        populations.Current = InternalReconciliationPopulations.Empty;
+        (await workflow.PreviewMatchingAsync(original)).Should().BeNull();
+
+        var saved = await workflow.GetAsync(original.Import.ImportId);
+        saved!.MatchArtifactSha256.Should().Be(original.MatchArtifactSha256);
+        saved.Breaks.Should().ContainSingle();
+        (await workflow.PreviewMatchingAsync(original with { MatchArtifactSha256 = "wrong" })).Should().BeNull();
+    }
+
+    [Fact]
     public async Task CreateAsync_ForwardsRetainedAccountingScopeToInternalPopulation()
     {
         var path = await WriteStatementAsync("scoped.csv",
@@ -432,6 +462,7 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
     private sealed class StubPopulationProvider(InternalReconciliationPopulations populations)
         : IInternalReconciliationPopulationProvider
     {
+        public InternalReconciliationPopulations Current { get; set; } = populations;
         public InternalReconciliationPopulationContext? LastContext { get; private set; }
 
         public Task<InternalReconciliationPopulations> GetPopulationsAsync(
@@ -439,7 +470,7 @@ public sealed partial class StatementRunWorkflowServiceTests : IDisposable
             CancellationToken ct = default)
         {
             LastContext = context;
-            return Task.FromResult(populations);
+            return Task.FromResult(Current);
         }
     }
 }

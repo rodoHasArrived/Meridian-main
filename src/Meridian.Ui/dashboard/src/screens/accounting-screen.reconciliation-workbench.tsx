@@ -1,3 +1,4 @@
+import { CaseFinancialImpact } from "./reconciliation-case-adjustment";
 import { cloneElement, isValidElement, useMemo, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode, type UIEvent } from "react";
 import { SinceLastVisitBadge } from "@/components/meridian/since-last-visit-badge";
 import { Link, useLocation } from "react-router-dom";
@@ -44,7 +45,11 @@ import type {
   useAccountingReconciliationViewModel,
   useReconciliationResolveDialogViewModel
 } from "./accounting-screen.view-model";
-import { readReconciliationViewState, type ReconciliationQueueStatus, type ReconciliationQueueSort } from "./reconciliation-view-state";
+import { readReconciliationViewState, reconciliationStatusFilters, type ReconciliationQueueStatus, type ReconciliationQueueSort } from "./reconciliation-view-state";
+import { caseResidual, caseResidualUnit } from "./reconciliation-case-values";
+import { downloadCsv } from "@/lib/csv";
+import { isOpenCase, openCaseHandoffCsv } from "./reconciliation-handoff-export";
+import { formatDateTimeLabel } from "./accounting-screen.formatting";
 import "@/styles/reconciliation-workbench.css";
 import { Select } from "@/components/ui/select";
 import type { ReconciliationCaseworkCommand } from "@/types";
@@ -109,6 +114,7 @@ const reconciliationBreakColumns: TableWorkbenchColumn<ReconciliationBreakRowVie
     id: "variance",
     label: "Variance",
     numeric: true,
+    exportType: "decimal",
     exportDisplay: (row) => {
       const residual = caseQueueResidual(row);
       return [residual.amount, residual.unit].filter(Boolean).join(" ");
@@ -119,6 +125,20 @@ const reconciliationBreakColumns: TableWorkbenchColumn<ReconciliationBreakRowVie
     }
   },
   { id: "owner", label: "Owner", hideable: true, priority: "medium", render: (row) => <span className="font-mono text-muted-foreground">{row.ownerLabel}</span> },
+  { id: "age", label: "SLA age band", hideable: true, priority: "medium", hideWhenEmpty: (row) => !row.ageBand,
+    render: (row) => row.ageBand ?? "Unknown" },
+  { id: "detected", label: "Detected", hideable: true, priority: "low", render: (row) => row.detectedAtLabel },
+  { id: "sla", label: "SLA", hideable: true, priority: "medium", hideWhenEmpty: (row) => !row.slaState,
+    render: (row) => row.slaState ?? "Unknown" },
+  { id: "slaDue", label: "SLA due", hideable: true, priority: "low", hideWhenEmpty: (row) => !row.slaDueAt,
+    render: (row) => row.slaDueAt ? formatDateTimeLabel(row.slaDueAt) : "Unknown" },
+  { id: "followUp", label: "Follow-up due (UTC)", hideable: true, priority: "low", hideWhenEmpty: (row) => !row.followUpDueDate,
+    render: (row) => row.followUpDueDate ?? "Unset" },
+  { id: "caseId", label: "Case ID", hideable: true, priority: "low", wrap: true, render: (row) => row.breakId },
+  { id: "account", label: "Fund account", hideable: true, priority: "low", wrap: true, hideWhenEmpty: (row) => !row.fundAccountId,
+    render: (row) => row.fundAccountId ?? "Not scoped" },
+  { id: "unit", label: "Unit", hideable: true, priority: "low", hideWhenEmpty: (row) => !caseResidualUnit(row),
+    render: (row) => caseResidualUnit(row) ?? "Unknown" },
   { id: "updated", label: "Updated", hideable: true, priority: "low", render: (row) => <span className="font-mono text-muted-foreground">{row.lastUpdatedAtLabel}</span> },
   { id: "source", label: "Source observation", hideable: true, priority: "low", render: (row) => <span className="block"><span className="block">{sourceObservationLabel(row.lineage)}</span><span className="block text-muted-foreground">{sourceObservationAge(row.lineage)}</span></span> },
   { id: "status", label: "Case status", render: (row) => <Badge variant={row.statusBadgeVariant}>{row.status}</Badge> }
@@ -163,10 +183,31 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
     return stored ?? Boolean(readReconciliationViewState(location.search).selectedBreakId);
   });
   const selectedRow = reconciliation.rows.find((row) => row.breakId === reconciliation.selectedBreakId) ?? null;
-  const selectedSource = selectedRow ? reconciliation.sourceRows?.find((item) => item.breakId === selectedRow.breakId) ?? null : null;
+  const sources = useMemo(() => new Map(reconciliation.sourceRows?.map((item) => [item.breakId, item])), [reconciliation.sourceRows]);
+  const selectedSource = selectedRow ? sources.get(selectedRow.breakId) ?? null : null;
   const activeResolveBreak = resolveDialog.active
     ? reconciliation.rows.find((row) => row.breakId === resolveDialog.active?.breakId) ?? null : null;
-  const visibleRows = filterReconciliationRows(reconciliation.rows, controls);
+  const visibleRows = filterReconciliationRows(reconciliation.rows, controls, operatorId);
+  const openRows = visibleRows.filter(isOpenCase);
+  const [handoffError, setHandoffError] = useState(false);
+  const complete = Boolean(reconciliation.sourceRows) && !reconciliation.loadingText && !reconciliation.errorText
+    && reconciliation.rows.every((row) => sources.has(row.breakId));
+  function downloadHandoff() {
+    if (!complete || !openRows.length) return;
+    const now = new Date();
+    try {
+      const csv = openCaseHandoffCsv(openRows, now);
+      setHandoffError(!downloadCsv(`reconciliation-handoff-${now.toISOString().slice(0, 10)}.csv`, csv));
+    } catch {
+      setHandoffError(true);
+    }
+  }
+  const handoff = [
+    `${openRows.length} open or in review`,
+    `${openRows.filter((row) => !row.assignedTo && !row.assigneeId && !row.team).length} unassigned`,
+    `${openRows.filter((row) => row.slaState === "Breached").length} SLA breached`,
+    `${openRows.filter((row) => !row.slaState).length} SLA unknown`
+  ].join(" · ");
   const selectedIndex = visibleRows.findIndex((row) => row.breakId === reconciliation.selectedBreakId);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const queueIdentity = reconciliation.lineageRows?.[0] ?? reconciliation.sourceRows?.[0];
@@ -175,6 +216,7 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
     : null;
   const triage = useReconciliationBulkTriage({
     visibleBreakIds: visibleRows.map((row) => row.breakId),
+    visibleCases: visibleRows,
     visibleVersions: new Map(visibleRows.map((row) => [row.breakId, row.version])),
     beginItemsUpdate: reconciliation.beginBreakQueueUpdate,
     receiptKey,
@@ -186,8 +228,8 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
     verbLabel: "Assign selected breaks to me",
     description: "Checks the selected breaks and shows the assignment preview before anything changes.",
     keywords: ["reconciliation", "break", "assign"],
-    disabled: triage.selectedIds.length === 0,
-    disabledReason: triage.selectedIds.length === 0 ? "Select one or more breaks first." : null,
+    disabled: triage.selectedIds.length === 0 || !!triage.restriction("assign"),
+    disabledReason: triage.selectedIds.length === 0 ? "Select one or more breaks first." : triage.restriction("assign"),
     run: () => triage.start("assign")
   }]);
   // Since your last visit (C3): rows detected or updated after the operator's previous visit.
@@ -510,6 +552,7 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
                     }}
                   >
                     <p className="text-sm">Review {resolveDialog.active.status === "Dismissed" ? "dismissal" : "resolution"} of 1 case: {activeResolveBreak.financeLabel} · {activeResolveBreak.strategyName}. The decision note is retained in case history.</p>
+                    <CaseFinancialImpact item={activeResolveBreak} />
                     <FormRow
                       label={resolveDialog.active.label}
                       labelFor={resolveDialog.active.inputId}
@@ -554,7 +597,7 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
                   onUpdated={reconciliation.applyCaseworkUpdate}
                   services={lifecycleServices}
                 /> : null}
-                <ReconciliationCaseDiscussion key={selectedRow.breakId} breakId={selectedRow.breakId} onUpdated={reconciliation.applyCaseworkUpdate} />
+                <ReconciliationCaseDiscussion key={selectedRow.breakId} breakId={selectedRow.breakId} onUpdated={reconciliation.applyCaseworkUpdate} relatedCases={reconciliation.lineageRows} />
                 {reconciliation.selectedDetail?.analysisText ? (
                   <div className="rounded-md border border-border/50 bg-secondary/20 px-3 py-2 text-xs leading-5 text-muted-foreground">
                     <span className="font-medium text-foreground">Analysis: </span>
@@ -645,9 +688,9 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
               <label>
                 Case status
                 <Select value={controls.queueStatus} onChange={(e) => controls.setQueueStatus(e.target.value as ReconciliationQueueStatus)}>
-                  {["all", "Open", "InReview", "Resolved", "Dismissed", "SignedOff"].map((status) => (
-                    <option key={status} value={status}>
-                      {status === "all" ? "All statuses" : status === "InReview" ? "In review" : status === "SignedOff" ? "Signed off" : status}
+                  {reconciliationStatusFilters.map((status) => (
+                    <option key={status} value={status} disabled={status === "Mine" && !operatorId}>
+                      {status === "all" ? "All statuses" : status === "Mine" ? "My open cases" : status === "Active" ? "Open and in review" : status === "InReview" ? "In review" : status === "SignedOff" ? "Signed off" : status}
                     </option>
                   ))}
                 </Select>
@@ -686,22 +729,31 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
                 workbenchId="accounting-reconciliation-breaks"
                 sourceKey={reconciliation.sourceRows?.map((item) => `${item.tenantId}:${item.companyId}:${item.fundAccountId}:${item.runId}`).filter((item, index, values) => values.indexOf(item) === index).sort().join("|") ?? "unverified"}
                 sourceDescription="Authorized reconciliation casework queue for the selected scope. Variance units and currency are retained only where supplied by the casework source."
-                completePopulation={Boolean(reconciliation.sourceRows) && !reconciliation.loadingText && !reconciliation.errorText}
+                completePopulation={complete && (controls.queueStatus !== "Mine" || !!operatorId)}
+                exportContext={{ "Case filter": controls.queueStatus, Search: controls.queueSearch, "Filtered handoff": handoff }}
                 filterState={{ search: controls.queueSearch, status: controls.queueStatus, sort: controls.queueSort }}
                 onRestoreFilters={(filters) => {
                   controls.setQueueSearch(filters.search ?? "");
-                  if (["all", "Open", "InReview", "Resolved", "Dismissed", "SignedOff"].includes(filters.status ?? "all")) controls.setQueueStatus((filters.status ?? "all") as ReconciliationQueueStatus);
+                  controls.setQueueStatus(reconciliationStatusFilters.find((status) => status === filters.status) ?? "all");
                   if (["default", "newest", "oldest", "severity"].includes(filters.sort ?? "default")) controls.setQueueSort((filters.sort ?? "default") as ReconciliationQueueSort);
                 }}
                 hiddenColumnIds={controls.hiddenColumns}
                 onHiddenColumnIdsChange={controls.setHiddenColumns}
                 columns={breakColumns.map((column) => column.id === "select" ? column : ({ ...column, exportValue: (row: ReconciliationBreakRowViewModel) => {
-                  const source = reconciliation.sourceRows?.find((item) => item.breakId === row.breakId);
+                  const source = sources.get(row.breakId);
                   switch (column.id) {
                     case "break": return source?.strategyName ?? row.strategyName;
                     case "category": return source?.category ?? row.financeLabel;
-                    case "variance": return source?.variance ?? null;
-                    case "owner": return source?.assigneeDisplayName ?? source?.assignedTo ?? null;
+                    case "variance": return source ? caseResidual(source) : null;
+                    case "owner": return source ? row.ownerLabel : null;
+                    case "age": return source?.ageBand ?? null;
+                    case "detected": return source?.detectedAt ?? null;
+                    case "unit": return source ? caseResidualUnit(source) : null;
+                    case "sla": return source?.slaState ?? null;
+                    case "slaDue": return source?.slaDueAt ?? null;
+                    case "followUp": return source?.followUpDueDate ?? null;
+                    case "caseId": return source?.breakId ?? null;
+                    case "account": return source?.fundAccountId ?? null;
                     case "updated": return source?.lastUpdatedAt ?? null;
                     case "source": return source?.lineage?.observationState ?? null;
                     case "status": return source?.status ?? row.status;
@@ -727,6 +779,15 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
             {triage.selectedIds.length === 0 && !triage.draft && !triage.message && !triage.receipt ? <ReconciliationBulkTriageBar triage={triage} visibleCount={visibleRows.length} /> : null}
             <div className="space-y-0.5">
               <p role="status" className="text-xs text-muted-foreground">{visibleRows.length} of {reconciliation.rows.length} loaded breaks</p>
+              {controls.queueStatus === "Mine" && !operatorId ? <p role="status">Sign in to view your open cases.</p> :
+                complete ? <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p aria-label="Filtered handoff summary" className="text-xs text-muted-foreground">Handoff · {handoff}</p>
+                  <Button type="button" size="sm" variant="outline" disabled={!openRows.length}
+                    disabledReason="No open or in-review cases match these filters."
+                    title="Download filtered open and in-review cases with elapsed hours, SLA and deadlines, including hidden columns."
+                    onClick={downloadHandoff}>Export handoff CSV</Button>
+                  {handoffError ? <p role="alert">The handoff could not be exported. Check case values and download permissions.</p> : null}
+                </div> : null}
               {sinceLastVisitLine ? <p className="text-xs text-muted-foreground">{sinceLastVisitLine}</p> : null}
             </div>
           </CardContent>
@@ -773,11 +834,13 @@ function AccountingValue({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function filterReconciliationRows(rows: ReconciliationBreakRowViewModel[], controls: Pick<ReconciliationQueueControls, "queueSearch" | "queueStatus" | "queueSort">) {
+export function filterReconciliationRows(rows: ReconciliationBreakRowViewModel[], controls: Pick<ReconciliationQueueControls, "queueSearch" | "queueStatus" | "queueSort">, operatorId?: string | null) {
   const query = controls.queueSearch.trim().toLocaleLowerCase();
   const filtered = rows.filter((row) => (
-    (controls.queueStatus === "all" || row.status === controls.queueStatus)
-    && (!query || [row.breakId, row.strategyName, row.financeLabel, row.ownerLabel, row.reason, row.fundAccountId, row.sourceReference, row.lineage?.lineageId]
+    (controls.queueStatus === "all" || row.status === controls.queueStatus
+      || (controls.queueStatus === "Active" && isOpenCase(row))
+      || (controls.queueStatus === "Mine" && operatorId && (row.assigneeId ?? row.assignedTo) === operatorId && isOpenCase(row)))
+    && (!query || [row.breakId, row.strategyName, row.financeLabel, row.ownerLabel, row.assigneeId, row.team, row.reason, row.fundAccountId, row.sourceReference, row.lineage?.lineageId]
       .some((value) => value?.toLocaleLowerCase().includes(query)))
   ));
   if (controls.queueSort === "oldest" || controls.queueSort === "newest") {

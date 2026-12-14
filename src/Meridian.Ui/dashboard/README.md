@@ -16,6 +16,11 @@ filter unresolved differences, inspect native amounts and source identifiers, co
 and reopen earlier investigations. Read-only users see retained reviews. Accounting case
 shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
+The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
+uses scoped case commands for assignment, review and sign-off. The Match page records settlement
+groups separately from the original statement evidence. Re-running the automatic matcher returns
+a comparison preview, while repairing a quarantined CSV creates the complete run.
+
 Data → Storage assurance distinguishes age previews from automatic writer capacity enforcement.
 A capacity receipt displays the host byte limit. An unavailable dependency source blocks both
 host checks. See [market-data disposal](../../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
