@@ -21,10 +21,16 @@ public sealed record LedgerBookPolicyRevisionRequest(
 /// <param name="LatestClosedPeriodEnd">End date of the book's latest soft- or hard-closed period, if any.</param>
 /// <param name="LatestPostingDate">Accounting date of the book's latest retained journal, if any.</param>
 /// <param name="LatestGovernedEffectiveFrom">Effective date of the book's latest governed revision, if any.</param>
+/// <param name="Today">
+/// The current UTC accounting date. A revision may not take effect after it: the book's current policy
+/// changes when the revision is saved, and posting producers stamp the current policy, so a future
+/// effective date would refuse every ordinary posting dated before it.
+/// </param>
 public sealed record LedgerBookPolicyRevisionContext(
     DateOnly? LatestClosedPeriodEnd,
     DateOnly? LatestPostingDate,
-    DateOnly? LatestGovernedEffectiveFrom);
+    DateOnly? LatestGovernedEffectiveFrom,
+    DateOnly? Today = null);
 
 /// <summary>Stores that can apply a governed, effective-dated ledger book policy revision.</summary>
 public interface ILedgerBookPolicyRevisionStore
@@ -61,6 +67,7 @@ public static class LedgerBookPolicyRevisionRules
     public const string StaleCode = "ledger-book.policy-revision-stale";
     public const string BackdatedCode = "ledger-book.policy-revision-backdated";
     public const string GovernedCode = "ledger-book.policy-revision-governed";
+    public const string FutureDatedCode = "ledger-book.policy-revision-future-dated";
 
     /// <summary>Refuses a revision that is incomplete, stale, a no-op, or would apply to history.</summary>
     public static void Validate(LedgerBookPolicyRevisionRequest request, LedgerBookRecord book, LedgerBookPolicyRevisionContext context)
@@ -89,6 +96,14 @@ public static class LedgerBookPolicyRevisionRules
 
         if (Same(request.PolicyId, book.AccountingPolicyId) && Same(request.PolicyVersion, book.AccountingPolicyVersion))
             throw Invalid("the requested policy is already the book's current policy");
+
+        if (context.Today is { } today && request.EffectiveFrom > today)
+        {
+            throw new LedgerBookValidationException(
+                $"{FutureDatedCode}: the revision would take effect on {request.EffectiveFrom:yyyy-MM-dd}, after today ({today:yyyy-MM-dd}). " +
+                "The book's current policy changes when the revision is saved and posting producers stamp the current policy, so a " +
+                "future effective date would refuse every posting dated before it. Revise the policy on or after its effective date.");
+        }
 
         if (context.LatestClosedPeriodEnd is { } closedEnd && request.EffectiveFrom <= closedEnd)
         {

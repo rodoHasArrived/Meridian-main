@@ -168,6 +168,14 @@ public static class LedgerBookIdentityRules
         return changes;
     }
 
+    /// <summary>Whether the proposed save changes the book's accounting policy id or version.</summary>
+    public static bool PolicyDiffers(LedgerBookRecord existing, LedgerBookRecord proposed)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        ArgumentNullException.ThrowIfNull(proposed);
+        return PolicyChanged(existing, proposed);
+    }
+
     private static bool PolicyChanged(LedgerBookRecord existing, LedgerBookRecord proposed)
         => !string.Equals(existing.AccountingPolicyId?.Trim(), proposed.AccountingPolicyId?.Trim(), StringComparison.Ordinal)
            || !string.Equals(existing.AccountingPolicyVersion?.Trim(), proposed.AccountingPolicyVersion?.Trim(), StringComparison.Ordinal);

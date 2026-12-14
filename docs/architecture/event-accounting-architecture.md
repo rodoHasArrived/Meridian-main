@@ -123,7 +123,9 @@ accounting-policy id and version, periods, close status and postings.
   the new policy, the first accounting date it governs, and a reason; the actor is the authenticated
   caller. `LedgerBookPolicyRevisionRules` refuses an effective date on or before the end of the book's
   latest closed period, on or before the date of any posting the book already holds, or not after the
-  previous governed revision (`ledger-book.policy-revision-backdated`), so closed periods and retained
+  previous governed revision (`ledger-book.policy-revision-backdated`), and an effective date after today
+  (`ledger-book.policy-revision-future-dated`, because the current policy changes on save and posting
+  producers stamp the current policy, so a future date would refuse every posting before it), so closed periods and retained
   postings keep the methodology they were made under and nothing is restated. Migration `V_ledger_092`
   adds `effective_from`, `revised_by` and `revision_reason` to `ledger_book_identity_revisions`; older
   rows keep nulls (never inferred). At posting, a journal must carry the policy **in force on its

@@ -32,7 +32,10 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookIdentityHist
             ? 0L
             : await CountLedgerBookJournalsAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false);
         var identityChange = LedgerBookIdentityRules.Classify(retainedBook, book, retainedJournalCount);
-        if (identityChange == LedgerBookIdentityChangeKind.PolicyRevised
+        // Checked on the policy fields themselves, not the classification: a save that also changes a
+        // frozen field is classified IdentityRevised, and must not slip a policy change past the guard.
+        if (retainedBook is not null
+            && LedgerBookIdentityRules.PolicyDiffers(retainedBook, book)
             && (await LoadGovernedPolicyRevisionsAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false)).Count > 0)
         {
             throw new LedgerBookValidationException(
