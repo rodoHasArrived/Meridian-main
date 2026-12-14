@@ -17,6 +17,16 @@ const OPERATING_SCOPE_STORAGE_FIELDS = [
 
 type OperatingScopeStorageField = typeof OPERATING_SCOPE_STORAGE_FIELDS[number];
 
+/** A cleared tab is a deliberate choice, even when an operator default also exists. */
+export function hasExplicitlyClearedOperatingScope(): boolean {
+  return typeof window !== "undefined" && readStorageItem(() => window.sessionStorage) === "{}";
+}
+
+/** Replace the entire period when a link specifies any part of a window. */
+export function hasOperatingScopeWindow(scope: AppShellOperatingScopeInput): boolean {
+  return Boolean(scope.from || scope.to || scope.date || scope.asOf);
+}
+
 /**
  * The operating scope is per tab (Phase 1, P2 step 1). Each tab keeps its own scope in
  * sessionStorage, so two tabs on different funds no longer overwrite each other. localStorage keeps
@@ -102,6 +112,7 @@ export function mergeOperatingScopes(
   storedScope: AppShellOperatingScopeInput,
   routeScope: AppShellOperatingScopeInput
 ): AppShellOperatingScopeInput {
+  const period = hasOperatingScopeWindow(routeScope) ? routeScope : storedScope;
   return compactOperatingScope({
     entityId: routeScope.entityId ?? storedScope.entityId ?? null,
     fundId: routeScope.fundId ?? storedScope.fundId ?? null,
@@ -109,10 +120,10 @@ export function mergeOperatingScopes(
     fundAccountId: routeScope.fundAccountId ?? storedScope.fundAccountId ?? null,
     runId: routeScope.runId ?? storedScope.runId ?? null,
     provider: routeScope.provider ?? storedScope.provider ?? null,
-    from: routeScope.from ?? storedScope.from ?? null,
-    to: routeScope.to ?? storedScope.to ?? null,
-    date: routeScope.date ?? storedScope.date ?? null,
-    asOf: routeScope.asOf ?? storedScope.asOf ?? null
+    from: period.from,
+    to: period.to,
+    date: period.date,
+    asOf: period.asOf
   });
 }
 
