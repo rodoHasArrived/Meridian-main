@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -49,7 +50,10 @@ public sealed record StrategyBuilderResearchRun(
     ComposedTradeStatistics? TradeStatistics = null,
     string? Error = null,
     StrategyBuilderReturnStatistics? ReturnStatistics = null,
-    IReadOnlyList<string>? Warnings = null);
+    IReadOnlyList<string>? Warnings = null)
+{
+    internal ResearchWorkingSetEvidence? WorkingSet { get; init; }
+}
 
 /// <summary>Which returns a run's statistics were measured on.</summary>
 public enum StrategyBuilderReturnBasis
@@ -248,7 +252,12 @@ public sealed record StrategyBuilderWalkForwardResponse(
     double? MeanTrainObjective = null,
     double? MeanTestObjective = null,
     IReadOnlyList<string>? Warnings = null,
-    string? Error = null);
+    string? Error = null)
+{
+    /// <summary>Absent for earlier studies and unsuccessful requests.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderWalkForwardDiagnostics? Diagnostics { get; init; }
+}
 
 /// <summary>Reruns one backtest at several slippage levels.</summary>
 /// <param name="Backtest">The run to stress.</param>

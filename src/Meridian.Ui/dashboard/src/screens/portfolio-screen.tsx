@@ -20,7 +20,6 @@ import { PositionValueGraphic } from "@/components/meridian/position-value-graph
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { buildFreshnessChipViewModel, freshnessInputFromLifecycle } from "@/components/ui/freshness-chip.view-model";
 import type { RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import {
   FinancialRecordExplorerShell
@@ -97,6 +96,7 @@ import { worstMetricFreshness } from "@/lib/metric-trust";
 import { resolveFigureEvidence, useWorkspaceFigureContext } from "@/lib/workspace-figure-context";
 import { FigureDifferenceNote } from "@/components/meridian/figure-difference-note";
 import { buildPositionSourceDifferences, buildPortfolioFigureDifferenceNote } from "@/screens/portfolio-screen.figure-differences";
+import { readTradingPositions } from "@/lib/trading-book-availability";
 import { describeBrokerageHouseholdSource, describeBrokerageSessionSource, describeLiveHoldingsSource, describeRetainedRunSource, positionSourceAttributes } from "@/lib/position-source";
 import { withPortfolioMarkEvidence } from "@/screens/portfolio-screen.headline-evidence";
 import { toSeverity } from "@/design-system/status-styles";
@@ -706,23 +706,6 @@ function PortfolioScreenContent({
     vm.selectAdjacentBrokerageAccount(command);
   }
 
-  const hasRefreshEvidence = Boolean(
-    refreshStatus && (refreshStatus.lastSucceededAt || refreshStatus.inFlight || refreshStatus.phase === "failed")
-  );
-  const freshnessVm = hasRefreshEvidence && refreshStatus
-    ? buildFreshnessChipViewModel({
-        ...freshnessInputFromLifecycle(refreshStatus, PORTFOLIO_FRESHNESS_BUDGET_MS, "Portfolio workspace"),
-        now: Date.now()
-      })
-    : showBrokerageSync && brokeragePortfolio?.asOf
-      ? buildFreshnessChipViewModel({
-          timestamp: brokeragePortfolio.asOf,
-          staleBudgetMs: PORTFOLIO_FRESHNESS_BUDGET_MS,
-          now: Date.now(),
-          label: "Brokerage portfolio snapshot",
-          detail: "Latest brokerage portfolio snapshot"
-        })
-      : null;
   // The shell records reloads per payload. Outside the shell use the Portfolio poll.
   // A failed or overdue reload can lower confidence. Its time never dates an amount.
   const headlineFigures = resolveFigureEvidence(figureContext, "portfolio");
@@ -750,15 +733,23 @@ function PortfolioScreenContent({
     metric.id === "portfolio-total-exposure" && metric.freshness === "fresh"
   )?.financialValue;
   const headlineFreshness = worstMetricFreshness(headlineMetrics);
+  // A refresh can establish a failed or overdue read, but it cannot date a valuation.
+  const observations = headlineMetrics.filter(metric => metric.id !== "portfolio-open-positions")
+    .map(metric => metric.financialValue?.observedAtUtc);
+  const observedTimes = observations.filter((value): value is string => !!value && Number.isFinite(Date.parse(value)));
+  const allObserved = observedTimes.length > 0 && observedTimes.length === observations.length;
+  const earliest = allObserved ? observedTimes.reduce((a, b) => Date.parse(a) <= Date.parse(b) ? a : b) : null;
   const freshnessTone: OperationalTrustTone = !hasLiveFigures || (headlineRefreshFailed && refreshStatus?.phase === "failed") ? "blocked"
-    : headlineFreshness === "stale" || freshnessVm?.state === "aging" ? "review"
-    : headlineFreshness === "unverified" || freshnessVm?.state !== "fresh" ? "unknown" : "ready";
+    : headlineFreshness === "stale" ? "review"
+    : headlineFreshness === "unverified" || !earliest ? "unknown" : "ready";
   const freshnessLabel = headlineFreshness === "stale" ? "Data stale"
-    : headlineFreshness === "unverified" ? "Freshness unknown"
-    : hasRefreshEvidence && freshnessVm ? `Last refresh · ${freshnessVm.text}` : "See figure observations";
+    : headlineFreshness === "unverified" || !earliest ? "Freshness unknown"
+    : `Observed ${formatDateTime(earliest)}`;
   const freshnessDetail = !hasLiveFigures ? "No Portfolio observations were supplied."
     : headlineRefreshFailed ? "The latest refresh did not complete. Last loaded figures are shown."
-    : freshnessVm?.title ?? "Observation times and valuation coverage are stated per figure.";
+    : showBrokerageSync && brokeragePortfolio?.asOf ? `Latest brokerage portfolio snapshot · ${formatDateTime(brokeragePortfolio.asOf)}`
+    : earliest && headlineFreshness === "fresh" ? "Earliest observation among the displayed amounts."
+    : "Observation times and valuation coverage are stated per figure.";
   const registryIdsByLegacyId: Record<string, KpiId> = {
     "portfolio-total-exposure": "portfolio.total-exposure",
     "portfolio-unrealized-pnl": "portfolio.unrealized-pnl",
@@ -779,10 +770,11 @@ function PortfolioScreenContent({
     "portfolio.retained-records": retainedKpiContext
   };
   const sessionSource = describeBrokerageSessionSource(trading?.brokerage);
+  const sessionPositions = readTradingPositions(trading);
   const positionSourceDescriptor = retainedSource ? describeRetainedRunSource(retainedRunId, retainedAsOf) : liveSource;
   const positionSourceDifferences = showBrokerageSync || retainedSource
     ? []
-    : buildPositionSourceDifferences({ holdings: portfolio?.positions, session: trading?.positions, sessionLabel: sessionSource.label });
+    : buildPositionSourceDifferences({ holdings: portfolio?.positions, session: sessionPositions, sessionLabel: sessionSource.label });
   const compareSourcesRequested = location.hash === "#compare-sources";
   const figureDifferenceNote = showBrokerageSync
     ? null
@@ -927,7 +919,7 @@ function PortfolioScreenContent({
       )}
       {showOverview || showAttribution ? (
         <TechnicalDetails id="compare-sources" label="Compare position sources" open={compareSourcesRequested || undefined}>
-          <p className="text-xs leading-5 text-muted-foreground">{hasLiveFigures ? `${liveSource.label}.` : "Live holdings are unavailable."} Trading shows the {sessionSource.label.charAt(0).toLowerCase()}{sessionSource.label.slice(1)} for the selected account, so the same symbol can read differently there.</p>
+          <p className="text-xs leading-5 text-muted-foreground">{hasLiveFigures ? `${liveSource.label}.` : "Live holdings are unavailable."} {sessionPositions ? `Trading shows the ${sessionSource.label.charAt(0).toLowerCase()}${sessionSource.label.slice(1)} for the selected account, so the same symbol can read differently there.` : "Trading positions are unavailable for comparison."}</p>
           {positionSourceDifferences.length ? (
             <ul className="mt-2 space-y-1 text-xs leading-5 text-foreground" aria-label="Why these differ" data-testid="position-source-differences">
               {positionSourceDifferences.map((difference) => <li key={difference}>{difference}</li>)}

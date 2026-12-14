@@ -334,6 +334,10 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
 
             return data ?? [];
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch
         {
             return Array.Empty<FinnhubEarning>();
@@ -364,6 +368,10 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             return DeserializeResponse<FinnhubCompanyProfile>(json, symbol);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {

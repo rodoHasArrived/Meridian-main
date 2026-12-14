@@ -84,6 +84,7 @@ function buildOperatorFocusCandidateFromWorkItem(
   const actionLabel = actionLabelForOperatorWorkItem(item);
   return buildOperatorFocusCandidate({
     id: `work-item:${item.workItemId}`,
+    signoffStatus: item.signoffStatus,
     label: item.label,
     detail: item.detail,
     route,

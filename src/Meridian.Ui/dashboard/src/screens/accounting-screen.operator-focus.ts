@@ -114,6 +114,7 @@ function buildOperatorFocusCandidateFromBreak(
 
   return buildOperatorFocusCandidate({
     id: `break:${item.breakId}`,
+    signoffStatus: item.signoffStatus,
     label: financeBreakLabel(item.category),
     detail: item.recommendedAction ?? item.explainabilitySummary ?? item.reason,
     route: normalizeLocalWorkstationRoute(item.routingTarget) ?? WORKSTATION_ROUTE_CATALOG.accountingReconciliation,

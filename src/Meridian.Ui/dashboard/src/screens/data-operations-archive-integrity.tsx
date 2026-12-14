@@ -3,7 +3,8 @@
  *
  * Tier migration records the verified content hash of each partition it archives. This section
  * asks the host to re-hash the archived copies and shows which still match, which changed or went
- * missing, and which migrations failed. It is read-only: nothing is moved, deleted or repaired.
+ * missing, and which migrations failed. The check is read-only. A verified archive whose original is
+ * gone offers a separate retrieval preview and an authorized copy back (never an overwrite or move).
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -13,6 +14,8 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { ApiError } from "@/lib/api-errors";
 import { formatTimestamp as formatDisplayTimestamp } from "@/lib/format";
 import { getMarketDataArchiveIntegrity } from "@/lib/api/market-data-lifecycle.api";
+import { ArchiveRetrievalControl } from "@/screens/data-operations-archive-retrieval";
+import { canOfferArchiveRetrieval } from "@/screens/data-operations-archive-retrieval.view-model";
 import {
   archiveIntegrityStatusLabel,
   archiveIntegrityStatusTone,
@@ -56,7 +59,8 @@ export function ArchiveIntegritySection() {
           <p className="text-xs text-muted-foreground">
             When tier migration archives a partition it records a hash of the data it verified. Checking re-reads each
             archived copy and compares. A match shows the archive holds what was archived; it does not show the original
-            observations were correct. Nothing here moves, deletes or repairs data.
+            observations were correct. Checking moves, deletes and repairs nothing; a verified archive whose original is
+            gone can be copied back after a preview, and the archive is kept.
           </p>
         </div>
         <Button type="button" size="sm" variant="outline" disabled={checking} onClick={() => void check()}>
@@ -92,6 +96,9 @@ export function ArchiveIntegritySection() {
                   >
                     {item.explanation}
                   </div>
+                  {canOfferArchiveRetrieval(item) ? (
+                    <ArchiveRetrievalControl logicalPath={item.logicalPath} />
+                  ) : null}
                 </li>
               ))}
             </ul>

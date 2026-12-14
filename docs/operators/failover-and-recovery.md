@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-14
 
 This page is the canonical operator guide for Meridian recovery posture and failover response.
 
@@ -75,9 +75,10 @@ preflight above) writes no receipt. Every mode also needs a commit identity: wit
 `-SourceCommit`, `GITHUB_SHA` or a git checkout, the run fails (see
 [Recovery Drill And Objectives](#recovery-drill-and-objectives)).
 
-The checks below run at different stages. A fresh drill can publish a backup and apply retention
-before the restore step checks `-AllowDatabaseOverwrite`. Verify the source and both targets before
-starting the drill.
+Restore and drill target checks (the last four rows below) run first, before any backup, archive
+verification, PostgreSQL call or file-system change; a refused run leaves only its failed receipt.
+The other checks run when their step starts, so a fresh drill can still publish a backup and apply
+retention before a later step fails. Verify the source and both targets before starting a drill.
 
 | Refusal | Why |
 | --- | --- |
@@ -86,8 +87,10 @@ starting the drill.
 | `-Mode Backup` with `-BackupPath` | Backup always creates a new archive. |
 | `-Mode Restore` without `-BackupPath` | Restore needs a named archive. |
 | `-Mode Restore` with `-LastVerifiedRecoverablePointAtUtc` or `-RecoverablePointEvidence` | Recoverable-point assertions belong to the backup that created the archive. |
-| `-Mode Drill` without both `-RestoreConnectionString` and `-RestoreDataRoot` | Drill mode requires explicit targets. It does not check that they differ from the source. |
 | Restore or drill without `-AllowDatabaseOverwrite` | `pg_restore` runs with `--clean`. |
+| Restore or drill without both `-RestoreConnectionString` and `-RestoreDataRoot` (unless Restore uses `-RestoreInPlace`) | A forgotten target must not mean "restore over the source". |
+| A target database with the source's host, port and database name, or a target data root that equals, contains or sits inside the source data root (symbolic links followed) | The target would be the source. The database check is lexical: it treats `localhost`, `127.0.0.1` and `::1` as one host, but cannot see other aliases of the same server. |
+| `-RestoreInPlace` outside Restore mode, or together with either restore target | In-place restore replaces both targets; a drill never restores over its source. |
 
 ## Backup
 
@@ -126,14 +129,19 @@ unproven.
 Restore into a clean, dedicated database and an empty data root first. The database overwrite switch
 is deliberately mandatory.
 
-> **Warning: Restore falls back to the source.** In `-Mode Restore`, an omitted
-> `-RestoreConnectionString` means the script restores into the database named by
-> `-ConnectionString`, and an omitted `-RestoreDataRoot` means it extracts into `-DataRoot`.
-> `pg_restore` runs with `--clean --if-exists`, so with `-AllowDatabaseOverwrite` that replaces the
-> source database's objects. Always pass both restore targets unless replacing the live unit is the
-> intended, approved action. In drill mode, independently confirm the target database and data
-> directory are isolated from the source. Different connection strings can identify the same
-> database, and different paths can resolve to the same directory.
+Restore needs both `-RestoreConnectionString` and `-RestoreDataRoot`, and refuses targets that name
+the source database or overlap the source data root (see the refusal table above). The script
+checks names, not servers: a DNS alias, another address or a socket path for the source server is
+not detected, so confirm that the target database and data directory are isolated from the source
+before every restore or drill.
+
+> **Restoring over the live unit.** When replacing the source database and data root is the
+> intended, approved action (for example, rebuilding the same workstation after loss), pass
+> `-RestoreInPlace` instead of the two targets, with `-AllowDatabaseOverwrite` and, for a non-empty
+> data root, `-AllowDataOverwrite`. `pg_restore` then runs with `--clean --if-exists` against the
+> database named by `-ConnectionString`, the current data root moves to a
+> `<DataRoot>.pre-restore-<UTC stamp>` quarantine, and the receipt records `restoreInPlace: true`.
+> Before 2026-12-14 an omitted target silently fell back to the source in this way.
 
 The target database must already exist; the script does not create it. After `pg_restore`, the
 script's only database check is `SELECT 1`. The business checks after the example below are the

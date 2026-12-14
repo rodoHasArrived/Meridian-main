@@ -11,6 +11,7 @@ import type {
   StrategyBuilderResearchRun,
   StrategyBuilderSelectionEvidence,
   StrategyBuilderSweepResponse,
+  StrategyBuilderWalkForwardObservation,
   StrategyBuilderWalkForwardResponse,
   StrategyDefinition
 } from "@/types";
@@ -456,6 +457,7 @@ export function buildSweepGrid(rows: readonly SweepRow[]): SweepGrid | null {
 // --- Walk-forward results ---
 
 export interface WalkForwardRow {
+  observation?: StrategyBuilderWalkForwardObservation;
   id: string;
   /** Position in the walk, from 1. */
   position: number;
@@ -472,7 +474,43 @@ export interface WalkForwardRow {
   error: string | null;
 }
 
-export function buildWalkForwardRows(response: Pick<StrategyBuilderWalkForwardResponse, "windows">): WalkForwardRow[] {
+export const reviewAmount = (value: number | null | undefined) => formatNumber(value, {
+  signed: true, minimumFractionDigits: 2, maximumFractionDigits: 6,
+  notation: value && Math.abs(value) < 0.000001 ? "scientific" : "standard"
+});
+
+export const windowStatus: Record<StrategyBuilderWalkForwardObservation["status"], string> = {
+  NoSelection: "No training selection",
+  TestFailed: "Test failed",
+  NoTradingDays: "No trading days",
+  MissingBaseline: "Rules-off baseline missing",
+  Measured: "Measured"
+};
+
+/** Prefer the same observed scores as the saved evidence. Full runs also carry trade counts and error details. */
+export function buildWalkForwardRows(response: Pick<StrategyBuilderWalkForwardResponse, "windows" | "diagnostics">): WalkForwardRow[] {
+  if (response.diagnostics) {
+    const runs = new Map(response.windows?.map((run) => [run.index, run]));
+    return response.diagnostics.windows.map((observation) => {
+      const run = runs.get(observation.index);
+      return {
+        observation,
+        id: `window-${observation.index}`,
+        position: observation.index + 1,
+        trainFrom: observation.trainFrom,
+        trainTo: observation.trainTo,
+        testFrom: observation.testFrom,
+        testTo: observation.testTo,
+        parameters: observation.selectedParameters,
+        trainObjective: observation.trainObjective,
+        testObjective: observation.testObjective,
+        testRuleContribution: observation.ruleContribution,
+        testTrades: observation.tradingDays ? run?.test?.tradeStatistics?.closedTrades ?? null : null,
+        trainRunsFailed: observation.trainRunsFailed,
+        error: run?.error?.trim() || run?.test?.error?.trim() || null
+      };
+    });
+  }
   return (response.windows ?? []).map((window, index) => {
     const test = readRunFigures(window.test);
     return {

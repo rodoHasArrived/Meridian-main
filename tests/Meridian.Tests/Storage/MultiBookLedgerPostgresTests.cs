@@ -267,6 +267,34 @@ public sealed class MultiBookLedgerPostgresTests
         second.ContentHash.Should().Be(first.ContentHash, "the same retained population reproduces the same result");
     }
 
+    // Read-only duplicate audit: one source event posted under two aggregates in one book is reported;
+    // the same event posted once per book is not.
+    [LedgerDatabaseFact]
+    public async Task SourceEventDuplicateAudit_ReportsCrossAggregateDuplicatesInABook_NotOnePostingPerBook()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var shared = Guid.NewGuid();
+        var duplicated = Guid.NewGuid();
+        var loanAggregate = Guid.NewGuid();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, shared, 100m));
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, shared, 100m));
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, duplicated, 10m));
+        // A second posting of the same event under another aggregate, as a loan-scoped path would make.
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, duplicated, 10m, idempotencySuffix: "loan")
+            with
+        { AggregateId = loanAggregate });
+
+        var primary = await fixture.Store.ListBookSourceEventDuplicatesAsync(fixture.Primary.LedgerBookId);
+        var gaap = await fixture.Store.ListBookSourceEventDuplicatesAsync(fixture.Gaap.LedgerBookId);
+
+        var group = primary.Should().ContainSingle("the shared event appears once in each book").Subject;
+        group.SourceEventId.Should().Be(duplicated);
+        group.Kind.Should().Be(LedgerSourceEventDuplicateKind.MultipleOriginatingAcrossAggregates);
+        group.AggregateIds.Should().BeEquivalentTo([fixture.Primary.LedgerBookId, loanAggregate]);
+        group.JournalEntryIds.Should().HaveCount(2);
+        gaap.Should().BeEmpty();
+    }
+
     [LedgerDatabaseFact]
     public async Task Coverage_ForAnotherTenant_IsRefused_AndARequiredBookOfAnotherEntityIsRejected()
     {
@@ -351,7 +379,7 @@ public sealed class MultiBookLedgerPostgresTests
 
         /// <summary>A book-specific posting: the book is its own aggregate, so idempotency is book-scoped.</summary>
         public LedgerJournalEntryWrite Write(LedgerBookRecord book, LedgerAccountingPeriod period, Guid sourceEvent,
-            decimal amount, LedgerAccount? credit = null)
+            decimal amount, LedgerAccount? credit = null, string? idempotencySuffix = null)
         {
             var id = Guid.NewGuid();
             var dimensions = new LedgerLineDimensionSet(EntityId: EntityId.ToString("D"), BookId: book.LedgerBookId.ToString("D"));
@@ -362,7 +390,7 @@ public sealed class MultiBookLedgerPostgresTests
                 new JournalEntryMetadata
                 {
                     EffectiveDate = new(2026, 6, 15),
-                    IdempotencyKey = $"multibook:{book.LedgerBookId:D}:{sourceEvent:D}"
+                    IdempotencyKey = $"multibook:{book.LedgerBookId:D}:{sourceEvent:D}{idempotencySuffix}"
                 });
             return new(journal, book.LedgerBookId, period.PeriodId, AccountingBasis: book.AccountingBasis,
                 AccountingPolicyId: book.AccountingPolicyId, AccountingPolicyVersion: "synthetic-v1",
