@@ -190,7 +190,7 @@ and what the retained audit trail recorded. They use the same session client, cr
 |---|---|---|
 | What needs attention now (the list Today shows) | `get_operator_inbox` | none (`fundAccountId` optional) |
 | What this installation can do, why a capability is unavailable, and what to configure next (the Setup Assistant on Settings) | `get_setup_readiness` | none |
-| Which workstation feature switches are on, and which surfaces actually read each one (a switch no surface reads changes nothing when off) | `get_feature_capabilities` | none |
+| Which workstation feature switches are on, which surfaces honour each one, the desktop pages each hides and the setup readiness it depends on (a switch no surface reads changes nothing when off) | `get_feature_capabilities` | none |
 | Which reconciliation breaks are open, for whom, how large | `list_reconciliation_breaks` | none (`status`, `fundAccountId`, `ledgerBookId`, `team`, `assignee`, `counterparty` optional) |
 | One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` |
 | Who assigned, reviewed, resolved or reopened a break, and why | `get_reconciliation_break_history` | `breakId` |
@@ -199,6 +199,19 @@ and what the retained audit trail recorded. They use the same session client, cr
 | A security's classification and economic definition in force | `get_security_master_record` | `securityId` |
 | Whether a security's terms changed, when and by whom | `get_security_master_history` | `securityId` (`take` optional) |
 | What the retained audit trail recorded for an order, object, actor or window | `search_audit_trail` | none (`searchText`, `orderId`, `objectKind`, `objectId`, `actor`, `runId`, `fromUtc`, `toUtc`, `limit` optional) |
+
+#### Capability tool routing
+
+`CapabilityTools` answer "can Meridian do this here, now?" before an assistant proposes an action.
+They read through the same allowlist and operator session as the operations tools and follow the
+same rules below.
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which order types, time in force and session, fractional and short-sale terms the routed gateway accepts, and which of them admission refuses on (the order ticket's terms panel) | `get_execution_order_terms` | none |
+| Which execution gateway is selected and whether the broker is actually connected, not just configured | `get_execution_gateway_health` | none |
+| Which provider family implements streaming, history, search, corporate actions, options or brokerage for an instrument type (implementation support, not configuration or entitlement) | `get_provider_capability_matrix` | none (needs ManageProviders) |
+| Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId`, `entity`, `assetClass` optional) |
 
 Behavior an assistant can rely on:
 

@@ -263,6 +263,27 @@ describe("MarketDataRetentionSafety", () => {
     expect(within(released).getByText(/Released by controller/)).toHaveTextContent("Audit closed");
   });
 
+  it("distinguishes a writer capacity limit from an age rule in the same receipt log", async () => {
+    primeReads();
+    api.getMarketDataDispositionReceipts.mockResolvedValue({
+      ...receiptLog,
+      receipts: [
+        {
+          ...receiptLog.receipts[0],
+          policy: { retentionDays: 0, maxTotalBytes: 4097, authority: "HostConfiguration", explanation: "" }
+        },
+        receiptLog.receipts[1]
+      ]
+    });
+    renderPanel();
+
+    const receipts = within(await screen.findByLabelText("Retained disposal receipts"));
+    expect(receipts.getByText(/Storage limit of 4,097 bytes · Host configuration/)).toBeInTheDocument();
+    expect(receipts.getByText(/365 days · Built-in fallback/)).toBeInTheDocument();
+    expect(receipts.queryByText(/0 days/)).not.toBeInTheDocument();
+    expect(screen.getByText(/The host checks any storage limit separately/)).toBeInTheDocument();
+  });
+
   it("flags an intent receipt without an outcome and lists each deleted file with its hash", async () => {
     const user = userEvent.setup();
     primeReads();

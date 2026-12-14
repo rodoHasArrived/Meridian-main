@@ -8,11 +8,13 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import {
   reconciliationStatementRunBreaksEndpoint,
+  reconciliationStatementRunManualMatchEndpoint,
   reconciliationStatementRunReconcileEndpoint,
   reconciliationStatementRunValidationEndpoint
 } from "@/lib/workstation-endpoints";
 import type {
   StatementRunBreak,
+  StatementManualMatchWorkspace,
   StatementRunReconcileAcknowledgement,
   StatementRunReconcileRequest,
   StatementRunValidation
@@ -40,6 +42,16 @@ export function reconcileStatementRun(
   return apiPostJson<StatementRunReconcileAcknowledgement>(
     reconciliationStatementRunReconcileEndpoint(runId),
     request,
-    options
+    { ...options, allowDevelopmentFallback: false }
   );
+}
+
+export function getStatementManualMatch(runId: string, signal: AbortSignal) {
+  return apiGetJson<StatementManualMatchWorkspace>(reconciliationStatementRunManualMatchEndpoint(runId),
+    { signal, allowDevelopmentFallback: false });
+}
+
+export function recordStatementManualMatch(runId: string, selection: { breakId: string; version: number }[], reason: string) {
+  return apiPostJson<StatementManualMatchWorkspace>(reconciliationStatementRunManualMatchEndpoint(runId),
+    { selection, reason }, { allowDevelopmentFallback: false });
 }

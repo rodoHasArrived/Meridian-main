@@ -351,11 +351,14 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         var trimmedQuery = request.Query.Trim();
         var useFts = trimmedQuery.Length >= 2;
 
+        // Read metadata in the same statement snapshot as ranking and pagination.
+        const string summaryColumns = "security_id, asset_class, status, display_name, primary_identifier_kind, primary_identifier_value, currency, version";
+
         // Use full-text search when the query is long enough for meaningful tokenisation.
         // The ILIKE fallback catches short identifiers (e.g. "GE", "T") that tsvector skips.
         command.CommandText = request.PrefixOnly
             ? $"""
-               select security_id
+               select {summaryColumns}
                from {Qualified("securities")}
                where (security_id::text = @exact_id
                    or lower(primary_identifier_value) = lower(@query)
@@ -374,19 +377,18 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                """
             : useFts
             ? $"""
-               select security_id,
-                      ts_rank(search_vector, plainto_tsquery('simple', @query)) as rank
+               select {summaryColumns}
                from {Qualified("securities")}
                where (
                    search_vector @@ plainto_tsquery('simple', @query)
                    or display_name ilike @pattern
                    or primary_identifier_value ilike @pattern)
                  and (@active_only = false or status = 'Active')
-               order by rank desc, display_name, security_id
+               order by ts_rank(search_vector, plainto_tsquery('simple', @query)) desc, display_name, security_id
                limit @take offset @skip;
                """
             : $"""
-               select security_id, 0::float4 as rank
+               select {summaryColumns}
                from {Qualified("securities")}
                where (
                    display_name ilike @pattern
@@ -409,23 +411,18 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         command.Parameters.AddWithValue("take", request.Take);
         command.Parameters.AddWithValue("skip", request.Skip);
 
-        var ids = new List<Guid>();
-        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        var results = new List<SecuritySummaryDto>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                ids.Add(reader.GetGuid(0));
-            }
-        }
-
-        var results = new List<SecuritySummaryDto>(ids.Count);
-        foreach (var id in ids)
-        {
-            var projection = await GetProjectionCoreAsync(connection, id, ct).ConfigureAwait(false);
-            if (projection is not null)
-            {
-                results.Add(SecurityMasterDbMapper.ToSummary(projection));
-            }
+            results.Add(new SecuritySummaryDto(
+                reader.GetGuid(0),
+                reader.GetString(1),
+                SecurityMasterEnumReads.ParseOrFallback(reader.GetString(2), SecurityStatusDto.Unknown),
+                reader.GetString(3),
+                $"{reader.GetString(4)}:{reader.GetString(5)}",
+                reader.GetString(6),
+                reader.GetInt64(7)));
         }
 
         return results;

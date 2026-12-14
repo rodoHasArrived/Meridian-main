@@ -250,6 +250,8 @@ public static partial class WorkstationEndpoints
         .Produces(501)
         .RequireWorkstationTenantCompanyScope();
 
+        MapStatementManualMatchEndpoints(group, jsonOptions);
+
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationStatementRunReconcile), async (
             string runId,
             StatementRunReconcileRequestDto request,
@@ -280,8 +282,14 @@ public static partial class WorkstationEndpoints
             var detail = await service
                 .ReconcileStatementRunAsync(runId, trustedRequest, accessScope, context.RequestAborted)
                 .ConfigureAwait(false);
-            return detail is null ? Results.NotFound() : Results.Json(detail, jsonOptions);
+            if (detail is null)
+                return Results.NotFound();
+            if (detail.MatchingPreview is null)
+                return Results.Problem("Re-running matching requires a completed run, verified canonical rows and current ledger observations.",
+                    statusCode: StatusCodes.Status409Conflict);
+            return Results.Json(detail, jsonOptions);
         })
+        .Produces(409)
         .WithName("ReconcileStatementRun").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
         .Produces<StatementRunDto>(200)
         .Produces(401)
@@ -427,7 +435,13 @@ public static partial class WorkstationEndpoints
             }
 
             var item = await repository.GetByIdAsync(queueScope, breakId, context.RequestAborted).ConfigureAwait(false);
-            return item is null ? Results.NotFound() : Results.Json(ProjectCaseCommandAvailability(item, context), jsonOptions);
+            if (item is null)
+                return Results.NotFound();
+
+            var detail = await WithAdjustmentReviewAsync(ProjectCaseCommandAvailability(item, context), context).ConfigureAwait(false);
+            if (detail.PermittedCommands?.Any(command => command.Action == "Assign" && command.Enabled) == true)
+                detail = detail with { AssignmentOperators = ReconciliationAssignmentOperators(context, queueScope) };
+            return Results.Json(detail, jsonOptions);
         })
         .WithName("GetReconciliationBreakQueueItem").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)
         .Produces<ReconciliationBreakQueueItem>(200)
@@ -518,7 +532,7 @@ public static partial class WorkstationEndpoints
                 AssignedTo = reviewActor,
                 ReviewedBy = reviewActor
             }, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(ToReconciliationCaseworkOperationResult(transition), jsonOptions);
+            return Results.Json(ToReconciliationCaseworkOperationResult(transition, context), jsonOptions);
         })
         .WithName("ReviewReconciliationBreak").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
         .Produces<ReconciliationCaseworkOperationResult>(200)
@@ -562,7 +576,7 @@ public static partial class WorkstationEndpoints
             // journal is still unposted is held here exactly as the casework Resolve and SignOff
             // actions hold it. Dismissing makes no such claim and is not held.
             if (request.Status == ReconciliationBreakQueueStatus.Resolved &&
-                await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted).ConfigureAwait(false) is { } adjustmentBlocker)
+                await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted, request.ResolutionCode, checkPostingEvidence: true).ConfigureAwait(false) is { } adjustmentBlocker)
             {
                 return ApiProblemDetails.Conflict(context, adjustmentBlocker);
             }
@@ -582,7 +596,7 @@ public static partial class WorkstationEndpoints
                         ActionOrigin = EndpointAuthorization.DeriveActionOriginFromPrincipal(context)
                     },
                     context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(ToReconciliationCaseworkOperationResult(transition), jsonOptions);
+                return Results.Json(ToReconciliationCaseworkOperationResult(transition, context), jsonOptions);
             }
             catch (StatementReconciliationCaseworkHandoffException exception)
             {
@@ -790,7 +804,7 @@ public static partial class WorkstationEndpoints
             }
 
             var result = await repository.GetBulkCaseworkResultAsync(queueScope, bulkActionId, context.RequestAborted).ConfigureAwait(false);
-            return result is null ? Results.NotFound() : Results.Json(result, jsonOptions);
+            return result is null ? Results.NotFound() : Results.Json(ProjectBulkAvailability(result, context), jsonOptions);
         })
         .WithName("GetReconciliationBreakBulkActionResult").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)
         .Produces<ReconciliationBulkCaseworkResult>(200)

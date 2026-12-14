@@ -127,6 +127,7 @@
     <ProjectReference Include="..\Meridian.Storage\Meridian.Storage.csproj" />
     <ProjectReference Include="..\Meridian.Workflow\Meridian.Workflow.csproj" />
     <ProjectReference Include="..\Meridian.Strategies\Meridian.Strategies.csproj" />
+    <ProjectReference Include="..\Meridian.ProcessIsolation\Meridian.ProcessIsolation.csproj" />
     <ProjectReference Include="..\Meridian.QuantScript\Meridian.QuantScript.csproj" />
     <ProjectReference Include="..\Meridian.QuantScript.Worker\Meridian.QuantScript.Worker.csproj"
                       ReferenceOutputAssembly="false" />

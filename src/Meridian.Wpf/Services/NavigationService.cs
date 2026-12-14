@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using FrameNavigationMode = System.Windows.Navigation.NavigationMode;
 using System.Windows;
 using System.Windows.Controls;
 using Meridian.Contracts.Workstation;
@@ -50,6 +52,12 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     internal static string? GetContentPageTag(object? content)
         => content is DependencyObject element ? element.GetValue(ContentPageTagProperty) as string : null;
 
+    // The original route is also needed for compatibility placeholders. The rendered
+    // content tag must remain null for these so they do not count as screenshot evidence.
+    private static readonly DependencyProperty JournalPageTagProperty = DependencyProperty.RegisterAttached(
+        "JournalPageTag", typeof(string), typeof(NavigationService), new PropertyMetadata(null));
+    private FrameNavigationMode _navigationMode;
+    private long _navigationVersion;
     private Frame? _frame;
     private IServiceProvider? _serviceProvider;
     private WorkspaceChromePresentationMode _presentationMode = WorkspaceChromePresentationMode.Standalone;
@@ -100,6 +108,42 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     public void SetServiceProvider(IServiceProvider serviceProvider)
     {
         _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+
+        // Feature switches can hide pages at runtime; tell navigation lists to rebuild when one
+        // changes so they never keep offering a page that would now be refused.
+        _capabilitySubscription?.Dispose();
+        _capabilitySubscription = serviceProvider.GetService<Meridian.Wpf.Features.IFeatureCapabilityGate>()?.Changes
+            .Subscribe(new CapabilityChangeRelay(this));
+    }
+
+    /// <summary>
+    /// Raised when a feature switch that can hide pages changes. Handlers may run off the UI thread.
+    /// </summary>
+    public event EventHandler? PageAvailabilityChanged;
+
+    private IDisposable? _capabilitySubscription;
+
+    private void RaisePageAvailabilityChanged() => PageAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+
+    private sealed class CapabilityChangeRelay(NavigationService owner) : IObserver<Meridian.Core.Config.CapabilityChangedEvent>
+    {
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void OnNext(Meridian.Core.Config.CapabilityChangedEvent value)
+        {
+            if (Meridian.Core.Config.FeatureCapabilityCatalog.All.Any(descriptor =>
+                    string.Equals(descriptor.CapabilityKey, value.CapabilityKey, StringComparison.OrdinalIgnoreCase)
+                    && descriptor.DesktopPageTags is { Count: > 0 }))
+            {
+                owner.RaisePageAvailabilityChanged();
+            }
+        }
     }
 
     /// <summary>
@@ -110,17 +154,88 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
 
     public void Initialize(Frame frame, WorkspaceChromePresentationMode presentationMode)
     {
-        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
+        ArgumentNullException.ThrowIfNull(frame);
+        if (_frame is not null)
+        {
+            _frame.Navigating -= OnFrameNavigating;
+            _frame.Navigated -= OnFrameNavigated;
+            _navigationVersion++;
+        }
+        _frame = frame;
+        _frame.Navigating += OnFrameNavigating;
+        _frame.Navigated += OnFrameNavigated;
         _presentationMode = presentationMode;
     }
+
+    private static string? JournalPageTag(object? content)
+        => (content as DependencyObject)?.GetValue(JournalPageTagProperty) as string ?? GetContentPageTag(content);
+
+    private void OnFrameNavigating(object sender, System.Windows.Navigation.NavigatingCancelEventArgs e)
+    {
+        if (_frame is not { } frame || !ReferenceEquals(e.Navigator, frame))
+        {
+            return;
+        }
+
+        var version = ++_navigationVersion;
+        _navigationMode = e.NavigationMode;
+        var target = JournalPageTag(e.Content);
+        if (!IsHiddenHistoryPage(e.NavigationMode, target))
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        if (e.NavigationMode == FrameNavigationMode.Back)
+        {
+            // WPF restores the journal index when cancellation completes. Prune only
+            // the refused destination and only if no other navigation intervened.
+            var current = frame.Content;
+            frame.Dispatcher.InvokeAsync(() =>
+            {
+                if (_navigationVersion != version || !ReferenceEquals(frame, _frame) ||
+                    !ReferenceEquals(current, frame.Content) || !frame.CanGoBack || frame.RemoveBackEntry() is null)
+                {
+                    return;
+                }
+
+                DiscardPreviousBreadcrumb(target!);
+                GoBackCore();
+            });
+        }
+    }
+
+    private void OnFrameNavigated(object sender, System.Windows.Navigation.NavigationEventArgs e)
+    {
+        if (ReferenceEquals(e.Navigator, _frame) &&
+            _navigationMode is FrameNavigationMode.Back or FrameNavigationMode.Forward &&
+            JournalPageTag(e.Content) is { } pageTag)
+        {
+            RecordRestoredPage(pageTag, _navigationMode == FrameNavigationMode.Back);
+        }
+    }
+
+    internal bool IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode mode, string? pageTag)
+        => (mode is System.Windows.Navigation.NavigationMode.Back or System.Windows.Navigation.NavigationMode.Forward)
+           && !string.IsNullOrWhiteSpace(pageTag)
+           && FindSwitchedOffCapability(ShellNavigationCatalog.GetCanonicalPageTag(pageTag)) is not null;
 
     /// <summary>
     /// Clears frame and DI state so WPF tests can start from a known navigation baseline.
     /// </summary>
     public void ResetForTests()
     {
+        if (_frame is not null)
+        {
+            _frame.Navigating -= OnFrameNavigating;
+            _frame.Navigated -= OnFrameNavigated;
+            _navigationVersion++;
+        }
         _frame = null;
         _serviceProvider = null;
+        _capabilitySubscription?.Dispose();
+        _capabilitySubscription = null;
+        PageAvailabilityChanged = null;
         _navigationScopeProvider.Value = null;
         NavigationStarting = null;
         _presentationMode = WorkspaceChromePresentationMode.Standalone;
@@ -153,6 +268,12 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         IServiceScope? workspaceScope = null)
     {
         var canonicalPageTag = ShellNavigationCatalog.GetCanonicalPageTag(pageTag);
+        var switchedOff = FindSwitchedOffCapability(canonicalPageTag);
+        if (switchedOff is not null)
+        {
+            return CreateCapabilitySwitchedOffContent(canonicalPageTag, switchedOff);
+        }
+
         var requestedPageType = GetPageType(pageTag) ?? GetPageType(canonicalPageTag)
             ?? throw new InvalidOperationException($"Unknown page tag '{pageTag}'.");
         var pageType = GetPageType(canonicalPageTag) ?? requestedPageType;
@@ -191,6 +312,53 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         }
     }
 
+    /// <inheritdoc />
+    public bool IsPageAvailable(string pageTag)
+        => IsPageRegistered(pageTag)
+           && FindSwitchedOffCapability(ShellNavigationCatalog.GetCanonicalPageTag(pageTag)) is null;
+
+    /// <summary>
+    /// Returns the feature capability that hides this page when it is switched off, or null when
+    /// the page is not gated, its switch is on, or no capability gate is composed.
+    /// </summary>
+    private Meridian.Core.Config.FeatureCapabilityDescriptor? FindSwitchedOffCapability(string canonicalPageTag)
+    {
+        var descriptor = Meridian.Core.Config.FeatureCapabilityCatalog.FindByDesktopPage(canonicalPageTag);
+        if (descriptor is null)
+        {
+            return null;
+        }
+
+        var gate = _serviceProvider?.GetService<Meridian.Wpf.Features.IFeatureCapabilityGate>();
+        return gate is null || gate.IsEnabled(descriptor.CapabilityKey) ? null : descriptor;
+    }
+
+    private static FrameworkElement CreateCapabilitySwitchedOffContent(string pageTag, Meridian.Core.Config.FeatureCapabilityDescriptor descriptor)
+    {
+        var panel = new StackPanel
+        {
+            Margin = new Thickness(24)
+        };
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"{ShellNavigationCatalog.GetPageTitle(pageTag)} is switched off",
+            FontSize = 24,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 12)
+        });
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"The '{descriptor.DisplayName}' feature capability is off, so this page is hidden. " +
+                   "Turn it back on in Settings > Capability toggles to open it.",
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        System.Windows.Automation.AutomationProperties.SetAutomationId(panel, "FeatureCapabilitySwitchedOff");
+        return panel;
+    }
+
     private IServiceProvider? ResolveWorkspaceServiceProvider(string pageTag)
     {
         var workspaceId = ShellNavigationCatalog.InferWorkspaceIdForPageTag(pageTag);
@@ -202,6 +370,24 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     /// <inheritdoc />
     protected override bool NavigateToPageCore(string pageTag, Type pageType, object? parameter)
     {
+        // Every navigation path (by tag through either overload or the interface, or by type)
+        // reaches this method, so the feature-switch check lives here. A switched-off page is
+        // explained on screen instead of opened, and the navigation reports that it did not happen.
+        var canonicalPageTag = ShellNavigationCatalog.GetCanonicalPageTag(pageTag);
+        var switchedOff = FindSwitchedOffCapability(canonicalPageTag);
+        if (switchedOff is not null)
+        {
+            LoggingService.Instance.LogInfo(
+                "Navigation to a page switched off by a feature capability was refused.",
+                ("page", canonicalPageTag),
+                ("capability", switchedOff.CapabilityKey));
+            // A refused navigation must leave both the frame and its journal untouched.
+            _serviceProvider?.GetService<NotificationService>()?.ShowNotification(
+                $"{ShellNavigationCatalog.GetPageTitle(canonicalPageTag)} is switched off",
+                $"Turn on '{switchedOff.DisplayName}' in Settings > Capability toggles to open it.");
+            return false;
+        }
+
         if (_frame == null)
             return false;
 
@@ -214,6 +400,7 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
                 parameter,
                 _presentationMode,
                 _navigationScopeProvider.Value);
+            content.SetValue(JournalPageTagProperty, pageTag);
             var result = _frame.Navigate(content);
             if (!result && _serviceProvider is null)
             {
@@ -307,9 +494,15 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     }
 
     /// <inheritdoc />
+    public override void GoBack()
+        // Unlike the synchronous base implementation, wait for the frame to confirm
+        // navigation before changing breadcrumbs. Back can be cancelled.
+        => GoBackCore();
+
+    /// <inheritdoc />
     protected override void GoBackCore()
     {
-        if (_frame?.CanGoBack ?? false)
+        if (_frame?.CanGoBack == true)
         {
             _frame.GoBack();
         }

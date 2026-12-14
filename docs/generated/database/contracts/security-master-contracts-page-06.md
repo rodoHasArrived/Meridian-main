@@ -2,11 +2,13 @@
 
 # `security-master-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 670. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 672. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileStatusDto["SecurityAssetProfileStatusDto"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto["SecurityAssetProfileTermsDto"] {
         +string CustomProfileId
         +IReadOnlyList~SecurityEvidenceLinkDto~ EvidenceLinks
@@ -114,6 +116,8 @@ classDiagram
         +StructuredCashFlowScenario Scenario
         +SecurityDetailDto Security
         +SecurityCashFlowSourceDto Source
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityCashFlowRowValidation["SecurityCashFlowRowValidation"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto["SecurityCashFlowSourceDto"] {
         +DateTimeOffset? ClientConfirmedAt
@@ -431,12 +435,6 @@ classDiagram
         +BondCalculationInput? RetainedInput
         +string? Source
     }
-    class Meridian_Contracts_SecurityMaster_SecurityForwardCurveJsonContext["SecurityForwardCurveJsonContext"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint["SecurityForwardCurvePoint"] {
-        +DateOnly Date
-        +decimal Rate
-    }
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto --> Meridian_Contracts_SecurityMaster_SecurityEvidenceLinkDto
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
@@ -478,5 +476,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorComparison
     Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
     Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorLineage
-    Meridian_Contracts_SecurityMaster_SecurityForwardCurve --> Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint
 ```

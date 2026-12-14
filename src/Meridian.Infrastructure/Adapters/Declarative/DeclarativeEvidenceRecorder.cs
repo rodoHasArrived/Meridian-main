@@ -82,6 +82,19 @@ public sealed class DeclarativeEvidenceRecorder
         }
     }
 
+    /// <summary>
+    /// Health of this instance from its newest retained receipts. Reads the store only; nothing is
+    /// contacted and no vendor quota is spent.
+    /// </summary>
+    public async Task<DeclarativeInstanceHealthAssessment> AssessHealthAsync(
+        DeclarativeInstanceHealthOptions? options = null, CancellationToken ct = default)
+    {
+        options ??= DeclarativeInstanceHealthOptions.Default;
+        var instanceId = _descriptor.Provenance.InstanceId;
+        var page = await _store.GetReceiptsAsync(instanceId, null, options.Window, ct).ConfigureAwait(false);
+        return DeclarativeInstanceHealth.Assess(instanceId, page.Receipts, _clock.GetUtcNow(), options, page.UnverifiableEntries);
+    }
+
     /// <summary>Builds the sealed receipt for one acquisition.</summary>
     public static DeclarativeAcquisitionReceipt ToReceipt(DeclarativeBarAcquisition acquisition, string? responseDigest)
     {

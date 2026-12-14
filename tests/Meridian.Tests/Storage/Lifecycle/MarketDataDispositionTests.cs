@@ -1,17 +1,23 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Composition;
+using Meridian.Application.Composition.Features;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage;
 using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Maintenance;
+using Meridian.Storage.Operations;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Services;
+using Meridian.Storage.Sinks;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
@@ -50,6 +56,138 @@ public sealed class MarketDataDispositionTests : IDisposable
         {
             // Best-effort cleanup of the synthetic root.
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HostWriter_RestartPreservesHeldSealedAndBacktestedPartitions_AndReceiptsOnlyEligibleBytes(bool byAge)
+    {
+        var prices = "{\"price\":101.250001,\"quantity\":125}\n";
+        var held = WriteExpiredPartition("GLD", "Trade", OldDay, prices);
+        var sealedFile = WriteExpiredPartition("IWM", "Trade", OldDay, prices);
+        var backtested = WriteExpiredPartition("SPY", "Trade", OldDay, prices);
+        var eligible = WriteExpiredPartition("QQQ", "Trade", OldDay, prices);
+        var options = new StorageOptions
+        {
+            RootPath = _storageRoot,
+            RetentionDays = byAge ? 30 : null,
+            MaxTotalBytes = byAge ? null : 1
+        };
+
+        var history = new FileOperationalCaseHistoryStore(_storageRoot);
+        await new StrategyRunStore(history).RecordRunAsync(CompletedBacktest("run-spy", OldDay, OldDay, "SPY"));
+        await new FileMarketDataPreservationHoldStore(_storageRoot).PlaceAsync(
+            new MarketDataPreservationHoldRequest("Price challenge", ["GLD"]), "reviewer");
+        var manifest = await new FileResearchWorkingSetStore(options).SealAsync(
+            new ResearchWorkingSetRequest("Small cap", ["IWM"], OldDay, OldDay), "analyst");
+        manifest.UsageRights.Should().Be(ResearchWorkingSetUsageRights.NotEstablished);
+
+        // Compose fresh readers over the persisted evidence, including the run history chain.
+        var services = new ServiceCollection();
+        services.AddSingleton(options);
+        new MaintenanceFeatureRegistration().Register(services, CompositionOptions.Default);
+        new PipelineFeatureRegistration().Register(services, CompositionOptions.Default);
+        services.AddSingleton<IMarketDataDependencySource>(
+            new RetainedBacktestMarketDataDependencySource(new StrategyRunStore(new FileOperationalCaseHistoryStore(_storageRoot))));
+        await using var host = services.BuildServiceProvider();
+        var assessor = host.GetRequiredService<MarketDataDispositionAssessor>();
+        var preview = await assessor.PreviewAsync(new MarketDataRetentionPolicyBasis(30, MarketDataRetentionPolicyAuthority.OperatorWhatIf, "test"));
+        preview.CandidateCount.Should().Be(4);
+        preview.EligibleCount.Should().Be(1);
+        preview.Items.Single(item => item.Scope.Symbol == "SPY").BlockingReferences.Should().Contain("strategy-run:run-spy");
+        preview.Items.Single(item => item.Scope.Symbol == "IWM").BlockingReferences.Should().Contain($"research-working-set:{manifest.WorkingSetId}");
+        File.Exists(eligible).Should().BeTrue();
+
+        await host.GetRequiredService<JsonlStorageSink>().RunRetentionCleanupAsync();
+
+        File.Exists(eligible).Should().BeFalse();
+        foreach (var path in new[] { held, sealedFile, backtested })
+        {
+            var retained = await File.ReadAllTextAsync(path);
+            retained.Should().Be(prices);
+            using var row = JsonDocument.Parse(retained);
+            (row.RootElement.GetProperty("price").GetDecimal() * row.RootElement.GetProperty("quantity").GetInt32())
+                .Should().Be(12656.250125m);
+        }
+
+        var verified = await host.GetRequiredService<IResearchWorkingSetStore>().VerifyAsync(manifest.WorkingSetId);
+        verified!.Integrity.Should().Be(ResearchWorkingSetIntegrity.Intact);
+        var receipts = await new MarketDataDispositionReceiptLog(_storageRoot).ReadAllAsync();
+        receipts.Select(r => r.Phase).Should().Equal("Intent", "Outcome");
+        receipts.Should().OnlyContain(r => r.Policy.IsHostAttested && r.Policy.MaxTotalBytes == options.MaxTotalBytes);
+        receipts[1].Files.Should().ContainSingle(f => f.RelativePath == "QQQ/Trade/2024-01-02.jsonl"
+            && f.ContentSha256 == Sha256Digest.ComputeUtf8(prices) && f.Outcome == "Deleted");
+    }
+
+    [Fact]
+    public async Task Writer_WithNoAssessor_PreservesFilesDespiteAgeAndCapacityPressure()
+    {
+        var file = WriteExpiredPartition("SPY", "Trade", OldDay);
+        var options = new StorageOptions { RootPath = _storageRoot, RetentionDays = 1, MaxTotalBytes = 1 };
+        await using var sink = new JsonlStorageSink(options, new JsonlStoragePolicy(options));
+        await sink.RunRetentionCleanupAsync();
+        File.Exists(file).Should().BeTrue();
+        File.Exists(MarketDataLifecyclePaths.DispositionReceiptsPath(_storageRoot)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Writer_AChangedOldestPartitionInvalidatesTheCapacityPlan()
+    {
+        var first = WriteExpiredPartition("SPY", "Trade", OldDay, daysOld: 401);
+        var second = WriteExpiredPartition("QQQ", "Trade", OldDay);
+        var options = new StorageOptions { RootPath = _storageRoot, MaxTotalBytes = new FileInfo(second).Length };
+        var source = new SequencedDependencySource([], [], onScan: scan =>
+        {
+            if (scan == 1)
+                File.AppendAllText(first, "{\"late\":true}\n");
+        });
+        var assessor = new MarketDataDispositionAssessor(options, new FixedHoldStore(), [source]);
+        await using var sink = new JsonlStorageSink(options, new JsonlStoragePolicy(options), JsonlBatchOptions.NoBatching, null, assessor);
+
+        await sink.RunRetentionCleanupAsync();
+
+        File.Exists(first).Should().BeTrue();
+        File.Exists(second).Should().BeTrue();
+        File.Exists(MarketDataLifecyclePaths.DispositionReceiptsPath(_storageRoot)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ScheduledSweep_SameSizeCorrectionWithRestoredTimestamp_DoesNotMatchIntent()
+    {
+        var path = WriteExpiredPartition("TSLA", "Trade", OldDay, "{\"price\":123.45}\n");
+        var stamp = File.GetLastWriteTimeUtc(path);
+        var source = new SequencedDependencySource([], [], onScan: scan =>
+        {
+            if (scan == 2)
+            {
+                File.WriteAllText(path, "{\"price\":123.46}\n");
+                File.SetLastWriteTimeUtc(path, stamp);
+            }
+        });
+
+        var execution = await CreateSweep(30, [source]).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+
+        execution.Result!.FilesProcessed.Should().Be(0);
+        File.ReadAllText(path).Should().Contain("123.46");
+        var outcome = (await new MarketDataDispositionReceiptLog(_storageRoot).ReadAllAsync()).Last();
+        outcome.Files.Should().ContainSingle(f => f.Outcome == "Skipped" && f.Detail!.Contains("Content differs"));
+    }
+
+    [Fact]
+    public async Task ActiveSealUnderEarlierLayout_BlocksMisidentifiedPartition()
+    {
+        var file = WriteExpiredPartition("SPY", "Trade", OldDay);
+        var sets = new FileResearchWorkingSetStore(new StorageOptions { RootPath = _storageRoot });
+        await sets.SealAsync(new ResearchWorkingSetRequest("Original layout", ["SPY"], OldDay, OldDay), "researcher");
+        var changed = new StorageOptions { RootPath = _storageRoot, NamingConvention = FileNamingConvention.ByType };
+        var assessor = new MarketDataDispositionAssessor(changed, new FixedHoldStore(),
+            [new ResearchWorkingSetMarketDataDependencySource(sets, changed)]);
+
+        var current = await assessor.RevalidateAsync(new FileInfo(file));
+
+        current.Decision.Should().Be(MarketDataDispositionDecision.BlockedByIncompleteCoverage);
+        File.Exists(file).Should().BeTrue();
     }
 
     [Fact]

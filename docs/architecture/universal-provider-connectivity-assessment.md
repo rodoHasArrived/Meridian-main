@@ -3,7 +3,7 @@
 **Status:** active assessment; the implemented slice is described in
 [declarative connectors](../development/declarative-connectors.md)
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-14
 **Baseline:** `origin/main` at `052b5b5e`
 
 This document records an evidence-based assessment of how Meridian integrates external financial
@@ -91,7 +91,7 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 14 | Provider Management Center over the shared seam (browser + WPF) | No single view of installed/configured/healthy | 3.9 | P2 | Roadmap |
 | 15 | Schema-generated instance settings UI | Per-provider screens | 3.6 | P3 | Roadmap |
 | 16 | Declarative capabilities: corporate actions, reference data, FX/curve fixings | Only daily bars | 4.0 | P2 | **Partly implemented** (batch 5: cash dividends and splits into Security Master ingest; reference data and fixings remain) |
-| 17 | CSV/Parquet file and SFTP transports | Vendor file drops | 3.6 | P3 | Roadmap |
+| 17 | CSV/Parquet file and SFTP transports | Vendor file drops | 3.6 | P3 | **Partly implemented** (batch 6: CSV response pages over REST; Parquet, SFTP and local files remain) |
 | 18 | OAuth2 client-credentials authentication with refresh | Bearer/header only | 3.5 | P3 | Roadmap |
 | 19 | Out-of-process provider protocol (gRPC/stdio) using `Meridian.ProcessIsolation` | Untrusted or non-.NET providers | 3.8 | P3 | Roadmap |
 | 20 | Plugin manifest with SDK version negotiation and package integrity | Assembly plugins are unversioned | 3.5 | P3 | Roadmap |
@@ -101,13 +101,13 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 24 | Entitlement-by-use (research, redistribution, accounting) | Accessible ≠ licensed | 3.7 | P3 | **Implemented** for daily bars (batch 3: `PermittedUses` per declarative instance and `Backfill.SourceDeclarations` for compiled providers, enforced by resolution and by backfill under a source policy) |
 | 25 | Retained-data-first resolution (serve from stored coverage before calling out) | Duplicate acquisition | 3.8 | P2 | Partly existing (backfill skip-existing) |
 | 35 | Financially gated, explainable source resolution (basis, currency, use, market, identity, pinning before priority) | Priority-only failover can substitute an incompatible source | 4.3 | P1 | **Implemented** (batch 3: resolver, reader, preview API and browser panel; manual, queued and scheduled backfills when they carry a source policy) |
-| 26 | Adaptive routing from observed quality history | Static priorities | 3.3 | P4 | Roadmap |
+| 26 | Adaptive routing from observed quality history | Static priorities | 3.3 | P4 | **Partly implemented** (batch 6: receipt-derived health orders eligible sources; no scores, latency or cost yet) |
 | 27 | Pinned-source reproducibility for research runs (instance + revision) | Source drift in backtests | 4.0 | P2 | **Partly implemented** (batch 2: `Verify(receipt, bars)`; batch 3: `PinnedSources` in resolution; research runs do not pin receipts yet) |
 | 28 | Contract test kit published for SDK authors | Repeated harness code | 3.6 | P2 | **Partly implemented** (batch 4: `HistoricalDailyBarConformanceSuite` in tests, run for declarative and Stooq; not yet a published package) |
 | 29 | Synthetic mock provider server for local demos | Manual fixtures | 3.2 | P3 | Roadmap |
 | 30 | AI-assisted draft connector from OpenAPI/sample payloads (draft-only) | Mapping effort | 3.0 | P4 | Roadmap |
 | 31 | Schema-change detection (shape drift alerts from rejection codes) | Silent vendor changes | 3.7 | P2 | **Implemented** (batch 4: `shape-drift` vs `configuration-regression` attribution from receipts) |
-| 32 | Provider-instance health in Quality Watch using `AcquisitionCompleted` | Rejections not visible to operators | 3.8 | P2 | **Partly implemented** (batch 4: receipt-derived health API, `failed` receipts for transport failures; not yet in Quality Watch) |
+| 32 | Provider-instance health in Quality Watch using `AcquisitionCompleted` | Rejections not visible to operators | 3.8 | P2 | **Partly implemented** (batch 4: receipt-derived health API, `failed` receipts for transport failures; batch 6: health orders source resolution and the resolve preview; not yet in Quality Watch) |
 | 34 | Converge declarative acquisition specs with `ProviderIntegrationManifest` templates (shared transport, network policy, revision store, operator activation workflow) | Two configuration-driven REST runtimes | 4.2 | P2 | Roadmap |
 | 33 | Generalize instance identity to built-in historical adapters | Built-ins cannot run two accounts | 3.7 | P3 | Roadmap |
 
@@ -486,14 +486,60 @@ Not done in this batch: corporate-action receipts in the evidence store; corpora
 definitions; other families; lineage for daily-bar source agreement; browser or WPF display of
 `IndependentLineages`.
 
+## 6e. Batch 6 (December 14): CSV vendors through configuration and health-aware resolution
+
+Baseline `origin/main` at `47605037`. Open PRs were checked for overlap with the declarative
+runtime, source resolution and the connector endpoints: #4285 (account capabilities), #4269 and
+#4261 (Finnhub and Alpha Vantage compiled adapters), #4255 (retained provider differences) and
+#4230 (credential protection) touch adjacent providers or services but not
+`Adapters/Declarative/`, `HistoricalSourceResolution.cs` or `ResolvedHistoricalSourceReader.cs`.
+
+| Pass | Evidence at this baseline | Consequence for this batch |
+| --- | --- | --- |
+| A | `StooqHistoricalDataProvider` exists only because its vendor answers in CSV; the declarative limits listed "No CSV". | A CSV page format removes the need for compiled code for a whole class of file-publishing vendors. |
+| D | Admission (`DeclarativeHistoricalDataProvider.Admit`) reads rows through `DeclarativeJsonPath`; definitions refuse unknown properties. | Convert CSV pages to JSON rows keyed by field name, so admission, receipts, preview and health are shared unchanged. |
+| F/G | Health (`DeclarativeInstanceHealth.Assess`) existed only behind the health API; the resolver ordered eligible sources by pin and priority, so a failing instance was asked first on every symbol of every run. | Apply health as an ordering tier after eligibility, read once per reader from retained receipts. |
+| H | Resolution excludes on financial constraints before ranking. | Health must be a non-blocking finding: a circuit breaker that excluded failing sources could never observe recovery and would refuse requests a compatible source could serve. |
+| I | Empty values must never become zero. | Empty CSV cells become JSON null and are refused as `missing-field`. |
+| K | Revisions are content hashes of the exported definition. | New properties are null-omitted, so existing definitions keep their revisions. |
+| O | Definitions cannot add capabilities or transports; response bodies are untrusted. | Strict RFC 4180 reader, UTF-8 only, ragged tables and ambiguous headers refused, unmapped columns never retained. |
+| P | The conformance kit runs per wire format. | Run it against a CSV definition. |
+
+Implemented:
+
+- `historicalBars.responseFormat` (`json` default, `csv`) and `historicalBars.csv.delimiter`, with
+  validation (`not-applicable`, `invalid-column`, `unsupported-value`) and spec fields
+  `ResponseFormat`, `CsvColumns`, `CsvDelimiter`.
+- `DeclarativeCsv.TryConvert` (SDK) and its use in `DeclarativeHistoricalDataProvider.AcquireAsync`;
+  page digests are still computed over the bytes the vendor sent.
+- `HistoricalSourceCandidate.Health`/`HealthDetail`/`WithHealth`, resolver ordering tier and
+  findings `source-degraded`, `source-failing`, `source-failing-pinned`.
+- `DeclarativeEvidenceRecorder.AssessHealthAsync`, `DeclarativeHistoricalDataProvider.AssessHealthAsync`,
+  `ResolvedHistoricalSourceReader.ResolveAsync` (one health snapshot per reader, `observeHealth`
+  opt-out), used by `ReadAsync` and therefore by backfills under a source policy.
+- `DeclarativeConnectorCatalogService.ResolveAsync`, used by the resolve preview endpoint.
+
+Reference-scenario coverage (synthetic transport, no network): CSV vendor registered by
+configuration and consumed through the standard provider contract; conformance suite for the CSV
+definition; missing cells refused rather than zeroed; currency mismatch refused; missing,
+duplicated or ragged columns, unterminated quotes, HTML error pages and empty bodies refused as a
+whole; header-only page empty; tab delimiter; invalid definitions diagnosed; JSON definitions keep
+their export; preview of CSV samples; failing instance asked after a healthy one on the next run
+without being contacted, kept as a last resort, recovering after a success, pinned order unchanged;
+health never makes an incompatible source eligible.
+
+Not done in this batch: CSV corporate actions, CSV pagination, Parquet, SFTP and local-file
+transports; health for compiled adapters; health in composite failover without a policy and in
+Quality Watch; browser or WPF display of health findings.
+
 ## 7. Roadmap
 
 | Phase | Initiative | Depends on | Outcome | Acceptance | Review focus |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Contract and identity convergence: one instance identity for built-in and declarative historical providers, bound to `ProviderConnectionService` | Batch 1 | Two accounts of any vendor | Built-in adapters run as instances; routing names instances | Credential scoping, migration of existing names |
 | 2 | Dynamic registration and discovery API, converged with the `ProviderIntegrationManifest` activation workflow (#34) | 1 | Validate/preview/activate without restart | Hot add/remove with config revision recorded | Config tampering, approvals |
-| 3 | Runtime lifecycle: health per instance from acquisition evidence (receipt-derived health API delivered in batch 4; Quality Watch and routing integration remain) | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
-| 4 | Declarative capabilities beyond bars (corporate actions delivered in batch 5 for dividends and splits; reference data, fixings, capability-only definitions and file transports remain) | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
+| 3 | Runtime lifecycle: health per instance from acquisition evidence (receipt-derived health API delivered in batch 4; health-ordered source resolution delivered in batch 6; Quality Watch, composite failover and compiled-adapter health remain) | 1 | Instance health in Quality Watch | Rejection-rate and drift alerts | Alert noise |
+| 4 | Declarative capabilities beyond bars (corporate actions delivered in batch 5 for dividends and splits; CSV pages for daily bars delivered in batch 6; reference data, fixings, capability-only definitions and file transports remain) | 2 | Most read-only vendors as data | Conformance suite per capability | Semantic declarations per capability |
 | 5 | Capability conformance kit for SDK authors | 4 | Same tests for C#, declarative and process providers | Kit published and used by built-ins | Test independence |
 | 6 | Intelligent resolution: eligibility by basis/currency/entitlement before ranking (delivered in batch 3 for daily bars, including backfill source policies and compiled-provider declarations; a host-wide default policy remains) | 1, 8 | No incompatible substitution | Explainable rejections in routing preview | Financial compatibility rules |
 | 7 | Reconciliation intelligence with upstream lineage (lineage-counted corporate-action confirmation delivered in batch 5; daily-bar agreement remains) | 6 | Real independent confirmation | Lineage-aware agreement scores | Statistical method |

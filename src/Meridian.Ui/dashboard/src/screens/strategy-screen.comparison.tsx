@@ -3,13 +3,11 @@
 import { useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { buildStrategyEquityPathCompareItem } from "./strategy-screen.equity-paths.view-model";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EquityCurve } from "@/components/charts/EquityCurve";
 import { formatDecimal, formatNumber, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { RUN_COMPARE_MAX, type RunComparisonOverlay, type WindowPath } from "@/screens/strategy-screen.comparison.view-model";
-import type { StrategyRunRecord } from "@/types";
 
 const SERIES_COLORS = ["var(--chart-series-1)", "var(--chart-series-2)", "var(--chart-series-3)", "var(--chart-series-4)"] as const;
 
@@ -18,7 +16,7 @@ const SERIES_COLORS = ["var(--chart-series-1)", "var(--chart-series-2)", "var(--
  * refused with the message from the view model; nothing is dropped silently.
  */
 export function RunCompareTray({ selectedRuns, notice, onRemove, onClear }: {
-  selectedRuns: readonly StrategyRunRecord[];
+  selectedRuns: readonly { id: string; title: string }[];
   notice: string | null;
   onRemove: (runId: string) => void;
   onClear: () => void;
@@ -30,7 +28,7 @@ export function RunCompareTray({ selectedRuns, notice, onRemove, onClear }: {
         <span className="text-xs font-medium text-muted-foreground">{selectedRuns.length} of {RUN_COMPARE_MAX} selected</span>
         <ul className="flex flex-wrap gap-1.5" aria-label="Selected runs">
           {selectedRuns.map((run, index) => {
-            const { title } = buildStrategyEquityPathCompareItem(run, selectedRuns);
+            const { title } = run;
             return (
               <li key={run.id} className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-card py-0.5 pl-2 pr-0.5 text-xs">
                 <span aria-hidden="true" className="size-2 rounded-full" style={{ background: SERIES_COLORS[index % SERIES_COLORS.length] }} />

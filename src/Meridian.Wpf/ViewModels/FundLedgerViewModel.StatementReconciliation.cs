@@ -13,6 +13,18 @@ public sealed partial class FundLedgerViewModel
     private StatementReconciliationWorkbenchSnapshot? _statementSnapshot;
     private bool _isStatementReconciliationLoading;
 
+    public StatementActionsViewModel? StatementActions { get; }
+
+    private async Task RefreshAfterStatementActionAsync(string runId, CancellationToken ct)
+    {
+        await RefreshStatementReconciliationAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        SelectedStatementRun = StatementRuns.FirstOrDefault(item => item.RunId == runId);
+        if (StatementActions is not null)
+            StatementActions.RunId = runId;
+        await RefreshReconciliationWorkbenchAsync(ct);
+    }
+
     public ObservableCollection<StatementRunWorkbenchRow> StatementRuns => ReconciliationSection.StatementRuns;
 
     public ObservableCollection<StatementValidationIssueRow> StatementValidationIssues => ReconciliationSection.StatementValidationIssues;
@@ -30,6 +42,8 @@ public sealed partial class FundLedgerViewModel
         {
             if (SetReconciliationSectionProperty(ReconciliationSection.SelectedStatementRun, item => ReconciliationSection.SelectedStatementRun = item, value))
             {
+                if (StatementActions is not null)
+                    StatementActions.RunId = value?.RunId;
                 ApplySelectedStatementRunDetail();
             }
         }
@@ -244,7 +258,7 @@ public sealed partial class FundLedgerViewModel
         StatementValidationIssues.Clear();
         StatementUnresolvedBreaks.Clear();
         StatementCaseActions.Clear();
-        ReconciliationSection.SelectedStatementRun = null;
+        SelectedStatementRun = null;
         ReconciliationSection.SelectedStatementBreak = null;
         StatementRunsText = "0";
         StatementValidationIssuesText = "0";
