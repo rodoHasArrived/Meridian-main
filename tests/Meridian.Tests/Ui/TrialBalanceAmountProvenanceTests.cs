@@ -1,6 +1,8 @@
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
@@ -73,15 +75,12 @@ public sealed class TrialBalanceAmountProvenanceTests
         await fixture.AddJournalAsync(125m, retainSources);
         fixture.Records[0] = AccountingPreparerAttestationTestData.Attach(fixture.Records[0], fixture.Scope);
         var row = (await fixture.BindAsync()).Single(value => value.AccountName == "Cash");
-        var last = fixture.Records[^1];
-        var identity = new AmountPassportIdentityDto("ledger-amount", row.BalanceProofSubjectId!,
-            new(fixture.Scope.TenantId, fixture.Scope.CompanyId, last.AccountingBasis.ToString(), fixture.Scope.FundProfileId,
-                fixture.Scope.LedgerBookId, fixture.Scope.PeriodId),
-            last.Entry.Timestamp.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            last.GlobalSequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var identity = fixture.PassportIdentity(row);
+        fixture.ResetCalls();
 
         var passport = await fixture.Service.GetPassportAsync(identity, fixture.Scope);
 
+        fixture.VerifyPopulationReads(1);
         passport.Should().NotBeNull();
         passport!.SchemaVersion.Should().Be(NumberPassportContract.CurrentVersion);
         passport.Reference.Identity.Should().Be(identity);
@@ -91,11 +90,161 @@ public sealed class TrialBalanceAmountProvenanceTests
         passport.Approvals.Should().ContainSingle().Which.Kind
             .Should().Be($"accounting-decision:{LedgerAmountApprovalClassification.PreparerAttestation}");
         if (!retainSources)
+        {
             passport.Gaps.Should().NotBeEmpty();
+            passport.Sources.Should().BeEmpty();
+            passport.Evidence.Should().BeEmpty();
+        }
 
         await fixture.Invoking(value => value.Service.GetPassportAsync(identity with { Revision = "999" }, fixture.Scope))
             .Should().ThrowAsync<Exception>().Where(error => error.GetType().Name == "AmountPassportScopeMismatchException");
         (await fixture.Service.GetPassportAsync(identity, fixture.Scope with { CompanyId = "other" })).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Passport_UsesOnlyTheVerifiedPopulationAndChecksAgainOnTheNextRequest()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddJournalAsync(125m, retainSources: true);
+        var row = (await fixture.BindAsync()).Single(value => value.AccountName == "Cash");
+        var identity = fixture.PassportIdentity(row);
+        fixture.ReturnDifferentBasisAfterFirstRead();
+        fixture.ResetCalls();
+
+        var passport = await fixture.Service.GetPassportAsync(identity, fixture.Scope);
+
+        passport!.Reference.Identity.Should().Be(identity);
+        passport.Status.Should().Be("complete");
+        fixture.VerifyPopulationReads(1);
+        (await fixture.Service.GetPassportAsync(identity, fixture.Scope)).Should().BeNull();
+        fixture.VerifyPopulationReads(2);
+    }
+
+    [Fact]
+    public async Task Passport_UsesTheLastBoundSequenceAndListsOnlyContributorsInReadOrder()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddJournalAsync(50m, retainSources: true);
+        await fixture.AddJournalAsync(75m, retainSources: true);
+        await fixture.AddJournalAsync(15m, retainSources: false, debitAccount: "Other");
+        var contributors = fixture.Records.Take(2).Reverse().Select(record => record.Entry.JournalEntryId.ToString("D")).ToArray();
+        var row = (await fixture.BindAsync()).Single(value => value.AccountName == "Cash");
+        var identity = fixture.PassportIdentity(row);
+        await fixture.AddJournalAsync(500m, retainSources: false);
+        fixture.Records[^1] = fixture.Records[^1] with { AccountingBasis = AccountingBasisKindDto.Tax };
+        fixture.Records.Reverse();
+        fixture.ResetCalls();
+
+        var passport = await fixture.Service.GetPassportAsync(identity, fixture.Scope);
+
+        passport!.Reference.Identity.Should().Be(identity);
+        passport.ExactValue.Should().Be("125");
+        passport.Status.Should().Be("complete");
+        passport.Sources.Select(item => item.Id).Should().Equal(contributors);
+        passport.Evidence.Should().HaveCount(2);
+        fixture.VerifyPopulationReads(1);
+    }
+
+    [Fact]
+    public async Task Passport_ListsOneJournalAndBothVerifiedLinesForAnOffsettingPosting()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddJournalAsync(125m, retainSources: true);
+        var record = fixture.Records.Single();
+        var entry = record.Entry;
+        var debit = entry.Lines[0];
+        var credit = new LedgerEntry(entry.Lines[1].EntryId, entry.JournalEntryId, entry.Timestamp,
+            debit.Account, 0m, debit.Debit, entry.Description);
+        // A shared document ID is unique within each line's evidence.
+        var metadata = entry.Metadata with
+        {
+            EvidenceReferences = entry.Metadata.EvidenceReferences.Select(reference =>
+                reference with { EvidenceId = "shared" }).ToArray()
+        };
+        fixture.Records[0] = record with
+        {
+            Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, [debit, credit], metadata)
+        };
+        var row = (await fixture.BindAsync()).Single();
+
+        var passport = await fixture.Service.GetPassportAsync(fixture.PassportIdentity(row), fixture.Scope);
+
+        passport!.Status.Should().Be("complete");
+        passport.ExactValue.Should().Be("0");
+        passport.Sources.Should().ContainSingle().Which.Id.Should().Be(entry.JournalEntryId.ToString("D"));
+        passport.Evidence.Select(item => item.Id).Should().Equal(
+            $"shared@{entry.JournalEntryId:D}:{debit.EntryId:D}:debit",
+            $"shared@{entry.JournalEntryId:D}:{credit.EntryId:D}:credit");
+    }
+
+    [Fact]
+    public async Task Passport_AcceptsTheOriginalCheckpointDigestWithEscapedAndUnicodeData()
+    {
+        using var fixture = new Fixture();
+        const string name = "Dépôts \"東京\" & <USD>";
+        await fixture.AddJournalAsync(50m, retainSources: true, debitAccount: name);
+        await fixture.AddJournalAsync(75m, retainSources: true, debitAccount: name);
+        fixture.Records.Reverse();
+        var row = (await fixture.BindAsync()).Single(value => value.AccountName == name);
+        var originalHash = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        {
+            fixture.Scope,
+            Currency = "USD",
+            Journals = fixture.Records.OrderBy(record => record.GlobalSequence).ToArray()
+        }));
+        var originalSubject = $"trial-balance:2:{TrialBalanceAmountProvenanceService.RowIdentity(row)}:{originalHash}";
+        row.BalanceProofSubjectId.Should().Be(originalSubject);
+
+        var passport = await fixture.Service.GetPassportAsync(fixture.PassportIdentity(row), fixture.Scope);
+
+        passport!.Status.Should().Be("complete");
+        passport.Reference.Identity.SubjectId.Should().Be(originalSubject);
+    }
+
+    [Theory]
+    [InlineData("duplicate-sequence")]
+    [InlineData("foreign-period")]
+    public async Task Passport_RejectsInvalidAppendsBeyondTheBoundSequence(string fault)
+    {
+        using var fixture = new Fixture();
+        await fixture.AddJournalAsync(125m, retainSources: true);
+        var row = (await fixture.BindAsync()).Single(value => value.AccountName == "Cash");
+        var identity = fixture.PassportIdentity(row);
+        await fixture.AddJournalAsync(50m, retainSources: false);
+        if (fault == "duplicate-sequence")
+            fixture.Records.Add(fixture.Records[^1]);
+        else
+            fixture.Records[^1] = fixture.Records[^1] with { PeriodId = Guid.NewGuid() };
+
+        (await fixture.Service.GetPassportAsync(identity, fixture.Scope)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Passport_RejectsMixedBasesEvenWhenOnlyOneBasisContributesToTheRow()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddJournalAsync(125m, retainSources: true);
+        await fixture.AddJournalAsync(50m, retainSources: false, debitAccount: "Other");
+        fixture.Records[1] = fixture.Records[1] with { AccountingBasis = AccountingBasisKindDto.Tax };
+        var row = (await fixture.BindAsync()).Single(value => value.AccountName == "Cash");
+
+        var packet = await fixture.Service.GetPacketAsync(row.BalanceProofSubjectId!, fixture.Scope);
+        packet!.LedgerAmount!.Status.Should().Be(EvidenceStatusDto.Ready);
+        (await fixture.Service.GetPassportAsync(fixture.PassportIdentity(row), fixture.Scope)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Passport_RechecksAuthorityAfterSourceVerificationWithoutReloadingTheJournals()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddJournalAsync(125m, retainSources: true);
+        var row = (await fixture.BindAsync()).Single(value => value.AccountName == "Cash");
+        fixture.ReturnForeignBookOnSecondRead();
+        fixture.ResetCalls();
+
+        (await fixture.Service.GetPassportAsync(fixture.PassportIdentity(row), fixture.Scope)).Should().BeNull();
+
+        fixture.VerifyPopulationReads(1);
     }
 
     [Fact]
@@ -383,13 +532,30 @@ public sealed class TrialBalanceAmountProvenanceTests
         public void VerifyNoPopulationRead()
             => _ = _journals.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
 
+        public void VerifyPopulationReads(int count)
+            => _ = _journals.Received(count).QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
+
+        public void ReturnDifferentBasisAfterFirstRead()
+            => _journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+                .Returns(_ => Records, _ => [Records[0] with { AccountingBasis = AccountingBasisKindDto.Tax }]);
+
+        public AmountPassportIdentityDto PassportIdentity(LedgerPeriodTrialBalanceLineDto row)
+        {
+            var last = Records.MaxBy(record => record.GlobalSequence)!;
+            return new("ledger-amount", row.BalanceProofSubjectId!,
+                new(Scope.TenantId, Scope.CompanyId, last.AccountingBasis.ToString(), Scope.FundProfileId,
+                    Scope.LedgerBookId, Scope.PeriodId),
+                last.Entry.Timestamp.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                last.GlobalSequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         public LedgerPeriodSummaryDto Summary() => new(Scope.PeriodId, Scope.LedgerBookId, 2026, 10, "October",
             PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(Records), 0m, 0m, 0m, null, 0, LedgerPeriodSignoffStatusDto.Pending, DateTimeOffset.UtcNow);
 
         public Task<IReadOnlyList<LedgerPeriodTrialBalanceLineDto>> BindAsync()
             => Service.BindAsync(Summary(), Scope.TenantId, Scope.CompanyId);
 
-        public async Task AddJournalAsync(decimal amount, bool retainSources)
+        public async Task AddJournalAsync(decimal amount, bool retainSources, string debitAccount = "Cash")
         {
             var journalId = Guid.NewGuid();
             var debitId = Guid.NewGuid();
@@ -416,7 +582,7 @@ public sealed class TrialBalanceAmountProvenanceTests
             }
             var now = DateTimeOffset.UtcNow;
             var entry = new JournalEntry(journalId, now, "Funding",
-                [new(debitId, journalId, now, new("Cash", LedgerAccountType.Asset), amount, 0m, "Funding"),
+                [new(debitId, journalId, now, new(debitAccount, LedgerAccountType.Asset), amount, 0m, "Funding"),
                  new(creditId, journalId, now, new("Equity", LedgerAccountType.Equity), 0m, amount, "Funding")],
                 new JournalEntryMetadata(EvidenceReferences: references));
             Records.Add(new(entry, Guid.NewGuid(), Scope.PeriodId, null, null, Records.Count + 1, now));
