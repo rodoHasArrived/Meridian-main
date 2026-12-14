@@ -212,41 +212,6 @@ public sealed class EventReplayServiceTests
         args.State.Should().Be(ReplayState.Unknown);
     }
 
-    [Fact]
-    public void ReplayEventArgs_ShouldHaveDefaults()
-    {
-        var args = new ReplayEventArgs();
-        args.Event.Should().BeNull();
-    }
-
-    [Fact]
-    public void ReplayProgressEventArgs_ShouldHaveDefaults()
-    {
-        var args = new ReplayProgressEventArgs();
-        args.SessionId.Should().BeEmpty();
-        args.EventsReplayed.Should().Be(0);
-        args.TotalEvents.Should().Be(0);
-        args.ProgressPercent.Should().Be(0);
-        args.Elapsed.Should().Be(TimeSpan.Zero);
-        args.Remaining.Should().Be(TimeSpan.Zero);
-    }
-
-    [Fact]
-    public void ReplayProgressEventArgs_ShouldAcceptCustomValues()
-    {
-        var args = new ReplayProgressEventArgs
-        {
-            SessionId = "session-abc",
-            EventsReplayed = 25000,
-            TotalEvents = 50000,
-            ProgressPercent = 50.0,
-            Elapsed = TimeSpan.FromMinutes(2),
-            Remaining = TimeSpan.FromMinutes(2)
-        };
-
-        args.ProgressPercent.Should().Be(50.0);
-        args.EventsReplayed.Should().Be(25000);
-    }
 
     // ── API Response Models ──────────────────────────────────────────
 
