@@ -215,9 +215,8 @@ The Polygon options tests use synthetic responses. Live conformance remains unve
 
 ## Live execution manual override routes
 
-This is the canonical route reference for the retired
-[`docs/operations/live-execution-controls.md`](../operations/live-execution-controls.md) path.
-The routes below are defined by
+This is the canonical route reference for live-execution manual overrides; it replaced the
+retired operations-lane live-execution-controls page. The routes below are defined by
 [`UiApiRoutes`](../../src/Meridian.Contracts/Api/UiApiRoutes.cs) and implemented by
 [`ExecutionEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs).
 
