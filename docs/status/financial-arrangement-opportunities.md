@@ -63,3 +63,26 @@ Scores are judgments on a 1–5 scale. Higher is better. The columns cover finan
 | 6 | Author explicit principal installments | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 4 | Unlocks an already modeled repayment structure after the draft workflow can retain all rows. |
 
 The selected increment uses existing comparison for candidate 8 and literal regression examples from candidate 23. A dedicated break-even solver remains an experimental idea. Revolving facilities, commitment fees and tranches require balance and event semantics beyond this increment. Treasury, servicing and accounting integrations require authoritative sources in their own domains before their outputs can influence actual cash, receivables or journals.
+
+## Decision at baseline `9e6cb407` (2026-12-14): contingent and observation-dependent economics
+
+The opening-balance fee, portable evidence and replay increments above have landed. Two gaps remained
+in the [scenario review](financial-arrangement-economics-assessment.md): a retained call right could
+not be examined at all (the projection always runs to maturity), and a blocked floating projection
+reported one engine refusal rather than the set of observations the analyst must supply. The shared
+engine already prices hypothetical exercise selections (`SelectedCashFlowExercise`) and owns reset
+selection, so both are reachable without a new calculation path.
+
+| Rank | Candidate | Scores | Decision |
+| --- | --- | --- | --- |
+| 1 | 18. Preview a contingent redemption | 5 / 5 / 4 / 4 / 5 / 4 / 4 / 5 | Selected. One whole call per eligible date through the engine's exercise path, premium as its own line, deltas against maturity, PV and effective rate. Periodic/exit fees refused. |
+| 2 | 10. List missing floating observations | 5 / 4 / 4 / 4 / 5 / 5 / 5 / 5 | Selected. Per-reset status from the engine's accrual periods and curve-selection rules; tests prove agreement with the engine's blockers. |
+| 3 | 5. Explain comparison differences by period | 5 / 4 / 3 / 4 / 5 / 4 / 4 / 4 | Next. Aggregate deltas exist; per-date reconciliation is additive. |
+| 4 | 11. Rate collar stress grid | 4 / 4 / 3 / 3 / 5 / 4 / 4 / 4 | Deferred. Needs comparable curve assumptions per shift. |
+| 5 | 7. Author explicit principal installments in the browser | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 4 | Deferred to a browser-focused batch. |
+| 6 | 19. Overlay obligations on a treasury scenario | 4 / 5 / 4 / 5 / 3 / 2 / 3 / 3 | Deferred. Needs treasury ownership; open PR #4253 touches asset-liability funding. |
+
+Rejected for this batch: partial calls and puts (no builder terms or lot evidence), notice-period
+modeling (no notice terms in the definition), option value or yield-to-worst labelling (no volatility
+or price input; the effective rate is an analytical measure from a par advance), and assuming periodic
+or exit fee treatment on early redemption (the agreement is unspecified).

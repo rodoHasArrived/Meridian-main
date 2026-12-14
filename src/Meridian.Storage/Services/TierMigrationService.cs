@@ -119,7 +119,16 @@ public sealed class TierMigrationService : ITierMigrationService
         var skipped = new System.Collections.Concurrent.ConcurrentBag<SkippedMigration>();
         if (options.DeleteSource && files.Count > 0)
         {
-            var sealedSnapshot = await _sealedPartitions.ReadAsync(ct).ConfigureAwait(false);
+            ResearchWorkingSetSealedPartitionSnapshot sealedSnapshot;
+            try
+            {
+                sealedSnapshot = await _sealedPartitions.ReadAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                return RefusedSource("Refusing migration: the working-set evidence directory is invalid or inaccessible.");
+            }
+
             var movable = new List<string>(files.Count);
             foreach (var file in files)
             {

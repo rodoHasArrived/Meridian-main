@@ -5685,6 +5685,23 @@ describe("AccountingScreen", () => {
     expect(await screen.findByRole("heading", { name: "Multi-asset reference data" })).toBeInTheDocument();
   });
 
+  it("replaces the Security Master review queues with a note when the Security master switch is off", async () => {
+    const user = userEvent.setup();
+
+    renderWithRouter(<AccountingScreen data={data} securityMasterReviewEnabled={false} />, {
+      initialEntries: ["/accounting/security-master?tab=reference"]
+    });
+    await waitForAsyncEffects();
+
+    enterAppleSecuritySearch();
+    await user.click(await findAppleSecuritySearchRow());
+
+    expect(await screen.findByRole("heading", { name: "Multi-asset reference data" })).toBeInTheDocument();
+    expect(screen.getByTestId("security-master-review-switched-off")).toHaveTextContent(
+      "Security Master review queues are switched off"
+    );
+  });
+
   it("falls back to the Security Master identity tab for invalid tab deep links", async () => {
     const user = userEvent.setup();
 
