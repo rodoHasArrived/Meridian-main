@@ -3,6 +3,7 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
+using Meridian.Strategies.Live;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Tokens = Meridian.Contracts.Workstation.StrategyRunPortfolioStudyTokens;
@@ -95,7 +96,7 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         {
             var missing = sides.Where(static side => !side.Usable).Select(static side => side.Run.RunId).ToArray();
             return Unstudied(Tokens.StatusResultUnavailable,
-                $"{missing.Length} of {sides.Length} run(s) retained no daily values, so nothing was combined: " +
+                $"{missing.Length} of {sides.Length} run(s) retained no usable daily values, so nothing was combined: " +
                 $"{string.Join(", ", missing)}. Remove them, or choose runs that retained their daily values.",
                 sides, currency: null);
         }
@@ -497,6 +498,24 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         }
 
         var coveredCall = result.CoveredCallPerformance;
+        if (coveredCall is null && run.RunType == RunType.Backtest && IsCoveredCallStrategy(run.StrategyId))
+        {
+            // A Covered Call backtest retained before the option layer was kept values the
+            // underlying account only. Adding it would present part of the strategy as all of it.
+            return Side.Unusable(run,
+                "This Covered Call run retained the underlying account only, without its option layer, so its " +
+                "values are not the strategy's.");
+        }
+
+        if (result.EngineMetadata?.CoverageWarnings?.Contains(LiveRunCoverage.AccountObservationWarning, StringComparer.Ordinal) == true)
+        {
+            // The engine captured the run's financial account, not the run. Two such runs on one
+            // account would add the same cash and value twice.
+            return Side.Unusable(run,
+                "This run's cash and value were captured from its whole financial account, with no amount " +
+                "attributed to the run, so they cannot be added to another run's.");
+        }
+
         var snapshots = (result.Snapshots ?? [])
             .GroupBy(static snapshot => snapshot.Date)
             .Select(static group => group.Last())
@@ -552,6 +571,11 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
             currency,
             CashReadable: coveredCall is null);
     }
+
+    // Same identifiers StrategyRunReadService uses for its legacy Covered Call warning.
+    private static bool IsCoveredCallStrategy(string strategyId) =>
+        string.Equals(strategyId, "covered-call-overwrite", StringComparison.Ordinal) ||
+        (strategyId?.StartsWith("covered-call-overwrite:", StringComparison.Ordinal) ?? false);
 
     private static IReadOnlyDictionary<string, decimal> Holdings(PortfolioSnapshot snapshot)
     {
