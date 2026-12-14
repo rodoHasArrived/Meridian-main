@@ -226,12 +226,19 @@ public sealed partial class WorkstationEndpointsTests
         (await repository.GetByIdAsync(TestReconciliationQueueScope, item.BreakId))!.Version.Should().Be(item.Version);
     }
 
+    // The general queue fixture has no comparable values. A bank fee needs verified USD evidence.
+    private static ReconciliationBreakQueueItem BuildBankFeeBreak(string breakId) =>
+        BuildBreakQueueItem(breakId, AdjustmentLedgerBookId) with
+        {
+            Measures = [new(ReconciliationBreakMeasureKindDto.Value, 125m, 100m, 25m, 0m, "USD")]
+        };
+
     private static async Task<ReconciliationBreakQueueItem> SeedInvestigatingBreakAsync(
         IReconciliationBreakQueueRepository repository,
         string breakId,
         bool withLedgerBook)
     {
-        var seeded = BuildBreakQueueItem(breakId, withLedgerBook ? AdjustmentLedgerBookId : null) with
+        var seeded = (withLedgerBook ? BuildBankFeeBreak(breakId) : BuildBreakQueueItem(breakId, null)) with
         {
             FundProfileId = "fund-alpha",
             AssignedTo = "controller-a",
