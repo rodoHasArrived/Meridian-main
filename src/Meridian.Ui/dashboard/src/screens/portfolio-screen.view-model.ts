@@ -728,7 +728,7 @@ export function buildPortfolioScreenViewModel({
     };
   });
 
-  const runRows: PortfolioRunRow[] = runs.map((r) => {
+  const runRows = runs.map((r): PortfolioRunRow => {
     const { pnl, pnlExact, totalReturn, sharpe, sharpeMethodology } = strategyPerformance(r);
     const sign = pnlExact == null ? 0 : compareExactDecimals(pnlExact, "0");
     const metrics = `P&L ${pnl}, total return ${totalReturn}, Sharpe ${sharpe}`;
