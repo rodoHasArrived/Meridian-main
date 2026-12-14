@@ -950,6 +950,18 @@ public static class UiApiRoutes
     /// <summary>The signed-in operator's default operating scope (C1).</summary>
     public const string WorkstationOperatorScopePreference = "/api/workstation/operator/scope-preference";
 
+    /// <summary>The signed-in operator's saved worklists over the operator inbox, with the built-in starters.</summary>
+    public const string WorkstationOperatorWorklists = "/api/workstation/operator/worklists";
+
+    /// <summary>One of the signed-in operator's saved worklists (revise with PUT, delete with DELETE).</summary>
+    public const string WorkstationOperatorWorklistById = "/api/workstation/operator/worklists/{worklistId}";
+
+    /// <summary>A saved or built-in worklist applied to the caller's permission-filtered inbox.</summary>
+    public const string WorkstationOperatorWorklistItems = "/api/workstation/operator/worklists/{worklistId}/items";
+
+    /// <summary>Unsaved worklist criteria applied to the caller's inbox; nothing is saved.</summary>
+    public const string WorkstationOperatorWorklistPreview = "/api/workstation/operator/worklists/preview";
+
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
     public const string WorkstationOperatorPreferences = "/api/workstation/operator/preferences";
 

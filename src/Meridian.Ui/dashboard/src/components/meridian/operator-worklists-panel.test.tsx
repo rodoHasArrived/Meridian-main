@@ -1,0 +1,201 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-errors";
+import {
+  createOperatorWorklist,
+  deleteOperatorWorklist,
+  getOperatorWorklistItems,
+  getOperatorWorklists,
+  previewOperatorWorklist,
+  updateOperatorWorklist
+} from "@/lib/api/operator-worklists.api";
+import { OperatorWorklistsPanel } from "@/components/meridian/operator-worklists-panel";
+import {
+  SELECTED_WORKLIST_STORAGE_KEY,
+  criteriaFromDraft,
+  draftFromWorklist,
+  validateDraft
+} from "@/components/meridian/operator-worklists-panel.form";
+import type { OperatorWorklist, OperatorWorklistCatalog, OperatorWorklistResult } from "@/types/operator-worklists";
+
+vi.mock("@/lib/api/operator-worklists.api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/operator-worklists.api")>();
+  return {
+    ...actual,
+    getOperatorWorklists: vi.fn(),
+    getOperatorWorklistItems: vi.fn(),
+    createOperatorWorklist: vi.fn(),
+    updateOperatorWorklist: vi.fn(),
+    deleteOperatorWorklist: vi.fn(),
+    previewOperatorWorklist: vi.fn()
+  };
+});
+
+const options: OperatorWorklistCatalog["options"] = {
+  kinds: ["ReconciliationBreak", "LedgerPeriodClose", "PromotionReview"],
+  tones: ["Info", "Success", "Warning", "Critical"],
+  sorts: ["Priority", "Newest", "Oldest"],
+  maxWorklists: 25,
+  maxAgeHoursLimit: 2160,
+  maxTextLength: 100,
+  authority: "Personal view over the inbox your permissions admit."
+};
+
+const builtIn: OperatorWorklist = {
+  worklistId: "builtin-needs-attention", name: "Needs attention", description: "Critical and warning items.",
+  criteria: { kinds: [], minimumTone: "Warning", workspaces: [], sort: "Priority" },
+  revision: 0, schemaVersion: 1, isBuiltIn: true, createdAt: null, updatedAt: null, compatibility: []
+};
+
+const mine: OperatorWorklist = {
+  worklistId: "wl-desk", name: "Desk breaks", description: null,
+  criteria: { kinds: ["ReconciliationBreak"], minimumTone: null, workspaces: ["Accounting"], maxAgeHours: 48, sort: "Oldest" },
+  revision: 3, schemaVersion: 1, isBuiltIn: false, createdAt: "2026-12-01T09:00:00Z", updatedAt: "2026-12-10T09:00:00Z",
+  compatibility: []
+};
+
+function result(worklist: OperatorWorklist, overrides: Partial<OperatorWorklistResult> = {}): OperatorWorklistResult {
+  return {
+    worklistId: worklist.worklistId, name: worklist.name, revision: worklist.revision, asOf: "2026-12-14T09:00:00Z",
+    items: [{
+      workItemId: "break-1", kind: "ReconciliationBreak", label: "Cash break on fund A", detail: "Differs by 120.00",
+      tone: "Critical", createdAt: "2026-12-14T08:00:00Z", runId: null, fundAccountId: null, auditReference: null,
+      workspace: "Accounting", targetRoute: "/accounting/reconciliation"
+    }],
+    visibleInboxCount: 4, matchedCount: 1,
+    criteria: [{ criterion: "Kinds", description: "Kind is ReconciliationBreak", excludedCount: 3 }],
+    compatibility: [], authority: options.authority, ...overrides
+  };
+}
+
+function renderPanel() {
+  return render(<MemoryRouter><OperatorWorklistsPanel fundAccountId="fund-1" /></MemoryRouter>);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  window.localStorage.clear();
+  vi.mocked(getOperatorWorklists).mockResolvedValue({ worklists: [builtIn, mine], options });
+  vi.mocked(getOperatorWorklistItems).mockImplementation(async (worklistId) =>
+    result(worklistId === mine.worklistId ? mine : builtIn));
+});
+
+describe("OperatorWorklistsPanel", () => {
+  it("applies the default worklist for the scoped account and explains the narrowing", async () => {
+    renderPanel();
+
+    expect(await screen.findByText("Showing 1 of 4 visible inbox items.")).toBeVisible();
+    expect(getOperatorWorklistItems).toHaveBeenCalledWith("builtin-needs-attention", "fund-1", expect.anything());
+    expect(screen.getByText("Kind is ReconciliationBreak (−3)")).toBeVisible();
+    expect(within(screen.getByRole("list", { name: "Worklist items" })).getByRole("link", { name: "Open" }))
+      .toHaveAttribute("href", "/accounting/reconciliation");
+    // Built-ins are read-only: no Edit or Delete.
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+
+  it("restores the remembered worklist after a reload", async () => {
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-desk");
+    renderPanel();
+
+    await waitFor(() => expect(getOperatorWorklistItems).toHaveBeenCalledWith("wl-desk", "fund-1", expect.anything()));
+    expect(await screen.findByText(/Revision 3/)).toBeVisible();
+  });
+
+  it("falls back explicitly when the remembered worklist was deleted", async () => {
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-gone");
+    renderPanel();
+
+    expect(await screen.findByText("Your last worklist no longer exists. Showing Needs attention.")).toBeVisible();
+    await waitFor(() => expect(getOperatorWorklistItems).toHaveBeenCalledWith("builtin-needs-attention", "fund-1", expect.anything()));
+  });
+
+  it("previews without saving and then saves a copy of a built-in", async () => {
+    vi.mocked(previewOperatorWorklist).mockResolvedValue(result(builtIn, { matchedCount: 2 }));
+    vi.mocked(createOperatorWorklist).mockResolvedValue({ ...mine, worklistId: "wl-new", name: "Needs attention (copy)", revision: 1 });
+    renderPanel();
+    await screen.findByText("Showing 1 of 4 visible inbox items.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save a copy" }));
+    const form = screen.getByRole("form", { name: "New worklist" });
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Ledger period close" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Preview" }));
+
+    expect(await within(form).findByText("Preview: 2 of 4 visible items match. Nothing was saved.")).toBeVisible();
+    expect(previewOperatorWorklist).toHaveBeenCalledWith(
+      expect.objectContaining({ kinds: ["LedgerPeriodClose"], minimumTone: "Warning" }), "fund-1");
+    expect(createOperatorWorklist).not.toHaveBeenCalled();
+
+    fireEvent.click(within(form).getByRole("button", { name: "Save worklist" }));
+
+    await waitFor(() => expect(createOperatorWorklist).toHaveBeenCalledWith(expect.objectContaining({
+      name: "Needs attention (copy)", expectedRevision: null
+    })));
+    expect(await screen.findByText("Saved Needs attention (copy) (revision 1).")).toBeVisible();
+    expect(window.localStorage.getItem(SELECTED_WORKLIST_STORAGE_KEY)).toBe("wl-new");
+  });
+
+  it("reports a revision conflict and reloads the latest revision", async () => {
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-desk");
+    vi.mocked(updateOperatorWorklist).mockRejectedValue(new ApiError({
+      path: "/api/workstation/operator/worklists/wl-desk",
+      status: 409,
+      responseBody: JSON.stringify({ code: "stale_revision", message: "This worklist changed to revision 4 since you loaded it. Reload before saving.", currentRevision: 4 })
+    }));
+    renderPanel();
+    await screen.findByText(/Revision 3/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Edit Desk breaks" });
+    fireEvent.click(within(form).getByRole("button", { name: "Save revision 4" }));
+
+    expect(await within(form).findByText(/changed to revision 4/)).toBeVisible();
+    expect(updateOperatorWorklist).toHaveBeenCalledWith("wl-desk", expect.objectContaining({ expectedRevision: 3 }));
+
+    vi.mocked(getOperatorWorklists).mockResolvedValue({ worklists: [builtIn, { ...mine, revision: 4, name: "Desk breaks" }], options });
+    fireEvent.click(within(form).getByRole("button", { name: "Reload latest" }));
+    expect(await screen.findByText("Reloaded revision 4. Reapply your change and save.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save revision 5" })).toBeVisible();
+  });
+
+  it("shows compatibility notices for parts of a retained worklist this host cannot apply", async () => {
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-desk");
+    vi.mocked(getOperatorWorklistItems).mockResolvedValue(result(mine, {
+      matchedCount: 0, items: [],
+      compatibility: [{ field: "kinds", value: "ManualJournalApproval", outcome: "KindRetired", detail: "Kind 'ManualJournalApproval' no longer exists on this host, so it matches no items." }]
+    }));
+    renderPanel();
+
+    const notes = await screen.findByRole("note", { name: "Compatibility notices" });
+    expect(within(notes).getByText(/ManualJournalApproval/)).toBeVisible();
+    expect(screen.getByText("No visible inbox items match this worklist.")).toBeVisible();
+  });
+
+  it("deletes with the revision it read and returns to the default worklist", async () => {
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-desk");
+    vi.mocked(deleteOperatorWorklist).mockResolvedValue(null);
+    renderPanel();
+    await screen.findByText(/Revision 3/);
+    vi.mocked(getOperatorWorklists).mockResolvedValue({ worklists: [builtIn], options });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText("Deleted Desk breaks. Showing Needs attention.")).toBeVisible();
+    expect(deleteOperatorWorklist).toHaveBeenCalledWith("wl-desk", 3);
+  });
+});
+
+describe("operator worklist form helpers", () => {
+  it("round-trips a definition into criteria", () => {
+    expect(criteriaFromDraft(draftFromWorklist(mine, false))).toEqual({
+      kinds: ["ReconciliationBreak"], minimumTone: null, workspaces: ["Accounting"], textContains: null, maxAgeHours: 48, sort: "Oldest"
+    });
+  });
+
+  it("refuses an age outside the host's range before sending", () => {
+    const draft = { ...draftFromWorklist(mine, false), maxAgeHours: "0" };
+    expect(validateDraft(draft, options, true)).toBe("Maximum age must be a whole number of hours from 1 to 2160.");
+    expect(validateDraft({ ...draft, maxAgeHours: "1.5" }, options, true)).toMatch(/whole number/);
+    expect(validateDraft({ ...draft, maxAgeHours: "24", name: " " }, options, true)).toBe("Name the worklist.");
+  });
+});

@@ -1131,6 +1131,11 @@ flows. Legacy governance/data-operations aliases remain compatibility routes for
 | POST | `/api/workstation/data/storage-assurance/actions/execute` | Execute an unexpired preview after permission, rationale, typed-confirmation, and candidate revalidation checks. |
 | GET | `/api/workstation/trading/readiness` | Trading readiness projection with operator sign-off and accounting-control work-item posture. |
 | GET | `/api/workstation/operator/inbox` | Account-scoped operator queue for readiness + reconciliation work. |
+| GET | `/api/workstation/operator/worklists` | Built-in and the caller's saved inbox worklists with editor options (`OperatorWorklistCatalogDto`). See [Saved Operator Worklists](../operators/operator-worklists.md). |
+| POST | `/api/workstation/operator/worklists` | Save a personal worklist (criteria only; never scope or authority). |
+| PUT / DELETE | `/api/workstation/operator/worklists/{worklistId}` | Revise or delete a worklist; `expectedRevision` required, `409 stale_revision` on conflict. |
+| GET | `/api/workstation/operator/worklists/{worklistId}/items` | Apply a worklist to the caller's permission- and account-filtered inbox, with per-criterion exclusion counts and compatibility notices. |
+| POST | `/api/workstation/operator/worklists/preview` | Apply unsaved worklist criteria to the caller's inbox; nothing is stored. |
 | GET | `/api/workstation/scope-options` | Entities, funds and fund accounts the caller may scope to (`WorkstationScopeOptionsDto`). Open to any authenticated session with tenant and company scope; filtered to the caller's scoped grants (`AdminMaintenance` sees all). |
 | GET | `/api/workstation/trading` | Trading shell payload that embeds readiness state. |
 | GET | `/api/execution/sessions/{sessionId}/replay` | Replay explainability payload used for readiness verification evidence. |
@@ -2177,8 +2182,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1321) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1324](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1324) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1322](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1322) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1325](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1325) |
 
 ### WorkstationEndpoints.OperatorTriage
 
