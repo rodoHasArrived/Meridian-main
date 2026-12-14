@@ -118,6 +118,10 @@ jobs:
       - name: Set up .NET SDK and NuGet cache
         id: nuget
         uses: ./.github/actions/setup-dotnet-nuget
+        with:
+          # PR caches are scoped to their own branch, so no other PR can read them. Only the
+          # nightly main run saves; pull requests restore from it.
+          save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -156,8 +160,10 @@ jobs:
               git fetch origin $env:BASE_REF --depth=100
               $changed = @(git diff --name-only "origin/$env:BASE_REF...HEAD")
             }
+            # The validation step already compiles every src/Meridian.Wpf/ change; a PR only
+            # repeats the win-x64 publish when publish-shaping inputs change.
             $publishPatterns = @(
-              '^src/Meridian\.Wpf/',
+              '^src/Meridian\.Wpf/[^/]+\.(csproj|props|targets)$',
               '^build/scripts/(publish|install)/',
               '^Directory\.Build\.(props|targets)$',
               '^Directory\.Packages\.props$',

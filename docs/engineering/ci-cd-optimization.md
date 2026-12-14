@@ -17,7 +17,7 @@ authority. Consolidation removes duplicate execution, never a validation purpose
 | Legacy roadmap/source determinism | Meridian CI `verify-docs`; Roadmap Source Docs retains phase scope and diagram validation |
 | Secret Scan | CI on PR, main, merge group and standalone/reusable invocations |
 | Nightly full coverage/scenarios | CI nightly/manual main; retained filters and coverage evidence |
-| WPF desktop, dev-loop and both route filters | One automatic Windows build, separate named test results; manual wrappers retained |
+| WPF desktop, dev-loop and both route filters | One automatic Windows build; dev-loop and route filters are subsets of full WPF, so they run only when named; manual wrappers retained |
 | Lifecycle supervisor and installer setup tests | Automatic Windows validation; release preflight remains |
 | Golden Path, schema control, providers and deterministic integrations/recovery | Existing specialist owners; production certification also callable by releases |
 | Workflow syntax, hygiene, manifest, skips and script tests | Meridian CI `verify-workflows` |
