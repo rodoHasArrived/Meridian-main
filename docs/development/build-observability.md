@@ -326,7 +326,8 @@ assets, `src`, and `tests`.
 BenchmarkDotNet output by default. The scan skips Node dependency trees so package `bin` folders are
 not treated as .NET build output. Add `-IncludeNodeModules` only when you explicitly want to include
 repo-local dependency installs such as `src/Meridian.Ui/dashboard/node_modules` in the preview or
-execution pass.
+execution pass. `python build/python/cli/buildctl.py clean` is the cross-platform equivalent
+(same categories; see [local development tools](local-dev-tools.md#reclaiming-build-output-on-any-platform-clean)).
 
 ## Extending diagnostics
 
