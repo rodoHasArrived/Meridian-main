@@ -19,7 +19,7 @@ Usage:
     python3 build/python/cli/buildctl.py fingerprint --configuration <cfg>
     python3 build/python/cli/buildctl.py env-capture <name>
     python3 build/python/cli/buildctl.py env-diff <env1> <env2>
-    python3 build/python/cli/buildctl.py impact --file <path>
+    python3 build/python/cli/buildctl.py impact [--file <path>]... [--from-git] [--base <ref>]
     python3 build/python/cli/buildctl.py bisect --good <ref> --bad <ref>
     python3 build/python/cli/buildctl.py metrics
     python3 build/python/cli/buildctl.py history
@@ -1851,24 +1851,6 @@ def cmd_env_diff(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
-# impact command
-# ---------------------------------------------------------------------------
-
-
-def cmd_impact(args: argparse.Namespace) -> int:
-    file: str = args.file
-    print(f"Analysing build impact of {file}...")
-    result = _run(["git", "log", "--oneline", "-10", "--", file])
-    if result.returncode == 0 and result.stdout.strip():
-        print("Recent commits touching this file:")
-        for line in result.stdout.strip().splitlines():
-            print(f"  {line}")
-    else:
-        print("  No recent commits found for this file.")
-    return 0
-
-
-# ---------------------------------------------------------------------------
 # bisect command
 # ---------------------------------------------------------------------------
 
@@ -2128,10 +2110,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ed.add_argument("env1")
     p_ed.add_argument("env2")
 
-    # impact
-    p_impact = sub.add_parser("impact", help="Analyse build impact for a file")
-    p_impact.add_argument("--file", required=True)
-
     # bisect
     p_bisect = sub.add_parser("bisect", help="Build bisect helper")
     p_bisect.add_argument("--good", required=True)
@@ -2154,6 +2132,7 @@ def build_parser() -> argparse.ArgumentParser:
     from worktrees import add_parser as add_worktrees_parser
     from clean_generated import add_parser as add_clean_parser
     from first_ring import add_parser as add_first_ring_parser
+    from consumer_impact import add_parser as add_impact_parser
     add_environment_parser(sub)
     add_integration_env_parser(sub)
     add_push_readiness_parser(sub)
@@ -2165,6 +2144,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_worktrees_parser(sub)
     add_clean_parser(sub)
     add_first_ring_parser(sub)
+    add_impact_parser(sub)
 
     return parser
 
@@ -2193,7 +2173,6 @@ _COMMANDS = {
     "fingerprint": cmd_fingerprint,
     "env-capture": cmd_env_capture,
     "env-diff": cmd_env_diff,
-    "impact": cmd_impact,
     "bisect": cmd_bisect,
     "metrics": cmd_metrics,
     "history": cmd_history,
@@ -2239,6 +2218,9 @@ def main() -> int:
     if args.command == "first-ring":
         from first_ring import cmd_first_ring
         return cmd_first_ring(args, REPO_ROOT)
+    if args.command == "impact":
+        from consumer_impact import cmd_impact
+        return cmd_impact(args, REPO_ROOT)
     handler = _COMMANDS.get(args.command)
     if handler is None:
         print(f"Unknown command: {args.command}", file=sys.stderr)

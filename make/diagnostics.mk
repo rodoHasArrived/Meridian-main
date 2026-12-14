@@ -115,8 +115,8 @@ env-capture: ## Capture environment snapshot (NAME required)
 env-diff: ## Compare two environment snapshots
 	@$(BUILDCTL) env-diff $(ENV1) $(ENV2)
 
-impact: ## Analyze build impact for a file (FILE required)
-	@$(BUILDCTL) impact --file $(FILE)
+impact: ## Consumers, compile ring and review lanes of a change ([FILE=path] [BASE=origin/main] [VERBOSE=1])
+	@$(BUILDCTL) impact $(if $(FILE),--file $(FILE),) $(if $(BASE),--base $(BASE),$(if $(FILE),,--from-git)) $(if $(VERBOSE),--verbose,)
 
 bisect: ## Run build bisect (GOOD and BAD required)
 	@$(BUILDCTL) bisect --good $(GOOD) --bad $(BAD)
