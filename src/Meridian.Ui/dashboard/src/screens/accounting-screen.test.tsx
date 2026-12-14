@@ -4959,9 +4959,11 @@ describe("AccountingScreen", () => {
       "href",
       "/reporting/evidence?subjectKind=accounting-exceptions&subjectId=active"
     );
-    const queue = screen.getByRole("treegrid", { name: "Reconciliation break queue" });
-    expect(within(queue).getByText("Case ID")).toBeInTheDocument();
-    expect(within(queue).getByText("run-42:cash")).toBeInTheDocument();
+    expect(screen.getByRole("treegrid", { name: "Reconciliation break queue" })).toBeInTheDocument();
+    // The queue carries the exact case identifier in its own hideable Case ID column.
+    const breakQueue = screen.getByRole("treegrid", { name: "Reconciliation break queue" });
+    expect(within(breakQueue).getByRole("columnheader", { name: /Case ID/ })).toBeInTheDocument();
+    expect(within(breakQueue).getByText("run-42:cash").closest("td")).not.toBeNull();
     // The test viewport is the constrained layout: the case inspector opens on request.
     const inspector = await inspectReconciliationBreak(user);
     expect(inspector).toHaveTextContent("run-42:cash");
