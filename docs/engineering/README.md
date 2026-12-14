@@ -177,6 +177,8 @@ there. Do not bypass GitHub branch protections; for PR-ready publishing, use a
 `codex/<short-task-name>` or `claude/<short-task-name>` branch (either agent prefix is accepted)
 and a pull request targeting `main`.
 
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
 Production Certification, including pull requests and merge groups. Rehearse its suites locally

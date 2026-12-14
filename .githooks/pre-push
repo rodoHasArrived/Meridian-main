@@ -115,7 +115,8 @@ fi
 # Fast ratchets (agent-effectiveness-003): run seconds-scale baseline checks so a ratchet miss
 # never costs a CI round trip. They read the working tree, so push from a clean checkout.
 ratchets=()
-for ratchet in check-file-size.py check-inline-sha256.py check-test-skip-register.py; do
+for ratchet in check-file-size.py check-inline-sha256.py check-test-skip-register.py \
+               check-dashboard-type-barrel.py check-duplicate-helpers.py; do
   [[ -f "build/scripts/ci/$ratchet" ]] && ratchets+=("$ratchet")
 done
 if [[ ${#regen_refs[@]} -gt 0 && ${#ratchets[@]} -gt 0 ]]; then
