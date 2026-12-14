@@ -6868,6 +6868,84 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.AllocationCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.AmendmentCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.CandidateMark"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.DisputeCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.EconomicComparison"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.FundingWorld"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.MarkProjection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.RedemptionCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.RedemptionPlan"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.ResponseTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.SettlementEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.TradeIntent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.EntityMaster.CreateLegalEntityRequest"
     },
     {
@@ -46947,6 +47025,54 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.AllocationCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.FundingWorld"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.AllocationCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.TradeIntent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.DisputeCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.DisputeCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.ResponseTerms"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.CandidateMark"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.EconomicComparison",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.EconomicComparison",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.MarkProjection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.RedemptionCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.RedemptionPlan"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationReport",
       "target": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationDto"
     },
@@ -81874,7 +82000,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "9efaab03a8964fa5955a9f9da63a6b05436d65d00cfb2ab1b2e33454cd0f866f",
+  "fingerprint": "7879f1d1987b2f011bfa19cdd2d6e488138edc8fbc8cda36e71ec5651ee95ab0",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88790,6 +88916,84 @@
       "id": "contract:Meridian.Contracts.Domain.VenueCode",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.VenueCode"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.AllocationCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.AllocationCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.AmendmentCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.AmendmentCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.CandidateMark",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.CandidateMark"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.DisputeCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.DisputeCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.EconomicCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.EconomicComparison",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.EconomicComparison"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.FundingWorld",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.FundingWorld"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.MarkProjection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.MarkProjection"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.RedemptionCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.RedemptionCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.RedemptionPlan",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.RedemptionPlan"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.ResponseTerms",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.ResponseTerms"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.SettlementEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.SettlementEvidence"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.TradeIntent",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.TradeIntent"
     },
     {
       "classification": "request",
@@ -120291,11 +120495,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5043,
-    "contract_set_memberships": 6713,
-    "edges": 13605,
+    "contract_references": 5051,
+    "contract_set_memberships": 6726,
+    "edges": 13626,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6665
+    "nodes": 6678
   }
 }
