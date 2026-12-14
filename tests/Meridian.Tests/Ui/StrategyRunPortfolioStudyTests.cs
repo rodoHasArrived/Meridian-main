@@ -349,6 +349,25 @@ public sealed class StrategyRunPortfolioStudyTests
         study.Runs.Should().OnlyContain(run => run.PeakCashDrawn == null);
     }
 
+    [Theory]
+    [InlineData("covered-call-overwrite")]
+    [InlineData("covered-call-overwrite:tenant-a:company-a")]
+    public async Task ACoveredCallBacktestWithoutItsOptionLayer_StopsTheStudy(string strategyId)
+    {
+        // Daily snapshots exist, but they value the underlying account only. Adding them would
+        // present the stock leg as the whole strategy.
+        var legacy = RunB("legacy") with { StrategyId = strategyId };
+
+        var study = await Study(new(["run-a", "legacy"]), RunA(), legacy);
+
+        study!.Status.Should().Be(Tokens.StatusResultUnavailable);
+        study.Combined.Should().BeNull();
+        study.Cash.Should().BeNull();
+        var member = study.Runs.Single(run => run.RunId == "legacy");
+        member.Usable.Should().BeFalse();
+        member.Detail.Should().Contain("underlying account only");
+    }
+
     [Fact]
     public async Task ARunOutsideTheCallersScope_IsTreatedAsAbsent()
     {

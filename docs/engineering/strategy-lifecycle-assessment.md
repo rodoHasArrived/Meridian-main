@@ -239,6 +239,7 @@ Limits a reader should keep in mind:
 - Mixing a backtest with a paper or live run is allowed and disclosed. A backtest's values are simulated fills.
 - Symbol overlap compares symbol text. It does not resolve two symbols to one issuer, an option to its underlying, or a renamed ticker.
 - A correlation over a short window describes that window. No figure is a forecast or a statistical test.
+- A Covered Call backtest retained without its option layer values the underlying account only. It stops the study (`result-unavailable`) instead of being added as the whole strategy.
 - No absent figure is shown as zero. A shared cash amount that was not given leaves the count of dates unavailable, not zero.
 
 ## Planning a rebalance across sleeves
