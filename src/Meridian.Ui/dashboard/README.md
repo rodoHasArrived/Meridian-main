@@ -11,6 +11,19 @@ last_reviewed: 2026-12-12
 
 # src/Meridian.Ui/dashboard
 
+Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
+evidence. The caller specifies money or quantity. The formatter preserves the original decimal
+digits and never uses a legacy display label to recover an amount.
+
+Phase 0 regression cases run with
+`npm --prefix src/Meridian.Ui/dashboard run test -- integrity financial-value use-workstation-data.test`
+from the repository root. In fixture mode open `/workstation/portfolio?scenario=integrity.partial`
+for the unpriced holding. The other scenarios are `integrity.large`, `integrity.failed`,
+`integrity.denied`, `integrity.orders` and `integrity.quality-failed`. The test harness
+`installScenario` rejects undeclared requests by default. Its optional `expectedRequests`
+checks the method, path, query, order and count. Each `it.fails` assertion documents an
+outstanding defect and becomes a regular assertion when its numbered task lands.
+
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
 and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
 table view IDs. The host supplies the UTC-day outcome. Filters cover returned differences only.

@@ -130,6 +130,13 @@
                                                                    FontFamily="{DynamicResource MeridianDataFontFamily}"
                                                                    FontSize="11"
                                                                    Margin="0,5,0,0" />
+                                                        <TextBlock Text="{Binding EnforcementGap}"
+                                                                   Visibility="{Binding HasEnforcementGap, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                                                   TextWrapping="Wrap"
+                                                                   FontSize="11"
+                                                                   Margin="0,5,0,0"
+                                                                   AutomationProperties.AutomationId="SettingsCapabilityEnforcementGap" />
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="1"
                                                                 Orientation="Horizontal"

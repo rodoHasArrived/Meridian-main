@@ -211,7 +211,7 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   files directly. The question-to-tool table is under "Ledger tool routing" in
   `src/Meridian.Mcp/README.md`.
 - Operations reads over MCP: to triage a session or investigate an exception, use
-  `get_operator_inbox`, `list_reconciliation_breaks`, `get_reconciliation_break`,
+  `get_operator_inbox`, `get_feature_capabilities`, `list_reconciliation_breaks`, `get_reconciliation_break`,
   `get_reconciliation_break_history`, `get_close_readiness`, `search_security_master`,
   `get_security_master_record`, `get_security_master_history` or `search_audit_trail`. They are
   GET-only through the operator's own workstation session; none assigns, resolves, approves or

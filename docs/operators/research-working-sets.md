@@ -4,9 +4,9 @@
 **Owner:** core-team
 **Reviewed:** 2026-12-13
 
-Use this guide to run a backtest that reads only a sealed, hash-identified copy of stored market
-data. If you rerun it later, the market-data files it reads are guaranteed to be the same bytes.
-Meridian calls this sealed selection a **research working set**.
+A **research working set** records hashes of the market-data files on this host. Before a run,
+the host verifies the requested partitions against the manifest. It reads those files in place.
+Keep a backup and avoid changes during replay. Sealing alone cannot prevent writes or deletion.
 
 The seal covers market-data partitions only. The run also reads corporate actions, stored
 dividends and Security Master records (identities and tick sizes), and those are **not** sealed.
@@ -17,10 +17,25 @@ the strategy or the engine.
 
 ## Current state
 
-**The browser workstation cannot select a working set yet, and neither can the desktop app.** The
-Strategy Builder request type has a `workingSetId` field, but no screen sets it and no screen
-lists, seals, verifies or retires working sets. Do these steps through the HTTP API, as shown
-below. Backtests started from the Strategy Builder or Designer screens read the live data root.
+**Browser workstation.** **Data › Storage** has a **Research working sets** panel that lists, seals,
+verifies and retires working sets. In the Strategy Builder, the **Research backtest** card has a
+**Data basis** field. Choose **Live data root** or one of the active working sets there. The field
+warns when the definition names a symbol outside the set, when the run dates fall outside the
+set's dates, or when the set was sealed for a subset of event types. **Use the working set's dates**
+fills the run window from the set. Each completed run has a **Data basis** section that names what the run
+read:
+- **Live data root**, which can change between runs; or
+- the working set, with its dataset identity, when it was sealed, how many partitions the host
+  verified before the run, any coverage gaps, and usage rights.
+
+Parameter sweeps, walk-forward and cost-sensitivity studies reuse the backtest settings, so they
+read the same working set.
+
+**Desktop app.** It cannot choose a working set yet.
+
+The host is still the only authority. The browser checks only explain in advance why the host
+would refuse a run. The host re-checks the id, symbols and dates, and re-hashes every sealed
+file, when the run starts. The steps below use the HTTP API, which is what both screens call.
 
 ## Prerequisites
 
@@ -118,17 +133,19 @@ research evidence from the Strategy Builder. Its **Reproduce** action reruns it 
 ### 5. Retire it when no longer needed
 
 `POST /api/storage/working-sets/{workingSetId}/retire` with `{"reason": "..."}` (at most 1,000
-characters). The manifest stays, but the set no longer protects its files from retention cleanup
-and can no longer be used for a run. Retiring a set that is already retired returns it unchanged.
+characters). The host retains the manifest as evidence. Retired sets are excluded from active
+retention checks and cannot be selected for runs. Retiring an already retired set leaves it unchanged.
 
 ## What this establishes
 
-A run against an intact working set read exactly the sealed market-data bytes. It does not
-establish:
-- that corporate actions, dividends or Security Master records were the same as in an earlier run;
-- that the data is correct or complete;
-- that a corporate-action adjustment is right;
-- that you have the rights to use the data (`usageRights` is `NotEstablished`).
+Verification shows that the requested files matched their recorded hashes at check time.
+Before comparing runs, check each of the following.
+
+- Did the files change between verification and replay?
+- Did corporate actions, dividends or Security Master records change?
+- Is the data complete and accurate?
+- Are the corporate-action adjustments correct?
+- Do you have permission to use the data? The manifest records `usageRights` as `NotEstablished`.
 
 Check data quality and provider terms separately.
 

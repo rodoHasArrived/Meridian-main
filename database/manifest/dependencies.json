@@ -21526,6 +21526,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancialAvailabilityConverter"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto"
     },
     {
@@ -27713,6 +27719,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationDataProviderRoutingSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialAvailability"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-set-member",
@@ -60621,6 +60639,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageHouseholdAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageHouseholdCurrencyTotalDto",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageHouseholdPortfolioDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageHouseholdAccountDto"
     },
@@ -60653,6 +60683,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageHouseholdPositionDto",
       "target": "contract:Meridian.Contracts.Workstation.MarkFreshnessAssessmentDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageHouseholdPositionDto",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -61655,6 +61691,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FeatureCapabilitySettingsResponse",
       "target": "contract:Meridian.Contracts.Workstation.FeatureCapabilityUnrecognizedOverrideDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FinancialAvailabilityConverter",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialAvailability"
     },
     {
       "kind": "contract-reference",
@@ -69627,6 +69669,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialAvailability"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.WorkstationKernelCriticalSeverityRatePayload",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationKernelAlertThresholdsPayload"
     },
@@ -69671,6 +69719,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.WorkstationMetricCard",
       "target": "contract:Meridian.Contracts.Workstation.NumberPassportReferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WorkstationMetricCard",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -70271,6 +70325,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.WorkstationTradingPositionRow",
       "target": "contract:Meridian.Contracts.Workstation.MarkFreshnessAssessmentDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WorkstationTradingPositionRow",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -81814,7 +81874,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "9885099a7f8ba6fee5ba48f90986dd3bfcd5d4400ca1b40b6deb1dc40db2fb61",
+  "fingerprint": "9efaab03a8964fa5955a9f9da63a6b05436d65d00cfb2ab1b2e33454cd0f866f",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -103390,6 +103450,12 @@
       "label": "Meridian.Contracts.Workstation.FeatureCapabilityUnrecognizedOverrideDto"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.FinancialAvailabilityConverter",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancialAvailabilityConverter"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto",
       "kind": "contract-type",
@@ -109580,6 +109646,18 @@
       "id": "contract:Meridian.Contracts.Workstation.WorkstationDataProviderRoutingSummary",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.WorkstationDataProviderRoutingSummary"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.WorkstationFinancialAvailability",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WorkstationFinancialAvailability"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "classification": "payload",
@@ -120213,11 +120291,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5036,
-    "contract_set_memberships": 6710,
-    "edges": 13595,
+    "contract_references": 5043,
+    "contract_set_memberships": 6713,
+    "edges": 13605,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6662
+    "nodes": 6665
   }
 }

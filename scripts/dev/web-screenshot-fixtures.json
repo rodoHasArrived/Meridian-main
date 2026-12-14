@@ -473,35 +473,104 @@
       "circuitBreakerThresholdPct": 10,
       "asOf": "2026-06-30T00:00:00Z"
     },
+    "/api/portfolio/watch-conditions": {
+      "schemaVersion": 1,
+      "metrics": [
+        {
+          "metric": "gross-exposure",
+          "label": "Gross exposure",
+          "unit": "money",
+          "description": "Total absolute exposure of the portfolio holdings.",
+          "minimumThreshold": 0,
+          "maximumThreshold": null,
+          "allowsSymbol": false
+        }
+      ],
+      "conditions": [],
+      "compatibilityNotes": [],
+      "authority": "Flag for investigation only."
+    },
+    "/api/portfolio/classifications": {
+      "schemes": [],
+      "maxBuckets": 50,
+      "maxAssignments": 5000,
+      "unclassifiedBucket": "Unclassified",
+      "reservedNames": ["Asset class"],
+      "basis": "Gross market value of the portfolio holdings."
+    },
     "/api/workstation/portfolio": {
       "metrics": [
         {
-          "id": "equity",
-          "label": "Total Equity",
-          "value": "$312,400",
-          "delta": "+1.2%",
-          "tone": "success"
+          "id": "portfolio-value",
+          "label": "Portfolio Value",
+          "value": "$125,199.20",
+          "delta": "",
+          "tone": "default",
+          "financialValue": {
+            "exactValue": "125199.20",
+            "currency": "USD",
+            "basis": "BookValue",
+            "observedAtUtc": "2026-07-13T18:55:00Z",
+            "availability": "Complete"
+          }
         },
         {
-          "id": "cash",
+          "id": "portfolio-cash",
           "label": "Cash",
-          "value": "$87,500",
-          "delta": "-0.3%",
-          "tone": "default"
+          "value": "$87,500.00",
+          "delta": "",
+          "tone": "default",
+          "financialValue": {
+            "exactValue": "87500.00",
+            "currency": "USD",
+            "basis": "Cash",
+            "observedAtUtc": "2026-07-13T18:55:00Z",
+            "availability": "Complete"
+          }
         },
         {
-          "id": "positions",
-          "label": "Positions",
-          "value": "3",
-          "delta": "0",
-          "tone": "default"
+          "id": "portfolio-open-positions",
+          "label": "Open Positions",
+          "value": "2",
+          "delta": "",
+          "tone": "default",
+          "financialValue": {
+            "exactValue": "2",
+            "basis": "PositionCount",
+            "availability": "Complete"
+          }
         },
         {
-          "id": "pnl",
+          "id": "portfolio-total-exposure",
+          "label": "Gross Exposure",
+          "value": "$37,699.20",
+          "delta": "",
+          "tone": "default",
+          "financialValue": {
+            "exactValue": "37699.20",
+            "currency": "USD",
+            "basis": "GrossMarketValue",
+            "observedAtUtc": "2026-07-13T18:55:00Z",
+            "availability": "Complete",
+            "coveredCount": 2,
+            "totalCount": 2
+          }
+        },
+        {
+          "id": "portfolio-unrealized-pnl",
           "label": "Unrealized P&L",
-          "value": "+$9,451",
-          "delta": "+3.1%",
-          "tone": "success"
+          "value": "+$7,695.60",
+          "delta": "",
+          "tone": "success",
+          "financialValue": {
+            "exactValue": "7695.60",
+            "currency": "USD",
+            "basis": "MarkedPnl",
+            "observedAtUtc": "2026-07-13T18:55:00Z",
+            "availability": "Complete",
+            "coveredCount": 2,
+            "totalCount": 2
+          }
         }
       ],
       "positions": [
@@ -512,8 +581,27 @@
           "averagePrice": "142.20",
           "markPrice": "188.40",
           "dayPnl": "+$190",
-          "unrealizedPnl": "+$1,756",
-          "exposure": "$7,159"
+          "unrealizedPnl": "+$1,755.60",
+          "exposure": "$7,159.20",
+          "currency": "USD",
+          "averagePriceExact": "142.20",
+          "markPriceExact": "188.40",
+          "unrealizedPnlExact": "1755.60",
+          "exposureExact": "7159.20",
+          "marketValue": "7159.20",
+          "weight": "18.99%",
+          "weightBasis": "Share of gross USD market value",
+          "quantityValue": { "exactValue": "38", "basis": "SignedQuantity", "availability": "Complete" },
+          "contractMultiplierValue": { "exactValue": "1", "basis": "ContractMultiplier", "availability": "Complete" },
+          "markFreshness": {
+            "symbol": "AAPL",
+            "securityId": "sec-dev-001",
+            "valuationDate": "2026-07-13",
+            "observedOn": "2026-07-13",
+            "ageDays": 0,
+            "policyVersion": "Synthetic marks v1",
+            "status": "Current"
+          }
         },
         {
           "symbol": "VTI",
@@ -522,15 +610,33 @@
           "averagePrice": "205.00",
           "markPrice": "254.50",
           "dayPnl": "+$495",
-          "unrealizedPnl": "+$5,940",
-          "exposure": "$30,540"
+          "unrealizedPnl": "+$5,940.00",
+          "exposure": "$30,540.00",
+          "currency": "USD",
+          "averagePriceExact": "205.00",
+          "markPriceExact": "254.50",
+          "unrealizedPnlExact": "5940.00",
+          "exposureExact": "30540.00",
+          "marketValue": "30540.00",
+          "weight": "81.01%",
+          "weightBasis": "Share of gross USD market value",
+          "quantityValue": { "exactValue": "120", "basis": "SignedQuantity", "availability": "Complete" },
+          "contractMultiplierValue": { "exactValue": "1", "basis": "ContractMultiplier", "availability": "Complete" },
+          "markFreshness": {
+            "symbol": "VTI",
+            "valuationDate": "2026-07-13",
+            "observedOn": "2026-07-13",
+            "ageDays": 0,
+            "policyVersion": "Synthetic marks v1",
+            "status": "Current"
+          }
         }
       ],
       "risk": {
         "state": "Observe",
         "summary": "Guardrails active.",
-        "netExposure": "$312,400",
-        "grossExposure": "$312,400",
+        "netExposure": "$37,699.20",
+        "grossExposure": "$37,699.20",
         "var95": "$15,000",
         "maxDrawdown": "-0.9%",
         "buyingPowerUsed": "22%",

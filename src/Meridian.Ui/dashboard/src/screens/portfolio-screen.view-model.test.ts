@@ -715,10 +715,10 @@ describe("buildPortfolioScreenViewModel", () => {
       statusTone: "warning"
     });
     expect(vm.runComparisonSummary.cards).toEqual([
-      expect.objectContaining({ id: "selected-rank", value: "#2", detail: "Cash Bridge vs 3 linked runs by P&L." }),
-      expect.objectContaining({ id: "best-pnl", value: "+4.2%", detail: "Mean Reversion (paper, Native)" }),
-      expect.objectContaining({ id: "weakest-pnl", value: "-1.5%", tone: "danger" }),
-      expect.objectContaining({ id: "best-sharpe", value: "1.74", detail: "Cash Bridge risk-adjusted lead." }),
+      expect.objectContaining({ id: "selected-rank", value: "Not available", detail: "Ranking requires comparable monetary results." }),
+      expect.objectContaining({ id: "best-pnl", value: "Not available", detail: "No comparable P&L values." }),
+      expect.objectContaining({ id: "weakest-pnl", value: "Not available", tone: "warning" }),
+      expect.objectContaining({ id: "best-sharpe", value: "Not available", detail: "No comparable Sharpe values." }),
       expect.objectContaining({ id: "coverage", value: "3/2", detail: "backtest, live, paper; Lean, Native." })
     ]);
   });
@@ -965,20 +965,26 @@ describe("buildPortfolioScreenViewModel", () => {
 
   it("feeds the table, the headline and the holding detail from one holdings model", () => {
     const seeded = portfolioFromTrading({ ...trading, positions: [
-      { symbol: "AAPL", side: "Long", quantity: "38", averagePrice: "142.20", markPrice: "188.40", dayPnl: "+$190", unrealizedPnl: "+$1,756", exposure: "$7,159" },
-      { symbol: "VTI", side: "Long", quantity: "120", averagePrice: "205.00", markPrice: "254.50", dayPnl: "+$495", unrealizedPnl: "+$5,940", exposure: "$30,540" }
+      { symbol: "AAPL", side: "Long", quantity: "38", averagePrice: "142.20", markPrice: "188.40", dayPnl: "+$190", unrealizedPnl: "+$1,756", exposure: "$7,159",
+        currency: "USD", marketValue: "7159.20", exposureExact: "7159.20", weight: "19.0%", weightBasis: "Gross exposure" },
+      { symbol: "VTI", side: "Long", quantity: "120", averagePrice: "205.00", markPrice: "254.50", dayPnl: "+$495", unrealizedPnl: "+$5,940", exposure: "$30,540",
+        currency: "USD", marketValue: "30540.00", exposureExact: "30540.00", weight: "81.0%", weightBasis: "Gross exposure" }
     ] }, strategy);
+    seeded.metrics = [{
+      id: "portfolio-total-exposure", label: "Total exposure", value: "$37.7K", delta: "", tone: "default",
+      financialValue: { exactValue: "37699.20", currency: "USD", availability: "Complete", basis: "GrossExposure", coveredCount: 2, totalCount: 2 }
+    }];
     const vm = buildPortfolioScreenViewModel({ portfolio: seeded, trading, strategy, accounting, pathname: "/portfolio" });
     const headline = vm.fallbackStats.find((metric) => metric.id === "portfolio-total-exposure")?.value;
-    expect(headline).toBe("$37,699");
-    expect(vm.holdingsTotal).toMatchObject({ exposure: headline, exposureAmount: "37699", currency: "USD" });
-    expect(vm.positionRows.reduce((sum, row) => sum + Number(row.exposureAmount), 0)).toBe(37699);
+    expect(headline).toBe("$37,699.20");
+    expect(vm.holdingsTotal).toMatchObject({ exposure: headline, exposureAmount: "37699.20", currency: "USD" });
+    expect(vm.positionRows.map((row) => row.exposureAmount)).toEqual(["7159.20", "30540.00"]);
     expect(vm.positionRows.map((row) => [row.currency, row.marketValue, row.marketValueFigure.staleLabel, row.weight])).toEqual([
-      ["USD", "$7,159.20", "Stale · no price date", "19.0%"],
-      ["USD", "$30,540.00", "Stale · no price date", "81.0%"]
+      ["USD", "$7,159.20", "Freshness unknown", "19.0%"],
+      ["USD", "$30,540.00", "Freshness unknown", "81.0%"]
     ]);
     const detail = Object.fromEntries(vm.selectedPosition!.fields.map((field) => [field.label, field.value]));
-    expect(detail).toMatchObject({ Currency: "USD", "Market value": "$7,159.20 (Stale · no price date)", Weight: "19.0%", Exposure: "$7,159" });
+    expect(detail).toMatchObject({ Currency: "USD", "Market value": "$7,159.20 (Freshness unknown)", Weight: "19.0%", Exposure: "$7,159" });
     expect(vm.positionRows.flatMap((row) => [row.marketValue, row.weight])).not.toContain("Not available");
   });
 
@@ -987,11 +993,12 @@ describe("buildPortfolioScreenViewModel", () => {
       { ...trading.positions[0], exposure: "$100", unrealizedPnl: "+$10" },
       { ...trading.positions[0], side: "Short", exposure: "-$40", unrealizedPnl: "-$5" }
     ] }, strategy);
+    shortPortfolio.metrics = portfolioMetrics("140", "5");
     const short = buildPortfolioScreenViewModel({ portfolio: shortPortfolio, trading, strategy, accounting, pathname });
-    expect(short.workflowTaskPanel?.chips.find((chip) => chip.label === "Exposure")?.value).toBe("$140");
-    expect(short.headerChips.find((chip) => chip.label === "Exposure")?.value).toBe("$140");
-    expect(short.workflowTaskPanel?.chips.find((chip) => chip.label === "Unrealized P&L")?.value).toBe("+$5");
-    const mixedPortfolio = { ...shortPortfolio, positions: [shortPortfolio.positions[0], { ...shortPortfolio.positions[1], exposure: "€40", unrealizedPnl: "€5" }] };
+    expect(short.workflowTaskPanel?.chips.find((chip) => chip.label === "Exposure")?.value).toBe("$140.00");
+    expect(short.headerChips.find((chip) => chip.label === "Exposure")?.value).toBe("$140.00");
+    expect(short.workflowTaskPanel?.chips.find((chip) => chip.label === "Unrealized P&L")?.value).toBe("+$5.00");
+    const mixedPortfolio = { ...shortPortfolio, metrics: [], positions: [shortPortfolio.positions[0], { ...shortPortfolio.positions[1], exposure: "€40", unrealizedPnl: "€5" }] };
     const mixed = buildPortfolioScreenViewModel({ portfolio: mixedPortfolio, trading, strategy, accounting, pathname });
     expect(mixed.workflowTaskPanel?.chips.find((chip) => chip.label === "Exposure")?.value).toBe("Unavailable");
     expect(mixed.workflowTaskPanel?.chips.find((chip) => chip.label === "Unrealized P&L")?.value).toBe("Unavailable");
@@ -1018,55 +1025,19 @@ describe("buildPortfolioScreenViewModel", () => {
       tone: "success"
     });
     expect(vm.fallbackStats.find((s) => s.id === "portfolio-unrealized-pnl")).toMatchObject({
-      value: "+$90",
+      value: "+$90.00",
       tone: "success"
     });
   });
 
-  it("builds fallback portfolio metrics as shared MetricSnapshot view state", () => {
-    expect(buildPortfolioFallbackMetrics({
-      openPositionCount: 0,
-      totalExposure: 0,
-      totalUnrealizedPnl: 0
-    })).toEqual([
-      {
-        id: "portfolio-total-exposure",
-        label: "Total exposure",
-        value: "Not available",
-        delta: "No holdings",
-        tone: "default"
-      },
-      {
-        id: "portfolio-unrealized-pnl",
-        label: "Unrealized P&L",
-        value: "Not available",
-        delta: "No holdings",
-        tone: "default"
-      },
-      {
-        id: "portfolio-cash",
-        label: "Cash",
-        value: "Not available",
-        delta: "Awaiting portfolio cash feed",
-        tone: "warning"
-      },
-      {
-        id: "portfolio-open-positions",
-        label: "Open positions",
-        value: "0",
-        delta: "No holdings",
-        tone: "default"
-      }
-    ]);
-
-    expect(buildPortfolioFallbackMetrics({
-      openPositionCount: 2,
-      totalExposure: 1000,
-      totalUnrealizedPnl: -25
-    }).find((metric) => metric.id === "portfolio-unrealized-pnl")).toMatchObject({
-      value: "-25",
-      tone: "danger"
-    });
+  it("retains server cash and the exact loss irrespective of how a row was formatted", () => {
+    const loaded = portfolioFromTrading(trading, strategy);
+    loaded.metrics = [...portfolioMetrics("1000", "-25"), {
+      id: "portfolio-cash", label: "Cash", value: "—", delta: "", tone: "default",
+      financialValue: { exactValue: "-12500.75", availability: "Complete", basis: "Cash", currency: "EUR" }
+    }];
+    expect(buildPortfolioFallbackMetrics(loaded).map(m => m.value)).toEqual(["$1,000.00", "-$25.00", "-12,500.75 EUR", "1"]);
+    expect(buildPortfolioFallbackMetrics(null).map(m => m.value)).toEqual(Array(4).fill("Unavailable"));
   });
 
   it("derives named header chips without relying on fallback stat positions", () => {
@@ -1076,8 +1047,8 @@ describe("buildPortfolioScreenViewModel", () => {
       { label: "Alpaca paper equity", value: "Not available" },
       { label: "Alpaca paper cash", value: "Not available" },
       { label: "Open positions", value: "1" },
-      { label: "Exposure", value: "$18,900" },
-      { label: "Unrealized P&L", value: "+$90" },
+      { label: "Exposure", value: "$18,900.00" },
+      { label: "Unrealized P&L", value: "+$90.00" },
       { label: "Cash variance", value: "500" }
     ]);
   });
@@ -1272,6 +1243,7 @@ describe("buildPortfolioScreenViewModel", () => {
     ]);
     expect(vm.positionRows[1].selectAriaLabel).toBe("Inspect MSFT Short holding");
     expect(vm.selectedPosition?.title).toBe("MSFT");
+    expect(vm.selectedPosition?.subtitle).toBe("Short · Quantity 25");
     expect(vm.selectedPositionChip).toEqual({ label: "Selected detail", value: "MSFT" });
     expect(vm.selectedPosition?.statusDetail).toContain("$10,250 exposure");
     expect(vm.selectedPosition?.fields.find((field) => field.label === "Guardrails")?.value).toBe("No active guardrails");
@@ -1387,8 +1359,8 @@ describe("buildPortfolioScreenViewModel", () => {
   });
 
   it.each([
-    ["EUR", "€18,750", "€188.10"],
-    [null, "18,750", "188.10"]
+    ["EUR", "€18,750.125", "€188.10"],
+    [null, "18,750.125 · Currency unavailable", "188.10 · Currency unavailable"]
   ] as const)("displays the retained denomination for older brokerage positions (%s)", (currency, marketValue, averagePrice) => {
     const snapshot = {
       ...brokeragePortfolio,
@@ -1399,6 +1371,128 @@ describe("buildPortfolioScreenViewModel", () => {
     });
 
     expect(vm.brokeragePositionRows).toMatchObject([{ currency, marketValue, averagePrice }]);
+  });
+
+  it("keeps brokerage evidence separate from zero-filled numeric fields, including coverage", () => {
+    const vm = buildPortfolioScreenViewModel({
+      trading: null, strategy: null, accounting: null,
+      brokeragePortfolio: {
+        ...brokeragePortfolio,
+        accounts: [
+          {
+            ...brokeragePortfolio.accounts[0],
+            equityValue: { availability: "Complete", exactValue: "9007199254740993.01", currency: "USD" },
+            cashValue: { availability: "Unavailable", unavailableReason: "Missing balance" }, cash: 0,
+            buyingPowerValue: { availability: "Complete", exactValue: "0.00", currency: "USD" }
+          },
+          brokeragePortfolio.accounts[1]
+        ],
+        currencyTotals: [{
+          ...brokeragePortfolio.currencyTotals[0],
+          equityValue: { availability: "Complete", exactValue: "9007199254990993.01", currency: "USD" },
+          cashValue: { availability: "Unavailable", currency: "USD", coveredCount: 1, totalCount: 2 }
+        }]
+      }
+    });
+
+    const row = vm.brokerageAccountRows[0];
+    expect(row).toMatchObject({
+      equity: "$9,007,199,254,740,993.01", cash: "Unavailable · Missing balance", buyingPower: "$0.00"
+    });
+    expect(row.ariaLabel).toContain(row.cash);
+    expect(vm.headerChips[0].value).toBe("$9,007,199,254,990,993.01");
+    expect(vm.headerChips[1].value).toBe("USD Unavailable · 1 of 2 accounts covered");
+    expect(vm.brokerageTrustSnapshot.summary).toContain(vm.headerChips[1].value);
+    expect(vm.selectedBrokerageAccount.fields).toContainEqual(expect.objectContaining({ label: "Cash", value: vm.headerChips[1].value }));
+  });
+
+  it("withholds brokerage totals for an absent calculation or a currency group from a different scope", () => {
+    const scoped = { ...brokeragePortfolio, accounts: brokeragePortfolio.accounts.slice(0, 1) };
+    const mixed = { ...brokeragePortfolio, accounts: [
+      brokeragePortfolio.accounts[0], { ...brokeragePortfolio.accounts[1], currency: "EUR" }
+    ] };
+    for (const snapshot of [scoped, mixed, { ...brokeragePortfolio, currencyTotals: [] }]) {
+      const vm = buildPortfolioScreenViewModel({
+        trading: null, strategy: null, accounting: null, brokeragePortfolio: snapshot
+      });
+      expect(vm.headerChips[0].value).toBe("Not available");
+      expect(vm.selectedBrokerageAccount.fields.find(field => field.label === "Equity")?.value).toBe("Not available");
+    }
+  });
+
+  it("identifies accounts that cannot contribute to a brokerage currency total", () => {
+    const vm = buildPortfolioScreenViewModel({
+      trading: null, strategy: null, accounting: null,
+      brokeragePortfolio: {
+        ...brokeragePortfolio,
+        accounts: [brokeragePortfolio.accounts[0], { ...brokeragePortfolio.accounts[1], currency: null }],
+        currencyTotals: [{
+          currency: "USD", accountCount: 1, cash: null, equity: 125_000,
+          equityValue: { availability: "Complete", exactValue: "125000.00", currency: "USD" }
+        }]
+      }
+    });
+    expect(vm.headerChips[0].value).toBe("$125,000.00 · Currency unavailable for 1 account");
+    expect(vm.brokerageTrustSnapshot.chips).toContainEqual({ label: "Currency", value: "USD, Currency unavailable for 1 account" });
+    expect(vm.brokerageAccountRows[1].equity).toContain("Currency unavailable");
+  });
+
+  it("retains exact brokerage passports for legacy positions and respects explicit unavailability", () => {
+    const position = brokeragePortfolio.positions[0];
+    const identity = {
+      subjectKind: "position-valuation" as const, subjectId: "snapshot-1", asOf: brokeragePortfolio.asOf, revision: "rev-1",
+      scope: { tenantId: "tenant", companyId: "company", accountId: position.fundAccountId, basis: "Brokerage observation" }
+    };
+    for (const [origin, freshness] of [["sourced", "blocked"], ["estimated", "current"], ["sourced", "unknown"]] as const) {
+      const guarded = buildPortfolioScreenViewModel({
+        trading: null, strategy: null, accounting: null,
+        brokeragePortfolio: {
+          ...brokeragePortfolio, positions: [{ ...position, amountPassports: {
+            "market-value": { identity, currency: "USD", unit: "currency", origin, freshness, exactValue: "1234.5678", isZero: false }
+          } }]
+        }
+      });
+      expect(guarded.brokeragePositionRows[0].marketValue).toBe("Unavailable");
+    }
+    const vm = buildPortfolioScreenViewModel({
+      trading: null, strategy: null, accounting: null,
+      brokeragePortfolio: {
+        ...brokeragePortfolio, positions: [{
+          ...position, amountPassports: {
+            quantity: { identity, currency: null, unit: "position units", origin: "sourced", exactValue: "10.12500000001", isZero: false },
+            "market-value": { identity, currency: "USD", unit: "currency", origin: "sourced", exactValue: "1234.5678", isZero: false },
+            "unrealized-pnl": { identity, currency: "USD", unit: "currency", origin: "unavailable", isZero: false }
+          }
+        }]
+      }
+    });
+    expect(vm.brokeragePositionRows[0]).toMatchObject({
+      quantity: "10.12500000001 shares", marketValue: "$1,234.5678", unrealizedPnl: "Unavailable", pnlTone: "default"
+    });
+  });
+
+  it("does not substitute a mark, currency or zero for missing brokerage evidence", () => {
+    const vm = buildPortfolioScreenViewModel({
+      trading: null, strategy: null, accounting: null,
+      brokeragePortfolio: {
+        ...brokeragePortfolio, positions: [{
+          ...brokeragePortfolio.positions[0], currency: null, assetClass: "unknown", quantityUnit: null,
+          quantityValue: { availability: "Complete", exactValue: "10.125000000001" },
+          averageEntryPriceValue: { availability: "Complete", exactValue: "1.0003" },
+          marketPriceValue: { availability: "Unavailable", unavailableReason: "No quote" },
+          marketValueAmount: { availability: "Unavailable" },
+          unrealizedPnlValue: { availability: "Unavailable" }
+        }]
+      }
+    });
+
+    const row = vm.brokeragePositionRows[0];
+    expect(row).toMatchObject({
+      quantity: "10.125000000001 units", averagePrice: "1.0003 · Currency unavailable",
+      markPrice: "Unavailable · No quote", marketValue: "Unavailable", unrealizedPnl: "Unavailable", pnlTone: "default"
+    });
+    expect(row.ariaLabel).not.toMatch(/shares|contracts|\$/);
+    expect(vm.selectedBrokeragePosition?.fields.find(field => field.label === "Mark price")?.value).toBe(row.markPrice);
   });
 
   it("keeps all-account brokerage detail as aggregate view state", () => {
@@ -1455,6 +1549,19 @@ describe("buildPortfolioScreenViewModel", () => {
 
     vm.selectBrokeragePosition("fund-roth-AAPL-pos-aapl");
     expect(selectBrokeragePosition).toHaveBeenCalledWith("fund-roth-AAPL-pos-aapl");
+  });
+
+  it("distinguishes absent brokerage snapshots from a verified empty household", () => {
+    const args = { trading: null, strategy: null, accounting: null };
+    const absent = buildPortfolioScreenViewModel(args);
+    const empty = buildPortfolioScreenViewModel({
+      ...args, brokeragePortfolio: { ...brokeragePortfolio, accounts: [], positions: [], currencyTotals: [] }
+    });
+
+    expect(absent.selectedBrokerageAccount.fields).toContainEqual(expect.objectContaining({ label: "Accounts", value: "Not available" }));
+    expect(absent.brokerageTrustSnapshot.fields).toContainEqual(expect.objectContaining({ label: "Positions", value: "Not available" }));
+    expect(empty.selectedBrokerageAccount.fields).toContainEqual(expect.objectContaining({ label: "Accounts", value: "0 accounts" }));
+    expect(empty.brokerageTrustSnapshot.chips).toContainEqual({ label: "Positions", value: "0 positions" });
   });
 
   it("routes missing brokerage portfolio state to Settings provider setup", () => {
@@ -1564,5 +1671,14 @@ describe("buildPortfolioScreenViewModel", () => {
 function portfolioFromTrading(value: TradingWorkspaceResponse, strategyWorkspace: StrategyWorkspaceResponse | null): PortfolioWorkspaceResponse;
 function portfolioFromTrading(value: null, strategyWorkspace: StrategyWorkspaceResponse | null): null;
 function portfolioFromTrading(value: TradingWorkspaceResponse | null, strategyWorkspace: StrategyWorkspaceResponse | null): PortfolioWorkspaceResponse | null {
-  return value ? { metrics: [], positions: value.positions, risk: value.risk, brokerage: value.brokerage, runs: (strategyWorkspace?.runs ?? []).map(({ id, ...run }) => ({ ...run, runId: id, promotionState: run.promotionState ?? null })), cashFlow: null } : null;
+  return value ? { metrics: value === trading ? portfolioMetrics("18900", "90") : [], positions: value.positions, risk: value.risk, brokerage: value.brokerage, runs: (strategyWorkspace?.runs ?? []).map(({ id, ...run }) => ({ ...run, runId: id, promotionState: run.promotionState ?? null })), cashFlow: null } : null;
+}
+
+function portfolioMetrics(exposure: string, pnl: string): PortfolioWorkspaceResponse["metrics"] {
+  return [
+    { id: "portfolio-total-exposure", label: "Exposure", value: "—", delta: "", tone: "default",
+      financialValue: { exactValue: exposure, currency: "USD", basis: "GrossMarketValue", availability: "Complete" } },
+    { id: "portfolio-unrealized-pnl", label: "Unrealized P&L", value: "—", delta: "", tone: "default",
+      financialValue: { exactValue: pnl, currency: "USD", basis: "MarkedPnl", availability: "Complete" } }
+  ];
 }
