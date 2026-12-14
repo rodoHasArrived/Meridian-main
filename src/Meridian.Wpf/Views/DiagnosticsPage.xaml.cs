@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using Meridian.Contracts.Services;
 using Meridian.DataIntegration.Monitoring;
 using Meridian.Platform.Performance;
 using Meridian.Wpf.ViewModels;
@@ -25,14 +24,13 @@ public partial class DiagnosticsPage : Page
     public DiagnosticsPage(
         WpfServices.NavigationService navigationService,
         WpfServices.NotificationService notificationService,
-        IConnectivityProbeService? connectivityProbe = null,
         ICoLocationProfileActivator? coLocationProfileActivator = null,
         ProviderLatencyService? latencyService = null)
     {
         InitializeComponent();
 
         _notificationService = notificationService;
-        _viewModel = new DiagnosticsPageViewModel(connectivityProbe, coLocationProfileActivator, latencyService);
+        _viewModel = new DiagnosticsPageViewModel(coLocationProfileActivator, latencyService);
         DataContext = _viewModel;
         Unloaded += OnPageUnloaded;
     }
@@ -47,8 +45,6 @@ public partial class DiagnosticsPage : Page
         ProcessIdText.Text = _viewModel.ProcessId;
         MemoryUsageText.Text = _viewModel.MemoryUsage;
 
-        UpdateConnectivityStatusDot();
-
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
@@ -62,9 +58,6 @@ public partial class DiagnosticsPage : Page
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs eventArgs)
     {
-        if (eventArgs.PropertyName == nameof(DiagnosticsPageViewModel.IsOnline))
-            UpdateConnectivityStatusDot();
-
         if (eventArgs.PropertyName == nameof(DiagnosticsPageViewModel.ConfigStatus))
             SetStatusIndicator(ConfigStatusDot, ConfigStatusText, _viewModel.ConfigStatus);
 
@@ -76,15 +69,6 @@ public partial class DiagnosticsPage : Page
 
         if (eventArgs.PropertyName == nameof(DiagnosticsPageViewModel.ProviderStatus))
             SetStatusIndicator(ProviderStatusDot, ProviderStatusText, _viewModel.ProviderStatus);
-    }
-
-    private void UpdateConnectivityStatusDot()
-    {
-        ConnectivityStatusDot.Fill = _viewModel.IsOnline == true
-            ? (Brush)FindResource("SuccessColorBrush")
-            : _viewModel.IsOnline == false
-                ? (Brush)FindResource("ErrorColorBrush")
-                : (Brush)FindResource("WarningColorBrush");
     }
 
     private async void ExportBundle_Click(object sender, RoutedEventArgs e)
