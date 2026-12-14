@@ -33,6 +33,27 @@ class WindowsDesktopBuildWorkflowTests(unittest.TestCase):
         self.assertIn("git diff --name-only", self.workflow)
         self.assertIn("^build/scripts/(publish|install)/", self.workflow)
 
+    def test_pr_smoke_publish_ignores_ordinary_wpf_source_changes(self) -> None:
+        # The validation build already compiles src/Meridian.Wpf; only publish-shaping project
+        # files repeat the win-x64 publish on a PR. Nightly and manual runs still always publish.
+        self.assertIn("'^src/Meridian\\.Wpf/[^/]+\\.(csproj|props|targets)$',", self.workflow)
+        self.assertNotIn("'^src/Meridian\\.Wpf/',", self.workflow)
+
+    def test_only_non_pr_runs_save_the_nuget_cache(self) -> None:
+        workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
+        setup = next(step for step in workflow["jobs"]["desktop"]["steps"]
+                     if step.get("uses") == "./.github/actions/setup-dotnet-nuget")
+        self.assertEqual(setup["with"]["save-cache"], "${{ github.event_name != 'pull_request' }}")
+        action = yaml.load((REPO_ROOT / ".github/actions/setup-dotnet-nuget/action.yml").read_text(encoding="utf-8"),
+                           Loader=yaml.BaseLoader)
+        # Other adopters keep saving by default.
+        self.assertEqual(action["inputs"]["save-cache"]["default"], "true")
+        steps = {step.get("id"): step for step in action["runs"]["steps"]}
+        self.assertTrue(steps["nuget"]["uses"].startswith("actions/cache@"))
+        self.assertTrue(steps["nuget-restore"]["uses"].startswith("actions/cache/restore@"))
+        self.assertEqual(steps["nuget"]["with"]["key"], steps["nuget-restore"]["with"]["key"])
+        self.assertEqual(steps["nuget"]["with"]["path"], steps["nuget-restore"]["with"]["path"])
+
     def test_validation_artifact_is_uploaded_on_every_run(self) -> None:
         self.assertIn("Upload WPF validation artifacts", self.workflow)
         self.assertIn("if: always()", self.workflow)

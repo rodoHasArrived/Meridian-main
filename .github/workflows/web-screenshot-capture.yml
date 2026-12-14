@@ -26,6 +26,7 @@ on:
   # The pull_request lane below renders the proposed commit instead, so a route
   # a change stops rendering fails on the change rather than after it.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "src/Meridian.Ui/dashboard/**"
       - "scripts/dev/capture-web-screenshots.mjs"
@@ -295,7 +296,8 @@ jobs:
 
   validate-pull-request-screenshots:
     name: Validate Web Workstation Screenshots (pull request)
-    if: ${{ github.event_name == 'pull_request' }}
+    # Draft pull requests skip this job (a draft cannot merge); marking the PR ready runs it.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # Validation only. This job renders the proposed commit and reports; it
