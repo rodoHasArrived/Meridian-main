@@ -164,7 +164,9 @@ export function SettingsDiagnosticsSection({ vm, overview, recentEventsVm, showA
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">{link.description}</p>
                   <p className="text-xs leading-5 text-foreground/75">{link.statusDetail}</p>
-                  <span className="mt-1 font-mono text-xs text-muted-foreground">{link.href}</span>
+                  {showAdvancedDiagnosticsSection ? (
+                    <span className="mt-1 font-mono text-xs text-muted-foreground">{link.href}</span>
+                  ) : null}
                 </a>
               </div>
             ))}

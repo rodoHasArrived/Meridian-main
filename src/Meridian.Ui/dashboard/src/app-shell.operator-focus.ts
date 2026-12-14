@@ -7,6 +7,7 @@ export interface OperatorFocusCandidate {
   route: string;
   workspaceLabel: string;
   actionLabel: string;
+  signoffStatus?: string | null;
   tone: OperatorFocusCandidateTone;
   ariaLabel: string;
   sourcePriority: number;
@@ -20,6 +21,7 @@ export function buildOperatorFocusCandidate({
   route,
   workspaceLabel,
   actionLabel,
+  signoffStatus,
   tone,
   sourcePriority,
   sourceIndex
@@ -31,6 +33,7 @@ export function buildOperatorFocusCandidate({
     route,
     workspaceLabel,
     actionLabel,
+    signoffStatus,
     tone,
     sourcePriority,
     sourceIndex,

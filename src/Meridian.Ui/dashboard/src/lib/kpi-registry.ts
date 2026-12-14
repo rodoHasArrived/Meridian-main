@@ -1,3 +1,4 @@
+import { hasTradingOrders } from "./trading-book-availability";
 import { describeLiveHoldingsSource } from "@/lib/position-source";
 import { isFinancialValue } from "@/lib/financial-value";
 import { formatFinancialValue } from "@/lib/financial-value-format";
@@ -171,6 +172,9 @@ function sourceMetric(owner: "trading" | "strategy" | "data" | "accounting" | "p
     compute: (models) => {
       const metrics = models[owner]?.metrics;
       if (!metrics) return unavailable();
+      if (owner === "trading" && aliases.includes("fills") && !hasTradingOrders(models.trading)) {
+        return unavailable("Recent fills unavailable");
+      }
       const matches = metrics.filter((metric) => aliases.includes(metric.id));
       if (matches.length === 0) return unavailable("Figure not supplied by its source data");
       if (owner === "trading" && currency === true && matches.some(metric => metric.financialValue != null)) {
@@ -229,9 +233,10 @@ const dataProviderDefinition: KpiDefinition = {
 };
 
 function crossScreenOpenOrders(models: KpiReadModels): ComputedKpi {
-  const count = countOpenOrders(models.trading?.openOrders) ?? models.crossScreenCounts?.openOrders?.count;
+  const orders = hasTradingOrders(models.trading) ? models.trading?.openOrders : null;
+  const count = countOpenOrders(orders) ?? models.crossScreenCounts?.openOrders?.count;
   if (count == null) return unavailable("Open-order count unavailable");
-  const evidence = models.trading?.openOrders ? models.trading.metrics?.find((metric) => ["orders", "open-orders", "trading-open-orders"].includes(metric.id)) : undefined;
+  const evidence = orders ? models.trading?.metrics?.find((metric) => ["orders", "open-orders", "trading-open-orders"].includes(metric.id)) : undefined;
   return { ...scalar(count), evidence };
 }
 
@@ -439,7 +444,7 @@ export function kpiReadOwner(id: KpiId, models: KpiReadModels): Owner {
   if (owner !== "crossScreenCounts") return owner;
   if (id === "system.providers-online") return models.crossScreenCounts?.providers ? "crossScreenCounts" : "data";
   if (id === "data.providers-healthy") return models.crossScreenCounts?.providers ? "crossScreenCounts" : "data";
-  if (id === "trading.open-orders") return models.trading?.openOrders ? "trading" : "crossScreenCounts";
+  if (id === "trading.open-orders") return hasTradingOrders(models.trading) ? "trading" : "crossScreenCounts";
   return models.accounting?.workspace?.openBreaks != null || models.accounting?.breakQueue ? "accounting" : "crossScreenCounts";
 }
 
