@@ -64,24 +64,29 @@ function statusTone(status: string): DesignerRetainedRunRow["statusTone"] {
  * this design produced in the caller's tenant scope. The read never starts a run.
  */
 export function useDesignerRetainedRuns(documentId: string | null, refreshKey: string | null) {
-  const [state, setState] = useState<DesignerRetainedRunsState>(documentId ? { kind: "loading" } : { kind: "unsaved" });
+  const [result, setResult] = useState<{ documentId: string; state: DesignerRetainedRunsState } | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
   const current = useRef(documentId);
   current.current = documentId;
 
   useEffect(() => {
     if (!documentId) {
-      setState({ kind: "unsaved" });
+      setResult(null);
       return;
     }
 
+    const setState = (state: DesignerRetainedRunsState) => setResult({ documentId, state });
     const controller = new AbortController();
     setState({ kind: "loading" });
     getStrategyRuns(documentId, "backtest", { signal: controller.signal })
       .then((runs) => {
         if (controller.signal.aborted || current.current !== documentId) return;
         // The route already filters by strategy id; drop any row that claims another design.
-        const owned = (Array.isArray(runs) ? runs : []).filter((run) => run.strategyId === documentId);
+        if (!Array.isArray(runs) || runs.some((run) => !run || run.mode !== "Backtest" ||
+          typeof run.runId !== "string" || !run.runId.trim() || typeof run.strategyId !== "string" || !run.strategyId.trim())) {
+          throw new Error("The host did not return a valid list of retained backtests.");
+        }
+        const owned = runs.filter((run) => run.strategyId === documentId);
         owned.sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
         setState({ kind: "ready", runs: owned });
       })
@@ -99,6 +104,9 @@ export function useDesignerRetainedRuns(documentId: string | null, refreshKey: s
   }, [documentId, refreshKey, reloadCount]);
 
   const refresh = useCallback(() => setReloadCount((count) => count + 1), []);
+  // Effects run after render. Never paint the previous design's results under a new draft.
+  const state: DesignerRetainedRunsState = !documentId ? { kind: "unsaved" }
+    : result?.documentId === documentId ? result.state : { kind: "loading" };
   return { state, refresh };
 }
 

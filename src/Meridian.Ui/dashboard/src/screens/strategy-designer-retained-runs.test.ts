@@ -113,6 +113,29 @@ describe("useDesignerRetainedRuns", () => {
     expect(state.kind === "ready" ? state.runs.map((run) => run.runId) : []).toEqual(["new", "old"]);
   });
 
+  it("rejects a malformed response or a live run instead of presenting a backtest history", async () => {
+    vi.mocked(getStrategyRuns).mockResolvedValueOnce(null as unknown as StrategyRunSummaryApiRecord[])
+      .mockResolvedValueOnce([summary("wrong-mode", { mode: "Live" })]);
+    const malformed = renderHook(() => useDesignerRetainedRuns("design-1", null));
+    await waitFor(() => expect(malformed.result.current.state.kind).toBe("error"));
+    const live = renderHook(() => useDesignerRetainedRuns("design-1", null));
+    await waitFor(() => expect(live.result.current.state.kind).toBe("error"));
+  });
+
+  it("never renders the old design's rows under the next document id", async () => {
+    vi.mocked(getStrategyRuns).mockResolvedValueOnce([summary("old")]).mockResolvedValueOnce([]);
+    const observed: string[] = [];
+    const hook = renderHook((id: string) => {
+      const { state } = useDesignerRetainedRuns(id, null);
+      if (state.kind === "ready") observed.push(id + "/" + state.runs.map((run) => run.runId).join(","));
+      return state;
+    }, { initialProps: "design-1" });
+    await waitFor(() => expect(hook.result.current.kind).toBe("ready"));
+    hook.rerender("design-2");
+    await waitFor(() => expect(observed).toContain("design-2/"));
+    expect(observed).not.toContain("design-2/old");
+  });
+
   it("maps a 403 to a permission state and a 501 to unavailability", async () => {
     vi.mocked(getStrategyRuns).mockRejectedValueOnce(new ApiError({ path: "/api/strategies/design-1/runs", status: 403 }));
     const denied = renderHook(() => useDesignerRetainedRuns("design-1", null));
