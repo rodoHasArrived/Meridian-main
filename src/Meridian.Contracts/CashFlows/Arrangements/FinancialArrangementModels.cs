@@ -50,7 +50,15 @@ public enum ArrangementDiagnosticSeverity { Info, Warning, Unsupported, Error }
 public enum ArrangementSupportLevel { Supported, Partial, Unsupported, NotApplicable }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementCashFlowComponent>))]
-public enum ArrangementCashFlowComponent { Interest, CapitalizedInterest, Principal, Fee }
+public enum ArrangementCashFlowComponent
+{
+    Interest,
+    CapitalizedInterest,
+    Principal,
+    Fee,
+    /// <summary>Call price above par paid on a hypothetical redemption. Only call scenarios produce it.</summary>
+    RedemptionPremium
+}
 
 /// <summary>
 /// A portable, versioned, hypothetical financial arrangement built from a supported template. It is
@@ -172,7 +180,15 @@ public sealed record ArrangementCashFlowTotals(
     decimal FinalBalance,
     decimal? WeightedAverageLifeYears,
     DateOnly? FirstPaymentDate,
-    DateOnly? LastPaymentDate);
+    DateOnly? LastPaymentDate)
+{
+    /// <summary>
+    /// Net call premium in view; included in <see cref="TotalPayments"/>. Zero, and omitted from JSON,
+    /// for every projection that does not select a hypothetical call.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal RedemptionPremium { get; init; }
+}
 
 /// <summary>
 /// A calculated hypothetical arrangement. Nothing here is persisted, posted or executed:
