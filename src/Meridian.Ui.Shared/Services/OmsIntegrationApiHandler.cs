@@ -4,10 +4,14 @@ using System.Text;
 using Meridian.Ui.Shared.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 
-namespace Meridian.Ui.Services.Services.Integrations;
+namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
 /// Handles OMS/EMS ingestion with bounded in-memory deduplication, diagnostics, signing keys, and audit history.
+/// This is the only <see cref="IOmsIntegrationApiHandler"/> implementation; it is registered by
+/// <see cref="WorkstationServiceCollectionExtensions.AddWorkstationSharedServices"/>. Durable storage and
+/// production signing-key handling are tracked by AR8-27 in
+/// <c>docs/product/plans/adversarial-review-2026-08-remediation-plan.md</c>.
 /// </summary>
 public sealed class OmsIntegrationApiHandler : IOmsIntegrationApiHandler
 {
