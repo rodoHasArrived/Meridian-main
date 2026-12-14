@@ -361,6 +361,31 @@ public sealed class MultiBookLedgerPostgresTests
         await earlierThanLast.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.BackdatedCode}*");
     }
 
+    // A book's own posting that it fully reversed, with no other book posting the event, is a
+    // cancellation and must not block that book's close.
+    [LedgerDatabaseFact]
+    public async Task Close_IsNotBlockedByABooksOwnFullyReversedEvent()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Declare(fixture.Primary, "synthetic.purchase");
+        await fixture.Declare(fixture.Gaap, "synthetic.purchase");
+        var original = fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 50m, type: "synthetic.purchase");
+        await fixture.Store.AppendAsync(original);
+        var reversalEntry = LedgerJournalReversal.Reverse(original.Entry, Guid.NewGuid(),
+            original.Entry.Timestamp.AddDays(1), "synthetic cancellation");
+        await fixture.Store.AppendAsync(new LedgerJournalEntryWrite(reversalEntry, fixture.Gaap.LedgerBookId, fixture.GaapPeriod.PeriodId,
+            AccountingBasis: fixture.Gaap.AccountingBasis, AccountingPolicyId: fixture.Gaap.AccountingPolicyId,
+            AccountingPolicyVersion: "synthetic-v1", SourceEventId: Guid.NewGuid(),
+            SourceJournalEntryId: original.Entry.JournalEntryId, PostingKind: LedgerPostingKindDto.Adjustment,
+            LedgerBookId: fixture.Gaap.LedgerBookId));
+        var service = new PostgresLedgerBookService(fixture.Store);
+
+        var closed = await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId,
+            new CloseLedgerPeriodRequest(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller"));
+
+        closed.Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+    }
+
     // Declared requirements gate close: the GAAP book cannot close June while missing a purchase its
     // own declaration requires and the Primary book posted; the Primary book closes independently.
     [LedgerDatabaseFact]

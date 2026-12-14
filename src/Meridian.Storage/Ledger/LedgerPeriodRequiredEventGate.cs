@@ -8,8 +8,11 @@ namespace Meridian.Storage.Ledger;
 /// dated inside the period.
 /// </summary>
 /// <remarks>
-/// Only the closing book's gaps block its close: another book's missing postings are that book's
-/// close question, so period isolation between books holds. Books with no declaration have an
+/// Only the closing book's gaps block its close, and only when another book of the entity still has an
+/// effective posting for the event: another book's missing postings are that book's close question, so
+/// period isolation between books holds, and a book's own posting that it fully reversed is a
+/// cancellation, not a gap. The gate reads outside the close transaction, so a posting or reversal
+/// committed between this check and the period transition is not rechecked. Books with no declaration have an
 /// unknown requirement and never block. A store that cannot retain declarations, or an entity none
 /// of whose books has declared anything, is not gated, so existing books close exactly as before.
 /// </remarks>
@@ -58,6 +61,9 @@ public static class LedgerPeriodRequiredEventGate
         var gaps = coverage.Events
             .Where(item => item.Status == LedgerEconomicEventCoverageStatusDto.Incomplete
                 && item.MissingRequiredBookIds.Contains(book.LedgerBookId)
+                // Only another book's effective posting makes this a cross-book gap. A book that posted
+                // and then fully reversed its own event, with no other book posting it, cancelled it.
+                && item.PostedBookIds.Any(id => id != book.LedgerBookId)
                 && item.AccountingDate is { } date && date >= period.StartDate && date <= period.EndDate)
             .ToArray();
         if (gaps.Length == 0)

@@ -224,7 +224,10 @@ accounting-policy id and version, periods, close status and postings.
   combined. `LedgerPeriodRequiredEventGate`, called by `PostgresLedgerBookService.ClosePeriodAsync` for
   soft and hard close, refuses to close a book's period while **that book** is missing an event dated
   inside the period that its own declaration requires and another book of the entity posted
-  (`ledger-period.required-events-missing`). Another book's gaps never block it, so period isolation
+  (`ledger-period.required-events-missing`). Another book must still hold an effective posting of the
+  event, so a book's own posting that it fully reversed is a cancellation, not a gap. The gate reads
+  outside the close transaction, so a posting or reversal committed between the check and the period
+  transition is not rechecked. Another book's gaps never block it, so period isolation
   holds; an entity with no declarations, or a store that cannot hold them, closes exactly as before.
   Report-pack gating on coverage is not implemented.
 
