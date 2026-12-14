@@ -66,7 +66,11 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
                     # Windows Desktop Build owns WPF W4 on PRs and its nightly main run.
                     self.assertIn("    if: github.event_name == 'workflow_dispatch'\n", header)
                 else:
-                    self.assertNotRegex(header, r"(?m)^    if:")
+                    # Only the draft skip (test_pr_draft_gating) may hold these jobs back.
+                    self.assertIn(
+                        "    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true\n",
+                        header,
+                    )
         self.assertIn("    timeout-minutes: 35\n", self.job("pilot-harness"))
         self.assertNotIn("continue-on-error:", self.workflow)
 
@@ -94,7 +98,11 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
     def test_acceptance_gate_preserves_stable_check_and_requires_every_job(self) -> None:
         gate = self.job("pilot-acceptance")
         self.assertIn("    name: Pilot Acceptance Evidence\n", gate)
-        self.assertIn("    if: always()\n", gate)
+        # always() reports any input outcome; the draft clause skips the gate with its inputs.
+        self.assertIn(
+            "    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true)\n",
+            gate,
+        )
         self.assertIn("    timeout-minutes: 5\n", gate)
         needs = re.search(r"^    needs:\n((?:^      - .*\n)+)", gate, re.MULTILINE)
         self.assertIsNotNone(needs)
