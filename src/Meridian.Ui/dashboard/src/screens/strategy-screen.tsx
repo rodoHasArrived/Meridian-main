@@ -4,7 +4,7 @@ import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-s
 import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
-import { RunReviewSourceList, useRunReviewNavigation } from "./strategy-screen.review-sources";
+import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
 import { StrategyRunThesisPanel } from "./strategy-screen.thesis";
@@ -287,6 +287,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
   const comparisonLink = useRef<HTMLButtonElement>(null);
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   useRunReviewNavigation(search, showRuns, vm.runs, vm.openRunDetailById);
+  useRunComparisonNavigation(search, showRuns, vm.compareLinkedRuns);
   const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [
@@ -585,7 +586,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
         <CardContent className="space-y-4">
           {showRuns ? (
           <>
-          <RunCompareTray selectedRuns={vm.selectedRuns} notice={vm.selectionNotice} onRemove={vm.toggleRun} onClear={vm.clearRunSelection} />
+          <RunCompareTray selectedRuns={vm.comparisonSelection} notice={vm.selectionNotice} onRemove={vm.toggleRun} onClear={vm.clearRunSelection} />
           <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-secondary/25 px-4 py-3 md:flex-row md:items-center md:justify-between">
             <div>
               <div className="eyebrow-label">Selection</div>

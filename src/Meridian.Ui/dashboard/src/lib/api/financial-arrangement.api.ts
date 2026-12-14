@@ -1,7 +1,10 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type {
+  ArrangementCallScenarioRequest,
+  FinancialArrangementCallScenarios,
   FinancialArrangementComparison,
+  FinancialArrangementFixingInventory,
   FinancialArrangementComparisonRequest,
   FinancialArrangementPreview,
   FinancialArrangementPreviewRequest,
@@ -21,4 +24,14 @@ export function previewFinancialArrangement(request: FinancialArrangementPreview
 /** Same-currency analytical comparison; the discounted value is not fair value. */
 export function compareFinancialArrangements(request: FinancialArrangementComparisonRequest, options: ApiRequestOptions = {}): Promise<FinancialArrangementComparison> {
   return apiPostJson<FinancialArrangementComparison>(UI_API_ROUTES.FinancialArrangementComparison, request, { ...options, allowDevelopmentFallback: false });
+}
+
+/** To-maturity projection beside each hypothetical call; never exercises, records or values the option. */
+export function previewFinancialArrangementCallScenarios(request: ArrangementCallScenarioRequest, options: ApiRequestOptions = {}): Promise<FinancialArrangementCallScenarios> {
+  return apiPostJson<FinancialArrangementCallScenarios>(UI_API_ROUTES.FinancialArrangementCallScenarios, request, { ...options, allowDevelopmentFallback: false });
+}
+
+/** Reference-rate observations a floating arrangement needs, and whether each is observed or curve-covered. */
+export function listFinancialArrangementFixingRequirements(request: FinancialArrangementPreviewRequest, options: ApiRequestOptions = {}): Promise<FinancialArrangementFixingInventory> {
+  return apiPostJson<FinancialArrangementFixingInventory>(UI_API_ROUTES.FinancialArrangementFixingRequirements, request, { ...options, allowDevelopmentFallback: false });
 }
