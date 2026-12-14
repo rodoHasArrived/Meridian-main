@@ -13,6 +13,7 @@ Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (mis
 | self-check | docs/roadmap/data/roadmap-items.yml | W10-ALM-001 | pr_references | [4020] | [4020, 4190] | https://github.com/rodoHasArrived/Meridian-main/pull/4294 | merged 2026-12-14 |
 | self-check | docs/roadmap/data/roadmap-items.yml | W12-BOOK-001 | pr_references | [4005, 4016, 4087] | [4005, 4016, 4087, 4203, 4224, 4241] | https://github.com/rodoHasArrived/Meridian-main/pull/4294 | merged 2026-12-14 |
 | self-check | docs/roadmap/data/roadmap-items.yml | W10-STRESS-001, W10-ALM-001, W12-BOOK-001 | last_reviewed | 2026-12-10 / 12-08 / 12-11 | 2026-12-14 | https://github.com/rodoHasArrived/Meridian-main/pull/4294 | merged 2026-12-14 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W10-ARRANGE-001 | pr_references; evidence; last_reviewed | [4028]; 3 entries+doc; 2026-12-08 | [4028, 4275]; +FinancialArrangementScenarioTests.cs; 2026-12-14 | https://github.com/rodoHasArrived/Meridian-main/pull/4306 | draft (open) |
 
 ## Owner questions
 
@@ -22,8 +23,11 @@ Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (mis
 | RS-Q2 | W10-ALM-001: is #4190's declared reinvestment path within "declared deterministic parallel or keyed shifts"? | 2026-12-14 | open (PR 4294 merged; questions unanswered) |
 | RS-Q3 | W10-MARK-001 last reviewed 2026-09-23; record docs PRs #4199/#4201 (as-built blueprint note) and re-review? | 2026-12-14 | open (PR 4294 merged; questions unanswered) |
 | RS-Q4 | Track WPF parity gaps named in #4174 (export rights) and #4190 (ALM) explicitly under W8-WPF-PARITY-001? | 2026-12-14 | open (PR 4294 merged; questions unanswered) |
+| RS-Q5 | Anchor #4261 (Alpha Vantage intraday, Batch U) under W1-DATA-OBS-001? | 2026-12-14 | open (PR 4306) |
+| RS-Q6 | Anchor unanchored 2026-12-14 merges (#4252, #4256, #4300, #4225, #4296, #4298, #4297, #4254, #4270, #4288) to existing items? | 2026-12-14 | open (PR 4306) |
 
 ## Run log
 
 - 2026-12-14: roadmap-truth.md missing; focused self-check (146 pr_references via API, all registry paths, merges since #4150 naming item IDs). 6 items corrected in draft PR #4294. Validator 0/0; regen converged (optional PlantUML docker step unavailable). Overlap noted with draft #4285.
 - 2026-12-14 12:56Z: PR #4294 merged after all required checks (quality-gate) passed; Codex review no findings.
+- 2026-12-14 16:32Z run: roadmap-truth.md still missing; focused check of merges after #4294 (12 non-dependabot PRs). Only #4275 named an item (W10-ARRANGE-001); recorded in draft PR #4306. Validator exit 0; regen converged (optional PlantUML docker step unavailable).
