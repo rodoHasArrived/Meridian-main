@@ -6,10 +6,14 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui/dashboard
+
+Data → Storage assurance distinguishes age previews from automatic writer capacity enforcement.
+A capacity receipt displays the host byte limit. An unavailable dependency source blocks both
+host checks. See [market-data disposal](../../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
 
 Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
 evidence. The caller specifies money or quantity. The formatter preserves the original decimal
@@ -952,6 +956,14 @@ Portfolio defaults to Live holdings. The source selector reveals retained run re
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
 
+Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
+sleeve targets, holdings, prices, working orders and settled cash to
+`POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
+settled cash covers and the findings to read first. The browser parses text and does no sizing.
+Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
+equity rows and reported cash only, and says what it left out. The panel has no submit action;
+editing any input clears a prepared plan.
+
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
 mirrored by the shared catalog at `/api/workstation/kpi-definitions`. A strip states one shared
 population once ("Covers: …") and mixed populations under each figure, and publishes it as
@@ -1043,20 +1055,12 @@ Rendering (UX Phase F):
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
 
-The holdings table, the headline figures and the holding detail panel read one model,
-`lib/holdings-model.ts`, so they cannot disagree. Values the source supplies are shown
-unchanged. When the source omits them, the model derives two row figures and says so:
-
-- Market value: the last recorded value (quantity × recorded price), marked "Stale" with the
-  price date, or "no price date" when the source gave none. A mark the shared valuation policy
-  rates Current is not marked stale.
-- Weight: the holding's share of the headline total exposure, with that basis in the tooltip.
-
-A value that does not exist renders "—" with the reason as a tooltip and screen-reader text,
-never a sentence in the cell. Currency has its own column: the supplied ISO code, or USD for a
-"$" amount under the same rule the headline total uses. The line under the table restates the
-headline total. Headline aggregates are unchanged: missing or mixed denominations still
-withhold them.
+The holdings table, headline figures and holding detail panel read `lib/holdings-model.ts`.
+The portfolio source supplies the signed exact market value with quotation and multiplier
+already applied. Mark freshness appears separately. A row needs both a supplied weight
+and its basis to display a weight. Currency comes from the three-letter currency field.
+Missing figures show a dash with an explanation. The browser cannot infer dollars from a
+currency symbol or use simulated study P&L to fill gaps in holdings.
 
 The screenshot harness independently reads `[data-kpi-rendered-value]`, checks it
 against the registry display annotation, then compares KPI ID + applied scope across
@@ -3976,6 +3980,13 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   validation findings and `warnings`, like a refused backtest. A study runs as the builder's one
   request in flight, so every other command waits for it. Apply writes a sweep row's parameter
   values into the definition being edited; it does not save.
+- **Walk-forward evidence.** Both the current result and **Inspect windows** in retained
+  research use `WalkForwardAnalysis`. It charts matched training and test scores, shows
+  selected parameters and distinguishes missing tests or baselines from measured zero.
+  Each omission total holds the other selections fixed. This differs from *By period*,
+  which uses one definition instead of selecting anew on earlier training data.
+  See [coverage and interpretation](../../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence)
+  and [sealed working sets](../../../docs/operators/research-working-sets.md).
 - **By period and Combine.** `strategy-builder-portfolio-studies.tsx` adds two more study tabs.
   *By period* (`/periods`) splits the run by calendar year, quarter or month and states whether
   the result rests on one period: the result without the best period, how many periods gained,
@@ -4075,6 +4086,7 @@ analytical read with no development fallback and no posting action. See
 <!-- source-roadmap-traceability:begin module=SRC-UI-DASHBOARD -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |

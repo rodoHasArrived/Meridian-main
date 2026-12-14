@@ -432,12 +432,7 @@ public static partial class ExecutionEndpoints
             if (gateway is null)
                 return Results.Problem("No execution gateway is configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
-            var health = new ExecutionGatewayHealth(
-                BrokerName: gateway.BrokerName,
-                Mode: gateway.Mode.ToString(),
-                IsAvailable: true,
-                AsOf: DateTimeOffset.UtcNow,
-                SelectedGatewayId: executionGateway?.GatewayId);
+            var health = ExecutionGatewayHealth.From(gateway, executionGateway, DateTimeOffset.UtcNow);
 
             return Results.Json(health, jsonOptions);
         })

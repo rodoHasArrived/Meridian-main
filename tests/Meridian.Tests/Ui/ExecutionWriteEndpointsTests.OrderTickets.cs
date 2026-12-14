@@ -126,7 +126,7 @@ public sealed partial class ExecutionWriteEndpointsTests
                 view.Capabilities.Returns(new Meridian.Execution.Models.OrderGatewayCapabilities(
                     new HashSet<OrderType> { OrderType.Market },
                     new HashSet<TimeInForce> { TimeInForce.Day },
-                    new HashSet<Meridian.Execution.Models.ExecutionMode> { Meridian.Execution.Models.ExecutionMode.Paper },
+                    new HashSet<ExecutionMode> { ExecutionMode.Paper },
                     SupportsOrderModification: false,
                     SupportsPartialFills: false));
                 services.AddSingleton(view);

@@ -16,8 +16,10 @@ internal static class JsonlArchiveFiles
 {
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    // Lifecycle receipts and manifests are JSONL/JSON evidence, never market data.
     private static readonly HashSet<string> InternalDirectories = new(
-        new CatalogRebuildOptions().ExcludePaths, StringComparer.OrdinalIgnoreCase);
+        new CatalogRebuildOptions().ExcludePaths.Append(Meridian.Storage.Lifecycle.MarketDataLifecyclePaths.DirectoryName),
+        StringComparer.OrdinalIgnoreCase);
 
     internal static bool IsCanonicalArchivePath(string path) =>
         path.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||

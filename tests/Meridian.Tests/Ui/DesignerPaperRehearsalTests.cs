@@ -354,7 +354,12 @@ public sealed class DesignerPaperRehearsalTests
         const string designer = "/api/workstation/strategy/designer";
         var draftResponse = await client.PostAsJsonAsync($"{designer}/drafts", new StrategyDesignDraftSaveRequest(document), Json);
         await AssertSuccessAsync(draftResponse);
-        var saved = (await draftResponse.Content.ReadFromJsonAsync<StrategyDesignDraftSaveResponse>(Json))!.Document;
+        var receipt = (await draftResponse.Content.ReadFromJsonAsync<StrategyDesignDraftSaveResponse>(Json))!;
+        var saved = receipt.Document;
+        var draftList = await client.GetFromJsonAsync<StrategyDesignDraftSummary[]>($"{designer}/drafts", Json);
+        var listed = draftList!.Single(draft => draft.DocumentId == saved.DocumentId);
+        listed.RetainedStrategyId.Should().NotBeNullOrWhiteSpace().And.NotBe(saved.DocumentId);
+        listed.RetainedStrategyId.Should().Be(receipt.Summary.RetainedStrategyId);
         saved.Revision.Should().NotBeNullOrWhiteSpace();
         var reopened = await client.GetFromJsonAsync<StrategyDesignDocument>($"{designer}/drafts/{saved.DocumentId}", Json);
         reopened!.Revision.Should().Be(saved.Revision);
@@ -381,6 +386,7 @@ public sealed class DesignerPaperRehearsalTests
         outcome.Success.Should().BeTrue();
         outcome.DataProvenanceToken.Should().Be("simulated");
         var sourceRun = (await repository.GetRunByIdAsync(outcome.RunId!))!;
+        sourceRun.StrategyId.Should().Be(listed.RetainedStrategyId);
         // Designer runs use the host default preset and record which version they used.
         sourceRun.ParameterSet![CostAndFillPresetParameterKeys.PresetId].Should().Be(CostAndFillPresetStore.BuiltInPresetId);
         sourceRun.ParameterSet[CostAndFillPresetParameterKeys.PresetName].Should().Be(CostAndFillPresetStore.BuiltInPresetName);

@@ -259,7 +259,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
             if (run.ParameterSet?.ContainsKey(DesignerStrategyVersion.VersionKey) == true)
             {
                 if (_designerPaper is null || _orderManager is not OrderManagementSystem oms ||
-                    _orderGateway.Mode != Meridian.Execution.Models.ExecutionMode.Paper)
+                    _orderGateway.Mode != Meridian.Execution.Sdk.ExecutionMode.Paper)
                     return await DeferAsync(run, "Scoped Designer paper execution is unavailable on this host.", ct)
                         .ConfigureAwait(false);
 
