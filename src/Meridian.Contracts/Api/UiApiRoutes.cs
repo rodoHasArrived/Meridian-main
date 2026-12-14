@@ -1027,6 +1027,8 @@ public static class UiApiRoutes
     public const string ReconciliationStatementRuns = "/api/workstation/reconciliation/statement-runs";
     public const string ReconciliationStatementRunById = "/api/workstation/reconciliation/statement-runs/{runId}";
     public const string ReconciliationStatementRunValidation = "/api/workstation/reconciliation/statement-runs/{runId}/validation";
+    public const string ReconciliationStatementRunBrokerCash = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash";
+    public const string ReconciliationStatementRunBrokerCashInvestigate = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/investigate";
     public const string ReconciliationStatementRunBreaks = "/api/workstation/reconciliation/statement-runs/{runId}/breaks";
     public const string ReconciliationStatementRunReconcile = "/api/workstation/reconciliation/statement-runs/{runId}/reconcile";
     public const string ReconciliationStatementExceptions = "/api/workstation/reconciliation/statement-exceptions";

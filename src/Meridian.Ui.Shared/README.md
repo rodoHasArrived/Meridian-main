@@ -6,10 +6,16 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui.Shared
+
+The broker cash endpoints authorize a statement run and use Financial Operations for
+comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
+The statement-run broker cash routes require reconciliation visibility and account-scoped
+brokerage access. The host stores immutable comparisons and investigation claims under
+`reconciliation/broker-statement-cash`. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 The financing costs GET accepts `includeEvents=true` under the existing margin visibility
 and account ownership checks. Inclusive UTC event dates apply to the totals and their

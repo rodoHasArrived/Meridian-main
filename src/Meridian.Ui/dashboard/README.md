@@ -6,10 +6,15 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui/dashboard
+
+`BrokerStatementCash` loads only for the active statement run's Cash tab. Operators can
+filter unresolved differences, inspect native amounts and source identifiers, compare again
+and reopen earlier investigations. Read-only users see retained reviews. Accounting case
+shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
 evidence. The caller specifies money or quantity. The formatter preserves the original decimal

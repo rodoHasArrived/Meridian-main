@@ -6,10 +6,15 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui
+
+In Accounting → Reconciliation, the Cash tab on a statement run compares broker activity
+with statement transactions. A claim records the investigator and leaves each discrepancy open.
+The [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement)
+explains evidence and access requirements.
 
 In Accounting → Margin Control, the browser can trace charged net and the latest daily
 borrow fee check to retained statement lines. Unknown currencies withhold sums. See the

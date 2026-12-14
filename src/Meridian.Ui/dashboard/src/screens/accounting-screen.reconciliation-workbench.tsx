@@ -389,8 +389,11 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
   }
 
   function handleWorkbenchKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (handleQueueShortcut(event)) return;
     const target = event.target as HTMLElement;
+    // The sibling statement-run picker and broker cash review have their own rows.
+    // A key pressed there must never assign, dismiss or resolve a selected ledger break.
+    if (!target.closest(".reconciliation-workbench-shell")) return;
+    if (handleQueueShortcut(event)) return;
     if (!event.ctrlKey && !event.metaKey && !event.altKey && target.matches("tr[data-dense-row-id]")) {
       if (event.key === "j" || event.key === "k") {
         event.preventDefault();
@@ -822,7 +825,7 @@ export function ReconciliationStatementRuns({ reconciliation, initiallyOpen = fa
         placeholder="Search reconciliation runs…"
         emptyText="No matching reconciliation runs"
       />
-      <TechnicalDetails label="Statement runs and import evidence" open={initiallyOpen}>
+      <TechnicalDetails label="Statement runs and import evidence" className="min-w-0 open:col-span-full" open={initiallyOpen}>
       <Card className="panel-surface xl:col-span-2">
         <CardHeader>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">

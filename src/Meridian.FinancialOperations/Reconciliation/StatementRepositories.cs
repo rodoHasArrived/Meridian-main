@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Workstation;
+using Meridian.DataIntegration.Reconciliation;
 using Meridian.Domain.Reconciliation;
 using Meridian.Storage.Archival;
 
@@ -97,6 +98,22 @@ public sealed record StatementRunRecoveryCheckpoint(
     DateTimeOffset UpdatedAtUtc)
 {
     public const int CurrentSchemaVersion = 1;
+
+    /// <summary>Require the exact canonical rows and match artifact bound to this completed run.</summary>
+    public bool VerifiesCompletion(BrokerStatementImportResult canonical, StatementRunMatchArtifact artifact)
+        => SchemaVersion == StatementRunRecoveryCheckpoint.CurrentSchemaVersion
+           && Stage == StatementRunRecoveryStage.Completed
+           && Status == StatementRunRecoveryStatus.Completed
+           && RunId == canonical.Import.ImportId
+           && ImportId == canonical.Import.ImportId
+           && artifact.RunId == RunId
+           && artifact.ImportId == ImportId
+           && ImportArtifact.Count == canonical.Rows.Count
+           && MatchArtifact is { } matchArtifact
+           && matchArtifact.Count == artifact.MatchCount + artifact.Breaks.Count
+           && MatchCount == artifact.MatchCount
+           && StatementDurabilityHashing.FixedTimeEquals(ImportArtifact.Sha256, StatementDurabilityHashing.Hash(canonical))
+           && StatementDurabilityHashing.FixedTimeEquals(matchArtifact.Sha256, StatementDurabilityHashing.Hash(artifact));
 }
 
 /// <summary>
