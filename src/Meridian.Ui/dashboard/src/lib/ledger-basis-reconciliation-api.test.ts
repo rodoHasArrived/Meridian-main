@@ -8,6 +8,35 @@ describe("validateLedgerBasisReconciliation", () => {
     expect(validateLedgerBasisReconciliation(measurementFixture(), query).status).toBe("Explained");
   });
 
+  it("rejects a different currency, missing sections, duplicate totals and unrelated but balanced totals", () => {
+    const result = measurementFixture();
+    const [assets, ...rest] = result.bridge;
+    for (const bridge of [[], [assets, assets, ...rest], [{ ...assets, primaryTotal: "5", comparisonTotal: "15" }, ...rest]]) {
+      expect(() => validateLedgerBasisReconciliation({ ...result, bridge }, query)).toThrow("bridge");
+    }
+    expect(() => validateLedgerBasisReconciliation({ ...result, functionalCurrency: "EUR" }, query)).toThrow("currency");
+  });
+
+  it("rejects missing attributions and a residual falsely marked as explained", () => {
+    const result = measurementFixture();
+    const line = result.lines[1];
+    line.attributions = [];
+    expect(() => validateLedgerBasisReconciliation(result, query)).toThrow("Assets:Investments");
+    line.explained = "0";
+    line.unexplainedResidual = "10";
+    line.attributions = [{ ...measurementFixture().lines[1].attributions[0], kind: "Unattributed" }];
+    result.accountsWithUnexplainedResidual = 1;
+    expect(() => validateLedgerBasisReconciliation(result, query)).toThrow("status");
+  });
+
+  it("subtracts liabilities when checking net assets", () => {
+    const result = measurementFixture();
+    result.lines[2].accountType = "Liability";
+    result.bridge[1].section = "Liabilities";
+    result.bridge[2] = { ...result.bridge[2], accountCount: 3, comparisonTotal: "0", recognitionOrTiming: "0", difference: "0" };
+    expect(validateLedgerBasisReconciliation(result, query).bridge[2].comparisonTotal).toBe("0");
+  });
+
   it("refuses a response for a different comparison book", () => {
     const result = measurementFixture();
     result.comparison = { ...result.comparison, ledgerBookId: "book-c" };

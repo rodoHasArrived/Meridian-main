@@ -80,7 +80,7 @@ export function validateLedgerBasisReconciliation(result: LedgerBasisReconciliat
     || !sameId(result.primary?.ledgerBookId, query.bookId) || !sameId(result.comparison?.ledgerBookId, query.comparisonBookId)) {
     throw new Error("The reconciliation response does not match the selected ledger books.");
   }
-  if (query.asOf && Date.parse(result.asOf) !== Date.parse(query.asOf)) {
+  if (!Number.isFinite(Date.parse(result.asOf)) || (query.asOf && Date.parse(result.asOf) !== Date.parse(query.asOf))) {
     throw new Error("The reconciliation response does not match the selected cutoff.");
   }
   if (!Array.isArray(result.lines) || !Array.isArray(result.bridge)) {
@@ -95,15 +95,27 @@ export function validateLedgerBasisReconciliation(result: LedgerBasisReconciliat
   if (typeof result.contentHash !== "string" || !/^[a-f0-9]{64}$/.test(result.contentHash) || !result.functionalCurrency) {
     throw new Error("The reconciliation is missing its content hash or functional currency.");
   }
+  const currency = result.functionalCurrency.trim().toUpperCase();
+  if (!currency || [result.primary, result.comparison].some(book => book.baseCurrency?.trim().toUpperCase() !== currency)) {
+    throw new Error("The reconciliation currency differs from the selected books.");
+  }
   for (const line of result.lines) {
     const amounts = [line.primaryBalance, line.comparisonBalance, line.difference, line.explained, line.unexplainedResidual];
     if (!amounts.every(isTaxDecimalText) || !Array.isArray(line.attributions)
       || !equalExactDecimals(subtractExactDecimals(line.comparisonBalance, line.primaryBalance), line.difference)
       || !equalExactDecimals(sumExactDecimals([line.explained, line.unexplainedResidual]), line.difference)
       || line.attributions.some((attribution) => !KINDS.includes(attribution.kind)
-        || ![attribution.primaryAmount, attribution.comparisonAmount, attribution.difference].every(isTaxDecimalText))) {
+        || ![attribution.primaryAmount, attribution.comparisonAmount, attribution.difference].every(isTaxDecimalText)
+        || !equalExactDecimals(subtractExactDecimals(attribution.comparisonAmount, attribution.primaryAmount), attribution.difference))
+      || !equalExactDecimals(sumExactDecimals(line.attributions.filter(a => a.kind !== "Unattributed").map(a => a.difference)), line.explained)
+      || !equalExactDecimals(sumExactDecimals(line.attributions.filter(a => a.kind === "Unattributed").map(a => a.difference)), line.unexplainedResidual)) {
       throw new Error(`The reconciliation line for ${line.accountName} does not reconcile exactly.`);
     }
+  }
+  const residuals = result.lines.filter(line => !equalExactDecimals(line.unexplainedResidual, "0")).length;
+  if (result.accountsWithDifference !== result.lines.filter(line => !equalExactDecimals(line.difference, "0")).length
+    || result.accountsWithUnexplainedResidual !== residuals || (result.status === "Explained") !== (residuals === 0)) {
+    throw new Error("The reconciliation status or counts disagree with the account lines.");
   }
   for (const section of result.bridge) {
     const steps = [section.primaryTotal, section.measurement, section.classification, section.recognitionOrTiming, section.unexplainedResidual];
@@ -113,5 +125,39 @@ export function validateLedgerBasisReconciliation(result: LedgerBasisReconciliat
       throw new Error(`The ${section.section} bridge does not reconcile exactly.`);
     }
   }
+  checkBridgeCoverage(result);
   return result;
+}
+
+// Verify the retained totals using exact decimal text. Never display a locally substituted total.
+function checkBridgeCoverage({ lines, bridge }: LedgerBasisReconciliation) {
+  const types: Record<LedgerBasisBridgeSectionKind, string[]> = {
+    Assets: ["Asset"], Liabilities: ["Liability"], Revenue: ["Revenue"],
+    Equity: ["Equity"], Expenses: ["Expense"], NetAssets: ["Asset", "Liability"]
+  };
+  let covered = 0;
+  for (const section of SECTIONS) {
+    const rows = lines.filter(line => types[section].includes(line.accountType));
+    if (section !== "NetAssets") covered += rows.length;
+    const entries = bridge.filter(entry => entry.section === section);
+    if (!rows.length && !entries.length) continue;
+    const entry = entries[0];
+    const matches = (value: string, values: (line: LedgerBasisReconciliationLine) => string[]) => {
+      const sum = (liability: boolean) => sumExactDecimals(rows
+        .filter(row => (section === "NetAssets" && row.accountType === "Liability") === liability).flatMap(values));
+      return equalExactDecimals(subtractExactDecimals(sum(false), sum(true)), value);
+    };
+    const byKind = (kind: LedgerBasisDifferenceKind) => (line: LedgerBasisReconciliationLine) =>
+      line.attributions.filter(a => a.kind === kind).map(a => a.difference);
+    if (!rows.length || entries.length !== 1 || entry.accountCount !== rows.length
+      || !matches(entry.primaryTotal, line => [line.primaryBalance])
+      || !matches(entry.comparisonTotal, line => [line.comparisonBalance])
+      || !matches(entry.measurement, byKind("Measurement"))
+      || !matches(entry.classification, byKind("Classification"))
+      || !matches(entry.recognitionOrTiming, byKind("RecognitionOrTiming"))
+      || !matches(entry.unexplainedResidual, line => [line.unexplainedResidual])) {
+      throw new Error(`The ${section} bridge does not match the account lines.`);
+    }
+  }
+  if (covered !== lines.length) throw new Error("The bridge omits an account type.");
 }
