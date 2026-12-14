@@ -6,10 +6,18 @@ description: >-
   namespace. Requires actions/checkout to have run first: global.json and the hashed restore
   inputs must already be in the workspace.
 
+inputs:
+  save-cache:
+    description: >-
+      Save the NuGet cache at the end of the job on a key miss. Pass 'false' to restore only,
+      for example on pull requests whose branch-scoped cache no other branch can read.
+    required: false
+    default: "true"
+
 outputs:
   cache-hit:
     description: Whether the NuGet package cache was restored from an exact key match.
-    value: ${{ steps.nuget.outputs.cache-hit }}
+    value: ${{ steps.nuget.outputs.cache-hit || steps.nuget-restore.outputs.cache-hit }}
 
 runs:
   using: composite
@@ -23,7 +31,19 @@ runs:
     # non-adopting workflows, so every workflow reads and writes the same cache entries.
     - name: Cache NuGet packages
       id: nuget
+      if: inputs.save-cache != 'false'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.nuget/packages
+        key: ${{ runner.os }}-nuget-v1-${{ hashFiles('**/*.csproj', '**/*.fsproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/*.packages.lock.json', '**/NuGet.Config', 'global.json') }}
+        restore-keys: |
+          ${{ runner.os }}-nuget-v1-
+
+    # Same path and key as above, restore only: no post-job upload.
+    - name: Restore NuGet packages (no save)
+      id: nuget-restore
+      if: inputs.save-cache == 'false'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-v1-${{ hashFiles('**/*.csproj', '**/*.fsproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/*.packages.lock.json', '**/NuGet.Config', 'global.json') }}
