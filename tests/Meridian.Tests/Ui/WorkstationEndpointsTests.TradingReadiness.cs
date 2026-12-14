@@ -711,8 +711,10 @@ public sealed partial class WorkstationEndpointsTests
     {
         var rootPath = Path.Combine(Path.GetTempPath(), "meridian-tests", "workstation-readiness-stale-replay", Guid.NewGuid().ToString("N"));
 
+        var selectedAccount = Guid.Parse("11111111-1111-1111-1111-111111111111");
         await using var app = await CreateAppAsync(services =>
         {
+            RegisterTradingAccountReads(services, selectedAccount);
             services.AddSingleton(_ => new ExecutionAuditTrailService(
                 new ExecutionAuditTrailOptions(Path.Combine(rootPath, "audit")),
                 NullLogger<ExecutionAuditTrailService>.Instance));
@@ -740,6 +742,12 @@ public sealed partial class WorkstationEndpointsTests
         var verification = await persistence.VerifyReplayAsync(session.SessionId);
         verification.Should().NotBeNull();
         verification!.VerificationAuditId.Should().NotBeNullOrWhiteSpace();
+
+        var scoped = await client.GetFromJsonAsync<TradingOperatorReadinessDto>(
+            $"{UiApiRoutes.WorkstationTradingReadiness}?fundAccountId={selectedAccount:D}", ServerJsonOptions);
+        scoped!.Sessions.Should().BeEmpty("an account cannot inherit an unassigned paper session");
+        scoped.ActiveSession.Should().BeNull();
+        scoped.Replay.Should().BeNull("a replay without a matching account session is unrelated evidence");
 
         await persistence.RecordOrderUpdateAsync(session.SessionId, CreateExecutionOrderState("order-after-replay", "MSFT", 5m));
         await persistence.RecordFillAsync(session.SessionId, CreateExecutionFill("order-after-replay", "MSFT", 5m, 320m));
@@ -811,6 +819,33 @@ public sealed partial class WorkstationEndpointsTests
             item.WorkItemId == $"paper-replay-stale-{session.SessionId.ToLowerInvariant()}");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MapWorkstationEndpoints_TradingReadiness_WithholdsUnattributableOrderEvidence(bool selected)
+    {
+        var account = Guid.NewGuid();
+        var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "readiness-audit", account.ToString("N"));
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterTradingAccountReads(services, account);
+            services.AddSingleton(_ => new ExecutionAuditTrailService(
+                new ExecutionAuditTrailOptions(root), NullLogger<ExecutionAuditTrailService>.Instance));
+        }, currentUserPermissions: UserPermission.ViewTrades);
+
+        var audit = app.Services.GetRequiredService<ExecutionAuditTrailService>();
+        await audit.RecordAsync(new ExecutionAuditEntry(
+            "unrelated-order", "Order", "OrderRejected", "Rejected", DateTimeOffset.UtcNow,
+            OrderId: "other-order", RunId: "other-run", Symbol: "OTHER", Reason: "other-reason"));
+
+        var query = selected ? $"?fundAccountId={account}" : string.Empty;
+        var readiness = await app.GetTestClient().GetFromJsonAsync<TradingOperatorReadinessDto>(
+            $"/api/workstation/trading/readiness{query}", ServerJsonOptions);
+        readiness!.Controls.RecentEvidence.Should().BeEmpty();
+        readiness.WorkItems.Should().Contain(item => item.WorkItemId == "execution-audit-empty");
+        JsonSerializer.Serialize(readiness).Should().NotContain("other-order").And.NotContain("other-reason");
+    }
+
     [Fact]
     public async Task MapWorkstationEndpoints_TradingReadiness_ShouldFlagUnexplainedRiskControlAuditEvidence()
     {
@@ -825,8 +860,8 @@ public sealed partial class WorkstationEndpointsTests
 
         await app.Services.GetRequiredService<ExecutionAuditTrailService>().RecordAsync(new ExecutionAuditEntry(
             AuditId: "audit-risk-missing-context",
-            Category: "Order",
-            Action: "OrderRejected",
+            Category: "Control",
+            Action: "ManualOverrideRejected",
             Outcome: "Rejected",
             OccurredAt: new DateTimeOffset(2026, 4, 26, 18, 0, 0, TimeSpan.Zero)));
 
@@ -844,7 +879,7 @@ public sealed partial class WorkstationEndpointsTests
         evidence.IsExplained.Should().BeFalse();
         evidence.MissingFields.Should().BeEquivalentTo(["actor", "scope", "reason"]);
         readiness.Controls.ExplainabilityWarnings.Should().ContainSingle(warning =>
-            warning.Contains("OrderRejected", StringComparison.OrdinalIgnoreCase) &&
+            warning.Contains("ManualOverrideRejected", StringComparison.OrdinalIgnoreCase) &&
             warning.Contains("actor, scope, reason", StringComparison.OrdinalIgnoreCase));
 
         readiness.AcceptanceGates.Should().ContainSingle(gate =>
@@ -1050,6 +1085,7 @@ public sealed partial class WorkstationEndpointsTests
             await using var app = await CreateAppAsync(services =>
             {
                 RegisterRunReadServices(services);
+                RegisterTradingAccountReads(services, fundAccountId);
                 services.AddSingleton(brokerageSync);
             }, currentUserPermissions: UserPermission.ViewTrades);
             var client = app.GetTestClient();

@@ -29,7 +29,7 @@ public static class FeatureCapabilityCatalog
         new("desktop.settings.workspace", "Settings workspace", "Preferences, credentials, diagnostics, service management, notifications, and support surfaces.", true, true, "settings"),
         new("desktop.settings.capabilities", "Capability toggles", "Generated capability-control tab for module-declared desktop feature switches.", true, true, "settings"),
         new("desktop.settings.workflow-library", "Workflow library", "Reusable workflow catalog and action launch surface in Settings.", true, false, "settings"),
-        new(ProviderConnectionCenterInlineManagementKey, "Inline provider management", "Provider setup and routing controls inline in the Settings provider connection center. The browser workstation hides them when this is off.", true, false, "settings")
+        new(ProviderConnectionCenterInlineManagementKey, "Inline provider management", "Provider setup and routing controls inline in the Settings provider connection center. The browser workstation hides them when this is off.", true, false, "settings", FeatureCapabilitySurfaces.BrowserWorkstation)
     ];
 
     public static IReadOnlyList<FeatureCapabilityDescriptor> Reporting { get; } =

@@ -542,6 +542,7 @@ public sealed partial class WorkstationEndpointsTests
 
             await using var app = await CreateAppAsync(services =>
             {
+                RegisterTradingAccountReads(services, fundAccountId);
                 services.AddSingleton(brokerageSync);
             }, currentUserPermissions: UserPermission.ViewTrades);
 
@@ -584,7 +585,11 @@ public sealed partial class WorkstationEndpointsTests
             await brokerageSync.RunSyncAsync(ibkrAccountId, new WorkstationBrokerageSyncRunRequestDto("ibkr", "DU-7788", "ops-review"));
             await brokerageSync.RunSyncAsync(robinhoodAccountId, new WorkstationBrokerageSyncRunRequestDto("robinhood", "RH-404", "ops-review"));
 
-            await using var app = await CreateAppAsync(services => services.AddSingleton(brokerageSync), currentUserPermissions: UserPermission.ViewTrades);
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterTradingAccountReads(services, ibkrAccountId, robinhoodAccountId);
+                services.AddSingleton(brokerageSync);
+            }, currentUserPermissions: UserPermission.ViewTrades);
             var client = app.GetTestClient();
 
             foreach (var accountId in new[] { ibkrAccountId, robinhoodAccountId })
@@ -621,7 +626,11 @@ public sealed partial class WorkstationEndpointsTests
             await brokerageSync.RunSyncAsync(accountA, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-404", "ops-review"));
             await brokerageSync.RunSyncAsync(accountB, new WorkstationBrokerageSyncRunRequestDto("ibkr", "DU-7788", "ops-review"));
 
-            await using var app = await CreateAppAsync(services => services.AddSingleton(brokerageSync), currentUserPermissions: UserPermission.ViewTrades);
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterTradingAccountReads(services, accountA);
+                services.AddSingleton(brokerageSync);
+            }, currentUserPermissions: UserPermission.ViewTrades);
             var client = app.GetTestClient();
 
             var readiness = await client.GetFromJsonAsync<TradingOperatorReadinessDto>(
@@ -671,7 +680,11 @@ public sealed partial class WorkstationEndpointsTests
             var brokerageSync = CreateFailedBrokerageSyncService(root);
             await brokerageSync.RunSyncAsync(knownAccount, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-404", "ops-review"));
 
-            await using var app = await CreateAppAsync(services => services.AddSingleton(brokerageSync), currentUserPermissions: UserPermission.ViewTrades);
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterTradingAccountReads(services, unknownAccount);
+                services.AddSingleton(brokerageSync);
+            }, currentUserPermissions: UserPermission.ViewTrades);
             var client = app.GetTestClient();
 
             var readiness = await client.GetFromJsonAsync<TradingOperatorReadinessDto>(
@@ -716,7 +729,11 @@ public sealed partial class WorkstationEndpointsTests
             await brokerageSync.RunSyncAsync(accountA, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-404", "ops-review"));
             await brokerageSync.RunSyncAsync(accountB, new WorkstationBrokerageSyncRunRequestDto("ibkr", "DU-7788", "ops-review"));
 
-            await using var app = await CreateAppAsync(services => services.AddSingleton(brokerageSync), currentUserPermissions: UserPermission.ViewTrades);
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterTradingAccountReads(services, accountA, accountB, accountWithoutPendingItems);
+                services.AddSingleton(brokerageSync);
+            }, currentUserPermissions: UserPermission.ViewTrades);
             var client = app.GetTestClient();
 
             var accountAInbox = await client.GetFromJsonAsync<OperatorInboxDto>(

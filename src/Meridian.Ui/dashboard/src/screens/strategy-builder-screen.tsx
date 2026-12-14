@@ -53,6 +53,7 @@ export function StrategyBuilderScreen() {
   );
   const discovery = useStrategyBuilderDiscovery({ checkedBacktestRequest: builder.checkedBacktestRequest, listInUniverseScan });
   const seriesNames = useMemo(() => builder.definition.series.map((series) => series.name), [builder.definition.series]);
+  const definitionSymbols = useMemo(() => builder.definition.instruments.map((instrument) => instrument.symbol), [builder.definition.instruments]);
   const dividends = useStrategyBuilderDividends(builder.definition);
   const evidence = useStrategyBuilderEvidence(builder, studies);
   const [jsonView, setJsonView] = useState(false);
@@ -138,6 +139,7 @@ export function StrategyBuilderScreen() {
         onRun={builder.runBacktest}
         seriesNames={seriesNames}
         resultRegimeSeries={builder.backtestRegimeSeries}
+        definitionSymbols={definitionSymbols}
       />
 
       <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} />

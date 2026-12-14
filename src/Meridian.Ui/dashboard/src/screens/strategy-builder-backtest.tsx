@@ -28,6 +28,7 @@ import {
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import { BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
+import { BacktestDataBasis, WorkingSetBasisField } from "@/screens/strategy-builder-working-set";
 import { RegimeBreakdown, TradeTrust } from "@/screens/strategy-builder-trust";
 import {
   BASELINE_EXPLANATION,
@@ -81,9 +82,11 @@ interface BacktestPanelProps {
   seriesNames?: readonly string[];
   /** The series `result` was split by, when it was. */
   resultRegimeSeries?: string | null;
+  /** Symbols of the definition in the editor, to explain a working set that does not cover them. */
+  definitionSymbols?: readonly string[];
 }
 
-type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends" | "regimeSeries">;
+type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends" | "regimeSeries" | "workingSetId">;
 
 const NO_SERIES: readonly string[] = [];
 
@@ -507,6 +510,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
             emptyText="No instruments were reported." />
         </section>
       ) : null}
+      {result.summary ? <BacktestDataBasis evidence={result.workingSet} /> : null}
       {dataSources.length > 0 ? (
         <section aria-label="Where the bars came from" className="min-w-0 space-y-1" data-testid="strategy-builder-data-sources">
           <h4 className="text-sm font-semibold text-foreground">Where the bars came from</h4>
@@ -526,7 +530,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
 
 export function StrategyBuilderBacktestPanel({
   form, formErrors, summary, busy, result, resultDefinition = null, stale, error, onFormChange, onRun,
-  seriesNames = NO_SERIES, resultRegimeSeries = null
+  seriesNames = NO_SERIES, resultRegimeSeries = null, definitionSymbols = NO_SERIES
 }: BacktestPanelProps) {
   const id = useId();
   const running = busy === "running";
@@ -565,6 +569,7 @@ export function StrategyBuilderBacktestPanel({
             <FormField {...field} field="commissionMinimum" label="Minimum commission per order" />
             <RegimeSeriesField id={id} form={form} errors={formErrors} seriesNames={seriesNames} onFormChange={onFormChange} />
           </div>
+          <WorkingSetBasisField form={form} error={formErrors.workingSetId} symbols={definitionSymbols} onFormChange={onFormChange} />
           <fieldset className="min-w-0 rounded-[var(--radius-card)] border border-border/70 p-3">
             <legend className="px-1 text-sm font-semibold text-foreground">Corporate actions</legend>
             <p className="mb-2 text-xs leading-5 text-muted-foreground">Where dividends and splits come from in this run.</p>

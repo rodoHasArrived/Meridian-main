@@ -18,6 +18,8 @@ export interface ApiScenario {
   id: string;
   previewPath: string;
   responses: readonly ScenarioRoute[];
+  /** Custom datasets can replace the default sample rows while preserving the route heading. */
+  replaceCaptureTexts?: boolean;
   waitForTexts: readonly string[];
   waitForAbsentTexts?: readonly string[];
 }

@@ -22,7 +22,7 @@ public static partial class WorkstationEndpoints
         {
             if (!CanReadOperatorTriage(context) || !TryGetTriageContext(context, out var scope, out var actor))
                 return EndpointHelpers.Forbidden();
-            if (!await CanReadTriageAccountAsync(fundAccountId, context).ConfigureAwait(false))
+            if (!await CanReadInboxAccountAsync(fundAccountId, context).ConfigureAwait(false))
                 return EndpointHelpers.Forbidden();
             var inbox = await BuildOperatorInboxAsync(fundAccountId, context).ConfigureAwait(false);
             var store = context.RequestServices.GetService<IOperatorTriageStore>();

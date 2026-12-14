@@ -505,6 +505,11 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         result.Windows!.Count.Should().BeGreaterThanOrEqualTo(2);
+        result.Diagnostics!.Basis.Should().Be(StrategyBuilderObjective.RuleContribution,
+            "the selection objective is net P&L but the strategy has trade rules");
+        result.Diagnostics.PairedObjectives.Should().Be(result.Windows.Count);
+        result.Diagnostics.Windows.Select(row => row.TestFrom).Should().Equal(result.Windows.Select(window => window.TestFrom));
+        result.Diagnostics.Total.Should().Be(result.OutOfSampleRuleContribution);
         result.Windows.Should().OnlyContain(window =>
             window.TestFrom == window.TrainTo.AddDays(1) && window.SelectedParameters != null && window.Test!.Summary != null && window.Error == null);
         result.Windows.Zip(result.Windows.Skip(1)).Should().OnlyContain(pair => pair.Second.TestFrom == pair.First.TestTo.AddDays(1));

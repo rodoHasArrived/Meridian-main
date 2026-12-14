@@ -281,6 +281,16 @@ export function describeBrokerConnection(connection: TradingWorkspaceResponse["b
   }
 }
 
+interface TradingPositionSource {
+  positions?: TradingPosition[] | null;
+  positionsAvailable?: boolean | null;
+}
+
+/** Older payloads only carry the array. Missing and withheld books are never empty books. */
+function readTradingPositions(source: TradingPositionSource | null): TradingPosition[] | null {
+  return source?.positionsAvailable !== false && Array.isArray(source?.positions) ? source.positions : null;
+}
+
 export function buildTradingScreenShellViewModel({
   pathname,
   data,
@@ -298,9 +308,7 @@ export function buildTradingScreenShellViewModel({
 }): TradingScreenShellViewModel {
   const workstream = resolveTradingWorkstream(pathname);
   const routeCopy = tradingRouteCopy[workstream];
-  const positionCount = data?.positions.length ?? 0;
-  const openOrderCount = data?.openOrders.length ?? 0;
-  const fillCount = data?.fills.length ?? 0;
+  const positionCount = readTradingPositions(data)?.length;
   const activeLabel = activeWorkflowPanel ? workflowPanelLabel(activeWorkflowPanel) : null;
 
   return {
@@ -315,8 +323,8 @@ export function buildTradingScreenShellViewModel({
       { label: "Route", value: pathname },
       { label: "Account", value: data?.brokerage.account ?? "-" },
       { label: "Environment", value: data?.brokerage.environment.toUpperCase() ?? "-" },
-      { label: "Orders", value: String(openOrderCount) },
-      { label: "Fills", value: String(fillCount) }
+      { label: "Orders", value: data ? String(data.openOrders.length) : VALUE_STATE_LABELS.unavailable },
+      { label: "Fills", value: data ? String(data.fills.length) : VALUE_STATE_LABELS.unavailable }
     ],
     workflowStrip: {
       ariaLabel: "Workflow control strip",
@@ -328,7 +336,7 @@ export function buildTradingScreenShellViewModel({
       // Plain-language posture: the broker link reads as a sentence, and the open panel is only
       // named while one is open (an always-on "Panel: None" reads like debug output).
       chips: [
-        { label: "Positions", value: String(positionCount) },
+        { label: "Positions", value: positionCount === undefined ? VALUE_STATE_LABELS.unavailable : String(positionCount) },
         { label: "Broker", value: describeBrokerConnection(data?.brokerage.connection) },
         ...(activeLabel ? [{ label: "Open panel", value: activeLabel }] : [])
       ],
@@ -545,6 +553,7 @@ export interface TradingBlotterViewModel {
   selectedPositionRowId: string | null;
   selectedOrderRowId: string | null;
   selectedFillRowId: string | null;
+  positionsAvailable: boolean;
   hasPositions: boolean;
   hasOpenOrders: boolean;
   hasFills: boolean;
@@ -733,7 +742,8 @@ export function buildTradingBlotterViewModel({
   selectOrder?: (id: string) => void;
   selectFill?: (id: string) => void;
 }): TradingBlotterViewModel {
-  const positions = data?.positions ?? [];
+  const positionBook = readTradingPositions(data);
+  const positions = positionBook ?? [];
   const orders = data?.openOrders ?? [];
   const fills = data?.fills ?? [];
   const positionKeys = positions.map((position, index) => ({ position, id: positionRowId(position, index), ref: positionReference(position) }));
@@ -786,6 +796,7 @@ export function buildTradingBlotterViewModel({
     selectedPositionRowId: effectivePositionId,
     selectedOrderRowId: effectiveOrderId,
     selectedFillRowId: effectiveFillId,
+    positionsAvailable: positionBook !== null,
     hasPositions: positionRows.length > 0,
     hasOpenOrders: orderRows.length > 0,
     hasFills: fillRows.length > 0,
@@ -795,9 +806,10 @@ export function buildTradingBlotterViewModel({
     positionDetailId: tradingPositionDetailId,
     orderDetailId: tradingOrderDetailId,
     fillDetailId: tradingFillDetailId,
-    positionEmptyText: data
-      ? requestedPositionRef && !selectedPositionKey ? "The linked position is unavailable in the current trading scope." : "No live positions in the active paper session."
-      : "Trading workspace data unavailable.",
+    positionEmptyText: !data ? "Trading workspace data unavailable."
+      : !positionBook ? "Positions unavailable."
+      : requestedPositionRef && !selectedPositionKey ? "The linked position is unavailable in the current trading scope."
+      : "No live positions in the active paper session.",
     orderEmptyText,
     fillEmptyText,
     cancelAllDisabled: orderRows.length === 0,
@@ -2851,9 +2863,11 @@ const defaultTradingConfirmServices: TradingConfirmServices = {
 export function useTradingConfirmViewModel({
   services = defaultTradingConfirmServices,
   onActionSettled,
+  positionsAvailable = true,
   fundAccountId
 }: {
   services?: TradingConfirmServices;
+  positionsAvailable?: boolean;
   onActionSettled?: () => Promise<void> | void;
   fundAccountId?: string | null;
 } = {}): TradingConfirmViewModel {
@@ -2861,8 +2875,14 @@ export function useTradingConfirmViewModel({
   const executingRef = useRef(false);
   const previewRevisionRef = useRef(0);
 
+  // Retire an unsubmitted close when the workspace loses access to the book.
+  // Keep any in-flight action and its returned evidence available for recovery.
+  if (!positionsAvailable && state.action?.kind === "close-position" && !state.busy && !state.result) {
+    setState(createTradingConfirmState());
+  }
+
   const openConfirm = useCallback((action: TradingConfirmAction) => {
-    if (executingRef.current) return;
+    if (executingRef.current || (action.kind === "close-position" && !positionsAvailable)) return;
     const revision = ++previewRevisionRef.current;
     setState((current) => current.busy ? current : createTradingConfirmState(action));
     if (action.kind === "cancel-all") {
@@ -2884,7 +2904,7 @@ export function useTradingConfirmViewModel({
         setState((current) => current.action === action ? { ...current, interventionPreview: load } : current);
       });
     }
-  }, [services]);
+  }, [positionsAvailable, services]);
 
   const closeConfirm = useCallback(() => {
     if (executingRef.current) return;
@@ -3209,7 +3229,7 @@ export function useOrderTicketViewModel({
   onOrderAccepted,
   fundAccountId,
   scopedPaperIntentKey,
-  positions = [],
+  positions = null,
   risk = null,
   manualOrderEntry = null
 }: {
@@ -3217,7 +3237,7 @@ export function useOrderTicketViewModel({
   onOrderAccepted?: () => Promise<void> | void;
   fundAccountId?: string | null;
   scopedPaperIntentKey?: string | null;
-  positions?: TradingPosition[];
+  positions?: TradingPosition[] | null;
   risk?: TradingRiskState | null;
   /** The server's verdict on manual orders for the active routing path (refused live). */
   manualOrderEntry?: TradingManualOrderEntry | null;
@@ -3609,7 +3629,7 @@ export interface OrderPreview {
   effect: OrderPreviewEffect | null;
   effectLabel: string;
   effectDetail: string;
-  resultingSignedQuantity: number;
+  resultingSignedQuantity: number | null;
   resultingPositionLabel: string;
   warnings: OrderPreviewWarning[];
   riskNote: string | null;
@@ -3617,15 +3637,29 @@ export interface OrderPreview {
   ariaSummary: string;
 }
 
-export interface BuildOrderPreviewOptions {
+export interface BuildOrderPreviewOptions extends TradingPositionSource {
   form: OrderSubmitRequest;
-  positions: TradingPosition[];
   risk: TradingRiskState | null;
 }
 
-export function buildOrderPreview({ form, positions, risk }: BuildOrderPreviewOptions): OrderPreview {
+export function buildOrderPreview(options: BuildOrderPreviewOptions): OrderPreview {
+  const { form, risk } = options;
+  const positions = readTradingPositions(options);
   const symbol = normalizeOrderSymbol(form.symbol);
   const quantity = Number.isFinite(form.quantity) && form.quantity > 0 ? form.quantity : 0;
+  if (!positions) {
+    const detail = "Position impact is unavailable because the position book could not be verified.";
+    return {
+      available: false, symbol, side: form.side, type: form.type, quantity,
+      referencePrice: null, referencePriceLabel: VALUE_STATE_LABELS.unavailable,
+      priceSource: "none", priceSourceLabel: describePriceSourceLabel("none"),
+      notional: null, notionalLabel: VALUE_STATE_LABELS.unavailable,
+      existing: null, effect: null, effectLabel: "Position impact unavailable", effectDetail: detail,
+      resultingSignedQuantity: null, resultingPositionLabel: VALUE_STATE_LABELS.unavailable,
+      warnings: [], riskNote: risk?.state === "Constrained" || risk?.state === "Observe" ? risk.summary : null,
+      summaryLine: detail, ariaSummary: detail
+    };
+  }
   const existing = symbol ? findExistingPosition(positions, symbol) : null;
   const referencePriceInfo = pickReferencePrice(form, existing);
   const referencePrice = referencePriceInfo.price;
@@ -3784,7 +3818,7 @@ function describeOrderEffectDetail(
 
   const before = describePositionLine(existingSigned, symbol);
   const after = describePositionLine(resultingSigned, symbol);
-  const deltaLabel = `${delta > 0 ? "+" : ""}${formatQuantity(delta)} shares`;
+  const deltaLabel = `${delta > 0 ? "+" : ""}${formatQuantity(delta)} units`;
   return `${before} → ${after} (${deltaLabel}).`;
 }
 

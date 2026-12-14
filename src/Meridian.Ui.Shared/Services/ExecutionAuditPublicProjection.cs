@@ -18,6 +18,18 @@ internal static class ExecutionAuditPublicProjection
         "CancelAllIncidentInterrupted"
     };
 
+    // The workstation can attest the selected session replay and host-wide controls.
+    // Order events carry no reliable account grant, even when the operator selected an account.
+    internal static IReadOnlyList<ExecutionAuditEntry> ForReadiness(
+        IReadOnlyList<ExecutionAuditEntry> entries, string? verifiedReplayId) =>
+        entries.Select(Project)
+            .Where(entry => (verifiedReplayId is not null && entry.AuditId == verifiedReplayId) ||
+                (string.Equals(entry.Category, "Control", StringComparison.OrdinalIgnoreCase) &&
+                    entry.OrderId is null && entry.RunId is null &&
+                    entry.Metadata?.Keys.Any(key => key.Equals("fundAccountId", StringComparison.OrdinalIgnoreCase) ||
+                        key.Equals("accountId", StringComparison.OrdinalIgnoreCase)) != true))
+            .ToArray();
+
     internal static ExecutionAuditEntry Project(ExecutionAuditEntry entry)
     {
         var isSweep = entry.CancelAllEvidence is not null || SweepActions.Contains(entry.Action)

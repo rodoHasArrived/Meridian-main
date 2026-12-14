@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { PortfolioScreen } from "@/screens/portfolio-screen";
+import { integrityPortfolio } from "@/test/financial-integrity-fixtures";
 import * as api from "@/lib/api";
 import type {
   AccountingWorkspaceResponse,
@@ -221,6 +222,19 @@ describe("PortfolioScreen accessibility", () => {
 
     const results = await axe(container);
     expect(results.violations).toHaveLength(0);
+  });
+
+  it("keeps exact valuation and incomplete coverage together in the headline description", async () => {
+    const { container } = renderWithRouter(
+      <PortfolioScreen portfolio={integrityPortfolio(true)} trading={null} strategy={null} accounting={null} />,
+      { initialEntries: ["/portfolio"] }
+    );
+    await waitForAsyncEffects();
+    const description = container.querySelector('[aria-label="Portfolio headline metrics"] [data-kpi-id="portfolio.total-exposure"] dd');
+    expect(description).toHaveTextContent("$1,275,000.00");
+    expect(description).toHaveTextContent("2 of 3 holdings valued");
+    expect(description).toHaveTextContent("1 of 3 marks needs review");
+    expect((await axe(container)).violations).toHaveLength(0);
   });
 
   it.each([

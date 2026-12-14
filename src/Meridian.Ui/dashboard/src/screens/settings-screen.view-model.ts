@@ -1100,6 +1100,10 @@ export interface SettingsRuntimeCapabilityToggle {
   workspaceLabel: string | null;
   /** Set when configuration turns a required capability off and the setting has no effect. */
   ignoredOverrideNote: string | null;
+  /** Surfaces that read the switch, for a chip; "None" when no surface does. */
+  enforcedByLabel: string;
+  /** Set when switching the capability off would not change every workstation surface. */
+  enforcementGapNote: string | null;
 }
 
 export interface SettingsRuntimeCapabilityStaleOverride {
