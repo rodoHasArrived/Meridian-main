@@ -50,7 +50,7 @@ public static partial class WorkstationEndpoints
 
         if (CanViewReconciliationBreakQueue(context))
         {
-            await AddReconciliationBreakWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
+            await AddReconciliationBreakWorkItemsAsync(context, fundAccountId, workItems, asOf).ConfigureAwait(false);
         }
 
         if (HasRunReviewInboxPermission(context))
@@ -70,6 +70,7 @@ public static partial class WorkstationEndpoints
         PreferCanonicalReconciliationBreakWorkItems(workItems);
 
         var items = workItems
+            .Where(item => !fundAccountId.HasValue || !item.FundAccountId.HasValue || item.FundAccountId == fundAccountId)
             .GroupBy(static item => item.WorkItemId, StringComparer.OrdinalIgnoreCase)
             .Select(static group => group
                 .OrderByDescending(static item => item.Tone)
@@ -291,11 +292,14 @@ public static partial class WorkstationEndpoints
         {
             var scope = ResolveStrategyRunReadScope(context);
             var authorizedAccount = await ResolveAuthorizedBrokerageAccountAsync(fundAccountId, context).ConfigureAwait(false);
-            var runs = await readService
-                .GetRunsAsync(new StrategyRunHistoryQuery(Limit: 6), scope, context.RequestAborted)
-                .ConfigureAwait(false);
+            const int recentRunLimit = 6;
+            var runs = fundAccountId.HasValue
+                ? await readService.GetRunsAsync(strategyId: null, runType: null, scope: scope, ct: context.RequestAborted).ConfigureAwait(false)
+                : await readService.GetRunsAsync(new StrategyRunHistoryQuery(Limit: recentRunLimit), scope, context.RequestAborted).ConfigureAwait(false);
 
             var reviewRuns = runs
+                .Where(run => !fundAccountId.HasValue || run.FundAccountId == fundAccountId)
+                .Take(recentRunLimit)
                 .Where(ShouldSurfaceRunReviewWorkItems)
                 .OrderByDescending(GetRunReviewTimestamp)
                 .ToArray();
@@ -361,6 +365,7 @@ public static partial class WorkstationEndpoints
 
     private static async Task AddReconciliationBreakWorkItemsAsync(
         HttpContext context,
+        Guid? fundAccountId,
         List<OperatorWorkItemDto> workItems,
         DateTimeOffset asOf)
     {
@@ -379,6 +384,8 @@ public static partial class WorkstationEndpoints
                 ledgerBookId: null,
                 ct: context.RequestAborted).ConfigureAwait(false);
             workItems.AddRange(reconciliationBreaks
+                .Where(item => !fundAccountId.HasValue || string.IsNullOrWhiteSpace(item.FundAccountId) ||
+                    Guid.TryParse(item.FundAccountId, out var owner) && owner == fundAccountId)
                 .Where(static item => item.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview)
                 .Select(MapReconciliationBreakWorkItem));
         }
