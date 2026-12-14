@@ -169,8 +169,49 @@ public sealed class PaperTradingPortfolioMultiplierTests
         portfolio.UnrealisedPnl.Should().Be(10m);
         portfolio.Positions["ESZ6"].ContractMultiplier.Should().Be(1m,
             "the aggregate view reports the multiplier its P&L was computed with");
+        var snapshot = portfolio.GetSingleAccountValuationSnapshot()!;
+        snapshot.Positions.Single().ContractMultiplier.Should().Be(1m);
+        snapshot.AccountingEquity.Should().Be(1_000_010m);
         portfolio.GetAccount(PaperTradingPortfolio.DefaultAccountId)!.Positions["ESZ6"].ContractMultiplier
             .Should().Be(50m, "the per-account exposure view still carries the contract multiplier");
+    }
+
+    [Fact]
+    public void ValuationSnapshot_KeepsBalancesAndOwnershipTogetherAcrossAnEqualSizeReopen()
+    {
+        var portfolio = new PaperTradingPortfolio(1_000m);
+        portfolio.BindPositionAccountingEvidenceScope("fund-a", "EUR");
+        portfolio.ApplyFill(Fill("AAPL", OrderSide.Buy, 10.125m, 40m), ownerAccountId: "fund-a");
+        portfolio.UpdateMarketPrice("AAPL", 42m);
+
+        var snapshot = portfolio.GetSingleAccountValuationSnapshot()!;
+        portfolio.ApplyFill(Fill("AAPL", OrderSide.Sell, 10.125m, 42m), ownerAccountId: "fund-a");
+        portfolio.ApplyFill(Fill("AAPL", OrderSide.Buy, 10.125m, 30m), ownerAccountId: "fund-b");
+
+        snapshot.FunctionalCurrency.Should().Be("EUR");
+        snapshot.Cash.Should().Be(595m);
+        snapshot.AccountingEquity.Should().Be(1_020.25m);
+        snapshot.UnrealisedPnl.Should().Be(20.25m);
+        var position = snapshot.Positions.Single();
+        position.ExactQuantity.Should().Be(10.125m);
+        position.AverageCostBasis.Should().Be(40m);
+        position.OwnerQuantities.Should().HaveCount(1);
+        position.OwnerQuantities["fund-a"].Should().Be(10.125m);
+        var reopened = portfolio.GetSingleAccountValuationSnapshot()!;
+        reopened.Cash.Should().Be(716.50m);
+        reopened.Positions.Single().OwnerQuantities.Should().ContainKey("fund-b");
+    }
+
+    [Fact]
+    public void ValuationSnapshot_RefusesToCombineTwoBooks()
+    {
+        var portfolio = new PaperTradingPortfolio(
+        [
+            new AccountDefinition("a", "First", AccountKind.Brokerage, 1_000m),
+            new AccountDefinition("b", "Second", AccountKind.Brokerage, 2_000m)
+        ]);
+
+        portfolio.GetSingleAccountValuationSnapshot().Should().BeNull();
     }
 
     [Fact]

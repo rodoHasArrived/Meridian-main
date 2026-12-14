@@ -843,6 +843,8 @@ export interface BacktestForm {
   useStoredDividends: boolean;
   /** Name of the series to split trades by; blank for none. */
   regimeSeries: string;
+  /** Sealed research working set the run must read; blank reads the live data root. */
+  workingSetId: string;
 }
 
 export const CORPORATE_ACTION_OPTIONS: ReadonlyArray<{ value: StrategyBuilderCorporateActionSource; label: string; hint: string }> = [
@@ -893,7 +895,8 @@ export function createBacktestForm(): BacktestForm {
     corporateActions: "SecurityMaster",
     requireSecurityMaster: false,
     useStoredDividends: true,
-    regimeSeries: ""
+    regimeSeries: "",
+    workingSetId: ""
   };
 }
 
@@ -965,6 +968,12 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
     errors.regimeSeries = `"${regimeSeries}" is no longer a series of the definition. Choose another, or none.`;
   }
 
+  // The host re-checks the id, the symbols, the dates and every sealed file; this only rejects a malformed id.
+  const workingSetId = (form.workingSetId ?? "").trim();
+  if (workingSetId && !/^ws-[0-9a-f]{32}$/.test(workingSetId)) {
+    errors.workingSetId = "Choose a working set from the list, or the live data root.";
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -981,7 +990,8 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
       useStoredDividends: form.useStoredDividends,
       ...(form.requireSecurityMaster ? { requireSecurityMaster: true } : {}),
       ...(cashEvents.length > 0 ? { cashEvents } : {}),
-      ...(regimeSeries ? { regimeSeries } : {})
+      ...(regimeSeries ? { regimeSeries } : {}),
+      ...(workingSetId ? { workingSetId } : {})
     }
   };
 }

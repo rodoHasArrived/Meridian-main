@@ -192,6 +192,67 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         result.Ledger.Journal.Should().OnlyContain(journal => journal.IsBalanced);
     }
 
+    // backtesting-009: shorts used to earn a 2% rebate by default with no borrow fee or disclosure.
+    [Fact]
+    public async Task RunAsync_DefaultFinancing_CreditsNoShortRebateAndDisclosesMissingBorrowCost()
+    {
+        var from = new DateOnly(2024, 1, 5);
+        WriteBarJsonl("SPY", from, from.AddDays(3), basePrice: 100m);
+        var request = new BacktestRequest(from, from.AddDays(3), Symbols: ["SPY"],
+            InitialCash: 1_000m, DataRoot: _dataRoot, CommissionKind: BacktestCommissionKind.Free,
+            FillTiming: FillTiming.SameBar);
+
+        var result = await _engine.RunAsync(request, new BuyFirstBarStrategy("SPY", -10));
+
+        result.CashFlows.OfType<ShortRebateCashFlow>().Should().BeEmpty();
+        result.BiasDisclosure!.Items.Should().ContainSingle(item => item.Code == "short-financing")
+            .Which.Should().Match<BiasDisclosureItem>(item =>
+                item.Severity == BiasSeverity.Caution && item.Title == "Short borrow cost not modelled");
+    }
+
+    [Fact]
+    public async Task RunAsync_SymbolBorrowFee_ChargesDailyOnShortValueAndDisclosesIt()
+    {
+        var from = new DateOnly(2024, 1, 5);
+        WriteBarJsonl("SPY", from, from.AddDays(3), basePrice: 100m);
+        var request = new BacktestRequest(from, from.AddDays(3), Symbols: ["SPY"],
+            InitialCash: 1_000m, DataRoot: _dataRoot, AnnualMarginRate: 0,
+            CommissionKind: BacktestCommissionKind.Free, FillTiming: FillTiming.SameBar)
+        {
+            // 36.5% a year is 0.1% a day of the short's market value.
+            ShortBorrowFeeRates = new Dictionary<string, double> { ["spy"] = 0.365 }
+        };
+
+        var result = await _engine.RunAsync(request, new BuyFirstBarStrategy("SPY", -10));
+
+        var charges = result.CashFlows.OfType<ShortRebateCashFlow>().ToArray();
+        charges.Should().NotBeEmpty().And.OnlyContain(flow => flow.Amount < 0m && flow.AnnualRebateRate == -0.365);
+        foreach (var charge in charges)
+        {
+            var close = result.Snapshots.Single(snapshot => snapshot.Date == DateOnly.FromDateTime(charge.Timestamp.UtcDateTime));
+            charge.Amount.Should().BeApproximately(close.ShortMarketValue * 0.001m, 0.0000001m);
+        }
+
+        result.Metrics.TotalShortRebates.Should().Be(charges.Sum(flow => flow.Amount));
+        result.Ledger.Journal.Should().OnlyContain(journal => journal.IsBalanced);
+        result.BiasDisclosure!.Items.Should().ContainSingle(item => item.Code == "short-financing")
+            .Which.Severity.Should().Be(BiasSeverity.Info);
+    }
+
+    [Fact]
+    public async Task RunAsync_LongOnly_AddsNoShortFinancingDisclosure()
+    {
+        var from = new DateOnly(2024, 1, 5);
+        WriteBarJsonl("SPY", from, from.AddDays(3), basePrice: 100m);
+        var request = new BacktestRequest(from, from.AddDays(3), Symbols: ["SPY"],
+            InitialCash: 10_000m, DataRoot: _dataRoot, CommissionKind: BacktestCommissionKind.Free,
+            FillTiming: FillTiming.SameBar);
+
+        var result = await _engine.RunAsync(request, new BuyFirstBarStrategy("SPY", 10));
+
+        result.BiasDisclosure!.Items.Should().NotContain(item => item.Code == "short-financing");
+    }
+
     [Fact]
     public async Task RunAsync_CashInterestAccruesOnWeekendUsingCalendarDayBasis()
     {

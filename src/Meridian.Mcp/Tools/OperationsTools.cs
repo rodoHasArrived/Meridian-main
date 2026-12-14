@@ -36,6 +36,11 @@ public sealed class OperationsTools(LedgerApiClient api)
     public Task<string> GetSetupReadinessAsync(CancellationToken ct = default) =>
         ReadAsync("Setup readiness", "api/workstation/setup-assistant", null, null, ct);
 
+    [McpServerTool(Name = "get_feature_capabilities")]
+    [Description("List the workstation's declared feature switches, the same list Settings shows: each capability's key, workspace, whether it is on, the rule that decided it (Default, Override or Permanent), whether it can be switched off, the surfaces that actually read the switch (enforcedBy: BrowserWorkstation, WpfWorkstation) and an enforcementGap explaining what switching it off would fail to change, plus configured overrides that match no declared capability. A switch that is on is not evidence the feature is configured, connected or authorized: use get_setup_readiness for that. A switch no surface reads changes nothing when off; never present it as hiding or disabling a feature. Reading it changes nothing.")]
+    public Task<string> GetFeatureCapabilitiesAsync(CancellationToken ct = default) =>
+        ReadAsync("Feature capabilities", "api/workstation/settings/feature-capabilities", null, null, ct);
+
     [McpServerTool(Name = "list_reconciliation_breaks")]
     [Description("List reconciliation breaks in the operator's tenant and company, filtered by status (Open, InReview, Resolved, Dismissed, SignedOff), fund account, ledger book, team, assignee or counterparty. Each break carries its server-reported variance and measures, severity, tolerance, SLA state, age, assignee, lifecycle and explanation. Variances belong to their own account and basis; do not add them across accounts or currencies. A break absent from this list is not evidence that the sources agree.")]
     public Task<string> ListReconciliationBreaksAsync(

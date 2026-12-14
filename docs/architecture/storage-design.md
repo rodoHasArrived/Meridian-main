@@ -629,8 +629,9 @@ changes the physical representation, not the partition's financial identity:
 
 ### 2b. Research Working Sets for Offline Research (Implemented)
 
-Operator procedure, including the API-only run path (no browser or desktop screen selects a
-working set yet): [Backtests on a Frozen Dataset](../operators/research-working-sets.md).
+Operator procedure: [Backtests on a Frozen Dataset](../operators/research-working-sets.md). The browser
+workstation seals, verifies and retires working sets in **Data › Storage**, and selects one as the
+Strategy Builder backtest's **Data basis**. The desktop app does not select one yet.
 
 A self-hosted Meridian already keeps its market data on local disk, but nothing said which local
 data a piece of research depended on, whether it was still the same data, or kept it from the
