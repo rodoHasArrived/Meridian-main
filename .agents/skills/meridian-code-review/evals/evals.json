@@ -16,7 +16,7 @@
         "Must flag string interpolation in log call ($\"Failed to start: {ex.Message}\")",
         "Must flag bare catch(Exception) \u2014 should use project exception hierarchy",
         "Must produce refactored code using BindableBase with SetProperty pattern",
-        "Must mention that hardcoded 2-second interval violates ADR-021 (use IOptions<UiSettings>)",
+        "Must mention that the hardcoded 2-second interval should come from configuration (an options class), not a literal",
         "Refactored ViewModel must use RelayCommand for Start/Stop instead of click handlers"
       ],
       "files": []

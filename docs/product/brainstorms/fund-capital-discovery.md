@@ -2,7 +2,7 @@
 
 **Status:** draft opportunity assessment
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-14
 
 Review basis: Git source tree at `e6a5f794be583abea1ecffafd88c94f31b9f84e2`. The scenarios below are source inspections and independent financial expectations. Executed test evidence belongs in the pull request. Paths are relative to the indicated project under `src/` or suite under `tests/Meridian.Tests/`.
 
@@ -119,3 +119,32 @@ Modified Dietz figure; (5 Later) multi-class statements once class NAV allocatio
 method; (6 Experiment) reinvestment elections as subscriptions dealt at the ex-distribution price.
 Leave unchanged: the strike, register projector and hard-close reconciliation; ordinary portfolios
 stay valid with no investor register.
+
+## 2026-12-14 follow-up: capital liquidity and class return
+
+Review basis: `origin/main` at `4c14a3ee`. No open pull request touched the fund-capital previews.
+A search for liquidity forecast, capital-activity forecast and class time-weighted return found
+nothing; `AccountCashForecastEngine` forecasts account cash from instrument events, not investor
+capital activity.
+
+| Challenge case | Independent expectation | Result |
+| --- | --- | --- |
+| 500,000 commitment, 100,000 called, 80,000 received | Uncalled 400,000; called-unpaid 20,000; unfunded 420,000; none in any balance | Implemented and tested |
+| Settled 50,000; 12,000 distribution 31 Dec; 110,000 dealt redemption 10 Jan; 20,000 call due 15 Jan; 200,000 unconfirmed subscription 5 Jan | Confirmed-only 50,000 → 38,000 → −72,000; contractual −72,000 then −52,000; anticipated 238,000 → 128,000 → 148,000 | Implemented and tested |
+| Call due before the as-of date and still unpaid | Moved to the as-of date as anticipated, not contractual; an overdue payable stays contractual | Implemented and tested |
+| Settled cash unavailable | Every balance null, flows listed | Implemented and tested |
+| Redemption request with no estimate | Anticipated balance unstated; contractual unchanged | Implemented and tested |
+| EUR 5,000 with a EUR 7,000 payable beside USD 50,000 | EUR shortfall 2,000; USD unchanged; no conversion | Implemented and tested |
+| Receipt dated after the as-of date, repeated receipt, call on unknown commitment | Refused | Implemented and tested |
+| NAV per unit 10 → 11 → 10.90 with 0.10 ex on the last mark | Sub-periods 10% and 0%; cumulative 10% | Implemented and tested |
+| 10 → 12 → 9 | −10% (chain-linked), not −5% | Implemented and tested |
+| Investor who entered at 11 | Class 10%, investor Modified Dietz 0% | Implemented and tested |
+| Mark unavailable | Adjacent sub-periods and cumulative null | Implemented and tested |
+
+Ranked opportunities after this batch: (1 Next) feed the ladder from the commitment register,
+funding intake and struck dealings so it needs no pasted CSV; (2 Next) retain ladders and class
+returns with the report-pack workflow by input digest; (3 Next) WPF parity for the fund-capital
+previews; (4 Later) notice periods and gates on redemption requests once terms are governed;
+(5 Later) an FX-translated consolidated ladder once a governed rate authority is named;
+(6 Experiment) sleeve reservations drawn against the contractual ladder balance rather than spot
+settled cash.

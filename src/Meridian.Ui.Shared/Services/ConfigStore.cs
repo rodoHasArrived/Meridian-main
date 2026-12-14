@@ -108,15 +108,3 @@ public sealed class ConfigStore
     private static string GetWebDefaultPath()
         => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "appsettings.json"));
 }
-
-/// <summary>
-/// Configures the core ConfigStore default path resolver for web dashboard hosting.
-/// </summary>
-public static class ConfigStoreExtensions
-{
-    public static void UseWebDefaultPath()
-    {
-        CoreConfigStore.DefaultPathResolver = () =>
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "appsettings.json"));
-    }
-}

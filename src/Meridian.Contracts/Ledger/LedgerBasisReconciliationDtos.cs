@@ -128,7 +128,22 @@ public sealed record LedgerEconomicEventBookPostingDto(
     Guid? SourceEventId,
     LedgerPostingKindDto PostingKind,
     string AccountingPolicyId,
-    string AccountingPolicyVersion);
+    string AccountingPolicyVersion)
+{
+    /// <summary>
+    /// The journal this posting reverses, when it is a reversal of a journal in the same book's
+    /// population. Set by economic-event coverage; omitted when null so existing payloads are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ReversalOfJournalEntryId { get; init; }
+
+    /// <summary>
+    /// The reversal that fully undid this posting by the cutoff. Set by economic-event coverage;
+    /// omitted when null so existing payloads are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ReversedByJournalEntryId { get; init; }
+}
 
 /// <summary>
 /// The book-specific postings that consumed one economic event. The event itself is recorded once;

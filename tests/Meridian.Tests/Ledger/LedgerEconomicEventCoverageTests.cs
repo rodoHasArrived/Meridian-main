@@ -263,6 +263,90 @@ public sealed class LedgerEconomicEventCoverageTests
         act.Should().Throw<ArgumentException>().WithMessage("*consolidation book*");
     }
 
+    // A fully reversed posting leaves no effect in its book, so the event is missing there when required.
+    [Fact]
+    public void ReversedPosting_IsNotCoverage_AndTheReversalIsGroupedWithItsOriginal()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var gaapOriginal = Posting(gaap, purchase, 100m);
+        // The reversal is stamped with its own source event, as a separate posting command would be.
+        var gaapReversal = Reversal(gaap, gaapOriginal, Guid.NewGuid());
+
+        var result = Evaluate([(primary, [Posting(primary, purchase, 100m)]), (gaap, [gaapOriginal, gaapReversal])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete);
+        var item = result.Events.Should().ContainSingle("the reversal belongs to the purchase, not to a new event").Subject;
+        item.PostedBookIds.Should().Equal(primary.LedgerBookId);
+        item.ReversedBookIds.Should().Equal(gaap.LedgerBookId);
+        item.MissingRequiredBookIds.Should().Equal(gaap.LedgerBookId);
+        item.Postings.Single(p => p.JournalEntryId == gaapOriginal.Entry.JournalEntryId)
+            .ReversedByJournalEntryId.Should().Be(gaapReversal.Entry.JournalEntryId);
+        item.Postings.Single(p => p.JournalEntryId == gaapReversal.Entry.JournalEntryId)
+            .ReversalOfJournalEntryId.Should().Be(gaapOriginal.Entry.JournalEntryId);
+        result.Reason.Should().Contain("reversed");
+    }
+
+    // Reverse and rebook: the corrected posting restores coverage while the chain stays visible.
+    [Fact]
+    public void Rebook_AfterReversal_RestoresCoverage()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var original = Posting(gaap, purchase, 100m);
+        var reversal = Reversal(gaap, original, Guid.NewGuid());
+        var rebook = Posting(gaap, purchase, 105m, at: Trade.AddDays(2)) with { PostingKind = LedgerPostingKindDto.Adjustment };
+
+        var result = Evaluate([(primary, [Posting(primary, purchase, 100m)]), (gaap, [original, reversal, rebook])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+        var item = result.Events.Should().ContainSingle().Subject;
+        item.PostedBookIds.Should().BeEquivalentTo([primary.LedgerBookId, gaap.LedgerBookId]);
+        item.ReversedBookIds.Should().BeEmpty();
+        item.Postings.Should().HaveCount(4);
+    }
+
+    // A reversal after the cutoff has not happened yet as of the cutoff.
+    [Fact]
+    public void ReversalAfterTheCutoff_LeavesTheOriginalAsCoverage()
+    {
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var original = Posting(gaap, Guid.NewGuid(), 100m);
+        var lateReversal = Reversal(gaap, original, Guid.NewGuid(), AsOf.AddDays(1));
+
+        var result = Evaluate([(gaap, [original, lateReversal])], [gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+        result.Events.Single().Postings.Single().ReversedByJournalEntryId.Should().BeNull();
+    }
+
+    [Fact]
+    public void ReversalOfAJournalOutsideThePopulation_IsUnattributed()
+    {
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var elsewhere = Posting(Book(AccountingBasisKindDto.Gaap), Guid.NewGuid(), 10m);
+
+        var result = Evaluate([(gaap, [Reversal(gaap, elsewhere, Guid.NewGuid())])], []);
+
+        result.Events.Should().BeEmpty();
+        result.Books.Single().UnattributedJournalCount.Should().Be(1);
+    }
+
+    [Fact]
+    public void TwoReversalsOfOneJournal_AreASourceDefect()
+    {
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var original = Posting(gaap, Guid.NewGuid(), 10m);
+
+        var act = () => Evaluate([(gaap, [original, Reversal(gaap, original, Guid.NewGuid()), Reversal(gaap, original, Guid.NewGuid())])], []);
+
+        act.Should().Throw<InvalidDataException>().WithMessage("*reversed by both*");
+    }
+
     [Fact]
     public void SameRetainedPopulation_ReproducesTheSameContentHash()
     {
@@ -289,6 +373,16 @@ public sealed class LedgerEconomicEventCoverageTests
         => new(Guid.NewGuid(), Fund, Entity, FundStructureNodeKindDto.Entity, $"Synthetic {basis} book", "USD",
             Trade.AddMonths(-1), Trade.AddMonths(-1), AccountingBasis: basis, AccountingPolicyId: "synthetic-policy",
             AccountingPolicyVersion: policyVersion);
+
+    /// <summary>A reversal built by the ledger's own reversal factory, stamped with its own source event.</summary>
+    private static LedgerJournalEntryRecord Reversal(LedgerBookRecord book, LedgerJournalEntryRecord original, Guid sourceEvent,
+        DateTimeOffset? at = null)
+    {
+        var entry = LedgerJournalReversal.Reverse(original.Entry, Guid.NewGuid(), at ?? Trade.AddDays(1), "synthetic correction");
+        return new LedgerJournalEntryRecord(entry, book.LedgerBookId, Guid.NewGuid(), Guid.NewGuid(), null, 2, entry.Timestamp,
+            book.AccountingBasis, book.AccountingPolicyId, book.AccountingPolicyVersion, SourceEventId: sourceEvent,
+            SourceJournalEntryId: original.Entry.JournalEntryId, PostingKind: LedgerPostingKindDto.Adjustment);
+    }
 
     private static LedgerJournalEntryRecord Posting(LedgerBookRecord book, Guid? sourceEvent, decimal amount,
         Guid? fill = null, DateTimeOffset? at = null)
