@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -115,7 +116,12 @@ public sealed record StrategyBuilderWalkForwardEvidence(
     int OutOfSampleClosedTrades,
     double? OutOfSampleWinRate,
     double? MeanTrainObjective,
-    double? MeanTestObjective);
+    double? MeanTestObjective)
+{
+    /// <summary>Absent for earlier studies and unsuccessful requests.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderWalkForwardDiagnostics? Diagnostics { get; init; }
+}
 
 /// <summary>One slippage level of a retained cost study.</summary>
 /// <param name="SlippageBasisPoints">Slippage charged on every fill.</param>
