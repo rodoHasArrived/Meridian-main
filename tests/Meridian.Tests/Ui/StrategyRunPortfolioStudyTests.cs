@@ -369,6 +369,30 @@ public sealed class StrategyRunPortfolioStudyTests
     }
 
     [Fact]
+    public async Task APaperRunObservedAtAccountLevel_StopsTheStudy_SoOneAccountIsNotCountedTwice()
+    {
+        // Both paper runs trade in one financial account and each retained that account's whole
+        // cash and value. Adding them would count the account twice.
+        static StrategyRunEntry AccountLevel(StrategyRunEntry run) => run with
+        {
+            RunType = RunType.Paper,
+            Metrics = run.Metrics! with
+            {
+                EngineMetadata = run.Metrics.EngineMetadata! with
+                {
+                    CoverageWarnings = [Meridian.Strategies.Live.LiveRunCoverage.AccountObservationWarning]
+                }
+            }
+        };
+
+        var study = await Study(new(["run-a", "run-b"]), AccountLevel(RunA()), AccountLevel(RunB()));
+
+        study!.Status.Should().Be(Tokens.StatusResultUnavailable);
+        study.Combined.Should().BeNull();
+        study.Runs.Should().OnlyContain(run => !run.Usable && run.Detail.Contains("whole financial account"));
+    }
+
+    [Fact]
     public async Task ARunOutsideTheCallersScope_IsTreatedAsAbsent()
     {
         var store = new StrategyRunStore();

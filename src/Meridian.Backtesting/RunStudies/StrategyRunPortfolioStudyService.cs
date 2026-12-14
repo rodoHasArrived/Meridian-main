@@ -3,6 +3,7 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
+using Meridian.Strategies.Live;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Tokens = Meridian.Contracts.Workstation.StrategyRunPortfolioStudyTokens;
@@ -504,6 +505,15 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
             return Side.Unusable(run,
                 "This Covered Call run retained the underlying account only, without its option layer, so its " +
                 "values are not the strategy's.");
+        }
+
+        if (result.EngineMetadata?.CoverageWarnings?.Contains(LiveRunCoverage.AccountObservationWarning, StringComparer.Ordinal) == true)
+        {
+            // The engine captured the run's financial account, not the run. Two such runs on one
+            // account would add the same cash and value twice.
+            return Side.Unusable(run,
+                "This run's cash and value were captured from its whole financial account, with no amount " +
+                "attributed to the run, so they cannot be added to another run's.");
         }
 
         var snapshots = (result.Snapshots ?? [])
