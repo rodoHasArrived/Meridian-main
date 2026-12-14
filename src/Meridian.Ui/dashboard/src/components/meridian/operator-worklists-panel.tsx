@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { actionLabelForOperatorWorkItem, routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { Badge } from "@/components/ui/badge";
@@ -82,9 +82,22 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
     }
   }, []);
 
+  // Definitions reload with the console's inbox refresh, so an edit or delete made in another tab
+  // or session shows its current revision (or falls back) instead of a stale copy.
   useEffect(() => {
     void loadCatalog();
-  }, [loadCatalog]);
+  }, [loadCatalog, refreshKey]);
+
+  // Results and previews belong to one account scope. Drop them as soon as the scope changes, and
+  // ignore a preview that answers for the previous scope.
+  const scopeRef = useRef(fundAccountId ?? null);
+  useEffect(() => {
+    if (scopeRef.current === (fundAccountId ?? null)) return;
+    scopeRef.current = fundAccountId ?? null;
+    setResult(null);
+    setResultError(null);
+    setPreview(null);
+  }, [fundAccountId]);
 
   const worklists = useMemo(() => catalog?.worklists ?? [], [catalog]);
   const selected = useMemo(
@@ -100,10 +113,12 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
     }
   }, [catalog, selected, selectedId]);
 
+  const selectedWorklistId = selected?.worklistId ?? null;
+  const selectedRevision = selected?.revision ?? null;
   useEffect(() => {
-    if (!catalog || !selected) return;
+    if (!selectedWorklistId) return;
     const controller = new AbortController();
-    getOperatorWorklistItems(selected.worklistId, fundAccountId, { signal: controller.signal })
+    getOperatorWorklistItems(selectedWorklistId, fundAccountId, { signal: controller.signal })
       .then((next) => {
         setResult(next);
         setResultError(null);
@@ -111,10 +126,15 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setResult(null);
+        if (operatorWorklistProblem(error)?.code === "not_found") {
+          // Deleted elsewhere: reload definitions so the panel falls back explicitly.
+          void loadCatalog();
+          return;
+        }
         setResultError(errorMessage(error, "Worklist items could not be loaded."));
       });
     return () => controller.abort();
-  }, [catalog, selected, fundAccountId, reloadToken, refreshKey]);
+  }, [selectedWorklistId, selectedRevision, fundAccountId, reloadToken, refreshKey, loadCatalog]);
 
   const selectWorklist = (worklistId: string) => {
     setSelectedId(worklistId);
@@ -145,10 +165,14 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
       return;
     }
     setBusy(true);
+    const scope = fundAccountId ?? null;
     try {
-      setPreview(await previewOperatorWorklist(criteriaFromDraft(draft), fundAccountId));
+      const next = await previewOperatorWorklist(criteriaFromDraft(draft), fundAccountId);
+      if (scopeRef.current !== scope) return;
+      setPreview(next);
       setEditorError(null);
     } catch (error) {
+      if (scopeRef.current !== scope) return;
       setPreview(null);
       setEditorError(errorMessage(error, "The preview could not be run."));
     } finally {

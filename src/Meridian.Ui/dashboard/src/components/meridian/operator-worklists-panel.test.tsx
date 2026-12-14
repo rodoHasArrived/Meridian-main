@@ -231,6 +231,61 @@ describe("OperatorWorklistsPanel", () => {
       criteria: expect.objectContaining({ kinds: ["ReconciliationBreak"] })
     })));
   });
+
+  it("reloads definitions with the inbox so an edit or delete made elsewhere shows", async () => {
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-desk");
+    const view = renderPanel("t1");
+    await screen.findByText(/Revision 3/);
+
+    vi.mocked(getOperatorWorklists).mockResolvedValue({ worklists: [builtIn, { ...mine, revision: 4 }], options });
+    view.rerender(<MemoryRouter><OperatorWorklistsPanel fundAccountId="fund-1" refreshKey="t2" /></MemoryRouter>);
+    expect(await screen.findByText(/Revision 4/)).toBeVisible();
+
+    vi.mocked(getOperatorWorklists).mockResolvedValue({ worklists: [builtIn], options });
+    view.rerender(<MemoryRouter><OperatorWorklistsPanel fundAccountId="fund-1" refreshKey="t3" /></MemoryRouter>);
+    expect(await screen.findByText("Your last worklist no longer exists. Showing Needs attention.")).toBeVisible();
+  });
+
+  it("falls back when the selected worklist answers not_found", async () => {
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-desk");
+    vi.mocked(getOperatorWorklistItems).mockImplementation(async (worklistId) => {
+      if (worklistId === "wl-desk") {
+        throw new ApiError({ path: "/items", status: 404, responseBody: JSON.stringify({ code: "not_found", message: "This worklist no longer exists." }) });
+      }
+      return result(builtIn);
+    });
+    vi.mocked(getOperatorWorklists)
+      .mockResolvedValueOnce({ worklists: [builtIn, mine], options })
+      .mockResolvedValue({ worklists: [builtIn], options });
+    renderPanel();
+
+    expect(await screen.findByText("Your last worklist no longer exists. Showing Needs attention.")).toBeVisible();
+    expect(getOperatorWorklists).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops results and ignores a preview from the previous account when the scope changes", async () => {
+    let answerPreview: (value: OperatorWorklistResult) => void = () => {};
+    vi.mocked(previewOperatorWorklist).mockImplementation(() => new Promise((resolve) => { answerPreview = resolve; }));
+    let answerItems: (value: OperatorWorklistResult) => void = () => {};
+    const view = renderPanel();
+    await screen.findByText("Showing 1 of 4 visible inbox items.");
+
+    fireEvent.click(screen.getByRole("button", { name: "New worklist" }));
+    const form = screen.getByRole("form", { name: "New worklist" });
+    fireEvent.click(within(form).getByRole("button", { name: "Preview" }));
+    vi.mocked(getOperatorWorklistItems).mockImplementation(() => new Promise((resolve) => { answerItems = resolve; }));
+
+    view.rerender(<MemoryRouter><OperatorWorklistsPanel fundAccountId="fund-2" /></MemoryRouter>);
+
+    await waitFor(() => expect(screen.queryByText("Showing 1 of 4 visible inbox items.")).toBeNull());
+    answerPreview(result(builtIn, { matchedCount: 9 }));
+    await waitFor(() => expect(previewOperatorWorklist).toHaveBeenCalledWith(expect.anything(), "fund-1"));
+    expect(screen.queryByText(/Preview: 9 of/)).toBeNull();
+
+    answerItems(result(builtIn, { visibleInboxCount: 7 }));
+    expect(await screen.findByText("Showing 1 of 7 visible inbox items.")).toBeVisible();
+    expect(getOperatorWorklistItems).toHaveBeenLastCalledWith("builtin-needs-attention", "fund-2", expect.anything());
+  });
 });
 
 describe("operator worklist form helpers", () => {
