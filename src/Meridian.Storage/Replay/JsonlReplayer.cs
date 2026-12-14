@@ -120,6 +120,11 @@ public sealed class JsonlReplayer
                 .OrderBy(static file => file, StringComparer.Ordinal)
                 .ToArray();
 
+        // A partition copied between tiers (a verified copy that kept its source, or a retrieved
+        // archive) would otherwise be read once per tier. Receipts say which files are copies.
+        if (files.Count > 1)
+            files = await Meridian.Storage.Lifecycle.MarketDataTierCopyFilter.ExcludeRedundantCopiesAsync(_path, files, ct).ConfigureAwait(false);
+
         if (files.Count == 0)
             yield break;
 

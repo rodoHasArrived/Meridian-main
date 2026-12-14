@@ -31,6 +31,7 @@ public sealed class TierMigrationService : ITierMigrationService
     private readonly RootedPathGuard _sourceGuard;
     private readonly MarketDataTierTransitionLog _transitions;
     private readonly JsonlStoragePolicy _pathPolicy;
+    private readonly ResearchWorkingSetSealedPartitions _sealedPartitions;
     private static StringComparison PathComparison => OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -41,6 +42,7 @@ public sealed class TierMigrationService : ITierMigrationService
         _sourceGuard = new RootedPathGuard(options.RootPath);
         _transitions = new MarketDataTierTransitionLog(options.RootPath);
         _pathPolicy = new JsonlStoragePolicy(options);
+        _sealedPartitions = new ResearchWorkingSetSealedPartitions(options);
     }
 
     public async Task<MigrationResult> MigrateAsync(
@@ -110,6 +112,26 @@ public sealed class TierMigrationService : ITierMigrationService
             return RefusedSource("Refusing migration: source path is invalid, inaccessible, or crosses a symbolic link or reparse point.");
         }
 
+        // A move deletes the source. A partition an active research working set sealed must stay where
+        // it was sealed, or the working set reads it as missing and refuses every replay bound to it.
+        // Copies keep their source, so they are not restricted. When a manifest cannot be read, which
+        // partitions are sealed is unknown, and nothing is moved.
+        var skipped = new System.Collections.Concurrent.ConcurrentBag<SkippedMigration>();
+        if (options.DeleteSource && files.Count > 0)
+        {
+            var sealedSnapshot = await _sealedPartitions.ReadAsync(ct).ConfigureAwait(false);
+            var movable = new List<string>(files.Count);
+            foreach (var file in files)
+            {
+                if (SealedReason(sealedSnapshot, file) is { } reason)
+                    skipped.Add(new SkippedMigration(file, reason.Explanation, reason.WorkingSetIds));
+                else
+                    movable.Add(file);
+            }
+
+            files = movable;
+        }
+
         var semaphore = new SemaphoreSlim(options.ParallelFiles);
 
         var tasks = files.Select(async file =>
@@ -118,6 +140,8 @@ public sealed class TierMigrationService : ITierMigrationService
             try
             {
                 var result = await MigrateFileAsync(file, tierConfig, options, ct);
+                if (result.SourceKeptReason is { } kept)
+                    skipped.Add(new SkippedMigration(file, kept.Explanation, kept.WorkingSetIds));
                 Interlocked.Increment(ref filesProcessed);
                 Interlocked.Add(ref bytesProcessed, result.OriginalSize);
                 Interlocked.Add(ref bytesSaved, result.OriginalSize - result.NewSize);
@@ -152,7 +176,8 @@ public sealed class TierMigrationService : ITierMigrationService
             BytesProcessed: bytesProcessed,
             BytesSaved: bytesSaved,
             Duration: DateTime.UtcNow - startTime,
-            Errors: errors
+            Errors: errors,
+            Skipped: skipped.OrderBy(static item => item.SourcePath, StringComparer.Ordinal).ToArray()
         );
 
         MigrationResult RefusedSource(string error) => new(
@@ -555,6 +580,18 @@ public sealed class TierMigrationService : ITierMigrationService
                     $"Refusing to delete source '{sourcePath}': migrated file '{targetPath}' is missing or empty.");
             }
 
+            // A working set may have sealed the source since this migration listed it. Re-check (the
+            // index re-reads only when a manifest changed) and keep the source, recording the verified
+            // copy, rather than delete a partition a working set now depends on.
+            var sealedNow = SealedReason(await _sealedPartitions.ReadAsync(ct).ConfigureAwait(false), sourcePath);
+            if (sealedNow is not null)
+            {
+                await RecordTransitionAsync(sourcePath, originalSize, targetTier, targetPath, targetInfo.Length, payloadSha256,
+                    MarketDataTierTransitionOutcome.CopiedVerified, sourceRetained: true,
+                    detail: $"Source kept: {sealedNow.Explanation}", ct).ConfigureAwait(false);
+                return new FileMigrationResult(sourcePath, targetPath, originalSize, targetInfo.Length, sealedNow);
+            }
+
             // Evidence first: if the receipt cannot be retained, the source stays and the verified
             // copy is left beside it, which is a duplicate, never a loss.
             await RecordTransitionAsync(sourcePath, originalSize, targetTier, targetPath, targetInfo.Length, payloadSha256,
@@ -699,6 +736,23 @@ public sealed class TierMigrationService : ITierMigrationService
         }
     }
 
+    private SourceKeptReason? SealedReason(ResearchWorkingSetSealedPartitionSnapshot snapshot, string fullPath)
+    {
+        if (!snapshot.IsComplete)
+        {
+            return new SourceKeptReason(
+                $"{snapshot.Problems.Count} research working-set manifest(s) cannot be read, so whether this partition is sealed is unknown; it was not moved.",
+                []);
+        }
+
+        var relative = Path.GetRelativePath(_sourceGuard.RootPath, Path.GetFullPath(fullPath)).Replace('\\', '/');
+        return snapshot.SealedBy.TryGetValue(relative, out var ids)
+            ? new SourceKeptReason(
+                $"sealed by active research working set(s) {string.Join(", ", ids)}; moving it would break their replay check. Retire them to allow the move.",
+                ids)
+            : null;
+    }
+
     private static async Task<byte[]> ComputeLogicalPayloadHashAsync(string path, RootedPathGuard guard, CancellationToken ct)
     {
         guard.EnsurePath(path);
@@ -767,8 +821,18 @@ public sealed record MigrationResult(
     long BytesProcessed,
     long BytesSaved,
     TimeSpan Duration,
-    IReadOnlyList<string> Errors
+    IReadOnlyList<string> Errors,
+    IReadOnlyList<SkippedMigration>? Skipped = null
 );
+
+/// <summary>
+/// A file a move left in place on purpose (not a failure). The source is intact; if a verified copy
+/// was already written it is recorded as <see cref="MarketDataTierTransitionOutcome.CopiedVerified"/>.
+/// </summary>
+public sealed record SkippedMigration(string SourcePath, string Reason, IReadOnlyList<string> WorkingSetIds);
+
+/// <summary>Why a move kept its source.</summary>
+public sealed record SourceKeptReason(string Explanation, IReadOnlyList<string> WorkingSetIds);
 
 public sealed record MigrationPlan(
     DateTimeOffset GeneratedAt,
@@ -796,7 +860,8 @@ public sealed record FileMigrationResult(
     string SourcePath,
     string TargetPath,
     long OriginalSize,
-    long NewSize
+    long NewSize,
+    SourceKeptReason? SourceKeptReason = null
 );
 
 public sealed record TierStatistics(

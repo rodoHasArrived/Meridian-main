@@ -62,30 +62,30 @@ Review-relevant anchors that stay stable:
 
 ## 3. Dependency Graph
 
-**Allowed:**
-```
-Wpf host       → Ui.Services, Contracts, Core.Models
-ViewModels     → Ui.Services, Contracts, Core.Models
-Ui.Services    → Contracts, Core.Models, Pipeline
-Ui.Shared      → Ui.Services, Contracts (platform-neutral only)
-Pipeline       → Contracts, Infrastructure
-ProviderSdk    → Contracts (only)
-FSharp         → Contracts (only)
-Contracts      → nothing (leaf project)
-Infrastructure → Contracts, ProviderSdk
-Web host       → Ui.Services, Ui.Shared, Contracts
-```
+Do not review against a remembered graph. The project references change, and a stale list makes
+valid references look like violations. Check the edge under review against these sources:
 
-**Forbidden (review violations to flag):**
+- `docs/architecture/layer-boundaries.md` and `docs/architecture/module-map.md` — the allowed
+  directions and layer ownership.
+- The `<ProjectReference>` items in the changed project's `.csproj` / `.fsproj` — what is
+  referenced today.
+- `tests/Meridian.Tests/Architecture/` — the enforced project-reference and namespace rules.
+
+Facts that are stable enough to state here:
+
+- `Meridian.Contracts` is the leaf project; it references no other Meridian project.
+- `Meridian.ProviderSdk` references `Meridian.Contracts` only.
+- `Meridian.Ui.Services` references `Meridian.Ui.Shared`, not the reverse.
+- The F# projects reference more than Contracts (`Meridian.FSharp` also references Identity and
+  the Execution and Backtesting SDKs), so "F# depends on Contracts only" is not a rule.
+
+**Still review violations to flag:**
 ```
-Ui.Services    → Wpf host types         (reverse dependency)
-Ui.Shared      → WPF-only APIs          (platform leak)
-Ui.Shared      → WinRT (Windows.*) APIs (platform leak)
-Wpf            ↔ Web                    (host-to-host coupling)
-Core/Contracts → Infrastructure         (dependency inversion violation)
-ProviderSdk    → anything except Contracts  (keep SDK thin)
-FSharp         → anything except Contracts  (domain models are pure)
-Any shared proj → WinRT (Windows.*) APIs  (UWP was removed; shared code stays platform-neutral)
+Ui.Services / Ui.Shared → Wpf host types or WPF-only APIs  (reverse dependency, platform leak)
+Any shared project      → WinRT (Windows.*) APIs           (UWP was removed)
+Wpf                     ↔ Web host                         (host-to-host coupling)
+Contracts               → any other Meridian project       (Contracts is the leaf)
+ProviderSdk             → anything except Contracts        (keep the SDK thin)
 ```
 
 ---
@@ -94,29 +94,36 @@ Any shared proj → WinRT (Windows.*) APIs  (UWP was removed; shared code stays 
 
 ### IMarketDataClient
 ```csharp
-public interface IMarketDataClient : IAsyncDisposable
+// src/Meridian.ProviderSdk/IMarketDataClient.cs (abridged; read the file for the full contract)
+public interface IMarketDataClient : IProviderMetadata, IAsyncDisposable
 {
     Task ConnectAsync(CancellationToken ct = default);
-    Task SubscribeAsync(IEnumerable<string> symbols, CancellationToken ct = default);
-    IAsyncEnumerable<MarketEvent> StreamEventsAsync(CancellationToken ct = default);
+    Task DisconnectAsync(CancellationToken ct = default);
+    int SubscribeMarketDepth(SymbolConfig cfg);
+    void UnsubscribeMarketDepth(int subscriptionId);
+    int SubscribeTrades(SymbolConfig cfg);
+    void UnsubscribeTrades(int subscriptionId);
 }
 ```
+There is no `SubscribeAsync` or `StreamEventsAsync`; providers publish events through the collectors
+they are given, not by returning an `IAsyncEnumerable`.
 
 ### IStorageSink
 ```csharp
+// src/Meridian.Storage/Interfaces/IStorageSink.cs (abridged)
 public interface IStorageSink : IAsyncDisposable
 {
-    ValueTask WriteAsync(MarketEvent evt, CancellationToken ct = default);
+    ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default);
     Task FlushAsync(CancellationToken ct = default);
 }
 ```
 
 ### EventPipeline
 The central coordinator. Uses `System.Threading.Channels.BoundedChannel<T>` internally.
-- Default capacity: 50,000 events
-- Backpressure policy: `BoundedChannelFullMode.DropOldest`
+- Default capacity: 100,000 events (constructor default; `EventPipelinePolicy` presets override it)
+- Backpressure comes from `EventPipelinePolicy`. Durable streaming uses `Wait` and the default policy uses `DropOldest`.
 - Batch flush: configurable size + timeout
-- WAL: written before in-memory queue, flushed on shutdown
+- The consumer flushes the WAL before writing the batch to storage.
 
 ### BindableBase
 ```csharp
@@ -160,12 +167,12 @@ public class RelayCommand : ICommand
 ```
 Provider(s)  →  IMarketDataClient
                      │
-                     ▼ (IAsyncEnumerable<MarketEvent>)
-              EventPipeline.IngestLoop
+                     ▼ (collectors publish MarketEvent)
+                EventPipeline
                      │
-          BoundedChannel<MarketEvent>  ←── backpressure (50K capacity, DropOldest)
+          BoundedChannel<MarketEvent>  ←── backpressure (policy capacity and full mode)
                      │
-              BatchFlushLoop
+             batched consumer
                      │
             ┌────────┴────────┐
             ▼                 ▼
@@ -253,12 +260,11 @@ public class DashboardViewModel : BindableBase
 All providers implement `IMarketDataClient` from the `ProviderSdk` project. Key requirements:
 
 ```csharp
-public class AlpacaClient : IMarketDataClient
+public sealed class AlpacaMarketDataClient : IMarketDataClient
 {
     // Must handle reconnection on WebSocket disconnect
-    // Must respect CancellationToken in all methods
+    // Must respect CancellationToken in all async methods
     // Must use ProviderRateLimitTracker for API throttling
-    // StreamEventsAsync must yield via IAsyncEnumerable (ADR-004)
     // DisposeAsync must: cancel CTS, flush, dispose WebSocket/HTTP clients
 }
 ```
@@ -266,7 +272,7 @@ public class AlpacaClient : IMarketDataClient
 ### Backfill Architecture
 
 ```
-BackfillOrchestrator
+BackfillCoordinator (src/Meridian.Application/Backfill/)
     │
     ├── ProviderPriority config (appsettings.json)
     │   e.g., ["alpaca", "polygon", "tiingo", "yahoo"]
@@ -294,7 +300,6 @@ The project supports `--watch-config` for live configuration changes:
 - Symbol subscriptions can be added/removed without restart
 - Use `IOptionsMonitor<T>` for settings that change at runtime
 - `IOptions<T>` is cached at startup — only use for truly static settings
-- ADR-021: UI refresh interval is configurable via `IOptions<UiSettings>`
 
 ---
 
@@ -389,13 +394,15 @@ current roster and conventions.
 | ADR-001 | Provider abstraction via `IMarketDataClient` and `IHistoricalDataProvider` interfaces |
 | ADR-004 | Async streaming via `IAsyncEnumerable<T>` for all market data feeds |
 | ADR-006 | Domain events: sealed record wrapper with static factories |
-| ADR-007 | WAL + pipeline durability: write WAL before in-memory enqueue; `AtomicFileWriter` for all sink writes |
-| ADR-008 | JSONL + Parquet simultaneous writes via `CompositeSink` |
-| ADR-009 | F# type-safe domain with C# interop via `FSharpOption<T>` and generated interop layer |
-| ADR-013 | All internal queues must use `BoundedChannel` with `DropOldest` policy via `EventPipelinePolicy.*.CreateChannel<T>()` |
+| ADR-007 | WAL + pipeline durability: flush the WAL before sink writes; `AtomicFileWriter` for all sink writes |
+| ADR-013 | Use bounded channels with the appropriate full mode from `EventPipelinePolicy` |
 | ADR-014 | JSON serialization uses source generators (`[JsonSerializable]` on `MarketDataJsonContext`) — no reflection |
-| ADR-017 | WPF layer must not contain business logic; all logic goes in `Ui.Services` or `Core` |
-| ADR-021 | UI refresh interval is configurable via `IOptions<UiSettings>` — no hardcoded timers |
+| ADR-017 | Modular operational monolith: one deployable host with explicit module boundaries |
+| ADR-021 | Verified operation outcomes and case history |
+
+ADR-001 to ADR-016 live in `docs/adr/historical/`; ADR-017 onward in `docs/adr/`. The historical
+numbering has gaps (only eleven of the first sixteen records are kept), so read the record before
+citing it in a finding. `check-ai-inventory.py` fails on a cited number that has no record.
 
 ---
 
@@ -419,16 +426,12 @@ await _atomicWriter.WriteAsync(path, async stream =>
 
 ### WAL Write Ordering
 
-The WAL entry MUST be written (and flushed) BEFORE the event is enqueued into the bounded channel:
-
-```csharp
-// CORRECT order — WAL first, then channel
-await _wal.WriteAsync(evt, ct);          // step 1: durable
-await _wal.FlushAsync(ct);               // step 2: fsync
-await _channel.Writer.WriteAsync(evt, ct); // step 3: in-memory
-```
-
-Reversing steps 1 and 3 means events are lost on crash between enqueue and WAL write.
+A successful publish admits an event to the in-memory queue. A crash before the
+consumer flushes the WAL can lose queued events. In `EventPipeline`, check that
+the consumer validates and reserves the batch, appends and flushes the WAL,
+appends and flushes the sink, commits and flushes deduplication state, then
+commits the WAL. Recovery can replay an event after the sink flush and before
+the deduplication commit.
 
 ### Shutdown Flush Ordering
 
