@@ -18568,6 +18568,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowRowValidation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowSourceDto"
     },
     {
@@ -25804,6 +25810,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityInterestBasis"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityInterestChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityMasterAccountingIssueDto"
     },
     {
@@ -26189,6 +26207,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityReleasedReportImpact"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest"
     },
     {
       "kind": "contract-set-member",
@@ -39143,6 +39167,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowCalculationReceipt"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowRowValidation"
     },
     {
       "kind": "contract-set-member",
@@ -67809,6 +67839,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityInterestChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
       "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus"
     },
@@ -67853,6 +67889,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityIdentityDrillInDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityInterestChange",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityAccrualWindow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityInterestChange",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest"
     },
     {
       "kind": "contract-reference",
@@ -68321,6 +68369,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityReleasedReportImpact",
       "target": "contract:Meridian.Contracts.Workstation.SecurityImpactIssue"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityInterestBasis"
     },
     {
       "kind": "contract-reference",
@@ -82480,7 +82534,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "c1b624743c0081ada3fbd07877b82b34dbde72ca37cf35f0d9932d6e76a50f65",
+  "fingerprint": "16070e773692f9eff6a9bf40a32c0653ca59fde996cd681a9a9f8ebcdaee99b8",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -101098,6 +101152,12 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityCashFlowCalculationReceipt"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowRowValidation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityCashFlowRowValidation"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowSourceDto",
       "kind": "contract-type",
@@ -108334,6 +108394,18 @@
       "label": "Meridian.Contracts.Workstation.SecurityImpactPeriod"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityInterestBasis",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityInterestBasis"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityInterestChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityInterestChange"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.SecurityMasterAccountingIssueDto",
       "kind": "contract-type",
@@ -108722,6 +108794,12 @@
       "id": "contract:Meridian.Contracts.Workstation.SecurityReleasedReportImpact",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SecurityReleasedReportImpact"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityWindowInterest"
     },
     {
       "classification": "request",
@@ -121131,11 +121209,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5085,
-    "contract_set_memberships": 6772,
-    "edges": 13706,
+    "contract_references": 5089,
+    "contract_set_memberships": 6777,
+    "edges": 13715,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6704
+    "nodes": 6708
   }
 }
