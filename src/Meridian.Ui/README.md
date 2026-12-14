@@ -16,6 +16,10 @@ with statement transactions. A claim records the investigator and leaves each di
 The [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement)
 explains evidence and access requirements.
 
+The [browser Strategy Builder](dashboard/README.md#strategy-builder) displays the same
+server-measured walk-forward evidence in current studies and saved revision details.
+The asset host does not calculate trading results or promotion eligibility.
+
 In Accounting → Margin Control, the browser can trace charged net and the latest daily
 borrow fee check to retained statement lines. Unknown currencies withhold sums. See the
 [dashboard workflow](dashboard/README.md) for scope, limits and recovery.
