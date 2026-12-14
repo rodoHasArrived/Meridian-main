@@ -99,6 +99,13 @@ describe("WorkspaceNav", () => {
     );
   });
 
+  it("preserves retained Orders context in links without calling it a filter", () => {
+    renderWithRouter(<WorkspaceNav />, { initialEntries: ["/trading/orders?symbol=ZZTEST&asOf=2026-04-28"] });
+    const target = screen.getByRole("link", { name: /Open Portfolio workspace.*preserving Subject: ZZTEST.*2026-04-28/ });
+    expect(target).toHaveAttribute("href", "/portfolio?symbol=ZZTEST&asOf=2026-04-28");
+    expect(target).not.toHaveAccessibleName(/applied|filtered/i);
+  });
+
   it("auto-expands the active workspace pages in compact rail mode", () => {
     renderWithRouter(<WorkspaceNav density="compact" />, { initialEntries: ["/data/providers"] });
 

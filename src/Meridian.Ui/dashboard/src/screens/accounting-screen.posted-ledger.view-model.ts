@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   getLedgerPeriodJournalEntries,
   getLedgerPeriodPnlSummary,
@@ -961,7 +961,7 @@ export function useAccountingPostedLedgerViewModel(
     // in the selector and never loaded anything for it.
     && !periodChosenByOperator;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!selectedPeriodId || workstream !== "ledger" || !enabled || routePeriodUnresolved) {
       setTrialBalanceRows([]);
       setTrialBalanceError(null);
@@ -1049,7 +1049,7 @@ export function useAccountingPostedLedgerViewModel(
     };
   }, [enabled, routePeriodUnresolved, selectedPeriodId, services, workstream]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!includeJournal || !selectedPeriodId || workstream !== "ledger" || !enabled || routePeriodUnresolved) {
       setJournalLines([]);
       setJournalErrorText(null);

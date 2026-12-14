@@ -46,6 +46,10 @@ internal static class BondWorkflowServiceRegistration
         services.TryAddSingleton<IBondComparisonService, BondComparisonService>();
         services.TryAddSingleton<IBondPortfolioRiskService, BondPortfolioRiskService>();
         services.TryAddSingleton<IAssetLiabilityAnalysisService, AssetLiabilityAnalysisService>();
+        // Dedicated funding proposals solve on the governed HiGHS seam; a missing native runtime reports SolverUnavailable.
+        services.TryAddSingleton<IAssetLiabilityDedicationService>(sp => new AssetLiabilityDedicationService(
+            sp.GetRequiredService<IBondPortfolioRiskService>(), sp.GetRequiredService<IBondWorkflowService>(),
+            Meridian.Optimization.OptimizationEngine.CreateDefault(), sp.GetService<IBondReferenceService>()));
         services.TryAddSingleton<IBondScreeningService, BondScreeningService>();
         services.TryAddSingleton<IBondPerformanceTransactionPopulationStore>(sp =>
             new FileBondPerformanceTransactionStore(sp.GetRequiredService<StorageOptions>().RootPath));

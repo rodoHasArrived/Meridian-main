@@ -2,6 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { accountA, accountB, integrityTrading, integrityPortfolio } from "@/test/financial-integrity-fixtures";
+import type { StrategyWorkspaceResponse } from "@/types";
 import {
   appendOperatingScopeToRoute,
   buildOperatingScopeBarSegments,
@@ -11,23 +13,68 @@ import {
   OPERATING_SCOPE_ALL_PERIODS,
   OPERATING_SCOPE_EMPTY_SUMMARY,
   operatingScopeDimensionsForRoute,
+  operatingScopeApplicabilityForRoute,
   readOperatingScopeFromSearch,
+  summarizeOperatingScopeForRoute,
   removeOperatingScopeFromSearch,
   routeNarrowsByFundScope
 } from "@/app-shell.operating-scope";
 
 describe("operatingScopeDimensionsForRoute", () => {
-  it("returns the dimensions each workspace actually filters on", () => {
-    expect(operatingScopeDimensionsForRoute("/data/quotes")).toEqual(["symbol", "provider", "window"]);
-    // The ledger does not read the entity, so it is not a dimension the route applies.
-    expect(operatingScopeDimensionsForRoute("/accounting/ledger")).toEqual([
-      "symbol",
-      "fundAccountId",
-      "runId",
-      "provider",
-      "window"
-    ]);
-    expect(operatingScopeDimensionsForRoute("/settings")).toEqual(["fundAccountId", "provider"]);
+  it("distinguishes quote detail, local data controls, ledger book/period and report parameters", () => {
+    const search = "?symbol=MSFT&provider=atlas&asOf=2026-04-28&runId=run-a&fundAccountId=" + accountA;
+    const scope = readOperatingScopeFromSearch(search);
+    expect(operatingScopeDimensionsForRoute("/data/quotes", { search, scope })).toEqual(["symbol"]);
+    expect(operatingScopeDimensionsForRoute("/data/quotes", { scope, search: "" })).toEqual([]);
+    for (const view of ["alerts", "watchlist", "options"]) {
+      expect(operatingScopeDimensionsForRoute("/data/quotes", { scope, search: search + "&view=" + view })).toEqual([]);
+    }
+    for (const route of ["/data/providers", "/data/assurance", "/data/backfills", "/accounting/ledger",
+      "/reporting/run", "/strategy", "/portfolio/attribution", "/settings"]) {
+      expect(operatingScopeDimensionsForRoute(route, { search, scope })).toEqual([]);
+    }
+  });
+
+  it("requires the selected account and independent order and position evidence", () => {
+    const scope = { fundAccountId: accountA, symbol: "ZZTEST", asOf: "2026-04-28" };
+    const trading = { ...integrityTrading, fundAccountId: accountA, ordersAvailable: true, positionsAvailable: false };
+    expect(operatingScopeDimensionsForRoute("/trading/orders", { scope, trading })).toEqual(["fundAccountId"]);
+    expect(operatingScopeDimensionsForRoute("/trading/positions", { scope, trading })).toEqual([]);
+    expect(operatingScopeDimensionsForRoute("/trading", { scope, trading })).toEqual([]);
+    const onlyPositions = { ...trading, ordersAvailable: false, positionsAvailable: true };
+    expect(operatingScopeDimensionsForRoute("/trading/positions", { scope, trading: onlyPositions })).toEqual(["fundAccountId"]);
+    expect(operatingScopeDimensionsForRoute("/trading/orders", { scope, trading: onlyPositions })).toEqual([]);
+    for (const response of [null, { ...trading, fundAccountId: accountB }, { ...trading, fundAccountId: undefined }]) {
+      expect(operatingScopeApplicabilityForRoute("/trading/orders", { scope, trading: response }).fundAccountId.status).toBe("unavailable");
+    }
+  });
+
+  it("applies an exact account to live Portfolio holdings without narrowing household or retained history", () => {
+    const scope = { fundAccountId: accountA };
+    const portfolio = { ...integrityPortfolio(), fundAccountId: accountA };
+    expect(operatingScopeDimensionsForRoute("/portfolio", { scope, portfolio })).toEqual(["fundAccountId"]);
+    expect(operatingScopeDimensionsForRoute("/portfolio", { scope, portfolio: { ...portfolio, fundAccountId: accountB } })).toEqual([]);
+    expect(operatingScopeDimensionsForRoute("/portfolio/brokerage-sync", { scope, portfolio })).toEqual([]);
+    expect(operatingScopeDimensionsForRoute("/portfolio/attribution", { scope, portfolio })).toEqual([]);
+  });
+
+  it("distinguishes an accessible ledger run and as-of request from a run inspection link", () => {
+    const strategy: StrategyWorkspaceResponse = { metrics: [], runs: [{
+      id: "run-a", mode: "paper", strategyName: "Sample", engine: "Simulated", status: "Completed", dataset: "Fixture",
+      window: "Session", pnl: "Unavailable", sharpe: "Unavailable", lastUpdated: "2026-04-28", notes: ""
+    }] };
+    const search = "?runId=run-a&asOf=2026-04-28";
+    const ledgerRead = { runId: "run-a", asOf: "2026-04-28" };
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, strategy })).toEqual([]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, ledgerRead })).toEqual(["runId", "window"]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, ledgerRead: { ...ledgerRead, asOf: "2026-04-27" } })).toEqual([]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search, strategy, ledgerRead })).toEqual(["runId", "window"]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search: search + "&from=2026-01-01", strategy, ledgerRead })).toEqual(["runId"]);
+    expect(operatingScopeDimensionsForRoute("/strategy/promotions", { search, strategy })).toEqual([]);
+    expect(operatingScopeDimensionsForRoute("/strategy/run-ledger", { search: "?runId=run-a&asOf=2026-02-30", strategy, ledgerRead: { ...ledgerRead, asOf: "2026-02-30" } }))
+      .toEqual(["runId"]);
+    expect(operatingScopeApplicabilityForRoute("/strategy/run-ledger").runId.status).toBe("required");
+    expect(operatingScopeApplicabilityForRoute("/strategy/run-ledger?runId=missing", { strategy }).runId.status).toBe("unavailable");
   });
 
   it("applies the entity only on the Accounting routes whose screens read it", () => {
@@ -48,7 +95,7 @@ describe("operatingScopeDimensionsForRoute", () => {
     expect(operatingScopeDimensionsForRoute("/portfolio/brokerage-sync")).not.toContain("fundId");
     expect(operatingScopeDimensionsForRoute("/portfolio/brokerage-sync", { fundStructureReady: false })).not.toContain("entityId");
     expect(operatingScopeDimensionsForRoute("/portfolio/brokerage-sync", { fundStructureReady: true })).toEqual(
-      expect.arrayContaining(["entityId", "fundId", "fundAccountId"])
+      expect.arrayContaining(["entityId", "fundId"])
     );
     expect(operatingScopeDimensionsForRoute("/accounting/close-calendar", { fundStructureReady: true })).toContain("fundId");
     // Routes that do not narrow rows by fund keep it retained even with the graph.
@@ -256,9 +303,9 @@ describe("entity and fund dimensions", () => {
     expect(onAccounting.find((segment) => segment.id === "entityId")).toMatchObject({ isSet: true, applied: true });
     expect(onAccounting.find((segment) => segment.id === "fundId")).toMatchObject({ isSet: true, applied: false });
 
-    expect(describeOperatingScopeForRoute("/accounting", scope)).toBe("Entity entity-1 · Subject MSFT");
-    expect(describeOperatingScopeForRoute("/accounting/ledger", scope)).toBe("Subject MSFT");
-    expect(describeOperatingScopeForRoute("/trading", scope)).toBe("Subject MSFT");
+    expect(describeOperatingScopeForRoute("/accounting", scope)).toBe("Entity entity-1");
+    expect(describeOperatingScopeForRoute("/accounting/ledger", scope)).toBe(OPERATING_SCOPE_EMPTY_SUMMARY);
+    expect(describeOperatingScopeForRoute("/trading", scope)).toBe(OPERATING_SCOPE_EMPTY_SUMMARY);
   });
 
   it("are removed with the rest of the scope", () => {
@@ -294,7 +341,11 @@ describe("describeOperatingScopeForRoute", () => {
   it("names only the dimensions the route applies", () => {
     const scope = buildOperatingScopeFromSearch("?symbol=MSFT&fundAccountId=fund-1");
 
-    expect(describeOperatingScopeForRoute("/trading/orders", scope)).toBe("Subject MSFT · Account fund-1");
+    expect(describeOperatingScopeForRoute("/trading/orders", scope, { scope: { fundAccountId: "fund-1" } })).toBe("Account scope unavailable");
+    const scoped = buildOperatingScopeFromSearch("?symbol=MSFT&fundAccountId=" + accountA);
+    expect(describeOperatingScopeForRoute("/trading/orders", scoped, {
+      scope: { fundAccountId: accountA }, trading: { ...integrityTrading, fundAccountId: accountA, ordersAvailable: true }
+    })).toBe(`Account ${accountA}`);
     expect(describeOperatingScopeForRoute("/data/quotes", scope)).toBe("Subject MSFT");
     expect(describeOperatingScopeForRoute("/settings", buildOperatingScopeFromSearch("?symbol=MSFT"))).toBe("All authorized scopes");
   });
@@ -346,5 +397,37 @@ describe("carryOperatingScopeIntoSearch (Phase 1)", () => {
     const params = new URLSearchParams(carryOperatingScopeIntoSearch("/data/providers", "", { fundId: "fund-1", fundAccountId: "acct-1" }));
     expect(params.get("fundId")).toBe("fund-1");
     expect(params.has("fundAccountId")).toBe(false);
+  });
+});
+
+
+describe("unambiguous operating scope links", () => {
+  it("never strips or combines account selectors into a valid account, all, or a stored fallback", () => {
+    for (const query of ["fundAccountId=", "fundAccountId=%20", "fundAccountId=all!",
+      `fundAccountId=${accountA}!`, `fundAccountId=${accountA}&fundAccountId=${accountB}`,
+      `fundAccountId=${accountA}&accountId=${accountB}`]) {
+      const scope = buildOperatingScopeFromSearch(`?${query}`, { fundAccountId: accountA }, "/trading/orders");
+      expect(scope.fundAccountId).toBe("invalid-account");
+      expect(appendOperatingScopeToRoute("/portfolio", scope)).toBe("/portfolio?fundAccountId=invalid-account");
+    }
+  });
+
+  it("keeps the explicit account alias and local controls but removes that alias when scope is cleared", () => {
+    const search = `?accountId=${accountB}&tab=details`;
+    const scope = buildOperatingScopeFromSearch(search, { fundAccountId: accountA }, "/portfolio");
+    expect(scope.fundAccountId).toBe(accountB);
+    expect(appendOperatingScopeToRoute(`/portfolio${search}`, buildOperatingScopeFromSearch("", { fundAccountId: accountA })))
+      .toBe(`/portfolio${search}`);
+    expect(removeOperatingScopeFromSearch(search, "/portfolio")).toBe("?tab=details");
+    expect(removeOperatingScopeFromSearch(search, "/accounting/accounts/detail")).toBe(search);
+  });
+
+  it("replaces a stale date range as a unit while preserving the destination's book and tab", () => {
+    const previous = { from: "2026-03-01", to: "2026-03-31" };
+    const fresh = buildOperatingScopeFromSearch("?asOf=2026-04-01", previous);
+    expect(fresh.queryParams.map((item) => item.key)).toEqual(["asOf"]);
+    const target = "/accounting/ledger?ledgerBookId=B&tab=balance&asOf=2026-04-01#proof";
+    expect(appendOperatingScopeToRoute(target, buildOperatingScopeFromSearch("", previous))).toBe(target);
+    expect(summarizeOperatingScopeForRoute(target, buildOperatingScopeFromSearch("", previous))).toBeNull();
   });
 });

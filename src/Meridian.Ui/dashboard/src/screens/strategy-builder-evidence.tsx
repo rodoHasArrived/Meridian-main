@@ -32,6 +32,7 @@ import {
   type ThesisForm
 } from "@/screens/strategy-builder-evidence.view-model";
 import { DatasetScope, SourceImpact, SourceScope } from "@/screens/strategy-builder-source-impact";
+import { WalkForwardAnalysis } from "@/screens/strategy-builder-study-results";
 import { NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
 
 const THESIS_FIELDS: Array<{ key: keyof ThesisForm; label: string; hint?: string; multiline: boolean }> = [
@@ -216,6 +217,7 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
   const [selected, setSelected] = useState<string | null>(null);
   const entry = entries.find((row) => row.record.evidenceId === selected);
   const study = entry?.record.sourceAgreement;
+  const walk = entry?.record.walkForward;
   const detailId = useId();
   const columns = useMemo<DenseDataTableColumn<StrategyBuilderEvidenceEntry>[]>(() => [
     { id: "kind", label: "Kind", rowHeader: true, render: (row) => evidenceKindLabel(row.record.kind) },
@@ -251,11 +253,11 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="ml-1.5">Run again</span>
         </Button>
-      ) : row.record.sourceAgreement ? (
+      ) : row.record.sourceAgreement || row.record.walkForward ? (
         <Button type="button" size="sm" variant="outline" aria-expanded={selected === row.record.evidenceId}
-          aria-controls={detailId} aria-label={`${selected === row.record.evidenceId ? "Hide" : "Inspect"} sources recorded ${formatTimestamp(row.record.recordedAt)}`}
+          aria-controls={detailId} aria-label={`${selected === row.record.evidenceId ? "Hide" : "Inspect"} ${row.record.walkForward ? "windows" : "sources"} recorded ${formatTimestamp(row.record.recordedAt)}`}
           onClick={() => setSelected(selected === row.record.evidenceId ? null : row.record.evidenceId)}>
-          {selected === row.record.evidenceId ? "Hide sources" : "Inspect sources"}
+          {selected === row.record.evidenceId ? "Hide" : "Inspect"} {row.record.walkForward ? "windows" : "sources"}
         </Button>
       ) : null
     }
@@ -267,28 +269,43 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
       <DenseDataTable ariaLabel="Retained evidence" columns={columns} rows={entries} getRowId={(row) => row.record.evidenceId}
         emptyText="No research is retained for this definition yet." />
       <div id={detailId}>
-        {entry && study ? (
-          <section aria-label="Recorded source paths" className="min-w-0 space-y-3">
+        {entry && (study || walk) ? (
+          <section aria-label={walk ? "Recorded walk-forward study" : "Recorded source paths"} className="min-w-0 space-y-3">
             <h5 className="text-sm font-semibold">Recorded {formatTimestamp(entry.record.recordedAt)} · Revision {shortRevision(entry.record.definitionRevision)} · {describeApplicability(entry.applicability).label}</h5>
             <p className="text-sm"><LocalDateText value={entry.record.assumptions.from} /> to <LocalDateText value={entry.record.assumptions.to} /> · Historical simulation</p>
-            <SourceScope stored={study.storedSources} selected={study.sources.map(source => source.source)} tolerance={study.priceToleranceBasisPoints} />
-            <DatasetScope identity={study.datasetIdentity} />
-            <ul aria-label="Recorded runs" className="flex flex-wrap gap-3 text-sm">
-              {study.sources.map(run => <li key={run.source} className="break-all">
-                <strong>{run.source}</strong> · {run.status === "IncompleteCoverage" ? "Incomplete coverage" : run.status}
-              </li>)}
-            </ul>
-            {study.comparisons.length === 0 && <p className="text-sm">No pair comparison was recorded. Two completed runs are needed.</p>}
-            {study.comparisons.map(pair => (
-              <div key={JSON.stringify([pair.first, pair.second])} className="space-y-1 text-sm">
-                <p><strong>{pair.first} against {pair.second}</strong> · {pair.sharedDays > 0
-                  ? `${pair.disputedDays} of ${pair.sharedDays} shared instrument-days disputed`
-                  : "No shared instrument-days"} · Only {pair.first} {pair.daysOnlyInFirst} · Only {pair.second} {pair.daysOnlyInSecond}
-                  {pair.netPnlSignDiffers && " · Net P&L changes sign"}
-                  {pair.ruleContributionSignDiffers && " · Rule contribution changes sign"}</p>
-                <SourceImpact pair={pair} />
-              </div>
-            ))}
+            {walk && (
+              <>
+                <p className="text-sm">
+                  {walk.anchoredTraining ? "Anchored" : "Rolling"} training · {walk.trainingDays} days of initial training · {walk.testDays} test days · {walk.stepDays || walk.testDays} days per step
+                </p>
+                {entry.record.warnings.length > 0 && (
+                  <ul aria-label="Recorded study warnings" className="list-disc space-y-1 pl-5 text-sm">
+                    {entry.record.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+                  </ul>
+                )}
+                <WalkForwardAnalysis key={entry.record.evidenceId} result={walk} />
+              </>
+            )}
+            {study && <>
+              <SourceScope stored={study.storedSources} selected={study.sources.map(source => source.source)} tolerance={study.priceToleranceBasisPoints} />
+              <DatasetScope identity={study.datasetIdentity} />
+              <ul aria-label="Recorded runs" className="flex flex-wrap gap-3 text-sm">
+                {study.sources.map(run => <li key={run.source} className="break-all">
+                  <strong>{run.source}</strong> · {run.status === "IncompleteCoverage" ? "Incomplete coverage" : run.status}
+                </li>)}
+              </ul>
+              {study.comparisons.length === 0 && <p className="text-sm">No pair comparison was recorded. Two completed runs are needed.</p>}
+              {study.comparisons.map(pair => (
+                <div key={JSON.stringify([pair.first, pair.second])} className="space-y-1 text-sm">
+                  <p><strong>{pair.first} against {pair.second}</strong> · {pair.sharedDays > 0
+                    ? `${pair.disputedDays} of ${pair.sharedDays} shared instrument-days disputed`
+                    : "No shared instrument-days"} · Only {pair.first} {pair.daysOnlyInFirst} · Only {pair.second} {pair.daysOnlyInSecond}
+                    {pair.netPnlSignDiffers && " · Net P&L changes sign"}
+                    {pair.ruleContributionSignDiffers && " · Rule contribution changes sign"}</p>
+                  <SourceImpact pair={pair} />
+                </div>
+              ))}
+            </>}
           </section>
         ) : null}
       </div>

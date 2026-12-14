@@ -163,6 +163,10 @@ public sealed class FinnhubSymbolSearchProvider : BaseSymbolSearchProvider
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             return DeserializeJson<FinnhubQuote>(json);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch
         {
             return null;

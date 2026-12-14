@@ -435,6 +435,8 @@ classDiagram
         +Guid JournalEntryId
         +Guid LedgerBookId
         +LedgerPostingKindDto PostingKind
+        +Guid? ReversalOfJournalEntryId
+        +Guid? ReversedByJournalEntryId
         +Guid? SourceEventId
     }
     class Meridian_Contracts_Ledger_LedgerEconomicEventCoverageBookDto["LedgerEconomicEventCoverageBookDto"] {
@@ -467,6 +469,7 @@ classDiagram
         +IReadOnlyList~Guid~ MissingRequiredBookIds
         +IReadOnlyList~Guid~ PostedBookIds
         +IReadOnlyList~LedgerEconomicEventBookPostingDto~ Postings
+        +IReadOnlyList~Guid~ ReversedBookIds
         +LedgerEconomicEventCoverageStatusDto Status
     }
     class Meridian_Contracts_Ledger_LedgerEconomicEventCoverageStatusDto["LedgerEconomicEventCoverageStatusDto"] {

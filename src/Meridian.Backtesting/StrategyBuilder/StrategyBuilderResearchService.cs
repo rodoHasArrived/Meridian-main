@@ -201,21 +201,43 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         }
 
         (backtest, var storedDividends) = await backtests.FreezeStoredDividendsAsync(backtest, ct).ConfigureAwait(false);
+        var warnings = new List<string>
+        {
+            "Each period starts cold: positions are established afresh and rolling series need their lookback before they can signal, so short periods understate how often the rules trade."
+        };
+        string? dataset = null;
+        var coverageGaps = new HashSet<string>(StringComparer.Ordinal);
+        bool SameDataset(StrategyBuilderResearchRun run)
+        {
+            if (run.Summary is null || string.IsNullOrWhiteSpace(backtest.WorkingSetId))
+                return true;
+            coverageGaps.UnionWith(run.WorkingSet?.CoverageGaps ?? []);
+            dataset ??= run.WorkingSet?.DatasetIdentity;
+            return !string.IsNullOrWhiteSpace(dataset) && string.Equals(dataset, run.WorkingSet?.DatasetIdentity, StringComparison.Ordinal);
+        }
+
+        const string mismatch = "Training and test runs could not verify the same sealed dataset. Repeat the study on one working set.";
         var results = new List<StrategyBuilderWalkForwardWindow>(windows.Count);
         foreach (var window in windows)
         {
             ct.ThrowIfCancellationRequested();
             var training = await RunGridAsync(
                 backtest with { From = window.TrainFrom, To = window.TrainTo }, grid, request.Objective, ct).ConfigureAwait(false);
+            if (!training.All(SameDataset))
+                return new(validation, request.Objective, Error: mismatch);
+
             var failed = training.Count(run => run.Summary is null);
+            var unranked = training.Count(run => run.Summary is { } summary && (summary.TradingDays <= 0 || run.Objective is null));
+            if (unranked > 0)
+                warnings.Add($"Window {window.Index + 1}: {unranked} of {training.Count} training runs returned results but lacked trading days or a usable objective. They were excluded from selection.");
             var record = new StrategyBuilderWalkForwardWindow(
                 window.Index, window.TrainFrom, window.TrainTo, window.TestFrom, window.TestTo, TrainRunsFailed: failed);
-            if (Best(training) is not { } bestIndex)
+            if (Best(training, requireTradingDays: true) is not { } bestIndex)
             {
                 results.Add(record with
                 {
                     Error = training.FirstOrDefault(run => run.Error is not null)?.Error
-                        ?? "No combination could be scored on the training period."
+                        ?? "No combination could be scored on observed trading days in the training period."
                 });
                 continue;
             }
@@ -223,6 +245,9 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             var chosen = training[bestIndex];
             var test = await RunOneAsync(
                 backtest with { From = window.TestFrom, To = window.TestTo }, chosen.Parameters, request.Objective, ct).ConfigureAwait(false);
+            if (!SameDataset(test))
+                return new(validation, request.Objective, Error: mismatch);
+
             results.Add(record with
             {
                 SelectedParameters = chosen.Parameters,
@@ -232,17 +257,20 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             });
         }
 
-        var tested = results.Where(window => window.Test?.Summary is not null).ToArray();
+        ct.ThrowIfCancellationRequested();
+        var diagnostics = StrategyBuilderWalkForwardDiagnostics.Measure(results, backtest.Definition!.Rules.Count > 0, dataset);
+        var (trainMean, testMean) = diagnostics.PairedMeans();
+        var tested = results.Where(window => window.Test?.Summary?.TradingDays > 0).ToArray();
         var closed = tested.Sum(window => window.Test!.TradeStatistics?.ClosedTrades ?? 0);
         var wins = tested.Sum(window => window.Test!.TradeStatistics?.Wins ?? 0);
         var contributions = tested.Where(window => window.Test!.RuleContribution is not null).ToArray();
-        var warnings = new List<string>
-        {
-            "Each period starts cold: positions are established afresh and rolling series need their lookback before they can signal, so short periods understate how often the rules trade."
-        };
         if (tested.Length < results.Count)
-            warnings.Add($"{results.Count - tested.Length} of {results.Count} windows produced no test result and are left out of the totals.");
+            warnings.Add($"{results.Count - tested.Length} of {results.Count} windows produced no test result with trading days and are left out of the totals.");
+        if (diagnostics.Basis == StrategyBuilderObjective.RuleContribution && contributions.Length < tested.Length)
+            warnings.Add($"{tested.Length - contributions.Length} observed test periods lack a rules-off baseline. Rule contribution excludes those periods.");
 
+        if (coverageGaps.Count > 0)
+            warnings.Add($"Sealed history has weekday partition gaps in training or testing. Check the session calendar. Example: {coverageGaps.Order(StringComparer.Ordinal).First()}.");
         AddRunWarnings(warnings, results.Select(window => window.Test), storedDividends);
         return new StrategyBuilderWalkForwardResponse(
             validation,
@@ -252,9 +280,10 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             contributions.Length > 0 ? contributions.Sum(window => window.Test!.RuleContribution!.Value) : null,
             closed,
             closed > 0 ? (double)wins / closed : null,
-            Mean(tested.Select(window => window.TrainObjective)),
-            Mean(tested.Select(window => window.Test!.Objective)),
-            warnings);
+            trainMean,
+            testMean,
+            warnings)
+        { Diagnostics = diagnostics };
     }
 
     /// <summary>Reruns the backtest at each slippage level and finds where the edge runs out.</summary>
@@ -373,7 +402,8 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         var runs = new StrategyBuilderResearchRun[grid.Count];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, grid.Count),
-            new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
+            // Sealed replays take an exclusive partition read lease, as in the provider study.
+            new ParallelOptions { MaxDegreeOfParallelism = string.IsNullOrWhiteSpace(backtest.WorkingSetId) ? Concurrency : 1, CancellationToken = ct },
             async (index, token) => runs[index] = await RunOneAsync(backtest, grid[index], objective, token).ConfigureAwait(false))
             .ConfigureAwait(false);
         return runs;
@@ -401,7 +431,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (StrategyBuilderEconomicEvidence.QualificationGap(definition, response.EconomicInputs) is { } gap)
             return new StrategyBuilderResearchRun(parameters, Error: gap);
 
-        return Score(parameters, response, summary, objective);
+        return Score(parameters, response, summary, objective) with { WorkingSet = response.WorkingSet };
     }
 
     /// <summary>Turns one finished backtest into a study row scored by <paramref name="objective"/>.</summary>
@@ -485,21 +515,17 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
     }
 
     /// <summary>Index of the highest objective; the earliest wins a tie so results are repeatable.</summary>
-    private static int? Best(IReadOnlyList<StrategyBuilderResearchRun> runs)
+    private static int? Best(IReadOnlyList<StrategyBuilderResearchRun> runs, bool requireTradingDays = false)
     {
         int? best = null;
         for (var i = 0; i < runs.Count; i++)
         {
+            if (requireTradingDays && runs[i].Summary is not { TradingDays: > 0 })
+                continue;
             if (runs[i].Objective is { } score && (best is null || score > runs[best.Value].Objective))
                 best = i;
         }
 
         return best;
-    }
-
-    private static double? Mean(IEnumerable<double?> values)
-    {
-        var present = values.Where(value => value is not null).Select(value => value!.Value).ToArray();
-        return present.Length > 0 ? present.Average() : null;
     }
 }

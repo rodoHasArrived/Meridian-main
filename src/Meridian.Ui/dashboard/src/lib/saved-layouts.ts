@@ -17,7 +17,8 @@ import {
   decodeViewStateEnvelope,
   encodeViewStateEnvelope
 } from "@/lib/view-state-envelope";
-import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
+import { mergeOperatingScopes } from "@/lib/operating-scope/persistence";
+import { hasExplicitRecordScope, readOperatingScopeFromSearch, type AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
 
 export const SAVED_LAYOUTS_SCREEN = "operator-layout";
 export const SAVED_LAYOUTS_STORAGE_KEY = "meridian.workstation.layouts.v1";
@@ -495,10 +496,12 @@ export interface LayoutRestorePlan {
 
 /** Pure translation of a layout into the actions restore must perform. */
 export function buildLayoutRestorePlan(layout: SavedLayout): LayoutRestorePlan {
+  const { pathname, search } = new URL(layout.state.route, "https://workstation.invalid");
+  const selection = readOperatingScopeFromSearch(search, pathname);
   return {
     route: layout.state.route,
     density: layout.state.density,
-    operatingScope: compactScope(layout.state.operatingScope),
+    operatingScope: mergeOperatingScopes(hasExplicitRecordScope(search) ? {} : compactScope(layout.state.operatingScope), selection),
     panes: normalizePanes(layout.state.panes)
   };
 }
