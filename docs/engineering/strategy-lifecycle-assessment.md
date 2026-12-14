@@ -13,7 +13,7 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 | 3. Prepare research | Dataset references, source mix, symbols and realism → run inputs and evidence | Covered Call Studio has a bounded governed evidence loop. For a Strategy Builder definition, a comparison across stored data sources can be retained per revision and is read by the readiness review (see [Strategy builder research evidence](strategy-builder-research-evidence.md)). Universal point-in-time eligibility across providers remains unverified. |
 | 4. Simulate history | Eligible data, artifact, capital and effective parameters → backtest run and retained metrics | Backtesting engine, Strategy run library and API implemented. Summary-only engines can lack fill or ledger detail. |
 | 5. Assess robustness | Windows, parameters, retained runs → walk-forward evidence and comparison rows | Walk-forward service and promotion tests exist. Mixed engines and source hashes require disclosure. A different return does not identify its cause. |
-| 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. A shared multi-strategy budget preview with reservations was unverified. |
+| 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. Sleeve targets can be netted into proposed trades for the account they share and checked against settled cash (see [Planning a rebalance across sleeves](#planning-a-rebalance-across-sleeves)). The plan is a stateless proposal: it reserves nothing, and order admission does not read it. |
 | 7. Qualify revision | Exact source run, artifact and keyed research evidence → review checklist | Promotion service and checklist implemented. Covered Call exit criteria bind evidence to the source run. Incomplete evidence requires review. |
 | 8. Prepare execution | Artifact, account, risk policy, feed and readiness evidence → scoped candidate | Trading readiness and Designer paper lane implemented for bounded combinations. Generic reusable deployment drafts and full broker capability portability were unverified. |
 | 9. Authorize | Scoped promotion request, operator, checks and audit → durable approval or rejection | Governed promotion endpoint and retained target run. Research review alone gives no execution permission. |
@@ -263,7 +263,44 @@ Limits a reader should keep in mind:
 - The conclusion identifier and the fingerprint are unkeyed hashes. They detect change and damage, not a deliberate rewrite of the file.
 - Storage is the append-only file `strategies/theses/theses.jsonl` under the data root. There is no migration; an older binary ignores the file.
 
+## Planning a rebalance across sleeves
+
+Reviewed source baseline `cbd04c74`. `POST /api/fund-structure/sleeves/rebalance/preview` answers the step between a strategy's signal and an order: given what each sleeve wants to hold, what should the shared account trade? It needs `ViewStrategies`, `ManageFundStructure` or `ViewLedgerReports`, is declared non-mutating, reads no account, and creates, reserves and authorizes nothing. `SleeveTargetRebalancePlanner` (`src/Meridian.Contracts/FundStructure/SleeveTargetRebalancePlanner.cs`) does the arithmetic beside `SleeveCapitalReservationPlanner`. Portfolio → **Rebalance plan across strategy sleeves** is the browser consumer.
+
+The plan keeps five things apart that are easy to run together:
+
+| Concept | In the plan |
+|---|---|
+| Strategy signal | A sleeve's target weight of its own capital |
+| Desired portfolio state | Net target quantity per symbol, after sleeves are added |
+| Proposed adjustment | Net target less holdings and less working orders counted as if they fill |
+| Executable order | Not produced. The funded quantity is what settled cash covers; submitting it is a separate, governed action |
+| Actual position | The held quantity as supplied, never altered by the plan |
+
+Method `net-targets-whole-units-settled-cash-v1`:
+
+- **Sizing.** A sleeve's desired quantity is capital × weight ÷ price, truncated toward zero to a whole unit. Weights in one sleeve may not total more than 100% of its capital; leverage needs financing terms the plan does not model. A short needs `allowShort`.
+- **Netting.** Desired quantities are added per symbol. A long in one sleeve and a short in another cancel before anything is traded; the cancelled quantity and its value are reported, and the line is marked as sleeves disagreeing.
+- **Working orders.** Unfilled buys and sells count as if they fill, so the plan does not propose the same trade twice. A working order against the proposed trade is flagged, since cancelling it would shrink the trade.
+- **Cash.** Purchases plus assumed costs are checked against settled cash less the cash working buys hold (at their limit, or the planning price). Sale proceeds count only with `countSaleProceeds`. Buying power is echoed and never spent; when it exceeds settled cash during a shortfall the plan says using it would borrow. Unknown settled cash leaves the check `NotEvaluated`; it is neither zero nor unlimited.
+- **Shortfall.** Every purchase is scaled by the same factor and truncated to a whole unit (`fundedQuantity`). Sales are not scaled. The proposal itself is left as computed.
+- **Unusable inputs.** A symbol with no price, or with a price older than `maximumPriceAgeSeconds`, undated, or dated after `asOf`, is not sized and is left out of every total; `isComplete` is false.
+- **Limits.** Largest position, turnover budget and sleeve capital against settled cash plus holdings are reported. Nothing is trimmed: a limit breached by sleeves that each stay inside it is a decision for the allocator, and the finding says whether any sleeve breaches alone.
+- **Holdings no sleeve targets** are reported and left alone unless the policy sells them.
+
+Worked fixture (`SleeveTargetRebalancePlannerTests`): sleeve A has 100,000 in AAPL 50% and MSFT 30%; sleeve B has 50,000 in AAPL 40% and XOM 20%; prices are 200, 400 and 100; the account holds 300 AAPL and 100 MSFT. Net targets are 350, 75 and 100, so the plan buys 50 AAPL, sells 25 MSFT and buys 100 XOM, 10,000 each. At 10 bp cost and 10,030 of settled cash the plan needs 20,030, is short 10,000, and funds 25 AAPL and 50 XOM. AAPL is 46.67% of sleeve capital though sleeve A alone is 33.3%.
+
+Limits of this reading:
+
+- Inputs are as posted. The browser can copy equity holdings and reported cash from the execution account; reported cash is not known to be settled, working orders are not loaded, and option and bond rows are left out because quantity × price is not their value.
+- One currency, whole units, no contract multipliers, lot sizes, borrow, margin or tax lots.
+- The assumed cost is a flat rate on traded value, not a fill model.
+- Nothing ties a funded quantity to a reservation. Two plans prepared at once can both count the same cash.
+- A target weight is typed in. Nothing yet derives it from a Strategy Builder definition's rebalance rule or a registered strategy's live targets.
+
 ## Remaining priorities
+
+0. **Next: carry a plan line into the governed order ticket.** A funded line should open the existing order preview with its sleeve, target and plan inputs attached, and order admission should re-read cash and holdings rather than trust the plan. Sleeve targets should come from the strategy's own retained targets where it has them.
 
 1. **Next: act on the preview's lists.** A run-scoped cancel with per-order outcomes, and a run-scoped withdrawal of held orders for a pause or for entries from before a restart. Both change orders, so they need an authority for a run-scoped cancel (the order manager ignores the authority on a single cancel today) and a retained outcome per order.
 2. **Next: decision price on order intents**, so implementation shortfall can include the delay between a strategy's decision and dispatch. The order request is hashed into the journal event identifier and the approval fingerprint, so the field has to be added without changing those hashes.
@@ -278,8 +315,6 @@ Limits a reader should keep in mind:
 ## Remaining priorities after the pause/stop preview and research comparison (superseded)
 
 The list below is kept as written for that change. Item 1 is addressed by [What a revised version must earn again](#what-a-revised-version-must-earn-again); the read half of item 2 by the held-order reading above.
-
-
 
 1. **Next: revision assessment.** `StrategyVersionDiffService` lists what changed between two versions and whether an approval can be reused. It does not yet list which retained evidence and approvals belong to the earlier version (walk-forward evidence, paper review, live authorization) and therefore have to be produced again.
 2. **Next: intervention follow-through.** The preview names the orders a stop leaves open, and cannot list the run's orders waiting for risk approval because the order manager exposes them only through the escalation queue. A run-scoped read of that queue would close the gap. A run-scoped cancel, with per-order outcomes, would let the operator act on that list from the same place; today cancellation is per order or the whole book.
