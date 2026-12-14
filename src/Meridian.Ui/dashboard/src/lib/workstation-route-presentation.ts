@@ -155,6 +155,18 @@ export function resolveWorkstationRoutePresentation(
 }
 
 /**
+ * The sidebar name of a destination route, or null when the path is a workspace root or not a
+ * sidebar destination. Breadcrumbs only link ancestors this returns a name for, so every parent
+ * crumb is a real, implemented route.
+ */
+export function resolveWorkstationDestinationLabel(pathname: string): string | null {
+  const normalized = normalizePathname(pathname);
+  if (isWorkstationHomePath(normalized) || !isMountedWorkstationRoute(normalized)) return null;
+  const workspace = workspaceForKey(normalizeWorkspacePath(normalized));
+  return resolveNavigationLabel(normalized, "", workspace.key);
+}
+
+/**
  * The sidebar's primary name for a destination, so the heading, breadcrumb, tab title and palette
  * agree with the rail. Workspace roots keep the workspace name ("Overview" only makes sense inside
  * the rail). A destination that is a view of a route ("/data/quotes?view=options") matches on its

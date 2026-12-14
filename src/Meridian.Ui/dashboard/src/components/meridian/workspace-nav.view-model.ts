@@ -13,12 +13,12 @@ import {
 } from "@/lib/workspace";
 import {
   ACCOUNTING_NAVIGATION_GROUPS,
-  appendAccountingNavigationContextToRoute,
   isAccountingNavigationItemActive,
   type AccountingNavigationItemDefinition
 } from "@/lib/accounting-navigation";
 import { WORKSPACE_NAVIGATION_FEATURES, type WorkstationFeatureDefinition } from "@/lib/workstation-features";
 import type { WorkspaceAttentionCounts } from "@/lib/daily-control-tower";
+import { buildWorkspaceScopedRoute } from "@/lib/workstation-breadcrumbs";
 import { pluralizeCount } from "@/lib/format";
 import type { WorkspaceKey, WorkspaceSummary } from "@/types";
 import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-types";
@@ -319,10 +319,7 @@ function buildWorkspaceNavigationRoute(
   operatingScope: ReturnType<typeof buildOperatingScopeFromSearch>,
   search: string
 ): string {
-  const scopedRoute = appendOperatingScopeToRoute(route, operatingScope);
-  return workspaceKey === "accounting"
-    ? appendAccountingNavigationContextToRoute(scopedRoute, search)
-    : scopedRoute;
+  return buildWorkspaceScopedRoute(workspaceKey, route, operatingScope, search);
 }
 
 function workspaceContextEyebrow(workspaceKey: WorkspaceKey): string {

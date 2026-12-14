@@ -145,8 +145,9 @@ describe("AssetDetailScreen", () => {
       <Routes><Route path="/records/instrument/:id" element={<InstrumentDossierScreen />} /></Routes>
       <RouteProbe />
     </>, { initialEntries: ["/records/instrument/sec-aapl?tab=reference&ledgerBookId=book-1&accountId=account-1&asOf=2026-11-21&securityId=foreign-query"] });
-    await screen.findByRole("heading", { name: "Apple Inc.", level: 1 });
-    await screen.findByRole("heading", { name: "Apple Inc.", level: 2 });
+    // The shell header owns the page h1; the dossier and its embedded asset view title at h2.
+    await waitFor(() => expect(screen.getAllByRole("heading", { name: "Apple Inc.", level: 2 })).toHaveLength(2));
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Reference" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("combobox", { name: "Switch asset" })).not.toBeInTheDocument();
@@ -192,12 +193,13 @@ describe("AssetDetailScreen", () => {
       <Link to={"/records/instrument/sec-msft" + scope}>Open Microsoft dossier</Link>
       <WorkflowDestination />
     </>, { initialEntries: ["/records/instrument/sec-aapl" + scope] });
-    await screen.findByRole("heading", { name: "Apple Inc.", level: 1 });
+    await screen.findAllByRole("heading", { name: "Apple Inc.", level: 2 });
     await waitFor(() => expect(appleReads).toBe(2));
     const previousSignal = vi.mocked(api.getSecurityDetail).mock.calls.filter(([id]) => id === "sec-aapl").at(-1)?.[1]?.signal;
     await userEvent.click(screen.getByRole("link", { name: "Open Microsoft dossier" }));
-    await screen.findByRole("heading", { name: "Microsoft Corp.", level: 1 });
-    await screen.findByRole("heading", { name: "Microsoft Corp.", level: 2 });
+    // The shell header owns the page h1; the dossier and its embedded asset view title at h2.
+    await waitFor(() => expect(screen.getAllByRole("heading", { name: "Microsoft Corp.", level: 2 })).toHaveLength(2));
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
     expect(previousSignal?.aborted).toBe(true);
     await act(async () => { resolvePrevious(entry); await Promise.resolve(); });
     expect(screen.queryByRole("heading", { name: "Apple Inc." })).not.toBeInTheDocument();

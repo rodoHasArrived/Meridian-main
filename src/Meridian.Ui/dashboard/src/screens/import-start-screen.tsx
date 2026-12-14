@@ -5,7 +5,7 @@ import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 export function ImportStartScreen() {
   const location = useLocation();
   return <section className="workspace-section-band" aria-labelledby="import-start-heading">
-    <h1 id="import-start-heading" className="text-xl font-semibold">Import</h1>
+    <h2 id="import-start-heading" className="text-xl font-semibold">Import</h2>
     <p>Choose what you are bringing into Meridian. Review the mapping, scope, and retained evidence before committing.</p>
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="rounded border border-border p-4"><h2 className="font-semibold">Onboarding workbook</h2><p className="my-3 text-sm">Load supported organization and account setup records through the governed workbook flow.</p><Button asChild variant="outline"><Link to={`${WORKSTATION_ROUTE_CATALOG.dataImport}${location.search}`}>Import workbook</Link></Button></div>

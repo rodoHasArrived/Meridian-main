@@ -80,6 +80,7 @@ import { buildLayoutRestorePlan, readUserLayouts, type LayoutRestorePlan } from 
 import { WorkspaceNav } from "@/components/meridian/workspace-nav";
 import { Skeleton } from "@/components/data/skeleton";
 import type { BreadcrumbItem } from "@/components/ui/breadcrumb";
+import { buildWorkstationBreadcrumbs } from "@/lib/workstation-breadcrumbs";
 import { Button } from "@/components/ui/button";
 import { PanelSurface } from "@/components/ui/panel-surface";
 import {
@@ -136,8 +137,7 @@ import {
   SETTINGS_WORKSTATION_SCREEN_ROUTES,
   STRATEGY_WORKSTATION_SCREEN_ROUTES,
   TRADING_WORKSTATION_SCREEN_ROUTES,
-  legacyWorkspaceRedirect,
-  workspacePath
+  legacyWorkspaceRedirect
 } from "@/lib/workspace";
 import {
   DAILY_CONTROL_TOWER_DESCRIPTION,
@@ -911,8 +911,13 @@ function AppShell({
   // Sidebar badges are per-workspace views of the one attention list Today's queue shows.
   const workspaceAttention = useMemo(() => countAttention(shell.attention.items), [shell.attention.items]);
   const breadcrumbItems = useMemo(
-    () => buildWorkspaceBreadcrumbItems(shell.routePresentation, navigate),
-    [shell.routePresentation, navigate]
+    () => buildWorkstationBreadcrumbs({
+      presentation: shell.routePresentation,
+      pathname,
+      search: scopedSearch,
+      operatingScope: shell.workflowContinuity.operatingScope
+    }).map((crumb): BreadcrumbItem => ({ label: crumb.label, href: crumb.route ?? undefined, current: crumb.current })),
+    [shell.routePresentation, pathname, scopedSearch, shell.workflowContinuity.operatingScope]
   );
   // Recent and pinned pages for the palette (UX Phase D): the page's own name and its query, so
   // reopening one restores its scope and filters.
@@ -1077,6 +1082,7 @@ function AppShell({
       </div>
       <DesignSystemMasthead
         brandMarkSrc={meridianBrandAssets.markLight}
+        homeRoute={appendOperatingScopeToRoute("/", shell.workflowContinuity.operatingScope)}
         workspaceLabel={headerWorkspace.label}
         navOpen={navOpen}
         onOpenNavigation={() => setNavOpen(true)}
@@ -1426,30 +1432,6 @@ function focusRouteTargetWhenReady(
   targetTimeout = window.setTimeout(cleanup, ROUTE_FOCUS_WATCHDOG_DELAY_MS);
 
   return cleanup;
-}
-
-function buildWorkspaceBreadcrumbItems(
-  presentation: WorkstationRoutePresentation,
-  navigate: ReturnType<typeof useNavigate>
-): BreadcrumbItem[] {
-  // The masthead already says "Meridian", so the trail starts at the workspace and ends in the
-  // page name, which the header renders as the page heading.
-  if (presentation.workspaceKey === null || presentation.workspaceLabel === null) {
-    // The Daily Control Tower is the workstation's front door, named "Today" in the sidebar.
-    return [{ label: presentation.navigationLabel, current: true }];
-  }
-
-  const workspaceKey = presentation.workspaceKey;
-  const workspaceIsCurrent = presentation.navigationLabel === presentation.workspaceLabel;
-
-  return [
-    {
-      label: presentation.workspaceLabel,
-      current: workspaceIsCurrent,
-      onClick: workspaceIsCurrent ? undefined : () => navigate(workspacePath(workspaceKey))
-    },
-    ...(workspaceIsCurrent ? [] : [{ label: presentation.navigationLabel, current: true }])
-  ];
 }
 
 class RouteErrorBoundary extends Component<

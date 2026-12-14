@@ -488,9 +488,32 @@ const WORKSTATION_ROUTE_VIEW_LABELS: Readonly<Record<string, Readonly<Record<str
   "/data/quotes": { options: "Options screening" }
 };
 
+/**
+ * Task names for nested routes whose segment join reads like a file path ("Import data / Start").
+ * The page heading names the task the operator is doing on that route.
+ */
+export const WORKSTATION_ROUTE_TASK_TITLES: Readonly<Record<string, string>> = {
+  "/data/import/start": "Start import",
+  "/settings/diagnostics/advanced": "Advanced diagnostics"
+};
+
+const WORKSTATION_ROUTE_TASK_TITLE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/settings\/providers\/[^/]+\/setup$/, "Provider setup"],
+  [/^\/settings\/providers\/[^/]+\/advanced$/, "Advanced provider settings"]
+];
+
+export function resolveWorkstationRouteTaskTitle(pathname: string): string | null {
+  const normalized = pathname.replace(/^\/workstation(?=\/)/, "").replace(/\/+$/, "") || "/";
+  return WORKSTATION_ROUTE_TASK_TITLES[normalized]
+    ?? WORKSTATION_ROUTE_TASK_TITLE_PATTERNS.find(([pattern]) => pattern.test(normalized))?.[1]
+    ?? null;
+}
+
 export function resolveWorkstationRouteBreadcrumbLabel(pathname: string, workspace: WorkspaceSummary, search = ""): string {
   if (pathname.startsWith("/records/instrument/")) return "Instrument dossier";
   if (pathname === "/today") return "Today";
+  const taskTitle = resolveWorkstationRouteTaskTitle(pathname);
+  if (taskTitle) return taskTitle;
   const view = new URLSearchParams(search).get("view");
   const viewLabel = view ? WORKSTATION_ROUTE_VIEW_LABELS[pathname.replace(/\/+$/, "")]?.[view] : undefined;
   if (viewLabel) {

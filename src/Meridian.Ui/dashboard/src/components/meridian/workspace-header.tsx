@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { AlertTriangle, ChevronRight, RefreshCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,8 +15,9 @@ import { usesTrackedCaps } from "@/design-system/label-case";
 /**
  * Single-row workspace header rendered above every route.
  *
- * Left: the breadcrumb, whose last crumb is the page name and the page heading
- * (`Trading > Orders`). Centre: the permanent operating-scope bar. Right: Refresh, the shell actions
+ * Left: the breadcrumb, whose last crumb is the page name and the page's single `<h1>`
+ * (`Today > Trading > Orders`). Preview and Setup maturity sit beside the heading; Available
+ * maturity is stated only in About. Centre: the permanent operating-scope bar. Right: Refresh, the shell actions
  * (Views) and an overflow menu holding Copy link and the About text. The route body carries the
  * task title ("Orders blotter"); the header never repeats the workspace name as a second heading.
  *
@@ -73,6 +75,7 @@ export function WorkspaceHeader({
   const currentCrumb = breadcrumbItems.at(-1);
   const ancestors = breadcrumbItems.slice(0, -1);
   const signedInUsername = useSignedInUsername();
+  const inRouter = useInRouterContext();
   const viewModel = buildWorkspaceHeaderViewModel({
     workspace,
     session,
@@ -112,7 +115,11 @@ export function WorkspaceHeader({
             {ancestors.map((item, index) => (
               <li key={`${index}-${String(item.label)}`}>
                 {item.href ? (
-                  <a className="workstation-header-crumb" href={item.href}>{item.label}</a>
+                  inRouter ? (
+                    <Link className="workstation-header-crumb" to={item.href}>{item.label}</Link>
+                  ) : (
+                    <a className="workstation-header-crumb" href={item.href}>{item.label}</a>
+                  )
                 ) : (
                   <button type="button" className="workstation-header-crumb" onClick={item.onClick} disabled={!item.onClick}>
                     {item.label}
