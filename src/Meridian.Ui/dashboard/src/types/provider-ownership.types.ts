@@ -253,6 +253,7 @@ export interface SetProviderConnectionInstitutionRequest {
  * the same as "no", "none" or zero. Nothing here is Meridian's configuration or authorization.
  */
 export interface BrokerReportedAccountState {
+  linkId?: string | null;
   fundAccountId: string;
   providerId: string;
   externalAccountId: string;

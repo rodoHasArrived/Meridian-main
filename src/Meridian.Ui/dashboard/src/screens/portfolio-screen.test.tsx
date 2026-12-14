@@ -1080,6 +1080,8 @@ describe("PortfolioScreen", () => {
     expect(screen.getByRole("button", { name: /show alpaca paper roth ira account/i })).toBeDefined();
     expect(screen.getByRole("treegrid", { name: /alpaca paper brokerage accounts/i })).toBeDefined();
     expect(screen.getByRole("region", { name: /all brokerage accounts detail/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Check broker access" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Review sync and cash flow" })).toBeNull();
     expect(screen.getByRole("treegrid", { name: /alpaca paper current positions/i })).toBeDefined();
     expect(screen.getAllByText(/alpaca roth ira/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText("AAPL").length).toBeGreaterThan(0);
@@ -1263,6 +1265,7 @@ describe("PortfolioScreen", () => {
     expect(rothRow).toHaveAttribute("aria-selected", "true");
     expect(rothRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: /roth ira brokerage account detail/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review sync and cash flow" })).toHaveTextContent("Alpaca Roth IRA");
     let brokerageTable = screen.getByRole("treegrid", { name: /alpaca paper current positions/i });
     expect(within(brokerageTable).getByText("AAPL")).toBeDefined();
     expect(within(brokerageTable).queryByText("MSFT")).toBeNull();

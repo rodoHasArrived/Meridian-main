@@ -873,6 +873,7 @@ export interface AccountingSystemReconciliationSummary {
 }
 
 export interface BrokerageHouseholdAccount {
+  linkId?: string | null;
   fundAccountId: string;
   providerId: string;
   externalAccountId: string;
@@ -942,17 +943,31 @@ export interface BrokerageCashFlowEntry {
   description: string | null;
 }
 
+export interface BrokerageCashFlowCurrencyTotal {
+  currency: string;
+  transactionCount: number;
+  totalInflows: string;
+  totalOutflows: string;
+  netCashFlow: string;
+  externalCapital: string;
+  otherActivity: string;
+  unclassified: string;
+}
+
 export interface BrokerageCashFlowSummary {
+  linkId?: string | null;
+  syncedAt?: string | null;
+  currencyTotals?: BrokerageCashFlowCurrencyTotal[];
   fundAccountId: string;
   providerId: string | null;
   externalAccountId: string | null;
   accountKind: BrokerageAccountKind;
   from: string | null;
   to: string | null;
-  totalInflows: number;
-  totalOutflows: number;
-  netCashFlow: number;
-  currency: string;
+  totalInflows: number | null;
+  totalOutflows: number | null;
+  netCashFlow: number | null;
+  currency: string | null;
   transactionCount: number;
   entries: BrokerageCashFlowEntry[];
   warnings: string[];

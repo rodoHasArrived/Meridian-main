@@ -1,6 +1,7 @@
 import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
+import { BrokerDiscovery, BrokerageAccountReview } from "@/screens/portfolio-screen.brokerage-review";
 import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
 import { PortfolioClassificationsPanel } from "@/screens/portfolio-classifications";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -1193,6 +1194,8 @@ function PortfolioScreenContent({
             <DetailFields fields={vm.brokerageTrustSnapshot.fields} columns="auto" className="mt-3" />
           </section>
 
+          <BrokerDiscovery />
+
           {brokerageFundScope?.note ? (
             <p
               role="status"
@@ -1228,6 +1231,8 @@ function PortfolioScreenContent({
               </Button>
             ))}
           </div>
+
+          {brokerageAccount && brokerageInspector === "account" ? <BrokerageAccountReview account={brokerageAccount} /> : null}
 
           {requestedBrokerageAccount && requestedBrokerageAccount !== "all" && scopedBrokeragePortfolio
             && !scopedBrokeragePortfolio.accounts.some((account) => account.fundAccountId === requestedBrokerageAccount) ? (

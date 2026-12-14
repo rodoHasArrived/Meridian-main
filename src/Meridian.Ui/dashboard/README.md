@@ -1303,6 +1303,9 @@ payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCO
 
 - Portfolio > Brokerage sync (`/portfolio/brokerage-sync`): household accounts and positions, with
   household totals re-summed over the accounts kept. Other Portfolio routes keep the whole household.
+  **Check broker access** explicitly requests all authorized linked catalogs. **Review sync and
+  cash flow** reads the selected account's retained evidence, restrictions and native-currency
+  flows. See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
 - Accounting > Close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close

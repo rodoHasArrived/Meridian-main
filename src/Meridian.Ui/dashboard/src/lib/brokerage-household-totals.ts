@@ -1,7 +1,8 @@
 // Brokerage household totals: cash and equity grouped by currency, never summed across
 // currencies, with an unreported balance kept as null rather than counted as zero. Buying power
 // is per account only.
-import { formatCurrencyAmountsByCurrency, VALUE_STATE_LABELS } from "@/lib/format";
+import { currencyMinorUnits, parseExactDecimal } from "@/lib/exact-financial-value";
+import { formatCurrencyAmount, formatCurrencyAmountsByCurrency, VALUE_STATE_LABELS } from "@/lib/format";
 import type { BrokerageHouseholdCurrencyTotal, BrokerageHouseholdPortfolio } from "@/types";
 
 /**
@@ -57,4 +58,14 @@ export function currencyTotalsLabel(
 export function householdCurrencyLabel(portfolio: BrokerageHouseholdPortfolio): string {
   const codes = (portfolio.currencyTotals ?? []).map((total) => total.currency);
   return codes.length > 0 ? codes.join(", ") : VALUE_STATE_LABELS.unavailable;
+}
+
+/** Detail views keep each broker's precision, including nonzero sub-cent observations. */
+export function brokerageAmount(value: string | number | null | undefined, currency: string | null): string {
+  const parsed = parseExactDecimal(value);
+  if (!parsed || !currency?.trim()) return VALUE_STATE_LABELS.unavailable;
+  return formatCurrencyAmount(value, currency, {
+    showCode: true,
+    decimals: Math.max(currencyMinorUnits(currency), parsed.scale)
+  });
 }
