@@ -159,7 +159,7 @@ public sealed class BrokerageExecutionRegistrationRecoveryTests
         view.Capabilities.SupportedOrderTypes.Should().BeEquivalentTo(
             new[] { OrderType.Market, OrderType.Limit, OrderType.StopMarket, OrderType.StopLimit });
         view.Capabilities.SupportedExecutionModes.Should().ContainSingle()
-            .Which.Should().Be(Meridian.Execution.Models.ExecutionMode.Paper);
+            .Which.Should().Be(Meridian.Execution.Sdk.ExecutionMode.Paper);
         view.Capabilities.SupportsPartialFills.Should().BeFalse();
         view.Capabilities.SupportsOrderModification.Should().BeTrue();
         var preflight = await view.ValidateOrderAsync(order);
@@ -176,7 +176,7 @@ public sealed class BrokerageExecutionRegistrationRecoveryTests
     }
 
     [Fact]
-    public async Task PaperExecution_OrderGatewayUpdatesComeFromTheOmsStateBroadcast()
+    public async Task PaperExecution_OrderStateChangesComeFromTheOmsStateBroadcast()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -190,11 +190,11 @@ public sealed class BrokerageExecutionRegistrationRecoveryTests
         await provider.GetRequiredService<IExecutionGateway>().ConnectAsync();
         var oms = provider.GetRequiredService<IOrderManager>();
         await ((IOrderManagementLifecycle)oms).StartAsync();
-        var orderGateway = provider.GetRequiredService<Meridian.Execution.Interfaces.IOrderGateway>();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
-        // Subscribes before the order is placed: the first MoveNext opens the OMS subscription.
-        await using var updates = orderGateway.StreamOrderUpdatesAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        // Subscribes before the order is placed, on the OMS the host registered.
+        await using var subscription = ((OrderManagementSystem)oms).SubscribeOrderStateChanges();
+        await using var updates = subscription.ReadAllAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         var next = updates.MoveNextAsync();
         // A market order with a simulated mark fills immediately; the OMS publishes fills.
         var result = await oms.PlaceOrderAsync(Request("observed-paper-order") with { Type = OrderType.Market });
