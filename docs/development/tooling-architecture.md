@@ -53,6 +53,7 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | Isolated test PostgreSQL | `python3 build/python/cli/buildctl.py dev-db up\|status\|env\|down\|reset\|check` ([local dev tools](local-dev-tools.md)) | `make dev-db-up`, `make dev-db-down` |
 | Gated-test coverage for a change | `python3 build/python/cli/buildctl.py gated-tests [--base REF] [--unlaned]` | `make gated-tests` |
 | First-ring tests for a change | `python3 build/python/cli/buildctl.py first-ring [--base REF\|--from-git] [--explain] [--run]` | `make first-ring` |
+| Failing tests of a red CI run | `python3 build/python/cli/buildctl.py ci-failures [--pr N\|--run ID\|--branch B] [--run-local] [--find-prs]` | `make ci-failures` |
 | Fixture and known-defect discovery | `python3 build/python/cli/buildctl.py fixtures [terms]`, `... defects [ID] [--run]` | `make fixtures`, `make defects` |
 
 ## 3) Generated artifacts and ownership
