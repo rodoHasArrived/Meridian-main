@@ -338,4 +338,35 @@ describe("StrategyDesignerScreen", () => {
     expect(getStrategyRuns).not.toHaveBeenCalled();
     expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
   });
+
+  it("selects two retained runs and opens them in the Strategy comparison view", async () => {
+    const saved = { ...template, documentId: "linked-design", revision: "revision-3" };
+    vi.mocked(getStrategyDesignerDraft).mockResolvedValue(saved);
+    vi.mocked(getStrategyRuns).mockResolvedValue([
+      retainedSummary("linked-design", "newer-run", { startedAt: "2024-02-01T14:00:00Z" }),
+      retainedSummary("linked-design", "older-run", { startedAt: "2024-01-15T14:00:00Z", strategyVersionSha256: "fedcba9876543210" })
+    ]);
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter initialEntries={["/strategy/designer?draft=linked-design"]}>
+        <StrategyDesignerScreen />
+      </MemoryRouter>
+    );
+
+    const panel = screen.getByTestId("strategy-designer-retained-runs");
+    await within(panel).findByRole("list", { name: "Retained runs for this design" });
+    const compare = within(panel).getByRole("group", { name: "Compare retained runs" });
+    expect(within(compare).getByRole("button", { name: "Compare runs" })).toBeDisabled();
+
+    const boxes = within(panel).getAllByRole("checkbox", { name: /for comparison/ });
+    await user.click(boxes[0]);
+    expect(compare).toHaveTextContent("Select at least one more run to compare.");
+    await user.click(boxes[1]);
+
+    expect(compare).toHaveTextContent("They ran 2 different strategy versions.");
+    expect(within(compare).getByRole("link", { name: "Compare 2 runs" }))
+      .toHaveAttribute("href", "/strategy/promotions?compare=newer-run%2Colder-run");
+    expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
+  });
 });

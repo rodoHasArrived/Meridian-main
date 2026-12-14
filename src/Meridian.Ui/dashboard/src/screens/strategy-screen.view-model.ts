@@ -41,8 +41,9 @@ import type {
 import { formatCount as formatCountValue, formatDecimal, formatNumber, formatRatioAsPercent as formatRatioAsPercentValue, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 import { buildStrategyEquityPathCompareItem, defaultGetRunEquityCurve } from "@/screens/strategy-screen.equity-paths.view-model";
 import {
-  buildRunComparisonOverlay, buildSelectionText, buildStrategyCommandStates, describeRunSelectionRefusal, RUN_COMPARE_MAX, toggleRunSelection,
-  type RunCurveInput
+  buildComparisonEvidenceText, buildRunComparisonOverlay, buildSelectionText, buildStrategyCommandStates, describeLinkedComparison,
+  describeRunSelectionRefusal, formatArtifactCompleteness, formatCompatibilityWarnings, parseLinkedComparisonRunIds, RUN_COMPARE_MAX,
+  toggleRunSelection, type RunCurveInput
 } from "@/screens/strategy-screen.comparison.view-model";
 
 /** Badge text of the analytics panel when no analytics source is connected. */
@@ -768,6 +769,9 @@ export function useStrategyRunLibraryViewModel(
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   // Why the last run was not added to the comparison (the selection is full), until it changes.
   const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
+  // True while the selection came from a `?compare=` link: those runs may be older than the recent
+  // runs this library loads, so they must not be dropped for being absent from it.
+  const linkedSelection = useRef(false);
   // The selected runs' equity curves, loaded after a compare, for the overlay charts (UX Phase E).
   const [comparisonCurves, setComparisonCurves] = useState<RunCurveInput[] | null>(null);
   const [comparisonCurvesLoading, setComparisonCurvesLoading] = useState(false);
@@ -914,14 +918,20 @@ export function useStrategyRunLibraryViewModel(
     }
     if (!resetSelectionState()) return;
     setInspectedRunId(runId);
-    setSelectedIds((current) => toggleRunSelection(current, runId));
+    // Choosing a run in the library starts a new selection instead of mixing with linked runs.
+    const fromLink = linkedSelection.current;
+    linkedSelection.current = false;
+    setSelectedIds((current) => toggleRunSelection(fromLink ? [] : current, runId));
   }, [runs, selectedIds, resetSelectionState]);
 
   const clearRunSelection = useCallback(() => {
-    if (resetSelectionState()) setSelectedIds([]);
+    if (!resetSelectionState()) return;
+    linkedSelection.current = false;
+    setSelectedIds([]);
   }, [resetSelectionState]);
 
   useEffect(() => {
+    if (linkedSelection.current) return;
     if (selectedIds.length >= 2 && selectedIds.some((id) => !runs.some((run) => run.id === id))) {
       clearRunSelection();
       setSelectionNotice("A selected run left the current library. Select runs again to compare.");
@@ -1014,15 +1024,9 @@ export function useStrategyRunLibraryViewModel(
     }
   }, [services]);
 
-  const compareSelectedRuns = useCallback(async () => {
-    if (selectedIds.length < 2 || selectedIds.length > RUN_COMPARE_MAX) {
-      setActionError(`Select two to ${RUN_COMPARE_MAX} runs before comparing.`);
-      return;
-    }
-
+  const compareRunIds = useCallback(async (requestedRunIds: string[]) => {
     resetRunEvidence();
     const requestId = runScopedCommandRequestId.current;
-    const requestedRunIds = [...selectedIds];
     setActiveCommand("compare");
 
     try {
@@ -1050,8 +1054,11 @@ export function useStrategyRunLibraryViewModel(
           setComparisonCurves(results.map((result, index): RunCurveInput => {
             const runId = requestedRunIds[index]!;
             const run = runs.find((candidate) => candidate.id === runId);
-            const label = run ? buildStrategyEquityPathCompareItem(run, runs).title : runId;
-            const input = { runId, label, comparison: rows.find((row) => row.runId === runId) };
+            const compared = rows.find((row) => row.runId === runId);
+            const label = run
+              ? buildStrategyEquityPathCompareItem(run, runs).title
+              : compared?.strategyName?.trim() ? `${compared.strategyName.trim()} (${runId})` : runId;
+            const input = { runId, label, comparison: compared };
             if (result.status === "rejected") {
               const denied = isApiError(result.reason) && result.reason.status === 403;
               return { ...input, points: null, error: denied ? "denied" : "unavailable" };
@@ -1075,7 +1082,30 @@ export function useStrategyRunLibraryViewModel(
         setActiveCommand(null);
       }
     }
-  }, [runs, selectedIds, services, resetRunEvidence]);
+  }, [runs, services, resetRunEvidence]);
+
+  const compareSelectedRuns = useCallback(async () => {
+    if (selectedIds.length < 2 || selectedIds.length > RUN_COMPARE_MAX) {
+      setActionError(`Select two to ${RUN_COMPARE_MAX} runs before comparing.`);
+      return;
+    }
+    await compareRunIds([...selectedIds]);
+  }, [selectedIds, compareRunIds]);
+
+  // A `?compare=` link: same scoped compare read; the runs may be older than this library's recent runs.
+  const compareLinkedRuns = useCallback(async (runIds: readonly string[]) => {
+    const requested = parseLinkedComparisonRunIds(runIds);
+    if ("message" in requested) {
+      setActionError(requested.message);
+      return;
+    }
+    if (!resetSelectionState()) return;
+    linkedSelection.current = true;
+    setSelectedIds(requested.runIds);
+    setInspectedRunId(null);
+    setSelectionNotice(describeLinkedComparison(requested.runIds, runs.map((run) => run.id)));
+    await compareRunIds(requested.runIds);
+  }, [runs, resetSelectionState, compareRunIds]);
 
   const diffSelectedRuns = useCallback(async () => {
     if (selectedIds.length !== 2) {
@@ -1223,6 +1253,7 @@ export function useStrategyRunLibraryViewModel(
     selectPlotToolViewForKey,
     loadPromotionHistory,
     compareSelectedRuns,
+    compareLinkedRuns,
     diffSelectedRuns,
     promoteSelectedRun,
     confirmPromotion,
@@ -1239,6 +1270,7 @@ export function useStrategyRunLibraryViewModel(
 }
 
 export * from "@/screens/strategy-screen.equity-paths.view-model";
+export { LINKED_COMPARISON_QUERY_KEY, parseLinkedComparisonRunIds } from "@/screens/strategy-screen.comparison.view-model";
 
 export function buildStrategyRunLibraryState({
   runs,
@@ -3003,41 +3035,6 @@ function buildPlotExpression(
   }
 
   return `${primaryKey}.spread() vs ${primaryKey}.implied_volatility(3m, forward, 100)`;
-}
-
-function buildComparisonEvidenceText(row: RunComparisonRow): string {
-  const ledgerText = row.hasLedger ? "Ledger linked" : "Ledger missing";
-  const auditText = row.hasAuditTrail ? "Audit linked" : "Audit missing";
-  return `${ledgerText}; ${auditText}`;
-}
-
-function formatArtifactCompleteness(completeness: RunComparisonRow["artifactCompleteness"]): string {
-  if (!completeness) {
-    return "Artifact completeness unavailable";
-  }
-
-  const ready = [
-    completeness.hasPortfolio ? "portfolio" : null,
-    completeness.hasLedger ? "ledger" : null,
-    completeness.hasCashFlow ? "cash-flow" : null,
-    completeness.hasFills ? "fills" : null,
-    completeness.hasAuditTrail ? "audit" : null
-  ].filter(Boolean);
-  const missing = [
-    completeness.hasPortfolio ? null : "portfolio",
-    completeness.hasLedger ? null : "ledger",
-    completeness.hasCashFlow ? null : "cash-flow",
-    completeness.hasFills ? null : "fills",
-    completeness.hasAuditTrail ? null : "audit"
-  ].filter(Boolean);
-
-  return `Ready ${ready.length}/5 (${ready.join(", ") || "none"}); missing ${missing.join(", ") || "none"}`;
-}
-
-function formatCompatibilityWarnings(warnings: string[] | null | undefined): string {
-  return warnings && warnings.length > 0
-    ? warnings.join(" | ")
-    : "No compatibility warnings";
 }
 
 function buildRunDiffArtifactCompletenessSummary(runDiff: RunDiff): string {

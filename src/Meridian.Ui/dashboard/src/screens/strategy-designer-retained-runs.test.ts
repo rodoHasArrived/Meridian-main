@@ -84,11 +84,48 @@ describe("buildDesignerRetainedRunsViewModel", () => {
     expect(second.totalReturnText).not.toBe("-0.25%");
   });
 
-  it("caps the list and points to the run library for older runs", () => {
-    const runs = Array.from({ length: DESIGNER_RETAINED_RUN_LIMIT + 3 }, (_, index) => summary(`run-${index}`));
-    const vm = buildDesignerRetainedRunsViewModel({ kind: "ready", runs });
-    expect(vm.rows).toHaveLength(DESIGNER_RETAINED_RUN_LIMIT);
-    expect(vm.overflowText).toBe(`Showing the ${DESIGNER_RETAINED_RUN_LIMIT} newest of ${DESIGNER_RETAINED_RUN_LIMIT + 3}. Older runs are in the Strategy run library.`);
+  it("shows the newest runs first and every run on request", () => {
+    const total = DESIGNER_RETAINED_RUN_LIMIT + 3;
+    const runs = Array.from({ length: total }, (_, index) => summary(`run-${index}`));
+    const capped = buildDesignerRetainedRunsViewModel({ kind: "ready", runs });
+    expect(capped.rows).toHaveLength(DESIGNER_RETAINED_RUN_LIMIT);
+    expect(capped.overflowText).toBe(`Showing the ${DESIGNER_RETAINED_RUN_LIMIT} newest of ${total}.`);
+    expect(capped.showAllLabel).toBe(`Show all ${total} runs`);
+
+    const all = buildDesignerRetainedRunsViewModel({ kind: "ready", runs }, { showAll: true });
+    expect(all.rows).toHaveLength(total);
+    expect(all.overflowText).toBeNull();
+    expect(all.showAllLabel).toBe(`Show the ${DESIGNER_RETAINED_RUN_LIMIT} newest`);
+  });
+
+  it("offers comparison only once two runs exist and links two selected runs to the comparison view", () => {
+    expect(buildDesignerRetainedRunsViewModel({ kind: "ready", runs: [summary("only")] }).comparison).toBeNull();
+
+    const runs = [
+      summary("run-a", { strategyVersionSha256: "version-1" }),
+      summary("run-b", { strategyVersionSha256: "version-2" }),
+      summary("run-c", { strategyVersionSha256: "version-2" })
+    ];
+    const none = buildDesignerRetainedRunsViewModel({ kind: "ready", runs });
+    expect(none.comparison).toMatchObject({ selectedCount: 0, href: null, summary: "Select two to 4 runs to compare them side by side." });
+
+    const one = buildDesignerRetainedRunsViewModel({ kind: "ready", runs }, { selectedRunIds: ["run-a", "gone-after-refresh"] });
+    expect(one.comparison).toMatchObject({ selectedCount: 1, href: null, summary: "Select at least one more run to compare." });
+
+    const two = buildDesignerRetainedRunsViewModel({ kind: "ready", runs }, { selectedRunIds: ["run-a", "run-b"] });
+    expect(two.comparison?.href).toBe("/strategy/promotions?compare=run-a%2Crun-b");
+    expect(two.comparison?.summary).toBe("2 runs selected. They ran 2 different strategy versions.");
+    expect(two.rows.find((row) => row.runId === "run-a")?.selectedForComparison).toBe(true);
+
+    const same = buildDesignerRetainedRunsViewModel({ kind: "ready", runs }, { selectedRunIds: ["run-b", "run-c"] });
+    expect(same.comparison?.summary).toBe("2 runs selected. They ran the same strategy version.");
+  });
+
+  it("refuses a fifth run once the comparison is full", () => {
+    const runs = Array.from({ length: 5 }, (_, index) => summary(`run-${index}`));
+    const vm = buildDesignerRetainedRunsViewModel({ kind: "ready", runs }, { selectedRunIds: ["run-0", "run-1", "run-2", "run-3"] });
+    expect(vm.rows.find((row) => row.runId === "run-4")?.selectDisabled).toBe(true);
+    expect(vm.rows.find((row) => row.runId === "run-0")?.selectDisabled).toBe(false);
   });
 });
 

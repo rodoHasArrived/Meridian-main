@@ -4,7 +4,7 @@ import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-s
 import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
-import { RunReviewSourceList, useRunReviewNavigation } from "./strategy-screen.review-sources";
+import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
@@ -286,6 +286,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
   const comparisonLink = useRef<HTMLButtonElement>(null);
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   useRunReviewNavigation(search, showRuns, vm.runs, vm.openRunDetailById);
+  useRunComparisonNavigation(search, showRuns, vm.compareLinkedRuns);
   const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [

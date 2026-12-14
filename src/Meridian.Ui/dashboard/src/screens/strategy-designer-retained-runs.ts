@@ -3,11 +3,12 @@ import { getStrategyRuns } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import { formatCount, formatMoney, formatRatioAsPercent, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
-import { evidenceWorkbenchPath } from "@/lib/workspace";
+import { evidenceWorkbenchPath, strategyRunComparisonPath } from "@/lib/workspace";
+import { RUN_COMPARE_MAX } from "@/screens/strategy-screen.comparison.view-model";
 import { STRATEGY_SIGNED_RETURN } from "@/screens/strategy-screen.formatters";
 import type { StrategyRunSummaryApiRecord } from "@/types";
 
-/** Rows shown before the panel says how many more retained runs exist. */
+/** Rows shown until the operator asks to see every retained run. */
 export const DESIGNER_RETAINED_RUN_LIMIT = 10;
 
 export type DesignerRetainedRunsState =
@@ -33,6 +34,17 @@ export interface DesignerRetainedRunRow {
   otherAccount: boolean;
   isLatest: boolean;
   evidenceHref: string;
+  selectedForComparison: boolean;
+  /** The comparison already holds the maximum number of runs and this one is not among them. */
+  selectDisabled: boolean;
+  selectAriaLabel: string;
+}
+
+export interface DesignerRunComparisonViewModel {
+  selectedCount: number;
+  /** Opens the Strategy comparison view for the selected runs; null until two are selected. */
+  href: string | null;
+  summary: string;
 }
 
 export interface DesignerRetainedRunsViewModel {
@@ -40,6 +52,9 @@ export interface DesignerRetainedRunsViewModel {
   description: string;
   rows: DesignerRetainedRunRow[];
   overflowText: string | null;
+  /** "Show all 13 runs" / "Show the 10 newest"; null when every run already fits. */
+  showAllLabel: string | null;
+  comparison: DesignerRunComparisonViewModel | null;
   emptyText: string | null;
   alertText: string | null;
   canRefresh: boolean;
@@ -104,12 +119,19 @@ export function useDesignerRetainedRuns(documentId: string | null, refreshKey: s
 
 export function buildDesignerRetainedRunsViewModel(
   state: DesignerRetainedRunsState,
-  options: { latestRunId?: string | null; fundAccountId?: string | null } = {}
+  options: {
+    latestRunId?: string | null;
+    fundAccountId?: string | null;
+    selectedRunIds?: readonly string[];
+    showAll?: boolean;
+  } = {}
 ): DesignerRetainedRunsViewModel {
   const base = {
     heading: "Retained runs for this design",
     rows: [] as DesignerRetainedRunRow[],
     overflowText: null as string | null,
+    showAllLabel: null as string | null,
+    comparison: null as DesignerRunComparisonViewModel | null,
     emptyText: null as string | null,
     alertText: null as string | null,
     canRefresh: true,
@@ -149,13 +171,18 @@ export function buildDesignerRetainedRunsViewModel(
   }
 
   const account = normalizeFundAccountGuid(options.fundAccountId)?.toLowerCase() ?? null;
-  const shown = state.runs.slice(0, DESIGNER_RETAINED_RUN_LIMIT);
+  const shown = options.showAll ? state.runs : state.runs.slice(0, DESIGNER_RETAINED_RUN_LIMIT);
+  // Only runs still in this design's history count; a refresh can drop one.
+  const selected = (options.selectedRunIds ?? []).filter((id) => state.runs.some((run) => run.runId === id));
+  const selectionFull = selected.length >= RUN_COMPARE_MAX;
   const rows = shown.map((run): DesignerRetainedRunRow => {
     const runAccount = normalizeFundAccountGuid(run.fundAccountId)?.toLowerCase() ?? null;
     const version = run.strategyVersionSha256?.trim() || null;
+    const startedText = Number.isNaN(Date.parse(run.startedAt)) ? VALUE_STATE_LABELS.unavailable : formatTimestamp(run.startedAt);
+    const selectedForComparison = selected.includes(run.runId);
     return {
       runId: run.runId,
-      startedText: Number.isNaN(Date.parse(run.startedAt)) ? VALUE_STATE_LABELS.unavailable : formatTimestamp(run.startedAt),
+      startedText,
       statusText: run.status || VALUE_STATE_LABELS.unavailable,
       statusTone: statusTone(run.status),
       totalReturnText: formatRatioAsPercent(run.totalReturn, STRATEGY_SIGNED_RETURN),
@@ -167,7 +194,10 @@ export function buildDesignerRetainedRunsViewModel(
       simulated: run.dataProvenanceToken === "simulated",
       otherAccount: account !== null && runAccount !== null && runAccount !== account,
       isLatest: Boolean(options.latestRunId) && run.runId === options.latestRunId,
-      evidenceHref: evidenceWorkbenchPath("strategy-run", run.runId)
+      evidenceHref: evidenceWorkbenchPath("strategy-run", run.runId),
+      selectedForComparison,
+      selectDisabled: selectionFull && !selectedForComparison,
+      selectAriaLabel: `Select the run started ${startedText} for comparison`
     };
   });
 
@@ -179,8 +209,31 @@ export function buildDesignerRetainedRunsViewModel(
       : `${total} retained backtest${total === 1 ? "" : "s"}, newest first.`,
     rows,
     emptyText: total === 0 ? "Run a backtest proof to retain the first run for this design." : null,
-    overflowText: total > shown.length
-      ? `Showing the ${shown.length} newest of ${total}. Older runs are in the Strategy run library.`
-      : null
+    overflowText: total > shown.length ? `Showing the ${shown.length} newest of ${total}.` : null,
+    showAllLabel: total > DESIGNER_RETAINED_RUN_LIMIT
+      ? options.showAll ? `Show the ${DESIGNER_RETAINED_RUN_LIMIT} newest` : `Show all ${total} runs`
+      : null,
+    comparison: total >= 2 ? buildComparison(selected, state.runs) : null
+  };
+}
+
+function buildComparison(selected: string[], runs: StrategyRunSummaryApiRecord[]): DesignerRunComparisonViewModel {
+  if (selected.length < 2) {
+    return {
+      selectedCount: selected.length,
+      href: null,
+      summary: selected.length === 0
+        ? `Select two to ${RUN_COMPARE_MAX} runs to compare them side by side.`
+        : "Select at least one more run to compare."
+    };
+  }
+  const versions = new Set(selected.map((id) => runs.find((run) => run.runId === id)?.strategyVersionSha256?.trim() || "unrecorded"));
+  const versionNote = versions.size > 1
+    ? ` They ran ${versions.size} different strategy versions.`
+    : versions.has("unrecorded") ? "" : " They ran the same strategy version.";
+  return {
+    selectedCount: selected.length,
+    href: strategyRunComparisonPath(selected),
+    summary: `${selected.length} runs selected.${versionNote}`
   };
 }

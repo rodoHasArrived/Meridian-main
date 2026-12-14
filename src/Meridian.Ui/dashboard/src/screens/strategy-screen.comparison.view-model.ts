@@ -348,3 +348,59 @@ export function buildStrategyCommandStates({
     }
   };
 }
+
+/** Query key for a linked comparison: `/strategy/promotions?compare=run-a,run-b`. */
+export const LINKED_COMPARISON_QUERY_KEY = "compare";
+
+export function parseLinkedComparisonRunIds(
+  runIds: readonly string[]
+): { ok: true; runIds: string[] } | { ok: false; message: string } {
+  const unique = Array.from(new Set(runIds.map((id) => id.trim()).filter(Boolean)));
+  if (unique.length < 2 || unique.length > RUN_COMPARE_MAX) {
+    return { ok: false, message: `A comparison link must name two to ${RUN_COMPARE_MAX} different runs.` };
+  }
+  return { ok: true, runIds: unique };
+}
+
+/** Selection notice for a linked comparison, naming how many runs are outside the recent library. */
+export function describeLinkedComparison(runIds: readonly string[], libraryRunIds: readonly string[]): string {
+  const outside = runIds.filter((id) => !libraryRunIds.includes(id)).length;
+  return outside > 0
+    ? `Comparing ${runIds.length} runs from a link. ${outside} of them ${outside === 1 ? "is" : "are"} not among the recent runs listed here.`
+    : `Comparing ${runIds.length} runs from a link.`;
+}
+
+export function buildComparisonEvidenceText(row: RunComparisonRow): string {
+  const ledgerText = row.hasLedger ? "Ledger linked" : "Ledger missing";
+  const auditText = row.hasAuditTrail ? "Audit linked" : "Audit missing";
+  return `${ledgerText}; ${auditText}`;
+}
+
+export function formatArtifactCompleteness(completeness: RunComparisonRow["artifactCompleteness"]): string {
+  if (!completeness) {
+    return "Artifact completeness unavailable";
+  }
+
+  const ready = [
+    completeness.hasPortfolio ? "portfolio" : null,
+    completeness.hasLedger ? "ledger" : null,
+    completeness.hasCashFlow ? "cash-flow" : null,
+    completeness.hasFills ? "fills" : null,
+    completeness.hasAuditTrail ? "audit" : null
+  ].filter(Boolean);
+  const missing = [
+    completeness.hasPortfolio ? null : "portfolio",
+    completeness.hasLedger ? null : "ledger",
+    completeness.hasCashFlow ? null : "cash-flow",
+    completeness.hasFills ? null : "fills",
+    completeness.hasAuditTrail ? null : "audit"
+  ].filter(Boolean);
+
+  return `Ready ${ready.length}/5 (${ready.join(", ") || "none"}); missing ${missing.join(", ") || "none"}`;
+}
+
+export function formatCompatibilityWarnings(warnings: string[] | null | undefined): string {
+  return warnings && warnings.length > 0
+    ? warnings.join(" | ")
+    : "No compatibility warnings";
+}

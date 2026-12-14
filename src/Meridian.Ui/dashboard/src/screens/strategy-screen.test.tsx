@@ -655,6 +655,31 @@ describe("StrategyScreen", () => {
     expect(screen.queryByRole("region", { name: "Compared run curves" })).not.toBeInTheDocument();
   });
 
+  it("compares the runs named by a ?compare= link, including runs older than the recent library", async () => {
+    const linkedRows: RunComparisonRow[] = [
+      { runId: "designer-old-1", strategyName: "Designer equity filter", mode: "Backtest", engine: "MeridianNative",
+        status: "Completed", netPnl: 19, totalReturn: 0.0125, finalEquity: 100019, maxDrawdown: 4, sharpeRatio: 0.8,
+        fillCount: 1, lastUpdatedAt: "2024-01-15T14:01:00Z", promotionState: "None", hasLedger: true, hasAuditTrail: true },
+      { runId: "run-1", strategyName: "Mean Reversion FX", mode: "paper", engine: "MeridianNative",
+        status: "Running", netPnl: 3200, totalReturn: 0.042, finalEquity: null, maxDrawdown: 1500, sharpeRatio: 1.41,
+        fillCount: 27, lastUpdatedAt: "2026-03-26T10:00:00Z", promotionState: "CandidateForPaper", hasLedger: false, hasAuditTrail: false }
+    ];
+    vi.spyOn(api, "compareRuns").mockResolvedValue(linkedRows);
+    vi.spyOn(api, "getRunEquityCurve").mockImplementation(async (runId: string) => equity(runId, [100, 104]));
+
+    renderWithRouter(<StrategyScreen data={twoRuns} />, {
+      initialEntries: ["/strategy/promotions?compare=designer-old-1%2Crun-1"]
+    });
+
+    const comparison = await screen.findByRole("group", { name: "Run comparison" });
+    expect(api.compareRuns).toHaveBeenCalledExactlyOnceWith(["designer-old-1", "run-1"]);
+    expect(comparison).toBeInTheDocument();
+    expect((await screen.findAllByText("Designer equity filter")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Comparing 2 runs from a link. 1 of them is not among the recent runs listed here.")).toBeInTheDocument();
+    const curves = await screen.findByRole("region", { name: "Compared run curves" });
+    expect(curves).toHaveTextContent("Designer equity filter (designer-old-1)");
+  });
+
   it("calls compareRuns API and renders a comparison table cell", async () => {
     const comparisonRows: RunComparisonRow[] = [
       {

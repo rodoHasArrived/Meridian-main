@@ -12,14 +12,14 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Link, useSearchParams } from "react-router-dom";
 import { Select } from "@/components/ui/select";
-import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
+import { evidenceWorkbenchPath } from "@/lib/workspace";
 import { designerHostDefaultPresetLabel, useHostedDesigner, type HostedDesigner } from "@/screens/strategy-designer-hosted";
 import {
   buildDesignerRetainedRunsViewModel,
   useDesignerRetainedRuns,
   type DesignerRetainedRunsViewModel
 } from "@/screens/strategy-designer-retained-runs";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { presetOptionLabel } from "@/screens/settings-cost-and-fill-presets.form";
 import {
   useStrategyDesignerViewModel,
@@ -71,9 +71,19 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
   const designDocument = vm.workbench.document;
   const savedDocumentId = designDocument.revision ? designDocument.documentId : null;
   const retained = useDesignerRetainedRuns(savedDocumentId, hosted.run?.runId ?? null);
+  const [comparisonSelection, setComparisonSelection] = useState<{ documentId: string | null; runIds: string[] }>({ documentId: null, runIds: [] });
+  const [showAllRuns, setShowAllRuns] = useState(false);
+  // A selection belongs to one design; opening another draft starts empty.
+  const selectedRunIds = comparisonSelection.documentId === savedDocumentId ? comparisonSelection.runIds : [];
   const retainedVm = buildDesignerRetainedRunsViewModel(retained.state, {
     latestRunId: hosted.run?.runId ?? null,
-    fundAccountId
+    fundAccountId,
+    selectedRunIds,
+    showAll: showAllRuns
+  });
+  const toggleComparisonRun = (runId: string) => setComparisonSelection({
+    documentId: savedDocumentId,
+    runIds: selectedRunIds.includes(runId) ? selectedRunIds.filter((id) => id !== runId) : [...selectedRunIds, runId]
   });
   useDesignerDraftLink(savedDocumentId, hosted.openDraft);
 
@@ -103,7 +113,8 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
           <TemplateGallery vm={vm.workbench} hosted={hosted} />
           <div className="space-y-4">
             <BacktestProofPanel vm={vm.workbench} hosted={hosted} />
-            <RetainedRunsPanel vm={retainedVm} onRefresh={retained.refresh} />
+            <RetainedRunsPanel vm={retainedVm} onRefresh={retained.refresh} onToggleRun={toggleComparisonRun}
+              onToggleShowAll={() => setShowAllRuns((value) => !value)} />
           </div>
         </div>
       </details>
@@ -161,7 +172,12 @@ function useDesignerDraftLink(savedDocumentId: string | null, openDraft: (docume
   }, [requested, savedDocumentId, setSearchParams]);
 }
 
-function RetainedRunsPanel({ vm, onRefresh }: { vm: DesignerRetainedRunsViewModel; onRefresh: () => void }) {
+function RetainedRunsPanel({ vm, onRefresh, onToggleRun, onToggleShowAll }: {
+  vm: DesignerRetainedRunsViewModel;
+  onRefresh: () => void;
+  onToggleRun: (runId: string) => void;
+  onToggleShowAll: () => void;
+}) {
   return (
     <Card data-testid="strategy-designer-retained-runs">
       <CardHeader>
@@ -185,8 +201,14 @@ function RetainedRunsPanel({ vm, onRefresh }: { vm: DesignerRetainedRunsViewMode
         {vm.rows.length > 0 ? (
           <ul className="space-y-2" aria-label="Retained runs for this design">
             {vm.rows.map((row) => (
-              <li key={row.runId} className="rounded-md border border-border/70 px-3 py-2 text-sm">
+              <li key={row.runId} className={cn("rounded-md border border-border/70 px-3 py-2 text-sm",
+                row.selectedForComparison && "border-primary/60 bg-primary/10")}>
                 <div className="flex flex-wrap items-center gap-2">
+                  {vm.comparison ? (
+                    <input type="checkbox" aria-label={row.selectAriaLabel} checked={row.selectedForComparison}
+                      disabled={row.selectDisabled} onChange={() => onToggleRun(row.runId)}
+                      className="h-4 w-4 rounded border-border bg-background text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40" />
+                  ) : null}
                   <span className="font-medium text-foreground">{row.startedText}</span>
                   <Badge variant={row.statusTone === "default" ? "outline" : row.statusTone}>{row.statusText}</Badge>
                   {row.isLatest ? <Badge variant="outline">This session</Badge> : null}
@@ -210,11 +232,26 @@ function RetainedRunsPanel({ vm, onRefresh }: { vm: DesignerRetainedRunsViewMode
             ))}
           </ul>
         ) : null}
-        {vm.overflowText ? (
-          <p className="text-xs text-muted-foreground">
-            {vm.overflowText}{" "}
-            <Link className="text-primary underline" to={WORKSTATION_ROUTE_CATALOG.strategy}>Open the run library</Link>
-          </p>
+        {vm.overflowText || vm.showAllLabel ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {vm.overflowText ? <span>{vm.overflowText}</span> : null}
+            {vm.showAllLabel ? (
+              <Button type="button" variant="outline" size="sm" onClick={onToggleShowAll}>{vm.showAllLabel}</Button>
+            ) : null}
+          </div>
+        ) : null}
+        {vm.comparison ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-secondary/15 px-3 py-2"
+            role="group" aria-label="Compare retained runs">
+            <p className="text-xs text-muted-foreground" aria-live="polite">{vm.comparison.summary}</p>
+            {vm.comparison.href ? (
+              <Button asChild size="sm" variant="secondary">
+                <Link to={vm.comparison.href}>Compare {vm.comparison.selectedCount} runs</Link>
+              </Button>
+            ) : (
+              <Button type="button" size="sm" variant="secondary" disabled>Compare runs</Button>
+            )}
+          </div>
         ) : null}
       </CardContent>
     </Card>
