@@ -5854,6 +5854,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaItemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaLoanDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.LoanObligationComponentTotalDto"
     },
     {
@@ -29668,6 +29692,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaItemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaLoanDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.LoanObligationComponentTotalDto"
     },
     {
@@ -46133,6 +46181,36 @@
       "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.LoanMaturityBucketDto",
       "target": "contract:Meridian.Contracts.DirectLending.CurrencyCode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaLoanDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaLoanDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationProjectionBasisDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaLoanDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationReconciliationContextDto"
     },
     {
       "kind": "contract-reference",
@@ -81874,7 +81952,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "76f2e764cf3204e98e2b3b25c9b3bd4ce5c50b4e117a77edf473a14d1ffc4fef",
+  "fingerprint": "5b65d398bc9a698b53a17e1acc24f0af4073187f55a8eebaae66a66c767cf70d",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -87776,6 +87854,30 @@
       "id": "contract:Meridian.Contracts.DirectLending.LoanMaturityBucketDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.DirectLending.LoanMaturityBucketDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationAgendaDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaItemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationAgendaItemDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaLoanDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationAgendaLoanDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationAgendaTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationAgendaTotalDto"
     },
     {
       "classification": "dto",
@@ -120303,11 +120405,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5045,
-    "contract_set_memberships": 6711,
-    "edges": 13605,
+    "contract_references": 5050,
+    "contract_set_memberships": 6719,
+    "edges": 13618,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6667
+    "nodes": 6671
   }
 }

@@ -13,6 +13,13 @@
     -AllowDataOverwrite is supplied, in which case it is moved to a timestamped
     sibling quarantine directory. A database is never restored unless
     -AllowDatabaseOverwrite is supplied.
+
+    Restore and Drill need explicit targets: -RestoreConnectionString and
+    -RestoreDataRoot. A target that names the source database (same host, port and
+    database) or overlaps the source data root is refused. Restoring over the source
+    recovery unit is possible only in Restore mode with -RestoreInPlace, which takes
+    the place of both targets and is recorded in the receipt. These checks run before
+    any backup, archive, PostgreSQL or file-system work.
 #>
 
 [CmdletBinding()]
@@ -56,6 +63,9 @@ param(
     [switch]$AllowDatabaseOverwrite,
 
     [switch]$AllowDataOverwrite,
+
+    # Restore mode only: restore over the source database and data root on purpose.
+    [switch]$RestoreInPlace,
 
     [string]$PgDumpPath = "pg_dump",
 
@@ -393,6 +403,57 @@ function Get-ConnectionParts([string]$Value) {
     }
 }
 
+function Get-NormalizedDatabaseHost([string]$Value) {
+    $normalized = $Value.Trim().TrimEnd('.').ToLowerInvariant()
+    if ($normalized -in @("localhost", "127.0.0.1", "::1", "[::1]")) { return "localhost" }
+    return $normalized
+}
+
+function Test-SameDatabaseTarget([string]$Source, [string]$Target) {
+    # A lexical check: it catches the same host, port and database name, including the
+    # common loopback aliases. Other aliases of one server (DNS names, other addresses,
+    # Unix sockets) are not detected, so operators must still confirm isolation.
+    $sourceParts = Get-ConnectionParts $Source
+    $targetParts = Get-ConnectionParts $Target
+    return (Get-NormalizedDatabaseHost $sourceParts.Host) -eq (Get-NormalizedDatabaseHost $targetParts.Host) -and
+        $sourceParts.Port.Trim() -eq $targetParts.Port.Trim() -and
+        [StringComparer]::Ordinal.Equals($sourceParts.Database, $targetParts.Database)
+}
+
+function Test-DataRootOverlap([string]$Source, [string]$Target) {
+    $sourceFull = [IO.Path]::TrimEndingDirectorySeparator((Resolve-FullPath $Source))
+    $targetFull = [IO.Path]::TrimEndingDirectorySeparator((Resolve-FullPath $Target))
+    $sourceLocation = Resolve-RecoveryLocation $sourceFull
+    $targetLocation = Resolve-RecoveryLocation $targetFull
+    return (Test-RecoveryPathWithin $sourceFull $targetFull) -or (Test-RecoveryPathWithin $targetFull $sourceFull) -or
+        (Test-RecoveryPathWithin $sourceLocation $targetLocation) -or (Test-RecoveryPathWithin $targetLocation $sourceLocation)
+}
+
+function Assert-RestoreTargets {
+    if ($RestoreInPlace -and $Mode -ne "Restore") { throw "-RestoreInPlace is accepted only in Restore mode." }
+    if ($Mode -eq "Backup") { return }
+    if (-not $AllowDatabaseOverwrite) {
+        throw "$Mode mode requires -AllowDatabaseOverwrite and a dedicated recovery target database."
+    }
+    $hasTargetDatabase = -not [string]::IsNullOrWhiteSpace($RestoreConnectionString)
+    $hasTargetDataRoot = -not [string]::IsNullOrWhiteSpace($RestoreDataRoot)
+    if ($RestoreInPlace) {
+        if ($hasTargetDatabase -or $hasTargetDataRoot) {
+            throw "-RestoreInPlace restores over -ConnectionString and -DataRoot; do not also pass -RestoreConnectionString or -RestoreDataRoot."
+        }
+        return
+    }
+    if (-not $hasTargetDatabase -or -not $hasTargetDataRoot) {
+        throw "$Mode mode requires -RestoreConnectionString and -RestoreDataRoot. To restore over the source database and data root on purpose, use Restore mode with -RestoreInPlace."
+    }
+    if (Test-SameDatabaseTarget $ConnectionString $RestoreConnectionString) {
+        throw "-RestoreConnectionString names the source database (same host, port and database). Use a dedicated recovery database, or Restore mode with -RestoreInPlace."
+    }
+    if (Test-DataRootOverlap $DataRoot $RestoreDataRoot) {
+        throw "-RestoreDataRoot overlaps -DataRoot. Use a separate recovery data root, or Restore mode with -RestoreInPlace."
+    }
+}
+
 function Invoke-PostgresTool([string]$Tool, [string[]]$Arguments, [string]$Password) {
     $psi = [Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = $Tool
@@ -700,6 +761,7 @@ $receipt = [ordered]@{
     measuredRpoSeconds = $null
     measuredRtoSeconds = $null
     objectiveErrors = @()
+    restoreInPlace = [bool]$RestoreInPlace
 }
 try {
     if (-not $PSBoundParameters.ContainsKey('SourceCommit') -and
@@ -712,6 +774,8 @@ try {
     if (-not (Test-RecoveryCommit $SourceCommit)) {
         throw "SourceCommit must be a full 40- or 64-character hexadecimal commit identifier."
     }
+    # Target refusals run before any backup, archive or PostgreSQL work, and leave a failed receipt.
+    Assert-RestoreTargets
     # Key validation belongs inside the receipt lifecycle, so rejected keys leave a failure receipt.
     $key = Get-RecoveryKey
     switch ($Mode) {
@@ -726,14 +790,12 @@ try {
                 throw "Recoverable-point assertions must be recorded when the backup is created."
             }
             $receipt.backupPath = Resolve-FullPath $BackupPath
-            $targetConnection = if ([string]::IsNullOrWhiteSpace($RestoreConnectionString)) { $ConnectionString } else { $RestoreConnectionString }
-            $targetData = if ([string]::IsNullOrWhiteSpace($RestoreDataRoot)) { $DataRoot } else { $RestoreDataRoot }
+            # Assert-RestoreTargets allows an omitted target only with -RestoreInPlace.
+            $targetConnection = if ($RestoreInPlace) { $ConnectionString } else { $RestoreConnectionString }
+            $targetData = if ($RestoreInPlace) { $DataRoot } else { $RestoreDataRoot }
             [void](Invoke-Restore $BackupPath $targetConnection $targetData $key)
         }
         "Drill" {
-            if ([string]::IsNullOrWhiteSpace($RestoreConnectionString) -or [string]::IsNullOrWhiteSpace($RestoreDataRoot)) {
-                throw "Drill mode requires -RestoreConnectionString and -RestoreDataRoot."
-            }
             if ([string]::IsNullOrWhiteSpace($BackupPath)) {
                 $selectedBackup = Invoke-Backup $ConnectionString $DataRoot $key
             }

@@ -63,9 +63,9 @@ function todayIso(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-export function LoanObligationsPanel({ loanId, facilityName, initial }: { loanId: string; facilityName: string; initial?: LoanObligationFulfillment | null }) {
-  const [asOf, setAsOf] = useState<string>(() => initial?.asOf ?? todayIso());
-  const [horizonDays, setHorizonDays] = useState<number>(() => initial?.horizonDays ?? 90);
+export function LoanObligationsPanel({ loanId, facilityName, initial, agendaWindow }: { agendaWindow?: { asOf: string; horizonDays: number }; loanId: string; facilityName: string; initial?: LoanObligationFulfillment | null }) {
+  const [asOf, setAsOf] = useState<string>(() => initial?.asOf ?? agendaWindow?.asOf ?? todayIso());
+  const [horizonDays, setHorizonDays] = useState<number>(() => initial?.horizonDays ?? agendaWindow?.horizonDays ?? 90);
   const [loaded, setLoaded] = useState<LoanObligationFulfillment | null>(initial ?? null);
   const [loading, setLoading] = useState(initial === undefined);
   const [error, setError] = useState<string | null>(null);
