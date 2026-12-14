@@ -429,6 +429,10 @@ public sealed class ExecutionWorkflowTests
         valid.IsComplete.Should().BeTrue();
         valid.NetExternalFlows.Should().Be(-200m);
         Observe(balance with { EquityEvidenceComplete = false, Equity = 0m }, activity).Equity.Should().BeNull();
+        var unknown = Observe(balance with { Gaps = BrokerageBalanceGaps.Currency }, activity);
+        unknown.IsComplete.Should().BeFalse();
+        unknown.Equity.Should().BeNull();
+        unknown.NetExternalFlows.Should().BeNull();
         Observe(balance, activity with { Activities = [withdrawal with { EffectiveAt = At }] }).IsComplete.Should().BeFalse();
         Observe(balance, activity with { Cursor = null }).IsComplete.Should().BeFalse();
     }

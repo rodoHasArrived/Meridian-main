@@ -138,8 +138,7 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
             action.Amount == 0.24m);
     }
 
-    // The portfolio shape cannot carry "unknown", so a figure the bridge leaves out would arrive as
-    // zero. It must be named and the snapshot must not read as complete.
+    // The compatibility decimals alone would interpret an absent figure as zero.
     [Fact]
     public async Task Scenario_BridgeOmitsBuyingPower_SnapshotIsIncompleteAndNamesTheMissingFigure()
     {
@@ -161,7 +160,101 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
         portfolio.IsComplete.Should().BeFalse("the bridge claimed completeness without sending buying power");
         portfolio.CompletenessIssues.Should().Equal("Broker buying power was not reported; the figure is a placeholder, not a balance.");
         portfolio.Balance.Cash.Should().Be(0m, "a cash balance of zero that was sent is a reported zero");
+        portfolio.Balance.ReportedCash.Should().Be(0m);
+        portfolio.Balance.ReportedBuyingPower.Should().BeNull();
+        portfolio.Balance.Gaps.Should().Be(BrokerageBalanceGaps.BuyingPower);
         portfolio.Balance.Equity.Should().Be(18200m);
+    }
+
+    [Fact]
+    public async Task Scenario_BridgeNullAndForwardedGaps_RetainsOnlyReportedAmountsAndAccountRestrictions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/portfolio/rh-roth"] = """
+                {
+                  "account": { "providerId": "robinhood", "accountId": "rh-roth", "displayName": "Roth", "status": "active", "currency": "USD", "retrievedAt": "2026-05-07T12:00:00Z" },
+                  "Balance": { "Cash": null, "Equity": "18500.20", "BuyingPower": 0, "Currency": "USD", "gaps": "BuyingPower" },
+                  "accountSnapshot": {
+                    "providerId": "robinhood", "accountId": "rh-roth", "asOf": "2026-05-07T12:00:00Z",
+                    "currency": "USD", "status": "active", "tradingBlocked": true, "transfersBlocked": false, "equity": 18500.20,
+                    "buyingPower": null
+                  },
+                  "positions": [],
+                  "retrievedAt": "2026-05-07T12:00:00Z",
+                  "isComplete": true
+                }
+                """
+        });
+
+        var snapshot = await adapter.GetPortfolioSnapshotAsync("rh-roth", timeout.Token);
+
+        snapshot.IsComplete.Should().BeFalse();
+        snapshot.Balance.Gaps.Should().Be(BrokerageBalanceGaps.Cash | BrokerageBalanceGaps.BuyingPower);
+        snapshot.Balance.ReportedCash.Should().BeNull();
+        snapshot.Balance.ReportedEquity.Should().Be(18500.20m);
+        snapshot.Balance.ReportedBuyingPower.Should().BeNull();
+        snapshot.AccountSnapshot!.TradingBlocked.Should().BeTrue();
+        snapshot.AccountSnapshot.TransfersBlocked.Should().BeFalse();
+        snapshot.AccountSnapshot.SourceAttributes.Should().Contain("accountBlockReported", "false")
+            .And.NotContainKey("transferBlockReported");
+        snapshot.AccountSnapshot.ReportedCash.Should().BeNull();
+        snapshot.AccountSnapshot.ReportedEquity.Should().Be(18500.20m);
+        snapshot.AccountSnapshot.ReportedBuyingPower.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("amount")]
+    [InlineData("postedAt")]
+    [InlineData(null)]
+    public async Task BridgeCash_RequiresAnExplicitAmountAndPostingTime_EvenAtZero(string? omitted)
+    {
+        var row = new System.Text.Json.Nodes.JsonObject
+        {
+            ["transactionId"] = "fee-1",
+            ["transactionType"] = "FEE",
+            ["amount"] = 0m,
+            ["currency"] = "USD",
+            ["postedAt"] = "2026-05-06T12:00:00Z"
+        };
+        if (omitted is not null)
+            row.Remove(omitted);
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/activity/rh-roth?since="] = $$"""
+                {
+                  "providerId": "robinhood", "accountId": "rh-roth", "retrievedAt": "2026-05-07T12:00:00Z",
+                  "orders": [], "fills": [], "cashTransactions": [{{row.ToJsonString()}}]
+                }
+                """
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var read = () => adapter.GetActivitySnapshotAsync("rh-roth", ct: timeout.Token);
+        if (omitted is not null)
+            await read.Should().ThrowAsync<System.Text.Json.JsonException>();
+        else
+            (await read()).CashTransactions.Should().ContainSingle().Which.Amount.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task Scenario_BridgeMalformedAmount_RefusesTheRead()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var adapter = CreateAdapter(new Dictionary<string, string>
+        {
+            ["/portfolio/rh-roth"] = """
+                {
+                  "balance": { "cash": "invalid", "equity": 100, "buyingPower": 0, "currency": "USD" },
+                  "positions": [],
+                  "isComplete": true
+                }
+                """
+        });
+
+        var read = () => adapter.GetPortfolioSnapshotAsync("rh-roth", timeout.Token);
+
+        await read.Should().ThrowAsync<System.Text.Json.JsonException>();
     }
 
     // A payload with no balance has always failed the sync, which keeps the last good balance. It
@@ -231,6 +324,7 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapterTests
 
         portfolio.IsComplete.Should().BeTrue();
         portfolio.CompletenessIssues.Should().BeNull();
+        portfolio.Balance.Gaps.Should().Be(BrokerageBalanceGaps.None);
     }
 
     [Fact]

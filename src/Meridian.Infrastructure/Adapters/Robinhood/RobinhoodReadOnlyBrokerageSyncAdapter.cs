@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,13 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
         Converters = { new JsonStringEnumConverter() }
     };
 
+    // Activity is immutable once admitted to the inbox. Missing amounts and timestamps
+    // must fail the read before constructor defaults can turn them into accepted evidence.
+    private static readonly JsonSerializerOptions ActivityOptions = new(JsonOptions)
+    {
+        RespectRequiredConstructorParameters = true
+    };
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly RobinhoodReadOnlyBrokerageOptions _options;
     private readonly ILogger<RobinhoodReadOnlyBrokerageSyncAdapter> _logger;
@@ -88,64 +96,94 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
         return GetPortfolioAsync(endpoint, ct);
     }
 
-    /// <summary>
-    /// The bridge sends Meridian's own portfolio shape, whose balance figures cannot be null, so a
-    /// figure the bridge left out arrives as zero. The payload is read as JSON to see what was sent.
-    /// A missing figure is named and the snapshot is not complete, whatever the bridge claimed. A
-    /// payload with no balance at all is passed on unchanged and is refused by the sync, as before.
-    /// </summary>
+    // Inspect both balance-bearing objects before binding the bridge's compatibility decimals.
+    // Explicit null and absent fields carry the same gap. Malformed supplied amounts still fail.
     private async Task<BrokeragePortfolioSnapshotDto> GetPortfolioAsync(string endpoint, CancellationToken ct)
     {
         using var document = await GetJsonAsync<JsonDocument>(endpoint, ct).ConfigureAwait(false);
-        var snapshot = document.RootElement.Deserialize<BrokeragePortfolioSnapshotDto>(JsonOptions)
+        var payload = JsonObject.Create(document.RootElement, new JsonNodeOptions { PropertyNameCaseInsensitive = true })
             ?? throw new InvalidOperationException("Robinhood read-only sync endpoint returned an empty payload.");
-        if (snapshot.Balance is null)
-            return snapshot;
-
-        var missing = MissingBalanceFields(document.RootElement);
-        if (missing.Count == 0)
-            return snapshot;
-
-        return snapshot with
+        var balanceGaps = ReadGaps(payload["balance"] as JsonObject);
+        var accountFields = payload["accountSnapshot"] as JsonObject;
+        var accountGaps = ReadGaps(accountFields);
+        // These two legacy SDK booleans default to false. Record omissions separately
+        // so an absent restriction cannot be rendered as an explicit clearance.
+        if (accountFields is not null)
         {
-            IsComplete = false,
-            CompletenessIssues = (snapshot.CompletenessIssues ?? [])
-                .Concat(missing.Select(static field => $"Broker {field} was not reported; the figure is a placeholder, not a balance."))
-                .ToArray()
-        };
-    }
+            MarkAbsentBlock("accountBlocked", "accountBlockReported");
+            MarkAbsentBlock("transfersBlocked", "transferBlockReported");
 
-    internal static IReadOnlyList<string> MissingBalanceFields(JsonElement portfolio)
-    {
-        var balance = default(JsonElement);
-        var hasBalance = portfolio.ValueKind == JsonValueKind.Object
-            && TryGetPropertyIgnoreCase(portfolio, "balance", out balance)
-            && balance.ValueKind == JsonValueKind.Object;
-        var missing = new List<string>();
-        foreach (var (property, label) in new[] { ("cash", "cash"), ("equity", "equity"), ("buyingPower", "buying power"), ("currency", "balance currency") })
-        {
-            if (!hasBalance || !TryGetPropertyIgnoreCase(balance, property, out var value)
-                || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
-                || (value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString())))
-                missing.Add(label);
-        }
-
-        return missing;
-    }
-
-    private static bool TryGetPropertyIgnoreCase(JsonElement element, string name, out JsonElement value)
-    {
-        foreach (var property in element.EnumerateObject())
-        {
-            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            void MarkAbsentBlock(string field, string marker)
             {
-                value = property.Value;
-                return true;
+                if (accountFields[field] is not null)
+                    return;
+                accountFields.Remove(field);
+                var attributes = accountFields["sourceAttributes"] ??= new JsonObject();
+                attributes[marker] = "false";
             }
         }
 
-        value = default;
-        return false;
+        var snapshot = payload.Deserialize<BrokeragePortfolioSnapshotDto>(JsonOptions)
+            ?? throw new InvalidOperationException("Robinhood read-only sync endpoint returned an empty payload.");
+        if (snapshot.Balance is null)
+            return snapshot with { IsComplete = false };
+
+        // A bridge forwarding a retained snapshot may already have identified placeholders.
+        balanceGaps |= snapshot.Balance.Gaps;
+        accountGaps |= snapshot.AccountSnapshot?.Gaps ?? BrokerageBalanceGaps.None;
+        if ((balanceGaps | accountGaps) == BrokerageBalanceGaps.None)
+            return snapshot;
+
+        var issues = new List<string>(snapshot.CompletenessIssues ?? []);
+        DescribeGaps(balanceGaps, "Broker", issues);
+        DescribeGaps(accountGaps, "Broker account snapshot", issues);
+        return snapshot with
+        {
+            Balance = snapshot.Balance with { Gaps = balanceGaps },
+            AccountSnapshot = snapshot.AccountSnapshot is { } account ? account with { Gaps = accountGaps } : null,
+            IsComplete = false,
+            CompletenessIssues = issues
+        };
+    }
+
+    private static BrokerageBalanceGaps ReadGaps(JsonObject? amounts)
+    {
+        if (amounts is null)
+            return BrokerageBalanceGaps.None;
+
+        BrokerageBalanceGaps ReadAmount(string name, BrokerageBalanceGaps field)
+        {
+            if (amounts[name] is { } value &&
+                (value.GetValueKind() != JsonValueKind.String || !string.IsNullOrWhiteSpace(value.GetValue<string>())))
+                return BrokerageBalanceGaps.None;
+
+            // Absent decimals deserialize to the legacy placeholder. An explicit null would throw.
+            amounts.Remove(name);
+            return field;
+        }
+
+        return ReadAmount("cash", BrokerageBalanceGaps.Cash)
+            | ReadAmount("equity", BrokerageBalanceGaps.Equity)
+            | ReadAmount("buyingPower", BrokerageBalanceGaps.BuyingPower)
+            | (string.IsNullOrWhiteSpace(amounts["currency"]?.GetValue<string>())
+                ? BrokerageBalanceGaps.Currency : BrokerageBalanceGaps.None);
+    }
+
+    private static void DescribeGaps(BrokerageBalanceGaps gaps, string source, List<string> issues)
+    {
+        if ((gaps & ~(BrokerageBalanceGaps.Cash | BrokerageBalanceGaps.Equity | BrokerageBalanceGaps.BuyingPower | BrokerageBalanceGaps.Currency)) != 0)
+            throw new InvalidDataException("The brokerage bridge supplied an unknown balance gap.");
+
+        void Describe(BrokerageBalanceGaps field, string label)
+        {
+            if (gaps.HasFlag(field))
+                issues.Add($"{source} {label} was not reported; the figure is a placeholder, not a balance.");
+        }
+
+        Describe(BrokerageBalanceGaps.Cash, "cash");
+        Describe(BrokerageBalanceGaps.Equity, "equity");
+        Describe(BrokerageBalanceGaps.BuyingPower, "buying power");
+        Describe(BrokerageBalanceGaps.Currency, "balance currency");
     }
 
     public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
@@ -158,10 +196,10 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
             RequireEndpoint(_options.ActivityEndpointTemplate, "activity"),
             externalAccountId,
             since);
-        return GetJsonAsync<BrokerageActivitySnapshotDto>(endpoint, ct);
+        return GetJsonAsync<BrokerageActivitySnapshotDto>(endpoint, ct, ActivityOptions);
     }
 
-    private async Task<T> GetJsonAsync<T>(string endpoint, CancellationToken ct)
+    private async Task<T> GetJsonAsync<T>(string endpoint, CancellationToken ct, JsonSerializerOptions? options = null)
     {
         ct.ThrowIfCancellationRequested();
         var accessToken = _options.AccessTokenProvider is { } getToken ? getToken() : _options.AccessToken;
@@ -183,7 +221,7 @@ public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        var value = await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, ct).ConfigureAwait(false);
+        var value = await JsonSerializer.DeserializeAsync<T>(stream, options ?? JsonOptions, ct).ConfigureAwait(false);
         return value ?? throw new InvalidOperationException("Robinhood read-only sync endpoint returned an empty payload.");
     }
 

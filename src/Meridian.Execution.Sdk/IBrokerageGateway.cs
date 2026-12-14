@@ -149,6 +149,10 @@ public sealed record BrokerageCapabilities
 /// </summary>
 public sealed record AccountInfo
 {
+    /// <summary>Headline figures unavailable from this read, before any numeric compatibility defaults.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BrokerageBalanceGaps Gaps { get; init; }
+
     /// <summary>Provider-reported equity at the previous regular-session close; absent means unknown.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? PreviousCloseEquity { get; init; }

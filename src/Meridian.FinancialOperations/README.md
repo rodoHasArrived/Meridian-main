@@ -691,7 +691,9 @@ retaining artifacts. Alphabetic but unknown codes such as `ZZZ` are refused, inc
 BAI2 minor-unit conversion and camt.053 amount admission.
 OFX statement currency fills only absent row currency; explicit blank or self-closing row tags
 remain invalid; mixed explicit and inherited currency rows map through the same canonical key.
-Alpaca legacy fills use the account currency verified against the snapshot identity. Position
+Alpaca statement snapshots must supply the required balance fields. The connector refuses a
+missing cash field or a flagged balance gap before constructing cash evidence. Explicit zero
+cash remains valid. Alpaca legacy fills use the account currency verified against the snapshot identity. Position
 currency must be supplied by the gateway; missing or blank row currency cannot borrow the account
 currency. Missing account currency remains a refusal. Month-end upload regressions
 in `StatementImportServiceTests` exercise these rules through the actual retention boundary.

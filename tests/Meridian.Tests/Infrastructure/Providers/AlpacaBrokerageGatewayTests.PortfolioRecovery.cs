@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Meridian.Execution.Sdk;
 using Xunit;
@@ -80,6 +81,79 @@ public sealed partial class AlpacaBrokerageGatewayTests
         snapshot.IsComplete.Should().BeFalse();
         snapshot.CompletenessIssues.Should().Contain(issue => issue.Contains("buying power"));
         snapshot.CompletenessIssues.Should().Contain(issue => issue.Contains("cash"));
+        snapshot.Balance.Gaps.Should().Be(BrokerageBalanceGaps.Cash | BrokerageBalanceGaps.Equity | BrokerageBalanceGaps.BuyingPower);
+        snapshot.Balance.ReportedCash.Should().BeNull();
+        snapshot.Balance.ReportedBuyingPower.Should().BeNull();
+        snapshot.Balance.ReportedEquity.Should().BeNull();
+        snapshot.Balance.MarginBalance.Should().BeNull();
+        snapshot.AccountSnapshot!.MarginLoan.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PortfolioSnapshot_InvalidCashAndMissingEquity_PreserveRestrictionsAndZeroBuyingPowerAfterReplay()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var sut = CreateSut(new CapturingStubHandler(_ => { }, request =>
+            request.RequestUri!.AbsolutePath == "/v2/account"
+                ? BuildJson(new
+                {
+                    id = "blocked",
+                    currency = "USD",
+                    status = "active",
+                    trading_blocked = true,
+                    account_blocked = false,
+                    cash = "invalid",
+                    maintenance_margin = "2500.50",
+                    buying_power = "0.00"
+                })
+                : BuildJson(Array.Empty<object>())));
+
+        var snapshot = await sut.GetPortfolioSnapshotAsync("blocked", timeout.Token);
+        var retained = JsonSerializer.Deserialize<BrokeragePortfolioSnapshotDto>(JsonSerializer.Serialize(snapshot))!;
+
+        retained.IsComplete.Should().BeFalse();
+        retained.Balance.Gaps.Should().Be(BrokerageBalanceGaps.Cash | BrokerageBalanceGaps.Equity);
+        retained.Balance.ReportedCash.Should().BeNull();
+        retained.Balance.ReportedEquity.Should().BeNull();
+        retained.Balance.ReportedBuyingPower.Should().Be(0m);
+        var account = retained.AccountSnapshot!;
+        account.ReportedCash.Should().BeNull();
+        account.ReportedBuyingPower.Should().Be(0m);
+        account.MarginLoan.Should().BeNull();
+        account.ExcessLiquidity.Should().BeNull("unreported equity cannot establish a margin shortfall");
+        account.MaintenanceMargin.Should().Be(2500.50m);
+        account.SourceAttributes!["transferBlockReported"].Should().Be("false");
+        account.SourceAttributes.Should().NotContainKey("accountBlockReported");
+        account.TradingBlocked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PortfolioSnapshot_ReportedZeroCashAndNegativeExcessLiquidity_RetainsBoth()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var sut = CreateSut(new CapturingStubHandler(_ => { }, request =>
+            request.RequestUri!.AbsolutePath == "/v2/account"
+                ? BuildJson(new
+                {
+                    id = "flat",
+                    currency = "USD",
+                    status = "active",
+                    trading_blocked = false,
+                    account_blocked = false,
+                    cash = "0.00",
+                    equity = "1200.25",
+                    maintenance_margin = "2500.50",
+                    buying_power = "0"
+                })
+                : BuildJson(Array.Empty<object>())));
+
+        var snapshot = await sut.GetPortfolioSnapshotAsync("flat", timeout.Token);
+
+        snapshot.Balance.Gaps.Should().Be(BrokerageBalanceGaps.None);
+        snapshot.Balance.ReportedCash.Should().Be(0m);
+        snapshot.Balance.MarginBalance.Should().Be(0m);
+        snapshot.AccountSnapshot!.MarginLoan.Should().Be(0m);
+        snapshot.AccountSnapshot.ExcessLiquidity.Should().Be(-1300.25m);
     }
 
     [Fact]

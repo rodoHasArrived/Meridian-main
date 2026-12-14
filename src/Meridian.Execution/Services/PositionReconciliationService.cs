@@ -190,9 +190,16 @@ public sealed class PositionReconciliationService
                     if (!snapshot.IsComplete)
                         accountingBreaks.Add(new(BrokerAccountingBreakCategory.UnknownActivity,
                             "IncompleteSnapshot", null, null, string.Join("; ", snapshot.CompletenessIssues ?? [])));
-                    if (Math.Abs(localAccount.Cash - snapshot.Balance.Cash) > _options.CashTolerance)
+                    if (snapshot.Balance.ReportedCash is not { } brokerCash)
+                    {
+                        coverageIssues.Add("Cash was not compared: the broker did not report a usable cash balance.");
+                        if (snapshot.IsComplete)
+                            accountingBreaks.Add(new(BrokerAccountingBreakCategory.UnknownActivity,
+                                "IncompleteSnapshot", null, null, "Broker cash coverage is missing despite the complete flag."));
+                    }
+                    else if (Math.Abs(localAccount.Cash - brokerCash) > _options.CashTolerance)
                         accountingBreaks.Add(new(BrokerAccountingBreakCategory.AmountMismatch,
-                            "Cash", localAccount.Cash, snapshot.Balance.Cash));
+                            "Cash", localAccount.Cash, brokerCash));
                     // The rich account snapshot's loan is the broker's own figure; the balance debit is the
                     // fallback. When neither shows a loan it is unknown, never a reported zero.
                     if ((snapshot.AccountSnapshot?.MarginLoan ?? snapshot.Balance.MarginBalance) is { } brokerMarginLoan)

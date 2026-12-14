@@ -25,7 +25,7 @@ public sealed partial class AlpacaBrokerageGateway
     /// UUID, which is only ever accepted as an alias.
     /// </summary>
     private async Task<(AccountInfo Account, string? ProviderAccountId)> ReadAccountAsync(
-        List<string>? completenessIssues, CancellationToken ct)
+        List<string>? completenessIssues, CancellationToken ct, Dictionary<string, string>? evidence = null)
     {
         using var client = CreateHttpClient();
         using var response = await client.GetAsync($"{BaseUrl}/v2/account", ct).ConfigureAwait(false);
@@ -56,16 +56,28 @@ public sealed partial class AlpacaBrokerageGateway
                 completenessIssues.Add("Account trading restrictions were not reported.");
         }
 
+        if (evidence is not null)
+        {
+            if (account?.AccountBlocked is null)
+                evidence["accountBlockReported"] = "false";
+            if (account?.TransfersBlocked is null)
+                evidence["transferBlockReported"] = "false";
+        }
+
         var accountNumber = NormalizeOptional(account?.AccountNumber);
         var providerAccountId = NormalizeOptional(account?.Id);
+        var cash = ParseNullableDecimal(account?.Cash);
+        var equity = ParseNullableDecimal(account?.Equity);
+        var buyingPower = ParseNullableDecimal(account?.BuyingPower);
         return (new AccountInfo
         {
             AccountId = accountNumber ?? providerAccountId ?? "unknown",
-            Equity = ParseDecimal(account?.Equity),
+            Gaps = BrokerageBalanceSnapshotDto.IdentifyGaps(cash, equity, buyingPower, account?.Currency),
+            Equity = equity ?? 0m,
             PreviousCloseEquity = ParseNullableDecimal(account?.LastEquity),
-            EquityEvidenceComplete = ParseNullableDecimal(account?.Equity).HasValue,
-            Cash = ParseDecimal(account?.Cash),
-            BuyingPower = ParseDecimal(account?.BuyingPower),
+            EquityEvidenceComplete = equity.HasValue,
+            Cash = cash ?? 0m,
+            BuyingPower = buyingPower ?? 0m,
             Currency = account?.Currency ?? string.Empty,
             Status = account?.Status ?? "unknown",
             MarginMultiplier = ParseNullableDecimal(account?.Multiplier),
@@ -89,9 +101,9 @@ public sealed partial class AlpacaBrokerageGateway
     private async Task<AccountInfo> RequireRequestedAccountAsync(
         string externalAccountId,
         CancellationToken ct,
-        List<string>? completenessIssues = null)
+        List<string>? completenessIssues = null, Dictionary<string, string>? evidence = null)
     {
-        var (account, providerAccountId) = await ReadAccountAsync(completenessIssues, ct).ConfigureAwait(false);
+        var (account, providerAccountId) = await ReadAccountAsync(completenessIssues, ct, evidence).ConfigureAwait(false);
         var requested = externalAccountId.Trim();
         if (string.Equals(account.AccountId, requested, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(account.AccountId, "unknown", StringComparison.OrdinalIgnoreCase))

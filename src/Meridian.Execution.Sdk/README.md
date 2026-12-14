@@ -82,6 +82,13 @@ retained under an older identifier is neither refused nor treated as a second ac
 entry declares such identifiers under `BrokerageExternalAccountMetadata.AccountIdAliases`. `IBrokerageOrderRecoveryGateway` reads a retained client identity without
 submitting or treating a missing broker response as permission to retry.
 
+Read adapters should set `BrokerageBalanceGaps` before converting missing monetary fields into
+compatibility decimals. Consume `ReportedCash`, `ReportedEquity`, `ReportedBuyingPower` and
+`ReportedCurrency` on both balance and account snapshots. A missing currency makes the amounts
+unusable. Set `CashTransactionsSupported` to false on execution-only activity. Adapters that can
+switch environments implement `IBrokerageSyncEnvironment` and supply matching account metadata.
+These are observation and destination constraints only. See the [operator guide](../../docs/operators/brokerage-account-sync.md).
+
 ## Shared close and lot convergence
 
 `CanonicalTaxLotAdapter` validates legacy execution lot identity, quantity, acquisition date, and basis against a supplied retained canonical lot. Symbols remain display evidence. The adapter requires matching explicit direction and does not synthesize identity or FX facts.
