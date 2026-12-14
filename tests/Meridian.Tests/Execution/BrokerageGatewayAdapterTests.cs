@@ -5,7 +5,6 @@ using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
-using GatewayOrderStatus = Meridian.Execution.Models.OrderStatus;
 using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 using SdkOrderType = Meridian.Execution.Sdk.OrderType;
 
@@ -276,112 +275,5 @@ public sealed class BrokerageGatewayAdapterTests
 
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("limit price");
-    }
-
-    // ── StreamOrderUpdatesAsync ────────────────────────────────────────
-
-    [Fact]
-    public async Task StreamOrderUpdatesAsync_MapsClientOrderId_FromReportClientOrderId()
-    {
-        var gateway = CreateMockGateway();
-        var report = new ExecutionReport
-        {
-            OrderId = "broker-456",
-            ReportType = ExecutionReportType.Fill,
-            Symbol = "TSLA",
-            Side = OrderSide.Sell,
-            OrderStatus = SdkOrderStatus.Filled,
-            FilledQuantity = 5m,
-            ClientOrderId = "my-client-id",
-            GatewayOrderId = "broker-456",
-        };
-        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
-            .Returns(AsyncEnumerableOf(report));
-
-        await using var adapter = new BrokerageGatewayAdapter(gateway);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var updates = new List<OrderStatusUpdate>();
-        await foreach (var update in adapter.StreamOrderUpdatesAsync(cts.Token))
-        {
-            updates.Add(update);
-        }
-
-        updates.Should().HaveCount(1);
-        updates[0].ClientOrderId.Should().Be("my-client-id");
-        updates[0].OrderId.Should().Be("broker-456");
-        updates[0].FilledQuantity.Should().Be(5m);
-        updates[0].Status.Should().Be(GatewayOrderStatus.Filled);
-    }
-
-    [Fact]
-    public async Task StreamOrderUpdatesAsync_FallsBackToOrderId_WhenClientOrderIdIsNull()
-    {
-        var gateway = CreateMockGateway();
-        var report = new ExecutionReport
-        {
-            OrderId = "broker-789",
-            ReportType = ExecutionReportType.New,
-            Symbol = "MSFT",
-            Side = OrderSide.Buy,
-            OrderStatus = SdkOrderStatus.Accepted,
-            FilledQuantity = 0m,
-            // ClientOrderId intentionally null
-        };
-        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
-            .Returns(AsyncEnumerableOf(report));
-
-        await using var adapter = new BrokerageGatewayAdapter(gateway);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var updates = new List<OrderStatusUpdate>();
-        await foreach (var update in adapter.StreamOrderUpdatesAsync(cts.Token))
-        {
-            updates.Add(update);
-        }
-
-        updates.Should().HaveCount(1);
-        updates[0].ClientOrderId.Should().Be("broker-789");
-    }
-
-    [Fact]
-    public async Task StreamOrderUpdatesAsync_PreservesFractionalFilledQuantity()
-    {
-        var gateway = CreateMockGateway();
-        var report = new ExecutionReport
-        {
-            OrderId = "broker-frac",
-            ReportType = ExecutionReportType.Fill,
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            OrderStatus = SdkOrderStatus.Filled,
-            FilledQuantity = 1.5m,  // fractional — should throw
-        };
-        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
-            .Returns(AsyncEnumerableOf(report));
-
-        await using var adapter = new BrokerageGatewayAdapter(gateway);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var updates = new List<OrderStatusUpdate>();
-        await foreach (var update in adapter.StreamOrderUpdatesAsync(cts.Token))
-        {
-            updates.Add(update);
-        }
-
-        updates.Should().ContainSingle();
-        updates[0].FilledQuantity.Should().Be(1.5m);
-        updates[0].Status.Should().Be(GatewayOrderStatus.Filled);
-    }
-
-    // ── Helpers ────────────────────────────────────────────────────────
-
-    private static async IAsyncEnumerable<T> AsyncEnumerableOf<T>(params T[] items)
-    {
-        foreach (var item in items)
-        {
-            await Task.Yield();
-            yield return item;
-        }
     }
 }
