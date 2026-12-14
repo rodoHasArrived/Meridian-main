@@ -12,6 +12,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Identity.Auth;
+using Meridian.Instruments.AssetOperations;
 using Meridian.Storage.AssetOperations;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
@@ -561,6 +562,43 @@ public sealed partial class WorkstationEndpointsTests
         _ = pricing.Received(1).ApproveClosePriceSetAsync(Arg.Is<ApproveSecurityClosePriceSetRequest>(request =>
             request.Reviewer == "reviewer-session" && request.SnapshotId == snapshotId), Arg.Any<CancellationToken>());
         pricing.ReceivedCalls().Should().HaveCount(1 + 1, "no calls beyond those verified above are expected");
+    }
+
+    [Fact]
+    public async Task AccountOversight_PreviewUsesOnlyScopedRetainedInputs()
+    {
+        var bookId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var request = OversightForecastRequest(bookId, accountId);
+        var scope = request.Scope;
+        var hash = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8("synthetic");
+        var observation = new AccountCashProvenanceDto("Bank", "row", hash, AccountCashEvidenceRole.Observation,
+            new("id", "https://example.test/row", hash, "Bank", "row", "Accepted", "reviewer",
+                OversightObservedAt.AddHours(-2), OversightDate, 1, OversightObservedAt.AddHours(-1),
+                "retainer", "AccountCash", scope.AccountId));
+        var baseline = AccountCashForecastEngine.Build(request with
+        {
+            CalculationVersion = AccountCashForecastEngine.NativeEngineVersion,
+            OpeningCash = new(scope.AccountId, scope.BookId, OversightDate, 100m, "USD", true, observation),
+            Flows = [new("due", "v1", scope.AccountId, scope.BookId, AccountCashFlowStatus.Expected,
+                "Coupon", -120m, "USD", OversightDate, OversightDate, OversightDate.AddDays(-1),
+                observation with { Role = AccountCashEvidenceRole.Projection })]
+        });
+        var forecasts = Substitute.For<IAccountCashForecastService>();
+        forecasts.GetAsync(scope, baseline.SnapshotId, Arg.Any<CancellationToken>()).Returns(baseline);
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(forecasts);
+        }, currentUserPermissions: UserPermission.ViewLedgerReports, mapLedgerApi: true);
+        using var response = await app.GetTestClient().PostAsJsonAsync(
+            OversightBaseRoute(bookId, accountId) + "/cash-forecasts/" + baseline.SnapshotId + "?tenantId=forged",
+            new[] { new AccountCashTimingDto("due", OversightDate) });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await response.Content.ReadFromJsonAsync<AccountFundingPreviewDto>(OversightResponseJsonOptions);
+        preview!.SnapshotId.Should().Be(baseline.SnapshotId);
+        preview.CurrencyLadders.Single().Liquidity!.AdditionalFundingRequired.Should().Be(20m);
+        forecasts.ReceivedCalls().Should().ContainSingle();
     }
 
     [Fact]

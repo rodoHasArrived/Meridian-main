@@ -9,6 +9,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Identity.Auth;
+using Meridian.Instruments.AssetOperations;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.AssetOperations;
 using Meridian.Ui.Shared.Evidence;
@@ -199,6 +200,19 @@ public static partial class LedgerEndpoints
                 return Results.Json(await service.GetHistoryAsync(scope.ForecastScope, context.RequestAborted)
                     .ConfigureAwait(false), jsonOptions);
             }).ConfigureAwait(false)).WithName("ListLedgerAccountCashForecasts"));
+
+        OversightRead(app.MapPost(UiApiRoutes.LedgerAccountCashForecast, async (
+            Guid ledgerBookId, Guid accountId, string snapshotId, AccountCashTimingDto[] assumptions, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var service = context.RequestServices.GetService<IAccountCashForecastService>();
+                if (service is null)
+                    return OversightUnavailable("Account cash forecasts are not configured.");
+                var retained = await service.GetAsync(scope.ForecastScope, snapshotId, context.RequestAborted).ConfigureAwait(false);
+                if (retained is null)
+                    return Results.NotFound();
+                return Results.Json(AccountCashForecastEngine.Preview(retained, assumptions, context.RequestAborted), jsonOptions);
+            }).ConfigureAwait(false)).WithName("PreviewLedgerAccountFunding"));
 
         OversightRead(app.MapGet(UiApiRoutes.LedgerAccountCashForecast, async (
             Guid ledgerBookId, Guid accountId, string snapshotId, HttpContext context) =>

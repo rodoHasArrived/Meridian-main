@@ -1,11 +1,11 @@
 {
-  "total_files": 1175,
+  "total_files": 1176,
   "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:5e3460747d2247471f3bab7c77d7de3cd0f85dfa3459f8a8f0be53bf7cb178a1",
+  "signal_digest": "sha256:d90b98c396ae13b5a60ead21b032954a96d8bcf2b48bfdc310048f710a38b4e5",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3385,6 +3385,13 @@
     },
     {
       "path": "docs/generated/database/contracts/asset-operations-contracts-page-02.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/generated/database/contracts/asset-operations-contracts-page-03.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
