@@ -28,6 +28,32 @@ test("default accounting screenshots use the typed payload without a JSON copy",
   resolver.assertNoUnexpectedRequests();
 });
 
+test("default Portfolio captures carry a consistent marked book independent of the brokerage household", async () => {
+  const fixtures = JSON.parse(await readFile(path.join(repoRoot, "scripts/dev/web-screenshot-fixtures.json"), "utf8"));
+  const resolver = createScreenshotApiResolver(source.module, fixtures.routes, { strict: true });
+  const book = resolver.resolve("/api/workstation/portfolio").body;
+  // 38 AAPL at 188.40 (cost 142.20) and 120 VTI at 254.50 (cost 205.00).
+  assert.deepEqual(book.positions.map(row => [row.symbol, row.marketValue]), [
+    ["AAPL", "7159.20"], ["VTI", "30540.00"]
+  ]);
+  const expected = [
+    ["portfolio-total-exposure", "GrossMarketValue", "37699.20"],
+    ["portfolio-unrealized-pnl", "MarkedPnl", "7695.60"],
+    ["portfolio-cash", "Cash", "87500.00"],
+    ["portfolio-value", "BookValue", "125199.20"]
+  ];
+  for (const [id, basis, amount] of expected) {
+    const cards = book.metrics.filter(metric => metric.id === id);
+    assert.equal(cards.length, 1, id);
+    const value = cards[0].financialValue;
+    assert.equal(value?.exactValue, amount, id);
+    assert.equal(value.currency, "USD");
+    assert.equal(value.basis, basis);
+    assert.equal(value.availability, "Complete");
+  }
+  resolver.assertNoUnexpectedRequests();
+});
+
 test("the shared accounting payload retains the approval inbox capture's populated queue", async () => {
   const routeConfig = JSON.parse(await readFile(path.join(repoRoot, "scripts/dev/web-screenshot-routes.json"), "utf8"));
   const capture = routeConfig.captures.find((item) => item.path === "/accounting/approvals/inbox");

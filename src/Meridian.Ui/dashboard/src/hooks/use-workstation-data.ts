@@ -106,6 +106,8 @@ interface RefreshEntry {
   key: RefreshDataKey;
   category: RefreshCategory;
   workspaceKeys?: WorkspaceKey[];
+  /** Other workspaces that need this read immediately but do not own its errors. */
+  alsoLoadFor?: WorkspaceKey[];
   /**
    * For an account-scoped figure payload: the fund account the request asks for (null for every
    * account). Recorded with the payload when it loads, so its figures name the account they
@@ -411,10 +413,11 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     }
 
     const deferredLoadedAt = new Date().toISOString();
+    // Full refresh already cleared prior errors. A deferred sibling (e.g. brokerage
+    // coverage) must not erase a failed primary read for the same workspace.
     const deferredPublished = token.safeSetState(setState, (current) => mergeRefreshSettlements(current, deferredResults, {
       loading: false,
-      loadedAt: deferredLoadedAt,
-      replaceErrorsFor: getWorkspaceKeysForEntries(deferredEntries)
+      loadedAt: deferredLoadedAt
     }));
     if (deferredPublished) {
       markRefreshEntriesLoaded(deferredResults, lastLoadedAtRef.current);
@@ -861,7 +864,8 @@ function createRefreshEntries(
     {
       key: "portfolio",
       category: "workspace",
-      workspaceKeys: ["portfolio", "trading", "settings"],
+      workspaceKeys: ["portfolio"],
+      alsoLoadFor: ["trading", "settings"],
       figureScope: portfolioAccountId,
       start: (requestOptions) => getPortfolioWorkspace({ ...requestOptions, fundAccountId: portfolioAccountId })
     },
@@ -920,6 +924,7 @@ function selectPrimaryRefreshEntries(entries: RefreshEntry[], activeWorkspace: W
     entry.category === "bootstrap"
     || entry.category === "workflow"
     || entry.workspaceKeys?.includes(activeWorkspace) === true
+    || entry.alsoLoadFor?.includes(activeWorkspace) === true
   ));
 }
 

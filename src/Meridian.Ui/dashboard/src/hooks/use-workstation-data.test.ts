@@ -419,6 +419,26 @@ describe("useWorkstationData", () => {
     }
   );
 
+  it.each(["trading", "settings"] as const)(
+    "attributes an invalid Portfolio account to Portfolio alone on %s, including after deferred reads",
+    async activeWorkspace => {
+      const message = "Select a valid fund account before loading Portfolio.";
+      vi.mocked(api.getPortfolioWorkspace).mockRejectedValueOnce(new Error(message));
+      const { result } = renderHook(() => useWorkstationData({
+        activeWorkspace,
+        workflowSummaryScope: { hasOperatingContext: true, fundAccountId: "rh-fund-roth" }
+      }));
+
+      expect(api.getPortfolioWorkspace).toHaveBeenCalledWith(expect.objectContaining({ fundAccountId: "rh-fund-roth" }));
+      await act(() => resolveRefreshBatch(0, "loaded"));
+      expect(result.current.refreshStatus.phase).toBe("partial");
+      expect(result.current.trading).toEqual({ marker: "loaded trading" });
+      expect(result.current.portfolio).toBeNull();
+      expect(result.current.workspaceErrors).toEqual({ portfolio: message });
+      expect(result.current.figureSourcesStale).toEqual(["portfolio"]);
+    }
+  );
+
   it("refreshes both canonical brokerage status entries after Settings mutations", async () => {
     const { result } = renderHook(() => useWorkstationData({ activeWorkspace: "settings" }));
 
