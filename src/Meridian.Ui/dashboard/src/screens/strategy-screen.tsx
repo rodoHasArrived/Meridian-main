@@ -4,7 +4,7 @@ import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-s
 import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
-import { RunReviewSourceList, useRunReviewNavigation } from "./strategy-screen.review-sources";
+import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
@@ -282,8 +282,11 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
   const routeCopy = strategyRouteViewCopy[routeView];
   const showLab = routeView === "lab";
   const showRuns = routeView === "promotions";
+  const comparisonResults = useRef<HTMLDivElement>(null);
+  const comparisonLink = useRef<HTMLButtonElement>(null);
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   useRunReviewNavigation(search, showRuns, vm.runs, vm.openRunDetailById);
+  useRunComparisonNavigation(search, showRuns, vm.compareLinkedRuns);
   const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [
@@ -436,7 +439,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
     },
     {
       id: "net-pnl",
-      label: "Net P&L",
+      label: "Net P&L amount",
       align: "right",
       className: "font-mono",
       render: (row) => <span className={comparisonValueToneClass[row.netPnlTone]}>{row.netPnlText}</span>
@@ -450,7 +453,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
     },
     {
       id: "drawdown",
-      label: "Drawdown",
+      label: "Max drawdown amount",
       align: "right",
       className: "font-mono",
       render: (row) => <span className={comparisonValueToneClass[row.maxDrawdownTone]}>{row.maxDrawdownText}</span>
@@ -582,7 +585,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
         <CardContent className="space-y-4">
           {showRuns ? (
           <>
-          <RunCompareTray selectedRuns={vm.selectedRuns} notice={vm.selectionNotice} onRemove={vm.toggleRun} onClear={vm.clearRunSelection} />
+          <RunCompareTray selectedRuns={vm.comparisonSelection} notice={vm.selectionNotice} onRemove={vm.toggleRun} onClear={vm.clearRunSelection} />
           <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-secondary/25 px-4 py-3 md:flex-row md:items-center md:justify-between">
             <div>
               <div className="eyebrow-label">Selection</div>
@@ -620,6 +623,11 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               >
                 {vm.compareCommand.label}
               </Button>
+              {vm.showComparisonPanel && (
+                <Button ref={comparisonLink} variant="secondary" onClick={() => comparisonResults.current?.focus()}>
+                  Inspect comparison
+                </Button>
+              )}
               <Button
                 variant="outline"
                 onClick={() => void vm.diffSelectedRuns()}
@@ -894,15 +902,21 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       {vm.showComparisonPanel && (
         <Card>
           <CardHeader>
-            <CardTitle>Run comparison</CardTitle>
-            <CardDescription>Shared comparison evidence returned by the workstation API.</CardDescription>
+            <div ref={comparisonResults} tabIndex={-1} role="group" aria-label="Run comparison" className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>Run comparison</CardTitle>
+              {showRuns && <Button variant="outline" size="sm" onClick={() => comparisonLink.current?.focus()}>Back to selection</Button>}
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
             <RunComparisonOverlayCharts overlay={vm.comparisonOverlay} loading={vm.comparisonCurvesLoading} />
+            <div>
+              <h3 className="text-sm font-semibold">Reported full-run metrics</h3>
+              <p className="text-xs text-muted-foreground">Drawdown and net P&amp;L are amounts in each run’s own units. Currency is unspecified. Avoid comparing amounts across denominations.</p>
+            </div>
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
               <TableWorkbench workbenchId="strategy-comparison"
                 columns={tableColumnsWithExport(comparisonColumns, { strategy: row => row.strategyName, mode: row => row.modeText, status: row => row.statusText, "net-pnl": row => row.netPnlText, return: row => row.totalReturnText, drawdown: row => row.maxDrawdownText, sharpe: row => row.sharpeRatioText, fills: row => row.fillCountText })}
-                sourceDescription="Retained comparison for the explicitly selected run set; values preserve source units."
+                sourceDescription="Full-run metrics. Drawdown and net P&L use run units. Currency unspecified."
                 completePopulation
                 rows={vm.comparisonTable.rows}
                 getRowId={(row) => row.runId}

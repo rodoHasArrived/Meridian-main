@@ -2,11 +2,35 @@
 
 # `security-master-contracts` data objects - page 9 of 9
 
-Objects 641-666 of 666. References crossing pages remain available in the dependency manifest.
+Objects 641-670 of 670. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowScenario["StructuredCashFlowScenario"] {
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowScenarios["StructuredCashFlowScenarios"] {
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEntry["StructuredCashFlowScheduleEntry"] {
+        +DateOnly? AccrualEnd
+        +DateOnly? AccrualStart
+        +decimal Factor
+        +decimal InterestAmount
+        +DateOnly? InterestMeasuredFrom
+        +DateOnly? InterestMeasuredTo
+        +IReadOnlyList~StructuredCashFlowInterestSegment~? InterestSegments
+        +DateTimeOffset PeriodDate
+        +decimal PrincipalAmount
+        +Meridian_Contracts_FixedIncome_BondFloatingRateEvidence? RateEvidence
+        +int RowVersion
+        +DateOnly? UnadjustedEnd
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEvidence["StructuredCashFlowScheduleEvidence"] {
+        +IReadOnlyList~StructuredCashFlowCalendarEvidence~ Calendars
+        +IReadOnlyList~StructuredCashFlowCoverageGap~ CoverageGaps
+        +string DeclaredMappingVersion
+        +string KernelVersion
+    }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowSourceKind["StructuredCashFlowSourceKind"] {
     }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowStaleness["StructuredCashFlowStaleness"] {

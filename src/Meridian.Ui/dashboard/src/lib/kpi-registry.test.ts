@@ -13,6 +13,14 @@ function portfolio(positions: Partial<TradingPosition>[], metrics: PortfolioWork
   };
 }
 
+function amount(exactValue: string, currency: string | null = "USD", unrealized = false): PortfolioWorkspaceResponse["metrics"][number] {
+  return {
+    id: unrealized ? "portfolio-unrealized-pnl" : "portfolio-total-exposure",
+    label: "Retained amount", value: "$1.25M", tone: "default", delta: "",
+    financialValue: { exactValue, currency, availability: "Complete", basis: unrealized ? "MarkedPnl" : "GrossMarketValue" }
+  };
+}
+
 function retained(overrides: Partial<FinancialRecordExplorerDto> = {}): FinancialRecordExplorerDto {
   return {
     explorerId: "portfolio", isBlocked: false, blockedReason: "", scopeItems: [{ label: "Run ID", value: "run-42", tone: "Default" }],
@@ -33,27 +41,48 @@ describe("KPI registry ownership and financial meaning", () => {
     expect(resolveKpi("portfolio.total-exposure", models).status).toBe("unavailable");
   });
 
-  it("distinguishes an empty live model from an unavailable one without inventing a currency", () => {
-    expect(resolveKpi("portfolio.open-positions", { portfolio: portfolio([]) }).value).toBe("0");
-    expect(resolveKpi("portfolio.total-exposure", { portfolio: portfolio([]) })).toMatchObject({ value: "—", status: "empty", currency: null });
+  it("distinguishes a verified empty live model from an unavailable book", () => {
+    const empty = amount("0.00");
+    empty.financialValue = { ...empty.financialValue!, coveredCount: 0, totalCount: 0 };
+    const models = { portfolio: portfolio([], [empty]) };
+    expect(resolveKpi("portfolio.open-positions", models).value).toBe("0");
+    expect(resolveKpi("portfolio.total-exposure", models)).toMatchObject({ value: "$0.00", delta: "No open positions" });
     expect(resolveKpi("portfolio.total-exposure", {})).toMatchObject({ value: "Unavailable", status: "unavailable" });
+    const denied = portfolio([], [{ ...empty, id: "portfolio-open-positions", financialValue: { availability: "Unavailable", basis: "PositionCount" } }]);
+    expect(resolveKpi("portfolio.open-positions", { portfolio: denied }).status).toBe("unavailable");
   });
 
-  it("computes gross exposure with shorts without parsing binary floating point", () => {
-    const models = { portfolio: portfolio([{ exposure: "$0.10" }, { side: "Short", exposure: "-$0.20" }]) };
-    expect(resolveKpi("portfolio.total-exposure", models)).toMatchObject({ value: "$0.30", currency: "USD" });
-    expect(JSON.parse(resolveKpi("portfolio.total-exposure", models).canonicalValue).value).toBe("0.3");
+  it("does not recalculate gross exposure from abbreviated values or a filtered table", () => {
+    const models = { portfolio: portfolio([{ exposure: "$1.25M" }, { side: "Short", exposure: "-$25K" }], [amount("1275000.00")]) };
+    const before = resolveKpi("portfolio.total-exposure", models);
+    expect(before).toMatchObject({ value: "$1,275,000.00", currency: "USD" });
+    expect(JSON.parse(before.canonicalValue).value).toBe("1275000.00");
+    models.portfolio.positions.pop();
+    expect(resolveKpi("portfolio.total-exposure", models)).toEqual(before);
   });
 
-  it("retains exact large and fractional monetary inputs", () => {
-    const models = { portfolio: portfolio([{ exposure: "USD 9007199254740993.0001" }, { exposure: "$0.0002" }]) };
+  it("retains exact large and fractional monetary inputs, including observations above Number.MAX_SAFE_INTEGER", () => {
+    const models = { portfolio: portfolio([{}], [amount("9007199254740993.0003")]) };
     expect(resolveKpi("portfolio.total-exposure", models).value).toBe("$9,007,199,254,740,993.0003");
   });
 
-  it("sums unrealized P&L with its sign and normalizes negative zero", () => {
-    const models = { portfolio: portfolio([{ unrealizedPnl: "-$12.30" }, { unrealizedPnl: "+$2.10" }]) };
+  it("preserves signed unrealized P&L and normalizes negative zero", () => {
+    const models = { portfolio: portfolio([{}], [amount("-10.20", "USD", true)]) };
     expect(resolveKpi("portfolio.unrealized-pnl", models)).toMatchObject({ value: "-$10.20", tone: "danger" });
-    expect(resolveKpi("portfolio.unrealized-pnl", { portfolio: portfolio([{ unrealizedPnl: "-$0.00" }]) }).value).toBe("+$0");
+    expect(resolveKpi("portfolio.unrealized-pnl", { portfolio: portfolio([{}], [amount("-0.00", "USD", true)]) }).value).toBe("$0.00");
+  });
+
+  it("retains source coverage and time for stale partial values and removes the amount outside its scope", () => {
+    const metric = amount("90");
+    metric.financialValue = { ...metric.financialValue!, availability: "Stale", coveredCount: 1, totalCount: 2, observedAtUtc: "2026-06-01T20:00:00Z" };
+    const model = { portfolio: portfolio([{}, {}], [metric]) };
+    expect(resolveKpi("portfolio.total-exposure", model)).toMatchObject({
+      value: "$90.00", freshness: "stale", delta: "1 of 2 holdings valued · Stale · observed 2026-06-01T20:00:00Z"
+    });
+    const denied = resolveKpi("portfolio.total-exposure", model, { account: "other" });
+    expect(denied.status).toBe("unavailable");
+    expect(denied.financialValue).toBeNull();
+    expect(JSON.parse(denied.canonicalValue).value).toBeNull();
   });
 
   it.each(["7159", "Unavailable", "$1,23", "$1.2.3", "NaN", "USD $20", "($-20)", "-USD -20"])("does not invent denomination or accept invalid amount %s", (value) => {
@@ -63,20 +92,24 @@ describe("KPI registry ownership and financial meaning", () => {
   it("rejects partial sums when one holding lacks a value or currency", () => {
     const result = resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "$7,159" }, { exposure: "500" }]) });
     expect(result).toMatchObject({ value: "Unavailable", status: "unavailable", currency: null });
-    expect(result.delta).toContain("every holding");
+    expect(result.delta).toContain("Exact portfolio value unavailable");
   });
 
-  it("refuses mixed currencies and does not perform implicit FX conversion", () => {
-    const result = resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "$100" }, { exposure: "EUR 100" }]) });
-    expect(result.value).toBe("Unavailable");
-    expect(result.delta).toContain("Mixed currencies");
-    expect(resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "EUR 100" }, { exposure: "€1.50" }]) }).value).toBe("€101.50");
+  it("refuses to infer an aggregate from currency labels, including a single legacy currency", () => {
+    for (const second of ["EUR 100", "$100"]) {
+      const model = portfolio([{ exposure: "$100" }, { exposure: second }]);
+      expect(resolveKpi("portfolio.total-exposure", { portfolio: model }).status).toBe("unavailable");
+    }
   });
 
-  it("honors supplied holding currency without silently changing it to USD", () => {
-    expect(resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "$100", currency: "CAD" }, { exposure: "25", currency: "CAD" }]) })).toMatchObject({ value: "CAD 125", currency: "CAD" });
-    expect(resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "USD 100", currency: "CAD" }]) }).status).toBe("unavailable");
-    expect(resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "$100", currency: "CAD" }, { exposure: "$25", currency: "USD" }]) }).status).toBe("unavailable");
+  it("honors supplied currencies, flags missing currency and rejects ambiguous or mismatched metrics", () => {
+    const cad = amount("125", "CAD");
+    const read = (...metrics: PortfolioWorkspaceResponse["metrics"]) =>
+      resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "$0" }], metrics) });
+    expect(read(cad)).toMatchObject({ value: "125.00 CAD", currency: "CAD" });
+    expect(read(amount("10", null)).value).toBe("10 · Currency unavailable");
+    expect(read(cad, amount("90")).status).toBe("unavailable");
+    expect(read({ ...cad, financialValue: { ...cad.financialValue!, basis: "NetMarketValue" } }).status).toBe("unavailable");
   });
 
   it("never uses another monetary headline to fill absent portfolio cash", () => {
@@ -85,8 +118,8 @@ describe("KPI registry ownership and financial meaning", () => {
   });
 
   it("keeps retained market value separate from live exposure with the actual retained run", () => {
-    const models = { portfolio: portfolio([{ exposure: "$37,699" }]), portfolioExplorer: retained() };
-    expect(resolveKpi("portfolio.total-exposure", models).value).toBe("$37,699");
+    const models = { portfolio: portfolio([{ exposure: "$37,699" }], [amount("37699")]), portfolioExplorer: retained() };
+    expect(resolveKpi("portfolio.total-exposure", models).value).toBe("$37,699.00");
     const result = resolveKpi("portfolio.retained-market-value", models);
     expect(result).toMatchObject({ value: "$25,587", label: "Market value" });
     expect(JSON.parse(result.scope)).toMatchObject({ source: "retained-records", run: "run-42", account: null });
@@ -107,6 +140,26 @@ describe("KPI registry ownership and financial meaning", () => {
     expect(JSON.parse(resolveKpi("portfolio.open-positions", models).scope)).toEqual({ account: "all", source: "live-holdings" });
     expect(resolveKpi("portfolio.open-positions", models, { account: "PAPER-2" }).status).toBe("unavailable");
     expect(resolveKpi("portfolio.open-positions", models, { run: "run-42" }).status).toBe("unavailable");
+  });
+
+  it("binds portfolio figures to the loaded account and masks its visible reference", () => {
+    const account = "d60d538d-49bf-4412-b910-fc04a8794321";
+    const models = { portfolio: { ...portfolio([{}], [amount("100")]), fundAccountId: account } };
+    const exact = resolveKpi("portfolio.total-exposure", models, { account });
+    expect(exact).toMatchObject({ value: "$100.00", population: "Live holdings · account …4321" });
+    expect(resolveKpi("portfolio.cash", models).population).toBe(exact.population);
+    expect(resolveKpi("portfolio.open-positions", models, { account: "all" }).status).toBe("unavailable");
+  });
+
+  it("uses the same exact Trading and Portfolio evidence even if the old display suggests USD", () => {
+    const cash = { ...amount("1250000", "EUR"), id: "trading-cash" };
+    cash.financialValue!.basis = "Cash";
+    const model = { trading: { metrics: [cash] } } as KpiReadModels;
+    expect(resolveKpi("trading.cash", model)).toMatchObject({ value: "1,250,000.00 EUR", currency: "EUR" });
+    cash.financialValue!.currency = null;
+    expect(resolveKpi("trading.cash", model)).toMatchObject({ value: "1,250,000 · Currency unavailable", currency: null });
+    cash.financialValue!.basis = "BookValue";
+    expect(resolveKpi("trading.cash", model).status).toBe("unavailable");
   });
 
   it("selects only registered IDs and never shows a legacy total-runs card the server does not send", () => {
@@ -149,7 +202,7 @@ describe("KPI registry ownership and financial meaning", () => {
   it("uses shared cross-screen definitions for providers, open orders and open breaks", () => {
     const models = {
       crossScreenCounts: { asOf: "2026-11-14T12:00:00Z", providers: { healthy: 3, total: 4, definition: "Healthy status" }, openOrders: { count: 7, definition: "Open order manager rows" }, openBreaks: { count: 2, definition: "Unresolved breaks" } },
-      overview: { providersOnline: 9, providersTotal: 9 }, trading: { openOrders: [{}] }, data: { providers: [{ status: "Healthy" }] },
+      overview: { providersOnline: 9, providersTotal: 9 }, trading: { openOrders: [{ orderId: "order-1" }], fills: [] }, data: { providers: [{ status: "Healthy" }] },
       accounting: { workspace: { openBreaks: 10 }, breakQueue: [], metrics: [{ id: "breaks", value: "10", label: "Open breaks", tone: "warning", delta: "2 new since your last visit" }] }
     } as unknown as KpiReadModels;
     expect(resolveKpi("system.providers-online", models).value).toBe("3 of 4 providers");
@@ -160,6 +213,10 @@ describe("KPI registry ownership and financial meaning", () => {
     const withheld = { ...models, crossScreenCounts: { ...models.crossScreenCounts, providers: null } } as unknown as KpiReadModels;
     expect(resolveKpi("data.providers-healthy", withheld)).toMatchObject({ value: "1 of 1 provider", population: "Providers visible to you" });
     expect(resolveKpi("trading.open-orders", models).value).toBe("1");
+    const missingOrders = { ...models.trading!, ordersAvailable: false, openOrders: [] };
+    expect(resolveKpi("trading.open-orders", { trading: missingOrders }).status).toBe("unavailable");
+    expect(resolveKpi("trading.open-orders", { ...models, trading: missingOrders }).value).toBe("7");
+    expect(resolveKpi("trading.open-orders", { trading: { ...missingOrders, ordersAvailable: true } }).value).toBe("0");
     expect(resolveKpi("accounting.open-breaks", models)).toMatchObject({ value: "10", delta: "2 new since your last visit" });
   });
 
@@ -170,8 +227,8 @@ describe("KPI registry ownership and financial meaning", () => {
   });
 
   it("publishes canonical observations from the exact rendered resolution", () => {
-    const result = resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "$37,699" }]) });
-    expect(kpiAttributes(result)).toEqual({ "data-kpi-id": result.id, "data-kpi-scope": result.scope, "data-kpi-value": result.canonicalValue, "data-kpi-display": "$37,699", "data-kpi-population": "Live holdings · all accounts" });
+    const result = resolveKpi("portfolio.total-exposure", { portfolio: portfolio([{ exposure: "$37,699" }], [amount("37699")]) });
+    expect(kpiAttributes(result)).toEqual({ "data-kpi-id": result.id, "data-kpi-scope": result.scope, "data-kpi-value": result.canonicalValue, "data-kpi-display": "$37,699.00", "data-kpi-population": "Live holdings · all accounts" });
     expect(Object.values(KPI_REGISTRY).every((definition) => definition.owner && definition.computation && definition.scopeDimensions.length && definition.currencyRule)).toBe(true);
     // Every registered figure states what it counts; none is left to the page.
     expect(Object.keys(KPI_DEFINITIONS).sort()).toEqual(Object.keys(KPI_REGISTRY).sort());

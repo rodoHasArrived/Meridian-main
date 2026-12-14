@@ -42,7 +42,16 @@ public sealed record SetupAssistantEvidence(
     string? MarketDataSource,
     SetupBrokerageEvidence? Brokerage,
     SetupProviderEvidence? MarketDataProvider = null,
-    SetupProviderEvidence? BrokerageProvider = null);
+    SetupProviderEvidence? BrokerageProvider = null,
+    string EvaluatedBy = SetupAssistantPlanner.HostEvaluator)
+{
+    /// <summary>
+    /// True when the evidence was gathered by the offline command-line assessment rather than a
+    /// running host: runtime checks the host performs (workstation bundle, database connectivity
+    /// and schema, provider connections) were not observed and must stay unverified.
+    /// </summary>
+    public bool IsOffline => string.Equals(EvaluatedBy, SetupAssistantPlanner.OfflineEvaluator, StringComparison.Ordinal);
+}
 
 /// <summary>Personal, secret-free setup progress for one operator.</summary>
 public sealed record SetupAssistantProgress(
@@ -67,6 +76,26 @@ public static class SetupAssistantPlanner
     public const string DatabaseDocumentation = "docs/reference/environment-variables.md";
     public const string LiveExecutionDocumentation = "docs/operations/live-execution-controls.md";
     public const string ProviderDocumentation = "docs/operators/provider-credentials.md";
+
+    /// <summary>Evidence gathered by the running Meridian host.</summary>
+    public const string HostEvaluator = "host";
+
+    /// <summary>
+    /// Evidence gathered by <c>--setup-readiness</c> on this machine without a running host. It can
+    /// read configuration and the data directory, but never observes runtime checks.
+    /// </summary>
+    public const string OfflineEvaluator = "offline-cli";
+
+    /// <summary>
+    /// The operator-facing label of a Setup Assistant capability, or null when no capability has
+    /// that id. Lets other surfaces (feature switches, the CLI) name the readiness a feature
+    /// depends on without evaluating it.
+    /// </summary>
+    public static string? GetCapabilityLabel(string? capabilityId) =>
+        string.IsNullOrWhiteSpace(capabilityId)
+            ? null
+            : CapabilityCatalog.FirstOrDefault(definition =>
+                string.Equals(definition.Id, capabilityId.Trim(), StringComparison.Ordinal))?.Label;
 
     private sealed record PrerequisiteDefinition(
         string Id,
@@ -166,6 +195,17 @@ public static class SetupAssistantPlanner
 
     public static IReadOnlyList<SetupProfileDto> Profiles => ProfileCatalog;
 
+    /// <summary>Every capability id the planner evaluates, in catalog order.</summary>
+    public static IReadOnlyList<string> CapabilityIds { get; } = CapabilityCatalog.Select(capability => capability.Id).ToArray();
+
+    /// <summary>Capabilities that list <paramref name="prerequisiteId"/> as a required or optional prerequisite, in catalog order.</summary>
+    public static IReadOnlyList<string> CapabilitiesRequiring(string prerequisiteId) =>
+        CapabilityCatalog
+            .Where(capability => capability.Required.Contains(prerequisiteId, StringComparer.OrdinalIgnoreCase)
+                || capability.Optional.Contains(prerequisiteId, StringComparer.OrdinalIgnoreCase))
+            .Select(capability => capability.Id)
+            .ToArray();
+
     public static bool IsKnownProfile(string id) =>
         ProfileCatalog.Any(profile => profile.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
@@ -207,7 +247,7 @@ public static class SetupAssistantPlanner
 
         return new SetupAssistantPlanDto(
             evaluatedAtUtc,
-            "host",
+            evidence.EvaluatedBy,
             progress.ProfileId,
             progress.AdditionalCapabilityIds,
             evidence.Environment,
@@ -237,10 +277,16 @@ public static class SetupAssistantPlanner
     {
         var notices = new List<string>
         {
-            "Readiness is evaluated by the Meridian host each time this page loads. Saving a setting does not mark it ready; only host evidence does.",
+            evidence.IsOffline
+                ? "Readiness is evaluated each time this assessment runs. Saving a setting does not mark it ready; only evidence does."
+                : "Readiness is evaluated by the Meridian host each time this page loads. Saving a setting does not mark it ready; only host evidence does.",
             "Setup never creates, migrates, or resets databases, and never grants trading authority."
         };
-        if (evidence.LifecycleChecks is null)
+        if (evidence.IsOffline)
+        {
+            notices.Add("Evaluated from this machine's configuration without a running host. The workstation bundle, database connectivity and schema, and provider connections are verified only by the running host, so they are shown as unverified here.");
+        }
+        else if (evidence.LifecycleChecks is null)
         {
             notices.Add($"Host readiness checks could not be read ({evidence.LifecycleUnavailableReason ?? "unavailable"}). Affected prerequisites are shown as unverified.");
         }
@@ -281,16 +327,22 @@ public static class SetupAssistantPlanner
 
     private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateConfigurationFile(SetupAssistantEvidence evidence)
     {
+        // An absent file is a fresh installation running on built-in defaults: something to
+        // configure, not a broken dependency. The host's own check fails for the same reason, so
+        // the direct fact wins over the check's "unavailable" wording.
+        if (!evidence.Environment.ConfigurationFileExists)
+        {
+            return (SetupPrerequisiteStatus.NotConfigured,
+                $"No configuration file exists at {evidence.Environment.ConfigurationPath}; Meridian is using built-in defaults.",
+                ConfigurationFileRemediation(evidence));
+        }
+
         if (evidence.LifecycleChecks?.TryGetValue("configuration", out var check) == true && check.Status != LifecycleCheckStatus.Passing)
         {
             return (MapLifecycle(check.Status), check.Message, ConfigurationFileRemediation(evidence));
         }
 
-        return evidence.Environment.ConfigurationFileExists
-            ? (SetupPrerequisiteStatus.Satisfied, $"Configuration loaded from {evidence.Environment.ConfigurationPath}.", null)
-            : (SetupPrerequisiteStatus.NotConfigured,
-                $"No configuration file exists at {evidence.Environment.ConfigurationPath}; the host is running on built-in defaults.",
-                ConfigurationFileRemediation(evidence));
+        return (SetupPrerequisiteStatus.Satisfied, $"Configuration loaded from {evidence.Environment.ConfigurationPath}.", null);
     }
 
     private static SetupRemediationDto ConfigurationFileRemediation(SetupAssistantEvidence evidence) =>
@@ -303,6 +355,25 @@ public static class SetupAssistantPlanner
         var remediation = Remediate(
             "Point DataRoot at an existing, writable directory with free space. Changing DataRoot does not move data already stored under the previous directory.",
             "Open Diagnostics", "/settings/diagnostics", ["DataRoot"], requiresRestart: true, null);
+
+        // The host's data-root check measures the directory the running host was composed with.
+        // After a saved DataRoot change that check still describes the old directory, so it cannot
+        // verify the saved one until the host restarts.
+        if (evidence.Environment.DataRootChangePendingRestart)
+        {
+            return (SetupPrerequisiteStatus.ConfiguredUnverified,
+                $"DataRoot is saved as {evidence.Environment.DataRoot}, but the running host still uses {evidence.Environment.EffectiveDataRoot} until it restarts. Data under the old directory was not moved.",
+                Remediate(
+                    "Restart the Meridian host to start using the saved data directory, then recheck readiness.",
+                    null, null, ["DataRoot"], requiresRestart: true, null));
+        }
+
+        if (evidence.Environment.DataRootAccessDenied)
+        {
+            return (SetupPrerequisiteStatus.Invalid,
+                $"Data directory {evidence.Environment.DataRoot} exists, but Meridian cannot list it. Grant the account running the host read and write access.",
+                remediation);
+        }
 
         if (evidence.LifecycleChecks?.TryGetValue("data-root", out var check) == true)
         {
@@ -333,7 +404,11 @@ public static class SetupAssistantPlanner
 
         if (!evidence.LifecycleChecks.TryGetValue(checkId, out var check))
         {
-            return (SetupPrerequisiteStatus.Unverified, "This host does not report this readiness check.", remediation);
+            return (SetupPrerequisiteStatus.Unverified,
+                evidence.IsOffline
+                    ? "Only the running host verifies this; the offline assessment did not check it."
+                    : "This host does not report this readiness check.",
+                remediation);
         }
 
         var status = MapLifecycle(check.Status);
@@ -388,7 +463,11 @@ public static class SetupAssistantPlanner
 
         if (evidence.Schemas is null)
         {
-            return (SetupPrerequisiteStatus.Unverified, "This host does not report schema migration evidence.", null);
+            return (SetupPrerequisiteStatus.Unverified,
+                evidence.IsOffline
+                    ? $"Only the running host confirms the {domain} schema, when it migrates at startup. The offline assessment does not connect to the database; use Assess upgrade readiness in Settings to inspect pending migrations read-only."
+                    : "This host does not report schema migration evidence.",
+                null);
         }
 
         if (isReady(evidence.Schemas))
@@ -542,7 +621,9 @@ public static class SetupAssistantPlanner
 
         var statusDetail = status switch
         {
-            SetupCapabilityStatus.Ready => "Every required prerequisite is verified by the host.",
+            SetupCapabilityStatus.Ready => evidence.IsOffline
+                ? "Every required prerequisite is verified on this machine."
+                : "Every required prerequisite is verified by the host.",
             SetupCapabilityStatus.RestrictedByAuthorization => "Requires governed authorization that setup cannot grant.",
             _ => "Needs: " + string.Join("; ", blocking.Select(item => $"{item.Label} ({Describe(item.Status)})"))
         };

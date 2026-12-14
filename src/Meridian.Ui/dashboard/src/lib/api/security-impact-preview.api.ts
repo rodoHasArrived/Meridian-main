@@ -67,6 +67,26 @@ export interface SecurityCashFlowTiming {
 }
 export interface SecurityAccrualWindow { start?: string | null; end?: string | null }
 
+/** Exact decimal strings from the comparison. Never round or sum these in JavaScript. */
+export interface SecurityWindowInterest {
+  interest: string;
+  hasUnsegmentedInterest: boolean;
+  segments: {
+    start: string;
+    end: string;
+    referencePrincipal: string;
+    unroundedInterestAmount: string;
+    factor: string;
+    factorAfter: string;
+  }[];
+}
+
+export interface SecurityInterestChange {
+  window: SecurityAccrualWindow;
+  before?: SecurityWindowInterest | null;
+  after?: SecurityWindowInterest | null;
+}
+
 /** One payment date of a bond or pool correction's retained Before/After comparison (Security Master Priority 4, C3). */
 export interface SecurityCashFlowPeriodDiff {
   paymentDate: string;
@@ -81,6 +101,7 @@ export interface SecurityCashFlowPeriodDiff {
   change: "Unchanged" | "Changed" | "Added" | "Removed";
   /** Legacy schedule cutoff flag. Never use as settlement evidence. */
   paid: boolean;
+  interestChanges?: SecurityInterestChange[];
   beforeAccruals?: SecurityAccrualWindow[];
   afterAccruals?: SecurityAccrualWindow[];
   cumulativePrincipalDelta?: number;

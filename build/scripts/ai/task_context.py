@@ -381,6 +381,10 @@ def markdown(packet: dict[str, Any]) -> str:
             add_command(command, "Module or route validation requirement")
     lines += ["## Validation (not executed)", "", plan["policy"], ""]
     lines += [f"- `{entry['command']}`: {'; '.join(entry['reasons'])}" for entry in commands.values()]
+    ring = plan.get("firstRing") or {}
+    if ring.get("runs"):
+        lines += ["", "Fast first ring (tests that name a changed type; quick feedback, not proof):", ""]
+        lines += [f"- `{shlex.join(run['argv'])}`" for run in ring["runs"]]
     lines += ["", "Final checks (by risk tier):", ""]
     for check in plan["requiredFinalChecks"]:
         label = shlex.join(check["argv"]) if check.get("argv") else check.get("name", check["id"])

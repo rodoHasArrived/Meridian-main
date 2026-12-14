@@ -82,12 +82,13 @@ import {
   useTradingReadinessViewModel,
   useTradingScreenShellViewModel,
   type OrderPreview,
+  type OrderRecovery,
+  type OrderSubmissionIdentity,
   type OrderPreviewEffect,
   type OrderPreviewLevel,
   type OrderPreviewWarning,
   type PaperSessionDetailPanel,
   type PaperSessionReplayPanel,
-  type TradingLoadingState,
   type TradingBlotterDetail,
   type TradingFillRow,
   type TradingOrderRow,
@@ -102,13 +103,18 @@ import { LIVE_GOVERNED_APPROVAL_SERVICES, useGovernedApprovalsViewModel } from "
 import type { ExecutionAuditEntry, ExecutionControlSnapshot, MetricFreshness, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, PromotionRecord, TradingOperatorReadiness, TradingWorkspaceResponse } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { applyCrossScreenCounts, selectCrossScreenCounts } from "@/lib/cross-screen-counts";
-import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
-import { useWorkspaceFigureContext } from "@/lib/workspace-figure-context";
+import { isUnavailableLabel, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { hasTradingOrders } from "@/lib/trading-book-availability";
+import type { WorkspaceReadStatus } from "@/hooks/use-workstation-data";
+import { matchesTradingAccount, tradingObservation, TradingReadPanel } from "./trading-screen.read-state";
+import { resolveFigureScope, useWorkspaceFigureContext } from "@/lib/workspace-figure-context";
 import { withTradingHeadlineEvidence } from "@/screens/trading-screen.headline-evidence";
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { TextArea } from "@/components/ui/text-area";
 
 interface TradingScreenProps {
+  operatorRecovery?: Map<string, OrderSubmissionIdentity>;
+  readStatus?: WorkspaceReadStatus;
   data: TradingWorkspaceResponse | null;
   fundAccountId?: string | null;
 }
@@ -248,7 +254,7 @@ function buildPositionColumns(confirmVm: TradingConfirmViewModel): DenseDataTabl
         <Button
           size="sm"
           variant="destructive"
-          onClick={() => confirmVm.openConfirm({ kind: "close-position", positionKey: position.positionKey, symbol: position.symbol })}
+          onClick={() => confirmVm.openConfirm({ kind: "close-position", positionKey: position.positionKey, symbol: position.symbol, side: position.side, quantity: position.quantity })}
           aria-label={position.closeAriaLabel}
           title={position.closeTitleLabel}
         >
@@ -408,66 +414,34 @@ const sessionReplayStatusPanelClass = {
   danger: "border-danger/30 bg-danger/10 text-danger"
 } as const;
 
-function TradingLoadingPanel({ state }: { state: TradingLoadingState }) {
-  return (
-    <Card
-      role={state.role}
-      aria-busy={state.ariaBusy}
-      aria-live={state.ariaLive}
-      aria-label={state.regionLabel}
-      aria-labelledby={state.titleId}
-      aria-describedby={state.detailId}
-      className="panel-surface border-[var(--state-pending-bd)] bg-[var(--state-pending-bg)]"
-    >
-      <CardHeader className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="inline-flex h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--state-pending-fg)]"
-              aria-hidden="true"
-            />
-            <span className="state-matrix-badge state-pending">{state.statusLabel}</span>
-            <span className="toolbar-chip" aria-label={`Route ${state.routeLabel}`}>
-              <span className="text-muted-foreground">Route</span>
-              <b>{state.routeLabel}</b>
-            </span>
-          </div>
-          <RotateCcw className="h-4 w-4 animate-spin text-[var(--state-pending-fg)]" aria-hidden="true" />
-        </div>
-        <div>
-          <CardTitle id={state.titleId}>{state.title}</CardTitle>
-          <CardDescription id={state.detailId} className="mt-2 max-w-3xl leading-6">
-            {state.detail}
-          </CardDescription>
-        </div>
-        <div className="flex flex-wrap gap-2" aria-label="Trading loading dependencies">
-          {state.chips.map((chip) => (
-            <span key={chip.label} className="toolbar-chip">
-              <span className="text-muted-foreground">{chip.label}</span>
-              <span className="font-mono text-[var(--state-pending-fg)]">{chip.value}</span>
-            </span>
-          ))}
-        </div>
-      </CardHeader>
-    </Card>
-  );
-}
-
-export function TradingScreen(props: TradingScreenProps) {
+export function TradingScreen({ data, fundAccountId, readStatus, operatorRecovery }: TradingScreenProps) {
+  const [pending] = React.useState(() => new Map<string, OrderSubmissionIdentity>());
   const crossScreenCounts = useSharedCrossScreenCounts();
+  const { pathname } = useLocation();
+  const loadedAccount = resolveFigureScope(useWorkspaceFigureContext(), "trading");
+  const status = readStatus ?? (data ? "available" : "loading");
+  if (!data || status !== "available") {
+    return <TradingReadPanel pathname={pathname} status={status} />;
+  }
+  if (!matchesTradingAccount(fundAccountId, loadedAccount, data.fundAccountId)) {
+    return <TradingReadPanel pathname={pathname} status="unavailable" />;
+  }
+
+  // A new account, paper book or broker cannot inherit the previous ticket or confirmations.
+  const scopeKey = JSON.stringify([fundAccountId, data.scopedPaperOrderIntentKey, data.brokerage.account, data.brokerage.environment]);
   return (
-    <KpiProvider models={{ trading: props.data, crossScreenCounts }}>
-      <TradingScreenContent {...props} />
+    <KpiProvider models={{ trading: data, crossScreenCounts }}>
+      <TradingScreenContent key={scopeKey} recovery={{ scopeKey, pending: operatorRecovery ?? pending }} data={data} fundAccountId={fundAccountId} />
     </KpiProvider>
   );
 }
 
-function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: TradingScreenProps) {
+function TradingScreenContent({ data, fundAccountId: operatingFundAccountId, recovery: orderRecovery }: TradingScreenProps & { data: TradingWorkspaceResponse; recovery: OrderRecovery }) {
   const { pathname, search, hash, key: navigationKey } = useLocation();
   const sharedCounts = useSharedCrossScreenCounts();
   const figureContext = useWorkspaceFigureContext();
   // One open-order count for the headline card, the completeness card and every other screen.
-  const crossCounts = selectCrossScreenCounts({ shared: sharedCounts, openOrders: data?.openOrders });
+  const crossCounts = selectCrossScreenCounts({ shared: sharedCounts, openOrders: hasTradingOrders(data) ? data.openOrders : null });
   const headlineMetrics = applyCrossScreenCounts(data?.metrics ?? [], crossCounts);
   const shellVm = useTradingScreenShellViewModel({ pathname, data, hash, navigationKey });
   const blotterVm = useTradingBlotterViewModel(data, new URLSearchParams(search).get("positionRef"));
@@ -482,9 +456,12 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
 
   const governedApprovals = useGovernedApprovalsViewModel(LIVE_GOVERNED_APPROVAL_SERVICES);
   const orderTicket = useOrderTicketViewModel({
+    recovery: orderRecovery,
     fundAccountId,
     scopedPaperIntentKey: data?.scopedPaperOrderIntentKey,
-    positions: data?.positions ?? [],
+    positions: blotterVm.positionsAvailable ? data.positions : null,
+    positionsAvailable: blotterVm.positionsAvailable,
+    ordersAvailable: blotterVm.ordersAvailable,
     risk: data?.risk ?? null,
     manualOrderEntry: data?.manualOrderEntry ?? null,
     onOrderAccepted: async () => {
@@ -498,6 +475,8 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
 
   const confirmVm = useTradingConfirmViewModel({
     fundAccountId,
+    positionsAvailable: blotterVm.positionsAvailable,
+    blotter: blotterVm,
     onActionSettled: async () => {
       await Promise.all([
         executionEvidence.refresh(),
@@ -573,10 +552,6 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   // Readiness and execution evidence reload with the header Refresh; neither has its own button.
   useOnGlobalRefresh(refreshSessionEvidence);
 
-  if (!data) {
-    return <TradingLoadingPanel state={shellVm.loadingState} />;
-  }
-
   const cockpitAcceptance = buildCockpitAcceptance({
     operatorReadiness: tradingReadiness.readiness,
     sessions: paperSessions.sessions,
@@ -600,15 +575,19 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   const hasRecoveryProjection = Boolean(recovery || data.readiness?.brokerageRecovery);
   const reconciliation = scopedRecovery ? tradingReadiness.readiness?.executionReconciliation : null;
   const recoveryPortfolio = scopedRecovery?.portfolio;
-  const recoveryUnavailable = tradingReadiness.refreshing || Boolean(tradingReadiness.errorText) || !scopedRecovery || !recoveryPortfolio?.isFresh;
-  const sourceTone: OperationalTrustTone = hasRecoveryProjection
+  const brokerName = hasRecoveryProjection ? reconciliation?.brokerDisplayName ?? scopedRecovery?.providerId : data.brokerage.provider;
+  const sourceUnknown = isUnavailableLabel(brokerName);
+  const heartbeat = sourceUnknown ? null : tradingObservation(data.brokerage.lastHeartbeat);
+  const observedAt = hasRecoveryProjection ? tradingObservation(recoveryPortfolio?.observedAt) : heartbeat;
+  const recoveryUnavailable = tradingReadiness.refreshing || Boolean(tradingReadiness.errorText) || !scopedRecovery || !recoveryPortfolio?.isFresh || !observedAt;
+  const sourceTone: OperationalTrustTone = sourceUnknown ? "unknown" : hasRecoveryProjection
     ? recoveryUnavailable || !reconciliation ? "unknown" : !reconciliation.brokerConnected ? "blocked" : reconciliation.brokerHealthy ? "ready" : "review"
     : data.brokerage.connection === "Connected"
     ? "ready"
     : data.brokerage.connection === "Degraded"
       ? "review"
       : "blocked";
-  const completenessCount = data.positions.length + data.openOrders.length + data.fills.length;
+  const completenessCount = blotterVm.positionRows.length + blotterVm.orderRows.length + blotterVm.fillRows.length;
   const readinessTone: OperationalTrustTone = readinessStatus === "Ready"
     ? "ready"
     : readinessStatus === "Blocked"
@@ -623,14 +602,14 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   const brokerFreshness: MetricFreshness = hasRecoveryProjection
     ? recoveryPortfolio?.isFresh === false
       ? "stale"
-      : recoveryPortfolio?.isFresh && !tradingReadiness.errorText ? "fresh" : "unverified"
-    : sourceTone === "ready" ? "fresh" : "unverified";
+      : !sourceUnknown && observedAt && recoveryPortfolio?.isFresh && !tradingReadiness.errorText ? "fresh" : "unverified"
+    : "unverified";
   const trustedHeadlineMetrics = withTradingHeadlineEvidence(headlineMetrics, {
     figureContext,
     operatingFundAccountId,
     fundAccountId,
     brokerageAccount: data.brokerage.account,
-    lastHeartbeat: data.brokerage.lastHeartbeat,
+    lastHeartbeat: heartbeat,
     brokerFreshness
   });
 
@@ -638,7 +617,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
       <OperationalTrustSummary
         label="Trading data confidence"
         source={{
-          value: hasRecoveryProjection ? reconciliation?.brokerDisplayName ?? scopedRecovery?.providerId ?? "Broker unavailable" : `${data.brokerage.provider} · ${data.brokerage.environment}`,
+          value: sourceUnknown ? "Broker unavailable" : hasRecoveryProjection ? brokerName! : `${brokerName} · ${data.brokerage.environment}`,
           detail: hasRecoveryProjection
             ? reconciliation && !reconciliation.brokerConnected ? "Disconnected" : recoveryUnavailable ? "Current account evidence unverified" : !reconciliation ? "Connection unknown" : reconciliation.brokerHealthy ? "Connected · healthy" : "Connected · degraded"
             : data.brokerage.connection,
@@ -653,12 +632,17 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
           tone: fundAccountId || data.brokerage.account ? "ready" : "unknown"
         }}
         freshness={{
-          value: hasRecoveryProjection ? recoveryPortfolio?.observedAt ?? VALUE_STATE_LABELS.unavailable : data.brokerage.lastHeartbeat || VALUE_STATE_LABELS.unavailable,
+          value: observedAt ?? "Freshness unknown",
           detail: hasRecoveryProjection ? "Latest broker portfolio observation" : "Latest brokerage heartbeat",
-          tone: hasRecoveryProjection ? recoveryPortfolio?.isFresh === false ? "blocked" : recoveryUnavailable ? "unknown" : recoveryPortfolio?.isFresh ? "ready" : "blocked" : sourceTone
+          tone: brokerFreshness === "stale" ? "blocked" : sourceUnknown || !hasRecoveryProjection || recoveryUnavailable ? "unknown" : "ready"
         }}
-        completeness={{
-          value: hasRecoveryProjection ? recoveryPortfolio ? `${pluralizeCount(recoveryPortfolio.positionCount, "position")} · ${typeof reconciliation?.matchedOpenOrderCount === "number" ? pluralizeCount(reconciliation.matchedOpenOrderCount, "matched open order") : "Unknown matched open orders"}` : VALUE_STATE_LABELS.unavailable : `${pluralizeCount(data.positions.length, "position")} · ${pluralizeCount(crossCounts.openOrders ?? 0, "open order")} · ${pluralizeCount(data.fills.length, "fill")}`,
+        completeness={!blotterVm.positionsAvailable || !blotterVm.ordersAvailable ? {
+          value: !blotterVm.positionsAvailable ? "Positions unavailable" : pluralizeCount(blotterVm.positionRows.length, "position"),
+          detail: !blotterVm.ordersAvailable ? "Orders and fills unavailable"
+            : `${pluralizeCount(blotterVm.orderRows.length, "open order")} · ${pluralizeCount(blotterVm.fillRows.length, "fill")}`,
+          tone: "unknown"
+        } : {
+          value: hasRecoveryProjection ? recoveryPortfolio ? `${pluralizeCount(recoveryPortfolio.positionCount, "position")} · ${typeof reconciliation?.matchedOpenOrderCount === "number" ? pluralizeCount(reconciliation.matchedOpenOrderCount, "matched open order") : "Unknown matched open orders"}` : VALUE_STATE_LABELS.unavailable : `${pluralizeCount(data.positions.length, "position")} · ${pluralizeCount(crossCounts.openOrders ?? blotterVm.orderRows.length, "open order")} · ${pluralizeCount(data.fills.length, "fill")}`,
           detail: hasRecoveryProjection ? recoveryUnavailable ? "Current account evidence unverified" : recoveryPortfolio?.isComplete && recoveryPortfolio.isConsistent ? "Complete and consistent broker evidence" : "Incomplete or inconsistent broker evidence" : `${pluralizeCount(completenessCount, "execution record")} loaded`,
           tone: hasRecoveryProjection ? recoveryUnavailable ? "unknown" : recoveryPortfolio?.isComplete && recoveryPortfolio.isConsistent ? "ready" : "blocked" : completenessCount > 0 ? "ready" : "review"
         }}
@@ -717,7 +701,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 size="sm"
                 variant="destructive"
                 aria-label={selectedPositionRow.closeAriaLabel}
-                onClick={() => confirmVm.openConfirm({ kind: "close-position", positionKey: selectedPositionRow.positionKey, symbol: selectedPositionRow.symbol })}
+                onClick={() => confirmVm.openConfirm({ kind: "close-position", positionKey: selectedPositionRow.positionKey, symbol: selectedPositionRow.symbol, side: selectedPositionRow.side, quantity: selectedPositionRow.quantity })}
               >
                 {selectedPositionRow.closeTitleLabel}
               </Button>
@@ -740,13 +724,16 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   <Link className="underline underline-offset-2" to="/portfolio#compare-sources">Compare with Portfolio holdings</Link>
                 </p>
                 <CardDescription className="mt-2">
-                  Select a holding to keep risk, exposure, and guardrail context visible.
+                  {blotterVm.positionsAvailable
+                    ? "Select a holding to keep risk, exposure, and guardrail context visible."
+                    : "The position book could not be verified."}
                 </CardDescription>
               </div>
-              <CockpitChip label="Rows" value={String(blotterVm.positionRows.length)} />
+              <CockpitChip label="Rows" value={blotterVm.positionsAvailable ? String(blotterVm.positionRows.length) : VALUE_STATE_LABELS.unavailable} />
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            {!blotterVm.positionsAvailable ? <p role="status">{blotterVm.positionEmptyText}</p> : (
             <TableWorkbench
               workbenchId="trading-positions" sourceKey={fundAccountId ?? `default:${data.brokerage.account}`}
               sourceDescription="All positions in the current authorized workspace snapshot; source decimal text and recorded money strings retained without recalculation."
@@ -764,6 +751,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               onRowSelect={(position) => blotterVm.selectPosition(position.id)}
               emptyText={blotterVm.positionEmptyText}
             />
+            )}
           </CardContent>
         </Card>
 
@@ -860,6 +848,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
             </CardContent>
           ) : null}
           <CardContent className="space-y-3 px-3 py-2">
+            {!blotterVm.ordersAvailable ? <p role="status">{blotterVm.orderEmptyText}</p> : (
             <TableWorkbench
               workbenchId="trading-orders" sourceKey={fundAccountId ?? `default:${data.brokerage.account}`}
               sourceDescription="All open orders in the current authorized workspace snapshot; filters do not alter the scope of Cancel all."
@@ -877,7 +866,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               selectedRowId={blotterVm.selectedOrderRowId}
               onRowSelect={(order) => blotterVm.selectOrder(order.id)}
               emptyText={blotterVm.orderEmptyText}
-            />
+            />)}
             <p className="text-xs text-muted-foreground">{TRADING_QUOTE_PRICE_BASIS}</p>
           </CardContent>
         </Card>
@@ -894,10 +883,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   Select a fill to inspect execution venue, price, and linked order context.
                 </CardDescription>
               </div>
-              <CockpitChip label="Rows" value={String(blotterVm.fillRows.length)} />
+              <CockpitChip label="Rows" value={blotterVm.ordersAvailable ? String(blotterVm.fillRows.length) : VALUE_STATE_LABELS.unavailable} />
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            {!blotterVm.ordersAvailable ? <p role="status">{blotterVm.fillEmptyText}</p> : (
             <TableWorkbench
               workbenchId="trading-fills" sourceKey={fundAccountId ?? `default:${data.brokerage.account}`}
               sourceDescription="All recent fills in the authorized workspace snapshot, not a complete historical execution ledger."
@@ -915,7 +905,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               selectedRowId={blotterVm.selectedFillRowId}
               onRowSelect={(fill) => blotterVm.selectFill(fill.id)}
               emptyText={blotterVm.fillEmptyText}
-            />
+            />)}
           </CardContent>
         </Card>
         </div>

@@ -1,11 +1,13 @@
 // Strategy run comparison UI (UX Phase E): the selection tray and the overlaid equity and drawdown
 // charts for up to four runs. Split out of strategy-screen.tsx as it was touched.
+import { useState } from "react";
+import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
+import { TechnicalDetails } from "@/components/ui/technical-details";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EquityCurve } from "@/components/charts/EquityCurve";
-import { formatNumber } from "@/lib/format";
-import { RUN_COMPARE_MAX, type RunComparisonOverlay } from "@/screens/strategy-screen.comparison.view-model";
-import type { StrategyRunRecord } from "@/types";
+import { formatDecimal, formatNumber, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import { RUN_COMPARE_MAX, type RunComparisonOverlay, type WindowPath } from "@/screens/strategy-screen.comparison.view-model";
 
 const SERIES_COLORS = ["var(--chart-series-1)", "var(--chart-series-2)", "var(--chart-series-3)", "var(--chart-series-4)"] as const;
 
@@ -14,7 +16,7 @@ const SERIES_COLORS = ["var(--chart-series-1)", "var(--chart-series-2)", "var(--
  * refused with the message from the view model; nothing is dropped silently.
  */
 export function RunCompareTray({ selectedRuns, notice, onRemove, onClear }: {
-  selectedRuns: readonly StrategyRunRecord[];
+  selectedRuns: readonly { id: string; title: string }[];
   notice: string | null;
   onRemove: (runId: string) => void;
   onClear: () => void;
@@ -25,15 +27,18 @@ export function RunCompareTray({ selectedRuns, notice, onRemove, onClear }: {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">{selectedRuns.length} of {RUN_COMPARE_MAX} selected</span>
         <ul className="flex flex-wrap gap-1.5" aria-label="Selected runs">
-          {selectedRuns.map((run, index) => (
-            <li key={run.id} className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-card py-0.5 pl-2 pr-0.5 text-xs">
-              <span aria-hidden="true" className="size-2 rounded-full" style={{ background: SERIES_COLORS[index % SERIES_COLORS.length] }} />
-              <span>{run.strategyName}</span>
-              <Button type="button" size="sm" variant="ghost" className="h-6 w-6 p-0" aria-label={`Remove ${run.strategyName} from the comparison`} onClick={() => onRemove(run.id)}>
-                <X className="size-3.5" aria-hidden="true" />
-              </Button>
-            </li>
-          ))}
+          {selectedRuns.map((run, index) => {
+            const { title } = run;
+            return (
+              <li key={run.id} className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-card py-0.5 pl-2 pr-0.5 text-xs">
+                <span aria-hidden="true" className="size-2 rounded-full" style={{ background: SERIES_COLORS[index % SERIES_COLORS.length] }} />
+                <span className="break-all">{title}</span>
+                <Button type="button" size="sm" variant="ghost" className="h-6 w-6 p-0" aria-label={`Remove ${title} from the comparison`} onClick={() => onRemove(run.id)}>
+                  <X className="size-3.5" aria-hidden="true" />
+                </Button>
+              </li>
+            );
+          })}
         </ul>
         {selectedRuns.length > 0 ? <Button type="button" size="sm" variant="ghost" onClick={onClear}>Clear selection</Button> : null}
       </div>
@@ -42,7 +47,7 @@ export function RunCompareTray({ selectedRuns, notice, onRemove, onClear }: {
   );
 }
 
-const index100 = (value: number) => formatNumber(value, { maximumFractionDigits: 0 });
+const index100 = (value: number) => formatNumber(value, { maximumFractionDigits: 2 });
 const percent = (value: number) => `${formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
 /** Overlaid equity (rebased to 100) and drawdown for the compared runs, each with a data table. */
@@ -60,30 +65,117 @@ export function RunComparisonOverlayCharts({ overlay, loading }: {
       </div>
     );
   }
-  const series = (entries: RunComparisonOverlay["equity"]) => entries.map((entry, index) => ({ label: entry.label, color: SERIES_COLORS[index % SERIES_COLORS.length]!, points: entry.points, area: false }));
+  return <WindowInvestigation overlay={overlay} />;
+}
+
+function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
+  const { days, paths, plotted, labels } = overlay;
+  const [selected, setSelected] = useState(days.length - 1);
+  const [preview, setPreview] = useState<number | null>(null);
+  const day = days[selected]!;
+  const selectedSlot = plotted.indexOf(selected);
+  const crosshair = {
+    crosshairIndex: preview ?? (selectedSlot < 0 ? null : selectedSlot),
+    onCrosshairChange: setPreview,
+    onPointActivate: (slot: number) => setSelected(plotted[slot]!)
+  };
+  const warnings = new Map<string, string[]>();
+  for (const path of paths) {
+    const messages = path.comparison ? path.comparison.compatibilityWarnings ?? [] : ["Full-run metrics and compatibility checks unavailable."];
+    for (const message of messages) {
+      warnings.set(message, [...(warnings.get(message) ?? []), path.label]);
+    }
+  }
+
+  function jump(path: WindowPath, stage: string, index: number) {
+    return (
+      <Button type="button" size="sm" variant={index === selected ? "secondary" : "ghost"}
+        aria-label={`Inspect ${path.label} ${stage} on ${days[index]}`} aria-pressed={index === selected}
+        onClick={() => { setPreview(null); setSelected(index); }}>
+        {days[index]}
+      </Button>
+    );
+  }
+  const columns: DenseDataTableColumn<WindowPath>[] = [
+    { id: "run", label: "Run", rowHeader: true, render: (path) => <span className="break-all">{path.label}</span> },
+    { id: "coverage", label: "Observed dates", align: "right", render: (path) => `${days.length - path.carries} of ${days.length}` },
+    { id: "worst", label: "Worst decline", align: "right", render: (path) => path.decline
+      ? percentDetail(path.values[path.decline.trough]!.drawdown) : "No observed decline" },
+    { id: "peak", label: "Peak", render: (path) => path.decline ? jump(path, "peak", path.decline.peak) : VALUE_STATE_LABELS.notApplicable },
+    { id: "trough", label: "Trough", render: (path) => path.decline ? jump(path, "trough", path.decline.trough) : VALUE_STATE_LABELS.notApplicable },
+    { id: "recovery", label: "Recovery", render: (path) => !path.decline ? VALUE_STATE_LABELS.notApplicable : path.decline.recovery === null
+      ? "Not observed" : jump(path, "recovery", path.decline.recovery) }
+  ];
+  const inspection: DenseDataTableColumn<WindowPath>[] = [
+    { id: "run", label: "Run", rowHeader: true, render: (path) => <span className="break-all">{path.label}</span> },
+    { id: "date", label: "Equity source", render: (path) => path.values[selected]!.observed === day
+      ? "Observed on date" : `Carried from ${path.values[selected]!.observed}` },
+    { id: "index", label: "Index", align: "right", render: (path) => formatDecimal(path.values[selected]!.index, 2) },
+    { id: "peak", label: "Peak index", align: "right", render: (path) => formatDecimal(path.values[path.values[selected]!.peakIndex]!.index, 2) },
+    { id: "loss", label: "Drawdown", align: "right", render: (path) => percentDetail(path.values[selected]!.drawdown) }
+  ];
+  const series = (entries: RunComparisonOverlay["equity"]) => entries.map((entry) => ({ label: entry.label, color: SERIES_COLORS[entry.slot % SERIES_COLORS.length]!, points: entry.points, area: false }));
   return (
     <section aria-label="Compared run curves" className="space-y-3" data-chart-table="strategy-run-overlay">
-      <p className="text-xs text-muted-foreground">
-        Shown over the dates every drawn run shares, {overlay.window.start} to {overlay.window.end}. Equity is rebased to 100 at the start;
-        drawdown is measured from each run's peak within these dates.
-        {overlay.omitted.length > 0 ? ` Not drawn: ${overlay.omitted.join("; ")}.` : ""}
-      </p>
+      <div>
+        <h3 className="text-sm font-semibold">Shared window · {overlay.window.start} to {overlay.window.end}</h3>
+        <p className="text-xs text-muted-foreground">Each index starts at 100 using the last equity observed on or before the start.
+          Drawdown measures the fall from the highest index so far. Recovery requires a recorded return to that peak within the window.</p>
+      </div>
+      {overlay.omitted.length > 0 && <p role="status" className="text-sm">Not drawn: {overlay.omitted.join("; ")}.</p>}
+      {warnings.size > 0 && <div className="border-l-2 border-warning pl-3 text-xs">
+        <strong>Comparison limits</strong>
+        <ul>{[...warnings].map(([message, names]) => <li key={message}>{names.join(", ")} · {message}</li>)}</ul>
+      </div>}
+      <DenseDataTable columns={columns} rows={paths} getRowId={(path) => path.runId}
+        ariaLabel="Worst drawdowns in the shared window" emptyText="No paths available." />
       <div className="grid gap-4 xl:grid-cols-2">
         <figure className="min-w-0 space-y-1">
           <figcaption className="text-sm font-semibold">Equity, rebased to 100</figcaption>
           <div className="h-64">
-            <EquityCurve series={series(overlay.equity)} labels={overlay.labels} fill={false} valueFmt={index100}
+            <EquityCurve {...crosshair} series={series(overlay.equity)} labels={overlay.labels} fill={false} valueFmt={index100} minValuePadding={0.1} crosshairLabel="Move crosshair: Equity index"
               ariaLabel="Equity of the compared runs, rebased to 100" accessibleData={overlay.equityTable} />
           </div>
         </figure>
         <figure className="min-w-0 space-y-1">
           <figcaption className="text-sm font-semibold">Drawdown from peak</figcaption>
           <div className="h-64">
-            <EquityCurve series={series(overlay.drawdown)} labels={overlay.labels} fill={false} valueFmt={percent}
+            <EquityCurve {...crosshair} series={series(overlay.drawdown)} labels={overlay.labels} fill={false} valueFmt={percent} minValuePadding={0.5} crosshairLabel="Move crosshair: Drawdown"
               ariaLabel="Drawdown of the compared runs, percent from peak" accessibleData={overlay.drawdownTable} />
           </div>
         </figure>
       </div>
+      <p className="text-xs text-muted-foreground">
+        {labels.length} of {days.length} dates plotted at equal spacing. Select a point with a click or arrow keys and Enter.
+        Use the slider for every date.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <span role="status" className="text-sm font-semibold tabular-nums">Inspecting {day}{selectedSlot < 0 ? " · between plotted dates" : ""}</span>
+        <input className="h-7 min-w-32 flex-1 accent-primary focus-visible:ring-2 focus-visible:ring-primary"
+          aria-label="Inspect all comparison dates" type="range" min={0} max={days.length - 1}
+          value={selected} aria-valuetext={day}
+          onChange={(event) => { setPreview(null); setSelected(event.currentTarget.valueAsNumber); }} />
+      </div>
+      <DenseDataTable columns={inspection} rows={paths} getRowId={(path) => path.runId}
+        ariaLabel={`Run evidence on ${day}`} emptyText="No observations available." />
+      <TechnicalDetails label="Run sources and calculation basis">
+        <p className="text-xs">These are relative equity paths, including any cash movements. No FX adjustment or cash-flow adjustment is applied.
+          A carried value uses an earlier observation. Source mix hashes identify inputs but cannot establish equivalent assumptions.
+          The comparison and curves are separate reads. Run Compare again to refresh.</p>
+        <ul className="mt-2 space-y-2 text-xs">
+          {paths.map(({ runId, label, carries, comparison }) => (
+            <li key={runId} className="break-all">
+              <strong>{label}</strong> · {runId} · {comparison?.mode ?? "Unknown mode"} · {comparison?.engine ?? "Unknown engine"}
+              <p>Run updated {comparison?.lastUpdatedAt ? formatTimestamp(comparison.lastUpdatedAt) : "unknown"} · Carried dates {carries} · Financing coverage {comparison?.financingCoverageStatus ?? "unknown"}</p>
+              <p>Source mix hash <code>{comparison?.sourceMixHash || "unavailable"}</code></p>
+            </li>
+          ))}
+        </ul>
+      </TechnicalDetails>
     </section>
   );
+}
+
+function percentDetail(value: number) {
+  return value < 0 && value > -0.005 ? "Less than 0.01% decline" : `${formatDecimal(value, 2)}%`;
 }

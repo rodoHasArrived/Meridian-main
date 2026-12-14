@@ -150,4 +150,51 @@ public sealed class FeatureCapabilityResolverTests
             && !capability.IsPermanent
             && capability.DefaultEnabled);
     }
+
+    [Theory]
+    [InlineData(FeatureCapabilitySurfaces.None, "changes nothing")]
+    [InlineData(FeatureCapabilitySurfaces.BrowserWorkstation, "desktop workstation ignores it")]
+    [InlineData(FeatureCapabilitySurfaces.WpfWorkstation, "browser workstation ignores it")]
+    public void DescribeEnforcementGap_NamesWhatSwitchingOffWouldNotChange(FeatureCapabilitySurfaces surfaces, string expected)
+    {
+        var descriptor = OptionalOn with { EnforcedBy = surfaces };
+
+        FeatureCapabilityResolver.DescribeEnforcementGap(descriptor).Should().Contain(expected);
+    }
+
+    [Fact]
+    public void DescribeEnforcementGap_IsNull_WhenEverySurfaceHonoursTheSwitchOrItCannotBeSwitchedOff()
+    {
+        FeatureCapabilityResolver.DescribeEnforcementGap(OptionalOn with { EnforcedBy = FeatureCapabilityResolver.AllSurfaces })
+            .Should().BeNull();
+        FeatureCapabilityResolver.DescribeEnforcementGap(Required)
+            .Should().BeNull("a permanent capability cannot be switched off");
+    }
+
+    [Fact]
+    public void DescribeEnforcingSurfaces_ListsSurfaceNamesInAStableOrder()
+    {
+        FeatureCapabilityResolver.DescribeEnforcingSurfaces(OptionalOn).Should().BeEmpty();
+        FeatureCapabilityResolver.DescribeEnforcingSurfaces(OptionalOn with { EnforcedBy = FeatureCapabilitySurfaces.WpfWorkstation | FeatureCapabilitySurfaces.BrowserWorkstation })
+            .Should().Equal("BrowserWorkstation", "WpfWorkstation");
+    }
+
+    [Theory]
+    [InlineData("TradingHours", FeatureCapabilityCatalog.TradingHoursKey)]
+    [InlineData("symbolmapping", FeatureCapabilityCatalog.SecurityMasterKey)]
+    [InlineData(" RetentionAssurance ", FeatureCapabilityCatalog.RetentionKey)]
+    [InlineData("WorkflowLibrary", FeatureCapabilityCatalog.WorkflowLibraryKey)]
+    public void FindByDesktopPage_ReturnsTheSwitchThatHidesThePage(string pageTag, string expectedKey)
+    {
+        FeatureCapabilityCatalog.FindByDesktopPage(pageTag)!.CapabilityKey.Should().Be(expectedKey);
+    }
+
+    [Theory]
+    [InlineData("TradingShell")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void FindByDesktopPage_ReturnsNull_ForPagesNoSwitchControls(string? pageTag)
+    {
+        FeatureCapabilityCatalog.FindByDesktopPage(pageTag).Should().BeNull();
+    }
 }

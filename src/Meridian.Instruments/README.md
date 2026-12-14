@@ -24,6 +24,13 @@ Account asset-liability analysis projects fixed-rate borrower arrangements throu
 builder. Outbound principal, interest and fees feed the existing funding ladder and explicit
 discounting workflow as projected liabilities. See [the methodology](../../docs/domain/financial-arrangement-builder.md#account-asset-liability-analysis).
 
+`AssetLiabilityDedicationService` (`alm-dedication-v1`) turns an account funding shortfall into a
+minimum-new-money purchase proposal from Security Master bond candidates. It reuses the accepted
+holdings, the shared bond model's per-100 schedules and costs, and the governed
+`CashFlowMatchingOptimizer` in `Meridian.Optimization`. Mandate limits are hard constraints, and
+infeasibility is reported rather than relaxed. See
+[dedicated funding](../../docs/operators/bond-workflows.md#find-dedicated-funding-for-a-liability-shortfall).
+
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
 counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
 
@@ -185,6 +192,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `MoneyMarketFunds/InMemoryMoneyMarketFundService.cs`, and
   `MoneyMarketFunds/PostgresMoneyMarketFundService.cs` - money-market fund reference, liquidity,
   sweep-profile, fund-family, and rebuild projection services.
+  Both stores use `MoneyMarketFunds/MmfLiquidity.cs` for direct reads, search and the liquid list.
+  Inactivity takes precedence over any override. For active funds an override wins, otherwise
+  weighted average maturity (WAM) above 60 days is restricted. A WAM of 60 days or less and
+  missing WAM both default to liquid. A maximum-WAM search requires a reported value even
+  when a fund is liquid. Sweep eligibility and fees remain separate.
+  `MmfLiquidityContractTests` exercises these decisions in memory and against PostgreSQL.
 - `AssetOperations/AssetOperationsReadService.cs` - Security Master-keyed asset operations query,
   command, and projection builder for shared terms, lifecycle, cash-flow, activity,
   reconciliation, ledger, evidence, workflow-audit, terms/obligations timeline, and readiness views,
@@ -207,6 +220,10 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 ## Important workflows
 
 Use this README to understand the module before editing source files. Update the registry when validation, roadmap links, diagrams, or ownership changes.
+
+The portfolio cash ladder reports its daily minimum balance, first breach, first recovery and
+funding gap only with opening cash and single-currency evidence. These measures are separate
+from MMF classification and retained account forecast replay.
 
 `PortfolioCashLadderEngine.GetContributionCurrencies` exposes raw currencies through the same
 latest-run, date-window, held-quantity, and capital-kind selectors used to build the ladder.

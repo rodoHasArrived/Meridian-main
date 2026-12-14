@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type { ClosePlanPreparationLineage } from "./close-preparation";
 import type {
   AccountingCashFlowSummary,
@@ -873,6 +874,9 @@ export interface AccountingSystemReconciliationSummary {
 }
 
 export interface BrokerageHouseholdAccount {
+  cashValue?: WorkstationFinancialValueDto | null;
+  equityValue?: WorkstationFinancialValueDto | null;
+  buyingPowerValue?: WorkstationFinancialValueDto | null;
   fundAccountId: string;
   providerId: string;
   externalAccountId: string;
@@ -891,6 +895,13 @@ export interface BrokerageHouseholdAccount {
 }
 
 export interface BrokerageHouseholdPosition {
+  /** Broker-reported position unit when established by the instrument class. */
+  quantityUnit?: string | null;
+  quantityValue?: WorkstationFinancialValueDto | null;
+  averageEntryPriceValue?: WorkstationFinancialValueDto | null;
+  marketPriceValue?: WorkstationFinancialValueDto | null;
+  marketValueAmount?: WorkstationFinancialValueDto | null;
+  unrealizedPnlValue?: WorkstationFinancialValueDto | null;
   amountPassports?: Record<string, import("./amount-passport").AmountPassportReference> | null;
   markFreshness?: import("./mark-freshness").MarkFreshnessAssessmentDto | null;
   fundAccountId: string;
@@ -912,6 +923,8 @@ export interface BrokerageHouseholdPosition {
 
 /** Household cash and equity for the accounts in one currency; null when any account did not report it. */
 export interface BrokerageHouseholdCurrencyTotal {
+  cashValue?: WorkstationFinancialValueDto | null;
+  equityValue?: WorkstationFinancialValueDto | null;
   currency: string;
   cash: number | null;
   equity: number | null;
@@ -1406,6 +1419,8 @@ export type DataOperationsExportRecord = DataExportRecord;
 export type DataOperationsWorkspaceResponse = DataWorkspaceResponse;
 
 export interface TradingPosition {
+  quantityValue?: WorkstationFinancialValueDto | null;
+  contractMultiplierValue?: WorkstationFinancialValueDto | null;
   /** Authoritative source values only; exposure is not a substitute for signed market value. */
   marketValue?: string | null;
   currency?: string | null;
@@ -1467,7 +1482,7 @@ export interface RiskGuardrail {
 }
 
 export interface TradingRiskState {
-  state: "Healthy" | "Observe" | "Constrained";
+  state: "Healthy" | "Observe" | "Constrained" | "Unavailable";
   summary: string;
   netExposure: string;
   grossExposure: string;
@@ -1491,7 +1506,13 @@ export interface BrokerageWiringStatus {
 }
 
 export interface TradingWorkspaceResponse {
+  /** The account validated by the server for this read. */
+  fundAccountId?: string | null;
+  /** Whether the order manager supplied the open order and fill populations. */
+  ordersAvailable?: boolean | null;
   metrics: MetricSnapshot[];
+  /** A withheld position book must not be interpreted as a verified empty account. */
+  positionsAvailable?: boolean | null;
   positions: TradingPosition[];
   openOrders: TradingOrder[];
   fills: TradingFill[];
@@ -1525,6 +1546,7 @@ export interface PortfolioRunRow {
 }
 
 export interface PortfolioWorkspaceResponse {
+  fundAccountId?: string | null;
   metrics: MetricSnapshot[];
   positions: TradingPosition[];
   risk: TradingRiskState;

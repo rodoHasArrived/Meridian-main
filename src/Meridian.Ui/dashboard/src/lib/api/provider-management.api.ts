@@ -1,5 +1,7 @@
 // Backfill, provider management, provider capability matrix, and security-master supply endpoints.
 // Re-exported through @/lib/api.
+import { queryString } from "@/lib/endpoint-query-string";
+import { matchesReadAccount, normalizeFundAccountGuid, portfolioAccountKey, PortfolioScopeError } from "@/lib/fund-account-scope";
 import { providerConnectionScopeEndpoint, type ProviderCredentialRequestOptions } from "@/lib/provider-credential-scope";
 import type { BackfillPreviewResult, BackfillExecutionHistoryResponse, BackfillProgressResponse, BackfillTriggerRequest, BackfillTriggerResult, AlpacaBrokerageConnectionRequest, BrokerageConnectionStatus, BrokerageHouseholdPortfolio, AssetOperationsDetail, MultiAssetCoverageSummary, NetSymbolPosition, ProviderConnectionRow, ProviderCredentialMutationResult, ProviderCredentialUpsertRequest, ProviderCredentialVerificationResult, ProviderReadinessSummary, ProviderRoutePreviewRequest, ProviderRoutePreviewResponse, ProviderRoutingBinding, ProviderRoutingConnection, ProviderRoutingTrustSnapshot, ManualCsvProviderIntegrationDryRunRequest, ProviderIntegrationActivationReadiness, ProviderIntegrationActivationRequest, ProviderIntegrationActivationResult, ProviderIntegrationConnectionMonitor, ProviderIntegrationDryRunResult, ProviderIntegrationManifest, ProviderIntegrationOpenApiImportRequest, ProviderIntegrationOpenApiImportResult, ProviderIntegrationPromotionReadinessPreview, ProviderIntegrationQuarantineReplayRequest, ProviderIntegrationQuarantineReplayResult, ProviderIntegrationQuarantineResolutionRequest, ProviderIntegrationQuarantineResolutionResult, ProviderIntegrationQuarantineReview, ProviderIntegrationReconciliationHandoffHistory, ProviderIntegrationReconciliationHandoffRequest, ProviderIntegrationReconciliationHandoffResult, ProviderIntegrationRestDryRunRequest, ProviderIntegrationRunDueSyncRequest, ProviderIntegrationRunDueSyncResult, ProviderIntegrationSchemaDriftCheckRequest, ProviderIntegrationSchemaDriftCheckResult, ProviderIntegrationSetupSaveRequest, ProviderIntegrationSetupSaveResult, ProviderIntegrationStagingIdentityResolutionPreview, ProviderIntegrationStagingReview, ProviderIntegrationSyncPlan, ProviderIntegrationSyncRunHistory, ProviderIntegrationTemplateCatalogEntry, PlaidLinkTokenRequest, PlaidLinkTokenResponse, PlaidPublicTokenExchangeRequest, PlaidPublicTokenExchangeResult, PlaidInstitutionSearchResult } from "@/types";
 import { BACKFILL_API_ENDPOINTS, backfillExecutionReceiptEndpoint, backfillCloneEndpoint, PORTFOLIO_API_ENDPOINTS, PLAID_API_ENDPOINTS, PROVIDER_API_ENDPOINTS, PROVIDER_INTEGRATION_API_ENDPOINTS, PROVIDER_ROUTING_API_ENDPOINTS, QUALITY_API_ENDPOINTS, SECURITY_MASTER_API_ENDPOINTS, WORKSTATION_API_ENDPOINTS, securityMasterCoverageDraftEndpoint, brokerageConnectionConnectEndpoint, brokerageConnectionEndpoint, brokerageConnectionStatusEndpoint, portfolioHouseholdEndpoint, portfolioSymbolExposureEndpoint, providerCredentialEndpoint, providerVerifyEndpoint, workstationProviderIntegrationConnectionMonitorEndpoint, workstationProviderIntegrationConnectionRunDueSyncEndpoint, workstationProviderIntegrationConnectionSyncPlanEndpoint, workstationProviderIntegrationConnectionSyncRunsEndpoint, workstationProviderIntegrationIdentityResolutionEndpoint, workstationProviderIntegrationPromotionReadinessEndpoint, workstationProviderIntegrationQuarantineReviewEndpoint, workstationProviderIntegrationReadinessEndpoint, workstationProviderIntegrationReconciliationHandoffHistoryEndpoint, workstationProviderIntegrationStagingReviewEndpoint, workstationProviderIntegrationTemplateEndpoint, providerRemoveEndpoint, providerTestEndpoint, qualityAnomalyAcknowledgeEndpoint, securityMasterCorporateActionSourceProposalAcceptEndpoint, workstationAssetOperationsEndpoint } from "@/lib/workstation-endpoints";
@@ -364,8 +366,23 @@ export function revokeRobinhoodConnection(options: ApiRequestOptions = {}) {
   return deleteJson<BrokerageConnectionStatus>(brokerageConnectionEndpoint("robinhood"), options);
 }
 
-export function getPortfolioWorkspace(options: ApiRequestOptions = {}) {
-  return getJson<import("@/types").PortfolioWorkspaceResponse>(WORKSTATION_API_ENDPOINTS.portfolio, options);
+export async function getPortfolioWorkspace(options: ApiRequestOptions & { fundAccountId?: string | null } = {}) {
+  const { fundAccountId, ...requestOptions } = options;
+  const key = portfolioAccountKey(fundAccountId);
+  const account = normalizeFundAccountGuid(key);
+  if (key != null && (!account || account === "00000000-0000-0000-0000-000000000000")) {
+    throw new PortfolioScopeError("Select a valid fund account before loading Portfolio.");
+  }
+
+  const path = WORKSTATION_API_ENDPOINTS.portfolio + queryString({ fundAccountId: account });
+  const portfolio = await getJson<import("@/types").PortfolioWorkspaceResponse>(
+    path, account ? { ...requestOptions, allowDevelopmentFallback: false } : requestOptions
+  );
+  // An older host may ignore the query. Only an unscoped read accepts a legacy response.
+  if (!portfolio || !matchesReadAccount(portfolio.fundAccountId, account)) {
+    throw new PortfolioScopeError("Portfolio data does not match the requested account scope.");
+  }
+  return portfolio;
 }
 
 export function getPortfolioMultiAssetCoverage(options: ApiRequestOptions = {}) {

@@ -197,7 +197,7 @@ public sealed class LifecyclePolicyEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task ExecuteAsync_Delete_ShouldRemoveFile()
+    public async Task ExecuteAsync_Delete_IsRefused_AndKeepsTheFile()
     {
         var filePath = Path.Combine(_tempDir, "to_delete.jsonl");
         await File.WriteAllTextAsync(filePath, "test data");
@@ -215,9 +215,13 @@ public sealed class LifecyclePolicyEngineTests : IDisposable
 
         var result = await _engine.ExecuteAsync(actions, dryRun: false);
 
-        result.ActionsExecuted.Should().Be(1);
-        result.BytesDeleted.Should().BeGreaterThan(0);
-        File.Exists(filePath).Should().BeFalse();
+        // The engine cannot see preservation holds or retained dependents, so disposal runs only
+        // through the guarded RetentionEnforcement sweep.
+        result.ActionsExecuted.Should().Be(0);
+        result.ActionsFailed.Should().Be(1);
+        result.BytesDeleted.Should().Be(0);
+        result.Errors.Should().ContainSingle(error => error.Contains(LifecyclePolicyEngine.DeleteRefusal, StringComparison.Ordinal));
+        File.Exists(filePath).Should().BeTrue();
     }
 
     [Fact]

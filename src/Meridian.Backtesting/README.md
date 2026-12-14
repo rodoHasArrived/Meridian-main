@@ -6,7 +6,7 @@ module_id: SRC-BACKTESTING
 path: src/Meridian.Backtesting
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Backtesting
@@ -47,6 +47,10 @@ total `Quantity`, so a partly filled bracket exit keeps working the full remaini
 of losing the already-filled amount a second time.
 
 ## Source-sensitive research
+
+Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)
+for monitor failures and replay coverage. Preserve the ticker alongside identity, check
+revisions and include the requested warm-up when assessing a frozen population.
 
 `StrategyBuilderResearchService.ProviderSensitivityAsync` compares actual source-restricted
 replays. `StrategyBuilderProviderImpact` separates equity and simulated fills from terminal
@@ -368,7 +372,11 @@ definition model) to the workstation:
     statistically valid, or an input to promotion.
   - **Walk-forward** (`/walk-forward`): picks the best combination on each training period and
     scores it on the period after it, then totals the out-of-sample results. Each period starts
-    cold, so short periods understate how often rules trade.
+    cold, so short periods understate how often rules trade. Training requires an observed day.
+    The two objective means use matched periods. The current study and saved research share
+    `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
+    sealed dataset identity when applicable, and the result with each test omitted. See
+    [reading walk-forward evidence](../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence).
   - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
     the interpolated level at which the rule contribution reaches zero.
   - **Data sources** (`/provider-sensitivity`): the same run once per stored source, each on that
@@ -571,7 +579,15 @@ separate from income in cash-flow evidence and symbol attribution; short payment
 
 Financing accrues on every calendar date using ACT/365 fixed. Margin interest is charged on the
 debit carried into the day; short rebates and borrow fees then update that debit, so a fee that
-overdraws an account bears interest from the next day and a rebate that repays it stops interest. Sharpe, Sortino, rolling replay
+overdraws an account bears interest from the next day and a rebate that repays it stops interest.
+The short rebate (`FinancialAccountRules.AnnualShortRebateRate`, legacy
+`BacktestRequest.AnnualShortRebateRate`) defaults to 0. Most accounts earn nothing on short-sale
+proceeds, and the earlier 2% default credited every short position. A negative account rate
+charges a general borrow fee. `BacktestRequest.ShortBorrowFeeRates` sets an annual fee per symbol
+(hard-to-borrow names), charged net of the account rebate and posted as one `ShortRebateCashFlow`
+with the net rate (negative for a charge). Symbol fees are part of the realism fingerprint. A run
+that held short positions carries a `short-financing` bias-disclosure item. It is a Caution when a
+net rebate was credited or any short had no net financing payment, and Info when all shorts incurred fees. Sharpe, Sortino, rolling replay
 metrics, and stitched walk-forward metrics use the same 365-observation annualization because
 the native snapshot series includes weekends. Trade cash flows contain only consideration;
 commission cash flows carry fees separately, and their sum reconciles to the cash movement.

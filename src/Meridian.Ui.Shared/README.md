@@ -6,10 +6,24 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui.Shared
+
+The account-scoped execution journal quality GET accepts an optional exact `runId` and
+a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
+apply before retrieving fills. The response separates quote coverage from complete cost
+coverage. The summary GET includes the FIFO cash reconciliation when supported.
+See [execution workflows](../../docs/engineering/execution-workflows.md#execution-quality).
+
+Retention diagnostics use the strategy-run store to enumerate retained backtests. A compatibility
+repository that cannot attest complete history can report known dependencies but cannot establish
+disposal eligibility. See [market-data disposal](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+
+The financing costs GET accepts `includeEvents=true` under the existing margin visibility
+and account ownership checks. Inclusive UTC event dates apply to the totals and their
+bounded evidence. Omit the option for the previous summary response.
 
 The research-lineage read on a retained Security Master impact preview requires both
 Security Master and Strategy access in the receipt's tenant and company. It returns matched
@@ -4562,6 +4576,7 @@ version-5 evidence and the existing journal approval/posting path remain unchang
 <!-- source-roadmap-traceability:begin module=SRC-UI-SHARED -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W10-LOT-002` | Security-identified open-lot convergence |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
@@ -4617,7 +4632,10 @@ access.
   `slaBreached` and `ageHours` computed at read time.
 - **Cash-flow engine comparison:** `POST /api/security-master/cash-flows/shadow-compare`.
 - **Factor observations:** `GET` and `POST /api/security-master/{securityId}/factor-observations`.
-  Factor history reads observations first.
+  The recording response can be HTTP 202 if the append committed but case delivery is unconfirmed.
+  Read `GET .../factor-observations/recovery?take=50` and replay a missing case with
+  `POST .../factor-observations/recovery/{observationId}`. The existing factor-history response
+  includes same-date candidates and observed lineage. See the [recovery procedure](../../docs/domain/security.md#pool-factor-review-and-recovery).
 - **Entity master** (`SecurityMasterEndpoints.EntityMaster.cs`): `/api/entity-master/...`, with
   endpoint names prefixed `EntityMaster`.
 - **Status codes:** DirectLending maps `NegativeInterestUnsupported` to 422.

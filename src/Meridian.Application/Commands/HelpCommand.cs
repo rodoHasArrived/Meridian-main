@@ -342,6 +342,10 @@ FIRST-TIME SETUP:
     --quickstart            Auto-detect, validate, and configure (fastest)
     --wizard                Interactive configuration wizard (step-by-step)
     --auto-config           Auto-configure from environment variables
+    --setup-readiness       Which capabilities this installation can run and what to configure next
+                            (--setup-profile <id>, --setup-capabilities <id,id>, --json); read-only
+    --feature-capabilities  Which workstation feature switches are on, which surfaces honour them, and
+                            the setup readiness each feature depends on (--json); read-only
     --provider-capabilities Provider capabilities by instrument type, with credential presence
                             Use --fixed-income-task <task> for adapter declarations by financial input.
     --detect-providers      Show available providers and their status
@@ -439,7 +443,6 @@ COMMANDS:
     --check-config          Config-only validation (alias for --dry-run --offline)
     --dry-run --offline     Validation without network connectivity checks
     --validate-credentials  Validate all configured API credentials
-    --recommend-providers   Scored provider recommendation report
 
 SCHEMA VALIDATION:
     --validate-schemas      Run schema check during startup
@@ -518,8 +521,8 @@ DETECTION:
     {
         Console.WriteLine(@"
 ╔══════════════════════════════════════════════════════════════════════╗
-║                    Meridian v1.0                        ║
-║          Real-time and historical market data collection             ║
+║                            Meridian v1.0                             ║
+║   Market data, research, governed trading and investment accounting  ║
 ╚══════════════════════════════════════════════════════════════════════╝
 
 USAGE:
@@ -533,11 +536,14 @@ HELP TOPICS:
     --help package        Data packaging and import/export
     --help diagnostics    Diagnostics and troubleshooting
     --help providers      Data provider information
+    --help security-master Security Master bulk ingest and conflict resolution
+    --help runbooks       Runbook preset create/list/run commands
+    --help statements     Statement import/validation/reconciliation
     --help ledger         Ledger-compatible text journal reports
     --help demo           One-command seeded demo workspace
 
 MODES:
-    --mode <desktop|headless> Unified deployment mode selector
+    --mode <workstation|desktop|headless> Deployment mode (installed builds use workstation)
     --seed-demo             Seed a durable ""Seeded"" demo workspace and open the workstation
     --reset-demo            Delete the isolated demo workspace only (guarded)
     --backfill              Run historical data backfill
@@ -550,7 +556,9 @@ MODES:
     --validate-package <path> Validate a package
     --selftest              Run system self-tests
     --validate-config       Validate configuration without starting
-    --dry-run               Comprehensive validation without starting (QW-93)
+    --dry-run               Validate startup or preview WAL repair or a runbook.
+                            Security Master previews require ingest services that
+                            the standalone CLI does not register.
     --check-config          Alias for --dry-run --offline (config validation only, no network)
     --help, -h              Show this help message
 
@@ -572,7 +580,6 @@ DIAGNOSTICS & TROUBLESHOOTING:
     --error-codes           Show error code reference guide
     --check-schemas         Check stored data schema compatibility
     --simulate-feed         Emit a synthetic depth/trade event for smoke testing
-    --recommend-providers   Print a scored provider recommendation report and exit
 
 SCHEMA VALIDATION OPTIONS:
     --validate-schemas      Run schema check during startup

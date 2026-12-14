@@ -255,6 +255,10 @@ SCRIPT_CONFIG: Dict[str, Dict[str, Sequence[str] | str]] = {
         "script": "render-endpoint-reference.py",
         "args": ["--check"],
     },
+    "check-route-authorization-reference": {
+        "script": "render-route-authorization-reference.py",
+        "args": ["--check"],
+    },
     "check-configuration-reference": {
         "script": "generate-configuration-reference.py",
         "args": ["--check"],
@@ -330,6 +334,7 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
     "quick": [
         "check-public-type-reference",
         "check-endpoint-reference",
+        "check-route-authorization-reference",
         "check-configuration-reference",
         "scan-todos",
         "validate-docs-structure",
@@ -356,6 +361,7 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
     "core": [
         "check-public-type-reference",
         "check-endpoint-reference",
+        "check-route-authorization-reference",
         "check-configuration-reference",
         "scan-todos",
         "validate-docs-structure",
@@ -393,6 +399,7 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
     "full": [
         "check-public-type-reference",
         "check-endpoint-reference",
+        "check-route-authorization-reference",
         "check-configuration-reference",
         "scan-todos",
         "validate-docs-structure",

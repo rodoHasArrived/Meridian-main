@@ -157,6 +157,97 @@ export interface ProviderConnectionCapabilityReport {
   notes: string[];
 }
 
+/** What the routing policy decides about one backup a binding lists. The decision is the router's own. */
+export type ProviderInstitutionBackupOutcome =
+  | "Eligible"
+  | "FailoverNotAllowedByMode"
+  | "ExcludedByPolicyConnectionList"
+  | "ExcludedByPolicyFamilyList"
+  | "PrimaryInstitutionNotStated"
+  | "BackupInstitutionNotStated"
+  | "DifferentInstitution"
+  | "DifferentExternalAccount"
+  | "DifferentEnvironment"
+  | "DifferentOwner"
+  | "PrimaryDisabled"
+  | "PrimaryDoesNotOfferCapability"
+  | "BackupDisabled"
+  | "BackupDoesNotOfferCapability"
+  | "BackupNotProductionReady";
+
+export interface ProviderInstitutionConnection {
+  connectionId: string;
+  displayName: string;
+  providerFamilyId: string;
+  connectionType: string;
+  connectionMode: string;
+  enabled: boolean;
+  productionReady: boolean;
+  externalAccountId: string | null;
+  credentialEnvironment: string | null;
+  /** The label as stated on this connection; null when none is stated. */
+  statedInstitution: string | null;
+}
+
+/** One external account at the institution in one environment, and the connections that reach it. */
+export interface ProviderInstitutionAccount {
+  externalAccountId: string;
+  credentialEnvironment: string | null;
+  connectionIds: string[];
+}
+
+export interface ProviderInstitutionCapabilitySource {
+  connectionId: string;
+  externalAccountId: string | null;
+  support: ProviderCapabilitySupport;
+  state: ProviderCapabilityConfigurationState;
+}
+
+export interface ProviderInstitutionCapability {
+  capability: string;
+  isAccountCapability: boolean;
+  /** True when using the capability sends an instruction to the institution. */
+  sendsInstructions: boolean;
+  sources: ProviderInstitutionCapabilitySource[];
+}
+
+export interface ProviderInstitutionBackup {
+  bindingId: string;
+  capability: string;
+  primaryConnectionId: string;
+  backupConnectionId: string;
+  safetyMode: string;
+  outcome: ProviderInstitutionBackupOutcome;
+  /** True only when the backup could be selected for an unhealthy primary. */
+  wouldBeUsed: boolean;
+  reason: string;
+}
+
+/**
+ * The connections the tenant holds with one institution. An institution is only the label stated on
+ * each connection; nothing is inferred. Configuration only: it is not evidence of what the
+ * institution permits, holds or owes.
+ */
+export interface ProviderInstitutionRelationship {
+  /** Null for the group of connections that state no institution. */
+  institutionKey: string | null;
+  institutionLabel: string;
+  institutionStated: boolean;
+  labelVariants: string[];
+  connections: ProviderInstitutionConnection[];
+  externalAccounts: ProviderInstitutionAccount[];
+  capabilities: ProviderInstitutionCapability[];
+  backups: ProviderInstitutionBackup[];
+  retiredConnectionCount: number;
+  observations: string[];
+  notes: string[];
+}
+
+export interface SetProviderConnectionInstitutionRequest {
+  /** Null or blank clears the label. */
+  institutionId: string | null;
+}
+
 /**
  * A broker's own statement about one linked account. A null member was not reported, which is never
  * the same as "no", "none" or zero. Nothing here is Meridian's configuration or authorization.

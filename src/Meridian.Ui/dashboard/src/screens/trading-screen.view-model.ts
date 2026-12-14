@@ -28,10 +28,10 @@ export type {
   OrderTicketState,
   BuildOrderTicketStateOptions
 } from "./trading-screen.order-ticket-state";
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { getJournalOrder, previewExecutionOrder, type ServerOrderPreview, type SessionIntent } from "@/lib/api/execution-workflows.api";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
-import { useLinkedRecordSelection } from "@/hooks/use-linked-record-selection";
+import { hasTradingOrders, matchesReadinessScope, readTradingPositions, type TradingPositionSource } from "@/lib/trading-book-availability";
 import { findUniqueRecord, positionRecordIdentity, positionReference, type RecordIdentity } from "@/lib/record-workspace-context";
 import * as workstationApi from "@/lib/api";
 import {
@@ -41,7 +41,8 @@ import {
 } from "./trading-screen.pending-paper-intent";
 import { formatCurrency, formatDecimal, formatMoney as formatMoneyValue, formatPercent, formatQuantity as formatQuantityValue, pluralizeCount, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 import { buildExecutionAuditRow, type ExecutionAuditRow, type ExecutionEvidenceTone } from "./trading-screen.execution-audit-rows";
-import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import { normalizeFundAccountGuid, FundAccountScopeError } from "@/lib/fund-account-scope";
+import { isApiError } from "@/lib/api-errors";
 import { readCancelAllPreview, type CancelAllPreview } from "./trading-screen.cancel-preview";
 import { interventionConfirmBlock, loadInterventionPreview, readStrategyInterventionPreview, type InterventionPreviewLoad } from "./trading-screen.intervention-preview";
 import { strategyLifecycleActionResult } from "./trading-screen.lifecycle-receipt";
@@ -298,9 +299,8 @@ export function buildTradingScreenShellViewModel({
 }): TradingScreenShellViewModel {
   const workstream = resolveTradingWorkstream(pathname);
   const routeCopy = tradingRouteCopy[workstream];
-  const positionCount = data?.positions.length ?? 0;
-  const openOrderCount = data?.openOrders.length ?? 0;
-  const fillCount = data?.fills.length ?? 0;
+  const positionCount = readTradingPositions(data)?.length;
+  const ordersAvailable = hasTradingOrders(data);
   const activeLabel = activeWorkflowPanel ? workflowPanelLabel(activeWorkflowPanel) : null;
 
   return {
@@ -315,8 +315,8 @@ export function buildTradingScreenShellViewModel({
       { label: "Route", value: pathname },
       { label: "Account", value: data?.brokerage.account ?? "-" },
       { label: "Environment", value: data?.brokerage.environment.toUpperCase() ?? "-" },
-      { label: "Orders", value: String(openOrderCount) },
-      { label: "Fills", value: String(fillCount) }
+      { label: "Orders", value: data && ordersAvailable ? String(data.openOrders.length) : VALUE_STATE_LABELS.unavailable },
+      { label: "Fills", value: data && ordersAvailable && Array.isArray(data.fills) ? String(data.fills.length) : VALUE_STATE_LABELS.unavailable }
     ],
     workflowStrip: {
       ariaLabel: "Workflow control strip",
@@ -328,7 +328,7 @@ export function buildTradingScreenShellViewModel({
       // Plain-language posture: the broker link reads as a sentence, and the open panel is only
       // named while one is open (an always-on "Panel: None" reads like debug output).
       chips: [
-        { label: "Positions", value: String(positionCount) },
+        { label: "Positions", value: positionCount === undefined ? VALUE_STATE_LABELS.unavailable : String(positionCount) },
         { label: "Broker", value: describeBrokerConnection(data?.brokerage.connection) },
         ...(activeLabel ? [{ label: "Open panel", value: activeLabel }] : [])
       ],
@@ -359,7 +359,7 @@ export function buildTradingLoadingState(pathname: string): TradingLoadingState 
     titleId: "trading-loading-title",
     detailId: "trading-loading-detail",
     title: "Loading Trading",
-    detail: "Waiting for paper-trading state, order flow, brokerage wiring, and risk guardrail snapshots.",
+    detail: workstream === "positions" ? "Loading positions." : "Waiting for paper-trading state, order flow, brokerage wiring, and risk guardrail snapshots.",
     statusLabel: "Loading",
     routeLabel: routeCopy.title,
     chips: [
@@ -545,6 +545,8 @@ export interface TradingBlotterViewModel {
   selectedPositionRowId: string | null;
   selectedOrderRowId: string | null;
   selectedFillRowId: string | null;
+  positionsAvailable: boolean;
+  ordersAvailable: boolean;
   hasPositions: boolean;
   hasOpenOrders: boolean;
   hasFills: boolean;
@@ -682,10 +684,23 @@ const tradingOrderDetailId = tradingExecutionDetailId;
 const tradingFillDetailId = tradingExecutionDetailId;
 
 export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null, requestedPositionRef: string | null = null): TradingBlotterViewModel {
-  const [selectedPositionId, setSelectedPositionId] = useLinkedRecordSelection(requestedPositionRef);
+  const [positionSelection, setPositionSelection] = useState<{ id: string; requested: string | null } | null>(null);
+  const setSelectedPositionId = useCallback((id: string) => setPositionSelection({ id, requested: requestedPositionRef }), [requestedPositionRef]);
+  const selectedPositionId = positionSelection?.requested === requestedPositionRef ? positionSelection.id : null;
+  if (positionSelection && !readTradingPositions(data)?.some((row, i) => positionRowId(row, i) === selectedPositionId)) {
+    setPositionSelection(null);
+  }
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [selectedFillId, setSelectedFillId] = useState<string | null>(null);
   const [lastExecutionKind, setLastExecutionKind] = useState<TradingExecutionDetailKind | null>(null);
+  const ordersAvailable = hasTradingOrders(data);
+  if (selectedOrderId && (!ordersAvailable || !data?.openOrders.some((row, i) => orderRowId(row, i) === selectedOrderId))) {
+    setSelectedOrderId(null);
+  }
+  if (selectedFillId && (!ordersAvailable || !data?.fills?.some((row, i) => fillRowId(row, i) === selectedFillId))) {
+    setSelectedFillId(null);
+  }
+  if (!ordersAvailable && lastExecutionKind) setLastExecutionKind(null);
   const selectOrder = useCallback((id: string) => {
     setSelectedOrderId(id);
     setLastExecutionKind("order");
@@ -733,9 +748,11 @@ export function buildTradingBlotterViewModel({
   selectOrder?: (id: string) => void;
   selectFill?: (id: string) => void;
 }): TradingBlotterViewModel {
-  const positions = data?.positions ?? [];
-  const orders = data?.openOrders ?? [];
-  const fills = data?.fills ?? [];
+  const positionBook = readTradingPositions(data);
+  const positions = positionBook ?? [];
+  const ordersAvailable = hasTradingOrders(data);
+  const orders = ordersAvailable ? data!.openOrders : [];
+  const fills = ordersAvailable ? data!.fills ?? [] : [];
   const positionKeys = positions.map((position, index) => ({ position, id: positionRowId(position, index), ref: positionReference(position) }));
   const selectedPositionKey = positionKeys.find((entry) => entry.id === selectedPositionId) ?? (requestedPositionRef
     ? findUniqueRecord(positionKeys, (entry) => entry.ref === requestedPositionRef)
@@ -762,8 +779,10 @@ export function buildTradingBlotterViewModel({
 
   const selectedOrder = selectedOrderRow ? buildOrderDetail(selectedOrderRow, data?.brokerage.provider ?? null) : null;
   const selectedFill = selectedFillRow ? buildFillDetail(selectedFillRow, data?.brokerage.provider ?? null) : null;
-  const orderEmptyText = data ? "No open orders require operator action." : "Trading workspace data unavailable.";
-  const fillEmptyText = data ? "No recent fills have been reported for this session." : "Trading workspace data unavailable.";
+  const orderEmptyText = !data ? "Trading workspace data unavailable."
+    : ordersAvailable ? "No open orders require operator action." : "Open orders unavailable.";
+  const fillEmptyText = !data ? "Trading workspace data unavailable."
+    : ordersAvailable ? "No recent fills have been reported for this session." : "Recent fills unavailable.";
 
   return {
     positionRows,
@@ -780,12 +799,15 @@ export function buildTradingBlotterViewModel({
     executionDetailId: tradingExecutionDetailId,
     executionEmptyText: !data
       ? "Trading workspace data unavailable."
+      : !ordersAvailable ? "Order and fill evidence unavailable."
       : orders.length === 0 && fills.length === 0
         ? "No open orders or recent fills in this session."
         : selectedExecutionKind === "fill" ? fillEmptyText : orderEmptyText,
     selectedPositionRowId: effectivePositionId,
     selectedOrderRowId: effectiveOrderId,
     selectedFillRowId: effectiveFillId,
+    positionsAvailable: positionBook !== null,
+    ordersAvailable,
     hasPositions: positionRows.length > 0,
     hasOpenOrders: orderRows.length > 0,
     hasFills: fillRows.length > 0,
@@ -795,14 +817,15 @@ export function buildTradingBlotterViewModel({
     positionDetailId: tradingPositionDetailId,
     orderDetailId: tradingOrderDetailId,
     fillDetailId: tradingFillDetailId,
-    positionEmptyText: data
-      ? requestedPositionRef && !selectedPositionKey ? "The linked position is unavailable in the current trading scope." : "No live positions in the active paper session."
-      : "Trading workspace data unavailable.",
+    positionEmptyText: !data ? "Trading workspace data unavailable."
+      : !positionBook ? "Positions unavailable."
+      : requestedPositionRef && !selectedPositionKey ? "The linked position is unavailable in the current trading scope."
+      : "No open positions.",
     orderEmptyText,
     fillEmptyText,
     cancelAllDisabled: orderRows.length === 0,
-    cancelAllDisabledReason: orderRows.length === 0 ? "No open orders require cancellation." : null,
-    cancelAllAriaLabel: orderRows.length === 0 ? "No open orders to cancel" : `Cancel all ${pluralizeCount(orderRows.length, "open order")}`,
+    cancelAllDisabledReason: !ordersAvailable ? "Open orders unavailable." : orderRows.length === 0 ? "No open orders require cancellation." : null,
+    cancelAllAriaLabel: !ordersAvailable ? "Open orders unavailable" : orderRows.length === 0 ? "No open orders to cancel" : `Cancel all ${pluralizeCount(orderRows.length, "open order")}`,
     selectPosition,
     selectOrder,
     selectFill
@@ -818,12 +841,14 @@ export function useTradingReadinessViewModel({
   fundAccountId?: string;
   services?: TradingReadinessServices;
 }): TradingReadinessViewModel {
-  const [readiness, setReadiness] = useState<TradingOperatorReadiness | null>(initialReadiness);
+  const matches = matchesReadinessScope(initialReadiness, fundAccountId);
+  const [readiness, setReadiness] = useState<TradingOperatorReadiness | null>(matches ? initialReadiness : null);
   const [refreshing, setRefreshing] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [withheld, setWithheld] = useState(!matches);
   const readinessScopeRef = useRef(fundAccountId);
   const refreshRef = useRef<(options?: { attempt?: number }) => Promise<void>>(async () => {});
-  const readinessLifecycle = useRequestLifecycle({
+  const { invalidate, fail, finish, markStale, start, succeed, status: requestStatus } = useRequestLifecycle({
     operation: "trading readiness handoff refresh",
     runningMessage: "Refreshing trading readiness evidence.",
     successMessage: "Trading readiness refreshed.",
@@ -835,19 +860,19 @@ export function useTradingReadinessViewModel({
     }
   });
 
-  useEffect(() => {
-    readinessLifecycle.invalidate();
+  useLayoutEffect(() => {
+    invalidate();
     const scopeChanged = readinessScopeRef.current !== fundAccountId;
     const evidenceAccount = initialReadiness?.brokerageRecovery?.fundAccountId ?? initialReadiness?.brokerageSync?.fundAccountId;
-    const scopeMatches = !fundAccountId || evidenceAccount?.toLowerCase() === fundAccountId.toLowerCase();
-    setReadiness(scopeChanged && !scopeMatches ? null : initialReadiness);
+    setReadiness(matches && (!scopeChanged || (fundAccountId && evidenceAccount)) ? initialReadiness : null);
+    setWithheld(!matches);
     readinessScopeRef.current = fundAccountId;
-    setErrorText(null);
+    setErrorText(matches ? null : "Readiness evidence does not match the selected account.");
     setRefreshing(false);
-  }, [initialReadiness, fundAccountId, readinessLifecycle.invalidate]);
+  }, [initialReadiness, fundAccountId, matches, invalidate]);
 
   const refresh = useCallback(async (options: { attempt?: number; synchronize?: boolean } = {}) => {
-    const token = readinessLifecycle.start({ attempt: options.attempt, busyMode: "drop" });
+    const token = start({ attempt: options.attempt, busyMode: "drop" });
     if (!token) return;
     token.safeSetState(setRefreshing, true);
     token.safeSetState(setErrorText, null);
@@ -860,35 +885,44 @@ export function useTradingReadinessViewModel({
         ? await services.synchronizeTradingBrokerage!(fundAccountId!, { signal: token.signal })
         : await services.getTradingReadiness({ signal: token.signal, fundAccountId, allowDevelopmentFallback: false });
       if (!token.isCurrent()) {
-        readinessLifecycle.markStale(token.version);
+        markStale(token.version);
         return;
       }
+      if (!matchesReadinessScope(nextReadiness, fundAccountId)) {
+        throw new FundAccountScopeError("Readiness evidence does not match the selected account.");
+      }
+      token.safeSetState(setWithheld, false);
       token.safeSetState(setReadiness, nextReadiness);
-      readinessLifecycle.succeed(token);
+      succeed(token);
     } catch (err) {
       if (!token.isCurrent()) {
-        readinessLifecycle.markStale(token.version);
+        markStale(token.version);
         return;
       }
+      const denied = err instanceof FundAccountScopeError || (isApiError(err) && [400, 401, 403].includes(err.status));
+      if (denied) {
+        token.safeSetState(setWithheld, true);
+        token.safeSetState(setReadiness, null);
+      }
       token.safeSetState(setErrorText, toErrorMessage(err, "Failed to refresh trading readiness."));
-      readinessLifecycle.fail(token, err, { fallback: "Failed to refresh trading readiness." });
+      fail(token, err, { fallback: "Failed to refresh trading readiness.", retry: !denied && !options.synchronize });
     } finally {
       if (token.isCurrent()) {
         token.safeSetState(setRefreshing, false);
       }
-      readinessLifecycle.finish(token);
+      finish(token);
     }
-  }, [fundAccountId, readinessLifecycle.fail, readinessLifecycle.finish, readinessLifecycle.markStale, readinessLifecycle.start, readinessLifecycle.succeed, services]);
+  }, [fundAccountId, fail, finish, markStale, start, succeed, services]);
 
   useEffect(() => {
     refreshRef.current = refresh;
   }, [refresh]);
 
-  useBrokerageRecoveryObservation({ fundAccountId, readiness, setReadiness, refreshRef });
+  useBrokerageRecoveryObservation({ fundAccountId: withheld ? undefined : fundAccountId, readiness, setReadiness, refreshRef });
 
   const state = useMemo(
-    () => buildTradingReadinessState({ readiness, refreshing, errorText, requestStatus: readinessLifecycle.status }),
-    [errorText, readiness, readinessLifecycle.status, refreshing]
+    () => buildTradingReadinessState({ readiness, refreshing, errorText, requestStatus }),
+    [errorText, readiness, requestStatus, refreshing]
   );
 
   return {
@@ -1233,7 +1267,7 @@ function buildFillRow(
 }
 
 function positionRowId(position: TradingPosition, index: number): string {
-  return `${position.symbol.toLowerCase()}-${position.side.toLowerCase()}-${index}`;
+  return position.positionKey?.trim() || `${position.symbol.toLowerCase()}-${position.side.toLowerCase()}-${index}`;
 }
 
 function orderRowId(order: TradingOrder, index: number): string {
@@ -2647,7 +2681,7 @@ function parseReplaySeekMs(value: string): number | null {
 export type TradingConfirmAction =
   | { kind: "cancel-order"; orderId: string }
   | { kind: "cancel-all" }
-  | { kind: "close-position"; positionKey: string; symbol: string }
+  | { kind: "close-position"; positionKey: string; symbol: string; side?: string; quantity?: string }
   | { kind: "pause-strategy"; strategyId: string }
   | { kind: "stop-strategy"; strategyId: string }
   | { kind: "open-circuit-breaker" }
@@ -2851,9 +2885,13 @@ const defaultTradingConfirmServices: TradingConfirmServices = {
 export function useTradingConfirmViewModel({
   services = defaultTradingConfirmServices,
   onActionSettled,
+  positionsAvailable = true,
+  blotter,
   fundAccountId
 }: {
   services?: TradingConfirmServices;
+  positionsAvailable?: boolean;
+  blotter?: Pick<TradingBlotterViewModel, "positionRows" | "orderRows" | "ordersAvailable">;
   onActionSettled?: () => Promise<void> | void;
   fundAccountId?: string | null;
 } = {}): TradingConfirmViewModel {
@@ -2861,8 +2899,39 @@ export function useTradingConfirmViewModel({
   const executingRef = useRef(false);
   const previewRevisionRef = useRef(0);
 
+  const [scope, setScope] = useState(fundAccountId);
+  const targetAvailable = useCallback((action: TradingConfirmAction) => {
+    if (action.kind === "close-position") {
+      return positionsAvailable && (!blotter || blotter.positionRows.filter(
+        (row) => row.positionKey === action.positionKey && row.symbol === action.symbol
+          && (action.side === undefined || row.side === action.side)
+          && (action.quantity === undefined || row.quantity === action.quantity)
+      ).length === 1);
+    }
+    if (action.kind === "cancel-order" && blotter) {
+      return blotter.ordersAvailable && blotter.orderRows.filter((row) => row.orderId === action.orderId).length === 1;
+    }
+    return action.kind !== "cancel-all" || !blotter || blotter.ordersAvailable;
+  }, [blotter, positionsAvailable]);
+
+  // An unsubmitted action belongs to exactly one account and visible record.
+  // Keep the receipt for a completed command in its own scope even if the row has gone.
+  if (scope !== fundAccountId) {
+    setScope(fundAccountId);
+    setState(createTradingConfirmState());
+  } else if (state.action && !state.busy && !state.result && !targetAvailable(state.action)) {
+    setState(createTradingConfirmState());
+  }
+
+  // A callback retained by a dialog cannot execute a review that has since been revoked.
+  const reviewedAction = useRef<TradingConfirmAction | null>(null);
+  useLayoutEffect(() => {
+    reviewedAction.current = state.acknowledged && !state.busy && !state.result ? state.action : null;
+    return () => { reviewedAction.current = null; };
+  }, [state]);
+
   const openConfirm = useCallback((action: TradingConfirmAction) => {
-    if (executingRef.current) return;
+    if (executingRef.current || !targetAvailable(action)) return;
     const revision = ++previewRevisionRef.current;
     setState((current) => current.busy ? current : createTradingConfirmState(action));
     if (action.kind === "cancel-all") {
@@ -2884,7 +2953,7 @@ export function useTradingConfirmViewModel({
         setState((current) => current.action === action ? { ...current, interventionPreview: load } : current);
       });
     }
-  }, [services]);
+  }, [targetAvailable, services]);
 
   const closeConfirm = useCallback(() => {
     if (executingRef.current) return;
@@ -2904,7 +2973,7 @@ export function useTradingConfirmViewModel({
 
   const executeConfirm = useCallback(async () => {
     const action = state.action;
-    if (!action || !state.acknowledged || state.busy || state.result || executingRef.current || (action.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading)) || interventionConfirmBlock(state.interventionPreview)) {
+    if (!action || action !== reviewedAction.current || !targetAvailable(action) || !state.acknowledged || state.busy || state.result || executingRef.current || (action.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading)) || interventionConfirmBlock(state.interventionPreview)) {
       return;
     }
 
@@ -2914,17 +2983,17 @@ export function useTradingConfirmViewModel({
     try {
       const result = await executeTradingConfirmAction(action, services, fundAccountId);
       await onActionSettled?.();
-      setState((current) => ({ ...current, busy: false, result }));
+      setState((current) => current.action === action ? { ...current, busy: false, result } : current);
     } catch (err) {
-      setState((current) => ({
+      setState((current) => current.action === action ? {
         ...current,
         busy: false,
         error: toErrorMessage(err, "Action failed.")
-      }));
+      } : current);
     } finally {
       executingRef.current = false;
     }
-  }, [fundAccountId, onActionSettled, services, state]);
+  }, [fundAccountId, onActionSettled, services, state, targetAvailable]);
 
   const dialogState = useMemo(() => buildTradingConfirmDialogState(state), [state]);
 
@@ -3197,7 +3266,8 @@ export interface OrderTicketServices {
   previewOrder?: (request: OrderSubmitRequest, signal?: AbortSignal) => Promise<ServerOrderPreview>;
 }
 
-type OrderSubmissionIdentity = { account: string; id: string };
+export type OrderSubmissionIdentity = { account: string; id: string };
+export type OrderRecovery = { scopeKey: string; pending: Map<string, OrderSubmissionIdentity> };
 
 const defaultOrderTicketServices: OrderTicketServices = {
   previewOrder: previewExecutionOrder,
@@ -3209,7 +3279,10 @@ export function useOrderTicketViewModel({
   onOrderAccepted,
   fundAccountId,
   scopedPaperIntentKey,
-  positions = [],
+  recovery,
+  positions = null,
+  positionsAvailable,
+  ordersAvailable,
   risk = null,
   manualOrderEntry = null
 }: {
@@ -3217,7 +3290,10 @@ export function useOrderTicketViewModel({
   onOrderAccepted?: () => Promise<void> | void;
   fundAccountId?: string | null;
   scopedPaperIntentKey?: string | null;
-  positions?: TradingPosition[];
+  recovery?: OrderRecovery;
+  positions?: TradingPosition[] | null;
+  positionsAvailable?: boolean;
+  ordersAvailable?: boolean;
   risk?: TradingRiskState | null;
   /** The server's verdict on manual orders for the active routing path (refused live). */
   manualOrderEntry?: TradingManualOrderEntry | null;
@@ -3249,8 +3325,10 @@ export function useOrderTicketViewModel({
     setEditor({ scope: normalizedAccountScope, values: {}, acknowledged: false });
   }
   const submittingRef = useRef(false);
-  const unconfirmedSubmissionRef = useRef<OrderSubmissionIdentity | null>(null);
-  const [unconfirmedSubmission, setUnconfirmedSubmission] = useState<OrderSubmissionIdentity | null>(null);
+  const [unconfirmedSubmission, setUnconfirmedSubmission] = useState<OrderSubmissionIdentity | null>(
+    () => recovery?.pending.get(recovery.scopeKey) ?? null
+  );
+  const unconfirmedSubmissionRef = useRef(unconfirmedSubmission);
   const [serverPreview, setServerPreview] = useState<ServerOrderPreview | null>(null);
   const [serverPreviewError, setServerPreviewError] = useState<string | null>(null);
   const [serverPreviewLoading, setServerPreviewLoading] = useState(false);
@@ -3261,40 +3339,14 @@ export function useOrderTicketViewModel({
   const serverPreviewExpired = serverPreview !== null && Date.parse(serverPreview.expiresAt) <= previewNow;
   const serverPreviewBlocked = unconfirmedSubmission !== null
     || (Boolean(services.previewOrder) && (serverPreviewLoading || !serverPreview?.canSubmit || serverPreviewExpired));
+  const bookUnavailable = positionsAvailable === false || ordersAvailable === false;
   const manualEntryDisabledReason = manualOrderEntryDisabledReason(manualOrderEntry)
+    ?? (bookUnavailable ? "Current positions and open orders must be verified before submission." : null)
     ?? (services.previewOrder && !normalizedAccountScope ? "Select a fund account before submitting a Paper ticket." : null);
   const scopedTermsBlocker = paperIntentStorageKey &&
     (form.type !== "Market" || !Number.isSafeInteger(form.quantity) || sessionIntent !== "RegularOnly")
     ? "This paper book supports regular-session market orders in whole shares."
     : null;
-  useEffect(() => {
-    setServerPreview(null); setServerPreviewError(null);
-    if (services.previewOrder) setAcknowledged(false);
-    draftClientId.current = null;
-  }, [form, fundAccountId, sessionIntent, services.previewOrder]);
-  useEffect(() => {
-    if (!open || pendingPaperIntent.current || !services.previewOrder || validateOrderTicketForm(form) || !normalizeFundAccountGuid(fundAccountId)) return;
-    const controller = new AbortController();
-    setServerPreviewLoading(true); setServerPreviewError(null);
-    const timer = window.setTimeout(() => {
-      draftClientId.current ??= `meridian-${crypto.randomUUID()}`;
-      void services.previewOrder!({ ...buildOrderSubmitRequest(form, fundAccountId), sessionIntent, clientOrderId: draftClientId.current }, controller.signal)
-        .then((result) => { if (!controller.signal.aborted) { setServerPreview(result); setAcknowledged(false); setPreviewNow(Date.now()); } })
-        .catch((error: unknown) => { if (!controller.signal.aborted) { setServerPreview(null); setServerPreviewError(toErrorMessage(error, "Authoritative preview is unavailable.")); } })
-        .finally(() => { if (!controller.signal.aborted) setServerPreviewLoading(false); });
-    }, 250);
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [form, fundAccountId, open, services, sessionIntent, previewRevision]);
-  useEffect(() => {
-    if (!open || !services.previewOrder) return;
-    const timer = window.setInterval(() => setPreviewNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [open, services.previewOrder]);
-
-  const resetEditor = useCallback(() => {
-    setEditor({ scope: normalizedAccountScope, values: {}, acknowledged: false });
-  }, [normalizedAccountScope]);
-
   const setAcknowledged = useCallback((next: SetStateAction<boolean>) => {
     setEditor((current) => {
       const sameScope = current.scope === normalizedAccountScope;
@@ -3307,14 +3359,43 @@ export function useOrderTicketViewModel({
     });
   }, [normalizedAccountScope]);
 
+  useEffect(() => {
+    setServerPreview(null); setServerPreviewError(null);
+    if (bookUnavailable) setServerPreviewLoading(false);
+    if (services.previewOrder || bookUnavailable) setAcknowledged(false);
+    draftClientId.current = null;
+  }, [form, fundAccountId, sessionIntent, services.previewOrder, bookUnavailable, setAcknowledged]);
+  useEffect(() => {
+    if (!open || bookUnavailable || pendingPaperIntent.current || !services.previewOrder || validateOrderTicketForm(form) || !normalizeFundAccountGuid(fundAccountId)) return;
+    const controller = new AbortController();
+    setServerPreviewLoading(true); setServerPreviewError(null);
+    const timer = window.setTimeout(() => {
+      draftClientId.current ??= `meridian-${crypto.randomUUID()}`;
+      void services.previewOrder!({ ...buildOrderSubmitRequest(form, fundAccountId), sessionIntent, clientOrderId: draftClientId.current }, controller.signal)
+        .then((result) => { if (!controller.signal.aborted) { setServerPreview(result); setAcknowledged(false); setPreviewNow(Date.now()); } })
+        .catch((error: unknown) => { if (!controller.signal.aborted) { setServerPreview(null); setServerPreviewError(toErrorMessage(error, "Authoritative preview is unavailable.")); } })
+        .finally(() => { if (!controller.signal.aborted) setServerPreviewLoading(false); });
+    }, 250);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [form, fundAccountId, open, services, sessionIntent, previewRevision, bookUnavailable, setAcknowledged]);
+  useEffect(() => {
+    if (!open || !services.previewOrder) return;
+    const timer = window.setInterval(() => setPreviewNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [open, services.previewOrder]);
+
+  const resetEditor = useCallback(() => {
+    setEditor({ scope: normalizedAccountScope, values: {}, acknowledged: false });
+  }, [normalizedAccountScope]);
+
   const state = useMemo(
     () => buildOrderTicketState({ form, open, phase, orderId, errorText, escalationId, riskWarnings, acknowledged }),
     [acknowledged, errorText, escalationId, form, open, orderId, phase, riskWarnings]
   );
 
   const preview = useMemo(
-    () => buildOrderPreview({ form, positions, risk }),
-    [form, positions, risk]
+    () => buildOrderPreview({ form, positions, positionsAvailable, risk }),
+    [form, positions, positionsAvailable, risk]
   );
 
   const openTicket = useCallback(() => {
@@ -3393,8 +3474,9 @@ export function useOrderTicketViewModel({
     }
   }, [onOrderAccepted]);
 
-  const submitOrderTicket = useCallback(async () => {
-    if (phase === "submitting" || submittingRef.current || unconfirmedSubmissionRef.current || manualEntryDisabledReason) {
+  const currentSubmission = useRef<(() => Promise<void>) | null>(null);
+  const submitOrderTicket = useCallback(async function submit() {
+    if (currentSubmission.current !== submit || phase === "submitting" || submittingRef.current || unconfirmedSubmissionRef.current || manualEntryDisabledReason) {
       return;
     }
 
@@ -3438,6 +3520,9 @@ export function useOrderTicketViewModel({
         window.sessionStorage.setItem(paperIntentStorageKey, JSON.stringify(request));
         pendingPaperIntent.current = request;
       }
+      // The read boundary can unmount this ticket before the response arrives.
+      // Scoped intents have their own durable recovery path.
+      if (submission && !request.intentId && recovery) recovery.pending.set(recovery.scopeKey, submission);
       submitted = true;
       const result = await services.submitOrder(request);
       if (typeof result?.success !== "boolean") {
@@ -3446,6 +3531,7 @@ export function useOrderTicketViewModel({
       if (result.requiresOrderReconciliation) {
         throw new Error(result.errorMessage ?? "Order submission requires reconciliation.");
       }
+      if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
       if (request.intentId) {
         const resolved = result.intentStatus === "Retained" || (!pending && result.intentStatus === "Blocked");
         if (!resolved) {
@@ -3504,6 +3590,7 @@ export function useOrderTicketViewModel({
         setErrorText(`Submission outcome is unconfirmed for ${submission.id}. Inspect the journal and use Run checks again before another submission.`);
         return;
       }
+      if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
       refusal = !submitted && paperIntentStorageKey ? "The browser could not save the paper intent. Enable session storage to submit it."
         : confirmedRefusal ?? toErrorMessage(err, "Order submission failed.");
     } finally {
@@ -3519,7 +3606,13 @@ export function useOrderTicketViewModel({
     }
     setPhase("error");
     setErrorText(refusal);
-  }, [acknowledged, form, fundAccountId, manualEntryDisabledReason, paperIntentStorageKey, refreshAfterSettledOutcome, phase, resetEditor, scopedTermsBlocker, services, serverPreviewBlocked, serverPreview, sessionIntent]);
+  }, [acknowledged, form, fundAccountId, manualEntryDisabledReason, paperIntentStorageKey, recovery, refreshAfterSettledOutcome, phase, resetEditor, scopedTermsBlocker, services, serverPreviewBlocked, serverPreview, sessionIntent, setAcknowledged]);
+
+  // A delayed handler from the previous account or a revoked review must not send a ticket.
+  useLayoutEffect(() => {
+    currentSubmission.current = submitOrderTicket;
+    return () => { currentSubmission.current = null; };
+  }, [submitOrderTicket]);
 
   return {
     ...state,
@@ -3541,6 +3634,7 @@ export function useOrderTicketViewModel({
       void getJournalOrder(submission.account, submission.id).then((order) => {
         if (unconfirmedSubmissionRef.current !== submission || order.orderId !== submission.id
           || !["Filled", "Cancelled", "Rejected", "Expired"].includes(order.status)) return;
+        if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
         unconfirmedSubmissionRef.current = null;
         setUnconfirmedSubmission(null); setForm(emptyOrderTicketForm); setAcknowledged(false);
         setOrderId(order.orderId); setPhase(order.status === "Filled" ? "submitted" : "error");
@@ -3609,7 +3703,7 @@ export interface OrderPreview {
   effect: OrderPreviewEffect | null;
   effectLabel: string;
   effectDetail: string;
-  resultingSignedQuantity: number;
+  resultingSignedQuantity: number | null;
   resultingPositionLabel: string;
   warnings: OrderPreviewWarning[];
   riskNote: string | null;
@@ -3617,15 +3711,29 @@ export interface OrderPreview {
   ariaSummary: string;
 }
 
-export interface BuildOrderPreviewOptions {
+export interface BuildOrderPreviewOptions extends TradingPositionSource {
   form: OrderSubmitRequest;
-  positions: TradingPosition[];
   risk: TradingRiskState | null;
 }
 
-export function buildOrderPreview({ form, positions, risk }: BuildOrderPreviewOptions): OrderPreview {
+export function buildOrderPreview(options: BuildOrderPreviewOptions): OrderPreview {
+  const { form, risk } = options;
+  const positions = readTradingPositions(options);
   const symbol = normalizeOrderSymbol(form.symbol);
   const quantity = Number.isFinite(form.quantity) && form.quantity > 0 ? form.quantity : 0;
+  if (!positions) {
+    const detail = "Position impact is unavailable because the position book could not be verified.";
+    return {
+      available: false, symbol, side: form.side, type: form.type, quantity,
+      referencePrice: null, referencePriceLabel: VALUE_STATE_LABELS.unavailable,
+      priceSource: "none", priceSourceLabel: describePriceSourceLabel("none"),
+      notional: null, notionalLabel: VALUE_STATE_LABELS.unavailable,
+      existing: null, effect: null, effectLabel: "Position impact unavailable", effectDetail: detail,
+      resultingSignedQuantity: null, resultingPositionLabel: VALUE_STATE_LABELS.unavailable,
+      warnings: [], riskNote: risk?.state === "Constrained" || risk?.state === "Observe" ? risk.summary : null,
+      summaryLine: detail, ariaSummary: detail
+    };
+  }
   const existing = symbol ? findExistingPosition(positions, symbol) : null;
   const referencePriceInfo = pickReferencePrice(form, existing);
   const referencePrice = referencePriceInfo.price;
@@ -3784,7 +3892,7 @@ function describeOrderEffectDetail(
 
   const before = describePositionLine(existingSigned, symbol);
   const after = describePositionLine(resultingSigned, symbol);
-  const deltaLabel = `${delta > 0 ? "+" : ""}${formatQuantity(delta)} shares`;
+  const deltaLabel = `${delta > 0 ? "+" : ""}${formatQuantity(delta)} units`;
   return `${before} → ${after} (${deltaLabel}).`;
 }
 

@@ -162,13 +162,13 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             if (ignoredOverride is not null)
                 reasons.Add(ignoredOverride);
 
-            var fallbackConnectionIds = ResolveFallbacks(binding, connection, connections, effectivePolicy);
+            var fallbackConnectionIds = ResolveFallbacks(binding, connection, connections, effectivePolicy, skipped);
             fallbackConnectionIds = fallbackConnectionIds.Where(id => !connections.TryGetValue(id, out var fallback) ||
                 AllowsTemplateScope(fallback, context, effectivePolicy, tenantId)).ToArray();
             var fallbackScopeRanks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            if (tenantId is not null)
+            if (tenantId is not null || effectivePolicy.Mode == ProviderSafetyMode.SameInstitutionOnly)
             {
-                // A tenant's fallback must match the requested route by its own scope; the primary's
+                // Each fallback must match the requested route by its own scope; the primary's
                 // scope match never vouches for another account's or fund's connection.
                 fallbackConnectionIds = fallbackConnectionIds.Where(id =>
                 {
@@ -244,7 +244,8 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                             : $"Health status is degraded: {fallbackHealth.Status}."
                     ],
                     FallbackConnectionIds: Array.Empty<string>(),
-                    PolicyGate: DeterminePolicyGate(context, fallbackConnection, binding, effectivePolicy)));
+                    PolicyGate: DeterminePolicyGate(context, fallbackConnection, binding, effectivePolicy),
+                    FailoverForConnectionId: connection.ConnectionId));
             }
         }
 
@@ -260,10 +261,19 @@ public sealed class ProviderRoutingService : ICapabilityRouter
 
         foreach (var candidate in orderedCandidates)
         {
-            if (!candidate.IsHealthy && candidate.SafetyMode == ProviderSafetyMode.HealthAwareFailover)
+            // A same-institution backup stands in for an unhealthy primary only. While the primary is
+            // healthy it is never selected, even when the primary is refused for another reason.
+            if (ProviderRouteEligibility.IsStandbyForHealthyPrimary(candidate, orderedCandidates))
+                continue;
+
+            if (!candidate.IsHealthy && ProviderSafetyModes.AllowsAutomaticFailover(candidate.SafetyMode))
             {
                 var fallback = orderedCandidates.FirstOrDefault(other =>
                     candidate.FallbackConnectionIds.Contains(other.ConnectionId, StringComparer.OrdinalIgnoreCase) &&
+                    // Under SameInstitutionOnly only the backup evaluated against this primary counts;
+                    // another binding's candidate for the same connection id was never compared with it.
+                    (candidate.SafetyMode != ProviderSafetyMode.SameInstitutionOnly ||
+                        string.Equals(other.FailoverForConnectionId, candidate.ConnectionId, StringComparison.OrdinalIgnoreCase)) &&
                     ProviderRouteEligibility.IsSelectable(other, requireHealthy: true));
 
                 if (fallback is not null)
@@ -386,27 +396,19 @@ public sealed class ProviderRoutingService : ICapabilityRouter
         ProviderBindingConfig binding,
         ProviderConnectionConfig primary,
         IReadOnlyDictionary<string, ProviderConnectionConfig> connections,
-        ProviderSafetyPolicy policy)
+        ProviderSafetyPolicy policy,
+        List<string> skipped)
     {
-        // Only health-aware failover activates backups. SameInstitutionOnly therefore behaves like
-        // NoAutomaticFailover today; it does not yet filter fallbacks by institution.
-        if (policy.Mode != ProviderSafetyMode.HealthAwareFailover)
-            return Array.Empty<string>();
-
-        var fallbacks = (binding.FailoverConnectionIds ?? Array.Empty<string>()).ToList();
-        if (policy.AllowedFailoverConnectionIds is { Count: > 0 })
+        // Health-aware failover activates any listed backup. SameInstitutionOnly activates only a
+        // backup that reaches the same account at the same stated institution in the same
+        // environment. Every other mode activates none. The rule is shared with the institution view.
+        var fallbacks = new List<string>();
+        foreach (var evaluation in ProviderFailoverEligibility.Evaluate(binding, primary, connections, policy))
         {
-            fallbacks = fallbacks
-                .Where(id => policy.AllowedFailoverConnectionIds.Contains(id, StringComparer.OrdinalIgnoreCase))
-                .ToList();
-        }
-
-        if (policy.AllowedProviderFamilies is { Count: > 0 })
-        {
-            fallbacks = fallbacks
-                .Where(id => connections.TryGetValue(id, out var fallback) &&
-                    policy.AllowedProviderFamilies.Contains(fallback.ProviderFamilyId, StringComparer.OrdinalIgnoreCase))
-                .ToList();
+            if (evaluation.IsEligible)
+                fallbacks.Add(evaluation.BackupConnectionId);
+            else if (evaluation.IsInstitutionRefusal)
+                skipped.Add($"Same-institution failover refused: {evaluation.Reason}");
         }
 
         return fallbacks;
@@ -509,13 +511,37 @@ internal static class ProviderRouteEligibility
     public static bool IsSelectable(ProviderRouteDecision decision, bool requireHealthy = false)
         => (!requireHealthy || decision.IsHealthy) && GetBlockReason(decision) is null;
 
+    /// <summary>
+    /// True when <paramref name="decision"/> is a same-institution backup whose primary is healthy, or
+    /// whose primary is not among the candidates. Such a backup is held in reserve, never selected.
+    /// </summary>
+    public static bool IsStandbyForHealthyPrimary(ProviderRouteDecision decision, IReadOnlyList<ProviderRouteDecision> candidates)
+    {
+        if (!decision.IsSameInstitutionStandby)
+            return false;
+
+        var primary = candidates.FirstOrDefault(other => other.FailoverForConnectionId is null &&
+            string.Equals(other.ConnectionId, decision.FailoverForConnectionId, StringComparison.OrdinalIgnoreCase) &&
+            other.FallbackConnectionIds.Contains(decision.ConnectionId, StringComparer.OrdinalIgnoreCase));
+        return primary is null || primary.IsHealthy;
+    }
+
     public static string? GetBlockReason(ProviderRouteDecision decision, bool allowManualApproval = false)
     {
         if (!string.IsNullOrWhiteSpace(decision.PolicyGate))
             return decision.PolicyGate;
 
-        if (!decision.IsHealthy && decision.SafetyMode is ProviderSafetyMode.NoAutomaticFailover or ProviderSafetyMode.SameInstitutionOnly)
+        if (!decision.IsHealthy && decision.SafetyMode == ProviderSafetyMode.NoAutomaticFailover)
             return $"Primary connection '{decision.ConnectionId}' is unhealthy and automatic failover is blocked by policy.";
+
+        // An unhealthy connection is never selected under SameInstitutionOnly. A primary may be
+        // replaced by an eligible same-institution backup; that selection is made by the router.
+        if (!decision.IsHealthy && decision.SafetyMode == ProviderSafetyMode.SameInstitutionOnly)
+        {
+            return decision.FailoverForConnectionId is null
+                ? $"Primary connection '{decision.ConnectionId}' is unhealthy and no healthy backup reaches the same account at the same institution."
+                : $"Same-institution backup '{decision.ConnectionId}' is unhealthy.";
+        }
 
         if (!allowManualApproval && decision.SafetyMode == ProviderSafetyMode.ManualApprovalRequired)
             return $"Capability '{decision.Capability}' requires manual approval before routing.";

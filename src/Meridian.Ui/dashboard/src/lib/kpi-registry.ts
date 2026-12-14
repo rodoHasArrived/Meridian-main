@@ -1,3 +1,7 @@
+import { hasTradingOrders } from "./trading-book-availability";
+import { describeLiveHoldingsSource } from "@/lib/position-source";
+import { isFinancialValue } from "@/lib/financial-value";
+import { formatFinancialValue } from "@/lib/financial-value-format";
 import type {
   AccountingWorkspaceResponse,
   DataWorkspaceResponse,
@@ -103,35 +107,60 @@ export function formatKpiMoney(money: Money, signed = false, alwaysCents = false
   return `${negative ? "-" : signed ? "+" : ""}${prefix}${amount}`;
 }
 
-function moneyResult(money: Money, signed = false, delta = "Live holdings · all accounts"): ComputedKpi {
-  const decimal = decimalText(money);
-  const negative = decimal.startsWith("-");
+// The host owns both the amount and its population. In particular a holdings row may
+// have retained P&L but no usable mark. Never reconstruct one metric from the other.
+function portfolioAmount(
+  models: KpiReadModels, id: string, acceptedBases: readonly string[], signed = false
+): ComputedKpi {
+  const portfolio = models.portfolio;
+  if (!Array.isArray(portfolio?.positions)) return unavailable("Portfolio unavailable");
+  const cards = portfolio.metrics?.filter(card => card.id === id) ?? [];
+  const card = cards.length === 1 ? cards[0] : null;
+  return financialAmount(card, acceptedBases, signed);
+}
+
+const financialBasisLabels: Record<string, string> = {
+  GrossMarketValue: "Gross market value", GrossExposure: "Gross exposure", BookValue: "Book value",
+  MarkedPnl: "Marked P&L", MarkedAndRetainedPnl: "Marked and retained P&L", UnrealizedPnl: "Unrealized P&L",
+  RealizedPlusUnrealizedPnl: "Realized and unrealized P&L", Cash: "Cash"
+};
+
+function financialAmount(card: MetricSnapshot | null, acceptedBases: readonly string[], signed: boolean): ComputedKpi {
+  const value = card?.financialValue;
+  if (!card || !isFinancialValue(value) || !value.basis || !acceptedBases.includes(value.basis)) {
+    return unavailable("Exact portfolio value unavailable");
+  }
+  if (value.exactValue == null) return unavailable(value.unavailableReason || "Awaiting valuation");
+  const { coveredCount, totalCount } = value;
+  const coverage = coveredCount != null && totalCount != null && coveredCount < totalCount;
+  const stale = value.availability === "Stale";
+  const delta = [
+    coverage ? `${coveredCount} of ${totalCount} holdings valued` : totalCount === 0 ? "No open positions" : "",
+    stale ? value.observedAtUtc ? `Stale · observed ${value.observedAtUtc}` : "Stale · observation time unavailable" : ""
+  ].filter(Boolean).join(" · ");
+  const negative = value.exactValue.startsWith("-") && /[1-9]/.test(value.exactValue);
   return {
-    value: formatKpiMoney(money, signed),
-    delta,
-    tone: signed ? negative ? "danger" : "success" : "default",
-    status: "available",
-    raw: decimal,
-    currency: money.currency
+    value: formatFinancialValue(value, "money", { signed, separateCaption: true }),
+    raw: value.exactValue, currency: value.currency ?? null, delta, status: "available",
+    tone: stale || coverage || !value.currency ? "warning" : signed ? negative ? "danger" : "success" : "default",
+    evidence: {
+      ...card, basis: financialBasisLabels[value.basis], asOf: value.observedAtUtc,
+      freshness: stale ? "stale" : coverage || !value.observedAtUtc ? "unverified" : card.freshness
+    }
   };
 }
 
-function sumPositions(models: KpiReadModels, field: "exposure" | "unrealizedPnl"): ComputedKpi {
-  const portfolio = models.portfolio;
-  if (!Array.isArray(portfolio?.positions)) return unavailable();
-  if (portfolio.positions.length === 0) return {
-    ...unavailable("No holdings · currency not supplied"), value: "—", status: "empty", tone: "default"
-  };
-  const values = portfolio.positions.map((position) => positionMoney(position[field], position.currency));
-  if (values.some((value) => !value)) return unavailable("Currency or value not supplied for every holding");
-  const parsed = values as Money[];
-  if (new Set(parsed.map((value) => value.currency)).size !== 1) return unavailable("Mixed currencies · no FX conversion supplied");
-  const scale = Math.max(...parsed.map((value) => value.scale));
-  const units = parsed.reduce((total, value) => {
-    const amount = field === "exposure" && value.units < 0n ? -value.units : value.units;
-    return total + amount * 10n ** BigInt(scale - value.scale);
-  }, 0n);
-  return moneyResult({ units, scale, currency: parsed[0].currency }, field === "unrealizedPnl");
+function portfolioCount({ portfolio }: KpiReadModels): ComputedKpi {
+  if (!Array.isArray(portfolio?.positions)) return unavailable("Portfolio unavailable");
+  const counts = portfolio.metrics?.filter(card => card.id === "portfolio-open-positions") ?? [];
+  const count = counts[0]?.financialValue;
+  // Older verified reads supply rows only. An explicit unavailable population takes
+  // priority over an empty array, which is also how a denied book is transported.
+  if (counts.length && (counts.length !== 1 || !isFinancialValue(count) || count.basis !== "PositionCount" ||
+      count.availability !== "Complete" || count.exactValue !== String(portfolio.positions.length))) {
+    return unavailable("Position count unavailable");
+  }
+  return scalar(portfolio.positions.length, portfolio.positions.length ? "success" : "default", describeLiveHoldingsSource(portfolio.fundAccountId).label);
 }
 
 function sourceMetric(owner: "trading" | "strategy" | "data" | "accounting" | "portfolio", label: string, aliases: readonly string[], currency: boolean | "compact-usd" = false): KpiDefinition {
@@ -143,8 +172,16 @@ function sourceMetric(owner: "trading" | "strategy" | "data" | "accounting" | "p
     compute: (models) => {
       const metrics = models[owner]?.metrics;
       if (!metrics) return unavailable();
+      if (owner === "trading" && aliases.includes("fills") && !hasTradingOrders(models.trading)) {
+        return unavailable("Recent fills unavailable");
+      }
       const matches = metrics.filter((metric) => aliases.includes(metric.id));
       if (matches.length === 0) return unavailable("Figure not supplied by its source data");
+      if (owner === "trading" && currency === true && matches.some(metric => metric.financialValue != null)) {
+        const basis = aliases[0] === "trading-net-pnl" ? "RealizedPlusUnrealizedPnl"
+          : aliases[0] === "trading-cash" ? "Cash" : "BookValue";
+        return financialAmount(matches.length === 1 ? matches[0] : null, [basis], basis === "RealizedPlusUnrealizedPnl");
+      }
       if (new Set(matches.map((metric) => metric.value)).size > 1) return unavailable("Conflicting values in its source data");
       const metric = matches[0];
       if (!metric.value?.trim() || ["—", "Unavailable"].includes(metric.value.trim())) return unavailable(metric.delta || "Value not supplied");
@@ -176,7 +213,7 @@ function retainedSummary(label: string, aliases: readonly string[], currency = f
 }
 
 const holdingDimensions = ["source", "account"] as const;
-const holdingCurrencyRule = "Sum only explicitly denominated amounts in one currency, exactly as decimals; no FX conversion, no missing-value or partial-sum fallback.";
+const holdingCurrencyRule = "Use the currency and valuation coverage supplied for this exact amount. Never infer USD or convert currencies.";
 
 function crossScreenProviders(models: KpiReadModels): ComputedKpi {
   const providers = selectSharedProviderHealth(models.crossScreenCounts, models.data?.providers);
@@ -196,9 +233,10 @@ const dataProviderDefinition: KpiDefinition = {
 };
 
 function crossScreenOpenOrders(models: KpiReadModels): ComputedKpi {
-  const count = countOpenOrders(models.trading?.openOrders) ?? models.crossScreenCounts?.openOrders?.count;
+  const orders = hasTradingOrders(models.trading) ? models.trading?.openOrders : null;
+  const count = countOpenOrders(orders) ?? models.crossScreenCounts?.openOrders?.count;
   if (count == null) return unavailable("Open-order count unavailable");
-  const evidence = models.trading?.openOrders ? models.trading.metrics?.find((metric) => ["orders", "open-orders", "trading-open-orders"].includes(metric.id)) : undefined;
+  const evidence = orders ? models.trading?.metrics?.find((metric) => ["orders", "open-orders", "trading-open-orders"].includes(metric.id)) : undefined;
   return { ...scalar(count), evidence };
 }
 
@@ -218,19 +256,23 @@ function crossScreenOpenBreaks(models: KpiReadModels): ComputedKpi {
 
 export const KPI_REGISTRY = {
   "portfolio.total-exposure": {
-    label: "Total exposure", owner: "portfolio", computation: "Sum the absolute exposure of every live holding; short positions contribute to gross exposure.",
-    scopeDimensions: holdingDimensions, currencyRule: holdingCurrencyRule, compute: (models: KpiReadModels) => sumPositions(models, "exposure")
+    label: "Total exposure", owner: "portfolio", computation: "Read gross exposure and the count of priced holdings from Portfolio.",
+    scopeDimensions: holdingDimensions, currencyRule: holdingCurrencyRule, compute: (models: KpiReadModels) => portfolioAmount(models, "portfolio-total-exposure", ["GrossMarketValue", "GrossExposure"])
   },
   "portfolio.unrealized-pnl": {
-    label: "Unrealized P&L", owner: "portfolio", computation: "Sum signed unrealized P&L for every live holding.",
-    scopeDimensions: holdingDimensions, currencyRule: holdingCurrencyRule, compute: (models: KpiReadModels) => sumPositions(models, "unrealizedPnl")
+    label: "Unrealized P&L", owner: "portfolio", computation: "Read signed unrealized P&L and its independent coverage from Portfolio.",
+    scopeDimensions: holdingDimensions, currencyRule: holdingCurrencyRule, compute: (models: KpiReadModels) => portfolioAmount(models, "portfolio-unrealized-pnl", ["MarkedPnl", "MarkedAndRetainedPnl", "UnrealizedPnl"], true)
   },
   "portfolio.open-positions": {
     label: "Open positions", owner: "portfolio", computation: "Count the positions supplied by the live Portfolio read model; never use the system overview count.",
     scopeDimensions: holdingDimensions, currencyRule: "Not a monetary figure.",
-    compute: ({ portfolio }: KpiReadModels) => Array.isArray(portfolio?.positions) ? scalar(portfolio.positions.length, portfolio.positions.length ? "success" : "default", "Live holdings · all accounts") : unavailable()
+    compute: portfolioCount
   },
-  "portfolio.cash": sourceMetric("portfolio", "Cash", ["portfolio-cash", "cash"], true),
+  "portfolio.cash": {
+    label: "Cash", owner: "portfolio", computation: "Read the cash balance for the same portfolio.",
+    scopeDimensions: holdingDimensions, currencyRule: holdingCurrencyRule,
+    compute: (models: KpiReadModels) => portfolioAmount(models, "portfolio-cash", ["Cash"])
+  },
   "portfolio.retained-market-value": retainedSummary("Market value", ["market value"], true),
   "portfolio.retained-records": retainedSummary("Retained positions", ["positions", "position records"]),
   "trading.net-pnl": sourceMetric("trading", "Net P&L", ["trading-net-pnl", "pnl"], true),
@@ -333,6 +375,7 @@ export const KPI_DEFINITIONS: Readonly<Record<KpiId, { population: string; compa
 const PROVIDERS_VISIBLE_POPULATION = "Providers visible to you";
 
 function kpiPopulation(id: KpiId, models: KpiReadModels): string {
+  if (KPI_REGISTRY[id].owner === "portfolio") return describeLiveHoldingsSource(models.portfolio?.fundAccountId).label;
   const population = KPI_DEFINITIONS[id].population;
   if ((id === "system.providers-online" || id === "data.providers-healthy") && !models.crossScreenCounts?.providers && models.data?.providers) {
     return PROVIDERS_VISIBLE_POPULATION;
@@ -401,7 +444,7 @@ export function kpiReadOwner(id: KpiId, models: KpiReadModels): Owner {
   if (owner !== "crossScreenCounts") return owner;
   if (id === "system.providers-online") return models.crossScreenCounts?.providers ? "crossScreenCounts" : "data";
   if (id === "data.providers-healthy") return models.crossScreenCounts?.providers ? "crossScreenCounts" : "data";
-  if (id === "trading.open-orders") return models.trading?.openOrders ? "trading" : "crossScreenCounts";
+  if (id === "trading.open-orders") return hasTradingOrders(models.trading) ? "trading" : "crossScreenCounts";
   return models.accounting?.workspace?.openBreaks != null || models.accounting?.breakQueue ? "accounting" : "crossScreenCounts";
 }
 
@@ -411,8 +454,9 @@ function readScope(id: KpiId, models: KpiReadModels): Record<string, string | nu
     const field = (...names: string[]) => readRetainedScopeField(models.portfolioExplorer, names).value;
     return { source: "retained-records", account: field("account", "account id"), run: field("run", "run id"), asOf: field("as of"), recordSource: field("source") };
   }
-  // Portfolio endpoint is currently aggregate. URL scope must not relabel it as filtered.
-  return { source: owner === "portfolio" ? "live-holdings" : owner, account: owner === "trading" ? models.trading?.brokerage?.account ?? null : "all" };
+  // Use only the response identity. URL parameters alone never establish ownership.
+  if (owner === "portfolio") return { source: "live-holdings", account: models.portfolio?.fundAccountId || "all" };
+  return { source: owner, account: owner === "trading" ? models.trading?.brokerage?.account ?? null : "all" };
 }
 
 export function resolveKpi(id: KpiId, models: KpiReadModels, requestedScope?: KpiScope): ResolvedKpi {
@@ -424,7 +468,12 @@ export function resolveKpi(id: KpiId, models: KpiReadModels, requestedScope?: Kp
     ...result.evidence,
     id, label: definition.label, value: result.value, delta: result.delta, tone: result.tone, status: result.status, currency: result.currency, scope,
     population: kpiPopulation(id, models), comparisonBasis: KPI_DEFINITIONS[id].comparisonBasis,
-    canonicalValue: JSON.stringify({ status: result.status, value: result.raw, currency: result.currency })
+    freshness: result.status === "unavailable" ? "unverified" : result.evidence?.freshness,
+    canonicalValue: JSON.stringify({
+      status: result.status, value: result.raw, currency: result.currency,
+      coveredCount: result.evidence?.financialValue?.coveredCount ?? undefined,
+      totalCount: result.evidence?.financialValue?.totalCount ?? undefined
+    })
   }, requestedScope);
 }
 
@@ -444,6 +493,7 @@ export function applyKpiScope(metric: ResolvedKpi, requestedScope?: KpiScope): R
   const result = unavailable("Requested scope is not supplied by its source data");
   return {
     ...metric, value: result.value, delta: result.delta, tone: result.tone, status: result.status, currency: null,
+    financialValue: null, amountPassport: null, numberPassport: null, history: null,
     freshness: metric.freshness === "stale" ? "stale" : "unverified",
     canonicalValue: JSON.stringify({ status: result.status, value: null, currency: null }),
     scope: JSON.stringify(Object.fromEntries(Object.entries(dimensions).sort(([a], [b]) => a.localeCompare(b))))

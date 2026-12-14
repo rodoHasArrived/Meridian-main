@@ -1,17 +1,12 @@
-using System.Runtime.CompilerServices;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
-using GatewayExecutionMode = Meridian.Execution.Models.ExecutionMode;
-using GatewayOrderStatus = Meridian.Execution.Models.OrderStatus;
-using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 using SdkOrderType = Meridian.Execution.Sdk.OrderType;
 
 namespace Meridian.Execution.Adapters;
 
 /// <summary>
 /// The read-only <see cref="IOrderGateway"/> view of a live <see cref="IBrokerageGateway"/>: broker
-/// name, capabilities, order pre-flight validation and the broker's execution reports mapped to
-/// <see cref="OrderStatusUpdate"/>.
+/// name, capabilities and order pre-flight validation.
 /// </summary>
 /// <remarks>
 /// The view has no submit or cancel member. Live order submission and cancellation are owned
@@ -39,7 +34,7 @@ internal sealed class BrokerageGatewayAdapter : IOrderGateway
     public string BrokerName => _inner.BrokerDisplayName;
 
     /// <inheritdoc />
-    public GatewayExecutionMode Mode => GatewayExecutionMode.Live;
+    public ExecutionMode Mode => ExecutionMode.Live;
 
     /// <inheritdoc />
     public OrderGatewayCapabilities Capabilities
@@ -50,7 +45,7 @@ internal sealed class BrokerageGatewayAdapter : IOrderGateway
             return new OrderGatewayCapabilities(
                 SupportedOrderTypes: bc.SupportedOrderTypes,
                 SupportedTimeInForce: bc.SupportedTimeInForce,
-                SupportedExecutionModes: new HashSet<GatewayExecutionMode> { GatewayExecutionMode.Live },
+                SupportedExecutionModes: new HashSet<ExecutionMode> { ExecutionMode.Live },
                 SupportsOrderModification: bc.SupportsOrderModification,
                 SupportsPartialFills: bc.SupportsPartialFills,
                 ProviderExtensions: new Dictionary<string, string>(bc.Extensions, StringComparer.OrdinalIgnoreCase)
@@ -120,24 +115,6 @@ internal sealed class BrokerageGatewayAdapter : IOrderGateway
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<OrderStatusUpdate> StreamOrderUpdatesAsync(
-        [EnumeratorCancellation] CancellationToken ct = default)
-    {
-        await foreach (var report in _inner.StreamExecutionReportsAsync(ct).ConfigureAwait(false))
-        {
-            yield return new OrderStatusUpdate(
-                OrderId: report.OrderId,
-                ClientOrderId: report.ClientOrderId ?? report.OrderId,
-                Symbol: report.Symbol,
-                Status: MapStatus(report.OrderStatus),
-                FilledQuantity: report.FilledQuantity,
-                AverageFillPrice: report.FillPrice,
-                RejectReason: report.RejectReason,
-                Timestamp: report.Timestamp);
-        }
-    }
-
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         if (_disposed)
@@ -145,19 +122,6 @@ internal sealed class BrokerageGatewayAdapter : IOrderGateway
         _disposed = true;
         await _inner.DisposeAsync().ConfigureAwait(false);
     }
-
-    private static GatewayOrderStatus MapStatus(SdkOrderStatus sdkStatus) => sdkStatus switch
-    {
-        SdkOrderStatus.PendingNew => GatewayOrderStatus.Accepted,
-        SdkOrderStatus.Accepted => GatewayOrderStatus.Accepted,
-        SdkOrderStatus.PartiallyFilled => GatewayOrderStatus.PartiallyFilled,
-        SdkOrderStatus.Filled => GatewayOrderStatus.Filled,
-        SdkOrderStatus.PendingCancel => GatewayOrderStatus.Working,
-        SdkOrderStatus.Cancelled => GatewayOrderStatus.Cancelled,
-        SdkOrderStatus.Rejected => GatewayOrderStatus.Rejected,
-        SdkOrderStatus.Expired => GatewayOrderStatus.Cancelled,
-        _ => GatewayOrderStatus.Rejected
-    };
 
     private static bool HasExactlyOnePositiveTrail(decimal? trailPrice, decimal? trailPercent)
     {

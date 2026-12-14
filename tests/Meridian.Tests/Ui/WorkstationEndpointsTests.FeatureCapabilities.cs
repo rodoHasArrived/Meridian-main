@@ -99,11 +99,28 @@ public sealed partial class WorkstationEndpointsTests
         hours.GetProperty("stateSource").GetString().Should().Be("Override");
         hours.GetProperty("workspace").GetString().Should().Be("trading");
         hours.GetProperty("isOverrideIgnored").GetBoolean().Should().BeFalse();
+        hours.GetProperty("enforcedBy").EnumerateArray().Select(static item => item.GetString())
+            .Should().Equal("WpfWorkstation");
+        hours.GetProperty("enforcementGap").GetString().Should().Contain("browser workstation ignores it");
+        hours.GetProperty("desktopPageTags").EnumerateArray().Select(static item => item.GetString())
+            .Should().Equal("TradingHours");
+
+        var securityMaster = capabilities[Meridian.Core.Config.FeatureCapabilityCatalog.SecurityMasterKey];
+        securityMaster.GetProperty("setupCapabilityId").GetString().Should().Be("security-master");
+        securityMaster.GetProperty("setupCapabilityLabel").GetString().Should().Be("Security Master",
+            "the switch names the Setup Assistant readiness the feature depends on");
+
+        var inlineProviders = capabilities[Meridian.Core.Config.FeatureCapabilityCatalog.ProviderConnectionCenterInlineManagementKey];
+        inlineProviders.GetProperty("enforcedBy").EnumerateArray().Select(static item => item.GetString())
+            .Should().Equal("BrowserWorkstation");
+        inlineProviders.GetProperty("enforcementGap").GetString().Should().Contain("desktop workstation ignores it");
 
         var dataWorkspace = capabilities["desktop.data.workspace"];
         dataWorkspace.GetProperty("isEnabled").GetBoolean().Should().BeTrue();
         dataWorkspace.GetProperty("stateSource").GetString().Should().Be("Permanent");
         dataWorkspace.GetProperty("isOverrideIgnored").GetBoolean().Should().BeTrue();
+        dataWorkspace.GetProperty("enforcementGap").ValueKind.Should().Be(JsonValueKind.Null,
+            "a permanent capability cannot be switched off, so there is no gap to explain");
 
         var retention = capabilities["desktop.data.retention"];
         retention.GetProperty("stateSource").GetString().Should().Be("Default");

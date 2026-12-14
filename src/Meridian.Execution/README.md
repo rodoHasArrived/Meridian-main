@@ -6,7 +6,7 @@ module_id: SRC-EXECUTION
 path: src/Meridian.Execution
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-11-23
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Execution
@@ -145,7 +145,7 @@ correlation for submitted symbols, broker order IDs, rejection reasons and sessi
 type. The original requests, journal/audit reasons, session metadata and JSONL bytes remain retained
 unchanged; operational logs do not carry those payloads or storage paths.
 
-Paper mode has one paper book: the DI-resolved `IOrderGateway` is `OmsGovernedExecutionOrderGateway`, a read-only view over the OMS's own paper `IExecutionGateway`, and in live mode it is `BrokerageGatewayAdapter`, a read-only view over the configured brokerage gateway. `IOrderGateway` itself declares no submit or cancel member (name, mode, capabilities, pre-flight validation and status updates only), so an order can be placed or cancelled only through `IOrderManager`; `OrderGatewayReadOnlyContractTests` pins the contract and its implementations. The paper matcher is `Meridian.Execution.PaperTradingGateway` (`IExecutionGateway`); no second, `IOrderGateway`-shaped paper simulator exists. Its order-update stream reads `OrderManagementSystem.SubscribeOrderStateChanges()`: the OMS order table publishes every order-state transition (acceptance, fills, amendment, cancellation, rejection) at write time, in write order. Each subscription keeps only the latest unread state per order incarnation (a token issued when an order id is registered or a terminal id is reused), so a slow subscriber never blocks the OMS, skips only intermediate states, and still receives every order's final state, including orders already evicted from retention. Terminal order-status checks share `Meridian.Execution.Sdk.OrderStatusFacts.IsTerminal`.
+Paper mode has one paper book: the DI-resolved `IOrderGateway` is `OmsGovernedExecutionOrderGateway`, a read-only view over the OMS's own paper `IExecutionGateway`, and in live mode it is `BrokerageGatewayAdapter`, a read-only view over the configured brokerage gateway. `IOrderGateway` itself declares no submit or cancel member (name, mode, capabilities and pre-flight validation only), so an order can be placed or cancelled only through `IOrderManager`; `OrderGatewayReadOnlyContractTests` pins the contract and its implementations. The paper matcher is `Meridian.Execution.PaperTradingGateway` (`IExecutionGateway`); no second, `IOrderGateway`-shaped paper simulator exists. Order-state transitions are observed from the OMS, not from the view, through `OrderManagementSystem.SubscribeOrderStateChanges()`, which yields the OMS's own `OrderState` (and its `Meridian.Execution.Sdk.OrderStatus`) untranslated: the OMS order table publishes every order-state transition (acceptance, fills, amendment, cancellation, rejection) at write time, in write order. Each subscription keeps only the latest unread state per order incarnation (a token issued when an order id is registered or a terminal id is reused), so a slow subscriber never blocks the OMS, skips only intermediate states, and still receives every order's final state, including orders already evicted from retention. Terminal order-status checks share `Meridian.Execution.Sdk.OrderStatusFacts.IsTerminal`.
 
 The workstation and library registrations compose the same paper gateway with the available
 Security Master, market feed, cost, and bond analytics services. The read-only view takes its
@@ -542,6 +542,13 @@ unavailable. `ExecutionQualityAsync` measures each order's fills against the quo
 dispatch and totals the measured orders by strategy and symbol, listing the reason for any order it
 cannot measure. Restarting a local paper portfolio without restoring its positions retains an
 economic coverage gap, preserving order history while withholding cross-book P&L.
+
+For USD shares, `ExecutionJournal.SummaryAsync` allocates reported entry and exit charges
+including separately modeled slippage. It reconciles signed fill cash to net realized P&L
+through changes in open FIFO basis and entry charges. Dispatch price shortfall is analytical
+and never charged again. The optional `ExecutionQualityAsync` cost comparison uses only
+attempts with a fresh quote and complete charges, with its own filled-value denominator.
+The journal remains a read model of retained executions, without accounting write authority.
 `ExecutionAlertService` supplies persistent alerts and outbox selection. See
 [execution workflows](../../docs/engineering/execution-workflows.md) for API, recovery, limits and
 verification details.

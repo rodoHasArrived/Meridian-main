@@ -154,7 +154,7 @@ public sealed class AccountingPolicyService : IAccountingPolicyService
             EffectiveTo: request.EffectiveTo,
             IsDefault: request.IsDefault,
             RulesJson: string.IsNullOrWhiteSpace(request.RulesJson) ? "{}" : request.RulesJson.Trim(),
-            CreatedAt: DateTimeOffset.UtcNow,
+            CreatedAt: _timeProvider.GetUtcNow(),
             FundProfileId: NormalizeOptional(request.FundProfileId),
             FundStructureNodeId: request.FundStructureNodeId,
             InstrumentId: NormalizeOptional(request.InstrumentId),
@@ -297,7 +297,7 @@ public sealed class AccountingPolicyService : IAccountingPolicyService
         "equal on all of the above: ambiguous, nothing selected"
     ];
 
-    private static bool SameRank(AccountingPolicyDto left, AccountingPolicyDto right)
+    internal static bool SameRank(AccountingPolicyDto left, AccountingPolicyDto right)
         => ScopeSpecificity(left) == ScopeSpecificity(right)
            && left.IsDefault == right.IsDefault
            && left.EffectiveFrom == right.EffectiveFrom;

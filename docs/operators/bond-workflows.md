@@ -450,7 +450,7 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 ## Compare assets with liabilities
 
 **Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
-accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v2`.
+accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v3`.
 
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
@@ -469,8 +469,18 @@ accepted bond holdings with a liability profile you supply. The current methodol
   The first shortfall date and peak known reserve gap survive subsequent recovery. A missing
   asset schedule makes the currency ladder incomplete. Retained version 1 runs report only
   bucket-close breaches and keep their original results. Floating coupons projected from curves are shown as forecast receipts. Calls,
-  puts and prepayments are not assumed and receipts are not reinvested. Currencies are never netted or
+  puts and prepayments are not assumed and the contractual ladder does not reinvest receipts. Currencies are never netted or
   converted. An unavailable payment makes every later closing balance unavailable.
+- **Reinvestment assumption (optional).** `reinvestment` takes at most one row per currency with
+  `currency`, `annualEffectiveRate` (a fraction above −1 and at most 1) and a stated `label`. Each row
+  adds a separate hypothetical path beside the contractual ladder: positive end-of-day balances grow at
+  the declared rate over ACT/365 days, and deficits are neither funded nor charged. Each bucket shows the
+  hypothetical income and closing balance on that path. The currency summary reports total income, the
+  path's first shortfall and largest gap, and whether funding *depends on reinvestment*: the contractual
+  ladder breaches the reserve and the reinvestment path does not. The "Every interim payment funded"
+  check always uses the contractual ladder. The declared rate is an assumption, not an available yield.
+  For example, USD 100,000 at a declared 10% for 365 days meets a USD 105,000 payment only through
+  USD 10,000 of hypothetical income. Contractually the payment is USD 5,000 short.
 - **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained
   Discount curve version (rejected when recorded after the knowledge cutoff or dated after the
   analysis start) or a stated flat annual-effective rate with currency and label. Asset yields are never
@@ -480,7 +490,18 @@ accepted bond holdings with a liability profile you supply. The current methodol
   up/down and steepening rows are full revaluations of both sides with the bond model's continuously
   compounded zero-rate shift. These are economic measures, not book values, recognized liabilities,
   statutory surplus or regulatory capital.
-- **Immunization checks.** Present-value coverage, dollar-duration match within a tolerance, surplus
+- **Key-rate DV01 profile.** `keyRateTenorsYears` names up to 10 distinct whole-year vertices from the
+  analysis start (default 1, 2, 5, 10, 20 and 30; an empty list skips the profile). Each vertex is bumped
+  ±1bp with a triangular shape that falls to zero at the neighbouring vertices and stays flat beyond the
+  outer ones, so the bumps add up to a parallel shift. Liabilities are repriced on the selected discount
+  basis. Each curve-discounted holding is fully repriced by the shared bond model with the same retained
+  calculation request as its baseline. Vertex DV01s therefore sum approximately to the parallel DV01.
+  Net is assets minus liabilities; a positive net loses surplus when that rate rises. A holding priced on
+  its own yield, or one whose repricing is blocked, leaves that vertex unavailable rather than zero.
+  A parallel DV01 match can hide offsetting vertex exposures, for example a 2- and 30-year barbell against
+  a 10-year bullet liability.
+- **Immunization checks.** Present-value coverage, dollar-duration match within a tolerance, key-rate
+  match (every vertex's net DV01 within the same tolerance of the total liability DV01), surplus
   under each scenario, every interim payment funded, no embedded asset optionality and contractual
   liability amounts. Meeting every check does not eliminate credit, reinvestment, liquidity, basis or
   assumption risk.
@@ -491,6 +512,50 @@ earlier runs keep their original projection. The comparison route reports which 
 (holdings, profile, discount basis, economic date) and per-currency measure differences without
 quantitative attribution. Nothing in this workflow trades, transfers cash, posts journals or changes
 mandates or limits.
+
+### Find dedicated funding for a liability shortfall
+
+**Dedicated funding proposal** (below the asset-liability analysis) answers: *how much new money, invested
+in which Security Master bonds at the analysis start, would meet every payment in one currency on its
+date while keeping the reserve?* The methodology is `alm-dedication-v1`, routed at
+`POST /api/ledger/books/{book}/accounts/{account}/asset-liability-dedication`, with `GET` on the same
+route for retained proposals and `GET …/asset-liability-dedication/{runId}` for one retained request
+and result.
+
+- **Inputs.** The same liability profile shape as the analysis, the `currency` to fund, settled opening
+  cash rows (one per currency, optional `minimumReserve`), up to 200 `candidates` (`securityId`, an
+  optional stated `cleanPricePer100` and an optional `maxFace`), the horizon end, whether to count
+  receipts from accepted holdings (`includeExistingHoldings`, default true), and optional hard limits:
+  `maxNewMoney` (the funding actually available), `maxPurchaseCost`, `maxIssuerCostShare` and
+  `maxSecurityCostShare` (fractions of total purchase cost) and `lotFace` (whole lots). New money that
+  is not invested is held as cash. Without `maxNewMoney`, every shortfall can therefore be funded, and
+  the other limits change the purchase mix rather than feasibility.
+- **Current ledger.** Opening cash plus existing receipts minus liability payments, end of day.
+  Deficits are carried rather than floored, so a later receipt cannot hide an earlier shortfall. For
+  example, 10,000 opening, January +20,000/−50,000 and February +80,000/−40,000 closes January at
+  −20,000 and February at +20,000; the January shortfall is reported.
+- **Candidate eligibility.** Each candidate is priced and scheduled by the shared bond model per 100
+  face (`TotalCash`, including accrued interest and fees). A candidate is excluded, with its reason
+  shown, when it is in another currency, has embedded exercise rights, relies on projected floating
+  receipts, has no price, pays nothing by the last liability, or (with an issuer limit) has no known
+  issuer.
+- **Solve.** The governed HiGHS cash-flow matching model buys at the analysis start from opening cash
+  plus new money and minimizes new money, then purchase cost. Existing receipts are committed flows.
+  Every timeline date must close at or above the reserve. Surplus earns nothing. Receipts after the
+  last liability are not credited. Each published proposal is re-verified as a decimal cash ledger.
+- **Outcomes.** `Proposed` (minimum new money, purchases, cost shares and the ledger with the proposal),
+  `AlreadyFunded` (nothing to buy), `Infeasible` and `Unavailable`. An unavailable liability amount, a
+  missing opening-cash row, an incomplete holdings population or an unresolved existing schedule makes
+  the proposal `Unavailable`; none is treated as zero. When limits conflict, the result is `Infeasible`
+  and nothing is proposed. Diagnostic re-solves report the unconstrained minimum new money and name
+  whether the cost ceiling or the concentration limits block funding. Their purchases are never
+  reported. When no candidate is eligible, the proposal is the largest current shortfall in new money
+  held as cash.
+- **Not modeled.** Currency conversion, credit default or downgrade, market impact, bid-offer and
+  liquidity of the proposed bonds, and reinvestment income.
+
+Proposals are retained under their run ID like analyses. A different request under a retained ID is
+refused. A proposal is analytical: it creates no order, holding, journal, transfer or mandate change.
 
 ## Adopt US GAAP income and coupon policies
 

@@ -944,6 +944,24 @@ public sealed class FeatureCapabilityToggleViewModel : BindableBase
 
     public bool CanToggle => !Descriptor.IsPermanent;
 
+    /// <summary>
+    /// What switching this capability off would fail to change (for example, no surface reads it
+    /// yet), so the checkbox does not read as a control that hides something it does not.
+    /// </summary>
+    public string? EnforcementGap => FeatureCapabilityResolver.DescribeEnforcementGap(Descriptor);
+
+    public bool HasEnforcementGap => EnforcementGap is not null;
+
+    /// <summary>
+    /// The Setup Assistant capability this feature depends on. Switching the feature on does not
+    /// configure it; the Setup Assistant says whether it can work here.
+    /// </summary>
+    public string? SetupDependency => Descriptor.SetupCapabilityId is { } setupId
+        ? "Needs setup: " + (Meridian.Application.Setup.SetupAssistantPlanner.GetCapabilityLabel(setupId) ?? setupId)
+        : null;
+
+    public bool HasSetupDependency => SetupDependency is not null;
+
     public string StateText => IsPermanent
         ? "Always on"
         : IsEnabled

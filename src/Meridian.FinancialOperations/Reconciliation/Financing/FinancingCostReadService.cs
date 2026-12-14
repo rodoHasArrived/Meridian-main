@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -39,7 +40,16 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
     /// was imported for with the snapshot's provider and external account id. <c>null</c> shows
     /// every retained account and is for trusted in-process callers only.
     /// </param>
+    public Task<FinancingCostCenterDto> GetAsync(
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        Func<FinancingEvidenceOwner, bool>? isAccountVisible = null,
+        CancellationToken ct = default)
+        => GetAsync(false, fromDate, toDate, isAccountVisible, ct);
+
+    /// <summary>Optionally include bounded event evidence alongside each currency's full totals.</summary>
     public async Task<FinancingCostCenterDto> GetAsync(
+        bool includeEvents,
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         Func<FinancingEvidenceOwner, bool>? isAccountVisible = null,
@@ -48,6 +58,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
         if (fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
             throw new ArgumentException("The start date must not be after the end date.", nameof(fromDate));
 
+        ct.ThrowIfCancellationRequested();
         // Newest retained evidence first, so the first copy of an event seen is the one kept.
         var artifacts = await evidenceReader.ListAsync(ct).ConfigureAwait(false);
         var accounts = new Dictionary<AccountKey, AccountAccumulator>();
@@ -107,6 +118,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
             var firstSeenHere = new HashSet<EventKey>();
             foreach (var activity in artifact.ActivityEvents ?? [])
             {
+                ct.ThrowIfCancellationRequested();
                 if (!IsFinancing(activity.Subtype))
                     continue;
 
@@ -156,7 +168,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                     accounts[accountKey] = account;
                 }
 
-                account.Add(activity, DateOnly.FromDateTime(activity.EffectiveAt.UtcDateTime));
+                account.Add(activity, eventKey.Basis, includeEvents ? envelope : null);
                 if (account.NoteSource(envelope.RelativePath, artifact.ActivityCursors))
                     contributingFiles.Add(envelope.RelativePath);
             }
@@ -446,10 +458,11 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
 
         private readonly BorrowFeeChecker _borrowFees = new();
 
-        public void Add(BrokerageActivityEventDto activity, DateOnly eventDate)
+        public void Add(BrokerageActivityEventDto activity, FinancingBasis basis, StatementCanonicalEvidenceEnvelope? source)
         {
+            var eventDate = DateOnly.FromDateTime(activity.EffectiveAt.UtcDateTime);
             var currency = NormalizeCurrency(activity.Currency);
-            if (activity.Subtype == BrokerageActivitySubtype.BorrowFee && ResolveBasis(activity) == FinancingBasis.Charged)
+            if (activity.Subtype == BrokerageActivitySubtype.BorrowFee && basis == FinancingBasis.Charged)
                 _borrowFees.AddChargedFee(activity.Symbol, currency, eventDate, activity.NetAmount);
             var key = currency ?? string.Empty;
             if (!_currencies.TryGetValue(key, out var row))
@@ -458,7 +471,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 _currencies[key] = row;
             }
 
-            row.Add(activity, eventDate);
+            row.Add(activity, eventDate, basis, source);
         }
 
         public FinancingCostAccountDto ToDto()
@@ -525,11 +538,26 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
         private DateOnly? _first;
         private DateOnly? _last;
 
-        public void Add(BrokerageActivityEventDto activity, DateOnly eventDate)
+        private const int EventLimit = 50;
+        private PriorityQueue<(BrokerageActivityEventDto Activity, FinancingBasis Basis, StatementCanonicalEvidenceEnvelope Source),
+            (DateTimeOffset EffectiveAt, long ReverseOrder)>? _events;
+        private long _order;
+
+        public void Add(BrokerageActivityEventDto activity, DateOnly eventDate, FinancingBasis basis, StatementCanonicalEvidenceEnvelope? source)
         {
+            if (source is not null)
+            {
+                // Keep the latest effective events. Ties prefer earlier input rows (newest
+                // statement first). Defer formatting until we know which rows survived.
+                _events ??= new();
+                _events.Enqueue((activity, basis, source), (activity.EffectiveAt, -_order++));
+                if (_events.Count > EventLimit)
+                    _events.Dequeue();
+            }
+
             _first = _first is null || eventDate < _first ? eventDate : _first;
             _last = _last is null || eventDate > _last ? eventDate : _last;
-            switch (ResolveBasis(activity))
+            switch (basis)
             {
                 case FinancingBasis.Accrued:
                     _accrued = (_accrued ?? 0m) + activity.NetAmount;
@@ -560,19 +588,42 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
         }
 
         public FinancingCostCurrencyDto ToDto()
-            => new(
+        {
+            var chargedNet = SumReported([_marginInterest, _borrowFees, _creditInterest, _borrowRebates]);
+            return new FinancingCostCurrencyDto(
                 Currency: currency,
                 MarginInterest: _marginInterest,
                 BorrowFees: _borrowFees,
                 CreditInterest: _creditInterest,
                 BorrowRebates: _borrowRebates,
-                ChargedNet: SumReported([_marginInterest, _borrowFees, _creditInterest, _borrowRebates]),
+                ChargedNet: chargedNet,
                 ChargedEventCount: _chargedCount,
                 AccruedNotCharged: _accrued,
                 AccruedEventCount: _accruedCount,
                 UnclassifiedBasis: _unclassified,
                 UnclassifiedEventCount: _unclassifiedCount,
                 FirstEventDate: _first,
-                LastEventDate: _last);
+                LastEventDate: _last)
+            {
+                Evidence = _events is null ? null : new FinancingEventEvidenceDto(
+                    chargedNet?.ToString(CultureInfo.InvariantCulture),
+                    _accrued?.ToString(CultureInfo.InvariantCulture),
+                    _unclassified?.ToString(CultureInfo.InvariantCulture),
+                    _events.UnorderedItems.OrderByDescending(static item => item.Priority)
+                        .Select(static item => ToEvent(item.Element.Activity, item.Element.Basis, item.Element.Source))
+                        .ToArray())
+            };
+        }
+
+        private static FinancingEventDto ToEvent(BrokerageActivityEventDto activity, FinancingBasis basis, StatementCanonicalEvidenceEnvelope source)
+            => new(
+                string.IsNullOrWhiteSpace(activity.EventId) ? null : activity.EventId,
+                activity.Subtype.ToString(),
+                basis.ToString(),
+                string.IsNullOrWhiteSpace(activity.Symbol) ? null : activity.Symbol.Trim(),
+                activity.NetAmount.ToString(CultureInfo.InvariantCulture),
+                activity.EffectiveAt.ToUniversalTime(),
+                source.Artifact.RetainedAtUtc.ToUniversalTime(),
+                source.RelativePath);
     }
 }

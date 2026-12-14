@@ -50,7 +50,7 @@ hashes. See `docs/engineering/generated-output-delivery.md` for the exact owners
 - `src/Meridian.Ui/dashboard/` remains an active browser-based workstation lane, with production
   assets built into `src/Meridian.Ui/wwwroot/workstation/`.
 - `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/` provide shared API/read-model layers
-  that should support the browser workstation and retained WPF compatibility without duplicating
+  that should support the browser workstation and the active WPF workstation without duplicating
   business logic.
 - **No mobile development lane:** do not create mobile applications, mobile-specific product
   surfaces, native iOS/Android clients, MAUI clients, React Native clients, Flutter clients, or
@@ -206,16 +206,24 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   `get_run_ledger_integrity`. For the posted accounting books (keyed by `periodId`), use
   `get_posted_ledger_journal`, `get_posted_trial_balance`, `get_posted_running_balance` or
   `get_ledger_completeness`. To see which accounting policy and rule posting would select for a fund
-  scope, use `explain_accounting_policy_resolution`. All are read-only and go through the workstation API. Never read journal
+  scope, use `explain_accounting_policy_resolution`; to compare two policy versions, use
+  `compare_accounting_policy_versions`. All are read-only and go through the workstation API. Never read journal
   files directly. The question-to-tool table is under "Ledger tool routing" in
   `src/Meridian.Mcp/README.md`.
 - Operations reads over MCP: to triage a session or investigate an exception, use
-  `get_operator_inbox`, `list_reconciliation_breaks`, `get_reconciliation_break`,
+  `get_operator_inbox`, `get_feature_capabilities`, `list_reconciliation_breaks`, `get_reconciliation_break`,
   `get_reconciliation_break_history`, `get_close_readiness`, `search_security_master`,
   `get_security_master_record`, `get_security_master_history` or `search_audit_trail`. They are
   GET-only through the operator's own workstation session; none assigns, resolves, approves or
   posts. A "not found or not visible" answer is not evidence that a record does not exist. The
   question-to-tool table is under "Operations tool routing" in `src/Meridian.Mcp/README.md`.
+- Capability reads over MCP: before proposing an order or a data, pricing or accounting action, use
+  `get_execution_order_terms`, `get_execution_gateway_health`, `get_provider_capability_matrix` or
+  `get_multi_asset_coverage` to check what the routed gateway accepts, whether it is connected, which
+  provider implements a capability for an instrument type, and which workflows an asset class is
+  ready for. Declared support is not configuration, entitlement, connection or authority; use
+  `get_setup_readiness` for prerequisites. The table is under "Capability tool routing" in
+  `src/Meridian.Mcp/README.md`.
 - Strategy-run reads over MCP: to find runs or ask whether a paper or live run is behaving like its
   research, use `list_strategy_runs`, `compare_run_with_research`,
   `get_strategy_revision_assessment`, `get_strategy_version_diff`, `get_strategy_run_attribution` or
@@ -266,8 +274,8 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
 - `src/Meridian.Strategies/Interfaces/IStrategyLifecycle.cs`: strategy lifecycle contract
 - `src/Meridian.Strategies/Services/StrategyRunReadService.cs`: shared run read-model seam
 - `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs`: shared workstation surface
-- `src/Meridian.Wpf/Shell/`: retained WPF shell route, launch, session, refresh, and presentation seams
-- `src/Meridian.Wpf/ViewModels/MainPageViewModel.cs`: retained WPF desktop shell view model and
+- `src/Meridian.Wpf/Shell/`: WPF shell route, launch, session, refresh, and presentation seams
+- `src/Meridian.Wpf/ViewModels/MainPageViewModel.cs`: WPF desktop shell view model and
   workstation navigation anchor
 
 ---
@@ -289,6 +297,8 @@ CI/CD ownership: Meridian CI runs the four canonical `scripts/ci.sh` lanes; lega
 runs Secret Scan and nightly/manual coverage. See `docs/engineering/ci-cd-optimization.md`
 for measurement gates, human governance review, and the separate administrator rollout.
 
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
 Production Certification, including pull requests and merge groups.

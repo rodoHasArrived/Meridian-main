@@ -2,7 +2,7 @@
 
 **Status:** draft opportunity assessment
 **Owner:** core-team
-**Reviewed:** 2026-12-11
+**Reviewed:** 2026-12-14
 
 Review basis: Git source tree at `e6a5f794be583abea1ecffafd88c94f31b9f84e2`. The scenarios below are source inspections and independent financial expectations. Executed test evidence belongs in the pull request. Paths are relative to the indicated project under `src/` or suite under `tests/Meridian.Tests/`.
 
@@ -82,3 +82,69 @@ API clients reading the workbench should accept a nullable headline amount and c
 A subledger denomination is only as reliable as its input. The existing activity builder can default absent currency evidence to USD and can select one book currency for a posted event spanning several journal currencies. Independent denomination verification remains a prerequisite for certified balances or conversion. An arithmetic tie establishes consistency within the supplied activity projection. Certifying investor capital still requires posted accounting records, the applicable accounting basis, dated ownership or allocation terms and retained review evidence.
 
 This read projection introduces no migration, stored balance, historical reclassification or posting command. Rebuilding it reads current source records. Historical publication and restatement remain the responsibility of the existing report-pack workflow. Rollback consists of deploying the previous application version and its matching clients.
+
+## 2026-12-13 follow-up: holders of record and investor outcomes
+
+Review basis: `origin/main` at `f593a2ecc` after #4131 (currency-grouped capital activity). Open
+#4147 (posted and pending investor capital by currency) and #4181 (partners' capital evidence
+indexing) were left untouched.
+
+The unitized lane could strike a dealing (`FundDealingStrike`), fold a class register
+(`ShareClassUnitRegisterProjector`) and reconcile it to a hard close
+(`PrivateCapitalUnitRegisterPreview`), but two investor-facing questions still needed a
+spreadsheet: who is entitled to a declared distribution, and what each investor earned in a period
+once capital flows are taken out. Neither had any code (`RecordDate`, distribution-per-unit and
+investor statement searches returned nothing in the ledger or fund-capital surfaces). The existing
+fund-capital previews also had no browser consumer.
+
+| Challenge case | Independent expectation | Result |
+| --- | --- | --- |
+| 10,000 distributed to holders of 60,000 and 40,000 units, net assets 1,000,000 | 6,000 / 4,000; NAV per unit 10.00 → 9.90 | Implemented and tested |
+| 100.00 over three equal holders; 0.01 over three | 33.34 / 33.33 / 33.33; one holder receives the cent | Implemented and tested |
+| Subscription on vs after the record date; redemption after it | On: entitled; after: not; redeemer keeps entitlement | Implemented and tested |
+| Same distribution declared twice | Second allocation blocked | Implemented and tested |
+| Holder of 100,000 units at 10 redeems 10,000 at 11; 200,000 subscriber at 10; 110,000 entrant at 11; NAV 11 | Results 100,000 / 20,000 / 0; class 120,000 | Implemented and tested |
+| Same with 12,000 distributed and closing NAV 10.90 | Results unchanged | Implemented and tested |
+| Closing NAV unavailable | Values and results null, units and flows shown | Implemented and tested |
+| Closing NAV corrected 11.00 → 10.95 after retention | −4,500 / −1,000 / −500 named; retained statement unchanged | Implemented and tested |
+| Three 1-unit holders at 10.005 | Each 10.01, class 30.02, residual −0.01 reported | Implemented and tested |
+
+Ranked opportunities after this batch: (1 Next) retain struck dealings and statements as immutable
+evidence with the report-pack workflow, so the restatement compare reads retained inputs instead of
+caller-supplied ones; (2 Next) post distribution payables and payments through the governed journal
+path with the allocation digest as the source identity; (3 Next) feed the register from posted
+dealing journals (the hard-close reconciliation already ties them) so the statement panel needs no
+pasted CSV; (4 Later) a class time-weighted return from dated NAV marks beside the investor
+Modified Dietz figure; (5 Later) multi-class statements once class NAV allocation has an approved
+method; (6 Experiment) reinvestment elections as subscriptions dealt at the ex-distribution price.
+Leave unchanged: the strike, register projector and hard-close reconciliation; ordinary portfolios
+stay valid with no investor register.
+
+## 2026-12-14 follow-up: capital liquidity and class return
+
+Review basis: `origin/main` at `4c14a3ee`. No open pull request touched the fund-capital previews.
+A search for liquidity forecast, capital-activity forecast and class time-weighted return found
+nothing; `AccountCashForecastEngine` forecasts account cash from instrument events, not investor
+capital activity.
+
+| Challenge case | Independent expectation | Result |
+| --- | --- | --- |
+| 500,000 commitment, 100,000 called, 80,000 received | Uncalled 400,000; called-unpaid 20,000; unfunded 420,000; none in any balance | Implemented and tested |
+| Settled 50,000; 12,000 distribution 31 Dec; 110,000 dealt redemption 10 Jan; 20,000 call due 15 Jan; 200,000 unconfirmed subscription 5 Jan | Confirmed-only 50,000 → 38,000 → −72,000; contractual −72,000 then −52,000; anticipated 238,000 → 128,000 → 148,000 | Implemented and tested |
+| Call due before the as-of date and still unpaid | Moved to the as-of date as anticipated, not contractual; an overdue payable stays contractual | Implemented and tested |
+| Settled cash unavailable | Every balance null, flows listed | Implemented and tested |
+| Redemption request with no estimate | Anticipated balance unstated; contractual unchanged | Implemented and tested |
+| EUR 5,000 with a EUR 7,000 payable beside USD 50,000 | EUR shortfall 2,000; USD unchanged; no conversion | Implemented and tested |
+| Receipt dated after the as-of date, repeated receipt, call on unknown commitment | Refused | Implemented and tested |
+| NAV per unit 10 → 11 → 10.90 with 0.10 ex on the last mark | Sub-periods 10% and 0%; cumulative 10% | Implemented and tested |
+| 10 → 12 → 9 | −10% (chain-linked), not −5% | Implemented and tested |
+| Investor who entered at 11 | Class 10%, investor Modified Dietz 0% | Implemented and tested |
+| Mark unavailable | Adjacent sub-periods and cumulative null | Implemented and tested |
+
+Ranked opportunities after this batch: (1 Next) feed the ladder from the commitment register,
+funding intake and struck dealings so it needs no pasted CSV; (2 Next) retain ladders and class
+returns with the report-pack workflow by input digest; (3 Next) WPF parity for the fund-capital
+previews; (4 Later) notice periods and gates on redemption requests once terms are governed;
+(5 Later) an FX-translated consolidated ladder once a governed rate authority is named;
+(6 Experiment) sleeve reservations drawn against the contractual ladder balance rather than spot
+settled cash.

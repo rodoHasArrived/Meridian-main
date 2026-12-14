@@ -19,6 +19,7 @@ do_not_edit: true
 
 | Module | Name | Roadmap item | Roadmap title |
 | --- | --- | --- | --- |
+| `SRC-APP` | Meridian application layer | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-APP` | Meridian application layer | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-APP` | Meridian application layer | `W2-TRD-001` | Paper trading cockpit reliability |
 | `SRC-APP` | Meridian application layer | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
@@ -163,6 +164,7 @@ do_not_edit: true
 | `SRC-RISK` | Meridian risk | `W2-TRD-001` | Paper trading cockpit reliability |
 | `SRC-RISK` | Meridian risk | `W7-LIVE-001` | Live-readiness governance |
 | `SRC-RISK` | Meridian risk | `W9-SAFETY-007` | Kill-switch cancel-all and fat-finger, notional, and collar rules |
+| `SRC-STORAGE` | Meridian storage primitives | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-STORAGE` | Meridian storage primitives | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-STORAGE` | Meridian storage primitives | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `SRC-STORAGE` | Meridian storage primitives | `W1-DATA-001` | Provider trust gate and data confidence baseline |
@@ -192,6 +194,7 @@ do_not_edit: true
 | `SRC-UI` | Meridian UI asset host | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-UI` | Meridian UI asset host | `W2-TRD-001` | Paper trading cockpit reliability |
 | `SRC-UI` | Meridian UI asset host | `W3-CONT-001` | Research to paper continuity |
+| `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W2-TRD-001` | Paper trading cockpit reliability |
@@ -213,6 +216,7 @@ do_not_edit: true
 | `SRC-UI-SERVICES` | UI services | `W4-RPT-001` | Governed report pack readiness |
 | `SRC-UI-SERVICES` | UI services | `W5-ACCT-001` | Accounting records and operational evidence |
 | `SRC-UI-SERVICES` | UI services | `W12-ENTITY-001` | Effective entity lifecycle and audited book-control migration |
+| `SRC-UI-SHARED` | UI shared contracts | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-UI-SHARED` | UI shared contracts | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-UI-SHARED` | UI shared contracts | `W10-LOT-002` | Security-identified open-lot convergence |
 | `SRC-UI-SHARED` | UI shared contracts | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |

@@ -1,4 +1,4 @@
-import type { FinancingCostCenter, MarginControlAccount, MarginControlCenter } from "@/types";
+import type { FinancingEvent, FinancingCostCenter, MarginControlAccount, MarginControlCenter } from "@/types";
 
 const accounts: MarginControlAccount[] = [
   account("DEMO-USD", "USD", 64_000, 58_000, 36_000, 42_000),
@@ -58,6 +58,16 @@ function account(accountId: string, currency: string, providerMaintenanceMargin:
 }
 
 /** Synthetic provider-reported financing events for the two demonstration accounts. */
+function statementEvent(account: string, eventId: string, day: string, kind: string, signedAmount: string,
+  basis = "Charged", symbol: string | null = null): FinancingEvent {
+  return {
+    eventId, kind, basis, symbol, signedAmount,
+    effectiveAtUtc: `2026-06-${day}T16:00:00Z`,
+    retainedAtUtc: "2026-06-30T21:00:00Z",
+    evidencePath: `synthetic/statements/${account}/snapshot.json`
+  };
+}
+
 export const analyticalFinancingCosts: FinancingCostCenter = {
   "generatedAtUtc": "2026-06-30T21:10:00Z",
   "fromDate": null,
@@ -91,6 +101,13 @@ export const analyticalFinancingCosts: FinancingCostCenter = {
       "currencies": [
         {
           "currency": "USD",
+          "evidence": {
+            chargedNet: "-605.50", accruedNotCharged: null, unclassifiedBasis: null,
+            events: [
+              statementEvent("DEMO-USD", "INT-30", "30", "MarginInterest", "-610.00"),
+              statementEvent("DEMO-USD", "REB-30", "30", "BorrowRebate", "4.50")
+            ]
+          },
           "marginInterest": -610.0,
           "borrowFees": null,
           "creditInterest": null,
@@ -122,6 +139,17 @@ export const analyticalFinancingCosts: FinancingCostCenter = {
       "currencies": [
         {
           "currency": "USD",
+          "evidence": {
+            chargedNet: "-1249.25", accruedNotCharged: "-76.50", unclassifiedBasis: null,
+            events: [
+              statementEvent("DEMO-UNAVAILABLE", "BF-30", "30", "BorrowFee", "-41.90", "Charged", "GME"),
+              statementEvent("DEMO-UNAVAILABLE", "AC-30", "30", "MarginInterest", "-38.50", "Accrued"),
+              statementEvent("DEMO-UNAVAILABLE", "BF-29", "29", "BorrowFee", "-42.10", "Charged", "GME"),
+              statementEvent("DEMO-UNAVAILABLE", "AC-29", "29", "MarginInterest", "-38.00", "Accrued"),
+              statementEvent("DEMO-UNAVAILABLE", "CR-03", "03", "CreditInterest", "15.00"),
+              statementEvent("DEMO-UNAVAILABLE", "INT-03", "03", "MarginInterest", "-1180.25")
+            ]
+          },
           "marginInterest": -1180.25,
           "borrowFees": -84.0,
           "creditInterest": 15.0,
@@ -136,6 +164,11 @@ export const analyticalFinancingCosts: FinancingCostCenter = {
           "lastEventDate": "2026-06-30"
         }
       ],
+      "borrowFeeChecks": [{
+        symbol: "GME", currency: "USD", status: "Differs", reportedDailyCost: 4.21,
+        snapshotDate: "2026-06-30", latestDailyFee: 41.90, latestFeeDate: "2026-06-30",
+        chargedFeeDays: 2, variance: 37.69, tolerance: 0.2105
+      }],
       "borrowPositions": [
         {
           "symbol": "GME",

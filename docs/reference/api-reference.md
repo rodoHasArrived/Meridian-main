@@ -352,6 +352,11 @@ All endpoints return errors in a consistent format:
 
 ### High-Risk Operational and Security Surfaces
 
+For reconciliation, posting, close and provider acquisition, the
+[High-Consequence API Contracts](high-consequence-api-contracts.md) page gives the permission each
+handler enforces, its request and response types, and its refusal outcomes. Some of these
+refusals return `200` with a status body.
+
 These routes are prioritized for operator hardening, permission checks, and mutation-rate-limit monitoring.
 
 #### Path-First Validation Index (Area 5 Priority)
@@ -1077,6 +1082,37 @@ governance admin surface.
 | GET | `/api/environment-designer/runtime/versions/{versionId}` | Fetch the runtime projection for a specific published version. |
 
 
+### Workstation financial values
+
+These reads retain legacy display fields for existing clients. New consumers should use the
+optional `WorkstationFinancialValueDto` object when available. The absence of that object means
+no exact evidence was supplied. Never parse a formatted label to recover an amount.
+
+| Read | Exact evidence |
+| --- | --- |
+| `GET /api/workstation/portfolio` and `GET /api/workstation/portfolio/summary` | Metric cards supply exact gross and net exposure, independent realized and unrealized P&L, cash, book value and open position count when supported. Only marked positions contribute to exposure. P&L can retain observations without a current mark. |
+| `GET /api/workstation/trading` and Portfolio | `WorkstationTradingPositionRow` can include signed `quantityValue` and `contractMultiplierValue` for a verified book. Trading sets `positionsAvailable` to distinguish unavailable data from a verified empty list. |
+| `GET /api/portfolio/household` | Each authorized `BrokerageHouseholdAccountDto` can carry `cashValue`, `equityValue` and `buyingPowerValue`. Each `BrokerageHouseholdPositionDto` can carry `quantityUnit` (shares or contracts when known), `quantityValue`, `averageEntryPriceValue`, `marketPriceValue`, `marketValueAmount` and `unrealizedPnlValue`. |
+
+For a scoped book, send a single authorized `fundAccountId` GUID. The Portfolio workspace
+echoes the verified identity. A mismatched or unsupported scope withholds the figures and
+position rows. A verified flat book has an exact `PositionCount` of zero. Check this evidence
+before treating an empty list as flat. Account-scoped reads exclude unallocated run history.
+
+`exactValue` is signed invariant decimal text. Preserve all digits through JSON parsing and
+formatting. `currency` can be absent for a quantity or unknown for money. `basis` identifies
+the measure. `observedAtUtc` carries the source observation, when known.
+
+`FinancialAvailabilityConverter` writes `WorkstationFinancialAvailability` as a string.
+`Complete` describes coverage for this measure only. `Partial` carries a positive `coveredCount`
+below `totalCount`. `Stale` retains the last value. `Unavailable` carries no decimal and may
+include `unavailableReason`. Neither coverage nor a completed refresh establishes mark freshness.
+
+Household exact values require retained evidence of snapshot completeness. Per-currency
+`BrokerageHouseholdCurrencyTotalDto` totals can carry `cashValue` and `equityValue`.
+Buying power remains account-specific. A legacy Alpaca unrealized P&L of zero is ambiguous because the provider
+can omit that field. Use the availability state and keep currencies separate.
+
 ### Workstation Accounting Control Routes (v1 additive compatibility)
 
 The workstation accounting-control workflows use additive-compatible v1 contracts.
@@ -1165,7 +1201,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**522 declarations** from **70 source files**.
+**525 declarations** from **72 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1311,16 +1347,16 @@ Source: [src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs](../../src/M
 | `/api/loans/{loanId}/journals` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1271](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1271) |
 | `/api/journals/{journalEntryId}/post` | POST | `async (Guid journalEntryId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1279](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1279) |
 | `/api/loans/{loanId}/reconcile` | POST | `async (Guid loanId, ReconcileLoanRequest? request, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1302](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1302) |
-| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1352](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1352) |
-| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1360](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1360) |
-| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1369](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1369) |
-| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1378](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1378) |
-| `/api/servicer-reports` | POST | `(JsonElement body, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | — | [L1401](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1401) |
-| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1423](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1423) |
-| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1433](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1433) |
-| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1442](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1442) |
-| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1451](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1451) |
-| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1471](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1471) |
+| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1380](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1380) |
+| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1388](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1388) |
+| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1397](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1397) |
+| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1406](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1406) |
+| `/api/servicer-reports` | POST | `(JsonElement body, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | — | [L1429](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1429) |
+| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1451](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1451) |
+| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1461](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1461) |
+| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1470](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1470) |
+| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1479](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1479) |
+| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1499](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1499) |
 
 ### EnvironmentDesignerEndpoints
 
@@ -1400,21 +1436,21 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs](../../src/Merid
 | `/api/execution/orders/{orderId}/cancel` | POST | `async (string orderId, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("CancelOrder")` | [L318](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L318) |
 | `/api/execution/orders/cancel-all` | POST | `async (HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("CancelAllOrders")` | [L385](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L385) |
 | `/api/execution/health` | GET | `(HttpContext context) => …` | `Produces<ExecutionGatewayHealth>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionHealth")` | [L444](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L444) |
-| `/api/execution/capabilities` | GET | `(HttpContext context) => …` | `Produces<OrderGatewayCapabilities>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionCapabilities")` | [L464](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L464) |
-| `/api/execution/order-terms` | GET | `(HttpContext context) => …` | `Produces<ExecutionOrderTermsDto>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionOrderTerms")` | [L476](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L476) |
-| `/api/execution/controls` | GET | `(HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionControls")` | [L492](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L492) |
-| `/api/execution/controls/circuit-breaker` | POST | `async (UpdateExecutionCircuitBreakerRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionCircuitBreaker")` | [L506](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L506) |
-| `/api/execution/controls/position-limits/default` | POST | `async (UpdateExecutionDefaultPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionDefaultPositionLimit")` | [L621](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L621) |
-| `/api/execution/controls/position-limits/{symbol}` | POST | `async (string symbol, UpdateExecutionSymbolPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionSymbolPositionLimit")` | [L652](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L652) |
-| `/api/execution/controls/manual-overrides` | POST | `async (CreateExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<ExecutionManualOverride>(201)`; `Produces(403)`; `Produces(429)`; `Produces(400)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json`; `Results.BadRequest` | `WithName("CreateExecutionManualOverride")` | [L683](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L683) |
-| `/api/execution/controls/manual-overrides/{overrideId}/clear` | POST | `async (string overrideId, ClearExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces(403)`; `Produces(429)`; `Produces(404)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ClearExecutionManualOverride")` | [L729](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L729) |
-| `/api/execution/accounts` | GET | `(HttpContext context) => …` | `Produces<IReadOnlyList<ExecutionAccountDetailSnapshot>>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionAccounts")` | [L782](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L782) |
-| `/api/execution/accounts/{accountId}` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionAccountDetailSnapshot>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountById")` | [L802](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L802) |
-| `/api/execution/accounts/{accountId}/positions` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionPosition[]>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountPositions")` | [L824](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L824) |
-| `/api/execution/portfolio/aggregate` | GET | `(HttpContext context) => …` | `Produces<MultiAccountPortfolioSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionPortfolioAggregate")` | [L848](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L848) |
-| `/api/execution/positions/actions/close` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("ClosePositionByKey")` | [L868](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L868) |
-| `/api/execution/positions/actions/upsize` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("UpsizePositionByKey")` | [L876](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L876) |
-| `/api/execution/positions/{symbol}/close` | POST | `(string symbol, Guid? fundAccountId, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(429)`; `Produces(503)` | `WithName("ClosePosition")` | [L884](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L884) |
+| `/api/execution/capabilities` | GET | `(HttpContext context) => …` | `Produces<OrderGatewayCapabilities>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionCapabilities")` | [L459](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L459) |
+| `/api/execution/order-terms` | GET | `(HttpContext context) => …` | `Produces<ExecutionOrderTermsDto>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionOrderTerms")` | [L471](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L471) |
+| `/api/execution/controls` | GET | `(HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionControls")` | [L487](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L487) |
+| `/api/execution/controls/circuit-breaker` | POST | `async (UpdateExecutionCircuitBreakerRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionCircuitBreaker")` | [L501](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L501) |
+| `/api/execution/controls/position-limits/default` | POST | `async (UpdateExecutionDefaultPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionDefaultPositionLimit")` | [L616](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L616) |
+| `/api/execution/controls/position-limits/{symbol}` | POST | `async (string symbol, UpdateExecutionSymbolPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionSymbolPositionLimit")` | [L647](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L647) |
+| `/api/execution/controls/manual-overrides` | POST | `async (CreateExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<ExecutionManualOverride>(201)`; `Produces(403)`; `Produces(429)`; `Produces(400)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json`; `Results.BadRequest` | `WithName("CreateExecutionManualOverride")` | [L678](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L678) |
+| `/api/execution/controls/manual-overrides/{overrideId}/clear` | POST | `async (string overrideId, ClearExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces(403)`; `Produces(429)`; `Produces(404)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ClearExecutionManualOverride")` | [L724](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L724) |
+| `/api/execution/accounts` | GET | `(HttpContext context) => …` | `Produces<IReadOnlyList<ExecutionAccountDetailSnapshot>>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionAccounts")` | [L777](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L777) |
+| `/api/execution/accounts/{accountId}` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionAccountDetailSnapshot>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountById")` | [L797](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L797) |
+| `/api/execution/accounts/{accountId}/positions` | GET | `(string accountId, HttpContext context) => …` | `Produces<ExecutionPosition[]>(200)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetExecutionAccountPositions")` | [L819](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L819) |
+| `/api/execution/portfolio/aggregate` | GET | `(HttpContext context) => …` | `Produces<MultiAccountPortfolioSnapshot>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionPortfolioAggregate")` | [L843](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L843) |
+| `/api/execution/positions/actions/close` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("ClosePositionByKey")` | [L863](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L863) |
+| `/api/execution/positions/actions/upsize` | POST | `(ExecutionPositionActionRequest request, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(503)` | `WithName("UpsizePositionByKey")` | [L871](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L871) |
+| `/api/execution/positions/{symbol}/close` | POST | `(string symbol, Guid? fundAccountId, HttpContext context) => …` | `Produces<TradingActionResult>(200)`; `Produces<TradingActionResult>(400)`; `Produces(403)`; `Produces(429)`; `Produces(503)` | `WithName("ClosePosition")` | [L879](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs#L879) |
 
 ### ExecutionEndpoints.PaperSessionReconciliation
 
@@ -1444,16 +1480,16 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs](../..
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/execution/orders/preview` | POST | `async (OrderRequest request, HttpContext context) => …` | `Results.BadRequest`; `Results.StatusCode`; `Results.Json` | — | [L18](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L18) |
-| `/api/execution/strategy-parity` | GET | `async (Guid accountId, string runId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L36](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L36) |
-| `/api/execution/journal/orders` | GET | `async (Guid accountId, string? symbol, string? strategy, string? tag, DateTimeOffset? from, DateTimeOffset? to, string? status, int? take, HttpContext context) => …` | `Results.Json` | — | [L45](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L45) |
-| `/api/execution/journal/orders/{orderId}` | GET | `async (string orderId, Guid accountId, string? attemptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L55](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L55) |
-| `/api/execution/journal/summary` | GET | `async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) => …` | `Results.Json` | — | [L65](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L65) |
-| `/api/execution/journal/execution-quality` | GET | `async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) => …` | `Results.Json` | — | [L73](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L73) |
-| `/api/execution/notifications` | GET | `async (Guid accountId, HttpContext context) => …` | `Results.Json` | — | [L82](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L82) |
-| `/api/execution/notifications/stream` | GET | `async (Guid accountId, HttpContext context) => …` | — | — | [L92](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L92) |
-| `/api/execution/alert-settings` | GET | `async (Guid accountId, HttpContext context) => …` | `Results.Json` | — | [L124](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L124) |
-| `/api/execution/alert-settings` | POST | `async (ExecutionAlertSettings settings, HttpContext context) => …` | `Results.StatusCode`; `Results.BadRequest`; `Results.NoContent` | — | [L134](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L134) |
+| `/api/execution/orders/preview` | POST | `async (OrderRequest request, HttpContext context) => …` | `Results.BadRequest`; `Results.StatusCode`; `Results.Json` | — | [L19](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L19) |
+| `/api/execution/strategy-parity` | GET | `async (Guid accountId, string runId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L37](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L37) |
+| `/api/execution/journal/orders` | GET | `async (Guid accountId, string? symbol, string? strategy, string? tag, DateTimeOffset? from, DateTimeOffset? to, string? status, int? take, HttpContext context) => …` | `Results.Json` | — | [L46](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L46) |
+| `/api/execution/journal/orders/{orderId}` | GET | `async (string orderId, Guid accountId, string? attemptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L56](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L56) |
+| `/api/execution/journal/summary` | GET | `async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) => …` | `Results.Json` | — | [L66](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L66) |
+| `/api/execution/journal/execution-quality` | GET | `async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, string? budgetBasisPoints, string? runId, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | — | [L74](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L74) |
+| `/api/execution/notifications` | GET | `async (Guid accountId, HttpContext context) => …` | `Results.Json` | — | [L102](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L102) |
+| `/api/execution/notifications/stream` | GET | `async (Guid accountId, HttpContext context) => …` | — | — | [L112](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L112) |
+| `/api/execution/alert-settings` | GET | `async (Guid accountId, HttpContext context) => …` | `Results.Json` | — | [L144](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L144) |
+| `/api/execution/alert-settings` | POST | `async (ExecutionAlertSettings settings, HttpContext context) => …` | `Results.StatusCode`; `Results.BadRequest`; `Results.NoContent` | — | [L154](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L154) |
 
 ### ExternalGlPostingEndpoints
 
@@ -1866,6 +1902,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitio
 | `/api/ledger/consolidation/transitions/preview` | POST | `async (ConsolidationTransitionRequestDto request, HttpContext context) => …` | `Results.Json`; `Results.Conflict`; `Results.BadRequest` | — | [L51](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs#L51) |
 | `/api/ledger/consolidation/transitions/activate` | POST | `async (ApproveConsolidationTransitionRequestDto request, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Conflict`; `Results.BadRequest` | — | [L68](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs#L68) |
 
+### LedgerEndpoints.EconomicEventCoverage
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/economic-event-coverage` | GET | `async (string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerEconomicEventCoverageDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerEconomicEventCoverage")` | [L21](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs#L21) |
+
 ### LedgerEndpoints.EntityControls
 
 Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs)
@@ -1909,6 +1953,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs](.
 | --- | --- | --- | --- | --- | --- |
 | `/api/ledger/books/{ledgerBookId}/periods/{periodId}/comparison` | GET | `async (Guid ledgerBookId, Guid periodId, Guid? baselinePeriodId, DateTimeOffset? asOf, AccountingBasisKindDto? accountingBasis, PostedComparisonMeasureDto? measure, string? explainAccountKey, string? expectedPopulationHash, HttpContext context) => …` | `Produces<PostedPeriodComparisonDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.BadRequest`; `Results.Json`; `Results.NotFound` | `WithName("GetPostedLedgerPeriodComparison")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L19) |
 | `/api/ledger/books/{ledgerBookId}/execution-journal-entries` | GET | `async (Guid ledgerBookId, Guid? fillId, string? orderId, HttpContext context) => …` | `Produces<IReadOnlyList<LedgerJournalEntryDto>>(200)`; `Produces(400)`; `Produces(403)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionJournalLineage")` | [L74](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L74) |
+
+### LedgerEndpoints.SourceEventDuplicateAudit
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/source-event-duplicates` | GET | `async (Guid ledgerBookId, HttpContext context) => …` | `Produces<LedgerSourceEventDuplicateGroup[]>(200)`; `Produces(403)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetLedgerBookSourceEventDuplicates")` | [L17](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs#L17) |
 
 ### MoneyMarketFundEndpoints
 
@@ -2004,13 +2056,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.c
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
 | `/api/provider-routing/connections` | POST | `(CreateOwnedProviderConnectionRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Results.Json` | `WithName("CreateOwnedProviderConnection")` | [L22](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L22) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials` | PUT | `(string connectionId, BindProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("BindProviderRuntimeCredentials")` | [L28](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L28) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials/status` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("GetProviderRuntimeCredentialApplicationStatus")` | [L34](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L34) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials/apply` | POST | `(string connectionId, ApplyProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("ApplyProviderRuntimeCredentials")` | [L40](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L40) |
-| `/api/provider-routing/connections/{connectionId}/credentials/migration-preview` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("PreviewProviderCredentialOwnershipMigration")` | [L46](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L46) |
-| `/api/provider-routing/connections/{connectionId}/credentials/migrate` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("MigrateProviderCredentialOwnership")` | [L52](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L52) |
-| `/api/provider-routing/connections/{connectionId}/credentials/rollback` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("RollbackProviderCredentialOwnership")` | [L55](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L55) |
-| `/api/provider-routing/connections/{connectionId}/credentials/finalize` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("FinalizeProviderCredentialOwnership")` | [L58](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L58) |
+| `/api/provider-routing/connections/{connectionId}/institution` | PUT | `(string connectionId, SetProviderConnectionInstitutionRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Produces<ProviderConnectionDto>(StatusCodes.Status200OK)`; `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("SetProviderConnectionInstitution")`; `WithDescription("States, corrects or clears the institution label on one owned connection. Nothing else on the connection changes.")` | [L30](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L30) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials` | PUT | `(string connectionId, BindProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("BindProviderRuntimeCredentials")` | [L56](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L56) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials/status` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("GetProviderRuntimeCredentialApplicationStatus")` | [L62](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L62) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials/apply` | POST | `(string connectionId, ApplyProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("ApplyProviderRuntimeCredentials")` | [L68](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L68) |
+| `/api/provider-routing/connections/{connectionId}/credentials/migration-preview` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("PreviewProviderCredentialOwnershipMigration")` | [L74](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L74) |
+| `/api/provider-routing/connections/{connectionId}/credentials/migrate` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("MigrateProviderCredentialOwnership")` | [L80](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L80) |
+| `/api/provider-routing/connections/{connectionId}/credentials/rollback` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("RollbackProviderCredentialOwnership")` | [L83](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L83) |
+| `/api/provider-routing/connections/{connectionId}/credentials/finalize` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("FinalizeProviderCredentialOwnership")` | [L86](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L86) |
 
 ### ProviderEndpoints
 
@@ -2124,8 +2177,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1319](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1319) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1322](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1322) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1321) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1324](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1324) |
 
 ### WorkstationEndpoints.OperatorTriage
 
@@ -2174,10 +2227,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L780](../../src/Meridian/UiServer.cs#L780) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L793](../../src/Meridian/UiServer.cs#L793) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L827](../../src/Meridian/UiServer.cs#L827) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L881](../../src/Meridian/UiServer.cs#L881) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L902](../../src/Meridian/UiServer.cs#L902) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L778](../../src/Meridian/UiServer.cs#L778) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L791](../../src/Meridian/UiServer.cs#L791) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L825](../../src/Meridian/UiServer.cs#L825) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L879](../../src/Meridian/UiServer.cs#L879) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L900](../../src/Meridian/UiServer.cs#L900) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

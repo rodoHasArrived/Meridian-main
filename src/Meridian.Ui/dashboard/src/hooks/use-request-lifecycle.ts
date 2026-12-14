@@ -76,6 +76,8 @@ export interface SettleRequestOptions {
 }
 
 export interface FailRequestOptions extends SettleRequestOptions {
+  /** Disable automatic retries on a permanent or unauthorized read failure. */
+  retry?: boolean;
   fallback?: string;
 }
 
@@ -124,6 +126,8 @@ export function useRequestLifecycle({
       maxRetries
     }
   }));
+
+  const initialStatus = useRef(status);
 
   const isCurrentVersion = useCallback((version: number) => (
     mountedRef.current && versionRef.current === version
@@ -180,13 +184,18 @@ export function useRequestLifecycle({
     }
   }, [abortedMessage, clearScheduledRetry]);
 
-  const invalidate = useCallback(() => {
+  const invalidate = useCallback(({ resetStatus = false }: { resetStatus?: boolean } = {}) => {
     clearScheduledRetry();
     versionRef.current += 1;
     controllerRef.current?.abort();
     controllerRef.current = null;
     inFlightRef.current = false;
     if (mountedRef.current) {
+      // A different dataset cannot inherit the previous scope's success time or error.
+      if (resetStatus) {
+        setStatus({ ...initialStatus.current, version: versionRef.current });
+        return;
+      }
       const settledAt = new Date().toISOString();
       setStatus((current) => ({
         ...current,
@@ -319,7 +328,7 @@ export function useRequestLifecycle({
     const failedAttempt = Math.max(1, attemptRef.current);
     const retryCount = failedAttempt - 1;
     // Advertise a retry delay only when a retry is actually scheduled below.
-    const willRetry = typeof onRetryRef.current === "function" && retryCount < maxRetries;
+    const willRetry = options.retry !== false && typeof onRetryRef.current === "function" && retryCount < maxRetries;
     const nextRetryDelayMs = willRetry
       ? Math.round(baseBackoffMs * Math.pow(backoffMultiplier, retryCount))
       : null;

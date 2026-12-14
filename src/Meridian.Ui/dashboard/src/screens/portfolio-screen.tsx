@@ -1,6 +1,7 @@
 import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
+import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
 import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
 import { PortfolioClassificationsPanel } from "@/screens/portfolio-classifications";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -19,7 +20,6 @@ import { PositionValueGraphic } from "@/components/meridian/position-value-graph
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { buildFreshnessChipViewModel, freshnessInputFromLifecycle } from "@/components/ui/freshness-chip.view-model";
 import type { RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import {
   FinancialRecordExplorerShell
@@ -92,10 +92,11 @@ import type {
   TradingWorkspaceResponse
 } from "@/types";
 import { eyebrowClassName } from "@/design-system/label-case";
-import { metricFreshnessFromTrustTone, withMetricContext } from "@/lib/metric-trust";
-import { resolveFigureEvidence, resolveFigureScope, useWorkspaceFigureContext } from "@/lib/workspace-figure-context";
+import { worstMetricFreshness } from "@/lib/metric-trust";
+import { resolveFigureEvidence, useWorkspaceFigureContext } from "@/lib/workspace-figure-context";
 import { FigureDifferenceNote } from "@/components/meridian/figure-difference-note";
 import { buildPositionSourceDifferences, buildPortfolioFigureDifferenceNote } from "@/screens/portfolio-screen.figure-differences";
+import { readTradingPositions } from "@/lib/trading-book-availability";
 import { describeBrokerageHouseholdSource, describeBrokerageSessionSource, describeLiveHoldingsSource, describeRetainedRunSource, positionSourceAttributes } from "@/lib/position-source";
 import { withPortfolioMarkEvidence } from "@/screens/portfolio-screen.headline-evidence";
 import { toSeverity } from "@/design-system/status-styles";
@@ -297,19 +298,19 @@ const brokerageAccountColumns: DenseDataTableColumn<PortfolioBrokerageAccountRow
     id: "equity",
     label: "Equity",
     align: "right",
-    render: (row) => <span className="font-mono text-foreground">{row.equity}</span>
+    render: (row) => <span title={row.equity} className="font-mono text-foreground">{row.equity}</span>
   },
   {
     id: "cash",
     label: "Cash",
     align: "right",
-    render: (row) => <span className="font-mono text-foreground">{row.cash}</span>
+    render: (row) => <span title={row.cash} className="font-mono text-foreground">{row.cash}</span>
   },
   {
     id: "buying-power",
     label: "Buying power",
     align: "right",
-    render: (row) => <span className="font-mono text-foreground">{row.buyingPower}</span>
+    render: (row) => <span title={row.buyingPower} className="font-mono text-foreground">{row.buyingPower}</span>
   },
   {
     id: "synced",
@@ -396,11 +397,13 @@ function PositionAmount({ row, label, field, value, stale, children }: {
   return <AmountPassportTrigger compact className="font-mono" selection={{
     label: `${row.symbol} ${label}`, category: "Position valuation", displayValue: value, reference,
     currency: field === "quantity" ? null : row.currency,
-    unit: field === "quantity" ? "position units" : field === "mark" || field === "average-price" ? "currency per position unit" : "currency",
+    unit: field === "quantity"
+      ? "quantityUnit" in row ? row.quantityUnit : "position units"
+      : field === "mark" || field === "average-price" ? "currency per position unit" : "currency",
     mark: field === "quantity" || field === "average-price" ? null : row.markFreshness,
     freshness: stale ? "stale" : undefined,
     unavailableReason: "This position value has no retained snapshot address. The displayed observation remains available for review."
-  }}>{children ?? value}</AmountPassportTrigger>;
+  }}>{"quantityUnit" in row ? <span title={value}>{children ?? value}</span> : children ?? value}</AmountPassportTrigger>;
 }
 
 type PortfolioRouteViewId = "overview" | "attribution" | "brokerage-sync";
@@ -703,76 +706,50 @@ function PortfolioScreenContent({
     vm.selectAdjacentBrokerageAccount(command);
   }
 
-  const hasRefreshEvidence = Boolean(
-    refreshStatus && (refreshStatus.lastSucceededAt || refreshStatus.inFlight || refreshStatus.phase === "failed")
-  );
-  const freshnessVm = hasRefreshEvidence && refreshStatus
-    ? buildFreshnessChipViewModel({
-        ...freshnessInputFromLifecycle(refreshStatus, PORTFOLIO_FRESHNESS_BUDGET_MS, "Portfolio workspace"),
-        now: Date.now()
-      })
-    : brokeragePortfolio?.asOf
-      ? buildFreshnessChipViewModel({
-          timestamp: brokeragePortfolio.asOf,
-          staleBudgetMs: PORTFOLIO_FRESHNESS_BUDGET_MS,
-          now: Date.now(),
-          label: "Brokerage portfolio snapshot",
-          detail: "Latest brokerage portfolio snapshot"
-        })
-      : null;
-  const heartbeat = portfolio?.brokerage.lastHeartbeat ?? trading?.brokerage.lastHeartbeat ?? null;
-  // The totals on screen are a retained payload when the latest reload of the payload that
-  // supplies them failed. In the shell that is the payload's own recorded outcome, which every
-  // load path updates: a poll that failed earlier must not keep the totals stale after a shell or
-  // workspace refresh reloaded them. Only outside the shell is the Portfolio poll's `partial`
-  // phase (its Portfolio request was rejected) the evidence there is.
-  const headlineSource = vm.metricsFromTrading ? "trading" : "portfolio";
-  const headlineFigures = resolveFigureEvidence(figureContext, headlineSource);
+  // The shell records reloads per payload. Outside the shell use the Portfolio poll.
+  // A failed or overdue reload can lower confidence. Its time never dates an amount.
+  const headlineFigures = resolveFigureEvidence(figureContext, "portfolio");
   const headlineRefreshFailed = figureContext
-    ? figureContext.staleSources.includes(headlineSource)
-    : !vm.metricsFromTrading && refreshStatus?.phase === "partial";
-  const evidenceTone: OperationalTrustTone = freshnessVm?.state === "failing"
-    ? "blocked"
-    : freshnessVm?.state === "aging"
-      ? "review"
-      : freshnessVm?.state === "fresh" || freshnessVm?.state === "live"
-        ? "ready"
-        : heartbeat
-          ? "ready"
-          : "unknown";
-  const freshnessTone: OperationalTrustTone = headlineRefreshFailed && evidenceTone !== "blocked" ? "review" : evidenceTone;
-  // The headline totals state the evidence of the payload that supplies them, so a stale
-  // workspace cannot show figures that look current and another payload's time is not borrowed.
-  // That payload last loaded at the shell's recorded time for it (Trading's when the totals come
-  // from Trading), else, for Portfolio's own totals, at the Portfolio lifecycle's last success,
-  // which survives a partial refresh. The brokerage snapshot and the readiness evidence date
-  // other things and are used only when no load of the supplying payload is known at all.
-  const headlineLoadedAt = headlineFigures.asOf
-    ?? (!vm.metricsFromTrading && hasRefreshEvidence ? refreshStatus?.lastSucceededAt ?? null : null);
-  const headlinePastBudget = headlineLoadedAt !== null
-    && Date.now() - new Date(headlineLoadedAt).getTime() > PORTFOLIO_FRESHNESS_BUDGET_MS;
-  const headlineFreshness: MetricFreshness = headlineRefreshFailed || headlinePastBudget
-    ? "stale"
-    : headlineFigures.freshness === "stale" || headlineFigures.freshness === "unverified"
-      ? headlineFigures.freshness
-      : headlineLoadedAt !== null
-        ? "fresh"
-        : metricFreshnessFromTrustTone(freshnessTone);
-  // Their scope is every position in the workspace read model: selecting a brokerage account
-  // filters the brokerage table, not these totals, so that account must not be named as scope.
-  // Totals borrowed from Trading cover the fund account the Trading payload was loaded for.
-  const borrowedTradingAccount = vm.metricsFromTrading ? resolveFigureScope(figureContext, "trading") : null;
+    ? figureContext.staleSources.includes("portfolio")
+    : refreshStatus?.phase === "partial" || refreshStatus?.phase === "failed";
+  const loadedAt = headlineFigures.asOf ?? refreshStatus?.lastSucceededAt;
+  const pastBudget = loadedAt && Date.now() - Date.parse(loadedAt) > PORTFOLIO_FRESHNESS_BUDGET_MS;
+  const hasLiveFigures = vm.hasPositionPopulation || vm.fallbackStats.some(metric => metric.financialValue?.exactValue != null);
+  const payloadFreshness: MetricFreshness = !hasLiveFigures ? "unverified"
+    : headlineRefreshFailed || pastBudget ? "stale" : headlineFigures.freshness ?? "fresh";
+  // Brokerage account selection filters only the brokerage table. The live strip
+  // belongs to Portfolio and each amount has its own observation and coverage.
+  const liveSource = describeLiveHoldingsSource(portfolio?.fundAccountId);
   const headlineProvenance = {
-    source: vm.metricsFromTrading ? "Trading workspace" : vm.positionSourceLabel,
-    asOf: headlineLoadedAt ?? brokeragePortfolio?.asOf ?? heartbeat,
-    scope: borrowedTradingAccount ?? "All workspace positions"
+    source: figureContext?.dataLabel ? `${vm.positionSourceLabel} (${figureContext.dataLabel})` : vm.positionSourceLabel,
+    scope: liveSource.accountRef ? `Account ${liveSource.accountRef}` : "All workspace positions"
   };
-  // Portfolio's own totals are sums over the positions, so they also carry those positions' mark
-  // evidence. Trading's cards are server totals and are stated as loaded.
-  const headlineMetrics = withMetricContext(
-    vm.metricsFromTrading ? vm.metricCards : withPortfolioMarkEvidence(vm.fallbackStats, vm.positionRows, headlineFreshness),
-    { provenance: headlineProvenance, freshness: headlineFreshness }
-  );
+  const headlineMetrics = withPortfolioMarkEvidence(vm.fallbackStats, vm.positionRows, payloadFreshness)
+    .map(metric => ({
+      ...metric,
+      provenance: { ...headlineProvenance, asOf: metric.financialValue?.observedAtUtc ?? null }
+    }));
+  const observedExposure = headlineMetrics.find(metric =>
+    metric.id === "portfolio-total-exposure" && metric.freshness === "fresh"
+  )?.financialValue;
+  const headlineFreshness = worstMetricFreshness(headlineMetrics);
+  // A refresh can establish a failed or overdue read, but it cannot date a valuation.
+  const observations = headlineMetrics.filter(metric => metric.id !== "portfolio-open-positions")
+    .map(metric => metric.financialValue?.observedAtUtc);
+  const observedTimes = observations.filter((value): value is string => !!value && Number.isFinite(Date.parse(value)));
+  const allObserved = observedTimes.length > 0 && observedTimes.length === observations.length;
+  const earliest = allObserved ? observedTimes.reduce((a, b) => Date.parse(a) <= Date.parse(b) ? a : b) : null;
+  const freshnessTone: OperationalTrustTone = !hasLiveFigures || (headlineRefreshFailed && refreshStatus?.phase === "failed") ? "blocked"
+    : headlineFreshness === "stale" ? "review"
+    : headlineFreshness === "unverified" || !earliest ? "unknown" : "ready";
+  const freshnessLabel = headlineFreshness === "stale" ? "Data stale"
+    : headlineFreshness === "unverified" || !earliest ? "Freshness unknown"
+    : `Observed ${formatDateTime(earliest)}`;
+  const freshnessDetail = !hasLiveFigures ? "No Portfolio observations were supplied."
+    : headlineRefreshFailed ? "The latest refresh did not complete. Last loaded figures are shown."
+    : showBrokerageSync && brokeragePortfolio?.asOf ? `Latest brokerage portfolio snapshot · ${formatDateTime(brokeragePortfolio.asOf)}`
+    : earliest && headlineFreshness === "fresh" ? "Earliest observation among the displayed amounts."
+    : "Observation times and valuation coverage are stated per figure.";
   const registryIdsByLegacyId: Record<string, KpiId> = {
     "portfolio-total-exposure": "portfolio.total-exposure",
     "portfolio-unrealized-pnl": "portfolio.unrealized-pnl",
@@ -793,10 +770,11 @@ function PortfolioScreenContent({
     "portfolio.retained-records": retainedKpiContext
   };
   const sessionSource = describeBrokerageSessionSource(trading?.brokerage);
-  const positionSourceDescriptor = retainedSource ? describeRetainedRunSource(retainedRunId, retainedAsOf) : describeLiveHoldingsSource();
+  const sessionPositions = readTradingPositions(trading);
+  const positionSourceDescriptor = retainedSource ? describeRetainedRunSource(retainedRunId, retainedAsOf) : liveSource;
   const positionSourceDifferences = showBrokerageSync || retainedSource
     ? []
-    : buildPositionSourceDifferences({ holdings: portfolio?.positions, session: trading?.positions, sessionLabel: sessionSource.label });
+    : buildPositionSourceDifferences({ holdings: portfolio?.positions, session: sessionPositions, sessionLabel: sessionSource.label });
   const compareSourcesRequested = location.hash === "#compare-sources";
   const figureDifferenceNote = showBrokerageSync
     ? null
@@ -920,22 +898,28 @@ function PortfolioScreenContent({
             value={positionSource}
             onChange={(event) => setPositionSource(event.target.value as "live" | "retained")}
           >
-            <option value="live">Live holdings · all accounts</option>
+            <option value="live">{hasLiveFigures ? liveSource.label : "Live holdings"}</option>
             <option value="retained">{retainedSourceLabel}</option>
           </Select>
         </div>
       ) : null}
-      <StatStrip
-        ids={retainedSource
-          ? ["portfolio.retained-market-value", "portfolio.retained-records"]
-          : ["portfolio.total-exposure", "portfolio.unrealized-pnl", "portfolio.cash", "portfolio.open-positions"]}
-        label="Portfolio headline metrics"
-        contexts={retainedSource ? retainedKpiContexts : liveKpiContexts}
-        compact={showOverview}
-      />
+      {retainedSource || hasLiveFigures ? (
+        <StatStrip
+          ids={retainedSource
+            ? ["portfolio.retained-market-value", "portfolio.retained-records"]
+            : ["portfolio.total-exposure", "portfolio.unrealized-pnl", "portfolio.cash", "portfolio.open-positions"]}
+          label="Portfolio headline metrics"
+          contexts={retainedSource ? retainedKpiContexts : liveKpiContexts}
+          compact={showOverview}
+        />
+      ) : (
+        <p role="status" aria-label="Portfolio headline metrics" className="panel-surface px-4 py-2.5 text-sm">
+          Portfolio figures unavailable
+        </p>
+      )}
       {showOverview || showAttribution ? (
         <TechnicalDetails id="compare-sources" label="Compare position sources" open={compareSourcesRequested || undefined}>
-          <p className="text-xs leading-5 text-muted-foreground">Live holdings cover every account. Trading shows the {sessionSource.label.charAt(0).toLowerCase()}{sessionSource.label.slice(1)} for the selected account, so the same symbol can read differently there.</p>
+          <p className="text-xs leading-5 text-muted-foreground">{hasLiveFigures ? `${liveSource.label}.` : "Live holdings are unavailable."} {sessionPositions ? `Trading shows the ${sessionSource.label.charAt(0).toLowerCase()}${sessionSource.label.slice(1)} for the selected account, so the same symbol can read differently there.` : "Trading positions are unavailable for comparison."}</p>
           {positionSourceDifferences.length ? (
             <ul className="mt-2 space-y-1 text-xs leading-5 text-foreground" aria-label="Why these differ" data-testid="position-source-differences">
               {positionSourceDifferences.map((difference) => <li key={difference}>{difference}</li>)}
@@ -949,7 +933,7 @@ function PortfolioScreenContent({
             </TechnicalDetails>
           ) : null}
           <div className="mt-3 space-y-2">
-            <StatStrip ids={["portfolio.total-exposure", "portfolio.open-positions"]} contexts={liveKpiContexts} label="Live holdings comparison" />
+            {hasLiveFigures ? <StatStrip ids={["portfolio.total-exposure", "portfolio.open-positions"]} contexts={liveKpiContexts} label="Live holdings comparison" /> : null}
             <StatStrip ids={["portfolio.retained-market-value", "portfolio.retained-records"]} contexts={retainedKpiContexts} label="Retained records comparison" />
           </div>
         </TechnicalDetails>
@@ -964,9 +948,11 @@ function PortfolioScreenContent({
         }}
         scope={{
           label: retainedSource ? "Scope" : "Account",
-          value: retainedSource ? "Retained run scope" : vm.selectedBrokerageAccount.title,
+          value: retainedSource ? "Retained run scope" : showBrokerageSync ? vm.selectedBrokerageAccount.title
+            : hasLiveFigures ? liveSource.label : "Scope unknown",
           detail: retainedSource ? "Exact scope is retained with the record source" : routeView === "brokerage-sync" ? "Selected brokerage account" : "Current portfolio account scope",
-          tone: retainedSource ? "unknown" : vm.selectedBrokerageAccount.statusTone === "danger"
+          tone: retainedSource ? "unknown" : !showBrokerageSync ? hasLiveFigures ? "ready" : "unknown"
+            : vm.selectedBrokerageAccount.statusTone === "danger"
             ? "blocked"
             : vm.selectedBrokerageAccount.statusTone === "warning"
               ? "review"
@@ -975,13 +961,14 @@ function PortfolioScreenContent({
                 : "unknown"
         }}
         freshness={{
-          value: retainedSource ? retainedAsOf ? formatDateTime(retainedAsOf) : VALUE_STATE_LABELS.unavailable : freshnessVm?.text ?? heartbeat ?? VALUE_STATE_LABELS.unavailable,
-          detail: retainedSource ? "Retained source observation" : headlineRefreshFailed ? "The latest refresh did not complete; the last loaded figures are shown." : freshnessVm?.title ?? (heartbeat ? "Latest brokerage heartbeat" : "Latest loaded portfolio evidence"),
+          value: retainedSource ? retainedAsOf ? formatDateTime(retainedAsOf) : VALUE_STATE_LABELS.unavailable : freshnessLabel,
+          detail: retainedSource ? "Retained source observation" : freshnessDetail,
           tone: retainedSource ? "unknown" : freshnessTone
         }}
         completeness={{
           value: retainedSource ? portfolioExplorer ? `${portfolioExplorer.rows.length} retained rows loaded` : VALUE_STATE_LABELS.unavailable : `${vm.positionCountLabel} · ${vm.runCountLabel}`,
-          detail: retainedSource ? "Loaded record rows; retained totals may cover a broader population" : "Holdings and run evidence loaded",
+          detail: retainedSource ? "Loaded record rows; retained totals may cover a broader population"
+            : vm.hasPositionPopulation ? "Holdings and run evidence loaded" : "Holdings could not be verified",
           tone: retainedSource ? portfolioExplorer ? "ready" : "blocked" : completenessTone
         }}
         blocker={retainedSource
@@ -1264,7 +1251,7 @@ function PortfolioScreenContent({
                 completePopulation sourceDescription={brokerageFundScope?.accounts.status === "applied"
                   ? "Authorized brokerage household accounts under the scope's fund or entity; values retain source denomination."
                   : "Complete authorized brokerage household account snapshot; values retain source denomination."}
-                getRowAriaLabel={row => row.ariaLabel} getRowSelectAriaLabel={row => row.selectAriaLabel}
+                getRowAriaLabel={row => row.ariaLabel} getRowSelectAriaLabel={row => `${row.selectAriaLabel}. ${row.ariaLabel}`}
                 getRowAriaControls={() => "portfolio-brokerage-active-detail"}
                 getRowAriaExpanded={row => brokerageInspector === "account" && row.expanded}
                 getRowClassName={row => row.rowClassName}
@@ -1285,7 +1272,7 @@ function PortfolioScreenContent({
                   ? "Authorized household positions in accounts under the scope's fund or entity, matching the selected account; values retain source denomination."
                   : "All authorized household positions matching the selected account; values retain source denomination."}
                 exportContext={{ "Account filter": vm.selectedBrokerageAccount.title }}
-                getRowAriaLabel={row => row.ariaLabel} getRowSelectAriaLabel={row => row.selectAriaLabel}
+                getRowAriaLabel={row => row.ariaLabel} getRowSelectAriaLabel={row => `${row.selectAriaLabel}. ${row.ariaLabel}`}
                 getRowAriaControls={() => "portfolio-brokerage-active-detail"}
                 getRowAriaExpanded={row => brokerageInspector === "position" && row.expanded}
                 getRowClassName={row => row.rowClassName}
@@ -1411,7 +1398,7 @@ function PortfolioScreenContent({
               </div>
             </CardHeader>
             <CardContent className="px-3 py-2">
-              <PortfolioPositionsToolbar
+              {vm.hasPositionPopulation ? <PortfolioPositionsToolbar
                 state={positionsTable.state}
                 sides={positionSideOptions}
                 resultCount={visiblePositionRows.length}
@@ -1422,7 +1409,7 @@ function PortfolioScreenContent({
                 onReadiness={positionsTable.setReadiness}
                 onReset={positionsTable.resetControls}
                 shareError={positionsTable.shareError}
-              />
+              /> : null}
               {vm.hasPositions ? (
                 <div data-holdings-table data-holdings-loaded-count={vm.positionRows.length} {...positionSourceAttributes(positionSourceDescriptor)}
                   data-holdings-total={vm.holdingsTotal.exposureAmount ?? ""} data-holdings-total-currency={vm.holdingsTotal.currency ?? ""}>
@@ -1462,7 +1449,7 @@ function PortfolioScreenContent({
                 <div role="status" className="rounded-sm border border-border/70 bg-background/40">
                   <EmptyState
                     icon="table"
-                    title="No open holdings"
+                    title={vm.hasPositionPopulation ? "No open holdings" : "Holdings unavailable"}
                     detail={vm.positionEmptyText}
                     action={vm.positionEmptyAction?.label}
                     onAction={
@@ -1486,6 +1473,7 @@ function PortfolioScreenContent({
 
       {showOverview && !retainedSource ? <PortfolioWatchConditionsPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioClassificationsPanel /> : null}
+      {showOverview && !retainedSource ? <PortfolioRebalancePlanPanel /> : null}
 
       {showOverview && !retainedSource ? <AccountBalanceHistoryChart accountId={new URLSearchParams(location.search).get("fundAccountId") ?? new URLSearchParams(location.search).get("accountId")} /> : null}
 
@@ -1551,11 +1539,12 @@ function PortfolioScreenContent({
                       </div>
                     ))}
                   </div>
-                  {selectedRunDrillIn?.drawdownProfile && vm.selectedRun && headlineMetrics.some(metric => /portfolio value|equity|exposure/i.test(metric.label)) ? (
+                  {selectedRunDrillIn?.drawdownProfile && vm.selectedRun && observedExposure?.availability === "Complete"
+                    && observedExposure.exactValue && observedExposure.currency && observedExposure.observedAtUtc ? (
                     <FigureDifferenceNote
-                      left={{ label: "Portfolio headline value", value: headlineMetrics.find(metric => /portfolio value|equity|exposure/i.test(metric.label))!.value,
-                        measure: headlineMetrics.find(metric => /portfolio value|equity|exposure/i.test(metric.label))!.label,
-                        basis: "Portfolio workspace snapshot", scope: "Current workspace holdings", currency: "", asOf: "" }}
+                      left={{ label: "Portfolio headline value", value: observedExposure.exactValue,
+                        measure: "Total exposure", basis: observedExposure.basis ?? "", scope: headlineProvenance.scope,
+                        currency: observedExposure.currency, asOf: observedExposure.observedAtUtc }}
                       right={{ label: `${vm.selectedRun.title} final equity`, value: String(selectedRunDrillIn.drawdownProfile.finalEquity),
                         measure: "Final equity", basis: "Retained strategy run equity", scope: vm.selectedRun.title, currency: "",
                         asOf: selectedRunDrillIn.drawdownProfile.points.at(-1)?.date ?? "" }} />

@@ -29,6 +29,8 @@ public sealed class OperationsToolsTests
         var tools = CreateTools(handler);
 
         await tools.GetOperatorInboxAsync(Account.ToString());
+        await tools.GetSetupReadinessAsync();
+        await tools.GetFeatureCapabilitiesAsync();
         await tools.ListReconciliationBreaksAsync(status: "open", fundAccountId: "acct-7", ledgerBookId: Book.ToString(), assignee: "ops lead");
         await tools.GetReconciliationBreakAsync("brk:2026-12-01#7");
         await tools.GetReconciliationBreakHistoryAsync("brk-7");
@@ -38,12 +40,14 @@ public sealed class OperationsToolsTests
         await tools.GetSecurityMasterHistoryAsync(Security.ToString(), take: 5);
         await tools.SearchAuditTrailAsync(searchText: "override", objectKind: "order", fromUtc: DateTimeOffset.Parse("2026-12-01T09:00:00+02:00"), limit: 20);
 
-        handler.Requests.Should().HaveCount(9);
+        handler.Requests.Should().HaveCount(11);
         handler.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
         handler.Requests.Should().OnlyContain(request => request.Cookie.StartsWith("mdc-session=", StringComparison.Ordinal));
         handler.Requests.Should().OnlyContain(request => !request.HasAuthorization);
         handler.Requests.Select(request => request.Uri.PathAndQuery).Should().Equal(
             $"/api/workstation/operator/inbox?fundAccountId={Account:D}",
+            "/api/workstation/setup-assistant",
+            "/api/workstation/settings/feature-capabilities",
             $"/api/workstation/reconciliation/break-queue?status=Open&fundAccountId=acct-7&ledgerBookId={Book:D}&assignee=ops%20lead",
             "/api/workstation/reconciliation/break-queue/brk%3A2026-12-01%237",
             "/api/workstation/reconciliation/break-queue/brk-7/audit",
@@ -143,9 +147,22 @@ public sealed class OperationsToolsTests
             .Select(method => method.GetCustomAttribute<McpServerToolAttribute>()?.Name)
             .OfType<string>()
             .Should().BeEquivalentTo(
-                "get_operator_inbox", "list_reconciliation_breaks", "get_reconciliation_break",
+                "get_operator_inbox", "get_setup_readiness", "get_feature_capabilities", "list_reconciliation_breaks", "get_reconciliation_break",
                 "get_reconciliation_break_history", "get_close_readiness", "search_security_master",
                 "get_security_master_record", "get_security_master_history", "search_audit_trail");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "access refused")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "Nothing can be inferred from its absence")]
+    public async Task SetupReadiness_AnUnreadablePlanIsStated_NeverReportedAsReady(HttpStatusCode status, string expected)
+    {
+        var tools = CreateTools(new RecordingHandler(status, "{\"capabilities\":[{\"status\":\"Ready\"}]}"));
+
+        var result = await tools.GetSetupReadinessAsync();
+
+        result.Should().Contain("Setup readiness").And.Contain(expected)
+            .And.NotContain("Ready", "a refused or unavailable plan must not relay any readiness");
     }
 
     private static OperationsTools CreateTools(HttpMessageHandler handler) => new(CreateClient(handler));

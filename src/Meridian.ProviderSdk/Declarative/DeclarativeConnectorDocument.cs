@@ -49,6 +49,15 @@ public enum DeclarativeTimestampMeaning
     UnixSeconds
 }
 
+/// <summary>Wire format of historical-bar response pages.</summary>
+public enum DeclarativeResponseFormat
+{
+    /// <summary>A JSON document; rows are found with <c>rowsPath</c>.</summary>
+    Json,
+    /// <summary>A delimited table with a header row; fields name header columns.</summary>
+    Csv
+}
+
 /// <summary>A validated definition with defaults applied and typed values. Immutable.</summary>
 public sealed record DeclarativeConnectorSpec
 {
@@ -88,6 +97,17 @@ public sealed record DeclarativeConnectorSpec
     public required IReadOnlyList<KeyValuePair<string, string>> QueryTemplate { get; init; }
     /// <summary>Request date format.</summary>
     public required string RequestDateFormat { get; init; }
+    /// <summary>Wire format of response pages.</summary>
+    public DeclarativeResponseFormat ResponseFormat { get; init; } = DeclarativeResponseFormat.Json;
+    /// <summary>
+    /// CSV only: the header column read for each bar field, keyed by the field name
+    /// (<c>date</c>, <c>open</c>, <c>high</c>, <c>low</c>, <c>close</c>, <c>volume</c>, and
+    /// <c>symbol</c>/<c>currency</c> when mapped). Field paths then read <c>$.&lt;field&gt;</c>
+    /// from the converted row.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, string>> CsvColumns { get; init; } = [];
+    /// <summary>CSV only: field delimiter.</summary>
+    public char CsvDelimiter { get; init; } = ',';
     /// <summary>Rows path.</summary>
     public required DeclarativeJsonPath RowsPath { get; init; }
     /// <summary>Date field.</summary>
@@ -294,6 +314,9 @@ public static partial class DeclarativeConnectorDocument
                     PathTemplate = bars.Path!,
                     QueryTemplate = (bars.Query ?? new()).ToList(),
                     RequestDateFormat = bars.RequestDateFormat ?? "yyyy-MM-dd",
+                    ResponseFormat = parts.Format,
+                    CsvColumns = parts.CsvColumns,
+                    CsvDelimiter = parts.CsvDelimiter,
                     RowsPath = parts.Rows,
                     DateField = parts.Fields[0],
                     OpenField = parts.Fields[1],
@@ -384,7 +407,10 @@ public static partial class DeclarativeConnectorDocument
         DeclarativeJsonPath? Cursor,
         HistoricalPriceBasis Basis,
         DeclarativeTimestampMeaning Meaning,
-        TimeZoneInfo? Zone);
+        TimeZoneInfo? Zone,
+        DeclarativeResponseFormat Format,
+        IReadOnlyList<KeyValuePair<string, string>> CsvColumns,
+        char CsvDelimiter);
 
     private static BarParts? ValidateBars(DeclarativeHistoricalBarsCapability bars, List<DeclarativeConnectorDiagnostic> d)
     {
@@ -406,24 +432,91 @@ public static partial class DeclarativeConnectorDocument
         if (bars.RequestDateFormat is { } requestFormat && !IsSafeDateFormat(requestFormat))
             Add($"{p}.requestDateFormat", "invalid-format", "requestDateFormat must be a date-only format such as yyyy-MM-dd or yyyyMMdd.");
 
-        var rows = ParsePath(bars.RowsPath, $"{p}.rowsPath", d);
+        var responseFormat = DeclarativeResponseFormat.Json;
+        if (bars.ResponseFormat is not null && !TryParseEnum(bars.ResponseFormat, out responseFormat))
+            Add($"{p}.responseFormat", "unsupported-value", "responseFormat must be json or csv.");
         var f = bars.Fields;
         if (f is null)
             Add($"{p}.fields", "required", "fields is required.");
-        var fields = new[]
+
+        DeclarativeJsonPath? rows;
+        DeclarativeJsonPath?[] fields;
+        DeclarativeJsonPath? symbol, currency;
+        var csvColumns = new List<KeyValuePair<string, string>>();
+        var delimiter = ',';
+        if (responseFormat == DeclarativeResponseFormat.Csv)
         {
-            ParsePath(f?.Date, $"{p}.fields.date", d),
-            ParsePath(f?.Open, $"{p}.fields.open", d),
-            ParsePath(f?.High, $"{p}.fields.high", d),
-            ParsePath(f?.Low, $"{p}.fields.low", d),
-            ParsePath(f?.Close, $"{p}.fields.close", d),
-            ParsePath(f?.Volume, $"{p}.fields.volume", d)
-        };
-        var symbol = f?.Symbol is null ? null : ParsePath(f.Symbol, $"{p}.fields.symbol", d);
-        var currency = f?.Currency is null ? null : ParsePath(f.Currency, $"{p}.fields.currency", d);
+            if (bars.RowsPath is not null)
+                Add($"{p}.rowsPath", "not-applicable", "rowsPath is not used with csv: every record after the header row is a row.");
+            if (bars.Pagination is not null)
+                Add($"{p}.pagination", "not-applicable", "Pagination is not supported with csv; a csv response must hold every requested session.");
+            if (bars.Csv?.Delimiter is { } declared)
+            {
+                if (declared is not ("," or ";" or "|" or "\t"))
+                    Add($"{p}.csv.delimiter", "unsupported-value", "csv.delimiter must be ',', ';', '|' or a tab.");
+                else
+                    delimiter = declared[0];
+            }
+
+            DeclarativeJsonPath? Column(string field, string? header, bool required)
+            {
+                if (header is null)
+                {
+                    if (required)
+                        Add($"{p}.fields.{field}", "required", $"{p}.fields.{field} is required.");
+                    return null;
+                }
+
+                if (!IsCsvColumnName(header))
+                {
+                    Add($"{p}.fields.{field}", "invalid-column",
+                        "With csv, a field names a header column: 1-64 characters, no control characters, quotes or delimiter.");
+                    return null;
+                }
+
+                if (header.Contains(delimiter))
+                {
+                    Add($"{p}.fields.{field}", "invalid-column", "A header column name cannot contain the delimiter.");
+                    return null;
+                }
+
+                csvColumns.Add(new(field, header.Trim()));
+                return DeclarativeJsonPath.Parse("$." + field);
+            }
+
+            rows = DeclarativeJsonPath.Parse("$");
+            fields =
+            [
+                Column("date", f?.Date, true),
+                Column("open", f?.Open, true),
+                Column("high", f?.High, true),
+                Column("low", f?.Low, true),
+                Column("close", f?.Close, true),
+                Column("volume", f?.Volume, true)
+            ];
+            symbol = Column("symbol", f?.Symbol, false);
+            currency = Column("currency", f?.Currency, false);
+        }
+        else
+        {
+            if (bars.Csv is not null)
+                Add($"{p}.csv", "not-applicable", "csv options require responseFormat csv.");
+            rows = ParsePath(bars.RowsPath, $"{p}.rowsPath", d);
+            fields =
+            [
+                ParsePath(f?.Date, $"{p}.fields.date", d),
+                ParsePath(f?.Open, $"{p}.fields.open", d),
+                ParsePath(f?.High, $"{p}.fields.high", d),
+                ParsePath(f?.Low, $"{p}.fields.low", d),
+                ParsePath(f?.Close, $"{p}.fields.close", d),
+                ParsePath(f?.Volume, $"{p}.fields.volume", d)
+            ];
+            symbol = f?.Symbol is null ? null : ParsePath(f.Symbol, $"{p}.fields.symbol", d);
+            currency = f?.Currency is null ? null : ParsePath(f.Currency, $"{p}.fields.currency", d);
+        }
 
         DeclarativeJsonPath? cursor = null;
-        if (bars.Pagination is { } page)
+        if (bars.Pagination is { } page && responseFormat == DeclarativeResponseFormat.Json)
         {
             if (!string.Equals(page.Type, "cursor", StringComparison.OrdinalIgnoreCase))
                 Add($"{p}.pagination.type", "unsupported-value", "Only cursor pagination is supported. The cursor is sent as a query parameter; next-page URLs are never followed.");
@@ -466,7 +559,13 @@ public static partial class DeclarativeConnectorDocument
 
         return rows is null || fields.Any(static x => x is null) || d.Count > 0
             ? null
-            : new BarParts(rows, fields!, symbol, currency, cursor, basis, meaning, zone);
+            : new BarParts(rows, fields!, symbol, currency, cursor, basis, meaning, zone, responseFormat, csvColumns, delimiter);
+    }
+
+    private static bool IsCsvColumnName(string header)
+    {
+        var trimmed = header.Trim();
+        return trimmed.Length is > 0 and <= 64 && !trimmed.Any(static c => char.IsControl(c) || c is '"');
     }
 
     private static void ValidateRequestPath(string? path, string location, List<DeclarativeConnectorDiagnostic> d)

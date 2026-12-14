@@ -217,7 +217,8 @@ public sealed partial class StrategyBuilderEvidenceStore
         && record.Kind switch
         {
             StrategyBuilderEvidenceKind.Backtest => record.Backtest is { Summary: not null, DataQualityWarnings: not null },
-            StrategyBuilderEvidenceKind.WalkForward => record.WalkForward is not null,
+            StrategyBuilderEvidenceKind.WalkForward => record.WalkForward is { } walk
+                && (walk.Diagnostics is null || walk.Diagnostics.IsConsistent(walk, record.Definition.Rules.Count > 0, record.Assumptions)),
             StrategyBuilderEvidenceKind.CostSensitivity => record.CostSensitivity is { Levels: not null },
             StrategyBuilderEvidenceKind.Sweep => record.Sweep is not null,
             StrategyBuilderEvidenceKind.SourceAgreement => record.SourceAgreement is { Sources: not null, Comparisons: not null } study

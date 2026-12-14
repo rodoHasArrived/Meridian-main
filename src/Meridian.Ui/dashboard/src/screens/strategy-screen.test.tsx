@@ -4,10 +4,11 @@ import { Link, Route, Routes } from "react-router-dom";
 import { routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { StrategyScreen } from "@/screens/strategy-screen";
 import { buildPlotToolState } from "@/screens/strategy-screen.view-model";
+import { ApiError } from "@/lib/api-errors";
 import * as api from "@/lib/api";
 import { afterEach, beforeEach } from "vitest";
-import { renderWithRouter as renderRouter } from "@/test/render";
-import type { PromotionEvaluationResult, PromotionRecord, StrategyRunReviewPacket, StrategyWorkspaceResponse, RunComparisonRow, RunDiff } from "@/types";
+import { renderWithRouter as renderRouter, TestMemoryRouter } from "@/test/render";
+import type { EquityCurveSummary, PromotionEvaluationResult, PromotionRecord, StrategyRunReviewPacket, StrategyWorkspaceResponse, RunComparisonRow, RunDiff } from "@/types";
 
 const twoRuns: StrategyWorkspaceResponse = {
   metrics: [
@@ -62,6 +63,19 @@ const twoRunsWithPlotTool: StrategyWorkspaceResponse = {
     activeView: "workspace"
   }
 };
+
+function equity(runId: string, values: number[]): EquityCurveSummary {
+  return {
+    runId, initialEquity: values[0]!, finalEquity: values.at(-1)!, maxDrawdown: 0, maxDrawdownPercent: 0, maxDrawdownRecoveryDays: 0, sharpeRatio: 0, sortinoRatio: 0,
+    points: values.map((totalEquity, day) => ({ date: `2026-01-0${day + 1}T00:00:00Z`, totalEquity, cash: 0, dailyReturn: 0, drawdownFromPeak: 0, drawdownFromPeakPercent: 0 }))
+  };
+}
+
+async function selectRunPair(user: ReturnType<typeof userEvent.setup>) {
+  for (const checkbox of screen.getAllByRole("checkbox", { name: /^Select .+ for compare and diff$/ })) {
+    await user.click(checkbox);
+  }
+}
 
 function buildRunReviewPacket(operatorAcceptanceCriteria: string[] = []): StrategyRunReviewPacket {
   const hasEvidenceLoop = operatorAcceptanceCriteria.length > 0;
@@ -149,6 +163,7 @@ describe("StrategyScreen", () => {
 
   afterEach(() => {
     restoreApiSpy(api.compareRuns);
+    restoreApiSpy(api.getRunEquityCurve);
     restoreApiSpy(api.diffRuns);
     restoreApiSpy(api.getPromotionHistory);
     restoreApiSpy(api.evaluatePromotion);
@@ -526,10 +541,6 @@ describe("StrategyScreen", () => {
       runs: [1, 2, 3, 4, 5].map((index) => ({ ...twoRuns.runs[0]!, id: `run-${index}`, strategyName: `Strategy ${index}`, sharpe: `${index}` }))
     };
     vi.spyOn(api, "compareRuns").mockResolvedValue([]);
-    const equity = (runId: string, values: number[]) => ({
-      runId, initialEquity: values[0]!, finalEquity: values.at(-1)!, maxDrawdown: 0, maxDrawdownPercent: 0, maxDrawdownRecoveryDays: 0, sharpeRatio: 0, sortinoRatio: 0,
-      points: values.map((totalEquity, day) => ({ date: `2026-01-0${day + 1}T00:00:00Z`, totalEquity, cash: 0, dailyReturn: 0, drawdownFromPeak: 0, drawdownFromPeakPercent: 0 }))
-    });
     vi.spyOn(api, "getRunEquityCurve").mockImplementation(async (runId: string) => {
       if (runId === "run-3") throw new Error("Curve not retained");
       return equity(runId, [100, 110, 105]);
@@ -560,6 +571,121 @@ describe("StrategyScreen", () => {
     expect(screen.queryByRole("region", { name: "Compared run curves" })).not.toBeInTheDocument();
   });
 
+  it("omits wrong and forbidden curves, then retries the same pair with distinct run identities", async () => {
+    vi.spyOn(api, "compareRuns").mockResolvedValue([]);
+    const reads = vi.spyOn(api, "getRunEquityCurve")
+      .mockResolvedValueOnce(equity("unexpected-run", [100, 800]))
+      .mockRejectedValueOnce(new ApiError({ path: "/curve", status: 403, detail: "private diagnostic" }))
+      .mockImplementation(async (runId) => equity(runId, [100, 90]));
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={{ ...twoRuns, runs: twoRuns.runs.map((run) => ({ ...run, strategyName: "Carry" })) }} />);
+    await user.click(screen.getByRole("checkbox", { name: "Select Carry (run-1) for compare and diff" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Carry (run-2) for compare and diff" }));
+    const compare = screen.getByRole("button", { name: /compare 2 runs/i });
+    await user.click(compare);
+    expect(await screen.findByText(/curve identity mismatch/)).toHaveTextContent("Carry (run-1)");
+    expect(screen.getByText(/access denied/)).toHaveTextContent("Carry (run-2)");
+    expect(screen.queryByText(/private diagnostic/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Compared run curves" })).not.toBeInTheDocument();
+    await user.click(compare);
+    const curves = await screen.findByRole("region", { name: "Compared run curves" });
+    expect(curves).toHaveTextContent("Carry (run-1)");
+    expect(curves).toHaveTextContent("Carry (run-2)");
+    expect(screen.queryByText(/curve identity mismatch/)).not.toBeInTheDocument();
+    expect(reads.mock.calls.map(([id]) => id)).toEqual(["run-1", "run-2", "run-1", "run-2"]);
+  });
+
+  it("releases commands on clear and ignores a late comparison summary", async () => {
+    const pending = createDeferred<RunComparisonRow[]>();
+    vi.spyOn(api, "compareRuns").mockReturnValueOnce(pending.promise);
+    const reads = vi.spyOn(api, "getRunEquityCurve");
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await selectRunPair(user);
+    await user.click(screen.getByRole("button", { name: /compare 2 runs/i }));
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    await selectRunPair(user);
+    expect(screen.getByRole("button", { name: /compare 2 runs/i })).toBeEnabled();
+    await act(async () => { pending.resolve([]); await pending.promise; });
+    expect(reads).not.toHaveBeenCalled();
+    expect(screen.queryByRole("treegrid", { name: "Strategy run comparison evidence" })).not.toBeInTheDocument();
+  });
+
+  it("hides old curves during refresh and cancels the replacement if Diff supersedes it", async () => {
+    const pending = createDeferred<EquityCurveSummary>();
+    vi.spyOn(api, "compareRuns").mockResolvedValue([]);
+    vi.spyOn(api, "diffRuns").mockRejectedValue(new Error("Diff service unavailable"));
+    const reads = vi.spyOn(api, "getRunEquityCurve")
+      .mockResolvedValueOnce(equity("run-1", [100, 110]))
+      .mockResolvedValueOnce(equity("run-2", [200, 210]))
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(equity("run-2", [100, 80]));
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await selectRunPair(user);
+    const compare = screen.getByRole("button", { name: /compare 2 runs/i });
+    await user.click(compare);
+    expect(await screen.findByRole("region", { name: "Compared run curves" })).toBeInTheDocument();
+    await user.click(compare);
+    expect(screen.queryByRole("region", { name: "Compared run curves" })).not.toBeInTheDocument();
+    const signal = reads.mock.calls[2]?.[1];
+    expect(signal?.aborted).toBe(false);
+    await user.click(screen.getByRole("button", { name: /diff 2 runs/i }));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { pending.resolve(equity("run-1", [100, 10])); await pending.promise; });
+    expect(screen.getByRole("alert")).toHaveTextContent("Diff service unavailable");
+    expect(screen.queryByRole("region", { name: "Compared run curves" })).not.toBeInTheDocument();
+    expect(compare).toBeEnabled();
+  });
+
+  it("cancels pending curves when the refreshed run library loses a selected run", async () => {
+    vi.spyOn(api, "compareRuns").mockResolvedValue([]);
+    const pending = createDeferred<EquityCurveSummary>();
+    const reads = vi.spyOn(api, "getRunEquityCurve").mockReturnValue(pending.promise);
+    const user = userEvent.setup();
+    const { rerender } = renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await selectRunPair(user);
+    await user.click(screen.getByRole("button", { name: /compare 2 runs/i }));
+    expect(reads.mock.calls[0]?.[1]?.aborted).toBe(false);
+    rerender(<TestMemoryRouter><StrategyScreen data={{ ...twoRuns, runs: twoRuns.runs.slice(1) }} /></TestMemoryRouter>);
+    expect(reads.mock.calls[0]?.[1]?.aborted).toBe(true);
+    expect(screen.getByText(/A selected run left the current library/)).toBeInTheDocument();
+    expect(screen.queryByRole("treegrid", { name: "Strategy run comparison evidence" })).not.toBeInTheDocument();
+    await act(async () => { pending.resolve(equity("run-1", [100, 50])); await pending.promise; });
+    expect(screen.queryByRole("region", { name: "Compared run curves" })).not.toBeInTheDocument();
+  });
+
+  it("compares the runs named by a ?compare= link, including runs older than the recent library", async () => {
+    const linkedRows: RunComparisonRow[] = [
+      { runId: "designer-old-1", strategyName: "Designer equity filter", mode: "Backtest", engine: "MeridianNative",
+        status: "Completed", netPnl: 19, totalReturn: 0.0125, finalEquity: 100019, maxDrawdown: 4, sharpeRatio: 0.8,
+        fillCount: 1, lastUpdatedAt: "2024-01-15T14:01:00Z", promotionState: "None", hasLedger: true, hasAuditTrail: true },
+      { runId: "run-1", strategyName: "Mean Reversion FX", mode: "paper", engine: "MeridianNative",
+        status: "Running", netPnl: 3200, totalReturn: 0.042, finalEquity: null, maxDrawdown: 1500, sharpeRatio: 1.41,
+        fillCount: 27, lastUpdatedAt: "2026-03-26T10:00:00Z", promotionState: "CandidateForPaper", hasLedger: false, hasAuditTrail: false }
+    ];
+    vi.spyOn(api, "compareRuns").mockResolvedValue(linkedRows);
+    vi.spyOn(api, "getRunEquityCurve").mockImplementation(async (runId: string) => equity(runId, [100, 104]));
+
+    renderWithRouter(<StrategyScreen data={twoRuns} />, {
+      initialEntries: ["/strategy/promotions?compare=designer-old-1%2Crun-1"]
+    });
+
+    const comparison = await screen.findByRole("group", { name: "Run comparison" });
+    expect(api.compareRuns).toHaveBeenCalledExactlyOnceWith(["designer-old-1", "run-1"]);
+    expect(comparison).toBeInTheDocument();
+    expect((await screen.findAllByText("Designer equity filter")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Comparing 2 runs from a link. 1 of them is not among the recent runs listed here.")).toBeInTheDocument();
+    const curves = await screen.findByRole("region", { name: "Compared run curves" });
+    expect(curves).toHaveTextContent("Designer equity filter (designer-old-1)");
+    const tray = screen.getByRole("region", { name: "Runs selected for comparison" });
+    const user = userEvent.setup();
+    await user.click(within(tray).getByRole("button", { name: "Remove Designer equity filter (designer-old-1) from the comparison" }));
+    expect(tray).toHaveTextContent("1 of 4 selected");
+    await user.click(within(tray).getByRole("button", { name: "Clear selection" }));
+    expect(tray).not.toBeInTheDocument();
+  });
+
   it("calls compareRuns API and renders a comparison table cell", async () => {
     const comparisonRows: RunComparisonRow[] = [
       {
@@ -571,7 +697,7 @@ describe("StrategyScreen", () => {
         netPnl: 3200,
         totalReturn: 0.042,
         finalEquity: null,
-        maxDrawdown: -0.018,
+        maxDrawdown: 1500,
         sharpeRatio: 1.41,
         fillCount: 27,
         lastUpdatedAt: "2026-03-26T10:00:00Z",
@@ -581,6 +707,9 @@ describe("StrategyScreen", () => {
       },
       {
         runId: "run-2",
+        sourceMixHash: "mix-b",
+        financingCoverageStatus: "Partial",
+        compatibilityWarnings: ["Different engines"],
         strategyName: "Index Momentum",
         mode: "backtest",
         engine: "Lean",
@@ -597,15 +726,32 @@ describe("StrategyScreen", () => {
         hasAuditTrail: true
       }
     ];
-    vi.spyOn(api, "compareRuns").mockResolvedValue(comparisonRows);
+    vi.spyOn(api, "compareRuns").mockResolvedValueOnce([{ ...comparisonRows[0], runId: "unexpected" }])
+      .mockResolvedValue(comparisonRows);
+    const reads = vi.spyOn(api, "getRunEquityCurve").mockImplementation(async (runId) => equity(runId, [100, 110]));
 
     const user = userEvent.setup();
     renderWithRouter(<StrategyScreen data={twoRuns} />);
 
     const checkboxes = screen.getAllByRole("checkbox", { name: /^(Select|Remove) .+ for compare and diff$/ });
-    await user.click(checkboxes[0]);
+    // Reverse selection and response order so the source and coverage must follow run ID.
     await user.click(checkboxes[1]);
+    await user.click(checkboxes[0]);
     await user.click(screen.getByRole("button", { name: /compare 2 runs/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("unexpected or duplicate run");
+    expect(reads).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /compare 2 runs/i }));
+    const curves = await screen.findByRole("region", { name: "Compared run curves" });
+    const jump = screen.getByRole("button", { name: "Inspect comparison" });
+    await user.click(jump);
+    expect(screen.getByRole("group", { name: "Run comparison" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Back to selection" }));
+    expect(jump).toHaveFocus();
+    expect(curves).toHaveTextContent("Index Momentum · Different engines");
+    await user.click(within(curves).getByText("Run sources and calculation basis"));
+    const source = within(curves).getByText("mix-b").closest("li");
+    expect(source).toHaveTextContent("run-2");
+    expect(source).toHaveTextContent("Financing coverage Partial");
 
     // Comparison result appears in a table cell (distinct from the runs table header)
     await waitFor(() => {
@@ -623,8 +769,10 @@ describe("StrategyScreen", () => {
     expect(secondComparisonRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Selected comparison evidence for Index Momentum" })).toBeInTheDocument();
     expect(screen.getByText("+4.20%")).toBeInTheDocument();
-    expect(screen.getByText("-1.80%")).toBeInTheDocument();
-    expect(api.compareRuns).toHaveBeenCalledOnce();
+    expect(within(firstComparisonRow).getByText("1,500")).toBeInTheDocument();
+    expect(firstComparisonRow).not.toHaveTextContent("150,000%");
+    expect(firstComparisonRow).not.toHaveTextContent("$");
+    expect(api.compareRuns).toHaveBeenCalledTimes(2);
   });
 
   it("clears pending compare evidence when the selected run pair changes before the response", async () => {
@@ -1096,6 +1244,12 @@ describe("StrategyScreen", () => {
       name: "Promotion approval is already running; wait for the durable decision before closing review."
     })).toBeDisabled();
 
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    await user.click(screen.getByRole("button", { name: "Remove Index Momentum from the comparison" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Mean Reversion FX for compare and diff" }));
+    expect(screen.getByText("Wait for the Paper promotion decision before changing the selection.")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Remove Index Momentum for compare and diff" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select Mean Reversion FX for compare and diff" })).not.toBeChecked();
     await act(async () => {
       pendingDecision.resolve({
         success: true,
@@ -1107,6 +1261,8 @@ describe("StrategyScreen", () => {
       });
       await pendingDecision.promise;
     });
+    expect(screen.getByText("Paper promotion approved - target run paper-run-pending")).toBeInTheDocument();
+    expect(api.approvePromotion).toHaveBeenCalledTimes(1);
   });
 
   it("discards pending promotion evaluation when the selected run changes", async () => {

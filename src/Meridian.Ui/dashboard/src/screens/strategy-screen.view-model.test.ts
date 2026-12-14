@@ -22,6 +22,7 @@ import {
   buildRunDetail,
   buildRunTable,
   nextPlotToolViewForKey,
+  parseLinkedComparisonRunIds,
   plotToolTabIdForView,
   shouldCloseRunDetailForKey,
   toggleRunSelection,
@@ -427,6 +428,25 @@ describe("strategy-screen view model", () => {
     expect(diffed.statusAnnouncement).toBe("Run diff ready for Mean Reversion FX and Index Momentum.");
   });
 
+  it("keeps full-run drawdown in run units, including known zero, and binds analytics by run ID", () => {
+    const rows = [
+      { ...comparison[0], runId: "run-2", maxDrawdown: 0, netPnl: 0 },
+      { ...comparison[0], maxDrawdown: 1500, netPnl: -83.125, finalEquity: 9876.54 },
+      { ...comparison[0], runId: "run-3", maxDrawdown: null, netPnl: null }
+    ];
+    const table = buildComparisonTable(rows);
+    expect(table.rows.map((row) => row.maxDrawdownText)).toEqual(["0", "1,500", "Not available"]);
+    expect(table.rows.every((row) => row.maxDrawdownTone === "muted")).toBe(true);
+    expect(table.rows[1].rowSelectAriaLabel).toBe("Inspect Mean Reversion FX (run-1) comparison evidence");
+    expect(table.rows[1].equityText).toBe("Equity 9,876.54");
+    expect(table.rows.map((row) => row.netPnlText)).toEqual(["0", "-83.125", "Not available"]);
+
+    const { statistics } = buildPlotToolState({ metrics, runs, selectedRuns: runs.slice(0, 2), comparison: rows, runDiff: null });
+    expect(statistics.moments.find((row) => row.id === "net-pnl")?.value).toBe("-83.125");
+    expect(statistics.moments.find((row) => row.id === "drawdown")?.value).toBe("1,500");
+    expect(statistics.summaryTiles.find((row) => row.id === "drawdown")).toMatchObject({ value: "1,500", tone: "default" });
+  });
+
   it("derives result table captions, empty copy, and unavailable placeholders", () => {
     const runTable = buildRunTable([]);
     expect(runTable.caption).toBe("Strategy runs available for compare, diff, and detail review.");
@@ -442,12 +462,12 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.caption).toBe("Run comparison evidence returned by the workstation API.");
     expect(comparisonTable.rows[0].modeBadgeVariant).toBe("paper");
     expect(comparisonTable.rows[0].statusBadgeVariant).toBe("warning");
-    expect(comparisonTable.rows[0].netPnlText).toBe("+$3,200");
+    expect(comparisonTable.rows[0].netPnlText).toBe("+3,200");
     expect(comparisonTable.rows[0].netPnlTone).toBe("success");
     expect(comparisonTable.rows[0].totalReturnText).toBe("+4.20%");
     expect(comparisonTable.rows[0].totalReturnTone).toBe("success");
-    expect(comparisonTable.rows[0].maxDrawdownText).toBe("-1.80%");
-    expect(comparisonTable.rows[0].maxDrawdownTone).toBe("danger");
+    expect(comparisonTable.rows[0].maxDrawdownText).toBe("-0.018");
+    expect(comparisonTable.rows[0].maxDrawdownTone).toBe("muted");
     expect(comparisonTable.rows[0].equityText).toBe("Equity Not available");
     expect(comparisonTable.rows[0].promotionStateText).toBe("Candidate for paper");
     expect(comparisonTable.rows[0].evidenceText).toBe("Ledger missing; Audit missing");
@@ -456,7 +476,7 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.rows[0].detailExpanded).toBe(true);
     expect(comparisonTable.rows[0].detailPanelId).toBe("strategy-run-comparison-selected-detail");
     expect(comparisonTable.rows[0].rowSelectAriaLabel).toBe("Inspect Mean Reversion FX comparison evidence");
-    expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L +$3,200");
+    expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L +3,200");
     expect(comparisonTable.rows[0].sharpeRatioText).toBe("Not available");
     expect(comparisonTable.rows[0].fillCountText).toBe("Not available");
     expect(buildComparisonTable([]).emptyText).toBe("No comparison rows returned for the selected pair.");
@@ -845,7 +865,7 @@ describe("strategy-screen view model", () => {
       caption: "PlotTool moments for the active strategy pair.",
       emptyText: "No PlotTool moments are available for the active strategy context."
     });
-    expect(plotTool.statistics.momentsTable.rows[0]).toMatchObject({ label: "Net P&L", benchmark: "Pair summary" });
+    expect(plotTool.statistics.momentsTable.rows[0]).toMatchObject({ label: "Net P&L", benchmark: "Run units" });
     expect(plotTool.statistics.sampleTable).toMatchObject({
       hasRows: true,
       caption: "Recent PlotTool observations with spread, implied volatility, z-score, and signal.",
@@ -1476,3 +1496,113 @@ function createDeferred<T>() {
 
   return { promise, resolve, reject };
 }
+
+describe("linked run comparison", () => {
+  const olderRow = (runId: string): RunComparisonRow => ({ ...comparison[0], runId, strategyName: "Designer equity filter" });
+
+  function linkedServices(rows: RunComparisonRow[]): StrategyRunLibraryServices {
+    return {
+      compareRuns: vi.fn().mockResolvedValue(rows),
+      diffRuns: vi.fn().mockResolvedValue(diff),
+      getPromotionHistory: vi.fn(),
+      evaluatePromotion: vi.fn(),
+      approvePromotion: vi.fn(),
+      getRunReviewPacket: vi.fn()
+    };
+  }
+
+  it("accepts two to four distinct run ids and refuses anything else", () => {
+    expect(parseLinkedComparisonRunIds([" a ", "b", "a"])).toEqual({ ok: true, runIds: ["a", "b"] });
+    expect(parseLinkedComparisonRunIds(["a", "a"])).toMatchObject({ ok: false });
+    expect(parseLinkedComparisonRunIds(["a", "b", "c", "d", "e"])).toMatchObject({ ok: false });
+  });
+
+  it("compares runs that are older than the recent library and keeps them selected", async () => {
+    const services = linkedServices([olderRow("designer-old-1"), olderRow("run-1")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["designer-old-1", "run-1"]);
+    });
+
+    expect(services.compareRuns).toHaveBeenCalledWith(["designer-old-1", "run-1"]);
+    expect(result.current.showComparisonPanel).toBe(true);
+    expect(result.current.comparisonTable.rows.map((row) => row.runId)).toEqual(["designer-old-1", "run-1"]);
+    expect(result.current.selectedIds).toEqual(["designer-old-1", "run-1"]);
+    expect(result.current.selectionNotice).toBe("Comparing 2 runs from a link. 1 of them is not among the recent runs listed here.");
+
+    // Diff works on the linked pair too: it reads by run id, not from the library rows.
+    await act(async () => {
+      await result.current.diffSelectedRuns();
+    });
+    expect(services.diffRuns).toHaveBeenCalledWith("designer-old-1", "run-1");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenCalledTimes(2);
+    await act(async () => { await result.current.compareLinkedRuns(["bad"]); });
+    expect(result.current.showComparisonPanel).toBe(false);
+    expect(result.current.selectedIds).toEqual([]);
+  });
+
+  it("retains other linked runs on removal and allows a fresh pick even at the limit", async () => {
+    const ids = ["old-a", "old-b", "old-c", "old-d"];
+    const services = linkedServices(ids.map(olderRow));
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    expect(result.current.comparisonSelection.map((item) => item.id)).toEqual(ids);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+    act(() => { result.current.toggleRun("old-b"); });
+    expect(result.current.selectedIds).toEqual(["old-a", "old-c", "old-d"]);
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    act(() => { result.current.toggleRun("run-2"); });
+    expect(result.current.selectedIds).toEqual(["run-2"]);
+  });
+
+  it("explains an invalid link without calling the compare read", async () => {
+    const services = linkedServices([]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["only-one"]);
+    });
+
+    expect(services.compareRuns).not.toHaveBeenCalled();
+    expect(result.current.actionError).toBe("A comparison link must name two to 4 different runs.");
+  });
+
+  it("starts a fresh library selection when the operator picks a run after a linked comparison", async () => {
+    const services = linkedServices([olderRow("designer-old-1"), olderRow("designer-old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["designer-old-1", "designer-old-2"]);
+    });
+    act(() => {
+      result.current.toggleRun("run-2");
+    });
+
+    expect(result.current.selectedIds).toEqual(["run-2"]);
+    expect(result.current.showComparisonPanel).toBe(false);
+  });
+
+  it("compares a linked pair again after a diff, and never offers promotion for a linked run outside the library", async () => {
+    const services = linkedServices([olderRow("old-1"), olderRow("old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => { await result.current.compareLinkedRuns(["old-1", "old-2"]); });
+    await act(async () => { await result.current.diffSelectedRuns(); });
+    expect(services.diffRuns).toHaveBeenCalledWith("old-1", "old-2");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenLastCalledWith(["old-1", "old-2"]);
+
+    act(() => { result.current.toggleRun("old-2"); });
+    expect(result.current.selectedIds).toEqual(["old-1"]);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+
+    act(() => { result.current.clearRunSelection(); });
+    expect(result.current.selectedIds).toEqual([]);
+  });
+});
+

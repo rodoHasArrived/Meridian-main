@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   bulkAssignOperatorTriage, commandOperatorTriage, getOperatorTriageInbox, isActiveTriageSnooze,
   type OperatorTriageAction, type OperatorTriageBulkCommand, type OperatorTriageCommand,
@@ -85,7 +85,8 @@ export function useOperatorTriageInbox({ fundAccountId, refreshKey = false }: {
   uncertainRef.current = uncertain;
 
   const reload = useCallback(() => setReloadSequence((value) => value + 1), []);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Clear account-bound evidence and confirmations before the new account paints.
     // Commands belong to one account/actor lifetime, not to an individual inbox read.
     // Evidence refreshes and snooze expiry may replace reads while a write is pending.
     commandInvocation.current += 1;
@@ -93,6 +94,7 @@ export function useOperatorTriageInbox({ fundAccountId, refreshKey = false }: {
     commandController.current = null;
     actor.current = null;
     uncertainRef.current = null;
+    setError(null); setLoading(true); setSearch("");
     setInbox(null); setBusy(false); setUncertain(null); setAction(null); setActionTargetId(null);
     setSelectedId(null); setCheckedIds([]); setNotice(null); setConfirmedIds([]); setBulkResults(null);
     setReason(""); setAssignee(""); setUntil(""); setMineOnly(false);
@@ -116,7 +118,7 @@ export function useOperatorTriageInbox({ fundAccountId, refreshKey = false }: {
         commandController.current?.abort();
         commandController.current = null;
         uncertainRef.current = null;
-        setBusy(false);
+        setBusy(false); setConfirmedIds([]); setBulkResults(null);
         setSelectedId(null); setCheckedIds([]); setAction(null); setActionTargetId(null); setUncertain(null); setNotice(null);
         setReason(""); setAssignee(""); setUntil(""); setMineOnly(false);
       }

@@ -10,9 +10,6 @@ namespace Meridian.Instruments.MoneyMarketFunds;
 /// </summary>
 public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IMmfLiquidityService
 {
-    // WAM threshold (days) below which a fund is considered Liquid (standard MMF limit).
-    private const int LiquidWamThresholdDays = 60;
-
     private readonly object _gate = new();
     private readonly Dictionary<Guid, StoredMmf> _funds = new();
     private readonly Dictionary<Guid, MmfLiquidityState> _liquidityOverrides = new();
@@ -98,13 +95,8 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
             if (query.HasLiquidityFee.HasValue)
                 results = results.Where(f => f.HasLiquidityFee == query.HasLiquidityFee.Value);
 
-            if (query.MaxWamDays.HasValue)
-                results = results.Where(f =>
-                    f.WeightedAverageMaturityDays.HasValue &&
-                    f.WeightedAverageMaturityDays.Value <= query.MaxWamDays.Value);
-
-            if (query.LiquidityState.HasValue)
-                results = results.Where(f => ComputeLiquidityState(f) == query.LiquidityState.Value);
+            results = results.Where(f => MmfLiquidity.Matches(
+                query, f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, _liquidityOverrides));
 
             var list = results
                 .Skip(query.Skip)
@@ -126,7 +118,7 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
 
             return Task.FromResult<MmfLiquidityDto?>(new MmfLiquidityDto(
                 f.SecurityId,
-                ComputeLiquidityState(f),
+                MmfLiquidity.Classify(f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, _liquidityOverrides),
                 f.WeightedAverageMaturityDays,
                 DateTimeOffset.UtcNow));
         }
@@ -217,7 +209,8 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
         lock (_gate)
         {
             var liquid = _funds.Values
-                .Where(f => f.IsActive && ComputeLiquidityState(f) == MmfLiquidityState.Liquid)
+                .Where(f => MmfLiquidity.Classify(f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, _liquidityOverrides)
+                    == MmfLiquidityState.Liquid)
                 .Select(f => new MmfLiquidityDto(
                     f.SecurityId,
                     MmfLiquidityState.Liquid,
@@ -230,24 +223,6 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
-
-    private MmfLiquidityState ComputeLiquidityState(StoredMmf f)
-    {
-        if (!f.IsActive)
-            return MmfLiquidityState.Inactive;
-
-        if (_liquidityOverrides.TryGetValue(f.SecurityId, out var overrideState))
-            return overrideState;
-
-        // WAM-based classification: WAM ≤ 60 days → Liquid; > 60 days → Restricted.
-        // Funds with no WAM data are treated as Liquid (conservative operational default).
-        if (f.WeightedAverageMaturityDays.HasValue)
-            return f.WeightedAverageMaturityDays.Value <= LiquidWamThresholdDays
-                ? MmfLiquidityState.Liquid
-                : MmfLiquidityState.Restricted;
-
-        return MmfLiquidityState.Liquid;
-    }
 
     private MmfFundFamilyDto? BuildFamilyDto(string normalizedFamily)
     {

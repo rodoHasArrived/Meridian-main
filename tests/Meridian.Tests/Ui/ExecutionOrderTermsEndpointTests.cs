@@ -16,13 +16,14 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
-using GatewayExecutionMode = Meridian.Execution.Models.ExecutionMode;
+using GatewayExecutionMode = Meridian.Execution.Sdk.ExecutionMode;
 
 namespace Meridian.Tests.Ui;
 
 /// <summary>
 /// <c>GET /api/execution/order-terms</c> states what the routed gateway declares it accepts, read
-/// from the same declaration order admission enforces.
+/// from the same declaration order admission enforces, and <c>GET /api/execution/health</c> states
+/// whether that same gateway is connected rather than only that one is configured.
 /// </summary>
 public sealed class ExecutionOrderTermsEndpointTests
 {
@@ -111,6 +112,53 @@ public sealed class ExecutionOrderTermsEndpointTests
 
         (await app.GetTestClient().GetAsync("/api/execution/order-terms"))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData(true, "Interactive Brokers reports a live connection.")]
+    [InlineData(false, "Interactive Brokers is not connected. Orders routed to it are refused until it connects.")]
+    public async Task Health_ReportsTheRoutedBrokerGatewaysOwnConnection_NotJustThatOneIsConfigured(bool connected, string detail)
+    {
+        var brokerage = Substitute.For<IBrokerageGateway>();
+        brokerage.GatewayId.Returns("ib");
+        brokerage.BrokerDisplayName.Returns("Interactive Brokers");
+        brokerage.IsConnected.Returns(connected);
+        await using var app = await CreateAppAsync(View("Interactive Brokers", GatewayExecutionMode.Live), brokerage);
+
+        using var json = JsonDocument.Parse(await app.GetTestClient().GetStringAsync("/api/execution/health"));
+        var health = json.RootElement;
+
+        health.GetProperty("isAvailable").GetBoolean().Should().BeTrue("a gateway is configured and answered");
+        health.GetProperty("isConnected").GetBoolean().Should().Be(connected);
+        health.GetProperty("connectionDetail").GetString().Should().Be(detail);
+        health.GetProperty("selectedGatewayId").GetString().Should().Be("ib");
+    }
+
+    [Fact]
+    public async Task Health_ForTheInProcessPaperGateway_DoesNotClaimABrokerConnection()
+    {
+        var routed = Substitute.For<IExecutionGateway>();
+        routed.GatewayId.Returns("paper");
+        routed.IsConnected.Returns(false);
+        await using var app = await CreateAppAsync(View("Paper simulator", GatewayExecutionMode.Paper), routed);
+
+        using var json = JsonDocument.Parse(await app.GetTestClient().GetStringAsync("/api/execution/health"));
+        var health = json.RootElement;
+
+        health.GetProperty("isConnected").ValueKind.Should().Be(JsonValueKind.Null,
+            "there is no broker connection to report, so neither connected nor disconnected is true");
+        health.GetProperty("connectionDetail").GetString().Should().Contain("there is no broker connection");
+    }
+
+    [Fact]
+    public async Task Health_WithoutARoutedGateway_SaysNoConnectionStateIsReported()
+    {
+        await using var app = await CreateAppAsync(View("Paper simulator", GatewayExecutionMode.Paper), null);
+
+        using var json = JsonDocument.Parse(await app.GetTestClient().GetStringAsync("/api/execution/health"));
+
+        json.RootElement.GetProperty("isConnected").ValueKind.Should().Be(JsonValueKind.Null);
+        json.RootElement.GetProperty("connectionDetail").GetString().Should().Be("No routed gateway reports a connection state.");
     }
 
     private static IOrderGateway View(string brokerName, GatewayExecutionMode mode)

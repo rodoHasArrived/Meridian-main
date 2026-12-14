@@ -1919,6 +1919,117 @@ describe("buildSettingsScreenViewModel", () => {
     ]);
   });
 
+  it("says which surfaces read a switch and that a disabled switch nobody reads hides nothing", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      featureCapabilities: {
+        capabilities: [
+          {
+            capabilityKey: "desktop.trading.hours",
+            displayName: "Trading hours",
+            description: "Market-session briefing.",
+            isEnabled: false,
+            defaultEnabled: true,
+            isPermanent: false,
+            isOverridden: true,
+            canToggle: true,
+            disabledReason: null,
+            workspace: "trading",
+            stateSource: "Override",
+            isOverrideIgnored: false,
+            enforcedBy: [],
+            enforcementGap: "No workstation surface reads this switch yet, so turning it off changes nothing.",
+            setupCapabilityId: "paper-execution",
+            setupCapabilityLabel: "Paper trading"
+          },
+          {
+            capabilityKey: "desktop.settings.provider-connection-center-inline-management",
+            displayName: "Inline provider management",
+            description: "Provider setup inline.",
+            isEnabled: false,
+            defaultEnabled: true,
+            isPermanent: false,
+            isOverridden: true,
+            canToggle: true,
+            disabledReason: null,
+            workspace: "settings",
+            stateSource: "Override",
+            isOverrideIgnored: false,
+            enforcedBy: ["BrowserWorkstation"],
+            enforcementGap: "Only the browser workstation reads this switch; the desktop workstation ignores it."
+          },
+          {
+            capabilityKey: "desktop.settings.workspace",
+            displayName: "Settings workspace",
+            description: "Preferences.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: true,
+            isOverridden: false,
+            canToggle: false,
+            disabledReason: "Required for workstation navigation.",
+            workspace: "settings",
+            stateSource: "Permanent",
+            isOverrideIgnored: false,
+            enforcedBy: [],
+            enforcementGap: null
+          }
+        ],
+        unrecognizedOverrides: []
+      }
+    });
+
+    const section = vm.runtimeCapabilitySection;
+    expect(section.summary).toContain("1 disabled switch is read by no workstation surface, so it hides nothing yet.");
+    expect(section.toggles).toEqual([
+      expect.objectContaining({
+        capabilityKey: "desktop.trading.hours",
+        enforcedByLabel: "None",
+        enforcementGapNote: expect.stringContaining("changes nothing"),
+        setupDependencyLabel: "Paper trading"
+      }),
+      expect.objectContaining({
+        capabilityKey: "desktop.settings.provider-connection-center-inline-management",
+        enforcedByLabel: "Browser",
+        enforcementGapNote: expect.stringContaining("desktop workstation ignores it"),
+        setupDependencyLabel: null
+      }),
+      expect.objectContaining({
+        capabilityKey: "desktop.settings.workspace",
+        enforcedByLabel: "None",
+        enforcementGapNote: null
+      })
+    ]);
+  });
+
+  it("keeps the summary unchanged for capability payloads from hosts that do not report enforcement", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      featureCapabilities: {
+        capabilities: [
+          {
+            capabilityKey: "desktop.trading.hours",
+            displayName: "Trading hours",
+            description: "Market-session briefing.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: false,
+            isOverridden: false,
+            canToggle: true,
+            disabledReason: null
+          }
+        ]
+      }
+    });
+
+    expect(vm.runtimeCapabilitySection.summary).toBe("1 declared capability is enabled; 0 required capabilities are locked on.");
+    expect(vm.runtimeCapabilitySection.toggles[0]).toEqual(
+      expect.objectContaining({ enforcedByLabel: "Not reported", enforcementGapNote: null })
+    );
+  });
+
   it("labels a permanent capability as required when the API reports its state source", () => {
     const vm = buildSettingsScreenViewModel({
       session,
