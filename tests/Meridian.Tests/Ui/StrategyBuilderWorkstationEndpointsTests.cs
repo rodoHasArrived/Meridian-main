@@ -365,10 +365,23 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         result.Runs.Where(run => run.Parameters["entry_z"] == 2d).Should().OnlyContain(run => run.TradeStatistics!.ClosedTrades == 1);
         result.BestRun.Should().Be(
             result.Runs.Select((run, index) => (run, index)).OrderByDescending(x => x.run.Objective).ThenBy(x => x.index).First().index);
-        result.Warnings.Should().ContainSingle().Which.Should().Contain("walk-forward");
+        result.Warnings.Should().HaveCount(2);
+        result.Warnings![0].Should().Contain("walk-forward");
+        result.Warnings[1].Should().Contain("one half of the window");
         result.Selection!.Status.Should().Be(StrategyBuilderSelectionStatus.NotComputable,
             "the best run here is one whose rules never traded, so it added nothing over its baseline to assess");
         result.Selection.DeflatedSharpe.Should().BeNull();
+
+        // 70 weekdays give 69 returns over the baseline: six blocks of 11, the earliest 3 left out,
+        // and 20 ways to take three blocks. One closed trade cannot lead on both halves.
+        result.Overfitting!.Status.Should().Be(StrategyBuilderSelectionStatus.Computed);
+        result.Overfitting.Trials.Should().Be(4);
+        result.Overfitting.Basis.Should().Be(StrategyBuilderReturnBasis.OverBaseline);
+        result.Overfitting.Partitions.Should().Be(6);
+        result.Overfitting.Splits.Should().Be(20);
+        result.Overfitting.Observations.Should().Be(66);
+        result.Overfitting.ObservationsLeftOut.Should().Be(3);
+        result.Overfitting.ProbabilityOfOverfitting.Should().BeGreaterThanOrEqualTo(0.5);
     }
 
     [Fact]
