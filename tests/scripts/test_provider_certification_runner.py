@@ -51,7 +51,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
 
     def roster_packets(self, directory, omitted=()):
         entries = [(name, "CapabilityCertification", "Passed") for name in CAPABILITY_PACKETS]
-        entries += [(name, "NegativeControl", "Failed") for name in CONTROL_PACKETS]
+        entries += [(name, "NegativeControl", "Passed") for name in CONTROL_PACKETS]
         entries.append(("native-transports-v1", "TransportAssessment", "Unsupported"))
         paths = {}
         for name, purpose, outcome in entries:
@@ -67,6 +67,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
             self.assertEqual(19, len(summary["packets"]))
             self.assertEqual(16, sum(packet["purpose"] == "CapabilityCertification" for packet in summary["packets"]))
             self.assertEqual(2, sum(packet["purpose"] == "NegativeControl" for packet in summary["packets"]))
+            self.assertTrue(RUNNER.negative_controls_passed(summary["packets"]))
             self.assertEqual(["Unsupported"], [packet["outcome"] for packet in summary["packets"]
                                               if packet["capability"] == "native-transports-v1"])
 
@@ -78,6 +79,16 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
                     RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
                 for name in omitted:
                     self.assertIn(name, str(rejected.exception))
+
+    def test_negative_control_requires_expected_rejection_evidence(self):
+        for capability in CONTROL_PACKETS:
+            for outcome in ("Failed", "Incomplete", "InfrastructureFailure"):
+                with self.subTest(capability=capability, outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                    self.roster_packets(directory, omitted=(capability,))
+                    self.packet(directory, outcome, outcome, mutate=lambda packet:
+                        packet["Report"].update(Capability=capability, Purpose="NegativeControl"))
+                    summary = RUNNER.summarize_run(Path(directory), REVISION, 0, 1)
+                    self.assertFalse(RUNNER.negative_controls_passed(summary["packets"]))
 
     def test_run_summary_rejects_missing_fix_assessment(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:

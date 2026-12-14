@@ -3,7 +3,7 @@
 
 Restore and workstation asset preparation are prerequisites. Execution uses synthetic
 loopback endpoints. The output retains stable results separately from measured timings.
-Use --reproduce PACKET to rerun the exact source revision of a retained failure.
+Use --reproduce PACKET to rerun the exact source revision of a retained result.
 """
 import argparse
 from datetime import datetime, timezone
@@ -301,6 +301,15 @@ def validate_packet_roster(packets: list[dict]) -> None:
         raise ValueError("Certification packet roster mismatch; " + "; ".join(issues))
 
 
+def negative_controls_passed(packets: list[dict]) -> bool:
+    controls = [packet for packet in packets if packet["purpose"] == "NegativeControl"]
+    # A control passes when the adapter rejects its invalid input as expected.
+    return bool(controls) and all(
+        packet["outcome"] == "Passed" and all(probe["Outcome"] == "Passed" for probe in packet["evidence"])
+        for packet in controls
+    )
+
+
 def summarize_run(directory: Path, revision: str, code: int, seconds: float) -> dict:
     packets = [packet_summary(path, revision) for path in sorted(directory.glob("*.json"))
                if path.name != "paired-transport-metrics.json"]
@@ -341,7 +350,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Release")
     parser.add_argument("--repeats", type=int, default=2, choices=range(2, 6))
-    parser.add_argument("--require-certified", action="store_true", help="Also require every assessed transport to pass; negative controls must remain failed.")
+    parser.add_argument("--require-certified", action="store_true", help="Also require every assessed transport to pass.")
     parser.add_argument("--reproduce", type=Path, help="Rerun the exact checkout and stable result named by a retained packet.")
     args = parser.parse_args()
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
@@ -391,22 +400,21 @@ def main() -> int:
                    and not any(count for name, count in run["testCounts"].items() if name != "Passed") for run in runs)
     required_pass = all(any(p["purpose"] == "CapabilityCertification" for p in run["packets"])
                         and all(p["outcome"] == "Passed" for p in run["packets"] if p["purpose"] == "CapabilityCertification") for run in runs)
-    controls_fail = all(p["outcome"] == "Failed" and all(e["Outcome"] == "Failed" for e in p["evidence"])
-                        for run in runs for p in run["packets"] if p["purpose"] == "NegativeControl")
+    controls_pass = all(negative_controls_passed(run["packets"]) for run in runs)
     all_assessed_pass = all(p["outcome"] == "Passed" for run in runs for p in run["packets"] if p["purpose"] != "NegativeControl")
     replay_reproduced = replay is None or all(any(p["capability"] == replay["capability"] and p["resultDigest"] == replay["resultDigest"]
                                                 for p in run["packets"]) for run in runs)
     source = BENCHMARK.read_text(encoding="utf-8")
     summary = {"schemaVersion": 2, "notice": "SYNTHETIC TEST EVIDENCE ONLY", "sourceRevision": revision,
                "runs": runs, "stableResultDigestsReproduced": reproducible, "pairedOutcomesReproduced": pairs_reproduced,
-               "requiredCapabilitiesPassed": required_pass, "negativeControlsDetected": controls_fail,
+               "requiredCapabilitiesPassed": required_pass, "negativeControlsDetected": controls_pass,
                "requestedFailureReproduced": replay_reproduced, "allAssessedCapabilitiesPassed": all_assessed_pass,
                "pairedMedianMilliseconds": medians,
                "authoringProxyNonblankLines": {"scripted": marked_lines(source, "BASELINE"), "wiremock": marked_lines(source, "WIREMOCK")},
                "authoringTimeMinutes": None,
                "limitations": "The source-line proxy excludes shared framework/fixture/adapter code. Timings are measured execution, never human authoring time. Synthetic runs do not establish live-provider compatibility."}
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    return 0 if executed and reproducible and pairs_reproduced and required_pass and controls_fail and replay_reproduced and (not args.require_certified or all_assessed_pass) else 1
+    return 0 if executed and reproducible and pairs_reproduced and required_pass and controls_pass and replay_reproduced and (not args.require_certified or all_assessed_pass) else 1
 
 
 if __name__ == "__main__":

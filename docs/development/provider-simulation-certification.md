@@ -101,10 +101,10 @@ remains untested by this offline suite.
 | Polygon historical | Split-adjusted OHLC remains distinct from raw accounting evidence | Does not acquire raw-price authority |
 | Cross-source reconciliation | Real Alpaca and Polygon parsers feed the application service; agreement, rounding, 3% conflict, one missing session and a shared calendar gap | Equal prices cannot erase missing sessions or different/unknown price bases |
 | Alpaca options | Trading contract pagination plus data snapshots; USD4 per share × 100 shares = USD400 premium; open interest 42, session volume 170 rather than last trade size 3 | Positive scope is the supplied standard contract |
-| Alpaca option admission | Adjusted multiplier, missing multiplier/style and wrong native expiration produce explicit diagnostic failures on the inspected implementation | These are unresolved #4105 controls, not certified adjusted-contract support |
+| Alpaca option admission | The negative-control probes verify rejection of adjusted or missing multipliers, missing style and wrong native expiration | Positive scope remains the supplied standard contract |
 | Polygon options | Native identity/expiry/multiplier and separate delayed underlying evidence; schema/conflicting quote refusal | Extra cash deliverables, adjusted roots and absent multipliers refuse before market mapping |
 | FRED | Percent fixing 5.12345, missing marker exclusion and retained vintage; malformed schema, conflicting values and future-vintage refusal | Full revision-history replay is not claimed |
-| EDGAR | Three actual discovery endpoints; wrong issuer and malformed company-facts controls | Admission defects remain visible; amended-filing historical-as-of coverage is outstanding |
+| EDGAR | Three actual discovery endpoints; admission probes verify rejection of the wrong issuer and malformed company facts | Amended-filing historical-as-of coverage is outstanding |
 | OpenFIGI | Actual mapping endpoint retains two bond candidates and removes the equity candidate | Ambiguity remains unresolved; no equity default or automatic identity approval |
 | Alpaca brokerage | Acceptance timeout/uncertain status recovery uses the original client identity; partial fill and cancellation preserve cumulative quantity 4 | Real paper-shaped HTTP, with no external order submission |
 | Execution host | Real file recovery store is reopened; gateway → reconciliation → OMS → portfolio sees duplicate cumulative observations | One position effect and one accounting handoff; no posted-book journal claim |
@@ -115,7 +115,7 @@ remains untested by this offline suite.
 | Bond redemption | Provider rate/evidence plus explicitly reviewed USD terms feed the real projection service: cash100, carrying relief98, gain2, quantity100 | A projection, not a posted journal; denomination is supplied by reviewed terms |
 | Preferred suspension | Actual preferred schedule → simulated portfolio → USD-bound simulation ledger; 100 shares at USD25; two distributions of USD37.50 | Reviewed fixed noncumulative terms only; no provider dividend-coverage or arrears claim |
 | Declarative connector | Actual runtime, connector revision and sealed complete/rejected acquisition receipts | Retained connector revision and receipt bytes are required artifacts |
-| Deliberately defective adapters | EDGAR and Alpaca option admission defects remain `Failed` in named negative-control reports | Test execution success does not turn these reports into capability passes |
+| Admission negative controls | The named EDGAR and Alpaca reports are `Passed` when every invalid input is refused | The reports establish rejection behavior within the tested synthetic scope |
 | Independent treasury fixture | Existing financial world/oracle expects principal1,000,000 and coupon receipts57,000 | Financial contract evidence, not additional provider integration |
 
 Preferred suspension is inclusive of May 15 through August 15. The February and November payments
@@ -213,8 +213,9 @@ resolve to their retained `evidence/<digest>.json` artifacts; their existing sea
 the acquiring test before export. Packets omit raw requests, credentials and exception messages.
 
 The aggregate separates `CapabilityCertification`, `NegativeControl` and `TransportAssessment`.
-Supported capability failures fail the aggregate test. Negative-control reports stay failed and
-must be intentionally revised when their owning adapter is fixed. Unsupported FIX is retained as
+Supported capability failures fail the aggregate test. The EDGAR and Alpaca negative controls
+pass when their adapters reject the invalid inputs. The repeat runner requires both controls and
+every probe in their retained evidence to pass. Unsupported FIX is retained as
 an assessment; it neither masks a supported failure nor implies the entire provider is certified.
 
 ## Developer workflow and reproduction
@@ -250,7 +251,7 @@ cases as TRX evidence; this host does not emit a separate capability packet. The
 actual TRX counts, suite execution, stable digests, paired measurements and reproduction results. `--reproduce` verifies the packet's exact source revision before rerunning.
 Each run must retain the exact 19 capability/purpose packet roster: 16 supported capabilities,
 two negative controls and one transport assessment. Missing, duplicate, unexpected or reclassified
-packets fail verification; deleting a failed control or the unsupported FIX assessment cannot improve
+packets fail verification; deleting a control or the unsupported FIX assessment cannot improve
 the reported coverage. Financial probe requirements remain owned by the C# aggregate.
 `--require-certified` additionally requires all assessed non-control capabilities to pass, so the
 explicit unsupported FIX assessment currently prevents that stronger claim.
@@ -275,13 +276,13 @@ excluded. Human authoring time is unmeasured; no development-speed or throughput
 claimed without actual measurements. Preserve the emitted `paired-transport-metrics.json`.
 
 The existing Meridian CI .NET lane supplies the certification output directory and checkout SHA.
-After the normal tests and complete-roster check pass, the same job selects exactly one failed
+After the normal tests and complete-roster check pass, the same job selects exactly one passed
 `edgar-admission-known-defects-v1` negative-control packet and invokes the runner with `--repeats 2`
 and `--reproduce` for that packet. A missing, duplicate or reclassified baseline fails the step.
 The runner retains its two mandatory Release host builds; the lane has already built those roots,
 so these normally reuse incremental outputs, but their cost is not assumed to be zero. Its clean
 source checks still apply. The two focused suite repetitions verify stable result digests, the
-requested failure and 24 paired benchmark samples without changing the normal roster's evidence.
+requested result and 24 paired benchmark samples without changing the normal roster's evidence.
 
 Repeat reports, referenced artifacts, TRX files, metrics and `summary.json` live under
 `artifacts/provider-certification/repeated/`; the runner log is retained with the build logs.

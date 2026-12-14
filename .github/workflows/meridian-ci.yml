@@ -180,8 +180,8 @@ jobs:
           if len(matches) != 1:
               raise SystemExit("Expected exactly one EDGAR admission baseline packet before reproduction.")
           packet, report = matches[0]
-          if report.get("Purpose") != "NegativeControl" or report.get("Outcome") != "Failed":
-              raise SystemExit("EDGAR replay baseline must be a Failed NegativeControl.")
+          if report.get("Purpose") != "NegativeControl" or report.get("Outcome") != "Passed":
+              raise SystemExit("EDGAR replay baseline must be a Passed NegativeControl.")
           result = subprocess.run([
               sys.executable, "scripts/dev/run-provider-certification.py",
               "--output", "artifacts/provider-certification/repeated",

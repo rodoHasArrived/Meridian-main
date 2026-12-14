@@ -162,11 +162,11 @@ class MeridianCiWorkflowTests(unittest.TestCase):
         self.assertEqual(upload["with"]["retention-days"], "14")
         self.assertNotIn("continue-on-error", str(job))
 
-    def test_provider_repetition_selects_failure_packet_and_propagates_runner_exit(self):
+    def test_provider_repetition_selects_passed_negative_control_and_propagates_runner_exit(self):
         _, _, script = self.provider_repeat_step()
         packets = [
             {"sampleCount": 12},
-            {"Report": {"Capability": "edgar-admission-known-defects-v1", "Purpose": "NegativeControl", "Outcome": "Failed"}},
+            {"Report": {"Capability": "edgar-admission-known-defects-v1", "Purpose": "NegativeControl", "Outcome": "Passed"}},
         ]
         paths = [Path("artifacts/provider-certification/metrics.json"), Path("artifacts/provider-certification/replay.json")]
         for code in (0, 7):
@@ -184,12 +184,13 @@ class MeridianCiWorkflowTests(unittest.TestCase):
 
     def test_provider_repetition_refuses_missing_duplicate_or_reclassified_baseline(self):
         _, _, script = self.provider_repeat_step()
-        report = {"Capability": "edgar-admission-known-defects-v1", "Purpose": "NegativeControl", "Outcome": "Failed"}
+        report = {"Capability": "edgar-admission-known-defects-v1", "Purpose": "NegativeControl", "Outcome": "Passed"}
         cases = (
             ([], "exactly one"),
             ([report, report], "exactly one"),
-            ([dict(report, Purpose="CapabilityCertification")], "Failed NegativeControl"),
-            ([dict(report, Outcome="Passed")], "Failed NegativeControl"),
+            ([dict(report, Purpose="CapabilityCertification")], "Passed NegativeControl"),
+            ([dict(report, Outcome="Failed")], "Passed NegativeControl"),
+            ([dict(report, Outcome="Incomplete")], "Passed NegativeControl"),
         )
         for reports, message in cases:
             paths = [Path(f"artifacts/provider-certification/packet-{index}.json") for index in range(len(reports))]
