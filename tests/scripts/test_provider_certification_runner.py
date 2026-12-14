@@ -83,7 +83,7 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
     def test_negative_control_requires_expected_rejection_evidence(self):
         for capability in CONTROL_PACKETS:
             for outcome in ("Failed", "Incomplete", "InfrastructureFailure"):
-                with self.subTest(capability=capability, outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                with self.subTest(capability=capability, outcome=outcome), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                     self.roster_packets(directory, omitted=(capability,))
                     self.packet(directory, outcome, outcome, mutate=lambda packet:
                         packet["Report"].update(Capability=capability, Purpose="NegativeControl"))
