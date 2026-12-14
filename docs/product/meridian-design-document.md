@@ -17,7 +17,9 @@ lifecycle, maturity, strategy, decision principles, invariants), and generates t
 open-row table from the registry. Under the owner's 2026-12-08 direction it is accompanied by `DEC-FOUNDATION-BOUND-001`
 (three bounded, unranked `in_progress` rows) and `DEC-DECIDE-ACT-PROVE-001` (the adopted
 decide–act–prove framing); neither changes any other rank, status, acceptance, deployment
-envelope, or release authority.
+envelope, or release authority. The owner's 2026-12-14 direction `DEC-SCOPE-EXPANSION-001` moves
+research-data provision, investment advice, and enterprise risk into project scope (Sections 0.2
+and 1.3); it registers no row and changes no rank or status.
 
 > **Status facts in this charter are snapshots.** Where a registry row and this document disagree,
 > the registry (`docs/roadmap/data/roadmap-items.yml`) wins; fix this document rather than citing
@@ -122,8 +124,9 @@ maturity and status.
 | **First-class specialization** (`DEC-FUND-OPERATIONS-DIRECTION-001`) | Fund and private-capital operations: NAV, capital activity, fees, waterfalls, investor statements, intercompany | Deepest demonstrated accounting workflows; customer-neutral core stays the root model (Section 1.3) |
 | **Demonstrated supporting capabilities** | Market-data ingestion, backfill, cross-provider validation, Security Master, instrument economics, statement connectors, Evidence Vault, governed reporting | Feed the core; valuable alone but not the reason to choose Meridian |
 | **Emerging foundations** (source evidence, partial or bounded registry row) | Asset-liability views and funding ladders (`W10-ALM-001`), cash-flow scenarios (`W10-CFSCEN-001`), contract-economics builder (`W10-ARRANGE-001`), multi-book comparison, external GL posting, setup assistant, sealed research working sets, read-only MCP investigation tools | Built and tested; operator reachability, acceptance, and scope boundaries still to be settled (Section 0.8) |
-| **Deferred** | Live payment execution, enterprise risk, forecasting engines, complex capital structure, broad portal, no-code workflow designer, broad collaboration | Reopen only through `docs/product/deferred-expansion-boundaries.md` |
-| **Excluded** | Mobile clients, retail investing, investment advice, research-data vending, strategy marketplace, EMS/algorithmic venue, CRM/cap table, outsourced services, autonomous accounting agents | Section 1.3 and Section 24 |
+| **Adopted expansion scope** (`DEC-SCOPE-EXPANSION-001`) | Research-data provision (licensed and redistributable research content delivered to users), investment advice, enterprise risk (stress and scenario analysis, cross-portfolio risk, risk cockpit) | In project scope since 2026-12-14; delivery enters through registry rows with their own licensing, regulatory, and acceptance evidence |
+| **Deferred** | Live payment execution, forecasting engines, complex capital structure, broad portal, no-code workflow designer, broad collaboration | Reopen only through `docs/product/deferred-expansion-boundaries.md` |
+| **Excluded** | Mobile clients, retail investing, strategy marketplace, EMS/algorithmic venue, CRM/cap table, outsourced services, autonomous accounting agents | Section 1.3 and Section 24 |
 
 ### 0.3 Who Meridian Serves
 
@@ -150,7 +153,7 @@ Section 5.3.
 | --- | --- | --- |
 | Decide whether a number can be trusted | Provider trust gate, data-confidence checks, proof drawer on posted amounts (`W10-PROV-001`) | Passport across all amount surfaces (`W11-PASSPORT-001`) |
 | Understand an instrument's economics | Security Master, bond analytics and contractual cash flows (`W10-BOND-001`), contract-economics builder | Runtime contract packs for profile-backed classes (`W11-PACK-001`) |
-| Find and investigate an opportunity | Screening and options-chain exploration over licensed or public data | No research-data vending by design; opportunity discovery is a candidate (0.9) |
+| Find and investigate an opportunity | Screening and options-chain exploration over licensed or public data | Research-data provision and investment advice are in scope (`DEC-SCOPE-EXPANSION-001`) but have no registry row yet; opportunity discovery is a candidate (0.9) |
 | Formulate and validate a strategy | Backtesting, paper sessions, promotion evidence (W2, W3, W6) | Full studio workflow (`W13-STRAT-001`) |
 | See what a trade will do before placing it | Pre-trade risk rules, connection-term checks before dispatch | Financial impact preview (candidate 25.3.8) |
 | Prepare and supervise authorized orders | Kill switch, fat-finger and notional rules, live-readiness gate | Operator OMS workbench (`W13-OMS-001`) |
@@ -217,7 +220,7 @@ and tested, not accepted), **Foundation** (reusable source, partial operator rea
 | Strategy lifecycle | Hypothesis to governed promotion | Implemented foundation; `W13-STRAT-001` in progress | Strategy | Promotion needs evidence plus authority |
 | Orders and execution | Governed, recoverable order flow | Accepted safety and fill streaming (W9); OMS in progress | Trading & Execution (`W11-EXEC-001`) | No live authority by documentation |
 | Portfolio and lots | Positions that reconcile to the books | Accepted spine (`W9-ASSET-010`); lot convergence in progress | Portfolio | Lots and journal share one transaction boundary |
-| Financing, liquidity, ALM | See obligations and funding | Foundation | Treasury (provisional) | Forecasting and enterprise risk deferred |
+| Financing, liquidity, ALM | See obligations and funding | Foundation | Treasury (provisional) | Forecasting deferred; enterprise risk in scope (`DEC-SCOPE-EXPANSION-001`) |
 | Accounting and ledger | Single source of posted truth | Accepted; multi-book compare implemented | Accounting & Ledger | Posted entries are immutable; corrections reverse and rebook |
 | Intercompany | Governed eliminations and accruals | Several W12-IC rows accepted or ready | Accounting & Ledger | Advisory confirmation unless policy opts in |
 | Reconciliation | Expected vs actual, with lineage | Accepted (W4, W5X, W9) | Reconciliation | Tolerances are governed and versioned |
@@ -417,7 +420,7 @@ full controls.
 
 Meridian competes on proof, honest unproven states, consequence preview, integration for teams
 that run the front office and the books together, and local data ownership. It does not compete on
-asset-class breadth, research-data content, execution algorithms, or enterprise scale. It does not
+asset-class breadth, execution algorithms, or enterprise scale. It does not
 promise better returns or better decisions; it promises knowable consequences and checkable
 records. The Section 25.3 candidates named above are design proposals, not shipped capability.
 
@@ -468,17 +471,24 @@ Meridian is **not**:
 * a broad self-service investor portal,
 * a mobile-first product (there is no mobile lane; see Section 5.4),
 * a generic no-code workflow builder,
-* an enterprise risk or forecasting suite detached from operational records,
+* a forecasting suite detached from operational records,
 * an outsourced services operation,
-* a research-data vendor or an investment-advice product: research in Meridian is retained
-  research records (theses, assumptions, linked evidence, review) over data the customer already
-  licenses or public sources such as SEC EDGAR,
 * a marketplace that distributes third-party executable strategies,
 * an execution-management system or algorithmic execution venue,
 * a retail investing application,
 * an autonomous accounting agent. AI may extract, match, summarize, detect discrepancies, and
   draft — it must never bypass operator approval, retained evidence, ledger controls, period
   locks, segregation of duties, report release checks, or payment controls (Section 21).
+
+**Adopted expansion scope (`DEC-SCOPE-EXPANSION-001`, 2026-12-14).** Research-data provision,
+investment advice, and enterprise risk are in project scope. Research-data provision covers
+delivering research content (fundamentals, ratings, estimates, news, and derived research) to users
+under licenses that permit it. Investment advice covers recommendations to users about securities,
+portfolios, and strategies. Enterprise risk covers stress and scenario analysis, cross-portfolio
+risk measurement, and an independent risk cockpit. Each enters delivery through registry rows that
+declare their data-licensing and redistribution terms, regulatory posture, retained evidence, and
+acceptance criteria. Advice and risk outputs are recommendations and measurements; they never place
+orders, post entries, or release reports without the authority Section 0.10 requires.
 
 A **self-directed principal** — one person who both prepares and approves, typically inside the
 Single Family Office profile — is a supported operating posture only through the explicit,
@@ -1477,8 +1487,8 @@ activation, not evidence for W6 closure or broader Studio UX.
 Pre-trade order safety (position limits, order-rate throttles, drawdown circuit breakers),
 live-readiness controls, exposure and concentration signals, breach states with explicit
 acknowledgement, and risk reporting. PM acknowledgements cannot approve accounting records,
-override compliance policy, or close reconciliation blockers. The enterprise risk platform remains
-expansion work.
+override compliance policy, or close reconciliation blockers. The enterprise risk platform is in
+project scope (`DEC-SCOPE-EXPANSION-001`) and enters delivery through its own registry rows.
 
 ### 6.13 Client & Stakeholder Reporting
 
@@ -1662,8 +1672,9 @@ governs the foundational slice in Section 23; it does not rank strategy or OMS d
 These are broader financial-package extensions, not blanket deferrals of every capability in each
 domain. Accepted research-to-paper, live-governance, multi-asset, and pre-trade safety slices remain
 part of the existing baseline. Strategy formulation and order management have their own direction
-in Section 22.7. Broader enterprise risk, forecasting, payment execution, and alternative-asset
-automation retain their separate evidence and reopening gates.
+in Section 22.7. Enterprise risk is in scope under `DEC-SCOPE-EXPANSION-001` and needs its own
+registry rows; forecasting, payment execution, and alternative-asset automation retain their separate
+evidence and reopening gates.
 
 ```text
 1. Treasury & Payments
@@ -2787,7 +2798,7 @@ Independent review and the existing P0 and operator-readiness gates apply to any
 envelope containing these capabilities. Live operation additionally requires the established
 account, promotion, manual live-control, risk, and credential authority; this documentation does
 not authorize a trade. Provider, asset-class, order-type, strategy-language, or deployment expansion
-needs its own bounded contract and evidence. Treasury payment release, enterprise risk, broad
+needs its own bounded contract and evidence. Treasury payment release, broad
 portals, generic workflow design, and mobile retain their separate scope boundaries. Execution
 tasks and evidence belong in the [implementation tracker](implementation-todo-list.md); this
 section creates no second status ledger or unmeasured performance promise.
@@ -2816,7 +2827,8 @@ completed statement connectors with completed Evidence Vault and statement-onboa
 shared manual journal entry workbench over retained private-capital fund events.
 
 **Remaining expansion work** (explicitly not implied complete): full treasury payment execution;
-full alternative asset operations; forecasting and enterprise risk engines; proof-layer expansion
+full alternative asset operations; forecasting engines; enterprise risk (in scope under
+`DEC-SCOPE-EXPANSION-001`, not yet delivered); proof-layer expansion
 beyond the accepted W5X control-center boundary; complex capital structure modeling; full client
 portal; no-code workflow designer; and the strategy/OMS outcomes in Section 22.7 beyond their
 bounded existing evidence. Strategy formulation and execution are registered objectives, not
@@ -2861,7 +2873,7 @@ a declared operator outcome while retaining data confidence, scoped authority, r
 reconciliation, financial integrity, and evidence where applicable. Reuse and activation remain
 the default approach; prior baselines and the financial close package are not ceilings or blanket
 prerequisites for strategy and OMS work. New delivery slices require registered scope, dependencies,
-exit criteria, and evidence. Payments, enterprise risk, forecasting, portals, workflow-designer,
+exit criteria, and evidence. Payments, forecasting, portals, workflow-designer,
 and other deferred lanes retain their separate decisions; mobile remains closed.
 
 **Claim rules.**
