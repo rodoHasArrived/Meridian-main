@@ -3896,7 +3896,7 @@ W12-YEND-001: in_progress; health green; evidence in_progress. A read-only fisca
 | Priority | medium |
 | Owner lane | Execution and Fund Accounts |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-14 |
 
 ### Current Summary
 
@@ -3909,6 +3909,8 @@ W13-CONNECT-001: in_progress; health green; evidence in_progress. Registered 202
 - Evidence: [docs/architecture/provider-management.md](../../architecture/provider-management.md)
 - Evidence: [tests/Meridian.Tests/Application/Integrations/ProviderIntegrationRestDryRunServiceTests.cs](../../../tests/Meridian.Tests/Application/Integrations/ProviderIntegrationRestDryRunServiceTests.cs)
 - Evidence: [tests/Meridian.Connectivity.Fix.Tests/FixDropCopyBookTests.cs](../../../tests/Meridian.Connectivity.Fix.Tests/FixDropCopyBookTests.cs)
+- Evidence: [tests/Meridian.Tests/Application/ProviderRouting/ProviderAccountCapabilityDeclarationTests.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/ProviderAccountCapabilityDeclarationTests.cs)
+- Evidence: [tests/Meridian.Tests/Application/ProviderRouting/ProviderConnectionEntitlementReportTests.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/ProviderConnectionEntitlementReportTests.cs)
 
 
 ### Exit Criteria

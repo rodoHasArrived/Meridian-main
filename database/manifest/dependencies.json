@@ -1882,6 +1882,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
     },
     {
@@ -1901,6 +1913,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto"
     },
     {
       "kind": "contract-set-member",
@@ -1937,6 +1955,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionTest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionUnmatchedAccountDto"
     },
     {
       "kind": "contract-set-member",
@@ -42237,6 +42261,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionUnmatchedAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderConnectionHealthResponse",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionHealthSnapshotDto"
     },
@@ -81874,7 +81916,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "9efaab03a8964fa5955a9f9da63a6b05436d65d00cfb2ab1b2e33454cd0f866f",
+  "fingerprint": "369d954ba22fbe6d4c460254fbe748a946df24b48ea08890a3d560ad1109c146",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83807,6 +83849,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
@@ -83828,6 +83882,12 @@
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto"
     },
     {
       "classification": "response",
@@ -83864,6 +83924,12 @@
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionTest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionTest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionUnmatchedAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionUnmatchedAccountDto"
     },
     {
       "classification": "request",
@@ -120291,11 +120357,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5043,
-    "contract_set_memberships": 6713,
-    "edges": 13605,
+    "contract_references": 5046,
+    "contract_set_memberships": 6717,
+    "edges": 13612,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6665
+    "nodes": 6669
   }
 }
