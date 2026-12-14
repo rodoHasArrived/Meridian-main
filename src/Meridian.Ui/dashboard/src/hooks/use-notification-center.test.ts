@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-errors";
 import type { ExecutionNotification } from "@/lib/api/execution-workflows.api";
 import { useNotificationCenter } from "./use-notification-center";
 
@@ -114,6 +115,33 @@ describe("execution notification snapshot ordering", () => {
     expect(result.current.notifications.map((item) => item.id)).toEqual(["execution:latest-poll"]);
     await act(async () => { vi.advanceTimersByTime(30_000); });
     expect(result.current.notifications.map((item) => item.id)).toEqual(["execution:latest-poll"]);
+  });
+
+  it.each([401, 403])("discards snapshots and disconnects on %i until a successful poll", async (status) => {
+    const poll = deferred<ExecutionNotification[]>();
+    mocks.getExecutionNotifications.mockResolvedValueOnce([notification("initial")])
+      .mockReturnValueOnce(poll.promise)
+      .mockResolvedValueOnce([notification("restored")]);
+    const storage = memoryStorage();
+    const { result } = renderHook(() => useNotificationCenter({ overview: null, fundAccountId: "account-a", storage }));
+    const stream = NotificationStream.instances[0];
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(result.current.notifications[0]?.id).toBe("execution:initial");
+
+    act(() => { stream.emit([notification("during-poll")]); });
+    expect(result.current.notifications[0]?.id).toBe("execution:during-poll");
+    await act(async () => { poll.reject(new ApiError({ status, path: "/api/execution/notifications" })); });
+    expect(result.current.notifications).toEqual([]);
+    expect(stream.closed).toBe(true);
+    act(() => { stream.emit([notification("revoked")]); });
+    expect(result.current.notifications).toEqual([]);
+
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(result.current.notifications[0]?.id).toBe("execution:restored");
+    act(() => { stream.emit([notification("queued")]); });
+    expect(result.current.notifications[0]?.id).toBe("execution:restored");
+    act(() => { NotificationStream.instances[1].emit([notification("current")]); });
+    expect(result.current.notifications[0]?.id).toBe("execution:current");
   });
 
   it("withholds previous-account requests and queued stream events after the selected account changes", async () => {

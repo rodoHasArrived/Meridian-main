@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { ScopePicker } from "@/components/meridian/scope-picker";
-import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
+import { operatingScopeApplicabilityForRoute, type AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
 import type { ScopeFundAccountOption } from "@/lib/operating-scope/fund-accounts";
 import type { ScopeStructureOptions } from "@/lib/operating-scope/structure-options";
 import type { SymbolRecord } from "@/types";
@@ -40,6 +40,17 @@ describe("ScopePicker", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+  });
+
+  it("distinguishes retained Orders context, a failed account, and a draft awaiting application", () => {
+    const scope = { symbol: "ZZTEST", asOf: "2026-04-28", fundAccountId: "invalid-account" };
+    renderPicker({ scope, scopeApplicability: operatingScopeApplicabilityForRoute("/trading/orders", { scope }) });
+    expect(screen.getByLabelText("Subject symbol")).toHaveAccessibleDescription(/Retained for other screens/);
+    expect(screen.getByRole("group", { name: "Period" })).toHaveAccessibleDescription(/Retained for other screens/);
+    const account = screen.getByLabelText("Fund account");
+    expect(account).toHaveAccessibleDescription("Scope unavailable for Orders");
+    fireEvent.change(account, { target: { value: "sample-account" } });
+    expect(account).toHaveAccessibleDescription("Pending change");
   });
 
   it("hosts workflow context under the scope controls and closes when one of its links is followed", () => {

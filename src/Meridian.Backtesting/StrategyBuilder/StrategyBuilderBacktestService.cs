@@ -235,6 +235,10 @@ public sealed class StrategyBuilderBacktestService(
             {
                 var baselineStrategy = new ComposedStrategy(request.Definition with { Rules = [] }, referenceData: reference.Data, economicDatasets: economicDatasets);
                 var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, ct: ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(request.WorkingSetId)
+                    && (string.IsNullOrWhiteSpace(result.ResearchWorkingSet?.DatasetIdentity)
+                        || result.ResearchWorkingSet.DatasetIdentity != baseline.ResearchWorkingSet?.DatasetIdentity))
+                    throw new InvalidDataException("The rules-off run did not verify the same sealed dataset.");
                 baselineSummary = Summarise(baseline, baselineStrategy.Journal.Count);
                 baselineEquity = baseline.Snapshots.GroupBy(snapshot => snapshot.Date).ToDictionary(group => group.Key, group => group.Last().TotalEquity);
                 attribution = new StrategyBuilderAttribution(

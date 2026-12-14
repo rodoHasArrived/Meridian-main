@@ -1,11 +1,11 @@
 {
-  "total_files": 1175,
+  "total_files": 1176,
   "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:31322b8339d57c939421edb93c01fa3f7ab20d532a003b2c32fef5b779ceedb9",
+  "signal_digest": "sha256:079ecb4fcf8b02d51a859fe36095b171cb3d2b3ac463e37f89fe190bd939608d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3322,6 +3322,13 @@
     },
     {
       "path": "docs/engineering/synthetic-treasury-worlds.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/walk-forward-investment-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

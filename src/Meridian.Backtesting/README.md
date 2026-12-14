@@ -6,7 +6,7 @@ module_id: SRC-BACKTESTING
 path: src/Meridian.Backtesting
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Backtesting
@@ -47,6 +47,10 @@ total `Quantity`, so a partly filled bracket exit keeps working the full remaini
 of losing the already-filled amount a second time.
 
 ## Source-sensitive research
+
+Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)
+for monitor failures and replay coverage. Preserve the ticker alongside identity, check
+revisions and include the requested warm-up when assessing a frozen population.
 
 `StrategyBuilderResearchService.ProviderSensitivityAsync` compares actual source-restricted
 replays. `StrategyBuilderProviderImpact` separates equity and simulated fills from terminal
@@ -368,7 +372,11 @@ definition model) to the workstation:
     statistically valid, or an input to promotion.
   - **Walk-forward** (`/walk-forward`): picks the best combination on each training period and
     scores it on the period after it, then totals the out-of-sample results. Each period starts
-    cold, so short periods understate how often rules trade.
+    cold, so short periods understate how often rules trade. Training requires an observed day.
+    The two objective means use matched periods. The current study and saved research share
+    `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
+    sealed dataset identity when applicable, and the result with each test omitted. See
+    [reading walk-forward evidence](../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence).
   - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
     the interpolated level at which the rule contribution reaches zero.
   - **Data sources** (`/provider-sensitivity`): the same run once per stored source, each on that
