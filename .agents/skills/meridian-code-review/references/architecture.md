@@ -121,9 +121,9 @@ public interface IStorageSink : IAsyncDisposable
 ### EventPipeline
 The central coordinator. Uses `System.Threading.Channels.BoundedChannel<T>` internally.
 - Default capacity: 100,000 events (constructor default; `EventPipelinePolicy` presets override it)
-- Backpressure policy: `BoundedChannelFullMode.DropOldest`
+- Backpressure comes from `EventPipelinePolicy`. Durable streaming uses `Wait` and the default policy uses `DropOldest`.
 - Batch flush: configurable size + timeout
-- WAL: written before in-memory queue, flushed on shutdown
+- The consumer flushes the WAL before writing the batch to storage.
 
 ### BindableBase
 ```csharp
@@ -170,7 +170,7 @@ Provider(s)  →  IMarketDataClient
                      ▼ (collectors publish MarketEvent)
                 EventPipeline
                      │
-          BoundedChannel<MarketEvent>  ←── backpressure (policy capacity, DropOldest)
+          BoundedChannel<MarketEvent>  ←── backpressure (policy capacity and full mode)
                      │
              batched consumer
                      │
@@ -394,8 +394,8 @@ current roster and conventions.
 | ADR-001 | Provider abstraction via `IMarketDataClient` and `IHistoricalDataProvider` interfaces |
 | ADR-004 | Async streaming via `IAsyncEnumerable<T>` for all market data feeds |
 | ADR-006 | Domain events: sealed record wrapper with static factories |
-| ADR-007 | WAL + pipeline durability: write WAL before in-memory enqueue; `AtomicFileWriter` for all sink writes |
-| ADR-013 | All internal queues must use `BoundedChannel` with `DropOldest` policy via `EventPipelinePolicy.*.CreateChannel<T>()` |
+| ADR-007 | WAL + pipeline durability: flush the WAL before sink writes; `AtomicFileWriter` for all sink writes |
+| ADR-013 | Use bounded channels with the appropriate full mode from `EventPipelinePolicy` |
 | ADR-014 | JSON serialization uses source generators (`[JsonSerializable]` on `MarketDataJsonContext`) — no reflection |
 | ADR-017 | Modular operational monolith: one deployable host with explicit module boundaries |
 | ADR-021 | Verified operation outcomes and case history |
@@ -426,16 +426,12 @@ await _atomicWriter.WriteAsync(path, async stream =>
 
 ### WAL Write Ordering
 
-The WAL entry MUST be written (and flushed) BEFORE the event is enqueued into the bounded channel:
-
-```csharp
-// CORRECT order — WAL first, then channel
-await _wal.WriteAsync(evt, ct);          // step 1: durable
-await _wal.FlushAsync(ct);               // step 2: fsync
-await _channel.Writer.WriteAsync(evt, ct); // step 3: in-memory
-```
-
-Reversing steps 1 and 3 means events are lost on crash between enqueue and WAL write.
+A successful publish admits an event to the in-memory queue. A crash before the
+consumer flushes the WAL can lose queued events. In `EventPipeline`, check that
+the consumer validates and reserves the batch, appends and flushes the WAL,
+appends and flushes the sink, commits and flushes deduplication state, then
+commits the WAL. Recovery can replay an event after the sink flush and before
+the deduplication commit.
 
 ### Shutdown Flush Ordering
 
