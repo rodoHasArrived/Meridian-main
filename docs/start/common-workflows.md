@@ -132,6 +132,15 @@ dataset, a completed historical window of at most 366 days, and one run at a tim
 runs with `GET /api/workstation/runs/history` and compare them with
 `GET /api/strategies/runs/compare?ids=<a>,<b>`.
 
+In the browser, the Designer lists the backtests retained for the open saved draft under
+**Templates and backtest proof › Retained runs for this design** (read from
+`GET /api/strategies/{documentId}/runs?type=backtest`, which needs `ViewStrategies` or
+`ManageStrategies`). Each row shows status, total return, net P&L, fills, the strategy version hash,
+a **Simulated** mark for simulated data, and a warning when the run belongs to another execution
+account, and links to its run evidence. The open draft is kept in the URL as
+`/strategy/designer?draft=<documentId>`, so a reload or a shared link reopens the saved draft.
+Reopening never starts a backtest.
+
 Before a run, the engine checks its inputs. What preflight rejects and what each stage reports
 is in [Backtest preflight and stage telemetry](../reference/backtest-preflight-and-stage-telemetry.md).
 

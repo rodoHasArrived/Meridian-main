@@ -813,13 +813,17 @@ export interface MetricHistoryPoint {
 
 
 
+/**
+ * `GET /api/strategies/{strategyId}/runs` row (`StrategyRunSummary`). The mode, engine and status
+ * enums carry `JsonStringEnumConverter`, so they arrive as names such as "Backtest" or "Completed".
+ */
 export interface StrategyRunSummaryApiRecord {
   runId: string;
   strategyId: string;
   strategyName: string;
-  mode: number;
-  engine: number;
-  status: number;
+  mode: "Backtest" | "Paper" | "Live" | string;
+  engine: string;
+  status: "Pending" | "Running" | "Paused" | "Completed" | "Failed" | "Cancelled" | "Stopped" | string;
   startedAt: string;
   completedAt: string | null;
   datasetReference: string | null;
@@ -832,6 +836,9 @@ export interface StrategyRunSummaryApiRecord {
   fillCount: number;
   lastUpdatedAt: string;
   auditReference?: string | null;
+  strategyVersionSha256?: string | null;
+  dataProvenanceToken?: string | null;
+  fundAccountId?: string | null;
 }
 export interface StrategyRunRecord {
   searchText?: string | null;

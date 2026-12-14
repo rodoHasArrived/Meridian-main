@@ -10,10 +10,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Select } from "@/components/ui/select";
-import { evidenceWorkbenchPath } from "@/lib/workspace";
+import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { designerHostDefaultPresetLabel, useHostedDesigner, type HostedDesigner } from "@/screens/strategy-designer-hosted";
+import {
+  buildDesignerRetainedRunsViewModel,
+  useDesignerRetainedRuns,
+  type DesignerRetainedRunsViewModel
+} from "@/screens/strategy-designer-retained-runs";
+import { useEffect, useRef } from "react";
 import { presetOptionLabel } from "@/screens/settings-cost-and-fill-presets.form";
 import {
   useStrategyDesignerViewModel,
@@ -33,6 +39,8 @@ import {
 import { usesTrackedCaps } from "@/design-system/label-case";
 
 const BACKTEST_BLOCKER_ID = "strategy-designer-backtest-blocker";
+/** `/strategy/designer?draft=<documentId>` reopens a saved draft; it never runs a backtest. */
+export const DESIGNER_DRAFT_QUERY_KEY = "draft";
 
 function cellKindBadgeVariant(kind: StrategyBuilderCellKind): "default" | "outline" | "success" | "warning" | "danger" | "research" {
   switch (kind) {
@@ -60,6 +68,14 @@ function CellKindIcon({ kind }: { kind: StrategyBuilderCellKind }) {
 export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: string | null } = {}) {
   const vm = useStrategyDesignerViewModel();
   const hosted = useHostedDesigner(vm.workbench.document, vm.applyBuilderDocument, fundAccountId);
+  const designDocument = vm.workbench.document;
+  const savedDocumentId = designDocument.revision ? designDocument.documentId : null;
+  const retained = useDesignerRetainedRuns(savedDocumentId, hosted.run?.runId ?? null);
+  const retainedVm = buildDesignerRetainedRunsViewModel(retained.state, {
+    latestRunId: hosted.run?.runId ?? null,
+    fundAccountId
+  });
+  useDesignerDraftLink(savedDocumentId, hosted.openDraft);
 
   return (
     <div className="space-y-6" data-testid="strategy-designer-screen">
@@ -85,7 +101,10 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
         </p>
         <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
           <TemplateGallery vm={vm.workbench} hosted={hosted} />
-          <BacktestProofPanel vm={vm.workbench} hosted={hosted} />
+          <div className="space-y-4">
+            <BacktestProofPanel vm={vm.workbench} hosted={hosted} />
+            <RetainedRunsPanel vm={retainedVm} onRefresh={retained.refresh} />
+          </div>
         </div>
       </details>
 
@@ -102,6 +121,103 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
         </div>
       </details>
     </div>
+  );
+}
+
+/**
+ * Keeps the open saved draft in the URL so a reload, a bookmark or a link from elsewhere reopens
+ * it. Restoring only reads the saved draft; the operator still chooses when to run a backtest.
+ */
+function useDesignerDraftLink(savedDocumentId: string | null, openDraft: (documentId: string) => void) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get(DESIGNER_DRAFT_QUERY_KEY)?.trim() || null;
+  const restore = useRef<{ id: string | null; done: boolean }>({ id: requested, done: false });
+
+  useEffect(() => {
+    if (restore.current.done) return;
+    restore.current.done = true;
+    if (restore.current.id && restore.current.id !== savedDocumentId) openDraft(restore.current.id);
+    // Run once on mount: later URL edits come from this hook itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const pendingRestore = restore.current.id;
+    if (savedDocumentId) {
+      restore.current.id = null;
+      if (requested === savedDocumentId) return;
+    } else if (pendingRestore && requested === pendingRestore) {
+      // Leave the requested id in place while it opens, or if opening fails, so it is not lost.
+      return;
+    } else if (!requested) {
+      return;
+    }
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (savedDocumentId) next.set(DESIGNER_DRAFT_QUERY_KEY, savedDocumentId);
+      else next.delete(DESIGNER_DRAFT_QUERY_KEY);
+      return next;
+    }, { replace: true });
+  }, [requested, savedDocumentId, setSearchParams]);
+}
+
+function RetainedRunsPanel({ vm, onRefresh }: { vm: DesignerRetainedRunsViewModel; onRefresh: () => void }) {
+  return (
+    <Card data-testid="strategy-designer-retained-runs">
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Database className="h-4 w-4 text-primary" aria-hidden="true" />
+              {vm.heading}
+            </CardTitle>
+            <CardDescription>{vm.description}</CardDescription>
+          </div>
+          {vm.canRefresh ? (
+            <Button type="button" variant="outline" size="sm" onClick={onRefresh}>Refresh runs</Button>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {vm.loading ? <p role="status" className="text-sm text-muted-foreground">Loading retained runs</p> : null}
+        {vm.alertText ? <p role="alert" className="text-sm text-destructive">{vm.alertText}</p> : null}
+        {vm.emptyText ? <p className="text-sm text-muted-foreground">{vm.emptyText}</p> : null}
+        {vm.rows.length > 0 ? (
+          <ul className="space-y-2" aria-label="Retained runs for this design">
+            {vm.rows.map((row) => (
+              <li key={row.runId} className="rounded-md border border-border/70 px-3 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-foreground">{row.startedText}</span>
+                  <Badge variant={row.statusTone === "default" ? "outline" : row.statusTone}>{row.statusText}</Badge>
+                  {row.isLatest ? <Badge variant="outline">This session</Badge> : null}
+                  {row.simulated ? <Badge variant="warning">Simulated</Badge> : null}
+                  {row.otherAccount ? <Badge variant="warning">Other execution account</Badge> : null}
+                </div>
+                <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+                  <div><dt className="text-muted-foreground">Total return</dt><dd className="tabular-nums">{row.totalReturnText}</dd></div>
+                  <div><dt className="text-muted-foreground">Net P&amp;L</dt><dd className="tabular-nums">{row.netPnlText}</dd></div>
+                  <div><dt className="text-muted-foreground">Fills</dt><dd className="tabular-nums">{row.fillCountText}</dd></div>
+                  <div>
+                    <dt className="text-muted-foreground">Strategy version</dt>
+                    <dd className="break-all font-mono" title={row.versionTitle ?? undefined}>{row.versionText}</dd>
+                  </div>
+                </dl>
+                <Link className="mt-2 inline-block text-xs text-primary underline" to={row.evidenceHref}
+                  aria-label={`Open run evidence for the run started ${row.startedText}`}>
+                  Open run evidence
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {vm.overflowText ? (
+          <p className="text-xs text-muted-foreground">
+            {vm.overflowText}{" "}
+            <Link className="text-primary underline" to={WORKSTATION_ROUTE_CATALOG.strategy}>Open the run library</Link>
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
