@@ -306,9 +306,11 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 && statementRun.MatchArtifactSha256 is { } artifactHash
                 && statementRun.CaseMatchEvidence?.GetValueOrDefault(sourceBreakId) is { } match)
                 item = item with { StatementEvidence = new(statementRun.Import.ImportId, artifactHash, policy, match) };
-            await _breakQueue!
-                .CreateIfMissingAsync(queueScope, item, ct)
-                .ConfigureAwait(false);
+            var legacyId = ReconciliationBreakQueueProjection.LegacyStatementCaseId(item, queueScope, accountingScope);
+            if (legacyId is not null)
+                await _breakQueue!.CreateOrMigrateAsync(item, legacyId, ct).ConfigureAwait(false);
+            else
+                await _breakQueue!.CreateIfMissingAsync(queueScope, item, ct).ConfigureAwait(false);
         }
 
         if (sourceBreaks.Length < Math.Max(import.BreakCount, import.CaseCount))

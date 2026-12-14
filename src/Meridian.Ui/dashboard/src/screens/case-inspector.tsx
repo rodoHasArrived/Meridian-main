@@ -18,8 +18,10 @@ import { sourceObservationLabel, sourceObservationAge } from "./reconciliation-s
 import { buildReconciliationBreakRoutingHref } from "./accounting-screen.reconciliation.view-model";
 import { caseMeasure, caseMeasureAmount, caseQueueResidual, caseResidual, caseResidualUnit, caseTolerance, reconciliationUnitLabel, reconciliationValueDecimals, reconciliationValueUnavailableReason } from "./reconciliation-case-values";
 import { equalExactDecimals } from "@/lib/exact-financial-value";
+import { CaseAdjustment, CaseFinancialImpact } from "./reconciliation-case-adjustment";
 import { ReconciliationCaseEvidence, ReconciliationMatchCandidate } from "./reconciliation-case-evidence";
 import { ReconciliationCaseDiscussion } from "./accounting-screen.case-discussion";
+import { handoffDraft, handoffOwner, ReconciliationHandoffFields } from "./reconciliation-handoff";
 import { BreakAuditTimeline, type BreakAuditLoader } from "./accounting-screen.reconciliation-audit-timeline";
 import { isStatementHandoffMarker } from "./reconciliation-casework-command";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
@@ -81,6 +83,8 @@ export function caseChanges(before: ReconciliationBreakQueueItem, after: Reconci
   const fields = [
     ["Status", before.status, after.status],
     ["Owner", before.assigneeDisplayName ?? before.assignedTo, after.assigneeDisplayName ?? after.assignedTo],
+    ["Team", before.team, after.team],
+    ["Follow-up due date", before.followUpDueDate, after.followUpDueDate],
     ...(varianceChanged ? [[showComponents ? "Variance components" : "Variance",
       showComponents ? describeComponents(oldComponents) : oldComponents[0].value,
       showComponents ? describeComponents(newComponents) : newComponents[0].value]] : []),
@@ -122,6 +126,8 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
   const [rootCause, setRootCause] = useState("");
   const [resolution, setResolution] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [handoff, setHandoff] = useState(() => handoffDraft());
+  const missingOwner = action === "Assign" && !assignee.trim() && !handoff.team?.trim();
   const [successor, setSuccessor] = useState("");
   const [approvalActor, setApprovalActor] = useState("");
   const [approvalReference, setApprovalReference] = useState("");
@@ -185,8 +191,11 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
   }
   const choose = useCallback((next: CaseDecision) => {
     triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setAction(next); setReason(""); setRootCause(item?.rootCauseCode ?? ""); setResolution(item?.resolutionCode ?? "");
-    setAssignee(item?.assignedTo ?? ""); setSuccessor(""); setApprovalActor(""); setApprovalReference("");
+    setAction(next); setReason(""); setRootCause(item?.rootCauseCode ?? "");
+    const posted = item?.adjustmentReview?.status === "Posted" || item?.adjustmentReview?.status === "CloseLocked";
+    setResolution(item?.resolutionCode ?? (next === "Resolve" && posted ? "LedgerAdjusted" : ""));
+    setHandoff(handoffDraft(item));
+    setAssignee(item?.assigneeId ?? item?.assignedTo ?? ""); setSuccessor(""); setApprovalActor(""); setApprovalReference("");
     setEvidenceReferences((item?.evidenceLinks ?? []).filter((value) => !isStatementHandoffMarker(value)).join(", ")); setReceipt(null); setConflict(null); setError(null);
   }, [item]);
   const acceptExternalUpdate = useCallback((updated: ReconciliationBreakQueueItem) => {
@@ -212,14 +221,16 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
     if (!recovery.pending && item?.permittedCommands?.some((entry) => entry.action === requestedDecision && entry.enabled)) choose(requestedDecision);
     onDecisionRequestHandled?.();
   }, [requestedDecision, loading, busy, item, choose, onDecisionRequestHandled, recovery.pending]);
+  const selfApproval = (action === "Waive" || action === "Supersede") && operatorId?.trim()
+    && approvalActor.trim().toLowerCase() === operatorId.trim().toLowerCase();
   async function submit(resumeCommand?: ReconciliationCaseworkCommand) {
     if (!item || busy || loading || conflict) return;
     const decision = resumeCommand?.action ?? action;
     if (!decision) return;
     if (resumeCommand) {
       if (!recovery.canResume || recovery.pending?.commandId !== resumeCommand.commandId) return;
-    } else if (!action || recovery.pending || error || !reason.trim() || item.version == null
-      || !classificationReady
+    } else if (!action || selfApproval || recovery.pending || error || !reason.trim() || item.version == null
+      || !classificationReady || missingOwner
       || !item.permittedCommands?.some((entry) => entry.action === action && entry.enabled)) return;
     const before = item;
     const requestContext = currentContext.current;
@@ -229,6 +240,7 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
       actor: "", commandId: requestId, correlationId: requestId, source: "browser-case-inspector", expectedVersion: before.version!,
       reason: reason.trim(), note: reason.trim(), rootCauseCode: rootCause.trim() || undefined,
       resolutionCode: resolution.trim() || undefined, assignee: assignee.trim() || undefined,
+      ...(decision === "Assign" ? { handoff } : {}),
       supersedingBreakId: successor.trim() || undefined, status: decision === "TransitionStatus" ? "Investigating" : undefined,
       approvalActor: approvalActor.trim() || undefined, approvalReference: approvalReference.trim() || undefined,
       evidenceLinks: evidenceReferences.split(",").map((value) => value.trim()).filter((value) => value && !isStatementHandoffMarker(value)) };
@@ -290,6 +302,8 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
   const decisions = decisionOrder.filter((name) => capabilities.some((entry) => entry.action === name));
   const primaryDecisions = decisions.filter((name) => name !== "SetRootCause" && name !== "SetResolution");
   const primary = primaryDecisions.find((name) => capabilities.find((entry) => entry.action === name)?.enabled) ?? primaryDecisions[0];
+  const showAssignment = primary !== "Assign" && decisions.includes("Assign") && !!item?.assignmentOperators;
+  const otherDecisions = decisions.filter((name) => name !== primary && !(showAssignment && name === "Assign"));
   const activeCapability = capabilities.find((entry) => entry.action === action);
   async function reviewLatest() {
     if (!caseId) return;
@@ -324,8 +338,10 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
     {item ? <div className="space-y-4">
       <header><div className="flex flex-wrap items-start justify-between gap-2"><h3 className="text-base font-semibold">{item.reason || item.strategyName}</h3><Badge>{item.status}</Badge></div>
         {item.recommendedAction ? <p className="mt-2 text-sm">{item.recommendedAction}</p> : null}
-        <dl className="mt-3 grid gap-2 sm:grid-cols-2"><Fact label="Owner" value={item.assigneeDisplayName ?? item.assignedTo ?? "Unassigned"} />
-          <Fact label="Due" value={item.slaDueAt ?? VALUE_STATE_LABELS.unavailable} /><Fact label="Version" value={String(item.version ?? VALUE_STATE_LABELS.unavailable)} /></dl></header>
+        <dl className="mt-3 grid gap-2 sm:grid-cols-2"><Fact label="Owner" value={handoffOwner(item)} />
+          <Fact label="SLA due" value={item.slaDueAt ?? VALUE_STATE_LABELS.unavailable} />
+          <Fact label="Follow-up due (UTC)" value={item.followUpDueDate ?? "No follow-up date"} />
+          <Fact label="Version" value={String(item.version ?? VALUE_STATE_LABELS.unavailable)} /></dl></header>
       <TechnicalDetails label="Case identifiers">
         <dl className="grid gap-2 sm:grid-cols-2"><Fact label="Case ID" value={item.breakId} /><Fact label="Run" value={item.runId} />
           <Fact label="Fund account" value={item.fundAccountId ?? VALUE_STATE_LABELS.unavailable} /><Fact label="Accounting period" value={item.accountingPeriodId ?? VALUE_STATE_LABELS.unavailable} /></dl>
@@ -341,31 +357,40 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
           <ValueFact label="Actual" value={actual} unit={measure?.unit} kind={measure?.kind} reason={dataReason} conditionContextId={comparisonConditionId} />
           <div><dt className="text-xs text-muted-foreground">Residual</dt><dd><CaseVariance item={item} conditionContextId={comparisonConditionId} /></dd></div>
           <ValueFact label="Tolerance" value={caseTolerance(item)} unit={measure?.unit} kind={measure?.kind} reason={dataReason} conditionContextId={comparisonConditionId} />
-        </dl><p className="mt-2 text-xs text-muted-foreground">Basis: Not recorded; the source has not identified the comparison sides or subtraction convention.</p>
+        </dl><p className="mt-2 text-xs text-muted-foreground">Basis: {measure?.comparisonBasis ?? "Not recorded. The source has not identified the comparison sides or subtraction convention."}</p>
         {item.breakExplanation?.summary ? <p className="mt-2 text-sm">{item.breakExplanation.summary}</p> : null}
         <TechnicalDetails label="Retained comparison and lineage"><ReconciliationCaseEvidence item={item} relatedRows={relatedCases}
           onOpenCase={onOpenCase} comparisonBreakId={comparisonBreakId} onComparisonChange={onComparisonChange} /></TechnicalDetails>
         </>}
       </section>
       <ReconciliationMatchCandidate item={item} />
+      {!action ? <CaseAdjustment key={`${contextKey}:${item.version}`} item={item} onUpdated={acceptExternalUpdate}
+        disabled={busy || loading || !!error || !!recovery.pending} /> : null}
       <section aria-label="Case decisions" className="space-y-3">
         {!capabilities.length ? <p role="status">Decisions unavailable: the server has not supplied permitted commands for this case and your role.</p> : null}
         <div className="flex flex-wrap items-start gap-2">{primary ? renderDecision(primary) : null}
-          {decisions.some((name) => name !== primary) ? <details><summary className="cursor-pointer rounded border border-border px-3 py-2 text-sm">Other decisions</summary><div className="mt-2 flex flex-wrap gap-2">{decisions.filter((name) => name !== primary).map(renderDecision)}</div></details> : null}</div>
+          {showAssignment ? renderDecision("Assign") : null}
+          {otherDecisions.length ? <details><summary className="cursor-pointer rounded border border-border px-3 py-2 text-sm">Other decisions</summary><div className="mt-2 flex flex-wrap gap-2">{otherDecisions.map(renderDecision)}</div></details> : null}</div>
         {action ? <form ref={formRef} aria-label={`${decisionLabels[action]} case`} className="space-y-3 rounded border border-border p-3" onSubmit={(event) => { event.preventDefault(); void submit(); }} onKeyDown={(event) => {
             if (event.key === "Escape" && !busy) { event.preventDefault(); event.stopPropagation(); closeDecision(); }
           }}><fieldset disabled={busy || loading || !!recovery.pending} className="space-y-3">
           <h4 className="font-semibold">Review {decisionLabels[action]?.toLowerCase()}</h4><p className="text-xs text-muted-foreground">Case {item.breakId} · version {item.version} · period {item.accountingPeriodId ?? "not recorded"}. The server validates the decision against this version.</p>
+          {action === "Resolve" || action === "Dismiss" ? <CaseFinancialImpact item={item} /> : null}
           {needsTaxonomy ? <>
             {needsRootCause ? <label className="block text-sm">Root cause code<Select required value={rootCause} onChange={(event) => setRootCause(event.target.value)}><option value="">Choose a root cause</option>{taxonomy?.rootCauses.filter((value) => value.isActive || value.code === item.rootCauseCode).map((value) => <option key={value.code} value={value.code}>{value.displayName}</option>)}</Select></label> : null}
             {needsResolution ? <label className="block text-sm">Resolution code<Select required value={resolution} onChange={(event) => setResolution(event.target.value)}><option value="">Choose a resolution</option>{taxonomy?.resolutionCodes.filter((value) => value.isActive || value.code === item.resolutionCode).map((value) => <option key={value.code} value={value.code}>{value.displayName}</option>)}</Select></label> : null}
             {taxonomyError ? <div role="alert"><p>{taxonomyError}</p><Button type="button" variant="outline" onClick={() => setTaxonomyRevision((value) => value + 1)}>Reload decision choices</Button></div> : !taxonomy ? <p role="status">Loading root causes and resolutions…</p> : null}
-            {needsResolution && taxonomy?.resolutionCodes.find((value) => value.code === resolution)?.requiredEvidencePrefixes?.length ? <p className="text-sm text-muted-foreground">Retained evidence required: {taxonomy.resolutionCodes.find((value) => value.code === resolution)!.requiredEvidencePrefixes!.join(", ")}. Add missing support in discussion before confirming.</p> : null}
+            {needsResolution && (resolution === "LedgerAdjusted" || resolution === "AccrualAdjusted") ?
+              <p className="text-sm text-muted-foreground">Use a posted adjusting journal linked to this case or a retained ledger event.</p>
+              : needsResolution && taxonomy?.resolutionCodes.find((value) => value.code === resolution)?.requiredEvidencePrefixes?.length ? <p className="text-sm text-muted-foreground">Retained evidence required: {taxonomy.resolutionCodes.find((value) => value.code === resolution)!.requiredEvidencePrefixes!.join(", ")}. Add missing support in discussion before confirming.</p> : null}
           </> : null}
-          {action === "Assign" || action === "TransitionStatus" ? <label className="block text-sm">Assignee<Input required value={assignee} onChange={(event) => setAssignee(event.target.value)} /></label> : null}
+          {action === "Assign" ? <ReconciliationHandoffFields item={item} relatedCases={relatedCases} assignee={assignee}
+            setAssignee={setAssignee} handoff={handoff} onChange={setHandoff} /> : null}
+          {action === "TransitionStatus" ? <label className="block text-sm">Assignee<Input required value={assignee} onChange={(event) => setAssignee(event.target.value)} /></label> : null}
           {action === "Supersede" ? <label className="block text-sm">Superseding case ID<Input required value={successor} onChange={(event) => setSuccessor(event.target.value)} /></label> : null}
           {action === "Waive" || action === "Supersede" ? <>
             <label className="block text-sm">Independent approver<Input required value={approvalActor} onChange={(event) => setApprovalActor(event.target.value)} /></label>
+            {selfApproval ? <p role="alert">Choose an independent approver. You cannot approve your own decision.</p> : null}
             <label className="block text-sm">Retained approval reference<Input required value={approvalReference} onChange={(event) => setApprovalReference(event.target.value)} /></label>
             <label className="block text-sm">Retained evidence references (comma separated)<Input required value={evidenceReferences} onChange={(event) => setEvidenceReferences(event.target.value)} /></label>
           </> : null}
@@ -379,7 +404,7 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
               ariaLabel="Changes since the reviewed case" emptyText="The record version changed; no displayed field changed." />
             <p>Review the latest case before confirming again.</p><Button type="button" variant="outline" onClick={() => void reviewLatest()}>Review latest version</Button><Button type="button" variant="ghost" onClick={closeDecision}>Discard decision</Button>
           </section> : null}
-          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy || loading || !!recovery.pending || !!error || !!conflict || !reason.trim() || !activeCapability?.enabled || !classificationReady}
+          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy || loading || !!selfApproval || !!recovery.pending || !!error || !!conflict || !reason.trim() || !activeCapability?.enabled || !classificationReady || missingOwner}
             disabledReason={!activeCapability?.enabled ? activeCapability?.disabledReason ?? "This decision is no longer permitted. Review the latest case." : undefined}>{busy ? "Recording decision…" : `Confirm ${decisionLabels[action]?.toLowerCase()}`}</Button><Button type="button" variant="ghost" disabled={busy} onClick={closeDecision}>Cancel</Button></div>
         </fieldset></form> : null}
       </section>
@@ -399,7 +424,7 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
           <Fact label="Required sign-off" value={item.requiredSignoffRole ?? VALUE_STATE_LABELS.unavailable} /><Fact label="Sign-off status" value={item.signoffStatus ?? VALUE_STATE_LABELS.unavailable} />
           <Fact label="Root cause code" value={item.rootCauseCode ?? VALUE_STATE_LABELS.unavailable} /><Fact label="Resolution code" value={item.resolutionCode ?? VALUE_STATE_LABELS.unavailable} />
           <Fact label="Decision note" value={item.resolutionNote ?? VALUE_STATE_LABELS.unavailable} /><Fact label="Ledger impact" value={item.breakExplanation?.ledgerImpact ?? VALUE_STATE_LABELS.unavailable} /></dl>
-        <ReconciliationCaseDiscussion key={item.breakId} breakId={item.breakId} onUpdated={acceptExternalUpdate} />
+        <ReconciliationCaseDiscussion key={JSON.stringify([operatorId, contextKey])} breakId={item.breakId} onUpdated={acceptExternalUpdate} relatedCases={relatedCases} />
         <BreakAuditTimeline key={`audit:${item.breakId}`} breakId={item.breakId} refreshKey={item.version} load={services.audit as BreakAuditLoader} />
       </TechnicalDetails>
     </div> : !loading ? <p role="status">This case is unavailable in the current scope.</p> : null}
