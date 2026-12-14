@@ -1,11 +1,11 @@
 {
-  "total_files": 1180,
+  "total_files": 1185,
   "orphaned_count": 348,
-  "no_heading_count": 233,
+  "no_heading_count": 237,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:b95da27f36bf8486b7ef28911ee84ec79514b17b06ca9c7610eb864c85da9908",
+  "signal_digest": "sha256:502985989801d3394bc9cc12607ff6577f1e55627369ba9dd542d9fc946aaf36",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -373,6 +373,10 @@
     "benchmarks/results/20260521_182021/results/Meridian.Benchmarks.BatchSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_182313/results/Meridian.Benchmarks.JsonSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_182521/results/Meridian.Benchmarks.JsonParsingBenchmarks-report-github.md",
+    "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-report-github.md",
+    "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-rerun-report-github.md",
+    "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-report-github.md",
+    "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-rerun-report-github.md",
     "benchmarks/results/latest-manual/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
     "benchmarks/results/reconciliation-run-projection-2026-12-14/after-report-github.md",
     "benchmarks/results/reconciliation-run-projection-2026-12-14/before-report-github.md",
@@ -1079,6 +1083,41 @@
     {
       "path": "benchmarks/results/20260521_182521/results/Meridian.Benchmarks.JsonParsingBenchmarks-report-github.md",
       "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-rerun-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-rerun-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/README.md",
+      "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
