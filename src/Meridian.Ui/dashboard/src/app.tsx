@@ -386,6 +386,14 @@ interface WorkspaceProps {
 
 function OperatorWorkspace(props: WorkspaceProps) {
   const operator = useWorkstationOperator();
+  if (operator.verificationFailed) {
+    return (
+      <main className="grid gap-3 p-4">
+        <p role="alert">Operator verification failed. Trading and workspace actions are unavailable.</p>
+        <Button type="button" className="justify-self-start" onClick={() => { void operator.verify(); }}>Retry operator verification</Button>
+      </main>
+    );
+  }
   if (!operator.ready) return <WorkspaceRouteFallback title="Checking operator session" />;
   return (
     <ActivityLogProvider key={operator.generation} storage={operator.storage}>
@@ -1160,7 +1168,7 @@ function AppShell({
                   <Route path="/records/instrument/:id" element={<InstrumentDossierScreen portfolio={portfolio} trading={trading} accounting={accounting} brokeragePortfolio={brokeragePortfolio} />} />
                   <Route path="/trading/*" element={<TradingScreen
                     key={`${operatingScopeInput.fundAccountId ?? ""}/${trading?.scopedPaperOrderIntentKey ?? ""}`}
-                    readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                    operatorRecovery={operator.orderRecovery} readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/nav" element={<NavComparisonScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />

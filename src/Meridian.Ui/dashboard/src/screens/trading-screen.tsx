@@ -113,6 +113,7 @@ import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { TextArea } from "@/components/ui/text-area";
 
 interface TradingScreenProps {
+  operatorRecovery?: Map<string, OrderSubmissionIdentity>;
   readStatus?: WorkspaceReadStatus;
   data: TradingWorkspaceResponse | null;
   fundAccountId?: string | null;
@@ -413,7 +414,7 @@ const sessionReplayStatusPanelClass = {
   danger: "border-danger/30 bg-danger/10 text-danger"
 } as const;
 
-export function TradingScreen({ data, fundAccountId, readStatus }: TradingScreenProps) {
+export function TradingScreen({ data, fundAccountId, readStatus, operatorRecovery }: TradingScreenProps) {
   const [pending] = React.useState(() => new Map<string, OrderSubmissionIdentity>());
   const crossScreenCounts = useSharedCrossScreenCounts();
   const { pathname } = useLocation();
@@ -430,7 +431,7 @@ export function TradingScreen({ data, fundAccountId, readStatus }: TradingScreen
   const scopeKey = JSON.stringify([fundAccountId, data.scopedPaperOrderIntentKey, data.brokerage.account, data.brokerage.environment]);
   return (
     <KpiProvider models={{ trading: data, crossScreenCounts }}>
-      <TradingScreenContent key={scopeKey} recovery={{ scopeKey, pending }} data={data} fundAccountId={fundAccountId} />
+      <TradingScreenContent key={scopeKey} recovery={{ scopeKey, pending: operatorRecovery ?? pending }} data={data} fundAccountId={fundAccountId} />
     </KpiProvider>
   );
 }
