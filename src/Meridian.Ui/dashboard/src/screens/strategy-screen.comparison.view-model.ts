@@ -1,6 +1,7 @@
 // Strategy run comparison (UX Phase E). Split out of strategy-screen.view-model.ts as it was touched:
 // the selection rule for compare and diff, and the overlay model for the selected runs' equity and
 // drawdown. Pure functions only; the view model owns state and requests.
+import { buildStrategyEquityPathCompareItem } from "./strategy-screen.equity-paths.view-model";
 import { parseExactDecimal } from "@/lib/exact-decimal";
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
 import { formatText } from "@/screens/strategy-screen.formatters";
@@ -234,8 +235,21 @@ export function buildRunComparisonOverlay(inputs: readonly RunCurveInput[]): Run
   };
 }
 
+/** Comparison controls can name an older run without fabricating a promotable library record. */
+export function comparisonItems(ids: readonly string[], selectedRuns: StrategyRunRecord[], rows: RunComparisonRow[]) {
+  return ids.map((id) => {
+    const run = selectedRuns.find((item) => item.id === id);
+    if (run) {
+      return { id, strategyName: run.strategyName, title: buildStrategyEquityPathCompareItem(run, selectedRuns).title };
+    }
+    const name = rows.find((row) => row.runId === id)?.strategyName?.trim();
+    const title = name ? `${name} (${id})` : id;
+    return { id, strategyName: title, title };
+  });
+}
+
 /** The selection as the controls name it, e.g. "A vs B vs C". */
-export function buildSelectionText(selectedRuns: StrategyRunRecord[]): string {
+export function buildSelectionText(selectedRuns: Pick<StrategyRunRecord, "strategyName">[]): string {
   if (selectedRuns.length === 0) {
     return "No runs selected";
   }
@@ -257,7 +271,7 @@ export function buildStrategyCommandStates({
   promoteState,
   promoteBusy
 }: {
-  selectedRuns: StrategyRunRecord[];
+  selectedRuns: Pick<StrategyRunRecord, "strategyName">[];
   hasTwoRuns: boolean;
   hasOneBacktestRun: boolean;
   busy: boolean;
@@ -347,4 +361,60 @@ export function buildStrategyCommandStates({
       busy: promoteBusy
     }
   };
+}
+
+/** Query key for a linked comparison: `/strategy/promotions?compare=run-a,run-b`. */
+export const LINKED_COMPARISON_QUERY_KEY = "compare";
+
+export function parseLinkedComparisonRunIds(
+  runIds: readonly string[]
+): { ok: true; runIds: string[] } | { ok: false; message: string } {
+  const unique = Array.from(new Set(runIds.map((id) => id.trim()).filter(Boolean)));
+  if (unique.length < 2 || unique.length > RUN_COMPARE_MAX) {
+    return { ok: false, message: `A comparison link must name two to ${RUN_COMPARE_MAX} different runs.` };
+  }
+  return { ok: true, runIds: unique };
+}
+
+/** Selection notice for a linked comparison, naming how many runs are outside the recent library. */
+export function describeLinkedComparison(runIds: readonly string[], libraryRunIds: readonly string[]): string {
+  const outside = runIds.filter((id) => !libraryRunIds.includes(id)).length;
+  return outside > 0
+    ? `Comparing ${runIds.length} runs from a link. ${outside} of them ${outside === 1 ? "is" : "are"} not among the recent runs listed here.`
+    : `Comparing ${runIds.length} runs from a link.`;
+}
+
+export function buildComparisonEvidenceText(row: RunComparisonRow): string {
+  const ledgerText = row.hasLedger ? "Ledger linked" : "Ledger missing";
+  const auditText = row.hasAuditTrail ? "Audit linked" : "Audit missing";
+  return `${ledgerText}; ${auditText}`;
+}
+
+export function formatArtifactCompleteness(completeness: RunComparisonRow["artifactCompleteness"]): string {
+  if (!completeness) {
+    return "Artifact completeness unavailable";
+  }
+
+  const ready = [
+    completeness.hasPortfolio ? "portfolio" : null,
+    completeness.hasLedger ? "ledger" : null,
+    completeness.hasCashFlow ? "cash-flow" : null,
+    completeness.hasFills ? "fills" : null,
+    completeness.hasAuditTrail ? "audit" : null
+  ].filter(Boolean);
+  const missing = [
+    completeness.hasPortfolio ? null : "portfolio",
+    completeness.hasLedger ? null : "ledger",
+    completeness.hasCashFlow ? null : "cash-flow",
+    completeness.hasFills ? null : "fills",
+    completeness.hasAuditTrail ? null : "audit"
+  ].filter(Boolean);
+
+  return `Ready ${ready.length}/5 (${ready.join(", ") || "none"}); missing ${missing.join(", ") || "none"}`;
+}
+
+export function formatCompatibilityWarnings(warnings: string[] | null | undefined): string {
+  return warnings && warnings.length > 0
+    ? warnings.join(" | ")
+    : "No compatibility warnings";
 }

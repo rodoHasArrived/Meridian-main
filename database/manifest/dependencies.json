@@ -4114,6 +4114,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenario"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenarioRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCapability"
     },
     {
@@ -4181,6 +4193,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingRequirement"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingStatus"
     },
     {
       "kind": "contract-set-member",
@@ -4264,6 +4288,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementComparison"
     },
     {
@@ -4306,6 +4336,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementFixingInventory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementJsonContext"
     },
     {
@@ -4319,6 +4355,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementScenarios"
     },
     {
       "kind": "contract-set-member",
@@ -4577,6 +4619,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualMakeWholeTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualSchedulePeriodView"
     },
     {
       "kind": "contract-set-member",
@@ -10408,7 +10456,115 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceContribution"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceDiagnostic"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFunding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFundingStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceHolding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLineStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlan"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePolicy"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePrice"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSide"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSleeveSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceUntargetedTreatment"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceWorkingOrder"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.SleeveSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetBook"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetRebalancePlanner"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetWeight"
     },
     {
       "kind": "contract-set-member",
@@ -31792,7 +31948,115 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceContribution"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceDiagnostic"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFunding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFundingStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceHolding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLineStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlan"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePolicy"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePrice"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSide"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSleeveSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceUntargetedTreatment"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceWorkingOrder"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.SleeveSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetBook"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetRebalancePlanner"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetWeight"
     },
     {
       "kind": "contract-set-member",
@@ -44601,6 +44865,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenario",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashFlowLine"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenario",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashFlowTotals"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenarioRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenarioRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCapability",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSupportLevel"
     },
@@ -44673,6 +44961,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingRequirement",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFloatingRateTerms",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFloorCapBasis"
     },
@@ -44729,6 +45023,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementAmendmentRequest",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenario"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDiagnostic"
     },
     {
       "kind": "contract-reference",
@@ -44855,6 +45161,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceReplay",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPreview"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementFixingInventory",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDiagnostic"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementFixingInventory",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingRequirement"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementFixingInventory",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateFixing"
     },
     {
       "kind": "contract-reference",
@@ -50633,6 +50957,102 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.SleeveCapitalReservationPlanRequest",
       "target": "contract:Meridian.Contracts.FundStructure.SleeveCapitalTransfer"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFunding",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFundingStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLine",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceContribution"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLine",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLineStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLine",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSide"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlan",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceDiagnostic"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlan",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFunding"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlan",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLine"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlan",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSleeveSummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceHolding"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePolicy"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePrice"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceWorkingOrder"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetBook"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePolicy",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceUntargetedTreatment"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceWorkingOrder",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSide"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.SleeveTargetBook",
+      "target": "contract:Meridian.Contracts.FundStructure.SleeveTargetWeight"
     },
     {
       "kind": "contract-reference",
@@ -82150,7 +82570,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "701bd64fc877604b421ef237d44d913896f3c3467c0b506ab759fa35d5910a8c",
+  "fingerprint": "7663073b430d2208f9d38bf9455e815c3d4d5e092023fabef13d4e3063e8598c",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86315,6 +86735,18 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenario",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenario"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenarioRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenarioRequest"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCapability",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementCapability"
@@ -86384,6 +86816,18 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeKind",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeKind"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingRequirement",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingRequirement"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementFixingStatus"
     },
     {
       "classification": "record",
@@ -86465,6 +86909,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementComparison",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementComparison"
@@ -86506,6 +86956,12 @@
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceReplayRequest"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementFixingInventory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementFixingInventory"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementJsonContext",
       "kind": "contract-type",
@@ -86522,6 +86978,12 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPreviewRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPreviewRequest"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementScenarios",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementScenarios"
     },
     {
       "classification": "record",
@@ -86780,6 +87242,12 @@
       "id": "contract:Meridian.Contracts.CashFlows.ContractualMakeWholeTerms",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.ContractualMakeWholeTerms"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualSchedulePeriodView",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualSchedulePeriodView"
     },
     {
       "classification": "request",
@@ -92608,10 +93076,118 @@
       "label": "Meridian.Contracts.FundStructure.SleeveCapitalTransfer"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceContribution",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceContribution"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceDiagnostic",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceDiagnostic"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFunding",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceFunding"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceFundingStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceFundingStatus"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceHolding",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceHolding"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLine",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceLine"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceLineStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceLineStatus"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlan",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalancePlan"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalancePlanRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePolicy",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalancePolicy"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalancePrice",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalancePrice"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSide",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceSide"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceSleeveSummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceSleeveSummary"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceUntargetedTreatment",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceUntargetedTreatment"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveRebalanceWorkingOrder",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveRebalanceWorkingOrder"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.FundStructure.SleeveSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.SleeveSummaryDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveTargetBook",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveTargetBook"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveTargetRebalancePlanner",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveTargetRebalancePlanner"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.SleeveTargetWeight",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.SleeveTargetWeight"
     },
     {
       "classification": "dto",
@@ -120711,11 +121287,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5065,
-    "contract_set_memberships": 6737,
-    "edges": 13651,
+    "contract_references": 5091,
+    "contract_set_memberships": 6781,
+    "edges": 13721,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6689
+    "nodes": 6715
   }
 }

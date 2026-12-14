@@ -10,6 +10,7 @@ import {
   workstationRunReviewPacketEndpoint
 } from "@/lib/workstation-endpoints";
 import type { StrategyRunRecord, StrategyRunReviewPacket } from "@/types";
+import { LINKED_COMPARISON_QUERY_KEY } from "@/screens/strategy-screen.view-model";
 
 export function useRunReviewNavigation(
   search: string,
@@ -38,6 +39,28 @@ export function useRunReviewNavigation(
     openedDeepLink.current = { runId: requestedRunId, accountId: requestedEvidenceAccount };
     openRunDetailById(requestedRunId, requestedEvidenceAccount);
   }, [requestedRunId, requestedEvidenceAccount, showRuns, openRunDetailById, runs]);
+}
+
+/**
+ * Applies a `?compare=run-a,run-b` link once per distinct value on the promotion view. The runs may
+ * be older than the recent runs the library lists; comparing only reads retained evidence.
+ */
+export function useRunComparisonNavigation(
+  search: string,
+  showRuns: boolean,
+  compareLinkedRuns: (runIds: readonly string[]) => Promise<void> | void
+) {
+  const requested = new URLSearchParams(search).get(LINKED_COMPARISON_QUERY_KEY)?.trim() ?? "";
+  // Held in a ref so a refreshed run library (a new callback identity) does not compare again.
+  const compare = useRef(compareLinkedRuns);
+  compare.current = compareLinkedRuns;
+
+  useEffect(() => {
+    if (!showRuns || !requested) return;
+    void compare.current(requested.split(","));
+    // The view model invalidates in-flight reads when this effect is torn down (unmount, or
+    // StrictMode's dev remount), so the comparison is issued again on the next run of the effect.
+  }, [requested, showRuns]);
 }
 
 export function RunReviewSourceList({ packet }: { packet: StrategyRunReviewPacket }) {
