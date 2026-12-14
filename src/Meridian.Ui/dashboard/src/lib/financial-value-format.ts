@@ -12,14 +12,24 @@ function money(text: string, currency?: string | null): string {
 }
 
 /** The caller identifies the dimension. Absent currency on an amount never implies a quantity. */
-export function formatFinancialValue(input: unknown, kind: "money" | "quantity"): string {
+export function formatFinancialValue(
+  input: unknown,
+  kind: "money" | "quantity",
+  { quantityUnit, signed = false, separateCaption = false }: { quantityUnit?: string; signed?: boolean; separateCaption?: boolean } = {}
+): string {
   if (input == null) return "Unavailable";
   if (!isFinancialValue(input)) return "Invalid financial evidence";
   if (input.exactValue == null) {
     return input.unavailableReason ? `Unavailable · ${input.unavailableReason}` : "Unavailable";
   }
 
-  const parts = [kind === "money" ? money(input.exactValue, input.currency) : formatExactDecimal(input.exactValue)];
+  const positive = !input.exactValue.startsWith("-") && /[1-9]/.test(input.exactValue);
+  const value = kind === "money"
+    ? money(input.exactValue, input.currency)
+    : [formatExactDecimal(input.exactValue), quantityUnit].filter(Boolean).join(" ");
+  const parts = [signed && positive ? `+${value}` : value];
+  // Headline cards render coverage and observation in a separate accessible caption.
+  if (separateCaption) return parts[0];
   if (input.coveredCount != null && input.totalCount != null && input.coveredCount < input.totalCount) {
     parts.push(`${input.coveredCount} of ${input.totalCount} covered`);
   }

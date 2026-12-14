@@ -29,6 +29,66 @@ namespace Meridian.Tests.Ui;
 public sealed class BrokeragePortfolioSyncServiceTests
 {
     [Fact]
+    public async Task GetHouseholdAsync_PreservesInstrumentUnitsAndExactAmountsAcrossCurrencies()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = new DateTimeOffset(2026, 11, 30, 21, 0, 0, TimeSpan.Zero);
+            var adapter = Substitute.For<IBrokeragePortfolioSync>();
+            adapter.ProviderId.Returns("alpaca");
+            var (service, services) = CreateService(root, adapter, new ThrowingActivityAdapter("alpaca", "activity unavailable"),
+                includeSecurityLookup: false, timeProvider: new FixedTimeProvider(now));
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+
+            foreach (var currency in new[] { "USD", "EUR" })
+            {
+                var id = Guid.NewGuid();
+                var external = $"TEST-{currency}";
+                await accounts.CreateAccountAsync(new CreateAccountRequest(id, AccountTypeDto.Brokerage, external,
+                    "Synthetic brokerage", currency, now.AddDays(-1), "tests"));
+                var snapshot = new BrokeragePortfolioSnapshotDto(
+                    new BrokerageExternalAccountDto("alpaca", external, external, "active", currency, now),
+                    new BrokerageBalanceSnapshotDto(currency == "EUR" ? -12500.75m : 0m, 20000m, 0m, currency),
+                    currency == "USD" ?
+                    [
+                        new BrokeragePositionSnapshotDto("EQUITY", 10.125m, 2m, 2m, 20.25m, 0m, "us_equity", Currency: "USD"),
+                        new BrokeragePositionSnapshotDto("OPTION", 2m, 4m, 4.25m, 850m, 50m, "us_option", Currency: "USD")
+                        {
+                            ValuationBasis = BrokeragePositionValuationBasis.ProviderReported
+                        },
+                        new BrokeragePositionSnapshotDto("OTHER", 1m, 10m, 10m, 10m, 0m, "unknown")
+                    ] : [],
+                    now, IsComplete: true);
+                adapter.GetPortfolioSnapshotAsync(external, Arg.Any<CancellationToken>()).Returns(snapshot);
+                await service.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", external, "tests"));
+            }
+
+            var household = await service.GetHouseholdAsync("alpaca",
+                (ids, _) => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet()));
+            var equity = household.Positions.Single(p => p.Symbol == "EQUITY");
+            equity.QuantityUnit.Should().Be("shares");
+            equity.QuantityValue!.ExactValue.Should().Be("10.125");
+            var option = household.Positions.Single(p => p.Symbol == "OPTION");
+            option.QuantityUnit.Should().Be("contracts");
+            option.QuantityValue!.ExactValue.Should().Be("2");
+            option.MarketValueAmount!.ExactValue.Should().Be("850", "the provider already valued the contracts");
+            var unknown = household.Positions.Single(p => p.Symbol == "OTHER");
+            unknown.QuantityUnit.Should().BeNull();
+            unknown.AverageEntryPriceValue!.Currency.Should().BeNull();
+            unknown.MarketValueAmount!.ExactValue.Should().BeNull("an undeclared valuation basis establishes no market value");
+            household.CurrencyTotals.Select(t => t.Currency).Should().Equal("EUR", "USD");
+            household.CurrencyTotals[0].CashValue!.ExactValue.Should().Be("-12500.75");
+            household.CurrencyTotals[1].CashValue!.ExactValue.Should().Be("0");
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task AmountPassport_RetainsTheExactBrokerObservationAndItsSuccessor()
     {
         var root = CreateTempRoot();

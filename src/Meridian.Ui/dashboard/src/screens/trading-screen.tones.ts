@@ -22,7 +22,8 @@ export const dataToneClass: Record<TradingDataTone, string> = {
 export const riskTone: Record<TradingWorkspaceResponse["risk"]["state"], string> = {
   Healthy: "text-success",
   Observe: "text-warning",
-  Constrained: "text-danger"
+  Constrained: "text-danger",
+  Unavailable: "text-muted-foreground"
 };
 
 export const wiringTone: Record<TradingWorkspaceResponse["brokerage"]["connection"], string> = {

@@ -5,7 +5,7 @@ import { DataQualityWatch } from "@/features/data-quality-watch/data-quality-wat
 import { PortfolioScreen } from "@/screens/portfolio-screen";
 import { buildPortfolioScreenViewModel } from "@/screens/portfolio-screen.view-model";
 import { buildStrategyRunLibraryState } from "@/screens/strategy-screen.view-model";
-import { mixedCurrencyAccounts } from "@/test/financial-integrity-fixtures";
+import { mixedCurrencyAccounts, mixedCurrencyTotals } from "@/test/financial-integrity-fixtures";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { installScenario } from "@/test/scenarios";
 
@@ -40,7 +40,7 @@ describe("0.03 · Exposure across two large positions", () => {
     expect(headline).not.toBe("$26");
   });
 
-  it.fails("shows the authoritative total for $1,250,000 plus $25,000", () => {
+  it("shows the authoritative total for $1,250,000 plus $25,000", () => {
     expect(headline).toBe("$1,275,000.00");
   });
 });
@@ -51,29 +51,21 @@ describe("0.04 · Household without FX evidence", () => {
     brokeragePortfolio: {
       providerId: "synthetic", asOf: "2026-11-30T21:00:00Z", accounts: mixedCurrencyAccounts,
       positions: [], warnings: [],
-      currencyTotals: [
-        { currency: "EUR", cash: -12500.75, equity: 10000, accountCount: 1 },
-        { currency: "USD", cash: 0, equity: 25000, accountCount: 1 }
-      ]
+      currencyTotals: mixedCurrencyTotals
     }
   });
 
   it("preserves separate balances without an unsupported mixed-currency equity total", () => {
     const balances = portfolio.selectedBrokerageAccount.fields.map(field => field.value);
-    expect(balances).toContain("10,000 EUR · 25,000 USD");
+    expect(balances).toContain("10,000.00 EUR · $25,000.00");
+    expect(balances).toContain("-12,500.75 EUR · $0.00");
     expect(balances).not.toContainEqual(expect.stringMatching(/35,?000/));
   });
 
-  it("retains the euro denomination and sign in both cash labels", () => {
+  it("retains the euro overdraft to the cent in both cash labels", () => {
     const account = portfolio.brokerageAccountRows[1];
-    expect(account.cash).toMatch(/^(?:-|−)€[\d,.]+$/);
+    expect(account.cash).toBe("-12,500.75 EUR");
     expect(account.ariaLabel).toContain(account.cash);
-  });
-
-  it.fails("retains the euro overdraft to the cent in both cash labels", () => {
-    const account = portfolio.brokerageAccountRows[1];
-    const overdraft = expect.stringMatching(/(?=.*(?:€|EUR))(?=.*[-−]).*12,500\.75/);
-    expect([account.cash, account.ariaLabel]).toEqual([overdraft, overdraft]);
   });
 });
 

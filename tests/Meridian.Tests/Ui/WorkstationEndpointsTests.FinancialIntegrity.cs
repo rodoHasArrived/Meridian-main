@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
@@ -29,12 +30,24 @@ public sealed partial class WorkstationEndpointsTests
         var summary = await client.GetFromJsonAsync<WorkstationPortfolioSummaryPayload>(
             UiApiRoutes.WorkstationPortfolioSummary, ServerJsonOptions);
 
-        // The exact exposure is 1,275,000. Neither the rounded headline nor the two
-        // abbreviated display strings are valid inputs to a client-side calculation.
+        // This book reports exact amounts but does not declare a currency.
         portfolio!.Positions.Should().HaveCount(2);
-        portfolio.Positions.Single(p => p.Symbol == "AAPL").Exposure.Should().Be("+$1.25M");
-        portfolio.Positions.Single(p => p.Symbol == "MSFT").Exposure.Should().Be("+$25K");
-        portfolio.Positions.Should().OnlyContain(p => p.UnrealizedPnl == "+$0");
+        portfolio.Positions.Single(p => p.Symbol == "AAPL").Exposure.Should().Be("1,250,000 · Currency unavailable");
+        portfolio.Positions.Single(p => p.Symbol == "MSFT").Exposure.Should().Be("25,000 · Currency unavailable");
+        portfolio.Positions.Should().OnlyContain(p => p.UnrealizedPnl == "0 · Currency unavailable");
+        var exposure = PortfolioMetric(portfolio, "portfolio-total-exposure");
+        exposure.Availability.Should().Be(WorkstationFinancialAvailability.Complete);
+        exposure.ObservedAtUtc.Should().Be(IntegrityClose);
+        exposure.CoveredCount.Should().Be(2);
+        exposure.TotalCount.Should().Be(2);
+        PortfolioAmount(exposure).Should().Be(1_275_000m);
+        PortfolioAmount(PortfolioMetric(portfolio, "portfolio-net-exposure")).Should().Be(1_275_000m);
+        PortfolioAmount(PortfolioMetric(portfolio, "portfolio-unrealized-pnl")).Should().Be(0m);
+        PortfolioAmount(PortfolioMetric(portfolio, "portfolio-value")).Should().Be(250_000m);
+        PortfolioAmount(PortfolioMetric(portfolio, "portfolio-open-positions")).Should().Be(2m);
+        summary!.ConsolidatedCards.Single(c => c.Id == "portfolio-exposure").FinancialValue.Should().Be(exposure);
+        summary.ConsolidatedCards.Single(c => c.Id == "portfolio-net-exposure").FinancialValue
+            .Should().Be(PortfolioMetric(portfolio, "portfolio-net-exposure"));
         summary!.ConsolidatedCards.Single(c => c.Id == "portfolio-exposure").Value
             .Should().Be(portfolio.Risk.GrossExposure);
         summary.ConsolidatedCards.Single(c => c.Id == "portfolio-cash").FinancialValue!
@@ -70,17 +83,17 @@ public sealed partial class WorkstationEndpointsTests
         using var client = app.GetTestClient();
         var summary = await client.GetFromJsonAsync<WorkstationPortfolioSummaryPayload>(
             UiApiRoutes.WorkstationPortfolioSummary + query, ServerJsonOptions);
-        var row = summary!.Positions.Single();
-        var cash = summary.ConsolidatedCards.Single(c => c.Id == "portfolio-cash").FinancialValue!;
+        var cash = summary!.ConsolidatedCards.Single(c => c.Id == "portfolio-cash").FinancialValue!;
         if (multipleAccounts || query.Length > 0)
         {
-            row.QuantityValue.Should().BeNull();
-            row.ContractMultiplierValue.Should().BeNull();
+            summary.Positions.Should().BeEmpty("an unsupported scope cannot fall back to the entire account population");
+            summary.Risk.GrossExposure.Should().Be("—");
             cash.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
             cash.ExactValue.Should().BeNull();
         }
         else
         {
+            var row = summary.Positions.Single();
             row.QuantityValue!.ExactValue.Should().Be("2");
             row.ContractMultiplierValue!.ExactValue.Should().Be("100");
             cash.Availability.Should().Be(WorkstationFinancialAvailability.Complete);
@@ -109,6 +122,7 @@ public sealed partial class WorkstationEndpointsTests
         await using var app = await CreateAppAsync(services =>
         {
             services.AddSingleton<IPortfolioState>(paper);
+            services.AddSingleton<TimeProvider>(new IntegrityClock(0));
             services.AddSingleton(ClosingQuotes(("ESZ6", 6_010m)));
         }, currentUserPermissions: UserPermission.ViewTrades);
         using var client = app.GetTestClient();
@@ -145,6 +159,18 @@ public sealed partial class WorkstationEndpointsTests
         unpriced.UnrealizedPnlExact.Should().Be("-12500.75");
         unpriced.MarkPriceExact.Should().BeNull();
         unpriced.ExposureExact.Should().BeNull();
+        var gross = PortfolioMetric(portfolio, "portfolio-total-exposure");
+        gross.Availability.Should().Be(WorkstationFinancialAvailability.Partial);
+        gross.CoveredCount.Should().Be(2);
+        gross.TotalCount.Should().Be(3);
+        PortfolioAmount(gross).Should().Be(1_275_000m, "the missing price cannot be replaced by cost");
+        var pnl = PortfolioMetric(portfolio, "portfolio-unrealized-pnl");
+        pnl.Availability.Should().Be(WorkstationFinancialAvailability.Complete);
+        pnl.CoveredCount.Should().Be(3);
+        pnl.TotalCount.Should().Be(3);
+        PortfolioAmount(pnl).Should().Be(-12_500.75m);
+        PortfolioAmount(PortfolioMetric(portfolio, "portfolio-net-pnl")).Should().Be(-12_500.75m);
+        portfolio.Risk.Summary.Should().Contain("unmarked positions at cost");
     }
 
     [Fact]
@@ -156,6 +182,7 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton<IPortfolioState>(new LiveMarkTestPortfolioState(
                 new ExecutionPosition("NVDA", 10, 8m, 0m, 0m) { ExactQuantity = 10.125m },
                 new ExecutionPosition(option, -2, 2m, -200m, 0m) { ContractMultiplier = 100m }));
+            services.AddSingleton<TimeProvider>(new IntegrityClock(0));
             services.AddSingleton(ClosingQuotes(("NVDA", 8m), (option, 3m)));
         }, currentUserPermissions: UserPermission.ViewTrades);
         using var client = app.GetTestClient();
@@ -175,22 +202,26 @@ public sealed partial class WorkstationEndpointsTests
             shortOption.ContractMultiplierValue!.ExactValue.Should().Be("100");
         }
 
-        portfolio.Risk.GrossExposure.Should().Be("+$681");
-        portfolio.Risk.NetExposure.Should().Be("-$519");
+        PortfolioAmount(PortfolioMetric(portfolio, "portfolio-total-exposure")).Should().Be(681m);
+        PortfolioAmount(PortfolioMetric(portfolio, "portfolio-net-exposure")).Should().Be(-519m);
+        PortfolioAmount(PortfolioMetric(portfolio, "portfolio-unrealized-pnl")).Should().Be(-200m);
+        portfolio.Risk.GrossExposure.Should().Be("681 · Currency unavailable");
+        portfolio.Risk.NetExposure.Should().Be("-519 · Currency unavailable");
+        trading.PositionsAvailable.Should().BeTrue();
         var equity = trading.Positions.Single(p => p.Symbol == "NVDA");
         equity.Quantity.Should().Be("10.125");
-        equity.Exposure.Should().Be("+$81");
+        equity.Exposure.Should().Be("81 · Currency unavailable");
         var written = trading.Positions.Single(p => p.Symbol == option);
         written.Side.Should().Be("Short");
-        written.Exposure.Should().Be("+$600");
-        written.UnrealizedPnl.Should().Be("-$200");
-        trading.Risk.GrossExposure.Should().Be("+$681");
-        trading.Risk.NetExposure.Should().Be("-$519");
+        written.Exposure.Should().Be("600 · Currency unavailable");
+        written.UnrealizedPnl.Should().Be("-200 · Currency unavailable");
+        trading.Risk.GrossExposure.Should().Be("681 · Currency unavailable");
+        trading.Risk.NetExposure.Should().Be("-519 · Currency unavailable");
     }
 
     [Theory]
     [InlineData(false, "—", null, WorkstationFinancialAvailability.Unavailable)]
-    [InlineData(true, "+$0", "100000", WorkstationFinancialAvailability.Complete)]
+    [InlineData(true, "0 · Currency unavailable", "100000", WorkstationFinancialAvailability.Complete)]
     public async Task FinancialIntegrity_EmptyHoldings_DistinguishesMissingPortfolioFromVerifiedZero(
         bool portfolioAvailable, string expectedExposure, string? expectedCash, WorkstationFinancialAvailability availability)
     {
@@ -210,6 +241,31 @@ public sealed partial class WorkstationEndpointsTests
         cash!.Availability.Should().Be(availability);
         cash.ExactValue.Should().Be(expectedCash);
         cash.Currency.Should().BeNull("the paper portfolio supplies no currency");
+        foreach (var id in new[] { "portfolio-open-positions", "portfolio-total-exposure", "portfolio-unrealized-pnl" })
+        {
+            var metric = PortfolioMetric(portfolio, id);
+            metric.Availability.Should().Be(availability);
+            metric.ExactValue.Should().Be(portfolioAvailable ? "0" : null);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FinancialIntegrity_TradingPositions_DistinguishesVerifiedEmptyBookFromMissingBook(bool available)
+    {
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterRunReadServices(services);
+            if (available)
+                services.AddSingleton<IPortfolioState>(new LiveMarkTestPortfolioState());
+        }, currentUserPermissions: UserPermission.ViewTrades);
+        using var client = app.GetTestClient();
+
+        using var trading = await ReadJsonAsync(client, UiApiRoutes.WorkstationTrading);
+
+        trading.RootElement.GetProperty("positions").GetArrayLength().Should().Be(0);
+        trading.RootElement.GetProperty("positionsAvailable").GetBoolean().Should().Be(available);
     }
 
     [Theory]
@@ -229,8 +285,126 @@ public sealed partial class WorkstationEndpointsTests
         (await response.Content.ReadAsStringAsync()).Should().NotContain("AAPL");
     }
 
-    private static void RegisterClosingPortfolio(IServiceCollection services, bool includeUnpriced = false)
+    [Theory]
+    [InlineData("?fundAccountId=unknown")]
+    [InlineData("?fundAccountId=11111111-1111-1111-1111-111111111111")]
+    [InlineData("?fundAccountId=all&fundAccountId=unknown")]
+    [InlineData("?strategyId=unknown")]
+    [InlineData("?entity=unrelated")]
+    [InlineData("?asOf=2020-01-01")]
+    public async Task FinancialIntegrity_UnsupportedScope_NeverReturnsUnfilteredRowsOrBalances(string query)
     {
+        await using var app = await CreateAppAsync(
+            services => RegisterClosingPortfolio(services), currentUserPermissions: UserPermission.ViewTrades);
+        using var client = app.GetTestClient();
+
+        foreach (var route in new[] { UiApiRoutes.WorkstationPortfolio, UiApiRoutes.WorkstationPortfolioSummary })
+        {
+            using var response = await ReadJsonAsync(client, route + query);
+            var data = response.RootElement;
+            data.GetProperty("positions").GetArrayLength().Should().Be(0);
+            data.GetProperty("risk").GetProperty("grossExposure").GetString().Should().Be("—");
+            var cards = data.GetProperty(route == UiApiRoutes.WorkstationPortfolio ? "metrics" : "consolidatedCards");
+            foreach (var item in cards.EnumerateArray().Where(m => m.GetProperty("id").GetString() != "portfolio-runs"))
+            {
+                item.GetProperty("value").GetString().Should().Be("—");
+                item.GetProperty("financialValue").GetProperty("availability").GetString().Should().Be("Unavailable");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task FinancialIntegrity_WholeBookSummary_RecognizesExplicitReportingScopeAndDeclaredCurrency()
+    {
+        var ledger = new Meridian.Ledger.Ledger(Meridian.Ledger.LedgerPolicy.Trading("EUR"));
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton<IPortfolioState>(new PaperTradingPortfolio(9_007_199_254_740_993.01m, ledger)),
+            currentUserPermissions: UserPermission.ViewTrades);
+        using var client = app.GetTestClient();
+        var summary = await client.GetFromJsonAsync<WorkstationPortfolioSummaryPayload>(
+            UiApiRoutes.WorkstationPortfolioSummary + "?fundAccountId=all&strategyId=all&entity=portfolio", ServerJsonOptions);
+
+        var cash = summary!.ConsolidatedCards.Single(c => c.Id == "portfolio-cash");
+        cash.FinancialValue!.ExactValue.Should().Be("9007199254740993.01");
+        cash.FinancialValue.Currency.Should().Be("EUR");
+        cash.Value.Should().NotContain("$");
+    }
+
+    [Fact]
+    public async Task FinancialIntegrity_StaleMarks_PreserveObservationAndDoNotCertifyCurrentCoverage()
+    {
+        await using var app = await CreateAppAsync(
+            services => RegisterClosingPortfolio(services, daysLater: 10), currentUserPermissions: UserPermission.ViewTrades);
+        using var client = app.GetTestClient();
+        var portfolio = await client.GetFromJsonAsync<WorkstationPortfolioPayload>(
+            UiApiRoutes.WorkstationPortfolio, ServerJsonOptions);
+        var gross = PortfolioMetric(portfolio!, "portfolio-total-exposure");
+        gross.Availability.Should().Be(WorkstationFinancialAvailability.Stale);
+        gross.ObservedAtUtc.Should().Be(IntegrityClose);
+        PortfolioAmount(gross).Should().Be(1_275_000m);
+        var summary = await client.GetFromJsonAsync<WorkstationPortfolioSummaryPayload>(
+            UiApiRoutes.WorkstationPortfolioSummary, ServerJsonOptions);
+        summary!.Telemetry.IsStale.Should().BeTrue();
+        summary.Telemetry.StaleReason.Should().Be("stale-valuation");
+        PortfolioMetric(portfolio!, "portfolio-cash").Availability.Should().Be(WorkstationFinancialAvailability.Complete);
+    }
+
+    [Theory]
+    [InlineData(-86400)]
+    [InlineData(-1)]
+    public async Task FinancialIntegrity_FutureMarks_DoNotEstablishExposure(int secondsAfterClose)
+    {
+        await using var app = await CreateAppAsync(
+            services => RegisterClosingPortfolio(services, secondsLater: secondsAfterClose),
+            currentUserPermissions: UserPermission.ViewTrades);
+        using var client = app.GetTestClient();
+        var portfolio = await client.GetFromJsonAsync<WorkstationPortfolioPayload>(
+            UiApiRoutes.WorkstationPortfolio, ServerJsonOptions);
+        var gross = PortfolioMetric(portfolio!, "portfolio-total-exposure");
+        gross.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+        gross.ExactValue.Should().BeNull();
+        gross.CoveredCount.Should().Be(0);
+        gross.TotalCount.Should().Be(2);
+        portfolio!.Positions.Should().OnlyContain(p => p.MarkPriceExact == null);
+    }
+
+    [Fact]
+    public async Task FinancialIntegrity_NoMarks_WithholdsExposureAndKeepsRetainedRealizedAndUnrealizedPnl()
+    {
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton<IPortfolioState>(new LiveMarkTestPortfolioState(
+                new ExecutionPosition("AAPL", 10, 125m, -21.25m, 50.50m))),
+            currentUserPermissions: UserPermission.ViewTrades);
+        using var client = app.GetTestClient();
+        var portfolio = await client.GetFromJsonAsync<WorkstationPortfolioPayload>(
+            UiApiRoutes.WorkstationPortfolio, ServerJsonOptions);
+        var gross = PortfolioMetric(portfolio!, "portfolio-total-exposure");
+        gross.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+        gross.ExactValue.Should().BeNull();
+        gross.CoveredCount.Should().Be(0);
+        gross.TotalCount.Should().Be(1);
+        PortfolioAmount(PortfolioMetric(portfolio!, "portfolio-realized-pnl")).Should().Be(50.50m);
+        PortfolioAmount(PortfolioMetric(portfolio!, "portfolio-unrealized-pnl")).Should().Be(-21.25m);
+        PortfolioAmount(PortfolioMetric(portfolio!, "portfolio-net-pnl")).Should().Be(29.25m);
+    }
+
+    private static WorkstationFinancialValueDto PortfolioMetric(WorkstationPortfolioPayload payload, string id) =>
+        payload.Metrics.Single(c => c.Id == id).FinancialValue!;
+
+    private static decimal PortfolioAmount(WorkstationFinancialValueDto evidence) =>
+        decimal.Parse(evidence.ExactValue!, CultureInfo.InvariantCulture);
+
+    private static readonly DateTimeOffset IntegrityClose = new(2026, 11, 30, 21, 0, 0, TimeSpan.Zero);
+
+    private sealed class IntegrityClock(int daysLater, int secondsLater = 0) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => IntegrityClose.AddDays(daysLater).AddSeconds(secondsLater);
+    }
+
+    private static void RegisterClosingPortfolio(
+        IServiceCollection services, bool includeUnpriced = false, int daysLater = 0, int secondsLater = 0)
+    {
+        services.AddSingleton<TimeProvider>(new IntegrityClock(daysLater, secondsLater));
         var positions = new List<ExecutionPosition>
         {
             new("AAPL", 10_000, 125m, 0m, 0m),
@@ -246,11 +420,10 @@ public sealed partial class WorkstationEndpointsTests
     private static QuoteCollector ClosingQuotes(params (string Symbol, decimal Mid)[] quotes)
     {
         var collector = new QuoteCollector(new TestMarketEventPublisher());
-        var close = new DateTimeOffset(2026, 11, 30, 21, 0, 0, TimeSpan.Zero);
         foreach (var (symbol, mid) in quotes)
         {
             collector.OnQuote(new MarketQuoteUpdate(
-                close, symbol, mid - 0.01m, 100, mid + 0.01m, 100, Source: "TEST"));
+                IntegrityClose, symbol, mid - 0.01m, 100, mid + 0.01m, 100, Source: "TEST"));
         }
 
         return collector;

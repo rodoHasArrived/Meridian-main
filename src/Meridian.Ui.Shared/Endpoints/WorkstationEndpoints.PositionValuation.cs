@@ -1,6 +1,8 @@
 using System.Globalization;
 using Meridian.Contracts.Workstation;
+using Meridian.Domain.Collectors;
 using Meridian.Execution.Sdk;
+using Meridian.Ledger;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -31,45 +33,111 @@ public static partial class WorkstationEndpoints
         Constrained
     }
 
-    /// <summary>
-    /// Builds one position row. A positive <paramref name="mark"/> drives the mark, unrealized
-    /// P&amp;L and exposure; without one the row keeps the position's own unrealized P&amp;L and shows
-    /// no mark or exposure rather than presenting cost as a price.
-    /// </summary>
-    /// <remarks>
-    /// <paramref name="mark"/> is a market quote in the position's <see cref="IPosition.MarkQuotation"/>,
-    /// while <see cref="IPosition.AverageCostBasis"/> is money per unit of quantity. The two are put on
-    /// one basis before they are subtracted or multiplied by quantity, and both price columns are shown
-    /// in the market quotation: a face-value bond reads "98.50" against "98.60", not "0.99" against
-    /// "98.60" with $9.76m of phantom unrealized P&amp;L.
-    /// </remarks>
+    /// <summary>Retain the price and its source timestamp from the same collector read.</summary>
+    internal static (decimal? Price, DateTimeOffset? ObservedAtUtc) ResolveObservedMark(
+        string symbol, QuoteCollector? quotes, TradeDataCollector? trades)
+    {
+        if (string.IsNullOrWhiteSpace(symbol))
+            return (null, null);
+
+        if (quotes is not null && quotes.TryGet(symbol, out var quote) && quote is not null)
+        {
+            // A crossed market has no midpoint and is not a one-sided quote.
+            decimal? price = quote.MidPrice is > 0m ? quote.MidPrice
+                : quote.BidPrice == 0m && quote.AskPrice > 0m ? quote.AskPrice
+                : quote.AskPrice == 0m && quote.BidPrice > 0m ? quote.BidPrice
+                : null;
+            if (price.HasValue)
+                return (price, ObservationTime(quote.Timestamp));
+        }
+
+        if (trades?.GetRecentTrades(symbol, 1) is [{ Price: > 0m } trade])
+            return (trade.Price, ObservationTime(trade.Timestamp));
+
+        return (null, null);
+    }
+
+    private static DateTimeOffset? ObservationTime(DateTimeOffset timestamp) =>
+        timestamp == default ? null : timestamp.ToUniversalTime();
+
+    /// <summary>Unrounded values for summary metrics from the same observation used for the row.</summary>
+    internal sealed record ValuedHolding(
+        WorkstationTradingPositionRow Row,
+        decimal? MarketValue,
+        decimal? UnrealizedPnl,
+        DateTimeOffset? ObservedAtUtc);
+
     internal static WorkstationTradingPositionRow BuildTradingPositionRow(
-        IPosition position, decimal? mark, bool includeExact = false)
+        IPosition position, decimal? mark, bool includeExact = false) =>
+        ValueHolding(position, mark, includeExact, observedAtUtc: null, asOf: null).Row;
+
+    /// <summary>
+    /// Value a signed holding in its market quotation. A face-value bond quoted at 98.60
+    /// is worth 0.986 per unit of face. Without a mark only retained P&amp;L is available.
+    /// </summary>
+    internal static ValuedHolding ValueHolding(
+        IPosition position, decimal? mark, bool includeExact, DateTimeOffset? observedAtUtc, DateOnly? asOf,
+        string? currency = null, string? financialAccountId = null, DailyPortfolioPriceConfidence? confidence = null,
+        bool hasRetainedPnl = true)
     {
         var quotation = position.MarkQuotation;
-        var hasMark = mark is > 0m;
-        var unitMark = hasMark ? PositionPriceQuotations.ToUnitPrice(mark!.Value, quotation) : position.AverageCostBasis;
-        var liveUnrealized = (unitMark - position.AverageCostBasis) * position.ExactQuantity * position.ContractMultiplier;
-        var liveExposure = Math.Abs(position.ExactQuantity * unitMark * position.ContractMultiplier);
-        var unrealized = hasMark ? liveUnrealized : position.UnrealizedPnl;
+        var quantity = position.ExactQuantity;
+        var multiplier = position.ContractMultiplier;
         var averageQuote = PositionPriceQuotations.ToQuote(position.AverageCostBasis, quotation);
+        decimal? marketValue = null;
+        decimal? unrealized;
+        var price = mark is > 0m ? mark : null;
+        if (price.HasValue)
+        {
+            var unitMark = PositionPriceQuotations.ToUnitPrice(price.Value, quotation);
+            marketValue = quantity * unitMark * multiplier;
+            unrealized = (unitMark - position.AverageCostBasis) * quantity * multiplier;
+        }
+        else
+        {
+            unrealized = hasRetainedPnl ? position.UnrealizedPnl : null;
+        }
 
-        return new WorkstationTradingPositionRow(
+        var code = includeExact && CurrencyCodeCatalog.TryNormalizeRecognized(currency, out var normalized)
+            ? normalized : null;
+        var observation = price.HasValue && observedAtUtc is { } observed ? ObservationTime(observed) : null;
+        // Collector timestamps locate a quote or trade, but carry no confidence assessment.
+        // A broker sync timestamp must never stand in for the observation of its price.
+        var freshness = price.HasValue && asOf.HasValue
+            ? ValuationFreshnessPolicy.Default.Assess(position.Symbol, null, includeExact ? financialAccountId : null,
+                asOf.Value, observation is { } instant ? DateOnly.FromDateTime(instant.UtcDateTime) : null,
+                confidence, price)
+            : null;
+
+        var row = new WorkstationTradingPositionRow(
             PositionKey: position.Symbol,
             Symbol: position.Symbol,
-            Side: position.ExactQuantity >= 0 ? "Long" : "Short",
-            Quantity: Math.Abs(position.ExactQuantity).ToString(CultureInfo.InvariantCulture),
+            Side: quantity >= 0 ? "Long" : "Short",
+            Quantity: Math.Abs(quantity).ToString(CultureInfo.InvariantCulture),
             AveragePrice: averageQuote.ToString("F2", CultureInfo.InvariantCulture),
-            MarkPrice: hasMark ? mark!.Value.ToString("F2", CultureInfo.InvariantCulture) : "—",
+            MarkPrice: price?.ToString("F2", CultureInfo.InvariantCulture) ?? "—",
             DayPnl: "—",
-            UnrealizedPnl: FormatCurrency(unrealized),
-            Exposure: hasMark ? FormatCurrency(liveExposure) : "—",
+            UnrealizedPnl: unrealized is { } pnl ? FormatHoldingMoney(pnl, code) : "—",
+            Exposure: marketValue is { } value ? FormatHoldingMoney(Math.Abs(value), code) : "—",
+            MarkFreshness: freshness,
+            MarketValue: includeExact ? marketValue?.ToString(CultureInfo.InvariantCulture) : null,
+            Currency: code,
             AveragePriceExact: averageQuote.ToString(CultureInfo.InvariantCulture),
-            MarkPriceExact: hasMark ? mark!.Value.ToString(CultureInfo.InvariantCulture) : null,
-            UnrealizedPnlExact: unrealized.ToString(CultureInfo.InvariantCulture),
-            ExposureExact: hasMark ? liveExposure.ToString(CultureInfo.InvariantCulture) : null,
-            QuantityValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(position.ExactQuantity, "SignedQuantity") : null,
-            ContractMultiplierValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(position.ContractMultiplier, "ContractMultiplier") : null);
+            MarkPriceExact: price?.ToString(CultureInfo.InvariantCulture),
+            UnrealizedPnlExact: unrealized?.ToString(CultureInfo.InvariantCulture),
+            ExposureExact: marketValue is { } signed ? Math.Abs(signed).ToString(CultureInfo.InvariantCulture) : null,
+            QuantityValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(quantity, "SignedQuantity") : null,
+            ContractMultiplierValue: includeExact ? WorkstationFinancialValueDto.FromDecimal(multiplier, "ContractMultiplier") : null);
+
+        return new ValuedHolding(row, includeExact ? marketValue : null, unrealized, includeExact ? observation : null);
+    }
+
+    private static string FormatHoldingMoney(decimal value, string? currency)
+    {
+        if (!CurrencyCodeCatalog.TryNormalizeRecognized(currency, out var code))
+            return $"{value.ToString("#,##0.############################", CultureInfo.InvariantCulture)} · Currency unavailable";
+
+        return code == "USD" ? FormatCurrency(value) : $"{value.ToString(CultureInfo.InvariantCulture)} {code}";
     }
 
     /// <summary>

@@ -32,14 +32,17 @@ describe("0.11–0.12 · Reviewing a sell ticket", () => {
   const limit = { symbol: "AAPL", quantity: 10, side: "Sell", type: "Limit", limitPrice: 125 } as const;
   const stop = updateOrderTicketForm(limit, "type", "Stop");
   const request = validateOrderTicketForm(stop) ? null : buildOrderSubmitRequest(stop);
-  const preview = buildOrderPreview({ form: limit, risk: null, positions: [] });
+  const preview = buildOrderPreview({ form: limit, risk: null, positions: [], positionsAvailable: false });
 
   it.fails("does not submit a generic Stop using a previous limit as the trigger", () => {
     expect(request?.type).not.toBe("Stop");
   });
 
-  it.fails("does not assume an unknown position is flat", () => {
+  it("does not assume an unknown position is flat", () => {
     expect(preview.effect).toBeNull();
+    expect(preview.resultingSignedQuantity).toBeNull();
+    expect(preview.notional).toBeNull();
+    expect(preview.ariaSummary).toMatch(/impact is unavailable/i);
   });
 
   describe("Reviewing a server-checked Paper ticket", () => {

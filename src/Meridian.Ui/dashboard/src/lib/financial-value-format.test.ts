@@ -30,3 +30,13 @@ it("distinguishes unavailable and invalid evidence from a verified zero", () => 
     .toBe("Unavailable · Awaiting valuation");
   expect(formatFinancialValue({ availability: "Complete", exactValue: 0 }, "money")).toBe("Invalid financial evidence");
 });
+
+it("keeps quantity units with the digits before any status and signs only nonzero gains", () => {
+  const quantity = { availability: "Stale", exactValue: "10.125" };
+  expect(formatFinancialValue(quantity, "quantity", { quantityUnit: "shares" }))
+    .toBe("10.125 shares · Stale · observation time unavailable");
+  expect(formatFinancialValue(null, "quantity", { quantityUnit: "contracts" })).toBe("Unavailable");
+  const pnl = { availability: "Complete", currency: "EUR" };
+  expect(formatFinancialValue({ ...pnl, exactValue: "0.0001" }, "money", { signed: true })).toBe("+0.0001 EUR");
+  expect(formatFinancialValue({ ...pnl, exactValue: "-0.00" }, "money", { signed: true })).toBe("0.00 EUR");
+});

@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
-using Meridian.Domain.Collectors;
 using Meridian.Execution.Models;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
@@ -81,8 +80,6 @@ public static partial class WorkstationEndpoints
             oms = null;
         }
         var brokerageConfiguration = context.RequestServices.GetService<BrokerageConfiguration>();
-        var quoteCollector = context.RequestServices.GetService<QuoteCollector>();
-        var tradeCollector = context.RequestServices.GetService<TradeDataCollector>();
 
         if (portfolio is null && oms is null && readService is null && brokerPortfolio is null)
         {
@@ -109,25 +106,15 @@ public static partial class WorkstationEndpoints
 
         var brokerageValidation = BrokerageValidationEvaluator.Evaluate(brokerageConfiguration);
 
-        // --- Metrics (prefer live data, fall back to run-level metrics) ---
-        var realisedPnl = portfolio?.RealisedPnl ?? run?.NetPnl ?? 0m;
-        var unrealisedPnl = portfolio?.UnrealisedPnl ?? 0m;
-        var totalPnl = realisedPnl + unrealisedPnl;
+        // Keep the account selection and recovery panels usable when the selected
+        // portfolio is unavailable. No strategy run can stand in for the book.
+        var book = portfolio is not null
+            ? await ReadPortfolioBookAsync(context, fundAccountId, oms).ConfigureAwait(false) : null;
+        var (holdings, grossExposure, netExposureValue) = ValuePortfolioBook(book, context);
+        var positions = holdings.Select(static holding => holding.Row).ToArray();
+        var totalPnl = book?.Realized + book?.Unrealized;
         var visibleOpenOrders = SelectVisibleOpenOrders(oms, brokerPortfolio, fundAccountId);
         var openOrderCount = visibleOpenOrders.Count;
-        var pnlTone = totalPnl >= 0m ? "success" : "warning";
-
-        // --- Positions (live execution layer when available) — PR-03: typed rows ---
-        // A live mark (quote, then last trade, then the broker's reported price) drives MarkPrice,
-        // UnrealizedPnl and Exposure. Without one the row keeps the position's own P&L and shows no price.
-        var (_, holdings, includeExact) = ReadPositionEvidence(portfolio, context);
-        var positions = holdings
-            .Select(pos => BuildTradingPositionRow(
-                pos,
-                ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector)
-                    ?? brokerPortfolio?.GetPosition(pos.Symbol).MarketPrice,
-                includeExact))
-            .ToArray();
 
         // --- Open orders (live OMS when available) — PR-03: typed rows ---
         WorkstationTradingOrderRow[] openOrders;
@@ -156,16 +143,10 @@ public static partial class WorkstationEndpoints
         // placeholder entries when the runtime service is unavailable.
         IReadOnlyList<string> activeGuardrails = [];
         IReadOnlyList<WorkstationRiskGuardrail> guardrails = [];
-        var grossExposure = 0m;
-        var netExposureValue = 0m;
 
-        if (portfolio is not null)
+        if (book is not null && totalPnl.HasValue)
         {
-            (grossExposure, netExposureValue) = ComputeFilledExposure(
-                holdings,
-                symbol => ResolveLiveMark(symbol, quoteCollector, tradeCollector));
-
-            switch (ClassifyFilledBookRisk(totalPnl, portfolio.PortfolioValue))
+            switch (ClassifyFilledBookRisk(totalPnl.Value, book.Value))
             {
                 case FilledBookRiskBand.Constrained:
                     riskState = "Constrained";
@@ -177,13 +158,13 @@ public static partial class WorkstationEndpoints
                     break;
             }
         }
-        else if (run is not null && run.NetPnl.HasValue && run.NetPnl < 0m)
+        else
         {
-            riskState = "Observe";
-            riskSummary = "Strategy is running at a loss. Monitoring active.";
+            riskState = "Unavailable";
+            riskSummary = "Portfolio risk information is unavailable.";
         }
 
-        var runtimeRisk = canReadBrokerPortfolio
+        var runtimeRisk = canReadBrokerPortfolio && book is not null
             ? await ResolveRuntimeRiskDescriptorAsync(context).ConfigureAwait(false) : null;
         if (runtimeRisk is not null)
         {
@@ -198,20 +179,24 @@ public static partial class WorkstationEndpoints
         // exposure beside them would show, say, $100k gross next to a gross guardrail
         // reading $160k and Constrained — so the headline figures come from that snapshot
         // whenever it is available, and fall back to filled positions when it is not.
-        if (canReadBrokerPortfolio && context.RequestServices.GetService<Meridian.Risk.IPortfolioExposureProvider>() is { } exposureProvider)
+        if (book is not null && canReadBrokerPortfolio && context.RequestServices.GetService<Meridian.Risk.IPortfolioExposureProvider>() is { } exposureProvider)
         {
             var exposureSnapshot = brokerPortfolio is null ? exposureProvider.GetSnapshot()
                 : exposureProvider.GetSnapshot(fundAccountId);
             grossExposure = exposureSnapshot.GrossExposure;
             netExposureValue = exposureSnapshot.NetExposure;
         }
+        else if (holdings.Any(static h => !h.MarketValue.HasValue))
+        {
+            riskSummary += " Risk exposure includes unmarked positions at cost.";
+        }
 
-        var maxDrawdownDisplay = portfolio is not null
-            ? FormatRatioOrDash(totalPnl, portfolio.PortfolioValue)
+        var maxDrawdownDisplay = book is not null && totalPnl.HasValue
+            ? FormatRatioOrDash(totalPnl.Value, book.Value)
             : "—";
 
-        var buyingPowerUsedDisplay = portfolio is not null
-            ? FormatRatioOrDash(grossExposure, portfolio.BuyingPower)
+        var buyingPowerUsedDisplay = book is not null
+            ? FormatRatioOrDash(grossExposure, book.BuyingPower)
             : "—";
 
         // --- Fills (completed orders from OMS) — PR-03: typed rows ---
@@ -240,14 +225,17 @@ public static partial class WorkstationEndpoints
         var readiness = await GetTradingOperatorReadinessAsync(fundAccountId, context).ConfigureAwait(false);
         var intentKey = await ResolvePaperIntentStorageKeyAsync(oms, context).ConfigureAwait(false);
 
-        // PR-03: return typed DTO
+        var metrics = BuildPortfolioMetrics(book, holdings, null);
+        WorkstationMetricCard TradingMetric(string source, string destination) =>
+            metrics.Single(metric => metric.Id == source) with { Id = destination };
+
         return new WorkstationTradingPayload(
             Metrics:
             [
-                new WorkstationMetricCard("trading-net-pnl", "Net P&L", FormatCurrency(totalPnl), totalPnl >= 0m ? "+session" : "-session", pnlTone),
+                TradingMetric("portfolio-net-pnl", "trading-net-pnl"),
                 new WorkstationMetricCard("trading-open-orders", "Open Orders", openOrderCount.ToString(CultureInfo.InvariantCulture), openOrderCount == 0 ? "0" : $"+{openOrderCount}", "default"),
-                new WorkstationMetricCard("trading-cash", "Cash", portfolio is not null ? FormatCurrency(portfolio.Cash) : "—", "0%", "default"),
-                new WorkstationMetricCard("trading-portfolio-value", "Portfolio Value", portfolio is not null ? FormatCurrency(portfolio.PortfolioValue) : "—", "0%", "default")
+                TradingMetric("portfolio-cash", "trading-cash"),
+                TradingMetric("portfolio-value", "trading-portfolio-value")
             ],
             Positions: positions,
             OpenOrders: openOrders,
@@ -255,8 +243,8 @@ public static partial class WorkstationEndpoints
             Risk: new WorkstationTradingRiskState(
                 State: riskState,
                 Summary: riskSummary,
-                NetExposure: portfolio is not null ? FormatCurrency(netExposureValue) : "—",
-                GrossExposure: portfolio is not null ? FormatCurrency(grossExposure) : "—",
+                NetExposure: book is not null ? FormatHoldingMoney(netExposureValue, book.Currency) : "—",
+                GrossExposure: book is not null ? FormatHoldingMoney(grossExposure, book.Currency) : "—",
                 Var95: "—",
                 MaxDrawdown: maxDrawdownDisplay,
                 BuyingPowerUsed: buyingPowerUsedDisplay,
@@ -277,7 +265,10 @@ public static partial class WorkstationEndpoints
             ManualOrderEntry: oms is null
                 ? null
                 : ResolveManualOrderEntry(context.RequestServices.GetService<IExecutionGateway>(), brokerageConfiguration),
-            ScopedPaperOrderIntentKey: intentKey);
+            ScopedPaperOrderIntentKey: intentKey)
+        {
+            PositionsAvailable = book is not null
+        };
     }
 
     /// <summary>

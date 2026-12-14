@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { buildPortfolioFigureDifferenceNote, buildPositionSourceDifferences } from "@/screens/portfolio-screen.figure-differences";
-import { buildPortfolioFallbackMetrics } from "@/screens/portfolio-screen.view-model";
-import type { FinancialRecordExplorerDto } from "@/types";
+import type { FinancialRecordExplorerDto, MetricSnapshot, TradingPosition } from "@/types";
 
 describe("buildPortfolioFigureDifferenceNote", () => {
   const headerProvenance = { source: "Portfolio workspace", asOf: "2026-06-30T18:05:00Z", scope: "All linked accounts" };
-  const headerMetrics = buildPortfolioFallbackMetrics({ openPositionCount: 1, totalExposure: 18_900, totalUnrealizedPnl: 90 });
+  const headerMetrics: MetricSnapshot[] = [
+    { id: "portfolio-open-positions", label: "Open positions", value: "1", delta: "", tone: "default" },
+    {
+      id: "portfolio-total-exposure", label: "Total exposure", value: "$18,900.00", delta: "", tone: "default",
+      financialValue: { exactValue: "18900.00", currency: "USD", availability: "Complete", basis: "GrossExposure" }
+    },
+    {
+      id: "portfolio-unrealized-pnl", label: "Unrealized P&L", value: "+$90.00", delta: "", tone: "success",
+      financialValue: { exactValue: "90", currency: "USD", availability: "Complete", basis: "UnrealizedPnl" }
+    }
+  ];
 
   function explorer(overrides: Partial<FinancialRecordExplorerDto> = {}): FinancialRecordExplorerDto {
     return {
@@ -36,14 +45,12 @@ describe("buildPortfolioFigureDifferenceNote", () => {
     };
   }
 
-  it("explains header-strip and explorer figures that disagree, naming each source", () => {
+  it("names both populations and compares only whole counts, without reconciling display amounts", () => {
     expect(buildPortfolioFigureDifferenceNote({ headerMetrics, headerProvenance, explorer: explorer() })).toEqual({
       title: "Why these differ",
-      summary: "Live holdings and Retained run records read different records, so their figures are not expected to match.",
+      summary: "Live holdings and Retained run records read different records, so their figures are not expected to match. Live holdings report gross exposure. Retained run records report market value.",
       unexplained: false,
       rows: [
-        { key: "exposure", label: "Total exposure", first: "18,900", second: "$25,587" },
-        { key: "unrealized-pnl", label: "Unrealized P&L", first: "+90", second: "+$1,239" },
         { key: "positions", label: "Open positions", first: "1", second: "2" }
       ],
       sources: [
@@ -76,7 +83,7 @@ describe("buildPortfolioFigureDifferenceNote", () => {
     expect(note).toBeNull();
   });
 
-  it("names the gross and net bases when exposure is listed beside a like-for-like difference", () => {
+  it("preserves gross and net bases alongside a count difference", () => {
     const note = buildPortfolioFigureDifferenceNote({
       headerMetrics,
       headerProvenance,
@@ -89,20 +96,12 @@ describe("buildPortfolioFigureDifferenceNote", () => {
       })
     });
 
-    expect(note?.rows).toEqual([
-      {
-        key: "exposure",
-        label: "Total exposure",
-        first: "18,900",
-        second: "$21,400",
-        detail: "Live holdings is gross, Retained run records is net: different measures, so these would differ on the same records."
-      },
-      { key: "positions", label: "Open positions", first: "1", second: "3" }
-    ]);
+    expect(note?.summary).toContain("Live holdings report gross exposure. Retained run records report net exposure.");
+    expect(note?.rows).toEqual([{ key: "positions", label: "Open positions", first: "1", second: "3" }]);
     expect(note?.sources[1]).toEqual({ name: "Retained run records", text: "Source: Retained run records · Scope: run-1" });
   });
 
-  it("compares a gross explorer exposure with the header like for like", () => {
+  it("cannot establish a gross exposure or P&L discrepancy from retained display text", () => {
     const note = buildPortfolioFigureDifferenceNote({
       headerMetrics,
       headerProvenance,
@@ -110,12 +109,21 @@ describe("buildPortfolioFigureDifferenceNote", () => {
         scopeItems: hostScope,
         summaryItems: [
           { label: "Positions", value: "1", detail: "", tone: "Success" },
-          { label: "Gross Exposure", value: "$21,400", detail: "", tone: "Default" }
+          { label: "Gross Exposure", value: "$21,400", detail: "", tone: "Default" },
+          { label: "Unrealized P&L", value: "-$12.5K", detail: "", tone: "Default" }
         ]
       })
     });
 
-    expect(note?.rows).toEqual([{ key: "exposure", label: "Total exposure", first: "18,900", second: "$21,400" }]);
+    expect(note).toBeNull();
+  });
+
+  it("withholds a discrepancy when the population is unavailable or ambiguous", () => {
+    const unavailable = headerMetrics.map(metric => ({ ...metric, value: "Unavailable" }));
+    expect(buildPortfolioFigureDifferenceNote({ headerMetrics: unavailable, headerProvenance, explorer: explorer() })).toBeNull();
+    const ambiguous = explorer();
+    ambiguous.summaryItems.push({ label: "Positions", value: "3", detail: "", tone: "Default" });
+    expect(buildPortfolioFigureDifferenceNote({ headerMetrics, headerProvenance, explorer: ambiguous })).toBeNull();
   });
 
   it("stays silent when the figures agree, the explorer is blocked or it has not loaded", () => {
@@ -134,20 +142,60 @@ describe("buildPortfolioFigureDifferenceNote", () => {
 });
 
 describe("buildPositionSourceDifferences", () => {
-  const holding = (symbol: string, quantity: string, averagePrice: string) => ({ symbol, quantity, averagePrice });
+  const sessionLabel = "Paper session (Alpaca …4567)";
+  const holding = (quantity: string, averagePriceExact: string, overrides: Partial<TradingPosition> = {}) => ({
+    symbol: "AAPL", quantity: "rounded", averagePrice: "$142.20", currency: "USD", averagePriceExact,
+    quantityValue: { exactValue: quantity, basis: "SignedQuantity", availability: "Complete" as const },
+    ...overrides
+  });
 
-  it("names both sources for a symbol that reads differently", () => {
+  it("names both sources and shows the signed quantity and exact quote behind identical rounded text", () => {
     expect(buildPositionSourceDifferences({
-      holdings: [holding("AAPL", "38", "142.20"), holding("MSFT", "10", "400")],
-      session: [holding("aapl", "100", "188.10"), holding("MSFT", "10.00", "$400.00")],
-      sessionLabel: "Paper session (Alpaca …4567)"
+      holdings: [holding("-10.125", "9007199254740993.00001")],
+      session: [holding("10.125", "9007199254740993.00002", { symbol: "aapl" })],
+      sessionLabel
     })).toEqual([
-      "AAPL: 38 at 142.20 in live holdings vs 100 at 188.10 in the paper session (Alpaca …4567). Different sources, not a conflict."
+      "AAPL signed quantity · Live holdings -10.125 · Paper session (Alpaca …4567) 10.125",
+      "AAPL average price · Live holdings $9,007,199,254,740,993.00001 · Paper session (Alpaca …4567) $9,007,199,254,740,993.00002"
     ]);
   });
 
+  it("ignores trailing zeros, negative zero and disagreement in rounded text", () => {
+    expect(buildPositionSourceDifferences({
+      holdings: [holding("10", "-0.00")],
+      session: [holding("10.00", "0", { quantity: "9", averagePrice: "—" })],
+      sessionLabel
+    })).toEqual([]);
+  });
+
+  it("does not infer a discrepancy from missing evidence, partial quantities or different currencies", () => {
+    const live = holding("1", "2");
+    for (const selected of [
+      { symbol: "AAPL", quantity: "3", averagePrice: "4" },
+      holding("3", "4", { quantityValue: null, currency: "EUR" }),
+      holding("3", "4", { quantityValue: {
+        exactValue: "3", basis: "SignedQuantity", availability: "Partial", coveredCount: 1, totalCount: 2
+      }, currency: null }),
+      holding("3", "$4", { quantityValue: { exactValue: "3e2", basis: "SignedQuantity", availability: "Complete" } })
+    ]) {
+      expect(buildPositionSourceDifferences({ holdings: [live], session: [selected], sessionLabel })).toEqual([]);
+    }
+  });
+
+  it("withholds comparisons across ambiguous symbols, position identities and multipliers", () => {
+    const live = holding("1", "2", { positionKey: "equity" });
+    const other = holding("3", "4");
+    for (const session of [
+      [live, other], [{ ...other, positionKey: "option" }],
+      [holding("3", "4", { contractMultiplierValue: { exactValue: "100", basis: "ContractMultiplier", availability: "Complete" } })]
+    ]) {
+      expect(buildPositionSourceDifferences({ holdings: [live], session, sessionLabel })).toEqual([]);
+    }
+    expect(buildPositionSourceDifferences({ holdings: [live, other], session: [other], sessionLabel })).toEqual([]);
+  });
+
   it("says nothing when either source is empty", () => {
-    expect(buildPositionSourceDifferences({ holdings: [], session: [holding("AAPL", "1", "1")], sessionLabel: "Paper session" })).toEqual([]);
-    expect(buildPositionSourceDifferences({ holdings: [holding("AAPL", "1", "1")], session: null, sessionLabel: "Paper session" })).toEqual([]);
+    expect(buildPositionSourceDifferences({ holdings: [], session: [holding("1", "1")], sessionLabel })).toEqual([]);
+    expect(buildPositionSourceDifferences({ holdings: [holding("1", "1")], session: null, sessionLabel })).toEqual([]);
   });
 });

@@ -18,6 +18,31 @@ public sealed partial class PaperTradingPortfolio
         get { lock (_lock) return DeclaredBasisCurrency; }
     }
 
+    /// <summary>
+    /// Captures one book's balances and attributed holdings under the fill lock. Valuation
+    /// uses the multiplier the position was booked at, including legacy 1x futures.
+    /// </summary>
+    public ExecutionAccountDetailSnapshot? GetSingleAccountValuationSnapshot()
+    {
+        lock (_lock)
+        {
+            if (_accounts.Count != 1)
+                return null;
+
+            var account = _accounts[_primaryAccountId];
+            var snapshot = account.TakeSnapshot();
+            return snapshot with
+            {
+                FunctionalCurrency = DeclaredBasisCurrency,
+                AccountingEquity = PortfolioValue,
+                Positions = snapshot.Positions.Select(position => position with
+                {
+                    ContractMultiplier = account.Positions[position.Symbol].EconomicMultiplier
+                }).ToArray()
+            };
+        }
+    }
+
     /// <summary>Binds read-side evidence to an already authorized book; grants no execution or posting authority.</summary>
     internal void BindPositionAccountingEvidenceScope(string financialAccountId, string functionalCurrency,
         DateTimeOffset? capturedAsOf = null)

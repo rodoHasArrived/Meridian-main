@@ -2,6 +2,7 @@ import { resolveDevFixture } from "../lib/dev-fixtures";
 import { WORKSTATION_API_ENDPOINTS } from "../lib/workstation-endpoints";
 import type {
   BrokerageHouseholdAccount,
+  BrokerageHouseholdCurrencyTotal,
   PortfolioWorkspaceResponse,
   QualityGapRemediationResponse,
   TradingActionResult,
@@ -38,13 +39,13 @@ export function integrityPortfolio(partial = false): PortfolioWorkspaceResponse 
       symbol: "AAPL", side: "Long", quantity: "10000", averagePrice: "125.00", markPrice: "125.00",
       exposure: "+$1.25M", unrealizedPnl: "+$0", dayPnl: "—", currency: "USD",
       markFreshness: { ...currentMark, symbol: "AAPL" },
-      exposureExact: "1250000.00", weight: "98.04%", weightBasis: "Share of the valued USD holdings"
+      exposureExact: "1250000.00", marketValue: "1250000.00", weight: "98.04%", weightBasis: "Share of the valued USD holdings"
     },
     {
       symbol: "MSFT", side: "Long", quantity: "250", averagePrice: "100.00", markPrice: "100.00",
       exposure: "+$25K", unrealizedPnl: "+$0", dayPnl: "—", currency: "USD",
       markFreshness: { ...currentMark, symbol: "MSFT" },
-      exposureExact: "25000.00", weight: "1.96%", weightBasis: "Share of the valued USD holdings"
+      exposureExact: "25000.00", marketValue: "25000.00", weight: "1.96%", weightBasis: "Share of the valued USD holdings"
     }
   ];
   if (partial) {
@@ -96,16 +97,32 @@ export const optionPosition: TradingPosition = {
 export const accountA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 export const accountB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
-function account(fundAccountId: string, currency: string, equity: number, cash: number): BrokerageHouseholdAccount {
+// Each currency has exactly one account. The API supplies both the per-account
+// balance and the currency total, with no combined balance or implicit FX rate.
+function balances(currency: string, equity: number, cash: number, equityExact: string, cashExact: string) {
   return {
-    fundAccountId, currency, equity, cash, providerId: "synthetic", externalAccountId: `paper-${currency}`,
+    currency, equity, cash,
+    equityValue: { exactValue: equityExact, currency, basis: "Equity", observedAtUtc, availability: "Complete" as const },
+    cashValue: { exactValue: cashExact, currency, basis: "Cash", observedAtUtc, availability: "Complete" as const }
+  };
+}
+
+const usd = balances("USD", 25000, 0, "25000.00", "0.00");
+const eur = balances("EUR", 10000, -12500.75, "10000.00", "-12500.75");
+
+function account(fundAccountId: string, balance: ReturnType<typeof balances>): BrokerageHouseholdAccount {
+  const { currency } = balance;
+  return {
+    fundAccountId, ...balance, providerId: "synthetic", externalAccountId: `paper-${currency}`,
     displayName: `${currency} paper account`, accountKind: "TaxableBrokerage", health: "Healthy",
     buyingPower: 0, syncedAt: observedAtUtc, positionCount: 1, cashTransactionCount: 0, warnings: []
   };
 }
 
-// There is deliberately no combined balance or implicit FX rate.
-export const mixedCurrencyAccounts = [account(accountA, "USD", 25000, 0), account(accountB, "EUR", 10000, -12500.75)];
+export const mixedCurrencyAccounts = [account(accountA, usd), account(accountB, eur)];
+export const mixedCurrencyTotals: BrokerageHouseholdCurrencyTotal[] = [
+  { ...eur, accountCount: 1 }, { ...usd, accountCount: 1 }
+];
 
 export const pendingRemediation: QualityGapRemediationResponse = {
   gapId: "gap-AAPL", symbol: "AAPL", status: "None", provider: "synthetic",

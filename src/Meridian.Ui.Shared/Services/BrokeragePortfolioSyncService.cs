@@ -661,7 +661,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 AverageEntryPriceValue: PositionValue(projection, position.AverageEntryPrice, "AverageEntryPrice", position.Currency),
                 MarketPriceValue: ValuationValue(projection, position, position.MarketPrice, "MarketPrice"),
                 MarketValueAmount: ValuationValue(projection, position, position.MarketValue, "MarketValue"),
-                UnrealizedPnlValue: ValuationValue(projection, position, position.UnrealizedPnl, "UnrealizedPnl"))
+                UnrealizedPnlValue: ValuationValue(projection, position, position.UnrealizedPnl, "UnrealizedPnl"),
+                QuantityUnit: HouseholdQuantityUnit(projection.Link.ProviderId, position.AssetClass))
             {
                 AccruedInterest = position.AccruedInterest,
                 ValuationBasis = position.ValuationBasis,
