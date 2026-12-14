@@ -162,7 +162,7 @@ function CurrencyLadder({ ladder, currency }: { ladder: FundCapitalLiquidityLadd
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="font-mono text-sm tabular-nums">{show(amount, ccy)}</dd>
     </div>)}</dl>
-    <TableWorkbench workbenchId={`fund-liquidity-ladder-${ccy}`} sourceKey={`${ladder.inputDigest}:${ccy}`} rows={currency.rows}
+    <TableWorkbench workbenchId="fund-liquidity-ladder" sourceKey={`${ladder.inputDigest}:${ccy}`} rows={currency.rows}
       getRowId={row => row.date} getSearchText={row => row.date}
       sourceDescription="Balances run from settled cash: confirmed-only counts no inflow, contractual adds amounts owed, anticipated adds unconfirmed activity."
       ariaLabel={`${ccy} liquidity ladder rows`} emptyText="No dated activity." completePopulation
