@@ -285,9 +285,40 @@ public sealed class QualityEndpointContractTests
         // The seeded observations are historical, so the live monitor never compared them.
         payload.ComparisonsPerformed.Should().Be(0);
         payload.Status.Should().Be(SourceAgreementStatuses.NoConcurrentObservations);
+        var hourly = await client.GetFromJsonAsync<SourceAgreementResponse>(route + "&utcHour=0", JsonOptions);
+        hourly!.UtcHour.Should().Be(0);
+        hourly.Providers.Should().Equal(payload.Providers);
+        hourly.Hours.Should().BeEmpty();
+        hourly.Status.Should().Be(payload.Status);
         payload.Method.GapThresholdSeconds.Should().Be(60);
         payload.Method.Retention.Should().Contain("cleared when the host restarts");
         (await response.Content.ReadAsStringAsync()).Should().NotContainAny("recommended", "latency");
+    }
+
+    [Fact]
+    public async Task QualitySourceAgreement_HourRecoversAnEarlierDifferenceBeforeTruncation()
+    {
+        var context = await CreateHostAsync(permission: UserPermission.ViewHistoricalData);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+        var monitor = context.QualityService.CrossProvider;
+        // Place synthetic ticks above the live monitor's wall-clock cutoff, on a single UTC date.
+        var early = new DateTimeOffset(2099, 7, 1, 9, 0, 0, TimeSpan.Zero);
+        monitor.RecordTrade("ABC", "North", early, 90m, 100);
+        monitor.RecordTrade("ABC", "South", early, 100m, 100);
+        for (var i = 0; i < 250; i++)
+        {
+            monitor.RecordTrade("ABC", "South", early.AddHours(1).AddSeconds(i), 101m, 100);
+        }
+
+        var route = UiApiRoutes.WithParam(UiApiRoutes.QualitySourceAgreement, "symbol", "ABC")
+            + "?date=" + early.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var day = await client.GetFromJsonAsync<SourceAgreementResponse>(route, JsonOptions);
+        day!.Disagreements.Should().HaveCount(250).And.OnlyContain(row => row.ObservedAt > early);
+        var hour = await client.GetFromJsonAsync<SourceAgreementResponse>(route + "&utcHour=9", JsonOptions);
+        hour!.Hours.Should().Equal(new SourceAgreementHour(9, 1, 0), new SourceAgreementHour(10, 250, 0));
+        hour.AlertingDisagreementCount.Should().Be(251);
+        hour.Disagreements.Should().ContainSingle().Which.ObservedAt.Should().Be(early);
     }
 
     [Fact]
@@ -306,6 +337,9 @@ public sealed class QualityEndpointContractTests
     }
 
     [Theory]
+    [InlineData("/api/quality/source-agreement/AAPL?utcHour=24", "utcHour")]
+    [InlineData("/api/quality/source-agreement/AAPL?utcHour=-1", "utcHour")]
+    [InlineData("/api/quality/source-agreement/AAPL?utcHour=12:00", "utcHour")]
     [InlineData("/api/quality/source-agreement/AAPL?eventType=Depth", "eventType")]
     [InlineData("/api/quality/source-agreement/AAPL?date=20-03-2026", "date")]
     public async Task QualitySourceAgreement_WhenParametersAreMalformed_ReturnsValidationProblem(string route, string field)
