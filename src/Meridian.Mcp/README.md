@@ -200,6 +200,19 @@ and what the retained audit trail recorded. They use the same session client, cr
 | Whether a security's terms changed, when and by whom | `get_security_master_history` | `securityId` (`take` optional) |
 | What the retained audit trail recorded for an order, object, actor or window | `search_audit_trail` | none (`searchText`, `orderId`, `objectKind`, `objectId`, `actor`, `runId`, `fromUtc`, `toUtc`, `limit` optional) |
 
+#### Capability tool routing
+
+`CapabilityTools` answer "can Meridian do this here, now?" before an assistant proposes an action.
+They read through the same allowlist and operator session as the operations tools and follow the
+same rules below.
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which order types, time in force and session, fractional and short-sale terms the routed gateway accepts, and which of them admission refuses on (the order ticket's terms panel) | `get_execution_order_terms` | none |
+| Which execution gateway is selected and whether the broker is actually connected, not just configured | `get_execution_gateway_health` | none |
+| Which provider family implements streaming, history, search, corporate actions, options or brokerage for an instrument type (implementation support, not configuration or entitlement) | `get_provider_capability_matrix` | none (needs ManageProviders) |
+| Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId`, `entity`, `assetClass` optional) |
+
 Behavior an assistant can rely on:
 
 - **Read-only by construction.** `LedgerApiClient.OperationsReadRoutes` is the allowlist of GET

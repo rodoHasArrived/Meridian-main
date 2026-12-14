@@ -133,6 +133,13 @@ public sealed record HistoricalSourcePolicy
 /// <param name="PermittedUses">Uses the operator has entitled the source for; null when undeclared.</param>
 /// <param name="InstrumentMap">Instrument identity map for the source; null when the source maps symbols itself.</param>
 /// <param name="StateDetail">Why the source is not active, safe to show an operator.</param>
+/// <param name="Health">
+/// Health observed from the source's retained acquisition evidence: <c>healthy</c>,
+/// <c>degraded</c>, <c>failing</c> or <c>no-evidence</c>; null when the host has no evidence for it.
+/// Health orders eligible sources; it never makes an incompatible source eligible and never
+/// excludes a compatible one.
+/// </param>
+/// <param name="HealthDetail">The most severe health signal, safe to show an operator.</param>
 public sealed record HistoricalSourceCandidate(
     string SourceId,
     string Kind,
@@ -143,7 +150,26 @@ public sealed record HistoricalSourceCandidate(
     IReadOnlyList<string> Markets,
     IReadOnlyCollection<HistoricalDataUse>? PermittedUses,
     DeclarativeInstrumentMap? InstrumentMap = null,
-    string? StateDetail = null);
+    string? StateDetail = null,
+    string? Health = null,
+    string? HealthDetail = null)
+{
+    /// <summary>
+    /// This candidate with health taken from an assessment of its retained receipts. An assessment
+    /// for another source is ignored.
+    /// </summary>
+    public HistoricalSourceCandidate WithHealth(DeclarativeInstanceHealthAssessment? assessment)
+    {
+        if (assessment is null || !string.Equals(assessment.InstanceId, SourceId, StringComparison.OrdinalIgnoreCase))
+            return this;
+        var signal = assessment.Signals.Count > 0 ? assessment.Signals[0] : null;
+        return this with
+        {
+            Health = assessment.Status,
+            HealthDetail = signal is null ? null : $"{signal.Code}: {signal.Detail}"
+        };
+    }
+}
 
 /// <summary>One reason a source is, or is not, eligible.</summary>
 /// <param name="Code">Stable machine-readable code.</param>
@@ -188,6 +214,13 @@ public sealed record HistoricalSourceDecision(
 /// currency, an unentitled use or an unresolved instrument. The decision records why each source
 /// was selected or excluded. Nothing here contacts a provider.
 /// </summary>
+/// <remarks>
+/// Ranking among eligible sources: pinned order (when pinned), then observed health
+/// (healthy or unassessed, then <c>degraded</c>, then <c>failing</c>), then priority. Health only
+/// reorders: a failing source stays eligible and is tried last, so it can recover through a later
+/// acquisition and a request is never refused only because of past failures. Pinned order is
+/// never changed by health, because pinning exists to reproduce a result from named sources.
+/// </remarks>
 public static class HistoricalSourceResolver
 {
     /// <summary>Uses permitted when a source declares no entitlements: internal use only.</summary>
@@ -222,6 +255,7 @@ public static class HistoricalSourceResolver
         var eligible = evaluations
             .Where(static e => e.Evaluation.Eligible)
             .OrderBy(e => pinned is null ? 0 : IndexOf(requirement.PinnedSources!, e.Candidate.SourceId))
+            .ThenBy(static e => HealthTier(e.Candidate.Health))
             .ThenBy(static e => e.Candidate.Priority)
             .ThenBy(static e => e.Candidate.SourceId, StringComparer.Ordinal)
             .Select(static (e, i) => e.Evaluation with { Rank = i + 1 })
@@ -303,9 +337,33 @@ public static class HistoricalSourceResolver
             }
         }
 
+        switch (candidate.Health?.Trim().ToLowerInvariant())
+        {
+            case "failing":
+                Note(pinned is null ? "source-failing" : "source-failing-pinned", pinned is null
+                    ? $"Recent acquisitions from this source admitted nothing; it is tried after healthier eligible sources.{Detail(candidate)}"
+                    : $"Recent acquisitions from this source admitted nothing; it keeps its pinned position.{Detail(candidate)}");
+                break;
+            case "degraded":
+                Note("source-degraded", $"Recent acquisitions from this source raised health signals; it is tried after healthy eligible sources.{Detail(candidate)}");
+                break;
+        }
+
         var ordered = findings.OrderByDescending(static f => f.Blocking).ToArray();
         return new(candidate.SourceId, candidate.Kind, !ordered.Any(static f => f.Blocking), null, instrument, ordered);
     }
+
+    /// <summary>0 for healthy or unassessed sources, 1 for degraded, 2 for failing.</summary>
+    public static int HealthTier(string? health)
+        => health?.Trim().ToLowerInvariant() switch
+        {
+            "failing" => 2,
+            "degraded" => 1,
+            _ => 0
+        };
+
+    private static string Detail(HistoricalSourceCandidate candidate)
+        => string.IsNullOrWhiteSpace(candidate.HealthDetail) ? string.Empty : $" ({candidate.HealthDetail})";
 
     private static int IndexOf(IReadOnlyList<string> pins, string sourceId)
     {

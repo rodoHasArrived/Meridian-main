@@ -83,6 +83,24 @@ export function buildExecutionProvenance(snapshot: ExecutionBlotterSnapshot | nu
   };
 }
 
+/**
+ * A configured gateway is not a connected one: the routed broker gateway's own connection report
+ * decides, and when there is none to report (the in-process paper gateway) the detail says so.
+ */
+export function describeGatewayConnection(health: ExecutionGatewayHealth): string {
+  if (!health.isAvailable) return "unavailable";
+  if (health.isConnected === true) return "connected";
+  if (health.isConnected === false) return health.connectionDetail ?? "not connected; orders are refused until it connects";
+  return health.connectionDetail ?? "configured; connection not reported";
+}
+
+function gatewayTone(health: ExecutionGatewayHealth | null): ExecutionBlotterTone {
+  if (health === null) return "default";
+  if (!health.isAvailable) return "danger";
+  if (health.isConnected === false) return "warning";
+  return health.isConnected === true ? "success" : "default";
+}
+
 export function buildExecutionBlotterMetrics(
   health: ExecutionGatewayHealth | null,
   account: ExecutionAccountSnapshot | null
@@ -94,8 +112,8 @@ export function buildExecutionBlotterMetrics(
       value: health === null ? VALUE_STATE_LABELS.unavailable : health.brokerName,
       detail: health === null
         ? "Gateway health has not loaded."
-        : `${health.mode}${health.selectedGatewayId ? ` · ${health.selectedGatewayId}` : ""} · ${health.isAvailable ? "available" : "unavailable"}`,
-      tone: health === null ? "default" : health.isAvailable ? "success" : "danger"
+        : `${health.mode}${health.selectedGatewayId ? ` · ${health.selectedGatewayId}` : ""} · ${describeGatewayConnection(health)}`,
+      tone: gatewayTone(health)
     },
     {
       id: "cash",
