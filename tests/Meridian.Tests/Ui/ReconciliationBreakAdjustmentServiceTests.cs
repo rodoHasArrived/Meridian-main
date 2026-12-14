@@ -134,6 +134,23 @@ public sealed class ReconciliationBreakAdjustmentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MigratedBreak_ReusesOriginalDraftAndHonorsItsPostingStatus()
+    {
+        var original = await SeedBreakAsync("legacy", 25m, sourceBreakId: "source-1");
+        var prepared = await _service.PrepareAsync(Scope, Request(original), "controller-1");
+        await _queue.CreateOrMigrateAsync(original with { BreakId = "current" }, original.BreakId);
+        var current = (await _queue.GetByIdAsync(Scope, "current"))!;
+        var retry = await _service.PrepareAsync(Scope, Request(current), "controller-1");
+        retry.Draft.JournalEntryId.Should().Be(prepared.Draft.JournalEntryId);
+        _drafts.Should().ContainSingle();
+        (await _service.GetResolutionBlockerAsync(current)).Should().Contain("Draft");
+        _drafts[prepared.Draft.JournalEntryId] = prepared.Draft with { Status = ManualJournalEntryStatusDto.Posted };
+        (await _service.ReviewAsync(current, requirePosting: true))!.BlockedReason.Should().BeNull();
+        _drafts[prepared.Draft.JournalEntryId] = prepared.Draft with { Status = ManualJournalEntryStatusDto.Rejected };
+        (await _service.GetResolutionBlockerAsync(current)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Review_RejectsForeignPostedJournalAndDoesNotExposeItsContents()
     {
         var item = await SeedBreakAsync("brk-link", variance: 500m);
@@ -244,13 +261,14 @@ public sealed class ReconciliationBreakAdjustmentServiceTests : IDisposable
         string breakId,
         decimal variance,
         ReconciliationBreakQueueStatus status = ReconciliationBreakQueueStatus.Open,
-        bool withCloseScope = true)
+        bool withCloseScope = true,
+        string? sourceBreakId = null)
     {
         var now = DateTimeOffset.UtcNow;
         var item = new ReconciliationBreakQueueItem(
             breakId, "run-1", "Synthetic strategy", ReconciliationBreakCategory.AmountMismatch, status,
             variance, "Cash differs from the bank statement.", AssignedTo: null, DetectedAt: now, LastUpdatedAt: now,
-            LedgerBookId: withCloseScope ? BookId : null)
+            LedgerBookId: withCloseScope ? BookId : null, SourceBreakId: sourceBreakId)
         {
             TenantId = Scope.TenantId,
             CompanyId = Scope.CompanyId,

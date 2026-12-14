@@ -18,7 +18,7 @@ import { TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian
 import { buildAttentionSignalFact } from "@/components/meridian/attention-signal-fact";
 import { StatusRow } from "@/components/meridian/status-row";
 import {
-  OperatorTriageActionDialog, OperatorTriageDetailRail, OperatorTriageInboxActions, OperatorTriageInboxError,
+  inboxScopeLabel, OperatorTriageActionDialog, OperatorTriageDetailRail, OperatorTriageInboxActions, OperatorTriageInboxError,
   OperatorTriageInboxFilters, OperatorTriageNotices, restoreTriageFilters, TriageAge, TriageAssignCheckbox,
   triageSelection, TriageSeverityStatus, triageStateExportValue, triageStateLabel
 } from "@/components/meridian/operator-triage-queue";
@@ -64,9 +64,11 @@ const EVIDENCE_PANEL_ID = "daily-control-tower-evidence-detail";
 const TRIAGE_PANEL_ID = "daily-control-tower-triage-detail";
 
 export function DailyControlTowerScreen(props: DailyControlTowerScreenProps) {
+  // A matching work-item ID in another account must not restore a prior selection.
+  const account = props.viewModel.operatingScope.fundAccountId ?? "all";
   return props.triage
-    ? <DailyControlTowerQueue {...props} triage={props.triage} />
-    : <DailyControlTowerWithOwnInbox {...props} />;
+    ? <DailyControlTowerQueue key={account} {...props} triage={props.triage} />
+    : <DailyControlTowerWithOwnInbox key={account} {...props} />;
 }
 
 function DailyControlTowerWithOwnInbox(props: DailyControlTowerScreenProps) {
@@ -269,7 +271,7 @@ function DailyControlTowerQueue({
   const otherItemsText = otherItemCount > 0
     ? ` ${pluralizeCount(otherItemCount, "other item")} (informational or snoozed) ${otherItemCount === 1 ? "is" : "are"} listed under All items.`
     : "";
-  const emptyText = queueSource === "inbox" && !triage.inbox
+  const emptyText = showsInbox && !triage.inbox
     ? triage.error ? "The shared inbox is unavailable." : "The shared inbox is loading."
     : search || triage.owner !== "all" || triage.visibility !== "active"
       ? queueSource === "workspace" ? "No workspace signals match these filters."
@@ -279,7 +281,7 @@ function DailyControlTowerQueue({
           : "No queue items match these filters."
       : queueSource === "workspace" ? `${model.emptyQueueText}${otherItemsText}`
         : queueSource === "inbox" ? `No shared inbox items need attention.${otherItemsText}`
-          : `Nothing needs attention.${otherItemsText}`;
+          : `No loaded items need attention.${otherItemsText}`;
 
   return (
     <div className="space-y-2">
@@ -290,7 +292,7 @@ function DailyControlTowerQueue({
             recovery path while showing only open issues in the collapsed row. */}
         <StatusRow
           label="Workstation status"
-          clearText="All clear: no open issues"
+          clearText="No open issues in loaded signals"
           facts={attention.signals.map((signal) => buildAttentionSignalFact(signal, viewModel.operatingScope))}
           action={
             <>
@@ -308,7 +310,7 @@ function DailyControlTowerQueue({
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
           {showsInbox && triage.inbox ? (
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Inbox filters" aria-busy={triage.loading || triage.busy}>
-              <span className="sr-only">{fundAccountId ? "Account filter applied" : "All authorized accounts"}</span>
+              <span className={fundAccountId ? "text-muted-foreground" : "sr-only"}>{inboxScopeLabel(fundAccountId)}</span>
               {/* A seeded preview inbox is read-only by design, not a fault: its triage buttons are
                   simply disabled. Only a real loss of durable triage interrupts the operator. */}
               {!triage.inbox.persistenceAvailable && !SEEDED_INBOX_REASON.test(triage.inbox.unavailableReason ?? "") ? (
@@ -332,7 +334,9 @@ function DailyControlTowerQueue({
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h3 id="today-queue-heading" className="text-sm font-semibold">Queue</h3>
             <p className="text-xs text-muted-foreground" data-testid="today-attention-count">
-              {attentionCounts.total} need{attentionCounts.total === 1 ? "s" : ""} attention · {ATTENTION_COUNT_RULE}
+              {!triage.inbox && attentionCounts.total === 0
+                ? "Queue count incomplete"
+                : `${attentionCounts.total} need${attentionCounts.total === 1 ? "s" : ""} attention`} · {ATTENTION_COUNT_RULE}
               {triage.inbox ? "" : triage.error ? " · shared inbox unavailable" : " · shared inbox loading"}
             </p>
           </div>
@@ -342,7 +346,7 @@ function DailyControlTowerQueue({
             value={queueSource}
             onChange={(value) => setQueueSource(value as TodayQueueSource)}
             options={[
-              { value: "all", label: "All", count: attentionCounts.total },
+              { value: "all", label: "All", count: triage.inbox ? attentionCounts.total : undefined },
               { value: "workspace", label: "Workspace signals", count: attentionCounts.bySource.workspace },
               { value: "inbox", label: "Shared inbox", count: triage.inbox ? attentionCounts.bySource.inbox : undefined }
             ]}
@@ -433,7 +437,7 @@ function WorkspaceEvidenceRail({ row }: { row: Extract<TodayQueueRow, { source: 
         value: <><span>{passportItem.value}</span><p className="mt-1 text-xs leading-5 text-muted-foreground">{passportItem.detail}</p></> }))}
     >
       <p className="mt-3 text-sm leading-6 text-foreground">{row.detail}</p>
-      <p className="my-3 text-sm leading-6 text-muted-foreground">{focus.proofPassportSummary}</p>
+      <p role="status" aria-atomic="true" className="my-3 text-sm leading-6 text-muted-foreground">{focus.proofPassportSummary}</p>
       {focus.proofPassportItems.length > 4 ? (
         <TechnicalDetails
           label="More evidence"

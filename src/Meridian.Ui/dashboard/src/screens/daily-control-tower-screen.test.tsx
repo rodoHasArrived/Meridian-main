@@ -104,10 +104,12 @@ const payload: AppShellWorkspacePayload = {
 function renderScreen({
   refreshing = false,
   search = "?symbol=MSFT",
+  source = payload,
   visitServices
 }: {
   refreshing?: boolean;
   search?: string;
+  source?: AppShellWorkspacePayload;
   visitServices?: Partial<SurfaceVisitServices>;
 } = {}) {
   const shell = buildAppShellViewState({
@@ -116,7 +118,7 @@ function renderScreen({
     loading: false,
     error: null,
     workspaceErrors: {},
-    payload
+    payload: source
   });
   return renderWithRouter(
     <DailyControlTowerScreen
@@ -386,6 +388,21 @@ describe("DailyControlTowerScreen", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Cash break triage");
   });
 
+  it("identifies the selected account alongside shared items in the inbox", async () => {
+    const fundAccountId = "10000000-0000-0000-0000-000000000001";
+    await renderLoaded({ search: `?fundAccountId=${fundAccountId}` });
+    expect(screen.getByRole("group", { name: "Inbox filters" })).toHaveTextContent("Selected account and shared items");
+  });
+
+  it("withholds a zero count and all-clear message when the only queue source fails", async () => {
+    vi.mocked(getOperatorTriageInbox).mockRejectedValue(new Error("Forbidden"));
+    renderScreen({ source: { ...payload, trading: null, data: null } });
+    await screen.findByRole("alert");
+    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("Queue count incomplete");
+    expect(screen.getByText("The shared inbox is unavailable.")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing needs attention|No loaded items need attention|All clear/i)).not.toBeInTheDocument();
+  });
+
   it("keeps workspace signals when the shared inbox fails, and storage-unavailable actions disabled", async () => {
     vi.mocked(getOperatorTriageInbox).mockRejectedValue(new Error("Forbidden"));
     const { container, unmount } = renderScreen();
@@ -475,18 +492,30 @@ describe("DailyControlTowerScreen", () => {
       name: "Report pack approval waiting"
     });
     expect(reportPackRow).not.toHaveAttribute("aria-selected", "true");
+    const initial = screen.getByRole("region", { name: /Brokerage sync failed evidence summary/i });
+    expect(within(initial).getByRole("status")).toHaveTextContent("2026-05-14 20:00 UTC");
+    expect(initial).toHaveTextContent("audit-1");
+    expect(initial).not.toHaveTextContent("audit-2");
 
     await user.click(reportPackRow);
 
     // Selection moved without navigating away: the evidence region now reflects
     // the clicked row, and the pressed state follows it.
     expect(reportPackRow).toHaveAttribute("aria-selected", "true");
-    expect(
-      screen.getByRole("region", { name: /Report pack approval waiting evidence summary/i })
-    ).toBeInTheDocument();
+    const report = screen.getByRole("region", { name: /Report pack approval waiting evidence summary/i });
+    expect(within(report).getByRole("status")).toHaveTextContent("2026-05-14 21:00 UTC");
+    expect(report).toHaveTextContent("audit-2");
+    expect(report).not.toHaveTextContent("audit-1");
+    expect(report).not.toHaveTextContent("20:00 UTC");
     expect(
       screen.getByRole("row", { name: "Brokerage sync failed" })
     ).not.toHaveAttribute("aria-selected", "true");
+
+    await user.click(screen.getByRole("row", { name: "Alpaca provider warning" }));
+    const provider = screen.getByRole("region", { name: /Alpaca provider warning evidence summary/i });
+    expect(within(provider).getByRole("status")).toHaveTextContent("No timestamped evidence is linked yet");
+    expect(provider).not.toHaveTextContent(/audit-1|audit-2|21:00 UTC/);
+    expect(provider).toHaveTextContent("No evidence packet linked");
   });
 
   it("shows the combined ranked queue without a scope selection", async () => {

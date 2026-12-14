@@ -80,15 +80,19 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
     {
         var sets = new List<ResearchWorkingSetManifest>();
         var problems = new List<ResearchWorkingSetProblem>();
-        if (!Directory.Exists(_directory))
+        ct.ThrowIfCancellationRequested();
+        if (!LifecycleEvidencePath.Exists(Path.GetDirectoryName(_directory)!, directory: true) ||
+            !LifecycleEvidencePath.Exists(_directory, directory: true))
             return new ResearchWorkingSetListing(sets, problems);
 
-        foreach (var path in Directory.EnumerateFiles(_directory, "*.json").Order(StringComparer.Ordinal))
+        foreach (var path in Directory.EnumerateFileSystemEntries(_directory, "*.json").Order(StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var fileName = Path.GetFileName(path);
             try
             {
+                if (!LifecycleEvidencePath.Exists(path, directory: false))
+                    throw new InvalidDataException("The working-set manifest disappeared during the dependency scan.");
                 var manifest = await ReadManifestAsync(path, ct).ConfigureAwait(false);
                 if (!string.Equals($"{manifest.WorkingSetId}.json", fileName, StringComparison.Ordinal))
                     throw new InvalidDataException("The manifest's working-set id does not match its file name.");

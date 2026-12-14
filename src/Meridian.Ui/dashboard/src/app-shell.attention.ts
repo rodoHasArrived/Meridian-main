@@ -10,7 +10,7 @@ import { summarizeStatusSignals, type StatusSignalCounts } from "@/lib/status-si
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import type { DegradedModeStatus } from "@/types";
 
-export type AppShellAttentionSignalId = "decisions" | "providers" | "source" | "workspace-data" | "host";
+export type AppShellAttentionSignalId = "inbox" | "decisions" | "providers" | "source" | "workspace-data" | "host";
 
 /**
  * One workstation-wide status fact. `source` facts describe whether the data on screen can be
@@ -88,6 +88,7 @@ export function buildAppShellAttentionState({
   trustStrip,
   workflowContinuity,
   degradedMode = null,
+  inboxRead,
   inboxItems = null
 }: {
   loading: boolean;
@@ -103,6 +104,7 @@ export function buildAppShellAttentionState({
   degradedMode?: DegradedModeStatus | null;
   /** The shared operator inbox, or null while it is loading or unavailable. */
   inboxItems?: readonly OperatorTriageItem[] | null;
+  inboxRead?: "loading" | "available" | "failed";
 }): AppShellAttentionState {
   const decisions = buildDecisionSignal(workflowContinuity, inboxItems);
   const providers = trustStrip.items.find((item) => item.id === "providers") ?? null;
@@ -118,6 +120,17 @@ export function buildAppShellAttentionState({
     buildWorkspaceDataSignal({ loading, bootstrapFailed, failedItems, error }),
     ...(host ? [host] : [])
   ];
+
+  if (inboxRead === "failed" || (inboxRead === "loading" && !inboxItems)) {
+    const failed = inboxRead === "failed";
+    signals.push({
+      id: "inbox", label: "Operator inbox", kind: "source",
+      value: failed ? "Unavailable" : "Loading", tone: failed ? "review" : "pending",
+      headline: failed ? "Operator inbox unavailable" : "Checking operator inbox",
+      detail: failed ? "The shared queue could not be checked. Retry the inbox on Today." : "Waiting for shared queue items.",
+      href: APP_SHELL_TODAY_ROUTE, actionLabel: "Open Today"
+    });
+  }
 
   const summary = summarizeStatusSignals(signals);
   // Each attention item is its own issue; the decisions signal stands for all of them. A

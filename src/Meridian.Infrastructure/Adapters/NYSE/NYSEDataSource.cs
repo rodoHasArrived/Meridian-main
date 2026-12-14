@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using Meridian.Core.Config;
+using Meridian.Core.Diagnostics;
 using Meridian.Core.Logging;
 using Meridian.Core.Monitoring;
 using Meridian.Contracts.Domain.Models;
@@ -196,6 +197,10 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
             await _auth.EnsureAuthenticatedAsync(ct).ConfigureAwait(false);
             return !string.IsNullOrEmpty(_auth.AccessToken);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Log.Error(ex, "NYSE credential validation failed");
@@ -216,6 +221,10 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
             using var httpClient = _auth.CreateHttpClient();
             using var response = await httpClient.SendAsync(request, ct).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -600,13 +609,13 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
                             Id,
                             TryGetRetryAfter(root));
                     }
-                    Log.Error("NYSE WebSocket error: {Error}", errorMsg);
+                    Log.Error("NYSE WebSocket error: {Error}", RuntimeDiagnosticRedactor.SanitizeText(errorMsg));
                     break;
             }
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "Failed to process NYSE WebSocket message: {Message}", message);
+            Log.Warning(ex, "Failed to process NYSE WebSocket message ({Length} characters)", message.Length);
         }
     }
 

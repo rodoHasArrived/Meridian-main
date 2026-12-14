@@ -58,6 +58,7 @@ const payload: AppShellWorkspacePayload = {
         },
         {
           workItemId: "report-pack",
+          signoffStatus: "Awaiting second sign-off",
           kind: "ReportPackApproval",
           label: "Report pack approval waiting",
           detail: "Monthly board pack still needs an operator sign-off.",
@@ -146,41 +147,50 @@ describe("daily control tower model", () => {
     expect(row?.proofPassportItems.map((item) => item.label)).toEqual(dailyControlTowerProofPassportLabels());
     expect(row?.proofPassportItems.find((item) => item.label === "Source")?.value).toBe("Reporting");
     expect(row?.proofPassportItems.find((item) => item.label === "Freshness")?.value).toBe("2026-05-14 21:00 UTC");
+    expect(row?.proofPassportItems.find((item) => item.label === "Approvals")?.value).toBe("Awaiting second sign-off");
     expect(row?.proofPassportItems.find((item) => item.label === "Report Usage")?.value).toBe("Reporting package or evidence");
     expect(row?.proofPassportItems.find((item) => item.label === "Audit Trail")?.value).toBe("2026-05-14T21:00:00.000Z");
   });
 
-  it("fails closed when an item has no exactly correlated evidence event", () => {
+  it("withholds proof and aggregate workspace posture when an issue has no timestamp", () => {
+    const trading = payload.trading!;
+    const readiness = trading.readiness!;
     const shell = buildAppShellViewState({
       pathname: "/",
+      search: "?symbol=MSFT",
       loading: false,
       error: null,
       workspaceErrors: {},
-      payload
+      payload: {
+        ...payload,
+        trading: {
+          ...trading,
+          readiness: {
+            ...readiness,
+            workItems: readiness.workItems.map((item) => item.workItemId === "brokerage-sync"
+              ? { ...item, createdAt: "" } : item)
+          }
+        }
+      }
     });
-    const leadingItemId = shell.workflowContinuity.leadingOperatorFocusItemId;
-    const viewModel = {
-      ...shell.workflowContinuity,
-      evidenceTimelineItems: shell.workflowContinuity.evidenceTimelineItems.filter(
-        (item) => item.id !== leadingItemId
-      )
-    };
-
+    const viewModel = shell.workflowContinuity;
     const model = buildDailyControlTowerModel(viewModel, shell.trustStrip);
     const row = model.leadingRow;
 
-    expect(row?.item.id).toBe(leadingItemId);
+    expect(row?.item.id).toBe("work-item:brokerage-sync");
     expect(row?.proof).toBeNull();
-    // The newest remaining event belongs to another item. The hero may mention it as workstation
-    // context but must not present it as this decision's evidence.
     expect(viewModel.evidenceTimelineItems.length).toBeGreaterThan(0);
-    expect(model.evidenceLabel).toMatch(/^No evidence linked to this item\. Latest workstation evidence: /);
-    expect(buildDailyControlTowerModel({ ...viewModel, evidenceTimelineItems: [] }, shell.trustStrip).evidenceLabel)
-      .toBe("No evidence linked to this item");
+    expect(model.evidenceLabel).toBe("No evidence linked to this item");
+    expect(model.decision.evidenceLabel).toBe(model.evidenceLabel);
     expect(row?.proofPassportItems.find((item) => item.label === "Freshness")?.value)
       .toBe("No timestamped evidence");
     expect(row?.proofPassportItems.find((item) => item.label === "Evidence Packet")?.value)
       .toBe("No evidence packet linked");
+    expect(row?.proofPassportItems.find((item) => item.label === "Reconciliation")?.value)
+      .toBe("No reconciliation linked");
+    expect(row?.proofPassportItems.find((item) => item.label === "Approvals")?.value)
+      .toBe("Approval evidence unavailable");
+    expect(buildTodayQueueRows(model.queueRows, []).find((item) => item.id === row?.item.id)?.observedAt).toBeNull();
   });
 
   it("derives sidebar attention counts from the exact queue the Control Tower lists", () => {

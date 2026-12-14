@@ -48,8 +48,10 @@ public sealed record HistoricalSourceReadResult(
 public sealed class ResolvedHistoricalSourceReader
 {
     private readonly Dictionary<string, IHistoricalDataProvider> _providers;
-    private readonly Dictionary<string, HistoricalSourceCandidate> _candidates;
+    private Dictionary<string, HistoricalSourceCandidate> _candidates;
     private readonly ILogger _log;
+    private readonly bool _observeHealth;
+    private Task? _healthSnapshot;
 
     /// <param name="providers">Providers that can be asked. Duplicate names keep the first.</param>
     /// <param name="declared">
@@ -60,14 +62,21 @@ public sealed class ResolvedHistoricalSourceReader
     /// </param>
     /// <param name="log">Logger.</param>
     /// <param name="declarations">Operator declarations (permitted uses, currency) for compiled providers.</param>
+    /// <param name="observeHealth">
+    /// When true (default), the first asynchronous resolution reads each declarative instance's
+    /// retained receipts once and orders eligible sources by the health they show. Health never
+    /// changes eligibility.
+    /// </param>
     public ResolvedHistoricalSourceReader(
         IEnumerable<IHistoricalDataProvider> providers,
         IEnumerable<HistoricalSourceCandidate>? declared = null,
         ILogger? log = null,
-        IEnumerable<HistoricalSourceDeclarationConfig>? declarations = null)
+        IEnumerable<HistoricalSourceDeclarationConfig>? declarations = null,
+        bool observeHealth = true)
     {
         ArgumentNullException.ThrowIfNull(providers);
         _log = log ?? Log.ForContext<ResolvedHistoricalSourceReader>();
+        _observeHealth = observeHealth;
         _providers = new(StringComparer.OrdinalIgnoreCase);
         _candidates = new(StringComparer.OrdinalIgnoreCase);
         foreach (var provider in providers)
@@ -95,7 +104,7 @@ public sealed class ResolvedHistoricalSourceReader
     }
 
     /// <summary>Every source this reader knows about, as resolution sees it.</summary>
-    public IReadOnlyCollection<HistoricalSourceCandidate> Candidates => _candidates.Values;
+    public IReadOnlyCollection<HistoricalSourceCandidate> Candidates => Volatile.Read(ref _candidates).Values;
 
     /// <summary>Describes a provider from what it states about itself; native adapters declare no basis or entitlements up front.</summary>
     public static HistoricalSourceCandidate Describe(IHistoricalDataProvider provider)
@@ -132,14 +141,69 @@ public sealed class ResolvedHistoricalSourceReader
         return candidate with { PermittedUses = uses, DeclaredCurrency = currency };
     }
 
-    /// <summary>Resolves the requirement without contacting any provider.</summary>
+    /// <summary>
+    /// Resolves the requirement without contacting any provider, using health only if it has
+    /// already been observed by <see cref="ResolveAsync"/> or <see cref="ReadAsync"/>.
+    /// </summary>
     public HistoricalSourceDecision Resolve(HistoricalSourceRequirement requirement)
-        => HistoricalSourceResolver.Resolve(requirement, _candidates.Values);
+        => HistoricalSourceResolver.Resolve(requirement, Volatile.Read(ref _candidates).Values);
+
+    /// <summary>
+    /// Resolves the requirement without contacting any provider, after reading declarative
+    /// instances' retained receipts once per reader so eligible sources are ordered by observed
+    /// health. Health is a snapshot for the reader's lifetime (for example one backfill run).
+    /// </summary>
+    public async Task<HistoricalSourceDecision> ResolveAsync(HistoricalSourceRequirement requirement, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requirement);
+        if (_observeHealth)
+        {
+            var snapshot = Volatile.Read(ref _healthSnapshot);
+            if (snapshot is null)
+            {
+                // Evidence reads are local and bounded; one caller's cancellation must not cancel the shared snapshot.
+                var created = ObserveHealthAsync();
+                snapshot = Interlocked.CompareExchange(ref _healthSnapshot, created, null) ?? created;
+            }
+
+            await snapshot.WaitAsync(ct).ConfigureAwait(false);
+        }
+
+        return Resolve(requirement);
+    }
+
+    private async Task ObserveHealthAsync()
+    {
+        var current = Volatile.Read(ref _candidates);
+        var updated = new Dictionary<string, HistoricalSourceCandidate>(current, StringComparer.OrdinalIgnoreCase);
+        var observed = 0;
+        foreach (var (sourceId, provider) in _providers)
+        {
+            if (provider is not DeclarativeHistoricalDataProvider declarative || !updated.TryGetValue(sourceId, out var candidate))
+                continue;
+            try
+            {
+                var assessment = await declarative.AssessHealthAsync(ct: CancellationToken.None).ConfigureAwait(false);
+                if (assessment is null)
+                    continue;
+                updated[sourceId] = candidate.WithHealth(assessment);
+                observed++;
+            }
+            catch (Exception ex)
+            {
+                // Unreadable evidence leaves the source unassessed: health only ever reorders.
+                _log.Warning(ex, "Health of historical source {Source} could not be read from retained evidence", sourceId);
+            }
+        }
+
+        if (observed > 0)
+            Volatile.Write(ref _candidates, updated);
+    }
 
     /// <summary>Resolves the requirement and asks eligible sources in order until one serves it.</summary>
     public async Task<HistoricalSourceReadResult> ReadAsync(HistoricalSourceRequirement requirement, CancellationToken ct = default)
     {
-        var decision = Resolve(requirement);
+        var decision = await ResolveAsync(requirement, ct).ConfigureAwait(false);
         var attempts = new List<HistoricalSourceAttempt>();
         if (!decision.IsResolved)
             return new(decision, "unavailable", null, [], attempts);

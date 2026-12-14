@@ -281,6 +281,10 @@ public sealed class DataGapAnalyzer
             if (!inventory.NewestDate.HasValue || date.Value > inventory.NewestDate.Value)
                 inventory.NewestDate = date.Value;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _log.Debug(ex, "Failed to analyze file: {FilePath}", filePath);
@@ -318,6 +322,10 @@ public sealed class DataGapAnalyzer
                     }
                 }
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
 import { getExecutionNotifications, type ExecutionNotification } from "@/lib/api/execution-workflows.api";
+import { isApiError } from "@/lib/api-errors";
 import { usePriceAlerts } from "@/lib/price-alerts/service";
 import { getOperatorInbox, type ApiRequestOptions } from "@/lib/api";
 import {
@@ -61,30 +62,47 @@ export function useNotificationCenter(options: UseNotificationCenterOptions): No
     setExecution([]);
     if (!fundAccountId) return;
     const controller = new AbortController();
-    let snapshotGeneration = 0;
+    let requestVersion = 0;
+    let streamVersion = 0;
+    let stream: EventSource | null = null;
+    const publish = (items: ExecutionNotification[]) =>
+      setExecution(items.filter((item) => item.accountId.toLowerCase() === fundAccountId.toLowerCase()));
     const load = () => {
-      const generation = ++snapshotGeneration;
+      const request = ++requestVersion;
+      const snapshot = streamVersion;
       void getExecutionNotifications(fundAccountId, { signal: controller.signal })
         .then((items) => {
-          if (!controller.signal.aborted && generation === snapshotGeneration) {
-            setExecution(items.filter((item) => item.accountId.toLowerCase() === fundAccountId.toLowerCase()));
-          }
+          if (controller.signal.aborted || request !== requestVersion || snapshot !== streamVersion) return;
+          publish(items);
+          subscribe();
         })
-        .catch(() => { /* Retained snapshots remain visible until reconnect; scope changes clear them. */ });
+        .catch((error: unknown) => {
+          if (controller.signal.aborted || request !== requestVersion) return;
+          // A stream can supersede a snapshot, but cannot override loss of access.
+          if (isApiError(error) && (error.status === 401 || error.status === 403)) {
+            stream?.close();
+            stream = null;
+            setExecution([]);
+          }
+        });
+    };
+    const subscribe = () => {
+      if (stream || typeof EventSource === "undefined") return;
+      const source = new EventSource(`/api/execution/notifications/stream?accountId=${encodeURIComponent(fundAccountId)}`);
+      stream = source;
+      source.addEventListener("execution-notifications", (event) => {
+        if (controller.signal.aborted || stream !== source) return;
+        try {
+          const items = JSON.parse((event as MessageEvent<string>).data) as ExecutionNotification[];
+          if (Array.isArray(items)) {
+            publish(items);
+            streamVersion += 1;
+          }
+        } catch { load(); }
+      });
     };
     load();
-    const stream = typeof EventSource === "undefined" ? null : new EventSource(`/api/execution/notifications/stream?accountId=${encodeURIComponent(fundAccountId)}`);
-    stream?.addEventListener("execution-notifications", (event) => {
-      try {
-        const items = JSON.parse((event as MessageEvent<string>).data) as ExecutionNotification[];
-        if (!controller.signal.aborted && Array.isArray(items)) {
-          const next = items.filter((item) => item.accountId.toLowerCase() === fundAccountId.toLowerCase());
-          // A streamed snapshot supersedes every GET started before it arrived.
-          snapshotGeneration += 1;
-          setExecution(next);
-        }
-      } catch { load(); }
-    });
+    subscribe();
     const timer = window.setInterval(load, 30_000);
     return () => { controller.abort(); stream?.close(); window.clearInterval(timer); };
   }, [fundAccountId]);

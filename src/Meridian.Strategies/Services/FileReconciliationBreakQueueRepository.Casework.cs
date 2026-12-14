@@ -1777,6 +1777,7 @@ public partial class ReconciliationBreakQueueRepository
                 return item with
                 {
                     LifecycleState = ReconciliationCaseLifecycleState.Reopened,
+                    ManualMatchGroup = null,
                     Status = ReconciliationBreakQueueStatus.Open,
                     ResolvedBy = null,
                     ResolvedAt = null,

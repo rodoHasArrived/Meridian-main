@@ -3,9 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Identity.Auth;
-using Meridian.Ui.Services.Services.Integrations;
 using Meridian.Ui.Shared.Contracts.Integrations;
 using Meridian.Ui.Shared.Endpoints;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -116,15 +116,20 @@ public sealed class OmsIntegrationServiceTests
     }
 
     [Fact]
-    public void ServiceCollectionExtension_RegistersServicesApiHandlerForSharedContract()
+    public void WorkstationSharedServices_RegisterTheSingleOmsHandlerImplementation()
     {
         var services = new ServiceCollection();
 
-        services.AddOmsIntegrationApiHandlers();
+        services.AddWorkstationSharedServices();
 
-        services.Should().ContainSingle(descriptor =>
-            descriptor.ServiceType == typeof(IOmsIntegrationApiHandler) &&
-            descriptor.ImplementationType == typeof(OmsIntegrationApiHandler));
+        services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IOmsIntegrationApiHandler))
+            .Which.ImplementationType.Should().Be(typeof(OmsIntegrationApiHandler));
+        typeof(IOmsIntegrationApiHandler).Assembly.GetTypes()
+            .Concat(typeof(OmsIntegrationApiHandler).Assembly.GetTypes())
+            .Concat(typeof(Meridian.Ui.Services.ConfigService).Assembly.GetTypes())
+            .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IOmsIntegrationApiHandler).IsAssignableFrom(type))
+            .Should().ContainSingle("the OMS integration handler has one authoritative implementation")
+            .Which.Should().Be(typeof(OmsIntegrationApiHandler));
     }
 
     [Fact]
@@ -147,7 +152,7 @@ public sealed class OmsIntegrationServiceTests
         });
         builder.WebHost.UseTestServer();
         builder.Services.AddRouting();
-        builder.Services.AddOmsIntegrationApiHandlers();
+        builder.Services.AddSingleton<IOmsIntegrationApiHandler, OmsIntegrationApiHandler>();
         var app = builder.Build();
         app.UseRouting();
         app.Use(async (context, next) =>

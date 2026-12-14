@@ -130,6 +130,7 @@ function buildOperatorFocusCandidateFromBreak(
       // Keep the case timestamp even when it falls outside the shell's four recent events.
       evidence: buildAccountingBreakEvidence(item, index)
     },
+    signoffStatus: item.signoffStatus,
     label: financeBreakLabel(item.category),
     detail: item.recommendedAction ?? item.explainabilitySummary ?? item.reason,
     route: reconciliationBreakHref(item),

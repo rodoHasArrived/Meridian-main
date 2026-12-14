@@ -70,7 +70,7 @@ changed the plan in four ways:
    else can leave, so they get their own phase (1a).
 3. **About 28K lines of services have no domain prefix** (the "Workstation" bucket). These include
    `WorkstationServiceCollectionExtensions`, `WorkstationWorkflowSummaryService`, the audit-trail
-   and intercompany authorities, and `OmsIntegrationService`. Each needs triage: stay as adapter, or
+   and intercompany authorities, and `OmsIntegrationApiHandler`. Each needs triage: stay as adapter, or
    move with a domain.
 4. **Internals visibility crosses assemblies.** `Meridian.Application` grants
    `InternalsVisibleTo("Meridian.Ui.Shared")`, and `Ui.Shared` grants it to `Meridian.Tests`,

@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-14
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -129,6 +129,67 @@ Documentation stubs removed in the same pass: `docs/operations/service-level-obj
 only links were the operations README and the operator migration table, which keeps the old path
 as a routing row) and `docs/product/reviews/adversarial-program-review-2026-08-25.md` (no inbound
 links; `docs/product/review-history.md` keeps the archived permalink).
+
+### 2026-12-14 pass: unreferenced private, internal and helper types
+
+Baseline `5ea4b348`. A declared-type scan (15,544 names in `src/**/*.cs`) counted whole-word
+occurrences across `src`, `tests`, `benchmarks`, `tools`, `docs`, `build`, `config`, `scripts`,
+`deploy` and `.github`, then checked static classes by member name so extension classes are judged
+by their methods. Each removal below had no reference outside its own declaration, no test, no DI
+registration, no reflection or XAML use, and no use on an open pull request branch.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `PolygonTickerResponse`, `PolygonTickerData` (private, `TradingParametersBackfillService`) | The service parses Polygon ticker details with `JsonDocument`; these records were never deserialized. | Removed. |
+| `ExportPreviewRequest` (private, `ExportEndpoints`) | No route binds it. | Removed. |
+| `DocumentListCandidate` (private, `FileEvidenceArtifactStore`) | Never constructed; `VerifiedDocumentCandidate` is the record in use. | Removed. |
+| `AccountingProductionReadinessEvidenceScope` (internal, `Meridian.Contracts`) | No caller. `AccountingReportPackageService` carries its own private scope matcher, which is the one that runs. | Removed. |
+| `ConfigStoreExtensions.UseWebDefaultPath` (`Meridian.Ui.Shared`) | Not an extension method and never called; the web `ConfigStore` constructor already supplies the web default path. | Removed. |
+| `ProviderAvailabilityExtensions.GetAvailabilitySummaryAsync`, `ProviderAvailabilitySummary` | Never called; the record was only its return type. | Removed. |
+| `ValidationExtensions.Combine` (`Meridian.Ui.Services`) | Not an extension method and never called. | Removed. |
+| `ThreadLocalSequenceGenerator` (`Meridian.Core`) | No reference in `src`, `tests` or `benchmarks`. | Removed. |
+| `NullSecurityMasterAccountingEventSourceAdapter` | Never registered or constructed; the consumer takes a nullable adapter and the host registers the real one. | Removed. |
+| `StrategyRunStoreOptions` | No configuration binding or constructor use. | Removed. |
+| `AccountOversightJsonContext`, `BondPerformanceJsonContext` | No `.Default` or resolver use. | Retain under the serialization-context rule; owner decision. |
+| Unreferenced public `Meridian.Contracts` DTOs (options, provider-routing, quality, export, reconciliation rollout, direct-lending replay, report-pack request and OAuth start/callback records, about 45 types) | No C#, F#, XAML or TypeScript consumer; listed only in the generated contract manifest. | Candidates only. Public contracts need a separate reviewed change and a manifest regeneration. |
+| Types referenced only by their own test file (`CredentialValidator`, `PositionLotSelector`, `MiddleOfficeOperationsService`, `ReconciliationCaseService`, `StatementRunMatchingService`, `PreferredReturnCalculator`, `CarriedInterestClawbackCalculator`, `BrokerCustodianMatchingPipeline`, `OperationalScheduler`, `DurableAutomatedJournalPoster`, and several `Meridian.Ui.Services` services) | Tested but not wired into any host. Several are documented as planned seams or calculation engines. | Owner decision: wire or retire. Not cleanup. |
+| WPF types with no code or XAML reference (`WorkspaceCompositionDefinition`, `WorkspaceCompositionSlot`, `WorkstationFilterModel`, `DataQualitySummaryModel`, `SearchFilterBarControl`, `KeyboardShortcut`, `TickerUpdateMessage`) | Candidates. | Remove in a Windows-validated WPF change. |
+| `FileShadowProjectionWriter`, `IShadowProjectionWriter`; `IReconciliationFeedAdapter`, `IBrokerCustodianReconciliationFeedAdapter`; `DocumentedContractAttribute`; unused enums `BrokerType`, `HistoricalBarSessionDisposition`, `ConflictStrategy` | Unregistered seam, interfaces with no implementation, an attribute never applied, and enums no member is typed as. | Candidates. Confirm no persisted data or planned lane depends on them before removal. |
+
+Direct package references removed in the same pass. In each project no type or extension method of
+the package is used, the package still reaches the project transitively where another project owns
+it, and the full solution builds without the reference.
+
+| Project | Package reference removed | Evidence |
+| --- | --- | --- |
+| `Meridian.Application` | `Microsoft.Extensions.Http.Polly`, `Serilog.Sinks.Console`, `Serilog.Sinks.File` | No `AddPolicyHandler` or `HttpPolicyExtensions` use (only `Meridian.Infrastructure` has it); the only `WriteTo.` call is in `Meridian.Core`, which references both sinks. |
+| `Meridian.Infrastructure` | `FluentValidation` | No validator or `using FluentValidation`; `Meridian.Core` and `Meridian.Application` own the validators. |
+| `Meridian.Ui.Services` | `Microsoft.Extensions.Http.Polly` | No Polly HTTP policy use. |
+| `Meridian.Ui.Shared` | `Serilog` | No Serilog use in the project. |
+| `Meridian.Risk`, `Meridian.Strategies` | `Microsoft.Extensions.DependencyInjection.Abstractions` | No DI namespace or type use. |
+
+Checked and kept, or left for an owner decision:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `System.Security.Cryptography.ProtectedData` in `Meridian.Application` | Not used in the project, but `Meridian.Wpf` uses `ProtectedData` without its own reference and receives it through this one. | Retain until `Meridian.Wpf` references the package itself. |
+| `Swashbuckle.AspNetCore` in `Meridian.Ui.Shared` | No Swashbuckle type is used; Swagger is wired in the `Meridian` host, which has its own reference. | Candidate. Not removed in this pass. |
+| Package references in `Meridian.Wpf` (`Microsoft.Extensions.Http.Polly`, `Microsoft.Extensions.Logging.Debug`, `ZstdSharp.Port`) and in test projects (`Microsoft.AspNetCore.Mvc.Testing`, `System.Reactive`, `Npgsql`, `Microsoft.Extensions.TimeProvider.Testing`) | No use found by namespace search. | Candidates. The WPF ones need a Windows-validated change. |
+| Project references `Meridian.Documents` → `Meridian.Contracts`, `Meridian.Execution.Tests` → `Meridian.Domain` / `Meridian.Identity` / `Meridian.Reporting`, `Meridian.Storage.Tests` → `Meridian.Infrastructure` | No namespace use in the evaluated sources. | Candidates. Removing them changes the generated dependency graph and the project-reference architecture tests' inputs. |
+
+### 2026-12-14 second pass: duplicate implementations and forwarding wrappers
+
+Baseline `9e6cb407`. A search for compatibility wrappers, forwarding classes and duplicated type
+bodies across `src` and `tests`, with each consumer traced through `using` resolution, DI
+registration and open pull request diffs.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `src/Meridian.Ledger/CurrencyCodeCatalog.cs` | Static wrapper; all six members forwarded to `Meridian.Core.ReferenceData.CurrencyCodeCatalog`. Ten files resolved it through `using Meridian.Ledger;` while eleven others used Core directly. | Removed. The ten consumers now use the Core catalog. Behavior unchanged. |
+| `Meridian.Ui.Shared.Services.OmsIntegrationService` + `InMemoryOmsIntegrationApiHandler`, and `Meridian.Ui.Services.Services.Integrations.OmsIntegrationApiHandler` + `AddOmsIntegrationApiHandlers` | The internal Ui.Shared handler and the Ui.Services handler had identical bodies. `AddWorkstationSharedServices` registered the first and `UiServer` immediately replaced it with the second. | Consolidated into `src/Meridian.Ui.Shared/Services/OmsIntegrationApiHandler.cs`, registered once by `AddWorkstationSharedServices`. The type name keeps no `InMemory` prefix, so production composition is unchanged; AR8-27 still tracks durable storage. |
+| `Iso4217Currencies` (Contracts) vs `CurrencyCodeCatalog` (Core) | Two hand-maintained ISO lists had drifted: Security Master accepted the withdrawn `ANG` and `BGN` and missed `XAD`. | Retained both: they differ on purpose in case rules, historical codes and `GBX`. The Security Master list was corrected and `CurrencyCodeCatalogAgreementTests` now fails when they drift. |
+| `StrategyRunContinuityDetail` / `StrategyRunContinuityDto`, `OperatorInboxDto.WorkItems`, `LedgerAccountSummary.Debits` / `Credits`, `SequenceErrorStatistics.Retained*` | Documented compatibility aliases on public records. | Retain: serialized or public contracts, so not cleanup. |
+| `Meridian.Ui.Shared.Services.ConfigStore` wrapper | Thin wrapper around the Application `ConfigStore` that supplies the web default path. | Retain: it carries the web default; #4248 removed its unused extension. |
 
 ## Removal Rules
 

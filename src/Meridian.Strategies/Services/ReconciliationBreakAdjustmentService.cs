@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
@@ -136,15 +137,18 @@ public sealed class ReconciliationBreakAdjustmentService
         var fundProfileId = item.FundProfileId.Trim();
         var tenantId = item.TenantId ?? scope.TenantId;
         var companyId = item.CompanyId ?? scope.CompanyId;
-        var draftId = BuildDraftId(tenantId, companyId, item.BreakId);
+        var boundId = await JournalBreakIdAsync(item, scope, ct).ConfigureAwait(false);
+        var draftId = BuildDraftId(tenantId, companyId, boundId);
         var idempotencyKey = "recon-break-adjustment|" + item.BreakId;
         var breakLink = BuildBreakLink(item.BreakId);
 
         var draft = await _drafts.GetAsync(fundProfileId, draftId, ct, tenantId, companyId).ConfigureAwait(false);
+        if (draft is null && boundId != item.BreakId)
+            throw new ReconciliationBreakAdjustmentConflictException("The original adjusting journal is unavailable.");
         var alreadyExisted = draft is not null;
         if (draft is not null)
         {
-            if (!string.Equals(draft.ReconciliationBreakId, item.BreakId, StringComparison.Ordinal) ||
+            if (!string.Equals(draft.ReconciliationBreakId, boundId, StringComparison.Ordinal) ||
                 draft.LedgerBookId != ledgerBookId)
                 throw new ReconciliationBreakAdjustmentConflictException(
                     "The retained adjusting journal identity belongs to another break or ledger book.");
@@ -259,6 +263,37 @@ public sealed class ReconciliationBreakAdjustmentService
     private static bool IsJournalLink(string value)
         => value.StartsWith(JournalLinkScheme, StringComparison.OrdinalIgnoreCase);
 
+    // A re-key leaves the journal's immutable backlink intact. Trust only a link already
+    // present on the same case in the scoped queue's migration history.
+    private async Task<string> JournalBreakIdAsync(ReconciliationBreakQueueItem item, ReconciliationBreakQueueScope scope, CancellationToken ct)
+    {
+        var links = (item.EvidenceLinks ?? []).Where(IsJournalLink).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (links.Length != 1 || string.IsNullOrWhiteSpace(item.FundProfileId))
+            return item.BreakId;
+
+        bool Matches(string id) => string.Equals(links[0], BuildJournalLink(item.FundProfileId,
+            BuildDraftId(scope.TenantId, scope.CompanyId, id)), StringComparison.OrdinalIgnoreCase);
+        if (Matches(item.BreakId))
+            return item.BreakId;
+
+        var history = await _breaks.GetAuditHistoryAsync(scope, item.BreakId, ct).ConfigureAwait(false);
+        var current = item.BreakId;
+        foreach (var entry in history.OrderByDescending(entry => entry.Sequence))
+        {
+            if (entry.EventType != "BreakIdMigrated" || entry.BreakId != current || entry.BeforePayload is null)
+                continue;
+            using var payload = JsonDocument.Parse(entry.BeforePayload);
+            if (!payload.RootElement.TryGetProperty("breakId", out var prior) || prior.GetString() is not { } previous ||
+                !payload.RootElement.TryGetProperty("evidenceLinks", out var evidence) || evidence.ValueKind != JsonValueKind.Array ||
+                !evidence.EnumerateArray().Any(link => string.Equals(link.GetString(), links[0], StringComparison.OrdinalIgnoreCase)))
+                break;
+            if (Matches(previous))
+                return previous;
+            current = previous;
+        }
+        return item.BreakId;
+    }
+
     /// <summary>Re-read the one retained journal for this case. A pasted reference is never proof of a posting.</summary>
     public async Task<ReconciliationAdjustmentReview?> ReviewAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default, bool requirePosting = false)
     {
@@ -280,8 +315,9 @@ public sealed class ReconciliationBreakAdjustmentService
         var draft = await _drafts.GetAsync(item.FundProfileId, id, ct, item.TenantId, item.CompanyId).ConfigureAwait(false);
         if (draft is null)
             return Invalid($"Adjusting journal {id:D} linked to break '{item.BreakId}' could not be found.");
-        if (draft.JournalEntryId != id || id != BuildDraftId(item.TenantId, item.CompanyId, item.BreakId)
-            || draft.ReconciliationBreakId != item.BreakId || draft.LedgerBookId != item.LedgerBookId
+        var boundId = await JournalBreakIdAsync(item, new(item.TenantId, item.CompanyId), ct).ConfigureAwait(false);
+        if (draft.JournalEntryId != id || id != BuildDraftId(item.TenantId, item.CompanyId, boundId)
+            || draft.ReconciliationBreakId != boundId || draft.LedgerBookId != item.LedgerBookId
             || !string.Equals(draft.FundProfileId, item.FundProfileId, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(draft.TenantId, item.TenantId, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(draft.CompanyId, item.CompanyId, StringComparison.OrdinalIgnoreCase))

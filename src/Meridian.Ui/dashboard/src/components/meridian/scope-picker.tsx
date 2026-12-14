@@ -9,6 +9,7 @@ import { searchSymbolsQuery } from "@/lib/api";
 import {
   normalizeOperatingContextSymbol,
   type AppShellOperatingScopeInput,
+  type OperatingScopeApplicability,
   type AppShellOperatingScopeQueryKey
 } from "@/app-shell.operating-scope";
 import type { ScopeFundAccountOption } from "@/lib/operating-scope/fund-accounts";
@@ -52,6 +53,7 @@ export interface ScopePickerProps {
   now?: Date;
   onApply: (next: AppShellOperatingScopeInput) => void;
   scopeDimensionsInEffect?: AppShellOperatingScopeQueryKey[];
+  scopeApplicability?: OperatingScopeApplicability;
   /** Recently applied scopes, newest first (C1); choosing one loads it into the draft. */
   recentScopes?: AppShellOperatingScopeInput[];
   /** The signed-in operator's saved default scope, or null when none is saved. */
@@ -75,6 +77,7 @@ export function ScopePicker({
   now,
   onApply,
   scopeDimensionsInEffect,
+  scopeApplicability,
   recentScopes = [],
   defaultScope = null,
   onSaveDefault,
@@ -104,9 +107,6 @@ export function ScopePicker({
   const currentSearch = search.query === symbolQuery ? search : { query: symbolQuery, status: "loading", records: [] };
   const suggestions = currentSearch.records;
   const listOpen = symbolFocused && !dismissed && suggestions.length > 0;
-  const applicability = (key: AppShellOperatingScopeQueryKey) => scopeDimensionsInEffect
-    ? scopeDimensionsInEffect.includes(key) ? "Applied on this screen" : "Retained for other screens"
-    : "Carried across the workstation";
   const accountOptions = mergeScopeAccountOptions(structure, fundAccounts);
   const constrained = constrainScopeOptions(structure, accountOptions, { entityId, fundId });
   const withCurrent = <T extends { id: string; label: string }>(options: T[], current: string) =>
@@ -206,6 +206,19 @@ export function ScopePicker({
       asOf: period.asOf ?? null
     };
     return Object.values(next).some(Boolean) ? next : {};
+  };
+  const applicability = (key: AppShellOperatingScopeQueryKey) => {
+    const evidence = scopeApplicability?.[key];
+    if (!evidence) return scopeDimensionsInEffect
+      ? scopeDimensionsInEffect.includes(key) ? "Applied on this screen" : "Retained for other screens"
+      : "Carried across the workstation";
+    if (evidence.status === "retained") return "Retained for other screens";
+    const draft = draftScope();
+    const fields = key === "window" ? ["from", "to", "date", "asOf"] as const : [key] as const;
+    if (fields.some((field) => (scope[field] ?? null) !== (draft[field] ?? null))) return "Pending change";
+    if (evidence.status === "unavailable") return `Scope unavailable for ${evidence.dataset}`;
+    if (evidence.status === "required") return `Required for ${evidence.dataset}`;
+    return fields.some((field) => scope[field]) ? `Applied to ${evidence.dataset}` : `Available for ${evidence.dataset}`;
   };
   const apply = () => {
     onApply(draftScope());
@@ -365,6 +378,9 @@ export function ScopePicker({
             <Input id={`${id}-provider`} autoComplete="off" aria-describedby={`${id}-provider-help`} placeholder="e.g. alpaca" value={provider} onChange={(event) => setProvider(event.target.value)} />
             <p id={`${id}-provider-help`} className="mt-1 text-xs text-muted-foreground">{applicability("provider")}</p>
           </div>
+          {scopeApplicability?.runId.status === "required" ? (
+            <p className="text-xs text-muted-foreground">Select a run in Strategy to view its ledger.</p>
+          ) : null}
           {RETAINED_FIELDS.some(([key]) => retained[key]) ? (
             <section aria-label="Retained scope" className="rounded-sm border border-border p-3">
               <h3 className="text-sm font-medium">Retained scope</h3>

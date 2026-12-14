@@ -138,6 +138,32 @@ public sealed class StatementManualMatchingTests
                     && item.ResolvedBy == "analyst" && item.ManualMatchGroup != null
                     && item.ManualMatchGroup.MatchGroupId == group.MatchGroupId && item.ManualMatchGroup.Members.Count == 3);
                 cases.All(StatementCaseworkHandoffObligation.HasPending).Should().BeTrue();
+                var closeScope = new ReconciliationCaseworkCloseScopeDto("fund", Guid.NewGuid(), Guid.NewGuid(), TradeDate);
+                async Task<ReconciliationBreakQueueItem> CompleteAsync(ReconciliationBreakQueueItem item, string commandId)
+                {
+                    var completion = await restarted.ApplyCaseworkCommandAsync(scope, new ReconciliationCaseworkCommand(
+                        item.BreakId, ReconciliationCaseworkAction.LinkEvidence, "checker",
+                        StatementCaseworkHandoffObligation.CreateCompletionCommandId(commandId), commandId,
+                        StatementCaseworkHandoffObligation.CompletionSource, item.Version, CausationId: commandId,
+                        EvidenceLinks: [StatementCaseworkHandoffObligation.CreateCompletedMarker(commandId)])
+                    { CloseScope = closeScope });
+                    completion.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success, completion.Error);
+                    return completion.Item!;
+                }
+
+                var member = await CompleteAsync(cases.First(), $"{group.MatchGroupId}:{cases.First().BreakId}");
+                var signed = await restarted.ApplyCaseworkCommandAsync(scope, new ReconciliationCaseworkCommand(
+                    member.BreakId, ReconciliationCaseworkAction.SignOff, "checker", "signed", "signed", "test", member.Version));
+                signed.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success, signed.Error);
+                member = await CompleteAsync(signed.Item!, "signed");
+                member.ManualMatchGroup!.MatchGroupId.Should().Be(group.MatchGroupId);
+                var reopened = await restarted.ApplyCaseworkCommandAsync(scope, new ReconciliationCaseworkCommand(
+                    member.BreakId, ReconciliationCaseworkAction.Reopen, "checker", "reopen", "reopen", "test",
+                    member.Version, Reason: "Settlement reversed", Privileged: true));
+                reopened.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success, reopened.Error);
+                reopened.Item!.ManualMatchGroup.Should().BeNull();
+                (await restarted.GetAuditHistoryAsync(scope, member.BreakId)).Should()
+                    .Contain(entry => entry.BeforePayload != null && entry.BeforePayload.Contains(group.MatchGroupId));
             }
         }
         finally

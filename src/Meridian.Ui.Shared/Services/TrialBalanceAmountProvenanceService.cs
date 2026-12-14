@@ -30,13 +30,12 @@ public sealed partial class TrialBalanceAmountProvenanceService(
         var authorized = await AuthorizeScopeAsync(scope, ct).ConfigureAwait(false);
         if (authorized is null)
             return summary.TrialBalance;
-        var records = await QueryPopulationAsync(authorized, ct).ConfigureAwait(false);
-        if (records is null || records.Count == 0)
+        var checkpoint = await ReadCheckpointAsync(authorized, null, ct).ConfigureAwait(false);
+        if (checkpoint is null)
             return summary.TrialBalance;
-        var projected = PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(records);
-        var hash = PopulationHash(scope, records, authorized.Book.BaseCurrency);
-        var sequence = records.Max(static record => record.GlobalSequence);
-        return BindRows(summary.TrialBalance, projected, scope, authorized.Book.BaseCurrency, sequence, hash);
+        var projected = PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(checkpoint.Records);
+        return BindRows(summary.TrialBalance, projected, scope, authorized.Book.BaseCurrency,
+            checkpoint.Last.GlobalSequence, checkpoint.Hash);
     }
 
     /// <summary>
@@ -74,6 +73,12 @@ public sealed partial class TrialBalanceAmountProvenanceService(
 
     public async Task<EvidencePacketDto?> GetPacketAsync(string subjectId, LedgerAmountScopeDto scope, CancellationToken ct = default)
     {
+        var bound = await ResolveRowAsync(subjectId, scope, ct).ConfigureAwait(false);
+        return bound is null ? null : await BuildPacketAsync(bound, ct).ConfigureAwait(false);
+    }
+
+    private async Task<BoundRow?> ResolveRowAsync(string subjectId, LedgerAmountScopeDto scope, CancellationToken ct)
+    {
         // Subject syntax selects evidence only after the complete accounting scope is authorized.
         var authorized = await AuthorizeScopeAsync(scope, ct).ConfigureAwait(false);
         if (authorized is null)
@@ -83,35 +88,42 @@ public sealed partial class TrialBalanceAmountProvenanceService(
             || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var sequence) || sequence <= 0
             || !Sha256Digest.IsCanonical(parts[2]) || !Sha256Digest.IsCanonical(parts[3]))
             return null;
-        var all = await QueryPopulationAsync(authorized, ct).ConfigureAwait(false);
-        if (all is null)
+        var checkpoint = await ReadCheckpointAsync(authorized, sequence, ct).ConfigureAwait(false);
+        if (checkpoint is null || !Sha256Digest.FixedEquals(parts[3], checkpoint.Hash))
             return null;
-        var records = all.Where(record => record.GlobalSequence <= sequence).ToArray();
-        var book = authorized.Book;
-        if (records.Length == 0 || records.Max(static record => record.GlobalSequence) != sequence
-            || !Sha256Digest.FixedEquals(parts[3], PopulationHash(scope, records, book.BaseCurrency)))
-            return null;
-        var rows = PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(records)
-            .Where(row => RowIdentity(row) == parts[2]).ToArray();
+        var rows = PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(checkpoint.Records)
+            .Where(row => RowIdentity(row) == parts[2]).Take(2).ToArray();
         if (rows.Length != 1)
             return null;
         var row = rows[0];
+        // Keep the original read order for the proof and its passport. The sequence that
+        // identifies this checkpoint may belong to a journal outside the selected row.
+        var rowJournals = row.JournalEntryIds.ToHashSet();
+        var contributors = checkpoint.Records.Where(record => rowJournals.Contains(record.Entry.JournalEntryId)).ToArray();
+        return new(subjectId, authorized, row, contributors, checkpoint.Last, checkpoint.HasSingleBasis);
+    }
+
+    private async Task<EvidencePacketDto> BuildPacketAsync(BoundRow bound, CancellationToken ct)
+    {
+        var subjectId = bound.SubjectId;
+        var row = bound.Row;
+        var (scope, book) = bound.Authorized;
         var evidence = new List<LedgerAmountProofEvidenceDto>();
         var nodes = new List<EvidenceNodeDto>();
         var edges = new List<EvidenceEdgeDto>();
         var warnings = new List<string>();
         var accountingAttestations = new List<AccountingPreparerAttestationDisclosureDto>();
         var staleSupport = false;
-        var rowJournals = row.JournalEntryIds.ToHashSet();
         var rowLines = row.LedgerEntryIds.ToHashSet();
-        foreach (var record in records.Where(record => rowJournals.Contains(record.Entry.JournalEntryId)))
-            foreach (var line in record.Entry.Lines.Where(line => rowLines.Contains(line.EntryId)))
+        foreach (var record in bound.Contributors)
+        {
+            var postings = RetainedJournalLine.Select(record, scope, rowLines, ct);
+            if (postings.Count > 0 && postings[0].Attestations is { } disclosures)
+                accountingAttestations.AddRange(disclosures);
+            foreach (var posting in postings)
             {
-                // Classification belongs to the frozen posting even when its source proof is blocked.
-                // Aggregation must not turn preparer-only accounting into independent approval.
-                accountingAttestations.AddRange(AccountingPreparerAttestationDisclosure.Read(record, scope) ?? []);
-                var sourceSubject = $"{record.Entry.JournalEntryId:D}:{line.EntryId:D}:{(line.Debit > 0m ? "debit" : "credit")}";
-                var packet = await postedAmounts.GetRetainedPacketAsync(sourceSubject, scope, record, book.BaseCurrency, ct).ConfigureAwait(false);
+                var sourceSubject = posting.SubjectId;
+                var packet = await postedAmounts.GetRetainedPacketAsync(posting, book.BaseCurrency, ct).ConfigureAwait(false);
                 staleSupport |= packet?.LedgerAmount?.RetainedSupportStale == true;
                 if (packet?.LedgerAmount is not { } proof || proof.Status != EvidenceStatusDto.Ready
                     || !string.Equals(proof.Currency, book.BaseCurrency, StringComparison.OrdinalIgnoreCase))
@@ -146,6 +158,7 @@ public sealed partial class TrialBalanceAmountProvenanceService(
                 }));
                 edges.AddRange(packet.Edges.Select(edge => edge with { FromId = Qualify(edge.FromId), ToId = Qualify(edge.ToId) }));
             }
+        }
         if (row.LedgerEntryIds.Count == 0 || evidence.Select(item => item.EvidenceId).Distinct().Count() != evidence.Count)
             warnings.Add("Contributing ledger identities are missing or ambiguous.");
         var result = ReportLedgerAmountProvenanceService.Packet(subjectId, scope, row.AccountName, row.Balance, book.BaseCurrency,
@@ -169,18 +182,48 @@ public sealed partial class TrialBalanceAmountProvenanceService(
         return new AuthorizedScope(scope, book);
     }
 
-    private async Task<IReadOnlyList<LedgerJournalEntryRecord>?> QueryPopulationAsync(AuthorizedScope authorized, CancellationToken ct)
+    private async Task<Checkpoint?> ReadCheckpointAsync(AuthorizedScope authorized, long? throughSequence, CancellationToken ct)
     {
         var scope = authorized.Scope;
         var records = await journals!.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: scope.LedgerBookId, PeriodId: scope.PeriodId), ct).ConfigureAwait(false);
-        return records.Any(record => record.PeriodId != scope.PeriodId || record.GlobalSequence <= 0)
-            || records.Select(record => record.GlobalSequence).Distinct().Count() != records.Count ? null : records;
+        var sequences = new HashSet<long>(records.Count);
+        List<LedgerJournalEntryRecord>? prefix = throughSequence.HasValue ? [] : null;
+        LedgerJournalEntryRecord? last = null;
+        var singleBasis = true;
+        foreach (var record in records)
+        {
+            ct.ThrowIfCancellationRequested();
+            // Validate the whole store response, including appends beyond the requested revision.
+            if (record.PeriodId != scope.PeriodId || record.GlobalSequence <= 0 || !sequences.Add(record.GlobalSequence))
+                return null;
+            if (throughSequence is { } cutoff && record.GlobalSequence > cutoff)
+                continue;
+            prefix?.Add(record);
+            if (last is not null && record.AccountingBasis != last.AccountingBasis)
+                singleBasis = false;
+            if (last is null || record.GlobalSequence > last.GlobalSequence)
+                last = record;
+        }
+        if (last is null || throughSequence.HasValue && last.GlobalSequence != throughSequence)
+            return null;
+
+        var selected = prefix ?? records;
+        var hash = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Scope = scope,
+            Currency = authorized.Book.BaseCurrency,
+            Journals = selected.OrderBy(record => record.GlobalSequence).ToArray()
+        }));
+        return new(selected, last, singleBasis, hash);
     }
 
     private sealed record AuthorizedScope(LedgerAmountScopeDto Scope, LedgerBookDto Book);
 
-    private static string PopulationHash(LedgerAmountScopeDto scope, IReadOnlyList<LedgerJournalEntryRecord> records, string currency)
-        => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { Scope = scope, Currency = currency, Journals = records.OrderBy(record => record.GlobalSequence).ToArray() }));
+    private sealed record Checkpoint(IReadOnlyList<LedgerJournalEntryRecord> Records, LedgerJournalEntryRecord Last,
+        bool HasSingleBasis, string Hash);
+
+    private sealed record BoundRow(string SubjectId, AuthorizedScope Authorized, LedgerPeriodTrialBalanceLineDto Row,
+        IReadOnlyList<LedgerJournalEntryRecord> Contributors, LedgerJournalEntryRecord Last, bool HasSingleBasis);
 
     internal static string RowIdentity(LedgerPeriodTrialBalanceLineDto row)
         => Sha256Digest.ComputeUtf8(row.SecurityId is { } securityId

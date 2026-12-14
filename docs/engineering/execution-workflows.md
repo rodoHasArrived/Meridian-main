@@ -37,9 +37,36 @@ Read routes, all account-scoped and bound to one captured current environment:
 | `GET /api/execution/journal/orders?accountId=...` | Orders; optional symbol, strategy/run, tag, status, from, to and take (1–500) |
 | `GET /api/execution/journal/orders/{orderId}?accountId=...` | Retained events for the latest attempt under an exact root ID, or for the attempt selected by `attemptId` |
 | `GET /api/execution/journal/summary?accountId=...&from=...&to=...` | Operational aggregates for a half-open UTC date window |
-| `GET /api/execution/journal/execution-quality?accountId=...&from=...&to=...` | Each order's fills against its dispatch quote, with totals by strategy and symbol |
+| `GET /api/execution/journal/execution-quality?accountId=...&from=...&to=...&runId=...&budgetBasisPoints=...` | Each order's fills against its dispatch quote, with totals by strategy and symbol |
 
 FIFO uses the canonical ledger lot-consumption and basis-relief helpers, without posting accounting entries. Acquisition and disposal costs are allocated to opening strategy/run/tag lots. Reporting replays older lots before calculating a selected time window. Gross P&L, net P&L, commissions, fees and signed executable-reference slippage are separate nullable operands. Unknown cost is never zero. Unpriced execution, missing initial basis, unsupported economics, external/unassociated history, corporate actions, position transfers and trade corrections prevent complete attribution. Those cases require authoritative basis/reconciliation work; this journal does not rebuild tax basis. The UI labels coverage and leaves unavailable values explicit.
+
+### Reconcile fill cash to FIFO
+
+In **Trading → Orders → Trade journal**, select the account and fill dates. The start is inclusive
+and the end exclusive. Open the reconciliation to compare start and end inventory. For a
+continuous, initially flat USD share book with complete charges, the residual is
+
+```text
+signed fill cash flow + change in open basis + change in deferred entry charges − net realized P&L
+```
+
+A purchase of ten shares at $100 with $6 in charges uses $1,006. Selling four at $110 with $2
+in charges returns $438. Net realized P&L is $40 less $2.40 in relieved entry charges and $2
+on exit, or $35.60. The six remaining shares carry $600 basis and $3.60 in entry charges.
+The residual is −$568 + $600 + $3.60 − $35.60 = $0. In a sale-only window, use the $1,000
+opening basis and $6 opening charges as well. Entry charges stay in this attribution until
+relieved even when the cash book expensed them immediately.
+
+The summary now includes separately reported slippage charges in FIFO net, including on
+replay. Historical local paper rows missing one of commission, fees or explicit slippage
+cannot establish the affected closed net. Legacy and broker rows without a modeled
+slippage field retain the commission-and-fee FIFO convention. The stricter cash and budget
+measures require all three fields, even for reported zero. An empty period has no measured
+costs. Unsupported units, an uncovered sale or an economic coverage gap withhold reconciliation.
+The cash estimate excludes transfers, financing, dividends and settlement. A zero residual
+checks the arithmetic of the same retained fills. Verify actual cash and postings separately.
+No journal record is rewritten and no adjustment is posted.
 
 ### Execution quality
 
@@ -50,6 +77,30 @@ An order is measured only when every retained fill is priced, the fills account 
 The quote is the one observed at dispatch. The interval between a strategy's decision and dispatch is not priced, and neither is quantity left unfilled; `unfilledQuantity` is reported so it is not overlooked. The window selects orders by dispatch time and measures all of an order's fills, so an order belongs to one window; the summary's window selects fills by fill time, so the two need not agree for the same dates. Quantity that filled without a price is recovered only by a later cumulative-average report; a later increment price is not applied to it, and the order (and the summary's economics) is then incomplete. The report reads retained evidence, posts nothing and is not an input to any risk control or promotion check.
 
 The Orders screen includes filters, an inspector for retained events and notification deep links. Under the journal, an Execution quality panel shows the totals, a table by strategy and a row per order for the same account. Account/date totals are labeled separately from order-list symbol/strategy/tag/status filters.
+
+#### Compare a run with a cost assumption
+
+In **Trading → Orders → Execution quality**, optionally filter by an exact, case-sensitive
+run ID. Enter an allowance of 0 to 10,000 basis points of filled value at dispatch quotes.
+Blank means no comparison. This is a read-only scenario supplied by the operator.
+A backtest slippage setting alone cannot establish an all-in allowance. No change is
+made to a strategy, risk rule or order. Keep the input with your investigation notes.
+
+Use the covered count for `cost`, which can be smaller than `measuredOrders`. Each included
+attempt has measured price shortfall plus known commissions, fees and explicit cash
+slippage. Charges are counted per increment. A cumulative average can recover missing
+prices without recovering missing charges. A future quote, a quote older than 30 seconds
+or a quote supplied only after dispatch cannot serve as the benchmark. The summary
+uses the same quote test. Filled orders lacking required charges retain price evidence
+with `costCoverage` of `charges-incomplete`. No estimated charge or cash value fills the gap.
+
+For a sale of four shares at $99.50 against $100, shortfall is $2. With $0.40 of charges,
+total cost is $2.40 on $400, or 60 bp. A 50 bp allowance is $2, so the excess is $0.40.
+Positive excess means over budget. Negative cost means improvement exceeded charges.
+Each strategy, symbol and account total divides the covered cost sum by its own covered
+reference value. No unfilled shares enter the allowance. Open the attempt to inspect
+quantities, charges and quote evidence. Price shortfall already occurs in the fill price
+and never changes cash or FIFO a second time.
 
 ## Alerts and external delivery
 

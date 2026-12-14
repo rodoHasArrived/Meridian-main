@@ -11,6 +11,11 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+The JSONL pipeline and scheduled retention resolve the same disposition assessor. Maintenance
+requires working-set and strategy-history coverage. A host missing the workstation source preserves
+candidates. A pipeline without maintenance services does not start automatic removal.
+See [market-data disposal](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+
 Direct-lending restructuring validates principal relief before mutation and retains the same applied
 amount for servicing principal, drawdown lots, event evidence and the restructuring journal. A stable
 command retry returns committed state; changed terms, dates, reasons or amounts conflict. New events
@@ -99,6 +104,10 @@ revision, retained impact receipt and subject-scoped approval workflow whose aut
 scope. Only the original maker stages; the reviewer must differ from maker and submitter; the maker
 cannot approve. The service requires PostgreSQL Security Master, revision and ledger stores. See the
 [operator procedure](../../docs/operators/security-master-repairs-and-evidence.md).
+
+Replay, posting and impact comparison share `SecurityCashFlowRowValidation` in Contracts.
+Comparison uses only the retained schedules. Posting additionally requires matching lot
+history and retains its own accounting checks.
 
 `SecurityMasterImpactPreviewService` retains an immutable, content-addressed impact receipt for a
 governed Security Master draft: full previous and proposed terms (built by the shared
@@ -2113,6 +2122,7 @@ posts. See [contractual projections](../../docs/domain/contractual-cash-flow-pro
 <!-- source-roadmap-traceability:begin module=SRC-APP -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |

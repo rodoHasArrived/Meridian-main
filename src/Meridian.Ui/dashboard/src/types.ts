@@ -26,6 +26,7 @@ export type * from "./types/cost-and-fill-presets";
 export type * from "./types/setup-assistant";
 export type * from "./types/analytical-classifications";
 export type * from "./types/portfolio-watch-conditions";
+export type * from "./types/sleeve-rebalance";
 export * from "./types/ledger-amount-proof";
 export * from "./types/ledger-tax-results";
 export * from "./types/lifecycle";

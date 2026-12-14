@@ -127,7 +127,7 @@ internal sealed partial class OrderAdmissionPolicy
                 new OrderAdmissionRefusal("This canonical paper host can execute only for its configured accounting account.",
                     "canonical accounting account", "CANONICAL_ACCOUNT_MISMATCH"));
 
-        if (_portfolioState is PaperTradingPortfolio paper && !paper.CanAdmitCanonicalOrders(DateTimeOffset.UtcNow, out var recoveryBlocker))
+        if (_portfolioState is PaperTradingPortfolio paper && !paper.CanAdmitCanonicalOrders(_clock.GetUtcNow(), out var recoveryBlocker))
             return new OrderAdmissionDecision(prepared.SafeRequest, false, null, null,
                 new OrderAdmissionRefusal(recoveryBlocker, "canonical accounting recovery", "CANONICAL_RECOVERY_NOT_READY"));
 
