@@ -6,6 +6,7 @@ import { FormGrid, FormRow } from "@/components/ui/form";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { listAccountDedications, loadAccountDedication, proposeAccountDedication } from "@/lib/api/asset-liability.api";
 import { describeApiError } from "@/lib/api-errors";
+import { formatTimestamp } from "@/lib/format";
 import { bondDecimalText, DECIMAL_LITERAL } from "@/lib/bond-decimal-format";
 import type {
   AlmDedicationCandidate, AlmDedicationLedgerRow, AlmDedicationStatus, AlmLiabilityProfile, AlmOpeningLiquidity,
@@ -132,7 +133,7 @@ export function AccountDedicationPanel({ bookId, accountId, asOf, propose = prop
       rows={history} getRowId={(row) => row.runId}
       columns={[
         { id: "run", label: "Run", className: "break-all font-mono", render: (row) => row.runId },
-        { id: "generated", label: "Generated", render: (row) => row.generatedAt },
+        { id: "generated", label: "Generated", render: (row) => formatTimestamp(row.generatedAt) },
         { id: "profile", label: "Liabilities", render: (row) => `${row.liabilityProfileId} ${row.liabilityProfileVersion} · ${row.currency}` },
         { id: "status", label: "Status", render: (row) => row.status },
         { id: "newMoney", label: "New money", align: "right", className: "font-mono", render: (row) => bondDecimalText(row.newMoney) },
