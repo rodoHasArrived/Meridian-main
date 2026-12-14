@@ -15502,6 +15502,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashLegDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.CreateStatementToleranceProfileRequest"
     },
     {
@@ -57261,6 +57297,36 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashLegDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.CreateStatementToleranceProfileRequest",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
     },
@@ -82738,7 +82804,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "a4ddf2f3b8704b0c0bb40d469960e8bf54267167b27f1f810e990fcde62922be",
+  "fingerprint": "15632cd47b8b316ad9472f5b184b8969b174054bfb36f515f92dbd15693d5b98",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -98288,6 +98354,42 @@
       "id": "contract:Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle",
       "kind": "contract-type",
       "label": "Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashLegDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashLegDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto"
     },
     {
       "classification": "request",
@@ -121527,11 +121629,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5105,
-    "contract_set_memberships": 6795,
-    "edges": 13749,
+    "contract_references": 5110,
+    "contract_set_memberships": 6801,
+    "edges": 13760,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6727
+    "nodes": 6733
   }
 }
