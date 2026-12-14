@@ -55,8 +55,9 @@ public static partial class WorkstationEndpoints
         {
             if (context.RequestServices.GetService<ScopedStrategyDesignStore>() is { } scoped)
             {
-                var ownedDrafts = await scoped.ListAsync(ResolveDesignerScope(context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(ownedDrafts, jsonOptions);
+                var scope = ResolveDesignerScope(context);
+                var ownedDrafts = await scoped.ListAsync(scope, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(ownedDrafts.Select(draft => WithRetainedStrategyId(draft, scope)).ToArray(), jsonOptions);
             }
 
             var repository = context.RequestServices.GetService<IStrategyDesignRepository>();
@@ -121,7 +122,8 @@ public static partial class WorkstationEndpoints
 
             var document = service.Normalize(request.Document);
             var validation = service.Validate(document);
-            if (context.RequestServices.GetService<ScopedStrategyDesignStore>() is { } scoped)
+            var scoped = context.RequestServices.GetService<ScopedStrategyDesignStore>();
+            if (scoped is not null)
             {
                 if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                     return Results.Unauthorized();
@@ -145,9 +147,10 @@ public static partial class WorkstationEndpoints
             {
                 return StrategyDesignerUnavailable(jsonOptions);
             }
+            var summary = StrategyDesignService.CreateDraftSummary(document);
             var response = new StrategyDesignDraftSaveResponse(
                 document,
-                StrategyDesignService.CreateDraftSummary(document),
+                scoped is null ? summary : WithRetainedStrategyId(summary, ResolveDesignerScope(context)),
                 validation,
                 service.BuildRunTrace(document, validation));
             return Results.Json(response, jsonOptions);
@@ -416,6 +419,9 @@ public static partial class WorkstationEndpoints
         .Produces(403)
         .Produces(503);
     }
+
+    private static StrategyDesignDraftSummary WithRetainedStrategyId(StrategyDesignDraftSummary draft, StrategyRunRepositoryScope scope)
+        => draft with { RetainedStrategyId = DesignerStrategyVersion.ComputeStrategyId(scope, draft.DocumentId) };
 
     private static StrategyRunRepositoryScope ResolveDesignerScope(HttpContext context)
     {
