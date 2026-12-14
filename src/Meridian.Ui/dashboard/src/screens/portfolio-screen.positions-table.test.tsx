@@ -5,6 +5,7 @@ import { axe } from "jest-axe";
 import { renderWithRouter, TestMemoryRouter, waitForAsyncEffects } from "@/test/render";
 import { backToWorkList, expectNarrowWorkbenchViewport, inspectSelection, installViewportMatchMedia } from "@/test/narrow-workbench";
 import { PortfolioScreen } from "@/screens/portfolio-screen";
+import { integrityPortfolio } from "@/test/financial-integrity-fixtures";
 import * as api from "@/lib/api";
 import { readRecordWorkspaceContext } from "@/lib/record-workspace-context";
 import type { StrategyWorkspaceResponse, TradingWorkspaceResponse } from "@/types";
@@ -127,6 +128,23 @@ describe("Portfolio Open positions controls", () => {
     expect(screen.getByText("Showing 0 of 4 loaded positions")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reset controls" }));
     expect(positionIds()).toEqual(["msft-long-0", "aapl-short-1", "msft-long-2", "aapl-long-3"]);
+  });
+
+  it("keeps total exposure and mark coverage over the whole portfolio while filtering rows", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<PortfolioScreen portfolio={integrityPortfolio(true)} trading={null} strategy={null} accounting={null} />, {
+      initialEntries: ["/portfolio"]
+    });
+    await waitForAsyncEffects();
+    const total = () => screen.getByLabelText("Portfolio headline metrics").querySelector('[data-kpi-id="portfolio.total-exposure"]');
+    expect(total()).toHaveAttribute("data-kpi-display", "$1,275,000.00");
+    expect(total()).toHaveTextContent("2 of 3 holdings valued");
+    await user.type(screen.getByRole("searchbox", { name: "Search positions by symbol" }), "MSFT");
+    await user.tab();
+    await screen.findByText("Showing 1 of 3 loaded positions");
+    expect(total()).toHaveAttribute("data-kpi-display", "$1,275,000.00");
+    expect(total()).toHaveTextContent("2 of 3 holdings valued");
+    expect(total()).toHaveTextContent("1 of 3 marks needs review");
   });
 
   it("keeps graphic scale anchored to all loaded positions while filters hide the largest", async () => {

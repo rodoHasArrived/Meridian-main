@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { ArchiveMaintenanceOperations } from "@/screens/data-operations-maintenance";
 import { MarketDataRetentionSafety } from "@/screens/data-operations-retention-safety";
+import { ResearchWorkingSetsPanel } from "@/screens/data-operations-research-working-sets";
 import { DataQualityWatch } from "@/features/data-quality-watch/data-quality-watch";
 import {
   applyIngestionOperationAction,
@@ -184,6 +185,7 @@ export function StorageAssuranceWorkstream() {
         <DataQualityWatch />
         <ArchiveMaintenanceOperations />
         <MarketDataRetentionSafety />
+        <ResearchWorkingSetsPanel />
       </CardContent>
     </section>
   );

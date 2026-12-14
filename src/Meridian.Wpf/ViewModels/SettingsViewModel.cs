@@ -944,6 +944,14 @@ public sealed class FeatureCapabilityToggleViewModel : BindableBase
 
     public bool CanToggle => !Descriptor.IsPermanent;
 
+    /// <summary>
+    /// What switching this capability off would fail to change (for example, no surface reads it
+    /// yet), so the checkbox does not read as a control that hides something it does not.
+    /// </summary>
+    public string? EnforcementGap => FeatureCapabilityResolver.DescribeEnforcementGap(Descriptor);
+
+    public bool HasEnforcementGap => EnforcementGap is not null;
+
     public string StateText => IsPermanent
         ? "Always on"
         : IsEnabled

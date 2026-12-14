@@ -550,7 +550,8 @@ public static partial class WorkstationEndpoints
             return Results.Json(payload, jsonOptions);
         })
         .WithName("GetWorkstationPortfolio").RequirePermission(UserPermission.ViewTrades)
-        .Produces<WorkstationPortfolioPayload>(200);
+        .Produces<WorkstationPortfolioPayload>(200)
+        .RequireWorkstationTenantCompanyScope();
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationPortfolioSummary), async (string? fundAccountId, string? strategyId, string? entity, HttpContext context) =>
         {
@@ -558,7 +559,8 @@ public static partial class WorkstationEndpoints
             return Results.Json(payload, jsonOptions);
         })
         .WithName("GetWorkstationPortfolioSummary").RequirePermission(UserPermission.ViewTrades)
-        .Produces<WorkstationPortfolioSummaryPayload>(200);
+        .Produces<WorkstationPortfolioSummaryPayload>(200)
+        .RequireWorkstationTenantCompanyScope();
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationPortfolioMultiAssetCoverage), async (string? fundAccountId, string? entity, string? assetClass, HttpContext context) =>
         {
@@ -1827,29 +1829,25 @@ public static partial class WorkstationEndpoints
         return true;
     }
 
-    // PR-03: returns typed DTO instead of anonymous object
     private static async Task<WorkstationPortfolioPayload> BuildPortfolioPayloadAsync(HttpContext context)
     {
-        var readService = context.RequestServices.GetService<StrategyRunReadService>();
-        var portfolio = context.RequestServices.GetService<IPortfolioState>();
         var oms = context.RequestServices.GetService<IOrderManager>();
-        if (oms is Meridian.Execution.OrderManagementSystem { ScopedPaperBook: { } paper } &&
-            !await ExecutionEndpoints.CanAccessScopedPaperBookAsync(context, paper, UserPermission.ViewTrades).ConfigureAwait(false))
-        {
-            portfolio = null;
-            oms = null;
-        }
+        var supported = TryPortfolioScope(context.Request.Query, out var accountId);
+        var book = supported ? await ReadPortfolioBookAsync(context, accountId, oms).ConfigureAwait(false) : null;
+        // Run linkage does not establish account ownership. Only attach the authorized
+        // run history to the tenant-wide workspace, never to a requested account.
+        var readService = supported && !accountId.HasValue
+            ? context.RequestServices.GetService<StrategyRunReadService>() : null;
         var brokerageConfiguration = context.RequestServices.GetService<BrokerageConfiguration>();
-        var quoteCollector = context.RequestServices.GetService<QuoteCollector>();
-        var tradeCollector = context.RequestServices.GetService<TradeDataCollector>();
 
         // Resolve all runs for the run-linked equity panel
         StrategyRunSummary[] allRuns = [];
         StrategyRunDetail?[] runDetailsForCashFlow = [];
         if (readService is not null)
         {
+            var scope = ResolveStrategyRunReadScope(context);
             allRuns = (await readService
-                    .GetRunsAsync(new StrategyRunHistoryQuery(Limit: 12), context.RequestAborted)
+                    .GetRunsAsync(new StrategyRunHistoryQuery(Limit: 12), scope, context.RequestAborted)
                     .ConfigureAwait(false))
                 .ToArray();
 
@@ -1859,52 +1857,27 @@ public static partial class WorkstationEndpoints
             runDetailsForCashFlow = cashFlowRuns.Length == 0
                 ? []
                 : await Task.WhenAll(cashFlowRuns.Select(run =>
-                        readService.GetRunDetailAsync(run.RunId, context.RequestAborted)))
+                        readService.GetRunDetailAsync(run.RunId, scope, context.RequestAborted)))
                     .ConfigureAwait(false);
         }
 
-        // --- Metrics ---
-        var realisedPnl = portfolio?.RealisedPnl ?? allRuns.FirstOrDefault()?.NetPnl ?? 0m;
-        var unrealisedPnl = portfolio?.UnrealisedPnl ?? 0m;
-        var totalPnl = realisedPnl + unrealisedPnl;
-        var pnlTone = totalPnl >= 0m ? "success" : "warning";
+        var (holdings, grossExposure, netExposureValue) = ValuePortfolioBook(book, context);
+        var metrics = BuildPortfolioMetrics(book, holdings, readService is null ? null : allRuns.Length);
+        var positions = holdings.Select(static holding => holding.Row).ToArray();
 
-        var metrics = new WorkstationMetricCard[]
-        {
-            new("portfolio-net-pnl", "Net P&L", FormatCurrency(totalPnl), totalPnl >= 0m ? "+session" : "-session", pnlTone),
-            new("portfolio-cash", "Cash", portfolio is not null ? FormatCurrency(portfolio.Cash) : "—", "0%", "default"),
-            new("portfolio-value", "Portfolio Value", portfolio is not null ? FormatCurrency(portfolio.PortfolioValue) : "—", "0%", "default"),
-            new("portfolio-runs", "Linked Runs", allRuns.Length.ToString(CultureInfo.InvariantCulture), "0%", "default")
-        };
-
-        // --- Positions (live mark drives MarkPrice / UnrealizedPnl / Exposure) ---
-        WorkstationTradingPositionRow[] positions;
-        if (portfolio is not null && portfolio.Positions.Count > 0)
-        {
-            positions = portfolio.Positions.Values
-                .Select(pos => BuildTradingPositionRow(pos, ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector)))
-                .ToArray();
-        }
-        else
-        {
-            positions = [];
-        }
-
-        // --- Risk state ---
-        var grossExposure = 0m;
-        var netExposureValue = 0m;
-        var riskState = "Healthy";
-        var riskSummary = "Portfolio exposure is within configured paper thresholds.";
+        // The risk panel uses the execution book's own P&L and carries unmarked
+        // positions at cost. These are not the marked-only portfolio metrics.
+        var totalPnl = book?.Realized + book?.Unrealized;
+        var riskState = "Unavailable";
+        var riskSummary = "Portfolio risk information is unavailable.";
         IReadOnlyList<string> activeGuardrails = [];
         IReadOnlyList<WorkstationRiskGuardrail> guardrails = [];
 
-        if (portfolio is not null)
+        if (book is not null && totalPnl.HasValue)
         {
-            (grossExposure, netExposureValue) = ComputeFilledExposure(
-                portfolio.Positions.Values,
-                symbol => ResolveLiveMark(symbol, quoteCollector, tradeCollector));
-
-            switch (ClassifyFilledBookRisk(totalPnl, portfolio.PortfolioValue))
+            riskState = "Healthy";
+            riskSummary = "Portfolio exposure is within configured paper thresholds.";
+            switch (ClassifyFilledBookRisk(totalPnl.Value, book.Value))
             {
                 case FilledBookRiskBand.Constrained:
                     riskState = "Constrained";
@@ -1917,7 +1890,8 @@ public static partial class WorkstationEndpoints
             }
         }
 
-        var runtimeRisk = await ResolveRuntimeRiskDescriptorAsync(context).ConfigureAwait(false);
+        var runtimeRisk = book is not null && !accountId.HasValue
+            ? await ResolveRuntimeRiskDescriptorAsync(context).ConfigureAwait(false) : null;
         if (runtimeRisk is not null)
         {
             riskState = runtimeRisk.State;
@@ -1926,29 +1900,29 @@ public static partial class WorkstationEndpoints
             guardrails = runtimeRisk.Guardrails;
         }
 
+        if (holdings.Any(static h => !h.MarketValue.HasValue))
+            riskSummary += " Risk exposure includes unmarked positions at cost.";
         var risk = new WorkstationTradingRiskState(
             State: riskState,
             Summary: riskSummary,
-            NetExposure: portfolio is not null ? FormatCurrency(netExposureValue) : "—",
-            GrossExposure: portfolio is not null ? FormatCurrency(grossExposure) : "—",
+            NetExposure: book is not null ? FormatHoldingMoney(netExposureValue, book.Currency) : "—",
+            GrossExposure: book is not null ? FormatHoldingMoney(grossExposure, book.Currency) : "—",
             Var95: "—",
-            MaxDrawdown: portfolio is not null ? FormatRatioOrDash(totalPnl, portfolio.PortfolioValue) : "—",
-            BuyingPowerUsed: portfolio is not null ? FormatRatioOrDash(grossExposure, portfolio.BuyingPower) : "—",
+            MaxDrawdown: book is not null && totalPnl.HasValue ? FormatRatioOrDash(totalPnl.Value, book.Value) : "—",
+            BuyingPowerUsed: book is not null ? FormatRatioOrDash(grossExposure, book.BuyingPower) : "—",
             ActiveGuardrails: activeGuardrails,
             Guardrails: guardrails);
 
-        // --- Brokerage state ---
         var brokerageValidation = BrokerageValidationEvaluator.Evaluate(brokerageConfiguration);
-        var latestRun = allRuns.FirstOrDefault(static r => r.Mode == StrategyRunMode.Paper) ?? allRuns.FirstOrDefault();
         var brokerage = new WorkstationTradingBrokerageState(
             Provider: brokerageValidation.GatewayDisplayName,
-            Account: latestRun is not null && !string.IsNullOrWhiteSpace(latestRun.PortfolioId) ? latestRun.PortfolioId : "—",
-            Environment: latestRun?.Mode == StrategyRunMode.Live ? "live" : "paper",
-            Connection: portfolio is not null ? "Connected" : "Disconnected",
-            LastHeartbeat: portfolio is not null ? "live" : "—",
-            OrderIngress: oms is not null ? "healthy" : "—",
-            FillFeed: portfolio is not null ? "healthy" : "—",
-            Notes: [BuildTradingBrokerageNotes(latestRun, portfolio is not null, brokerageConfiguration)]);
+            Account: book?.AccountId?.ToString("D") ?? "—",
+            Environment: book?.ReportedPrices is not null ? "live" : "paper",
+            Connection: book is not null ? "Connected" : "Disconnected",
+            LastHeartbeat: "—",
+            OrderIngress: "—",
+            FillFeed: "—",
+            Notes: [book is null ? "No portfolio is available for this scope." : "Portfolio balances are reported by the selected book."]);
 
         // --- Run-linked equity rows ---
         var runs = allRuns.Select(static run => new WorkstationPortfolioRunRow(
@@ -1971,7 +1945,10 @@ public static partial class WorkstationEndpoints
             Risk: risk,
             Brokerage: brokerage,
             Runs: runs,
-            CashFlow: BuildAccountingWorkspaceCashFlowSummary(runDetailsForCashFlow));
+            CashFlow: BuildAccountingWorkspaceCashFlowSummary(runDetailsForCashFlow))
+        {
+            FundAccountId = book?.AccountId
+        };
     }
 
     private static async Task<WorkstationPortfolioSummaryPayload> BuildPortfolioSummaryPayloadAsync(HttpContext context, string? fundAccountId, string? strategyId, string? entity)
@@ -1980,12 +1957,15 @@ public static partial class WorkstationEndpoints
         var basePayload = await BuildPortfolioPayloadAsync(context).ConfigureAwait(false);
         var cards = new List<WorkstationMetricCard>(basePayload.Metrics)
         {
-            new("portfolio-exposure", "Gross Exposure", basePayload.Risk.GrossExposure, "live", "default"),
-            new("portfolio-net-exposure", "Net Exposure", basePayload.Risk.NetExposure, "live", "default")
+            basePayload.Metrics.Single(static metric => metric.Id == "portfolio-total-exposure")
+                with { Id = "portfolio-exposure" }
         };
 
         var serialized = JsonSerializer.Serialize(basePayload);
-        var stale = string.Equals(basePayload.Brokerage.Connection, "Disconnected", StringComparison.OrdinalIgnoreCase);
+        var staleReason = string.Equals(basePayload.Brokerage.Connection, "Disconnected", StringComparison.OrdinalIgnoreCase)
+            ? "brokerage-disconnected"
+            : cards.Any(card => card.FinancialValue?.Availability == WorkstationFinancialAvailability.Stale)
+                ? "stale-valuation" : null;
 
         return new WorkstationPortfolioSummaryPayload(
             FundAccountId: string.IsNullOrWhiteSpace(fundAccountId) ? "all" : fundAccountId!,
@@ -1997,8 +1977,8 @@ public static partial class WorkstationEndpoints
             Telemetry: new WorkstationPortfolioSummaryTelemetry(
                 RefreshLatencyMs: (long)Math.Max(0, (DateTimeOffset.UtcNow - started).TotalMilliseconds),
                 PayloadSizeBytes: System.Text.Encoding.UTF8.GetByteCount(serialized),
-                IsStale: stale,
-                StaleReason: stale ? "brokerage-disconnected" : null,
+                IsStale: staleReason is not null,
+                StaleReason: staleReason,
                 AsOfUtc: DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture)),
             DrillThroughRoutes: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -2328,42 +2308,7 @@ public static partial class WorkstationEndpoints
     /// price → null (caller falls back to cost basis).
     /// </summary>
     internal static decimal? ResolveLiveMark(string symbol, QuoteCollector? quotes, TradeDataCollector? trades)
-        => ResolveLiveMarkWithObservation(symbol, quotes, trades).Price;
-
-    private static (decimal? Price, DateOnly? ObservedOn) ResolveLiveMarkWithObservation(string symbol, QuoteCollector? quotes, TradeDataCollector? trades)
-    {
-        if (string.IsNullOrWhiteSpace(symbol))
-        {
-            return (null, null);
-        }
-
-        if (quotes is not null && quotes.TryGet(symbol, out var bbo) && bbo is not null)
-        {
-            if (bbo.MidPrice is { } mid && mid > 0m)
-            {
-                return (mid, DateOnly.FromDateTime(bbo.Timestamp.UtcDateTime));
-            }
-            if (bbo.AskPrice > 0m)
-            {
-                return (bbo.AskPrice, DateOnly.FromDateTime(bbo.Timestamp.UtcDateTime));
-            }
-            if (bbo.BidPrice > 0m)
-            {
-                return (bbo.BidPrice, DateOnly.FromDateTime(bbo.Timestamp.UtcDateTime));
-            }
-        }
-
-        if (trades is not null)
-        {
-            var recent = trades.GetRecentTrades(symbol, 1);
-            if (recent.Count > 0 && recent[0].Price > 0m)
-            {
-                return (recent[0].Price, DateOnly.FromDateTime(recent[0].Timestamp.UtcDateTime));
-            }
-        }
-
-        return (null, null);
-    }
+        => ResolveObservedMark(symbol, quotes, trades).Price;
 
     private static string FormatPercent(decimal value)
         => $"{(value >= 0 ? "+" : string.Empty)}{(value * 100m).ToString("0.0", CultureInfo.InvariantCulture)}%";

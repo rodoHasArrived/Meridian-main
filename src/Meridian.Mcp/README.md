@@ -190,6 +190,7 @@ and what the retained audit trail recorded. They use the same session client, cr
 |---|---|---|
 | What needs attention now (the list Today shows) | `get_operator_inbox` | none (`fundAccountId` optional) |
 | What this installation can do, why a capability is unavailable, and what to configure next (the Setup Assistant on Settings) | `get_setup_readiness` | none |
+| Which workstation feature switches are on, and which surfaces actually read each one (a switch no surface reads changes nothing when off) | `get_feature_capabilities` | none |
 | Which reconciliation breaks are open, for whom, how large | `list_reconciliation_breaks` | none (`status`, `fundAccountId`, `ledgerBookId`, `team`, `assignee`, `counterparty` optional) |
 | One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` |
 | Who assigned, reviewed, resolved or reopened a break, and why | `get_reconciliation_break_history` | `breakId` |

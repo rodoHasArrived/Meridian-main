@@ -53,10 +53,13 @@ public sealed partial class WorkstationEndpointsTests
 
         using var portfolio = await ReadJsonAsync(client, "/api/workstation/portfolio");
 
-        portfolio.RootElement.GetProperty("metrics").GetArrayLength().Should().Be(4);
+        var metrics = portfolio.RootElement.GetProperty("metrics");
+        metrics.GetArrayLength().Should().Be(9);
+        metrics.EnumerateArray().Where(m => m.GetProperty("id").GetString() != "portfolio-runs")
+            .Should().OnlyContain(m => m.GetProperty("financialValue").GetProperty("availability").GetString() == "Unavailable");
         portfolio.RootElement.GetProperty("positions").GetArrayLength().Should().Be(0);
         portfolio.RootElement.GetProperty("runs").GetArrayLength().Should().Be(0);
-        portfolio.RootElement.GetProperty("risk").GetProperty("state").GetString().Should().Be("Healthy");
+        portfolio.RootElement.GetProperty("risk").GetProperty("state").GetString().Should().Be("Unavailable");
         portfolio.RootElement.GetProperty("brokerage").GetProperty("connection").GetString().Should().NotBeNullOrEmpty();
 
         // CashFlow summary is always present (zeroed when there is no run data) so the
@@ -751,21 +754,21 @@ public sealed partial class WorkstationEndpointsTests
         // Mid of (199.90, 200.10) = 200.00
         row.GetProperty("markPrice").GetString().Should().Be("200.00");
 
-        // (200 - 150) * 100 = +5,000 → FormatCurrency renders "+$5K"
+        // (200 - 150) * 100 = 5,000. No book currency was supplied.
         var unrealized = row.GetProperty("unrealizedPnl").GetString();
         unrealized.Should().NotBe("—");
-        unrealized.Should().Be("+$5K");
+        unrealized.Should().Be("5,000 · Currency unavailable");
 
-        // |100 * 200| = 20,000 → "+$20K"
+        // |100 * 200| = 20,000
         var exposure = row.GetProperty("exposure").GetString();
         exposure.Should().NotBe("—");
-        exposure.Should().Be("+$20K");
+        exposure.Should().Be("20,000 · Currency unavailable");
 
         // Risk panel net/gross exposure should also reflect live mark, not cost basis
-        // (cost-basis exposure would have been |100 * 150| = 15,000 → "+$15K")
+        // Cost-basis exposure would have been |100 * 150| = 15,000.
         var risk = trading.RootElement.GetProperty("risk");
-        risk.GetProperty("netExposure").GetString().Should().Be("+$20K");
-        risk.GetProperty("grossExposure").GetString().Should().Be("+$20K");
+        risk.GetProperty("netExposure").GetString().Should().Be("20,000 · Currency unavailable");
+        risk.GetProperty("grossExposure").GetString().Should().Be("20,000 · Currency unavailable");
         // Buying power = Cash (100K, default) → 20,000 / 100,000 = 20% utilisation.
         risk.GetProperty("buyingPowerUsed").GetString().Should().Be("+20.0%");
     }
@@ -806,10 +809,10 @@ public sealed partial class WorkstationEndpointsTests
 
         var row = trading.RootElement.GetProperty("positions").EnumerateArray().First();
         row.GetProperty("markPrice").GetString().Should().Be("175.00");
-        // (175 - 150) * 100 = +2,500 → "+$2.5K"
-        row.GetProperty("unrealizedPnl").GetString().Should().Be("+$2.5K");
-        // |100 * 175| = 17,500 → "+$17.5K"
-        row.GetProperty("exposure").GetString().Should().Be("+$17.5K");
+        // (175 - 150) * 100 = +2,500
+        row.GetProperty("unrealizedPnl").GetString().Should().Be("2,500 · Currency unavailable");
+        // |100 * 175| = 17,500
+        row.GetProperty("exposure").GetString().Should().Be("17,500 · Currency unavailable");
     }
 
     [Fact]
@@ -871,13 +874,13 @@ public sealed partial class WorkstationEndpointsTests
         var row = portfolio.RootElement.GetProperty("positions").EnumerateArray().First();
         // Mid of (419.50, 420.50) = 420.00
         row.GetProperty("markPrice").GetString().Should().Be("420.00");
-        // (420 - 400) * 50 = +1,000 → "+$1K"
-        row.GetProperty("unrealizedPnl").GetString().Should().Be("+$1K");
-        // |50 * 420| = 21,000 → "+$21K"
-        row.GetProperty("exposure").GetString().Should().Be("+$21K");
+        // (420 - 400) * 50 = +1,000
+        row.GetProperty("unrealizedPnl").GetString().Should().Be("1,000 · Currency unavailable");
+        // |50 * 420| = 21,000
+        row.GetProperty("exposure").GetString().Should().Be("21,000 · Currency unavailable");
 
         var risk = portfolio.RootElement.GetProperty("risk");
-        risk.GetProperty("grossExposure").GetString().Should().Be("+$21K");
+        risk.GetProperty("grossExposure").GetString().Should().Be("21,000 · Currency unavailable");
         // Buying power = Cash (100K, default) → 21,000 / 100,000 = 21% utilisation.
         risk.GetProperty("buyingPowerUsed").GetString().Should().Be("+21.0%");
     }

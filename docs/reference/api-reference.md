@@ -1082,6 +1082,37 @@ governance admin surface.
 | GET | `/api/environment-designer/runtime/versions/{versionId}` | Fetch the runtime projection for a specific published version. |
 
 
+### Workstation financial values
+
+These reads retain legacy display fields for existing clients. New consumers should use the
+optional `WorkstationFinancialValueDto` object when available. The absence of that object means
+no exact evidence was supplied. Never parse a formatted label to recover an amount.
+
+| Read | Exact evidence |
+| --- | --- |
+| `GET /api/workstation/portfolio` and `GET /api/workstation/portfolio/summary` | Metric cards supply exact gross and net exposure, independent realized and unrealized P&L, cash, book value and open position count when supported. Only marked positions contribute to exposure. P&L can retain observations without a current mark. |
+| `GET /api/workstation/trading` and Portfolio | `WorkstationTradingPositionRow` can include signed `quantityValue` and `contractMultiplierValue` for a verified book. Trading sets `positionsAvailable` to distinguish unavailable data from a verified empty list. |
+| `GET /api/portfolio/household` | Each authorized `BrokerageHouseholdAccountDto` can carry `cashValue`, `equityValue` and `buyingPowerValue`. Each `BrokerageHouseholdPositionDto` can carry `quantityUnit` (shares or contracts when known), `quantityValue`, `averageEntryPriceValue`, `marketPriceValue`, `marketValueAmount` and `unrealizedPnlValue`. |
+
+For a scoped book, send a single authorized `fundAccountId` GUID. The Portfolio workspace
+echoes the verified identity. A mismatched or unsupported scope withholds the figures and
+position rows. A verified flat book has an exact `PositionCount` of zero. Check this evidence
+before treating an empty list as flat. Account-scoped reads exclude unallocated run history.
+
+`exactValue` is signed invariant decimal text. Preserve all digits through JSON parsing and
+formatting. `currency` can be absent for a quantity or unknown for money. `basis` identifies
+the measure. `observedAtUtc` carries the source observation, when known.
+
+`FinancialAvailabilityConverter` writes `WorkstationFinancialAvailability` as a string.
+`Complete` describes coverage for this measure only. `Partial` carries a positive `coveredCount`
+below `totalCount`. `Stale` retains the last value. `Unavailable` carries no decimal and may
+include `unavailableReason`. Neither coverage nor a completed refresh establishes mark freshness.
+
+Household exact values require retained evidence of snapshot completeness. Per-currency
+`BrokerageHouseholdCurrencyTotalDto` totals can carry `cashValue` and `equityValue`.
+Buying power remains account-specific. A legacy Alpaca unrealized P&L of zero is ambiguous because the provider
+can omit that field. Use the availability state and keep currencies separate.
+
 ### Workstation Accounting Control Routes (v1 additive compatibility)
 
 The workstation accounting-control workflows use additive-compatible v1 contracts.
@@ -2148,8 +2179,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1319](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1319) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1322](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1322) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1321) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1324](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1324) |
 
 ### WorkstationEndpoints.OperatorTriage
 
