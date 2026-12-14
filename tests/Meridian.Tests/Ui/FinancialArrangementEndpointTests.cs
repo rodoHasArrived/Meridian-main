@@ -178,6 +178,70 @@ public sealed class FinancialArrangementEndpointTests
         stressed.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest).Select(l => l.Amount).Should().Equal(1_500m, 1_516.66666667m);
     }
 
+    [Fact]
+    public async Task Call_scenarios_and_fixing_requirements_are_permissioned_hypothetical_reads()
+    {
+        // 3-year 6% 30/360 bullet callable from year one at 102: called then, the holder receives
+        // 6,000 + 100,000 + 2,000 = 108,000; to maturity 18,000 + 100,000 = 118,000.
+        const string callable = """
+            {"templateId":"fixed-rate-bullet","name":"Synthetic callable","currency":"USD",
+             "startDate":"2026-01-01","maturityDate":"2029-01-01","principal":100000,"paymentMonths":12,
+             "dayCount":"Thirty360","rateUnit":"Percent","fixedRate":6,"repayment":{"kind":"Bullet"},
+             "calls":[{"firstCallDate":"2027-01-01","cleanPricePercentOfPar":102}]}
+            """;
+        // Six-month quarterly floater as of 2026-04-01 with the first reset observed at 4% (+1% spread).
+        const string floater = """
+            {"templateId":"floating-rate-loan","name":"Synthetic floater","currency":"USD",
+             "startDate":"2026-01-01","maturityDate":"2026-07-01","principal":100000,"paymentMonths":3,
+             "dayCount":"Actual360","rateUnit":"Percent","repayment":{"kind":"Bullet"},
+             "floating":{"indexName":"SYNTH-SOFR","spread":1,"fixings":[{"resetDate":"2026-01-01","rate":4,"source":"synthetic-fixing-feed"}]}}
+            """;
+        await using (var app = await CreateApp(UserPermission.ViewDirectLending))
+        {
+            using var client = app.GetTestClient();
+            var scenarios = await client.PostAsync("/api/financial-arrangements/call-scenarios",
+                new StringContent($$"""{"definition":{{callable}},"exerciseDates":["2027-01-01"]}""", System.Text.Encoding.UTF8, "application/json"));
+            scenarios.StatusCode.Should().Be(HttpStatusCode.OK);
+            using (var body = JsonDocument.Parse(await scenarios.Content.ReadAsStringAsync()))
+            {
+                var root = body.RootElement;
+                root.GetProperty("isOptionValue").GetBoolean().Should().BeFalse();
+                root.GetProperty("grantsTransactionAuthority").GetBoolean().Should().BeFalse();
+                root.GetProperty("toMaturity").GetProperty("totals").GetProperty("totalPayments").GetDecimal().Should().Be(118_000m);
+                var call = root.GetProperty("calls")[0];
+                call.GetProperty("exerciseDate").GetString().Should().Be("2027-01-01");
+                call.GetProperty("isConfirmedRedemption").GetBoolean().Should().BeFalse();
+                call.GetProperty("totals").GetProperty("redemptionPremium").GetDecimal().Should().Be(2_000m);
+                call.GetProperty("totals").GetProperty("totalPayments").GetDecimal().Should().Be(108_000m);
+                call.GetProperty("cashFlows").EnumerateArray().Should().Contain(l => l.GetProperty("component").GetString() == "RedemptionPremium");
+            }
+
+            var fixings = await client.PostAsync("/api/financial-arrangements/fixing-requirements",
+                new StringContent($$"""{"definition":{{floater}},"asOfDate":"2026-04-01"}""", System.Text.Encoding.UTF8, "application/json"));
+            fixings.StatusCode.Should().Be(HttpStatusCode.OK);
+            using (var body = JsonDocument.Parse(await fixings.Content.ReadAsStringAsync()))
+            {
+                var root = body.RootElement;
+                root.GetProperty("complete").GetBoolean().Should().BeFalse();
+                var requirements = root.GetProperty("requirements");
+                requirements[0].GetProperty("status").GetString().Should().Be("Observed");
+                requirements[0].GetProperty("allInRateFraction").GetDecimal().Should().Be(0.05m);
+                requirements[1].GetProperty("status").GetString().Should().Be("ForwardCurveRequired");
+            }
+
+            (await client.PostAsJsonAsync("/api/financial-arrangements/call-scenarios", new { }, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await client.PostAsJsonAsync("/api/financial-arrangements/fixing-requirements", new { }, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        await using (var app = await CreateApp((UserPermission)0))
+        {
+            using var client = app.GetTestClient();
+            (await client.PostAsync("/api/financial-arrangements/call-scenarios",
+                new StringContent($$"""{"definition":{{callable}}}""", System.Text.Encoding.UTF8, "application/json"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PostAsync("/api/financial-arrangements/fixing-requirements",
+                new StringContent($$"""{"definition":{{floater}}}""", System.Text.Encoding.UTF8, "application/json"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+    }
+
     private static async Task<WebApplication> CreateApp(UserPermission permissions)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });

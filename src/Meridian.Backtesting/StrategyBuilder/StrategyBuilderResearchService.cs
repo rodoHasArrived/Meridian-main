@@ -56,16 +56,23 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
 
         var selection = AssessSelection(runs, best, request.PriorTrials);
         var stability = AssessStability(runs, best);
+        var overfitting = AssessOverfitting(runs);
         if (selection is { Status: StrategyBuilderSelectionStatus.Computed, DeflatedSharpe: < 0.95 } computed)
         {
             warnings.Add(FormattableString.Invariant(
                 $"Choosing the best of {computed.Trials + computed.PriorTrials} runs would be expected to turn up an annualized Sharpe ratio of {computed.ExpectedMaximumAnnualizedSharpe:0.00} from strategies with no edge. The best run's is {computed.Selected!.AnnualizedSharpe:0.00}, and the probability that it is above that level is {Math.Floor(computed.DeflatedSharpe!.Value * 1000d) / 10d:0.0}%, short of the customary 95%."));
         }
 
+        if (overfitting is { Status: StrategyBuilderSelectionStatus.Computed, ProbabilityOfOverfitting: >= 0.5 } overfit)
+        {
+            warnings.Add(FormattableString.Invariant(
+                $"Choosing the best run on one half of the window and checking it on the other, the choice ranked at or below the median of the {overfit.Trials} runs in {Math.Floor(overfit.ProbabilityOfOverfitting!.Value * 1000d) / 10d:0.0}% of {overfit.Splits} splits, so the ranking does not carry over from one part of the window to another."));
+        }
+
         if (stability is { WorstNeighbourObjective: <= 0d } && best is { } bestIndex && runs[bestIndex].Objective > 0d)
             warnings.Add("At least one combination a single step from the best has an objective at or below zero, so the result depends on the exact values chosen.");
         AddRunWarnings(warnings, runs, storedDividends);
-        return new StrategyBuilderSweepResponse(validation, request.Objective, runs, best, warnings, Selection: selection, Stability: stability);
+        return new StrategyBuilderSweepResponse(validation, request.Objective, runs, best, warnings, Selection: selection, Stability: stability, Overfitting: overfitting);
     }
 
     /// <summary>
@@ -128,6 +135,79 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         return new StrategyBuilderSelectionEvidence(
             StrategyBuilderSelectionStatus.Computed, scored.Length, prior, index, statistics, variance, expected,
             expected * Math.Sqrt(SelectionBiasStatistics.PeriodsPerYear), deflated, Method: method);
+    }
+
+    /// <summary>
+    /// Estimates the probability of backtest overfitting from the runs' weekday returns. Runs
+    /// that failed are not trials; runs whose returns are missing or cover other days or another
+    /// basis than the first comparable run are left out and counted.
+    /// </summary>
+    internal static StrategyBuilderOverfittingEvidence AssessOverfitting(IReadOnlyList<StrategyBuilderResearchRun> runs)
+    {
+        ArgumentNullException.ThrowIfNull(runs);
+        var scored = runs.Where(run => run.Summary is not null).ToArray();
+        var reference = scored.Select(run => run.Returns).FirstOrDefault(returns => returns is { Values.Count: > 0 });
+        var compared = reference is null
+            ? []
+            : scored.Select(run => run.Returns)
+                .Where(returns => returns is not null && returns.Basis == reference.Basis && returns.Dates.SequenceEqual(reference.Dates))
+                .Select(returns => returns!.Values)
+                .ToArray();
+        var leftOut = scored.Length - compared.Length;
+        var basis = reference?.Basis;
+        string[] method =
+        [
+            basis == StrategyBuilderReturnBasis.OverBaseline
+                ? "Each run's weekday returns are measured less the return of the same definition with its trade rules off, the basis the Sharpe ratios above use."
+                : "Each run's weekday returns are measured in total, with no risk-free deduction, the basis the Sharpe ratios above use.",
+            "The weekday returns are cut into an even number of equal, consecutive blocks; when they do not divide evenly the earliest are left out. Every way of taking half the blocks as the period to choose on, with the rest as the period to check on, is evaluated once.",
+            "In each split the run with the highest Sharpe ratio on the chosen half (the earliest on a tie) is ranked among all runs on the other half. Tied ranks are averaged, and a run whose returns do not vary within a half has a Sharpe ratio of zero there.",
+            "Unlike the allowance for the number of runs tried, this makes no assumption that runs are independent, but the blocks are consecutive, so a strategy that suits one market regime and not another will rank differently between halves for that reason alone.",
+            "Each split uses half the window, so the figures describe choices made on half as much data as the full sweep's.",
+            "The probability describes this sample. It is not a forecast and gives no authority to trade."
+        ];
+
+        if (scored.Length == 0)
+            return new(StrategyBuilderSelectionStatus.NotComputable, 0, Reason: "No run produced a result to assess.", Method: method);
+        if (compared.Length < 2)
+        {
+            return compared.Length == 1 && leftOut == 0
+                ? new(StrategyBuilderSelectionStatus.SingleTrial, 1, Basis: basis, Method: method)
+                : new(StrategyBuilderSelectionStatus.NotComputable, compared.Length, leftOut, basis,
+                    Reason: "Fewer than two runs have weekday returns over the same days on the same basis, so there are no runs to rank against each other.", Method: method);
+        }
+
+        var observations = compared[0].Count;
+        if (SelectionBiasStatistics.OverfittingPartitions(observations) is not { } partitions)
+        {
+            return new(StrategyBuilderSelectionStatus.NotComputable, compared.Length, leftOut, basis,
+                Reason: $"The runs have {observations} weekday returns; at least {4 * SelectionBiasStatistics.MinimumReturnsPerPartition} are needed to cut them into four blocks of {SelectionBiasStatistics.MinimumReturnsPerPartition}.",
+                Method: method);
+        }
+
+        var estimate = SelectionBiasStatistics.ProbabilityOfBacktestOverfitting(compared, partitions);
+        if (estimate is null)
+        {
+            return new(StrategyBuilderSelectionStatus.NotComputable, compared.Length, leftOut, basis,
+                Reason: "The runs' returns could not be compared.", Method: method);
+        }
+
+        var annualize = Math.Sqrt(SelectionBiasStatistics.PeriodsPerYear);
+        return new StrategyBuilderOverfittingEvidence(
+            StrategyBuilderSelectionStatus.Computed,
+            estimate.Trials,
+            leftOut,
+            basis,
+            estimate.Partitions,
+            estimate.Splits,
+            estimate.ObservationsUsed,
+            estimate.ObservationsLeftOut,
+            estimate.Probability,
+            estimate.ProbabilityOfOutOfSampleLoss,
+            estimate.MedianLogit,
+            estimate.MeanInSampleSharpe * annualize,
+            estimate.MeanOutOfSampleSharpe * annualize,
+            Method: method);
     }
 
     /// <summary>The runs one grid step from the best along each parameter, and the weakest of them.</summary>
@@ -466,7 +546,10 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         return new StrategyBuilderResearchRun(
             parameters, score is { } finite && double.IsFinite(finite) ? finite : null, summary, contribution, statistics,
             ReturnStatistics: DescribeReturns(response.Equity ?? []),
-            Warnings: runWarnings.Count > 0 ? runWarnings : null);
+            Warnings: runWarnings.Count > 0 ? runWarnings : null)
+        {
+            Returns = DatedReturns(response.Equity ?? [])
+        };
     }
 
     internal const string BaselineFailed =
@@ -505,6 +588,39 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         return SelectionBiasStatistics.Describe([.. own.Zip(baseline, (run, off) => run - off)]) is { } statistics
             ? statistics with { Basis = StrategyBuilderReturnBasis.OverBaseline }
             : null;
+    }
+
+    /// <summary>
+    /// The returns <see cref="DescribeReturns"/> measures, each dated by the weekday close it ends
+    /// at: over the rules-off baseline when every day has one, otherwise in total.
+    /// </summary>
+    /// <returns>Null when there are no returns or a close is not positive.</returns>
+    internal static StrategyBuilderDatedReturns? DatedReturns(IReadOnlyList<StrategyBuilderEquityPoint> equity)
+    {
+        var weekdays = equity
+            .Where(point => point.Date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            .OrderBy(point => point.Date)
+            .ToArray();
+        if (weekdays.Length < 2 || weekdays.Any(point => point.Equity <= 0m))
+            return null;
+
+        // The same basis choice as DescribeReturns: over the baseline only when every point has one.
+        var overBaseline = equity.All(point => point.BaselineEquity is not null);
+        if (overBaseline && weekdays.Any(point => point.BaselineEquity <= 0m))
+            return null;
+
+        var dates = new DateOnly[weekdays.Length - 1];
+        var values = new double[weekdays.Length - 1];
+        for (var i = 1; i < weekdays.Length; i++)
+        {
+            dates[i - 1] = weekdays[i].Date;
+            var own = (double)weekdays[i].Equity / (double)weekdays[i - 1].Equity - 1d;
+            values[i - 1] = overBaseline
+                ? own - ((double)weekdays[i].BaselineEquity!.Value / (double)weekdays[i - 1].BaselineEquity!.Value - 1d)
+                : own;
+        }
+
+        return new StrategyBuilderDatedReturns(dates, values, overBaseline ? StrategyBuilderReturnBasis.OverBaseline : StrategyBuilderReturnBasis.Total);
     }
 
     /// <summary>The first error finding of a refused run, joined to its error text.</summary>

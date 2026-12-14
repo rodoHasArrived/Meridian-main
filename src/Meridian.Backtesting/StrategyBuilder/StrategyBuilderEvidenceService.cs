@@ -317,7 +317,7 @@ public sealed class StrategyBuilderEvidenceService(
                             Sweep = new StrategyBuilderSweepEvidence(
                                 response.Objective, request.Parameters ?? [], response.Runs!.Count,
                                 response.Runs.Count(run => run.Summary is null), request.PriorTrials,
-                                best?.Parameters, best?.Objective, response.Selection, response.Stability?.WorstRetention)
+                                best?.Parameters, best?.Objective, response.Selection, response.Stability?.WorstRetention, response.Overfitting)
                         };
                     }
 
@@ -631,6 +631,13 @@ public sealed class StrategyBuilderEvidenceService(
                 _ => (StrategyBuilderReadinessStatus.ReviewRequired,
                     $"The saved parameters are the best of {Count(trials, "variant")}, but the allowance for that search could not be computed{(study.Selection?.Reason is { Length: > 0 } reason ? $": {reason}" : ".")}")
             };
+            if (study.Overfitting is { Status: StrategyBuilderSelectionStatus.Computed, ProbabilityOfOverfitting: { } overfitting } split)
+            {
+                // Reported beside the deflated Sharpe ratio; the requirement's status still rests on that figure alone.
+                detail += FormattableString.Invariant(
+                    $" Choosing on one half of the window and checking on the other, the choice ranked at or below the median in {overfitting:0.000} of {split.Splits} splits.");
+            }
+
             requirements.Add(new("selection", "An account of the variants tried", false, status, detail, [sweep.Record.EvidenceId]));
         }
 

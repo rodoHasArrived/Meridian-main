@@ -188,6 +188,16 @@ describe("team presets and restore", () => {
     });
   });
 
+  it("restores the linked account and period as a unit over remembered dimensions", () => {
+    const state = { ...sampleState, route: "/portfolio?accountId=B&asOf=2026-04-28",
+      operatingScope: { fundAccountId: "A", symbol: "MSFT", from: "2026-01-01" } };
+    expect(buildLayoutRestorePlan(userLayout({ state })).operatingScope).toEqual({
+      fundAccountId: "B", symbol: "MSFT", asOf: "2026-04-28"
+    });
+    expect(buildLayoutRestorePlan(userLayout({ state: { ...state, route: "/portfolio?recordScope=1&accountId=B" } }))
+      .operatingScope).toEqual({ fundAccountId: "B" });
+  });
+
   it("never keeps credential-like query parameters in a saved route", () => {
     const state = captureLayoutState({
       route: "/data/providers?provider=alpaca&apiKey=abc&session_token=xyz&view=health#latency",

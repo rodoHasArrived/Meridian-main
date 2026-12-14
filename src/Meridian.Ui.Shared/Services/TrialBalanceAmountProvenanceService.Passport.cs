@@ -14,21 +14,19 @@ public sealed partial class TrialBalanceAmountProvenanceService
     public async Task<AmountPassportDto?> GetPassportAsync(AmountPassportIdentityDto identity, LedgerAmountScopeDto scope,
         CancellationToken ct = default)
     {
-        var packet = await GetPacketAsync(identity.SubjectId, scope, ct).ConfigureAwait(false);
-        if (packet?.LedgerAmount is not { } proof)
-            return null;
-        var authorized = await AuthorizeScopeAsync(scope, ct).ConfigureAwait(false);
-        var population = authorized is null ? null : await QueryPopulationAsync(authorized, ct).ConfigureAwait(false);
-        var sequence = long.Parse(identity.SubjectId.Split(':')[1], NumberStyles.None, CultureInfo.InvariantCulture);
-        var records = population?.Where(record => record.GlobalSequence <= sequence).ToArray() ?? [];
-        var last = records.SingleOrDefault(record => record.GlobalSequence == sequence);
-        var bases = records.Select(record => record.AccountingBasis.ToString()).Distinct(StringComparer.Ordinal).ToArray();
-        if (last is null || bases.Length != 1)
+        var bound = await ResolveRowAsync(identity.SubjectId, scope, ct).ConfigureAwait(false);
+        if (bound is null || !bound.HasSingleBasis)
             return null;
 
+        var packet = await BuildPacketAsync(bound, ct).ConfigureAwait(false);
+        // Authority can change while reading source documents. Recheck access without
+        // substituting a second, unverified population for the one that proved the row.
+        if (packet.LedgerAmount is not { } proof || await AuthorizeScopeAsync(scope, ct).ConfigureAwait(false) is null)
+            return null;
+        var last = bound.Last;
         var expected = new AmountPassportIdentityDto(LedgerKind, identity.SubjectId,
-            new(scope.TenantId, scope.CompanyId, bases[0], scope.FundProfileId, scope.LedgerBookId, scope.PeriodId),
-            Timestamp(last.Entry.Timestamp), sequence.ToString(CultureInfo.InvariantCulture));
+            new(scope.TenantId, scope.CompanyId, last.AccountingBasis.ToString(), scope.FundProfileId, scope.LedgerBookId, scope.PeriodId),
+            Timestamp(last.Entry.Timestamp), last.GlobalSequence.ToString(CultureInfo.InvariantCulture));
         if (identity != expected)
             throw new AmountPassportScopeMismatchException();
 
@@ -41,10 +39,8 @@ public sealed partial class TrialBalanceAmountProvenanceService
                 : "One or more contributing postings lack verified retained evidence.");
         const string calculation = "Net trial-balance balance projected from the content-addressed population of immutable posted journals through the bound global sequence.";
         const string exchangeRate = "Functional amounts are read from retained postings. Any conversion belongs to its original posting.";
-        var journals = records.Where(record => proof.Evidence.Any(item => item.SourceSubjectId?.StartsWith(
-                record.Entry.JournalEntryId.ToString("D"), StringComparison.Ordinal) == true))
-            .Select(record => Journal("journal", record.Entry.JournalEntryId, record.PeriodId, "Contributing journal"))
-            .ToArray();
+        var journals = verified ? bound.Contributors.Select(record =>
+            Journal("journal", record.Entry.JournalEntryId, record.PeriodId, "Contributing journal")).ToArray() : [];
         var reference = new AmountPassportReferenceDto(expected, proof.Currency, CurrencyUnit, "calculated",
             proof.Amount == 0m, ExactValue: Exact(proof.Amount));
         return WithControl(Build(reference, packet.Subject.Label, proof.Amount, Date(DateOnly.FromDateTime(last.Entry.Timestamp.UtcDateTime)),

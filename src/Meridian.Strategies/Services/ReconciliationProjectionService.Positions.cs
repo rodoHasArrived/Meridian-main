@@ -10,17 +10,26 @@ public sealed partial class ReconciliationProjectionService
         var expected = inputs.Portfolio?.AccountingPositions ?? [];
         var actual = inputs.Ledger?.AccountingPositions ?? [];
         var results = new List<StrategyPositionAccountingCheck>();
-        foreach (var key in expected.Concat(actual).Select(Key).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        // Group each side's rows by scope key once, in input order. The first spelling of a key
+        // seen (expected rows first) names the check, and keys are compared case-insensitively,
+        // as the per-key scans of both populations this replaces did.
+        var scopes = new Dictionary<string, PositionScopeRows>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in expected)
+            ScopeRows(item).Expected.Add(item);
+        foreach (var item in actual)
+            ScopeRows(item).Actual.Add(item);
+
+        foreach (var (key, rows) in scopes.OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var expectedRows = expected.Where(item => string.Equals(Key(item), key, StringComparison.OrdinalIgnoreCase)).ToArray();
-            var actualRows = actual.Where(item => string.Equals(Key(item), key, StringComparison.OrdinalIgnoreCase)).ToArray();
-            var e = expectedRows.Length == 1 ? expectedRows[0] : null;
-            var a = actualRows.Length == 1 ? actualRows[0] : null;
-            if (expectedRows.Length == 0 && a is { Quantity: 0m, MonetaryBasis: 0m, CoverageFailure: null })
+            var expectedRows = rows.Expected;
+            var actualRows = rows.Actual;
+            var e = expectedRows.Count == 1 ? expectedRows[0] : null;
+            var a = actualRows.Count == 1 ? actualRows[0] : null;
+            if (expectedRows.Count == 0 && a is { Quantity: 0m, MonetaryBasis: 0m, CoverageFailure: null })
                 continue;
             // Cardinality failures still need a label; neither unique counterpart may exist.
             var representative = expectedRows.FirstOrDefault() ?? actualRows[0];
-            var problem = expectedRows.Length > 1 || actualRows.Length > 1
+            var problem = expectedRows.Count > 1 || actualRows.Count > 1
                 ? "Position scope has multiple rows without aggregation authority."
                 : e is null || a is null ? "An exact account and position counterpart is unavailable."
                 : string.IsNullOrWhiteSpace(e.FinancialAccountId) || string.IsNullOrWhiteSpace(a.FinancialAccountId)
@@ -58,6 +67,20 @@ public sealed partial class ReconciliationProjectionService
             }
         }
         return results;
+
+        PositionScopeRows ScopeRows(StrategyPositionAccountingEvidence item)
+        {
+            var key = Key(item);
+            if (!scopes.TryGetValue(key, out var rows))
+                scopes.Add(key, rows = new PositionScopeRows());
+            return rows;
+        }
+    }
+
+    private sealed class PositionScopeRows
+    {
+        public List<StrategyPositionAccountingEvidence> Expected { get; } = [];
+        public List<StrategyPositionAccountingEvidence> Actual { get; } = [];
     }
 
     private static string Key(StrategyPositionAccountingEvidence position) =>

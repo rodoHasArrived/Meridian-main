@@ -54,6 +54,15 @@ public static class SharedStartupBootstrapper
             return result.ExitCode;
         }
 
+        // Same reasoning: the feature switch report reads configuration as it stands and writes nothing.
+        if (FeatureCapabilitiesCommand.IsStandaloneQuery(args))
+        {
+            ct.ThrowIfCancellationRequested();
+            var configPath = SharedStartupHelpers.ResolveConfigPath(CliArguments.Parse(args));
+            var result = await new FeatureCapabilitiesCommand(configPath).ExecuteAsync(args, ct);
+            return result.ExitCode;
+        }
+
         var bootstrapStopwatch = Stopwatch.StartNew();
         var cliArgs = CliArguments.Parse(args);
         var cfgPath = SharedStartupHelpers.ResolveConfigPath(cliArgs);

@@ -8,6 +8,7 @@
  */
 
 import { apiGetJson, apiPostJson, apiPutJson, type ApiRequestOptions } from "@/lib/api";
+import { accountForRead } from "@/lib/fund-account-scope";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
@@ -33,8 +34,10 @@ export function workstationOperatorSurfaceVisitEndpoint(surface: string): string
 }
 
 /** Open orders, provider health and open breaks, counted once for every screen (A3). */
-export function getCrossScreenCounts(fundAccountId?: string, options: ApiRequestOptions = {}) {
-  return apiGetJson<WorkstationCrossScreenCounts>(workstationCrossScreenCountsEndpoint(fundAccountId), options);
+export async function getCrossScreenCounts(fundAccountId?: string, options: ApiRequestOptions = {}) {
+  const account = accountForRead(fundAccountId);
+  return apiGetJson<WorkstationCrossScreenCounts>(workstationCrossScreenCountsEndpoint(account),
+    account ? { ...options, allowDevelopmentFallback: false } : options);
 }
 
 /** The signed-in operator's default operating scope (C1). */

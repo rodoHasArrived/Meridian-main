@@ -178,4 +178,23 @@ public sealed class FeatureCapabilityResolverTests
         FeatureCapabilityResolver.DescribeEnforcingSurfaces(OptionalOn with { EnforcedBy = FeatureCapabilitySurfaces.WpfWorkstation | FeatureCapabilitySurfaces.BrowserWorkstation })
             .Should().Equal("BrowserWorkstation", "WpfWorkstation");
     }
+
+    [Theory]
+    [InlineData("TradingHours", FeatureCapabilityCatalog.TradingHoursKey)]
+    [InlineData("symbolmapping", FeatureCapabilityCatalog.SecurityMasterKey)]
+    [InlineData(" RetentionAssurance ", FeatureCapabilityCatalog.RetentionKey)]
+    [InlineData("WorkflowLibrary", FeatureCapabilityCatalog.WorkflowLibraryKey)]
+    public void FindByDesktopPage_ReturnsTheSwitchThatHidesThePage(string pageTag, string expectedKey)
+    {
+        FeatureCapabilityCatalog.FindByDesktopPage(pageTag)!.CapabilityKey.Should().Be(expectedKey);
+    }
+
+    [Theory]
+    [InlineData("TradingShell")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void FindByDesktopPage_ReturnsNull_ForPagesNoSwitchControls(string? pageTag)
+    {
+        FeatureCapabilityCatalog.FindByDesktopPage(pageTag).Should().BeNull();
+    }
 }

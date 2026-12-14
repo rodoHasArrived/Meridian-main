@@ -65,6 +65,10 @@ public sealed class LedgerApiClient
         "api/workstation/runs/{runId}/strategy-version-diff",
         "api/workstation/runs/{runId}/review-packet",
         "api/workstation/runs/{runId}/attribution",
+        "api/execution/order-terms",
+        "api/execution/health",
+        "api/providers/capability-matrix",
+        "api/workstation/portfolio/multi-asset-coverage",
     };
 
     /// <summary>
