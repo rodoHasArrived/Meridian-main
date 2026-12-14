@@ -75,7 +75,9 @@ public sealed class FeatureCapabilitySettingsService
                     DisabledReason: descriptor.IsPermanent ? PermanentCapabilityReason : null,
                     Workspace: descriptor.Workspace,
                     StateSource: resolution.Source.ToString(),
-                    IsOverrideIgnored: resolution.IsOverrideIgnored);
+                    IsOverrideIgnored: resolution.IsOverrideIgnored,
+                    EnforcedBy: FeatureCapabilityResolver.DescribeEnforcingSurfaces(descriptor),
+                    EnforcementGap: FeatureCapabilityResolver.DescribeEnforcementGap(descriptor));
             }).ToArray(),
             FeatureCapabilityResolver
                 .FindUnrecognizedOverrides(_descriptors, overrides)
