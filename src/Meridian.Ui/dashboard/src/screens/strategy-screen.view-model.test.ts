@@ -1283,6 +1283,41 @@ describe("strategy-screen view model", () => {
     }
   });
 
+  it("discards an evaluation for another run and an acknowledgement for a revoked selection", async () => {
+    const eligible = { ...promotionEvaluation, isEligible: true, ready: true, blockingReasons: [] };
+    const services: StrategyRunLibraryServices = {
+      compareRuns: vi.fn(), diffRuns: vi.fn(), getPromotionHistory: vi.fn(), approvePromotion: vi.fn(), getRunReviewPacket: vi.fn(),
+      evaluatePromotion: vi.fn().mockResolvedValueOnce({ ...eligible, runId: "wrong" }).mockResolvedValue(eligible)
+    };
+    const { result, rerender } = renderHook(
+      (library: StrategyRunRecord[]) => useStrategyRunLibraryViewModel({ metrics, runs: library }, services), { initialProps: runs });
+    act(() => result.current.toggleRun("run-2"));
+    await act(async () => { await result.current.promoteSelectedRun(); });
+    expect(result.current.promotionEval).toBeNull();
+    await act(async () => { await result.current.promoteSelectedRun(); });
+    act(() => result.current.setPromotionAcknowledgement(true));
+    expect(result.current.promotionApprovalForm.acknowledgementChecked).toBe(true);
+    rerender([]);
+    rerender(runs);
+    expect(result.current.selectedIds).toEqual([]);
+    expect(result.current.promotionApprovalForm.acknowledgementChecked).toBe(false);
+    expect(result.current.promotionEval).toBeNull();
+    expect(services.approvePromotion).not.toHaveBeenCalled();
+  });
+
+  it("rejects reversed base and target IDs even when the compared strategies share a name", async () => {
+    const services: StrategyRunLibraryServices = {
+      compareRuns: vi.fn(), getPromotionHistory: vi.fn(), approvePromotion: vi.fn(), getRunReviewPacket: vi.fn(), evaluatePromotion: vi.fn(),
+      diffRuns: vi.fn().mockResolvedValue({ ...diff, baseRunId: "run-2", targetRunId: "run-1", targetStrategyName: diff.baseStrategyName })
+    };
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+    act(() => result.current.toggleRun("run-1"));
+    act(() => result.current.toggleRun("run-2"));
+    await act(async () => { await result.current.diffSelectedRuns(); });
+    expect(result.current.runDiff).toBeNull();
+    expect(result.current.actionError).toContain("does not match the selected base and target");
+  });
+
   it("ignores duplicate governed approval attempts while the durable decision is unresolved", async () => {
     const pendingDecision = createDeferred<PromotionDecisionResult>();
     const services: StrategyRunLibraryServices = {

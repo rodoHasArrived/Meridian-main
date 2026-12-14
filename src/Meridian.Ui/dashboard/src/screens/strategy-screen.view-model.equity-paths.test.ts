@@ -40,6 +40,8 @@ function run(id: string, overrides: Partial<StrategyRunRecord> = {}): StrategyRu
 function curve(runId: string, equities: number[]): EquityCurveSummary {
   return {
     runId,
+    initialEquityValue: { exactValue: String(equities[0] ?? 0), basis: "InitialEquity", availability: "Complete" },
+    finalEquityValue: { exactValue: String(equities[equities.length - 1] ?? 0), basis: "FinalEquity", availability: "Complete" },
     initialEquity: equities[0] ?? 0,
     finalEquity: equities[equities.length - 1] ?? 0,
     maxDrawdown: 0,
@@ -204,8 +206,8 @@ describe("equity-path compare builders", () => {
 
     expect(view.curveDatesText).toBe("2026-05-01 to 2026-05-15");
     expect(view.curvePointsText).toBe("15");
-    expect(view.initialEquityText).toBe("$100,000");
-    expect(view.finalEquityText).toBe("$114,000");
+    expect(view.initialEquityText).toBe("100,000 · Currency unavailable");
+    expect(view.finalEquityText).toBe("114,000 · Currency unavailable");
     expect(view.series.status).toBe("ready");
     if (view.series.status !== "ready") return;
     expect(view.series.values.map((value) => Math.round((value ?? 0) * 100) / 100))
@@ -255,6 +257,16 @@ describe("useStrategyEquityPathCompare", () => {
     expect(result.current.seriesFor(item("a")).status).toBe("loading");
   });
 
+  it("rejects a curve for another run while retaining valid peers", async () => {
+    const getRunEquityCurve = vi.fn().mockResolvedValue(curve("b", [100, 101]));
+    const { result } = renderHook(() => useStrategyEquityPathCompare(runs, { getRunEquityCurve }));
+    act(() => result.current.onCompareSetChange([item("a"), item("b")]));
+    act(() => result.current.onSheetOpenChange(true));
+    await waitFor(() => expect(result.current.seriesFor(item("b")).status).toBe("ready"));
+    expect(result.current.seriesFor(item("a"))).toMatchObject({ status: "unavailable", reason: expect.stringContaining("does not match") });
+    expect(result.current.viewFor("a").initialEquityText).toBe("Not available");
+  });
+
   it("reads every selected run's curve when the chart opens and settles them together", async () => {
     const getRunEquityCurve = vi.fn((runId: string) => runId === "c"
       ? Promise.reject(new ApiError({ path: "/equity-curve", status: 404 }))
@@ -273,7 +285,7 @@ describe("useStrategyEquityPathCompare", () => {
       status: "unavailable",
       reason: "No equity curve is published for this run. Run status: Running."
     });
-    expect(result.current.viewFor("a").initialEquityText).toBe("$100");
+    expect(result.current.viewFor("a").initialEquityText).toBe("100 · Currency unavailable");
   });
 
   it("treats a client that throws synchronously as an unavailable curve", async () => {
@@ -320,7 +332,7 @@ describe("useStrategyEquityPathCompare", () => {
     // Opening again starts from fresh curves.
     act(() => result.current.onSheetOpenChange(true));
     await waitFor(() => expect(result.current.seriesFor(item("a")).status).toBe("ready"));
-    expect(result.current.viewFor("a").finalEquityText).toBe("$210");
+    expect(result.current.viewFor("a").finalEquityText).toBe("210 · Currency unavailable");
     expect(getRunEquityCurve).toHaveBeenCalledTimes(4);
   });
 
@@ -343,14 +355,14 @@ describe("useStrategyEquityPathCompare", () => {
     act(() => result.current.onCompareSetChange([item("a"), item("b"), item("c")]));
 
     await waitFor(() => expect(result.current.seriesFor(item("b")).status).toBe("ready"));
-    expect(result.current.viewFor("b").finalEquityText).toBe("$120");
+    expect(result.current.viewFor("b").finalEquityText).toBe("120 · Currency unavailable");
 
     await act(async () => {
       slow.resolve(curve("b", [100, 999]));
       await slow.promise;
     });
 
-    expect(result.current.viewFor("b").finalEquityText).toBe("$120");
+    expect(result.current.viewFor("b").finalEquityText).toBe("120 · Currency unavailable");
     expect(result.current.seriesFor(item("c")).status).toBe("ready");
   });
 

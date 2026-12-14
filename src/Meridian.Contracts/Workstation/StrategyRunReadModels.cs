@@ -1112,7 +1112,9 @@ public sealed record EquityCurveSummary(
     double SharpeRatio,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double SortinoRatio,
     IReadOnlyList<EquityCurvePoint> Points,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharpeMethodology = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharpeMethodology = null,
+    WorkstationFinancialValueDto? InitialEquityValue = null,
+    WorkstationFinancialValueDto? FinalEquityValue = null);
 
 /// <summary>A single executed fill from a strategy run.</summary>
 public sealed record RunFillEntry(

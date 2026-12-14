@@ -3,9 +3,9 @@ import * as workstationApi from "@/lib/api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import { rebaseToFirst, sampleEvenly } from "@/components/charts/compare-series";
 import type { CompareItem, CompareSeriesState } from "@/components/charts/SelectionCompare";
-import { formatCount as formatCountValue, formatMoney, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
-import { runReturn } from "@/lib/strategy-performance";
-import { formatText, STRATEGY_MONEY } from "@/screens/strategy-screen.formatters";
+import { formatCount as formatCountValue, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
+import { runMoney, runReturn } from "@/lib/strategy-performance";
+import { formatText } from "@/screens/strategy-screen.formatters";
 import type { StrategyRunLibraryServices } from "@/screens/strategy-screen.view-model";
 import type { EquityCurveSummary, StrategyRunRecord } from "@/types";
 
@@ -153,8 +153,8 @@ export function buildStrategyEquityPathView(
   const detail = {
     curveDatesText: points.length > 0 ? `${points[0].date} to ${points[points.length - 1].date}` : EQUITY_PATH_NO_DETAIL,
     curvePointsText: formatCountValue(points.length),
-    initialEquityText: formatMoney(load.curve.initialEquity, STRATEGY_MONEY),
-    finalEquityText: formatMoney(load.curve.finalEquity, STRATEGY_MONEY)
+    initialEquityText: runMoney(load.curve.initialEquityValue, "InitialEquity").text,
+    finalEquityText: runMoney(load.curve.finalEquityValue, "FinalEquity").text
   };
   const sampled = sampleEvenly(points, STRATEGY_EQUITY_PATH_POINT_COUNT).map((point) => point.totalEquity);
   if (sampled.length === 0) {
@@ -264,9 +264,11 @@ export function useStrategyEquityPathCompare(
       const resolved = { ...loadsRef.current };
       results.forEach((result, index) => {
         const runId = pendingRunIds[index];
-        resolved[runId] = result.status === "fulfilled"
-          ? { status: "ready", curve: result.value }
-          : { status: "unavailable", reason: describeStrategyEquityPathFailureCause(result.reason) };
+        resolved[runId] = result.status === "rejected"
+          ? { status: "unavailable", reason: describeStrategyEquityPathFailureCause(result.reason) }
+          : result.value?.runId !== runId
+            ? { status: "unavailable", reason: "The equity curve does not match the selected run." }
+            : { status: "ready", curve: result.value };
       });
       commitLoads(resolved);
     });

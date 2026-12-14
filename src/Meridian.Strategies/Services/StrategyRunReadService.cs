@@ -1693,10 +1693,10 @@ public sealed partial class StrategyRunReadService
             MaxDrawdownRecoveryDays: metrics.MaxDrawdownRecoveryDays,
             SharpeRatio: metrics.SharpeRatio,
             SortinoRatio: metrics.SortinoRatio,
-            Points: points)
-        {
-            SharpeMethodology = retained.Methodology
-        };
+            Points: points,
+            SharpeMethodology: retained.Methodology,
+            InitialEquityValue: WorkstationFinancialValueDto.FromDecimal(initial, "InitialEquity"),
+            FinalEquityValue: WorkstationFinancialValueDto.FromDecimal(series[^1].Equity, "FinalEquity"));
     }
 
     /// <summary>

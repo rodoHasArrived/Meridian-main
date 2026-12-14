@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
@@ -1339,6 +1340,8 @@ export interface EquityCurvePoint {
 }
 
 export interface EquityCurveSummary {
+  initialEquityValue?: WorkstationFinancialValueDto | null;
+  finalEquityValue?: WorkstationFinancialValueDto | null;
   sharpeMethodology?: string | null;
   runId: string;
   initialEquity: number;

@@ -1,10 +1,4 @@
-import { formatCount as formatCountValue, formatDecimal, type MoneyFormatOptions, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
-
-/** Strategy-run money for `formatMoney` from `@/lib/format`: whole dollars, VALUE_STATE_LABELS.unavailable when missing, e.g. "-$1,235". */
-export const STRATEGY_MONEY: MoneyFormatOptions = { context: "summary", fallback: VALUE_STATE_LABELS.unavailable };
-
-/** `STRATEGY_MONEY` with an explicit sign on gains, e.g. "+$1,235" / "-$1,235" / "$0". */
-export const STRATEGY_SIGNED_MONEY: MoneyFormatOptions = { ...STRATEGY_MONEY, signed: true };
+import { formatCount as formatCountValue, formatDecimal, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 
 export function formatText(value: string | null | undefined): string {
   const trimmed = value?.trim();

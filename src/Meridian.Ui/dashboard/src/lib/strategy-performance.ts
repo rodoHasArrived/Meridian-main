@@ -21,7 +21,7 @@ function retained(value: Evidence, basis: string): string | null {
   return parseExactDecimal(value.exactValue) ? value.exactValue ?? null : null;
 }
 
-export function runMoney(value: Evidence, basis: "NetPnl" | "NetPnlDelta" = "NetPnl") {
+export function runMoney(value: Evidence, basis: "NetPnl" | "NetPnlDelta" | "InitialEquity" | "FinalEquity" = "NetPnl") {
   const exact = retained(value, basis);
   return { exact, text: exact === null ? missing : formatFinancialValue(value, "money") };
 }

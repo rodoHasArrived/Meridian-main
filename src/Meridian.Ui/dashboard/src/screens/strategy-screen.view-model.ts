@@ -608,13 +608,23 @@ export function useStrategyRunLibraryViewModel(
   data: StrategyWorkspaceResponse | null,
   services: StrategyRunLibraryServices = defaultStrategyServices
 ) {
-  const [selectedRun, setSelectedRun] = useState<StrategyRunRecord | null>(null);
-  const [selectedReviewPacket, setSelectedReviewPacket] = useState<StrategyRunReviewPacket | null>(null);
+  const [selection, setSelection] = useState<{ id: string; accountId?: string } | null>(null);
+  const selectedRun = data?.runs.find(run => run.id === selection?.id) ?? null;
+  // A refresh can revise metrics or revoke a run while its review dialog is open.
+  // Scope both the packet and its pending request to this exact library record.
+  const [review, setReview] = useState<{
+    selection: NonNullable<typeof selection>;
+    run: StrategyRunRecord;
+    packet: StrategyRunReviewPacket | null;
+  } | null>(null);
+  const currentReview = review && review.selection === selection && review.run === selectedRun ? review : null;
+  const selectedReviewPacket = currentReview?.packet ?? null;
+  const selectedRunEvidenceStatus: StrategyRunEvidenceLoadStatus = !selectedRun
+    ? "idle" : !currentReview ? "loading" : selectedReviewPacket ? "ready" : "unavailable";
   const selectedRunEvidenceLoop = selectedReviewPacket?.run.evidenceLoop;
   const selectedRunReplayProvenance = selectedReviewPacket?.run.replayProvenance;
   const selectedRunExecutionAssumptions = selectedReviewPacket?.run.executionAssumptions;
   const selectedRunAcceptanceChecklist = selectedReviewPacket?.run.acceptanceChecklist ?? undefined;
-  const [selectedRunEvidenceStatus, setSelectedRunEvidenceStatus] = useState<StrategyRunEvidenceLoadStatus>("idle");
   const [inspectedRunId, setInspectedRunId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   // Why the last run was not added to the comparison (the selection is full), until it changes.
@@ -645,7 +655,6 @@ export function useStrategyRunLibraryViewModel(
   const comparisonReads = useRef<AbortController | null>(null);
   const promotionRequestId = useRef(0);
   const promotionApprovalInFlightRef = useRef(false);
-  const reviewPacketRequestId = useRef(0);
 
   const metrics = useMemo(() => data?.metrics ?? [], [data?.metrics]);
   // Stable while the payload is unchanged, so the callbacks that read it are not rebuilt each render.
@@ -773,44 +782,35 @@ export function useStrategyRunLibraryViewModel(
   }, [resetSelectionState]);
 
   useEffect(() => {
-    if (selectedIds.length >= 2 && selectedIds.some((id) => !runs.some((run) => run.id === id))) {
+    if (selectedIds.some((id) => !runs.some((run) => run.id === id))) {
       clearRunSelection();
       setSelectionNotice("A selected run left the current library. Select runs again to compare.");
     }
   }, [runs, selectedIds, clearRunSelection]);
 
+  useEffect(() => {
+    if (!selection || !selectedRun) {
+      setSelection(null);
+      setReview(null);
+      return;
+    }
+    let current = true;
+    const { id, accountId } = selection;
+    const read = accountId ? services.getRunReviewPacket(id, accountId) : services.getRunReviewPacket(id);
+    void read.then(packet => {
+      if (!current) return;
+      const matches = packet.runId === id && packet.run.summary.runId === id
+        && (!accountId || packet.run.summary.fundAccountId?.toLowerCase() === accountId.toLowerCase());
+      setReview({ selection, run: selectedRun, packet: matches ? packet : null });
+    }).catch(() => {
+      if (current) setReview({ selection, run: selectedRun, packet: null });
+    });
+    return () => { current = false; };
+  }, [selection, selectedRun, services]);
+
   const openRunDetail = useCallback((run: StrategyRunRecord, evidenceAccountId?: string) => {
-    const requestId = reviewPacketRequestId.current + 1;
-    reviewPacketRequestId.current = requestId;
-    setSelectedRun(run);
-    setSelectedReviewPacket(null);
-    setSelectedRunEvidenceStatus("loading");
-
-    const read = evidenceAccountId
-      ? services.getRunReviewPacket(run.id, evidenceAccountId)
-      : services.getRunReviewPacket(run.id);
-    void read
-      .then((packet) => {
-        if (reviewPacketRequestId.current !== requestId) {
-          return;
-        }
-
-        if (packet.runId !== run.id || packet.run.summary.runId !== run.id) {
-          setSelectedRunEvidenceStatus("unavailable");
-          return;
-        }
-        setSelectedReviewPacket(packet);
-        setSelectedRunEvidenceStatus("ready");
-      })
-      .catch(() => {
-        if (reviewPacketRequestId.current !== requestId) {
-          return;
-        }
-
-        setSelectedReviewPacket(null);
-        setSelectedRunEvidenceStatus("unavailable");
-      });
-  }, [services]);
+    setSelection({ id: run.id, accountId: evidenceAccountId });
+  }, []);
 
   const selectRunDetail = useCallback((runId: string) => {
     setInspectedRunId(runId);
@@ -824,10 +824,8 @@ export function useStrategyRunLibraryViewModel(
   }, [openRunDetail, runs]);
 
   const closeRunDetail = useCallback(() => {
-    reviewPacketRequestId.current += 1;
-    setSelectedRun(null);
-    setSelectedReviewPacket(null);
-    setSelectedRunEvidenceStatus("idle");
+    setSelection(null);
+    setReview(null);
   }, []);
 
   const closeRunDetailForKey = useCallback((key: string) => {
@@ -945,6 +943,9 @@ export function useStrategyRunLibraryViewModel(
         return;
       }
 
+      if (result.baseRunId !== requestedRunIds[0] || result.targetRunId !== requestedRunIds[1]) {
+        throw new Error("Run difference does not match the selected base and target. Refresh and select the pair again.");
+      }
       setRunDiff(result);
       setRunDiffLoaded(true);
     } catch (err) {
@@ -976,6 +977,7 @@ export function useStrategyRunLibraryViewModel(
         return;
       }
 
+      if (result.runId !== run.id) throw new Error("The evaluation does not match the selected run. Evaluate it again.");
       setPromotionEval(result);
       setPromoteState("evaluated");
     } catch (err) {
@@ -994,7 +996,7 @@ export function useStrategyRunLibraryViewModel(
     }
 
     const run = state.selectedRuns[0];
-    if (!run || !promotionEval?.isEligible) return;
+    if (!run || !promotionEval?.isEligible || promotionEval.runId !== run.id) return;
     if (!promotionAcknowledged) {
       setPromoteError("Acknowledge the canonical checklist and retained source evidence before approving Paper promotion.");
       return;

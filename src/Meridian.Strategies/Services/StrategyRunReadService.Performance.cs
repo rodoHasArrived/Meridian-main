@@ -12,6 +12,9 @@ public sealed partial class StrategyRunReadService
         decimal? NetPnl, decimal? TotalReturn, decimal? FinalEquity, decimal? MaxDrawdown,
         double? SharpeRatio, string? Methodology);
 
+    /// <summary>Returns monetary P&amp;L only when supported by retained run evidence.</summary>
+    public static decimal? GetRetainedNetPnl(StrategyRunEntry run) => ReadPerformance(run).NetPnl;
+
     private static RunPerformance ReadPerformance(StrategyRunEntry run)
     {
         if (run.Metrics is not { } result)

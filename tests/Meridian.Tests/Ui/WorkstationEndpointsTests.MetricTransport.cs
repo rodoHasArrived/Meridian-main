@@ -363,7 +363,10 @@ public sealed partial class WorkstationEndpointsTests
 
             equity.StatusCode.Should().Be(HttpStatusCode.OK);
             var curve = await equity.Content.ReadFromJsonAsync<EquityCurveSummary>(ServerJsonOptions);
-            curve!.SortinoRatio.Should().Be(double.PositiveInfinity);
+            curve!.InitialEquityValue!.ExactValue.Should().Be("1000");
+            curve.FinalEquityValue!.ExactValue.Should().Be("1020");
+            curve.FinalEquityValue.Currency.Should().BeNull();
+            curve.SortinoRatio.Should().Be(double.PositiveInfinity);
             curve.Points.Select(point => point.TotalEquity).Should().Equal(1_000m, 1_010m, 1_020m);
             curve.Points.Should().OnlyContain(point => point.DailyReturn >= 0m);
 
@@ -412,6 +415,30 @@ public sealed partial class WorkstationEndpointsTests
         error.Should().Contain("System.ArgumentException")
             .And.Contain("cannot be written as valid JSON",
                 "an undefined Sharpe value must fail serialization rather than become a successful named-float payload");
+    }
+
+    [Fact]
+    public async Task StrategyParity_RequiresRetainedCapitalForImportedPnl()
+    {
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var account = Guid.NewGuid();
+        var baseline = BuildWinningMetricTransportRun("parent") with { FundAccountId = account };
+        using var incomplete = JsonDocument.Parse("""{"Statistics":{"Total Return":"5%"}}""");
+        var result = CanonicalBacktestResultNormalizer.FromLeanResult(incomplete.RootElement, "partial", "Synthetic");
+        var observed = StrategyRunEntry.Start("lean", "Synthetic", RunType.Backtest, "partial", engine: "Lean")
+            .Complete(result) with
+        { FundAccountId = account, ParentRunId = baseline.RunId };
+        await store.RecordRunAsync(baseline);
+        await store.RecordRunAsync(observed);
+
+        var service = new Meridian.Ui.Shared.Services.StrategyRunParityService(store);
+        var report = await service.GetAsync(account, observed.RunId);
+        report!.BaselineNetPnlValue.ExactValue.Should().Be("20");
+        report.ObservedNetPnl.Should().BeNull();
+        report.ObservedNetPnlValue.ExactValue.Should().BeNull();
+        report.Status.Should().Be("not-comparable");
+        (await service.GetAsync(Guid.NewGuid(), observed.RunId)).Should().BeNull();
     }
 
     private static StrategyRunEntry BuildWinningMetricTransportRun(string runId)

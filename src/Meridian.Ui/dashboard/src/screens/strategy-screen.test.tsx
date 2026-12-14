@@ -171,6 +171,30 @@ describe("StrategyScreen", () => {
     expect(screen.getByLabelText("Route Strategy")).toBeInTheDocument();
   });
 
+  it("refreshes an open run, rejects late evidence and closes when access to the run disappears", async () => {
+    const user = userEvent.setup();
+    const pending = createDeferred<StrategyRunReviewPacket>();
+    vi.mocked(api.getRunReviewPacket).mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(buildRunReviewPacket(["Check the refreshed evidence."]));
+    const { rerender } = renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+    const dialog = screen.getByRole("dialog", { name: "Mean Reversion FX" });
+    expect(dialog).toHaveTextContent("$10,000.00");
+
+    const refreshed = { ...twoRuns.runs[0]!, netPnlValue: { ...twoRuns.runs[0]!.netPnlValue!, exactValue: "-500" } };
+    rerender(<TestMemoryRouter><StrategyScreen data={{ ...twoRuns, runs: [refreshed] }} /></TestMemoryRouter>);
+    expect(dialog).toHaveTextContent("-$500.00");
+    expect(dialog).not.toHaveTextContent("$10,000.00");
+    await waitFor(() => expect(dialog).toHaveTextContent("Check the refreshed evidence."));
+    await act(async () => { pending.resolve(buildRunReviewPacket(["Stale packet"])); await pending.promise; });
+    expect(dialog).not.toHaveTextContent("Stale packet");
+
+    rerender(<TestMemoryRouter><StrategyScreen data={{ ...twoRuns, runs: [] }} /></TestMemoryRouter>);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    rerender(<TestMemoryRouter><StrategyScreen data={twoRuns} /></TestMemoryRouter>);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("opens a detail dialog with run notes when the Open button is clicked", async () => {
     const user = userEvent.setup();
     renderWithRouter(<StrategyScreen data={twoRuns} />);
