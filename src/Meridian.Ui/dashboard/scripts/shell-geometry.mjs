@@ -16,10 +16,10 @@ export const SHELL_GEOMETRY_VIEWPORTS = Object.freeze([
 ]);
 
 /**
- * The enforced budget. A breach fails a screenshot capture (issue kind "shell-geometry", which a
- * route may allow with a reason) and the workstation smoke. Calibrated conservatively above the
- * routine target so wrapped warnings, a stacked masthead or a degraded-mode banner do not fail a
- * capture, while a runaway masthead or a page that scrolls sideways does.
+ * The budget. Calibrated conservatively above the routine target so wrapped warnings, a stacked
+ * masthead or a degraded-mode banner stay inside it, while a runaway masthead or a page that
+ * scrolls sideways does not. Report-only until SHELL_GEOMETRY_BUDGET_ENFORCED is turned on (see
+ * below): breaches are recorded in capture and smoke manifests as `budgetBreaches`.
  */
 export const SHELL_GEOMETRY_BUDGET = Object.freeze({
   mastheadMaxHeightPx: 112,
@@ -27,6 +27,15 @@ export const SHELL_GEOMETRY_BUDGET = Object.freeze({
   contentMaxTopPx: null,
   maxDocumentOverflowXPx: 1
 });
+
+/**
+ * Whether a budget breach fails a run. Off until the budget has been calibrated against a browser
+ * run of the full capture catalog and the smoke; until then breaches are recorded, not thrown.
+ * When enforced, a capture breach is issue kind "shell-geometry" (a route may allow it with a
+ * reason or loosen the budget with a `shellGeometry` override) and a smoke breach fails the smoke.
+ * The smoke can opt in early with --enforce-shell-geometry.
+ */
+export const SHELL_GEOMETRY_BUDGET_ENFORCED = false;
 
 /**
  * The routine target (report-only). Misses are recorded in capture and smoke manifests but never
@@ -40,7 +49,10 @@ export const SHELL_GEOMETRY_TARGET = Object.freeze({
   maxDocumentOverflowXPx: 0
 });
 
-/** One standard route per top-level workspace, plus Home and two dense shell cases. */
+/**
+ * One standard route per top-level workspace, plus Home and two dense shell cases. Reserved for
+ * later shell phases (a per-route shell sweep); only unit tests read it today.
+ */
 export const SHELL_STANDARD_ROUTES = Object.freeze([
   Object.freeze({ id: "home", path: "/", workspace: null }),
   Object.freeze({ id: "trading", path: "/trading", workspace: "Trading" }),
@@ -53,6 +65,13 @@ export const SHELL_STANDARD_ROUTES = Object.freeze([
   Object.freeze({ id: "data-quotes-options", path: "/data/quotes?view=options", workspace: "Data" }),
   Object.freeze({ id: "settings", path: "/settings", workspace: "Settings" })
 ]);
+
+/** True when a viewport is the size the routine target is calibrated for. */
+export function isShellGeometryTargetViewport(viewport) {
+  return Boolean(viewport)
+    && Number(viewport.width) === SHELL_GEOMETRY_TARGET_VIEWPORT.width
+    && Number(viewport.height) === SHELL_GEOMETRY_TARGET_VIEWPORT.height;
+}
 
 /** A budget with per-route overrides applied; unknown keys and non-numbers are ignored. */
 export function resolveShellGeometryBudget(base = SHELL_GEOMETRY_BUDGET, overrides = undefined) {
@@ -71,7 +90,9 @@ const isMeasured = (value) => typeof value === "number" && Number.isFinite(value
 
 /**
  * Issue lines for a shell geometry probe against a budget, or [] when it fits. A missing masthead
- * or workbench is an issue whenever its limit applies; a null limit skips that measurement.
+ * or workbench is an issue whenever its limit applies; a null limit skips that measurement. A
+ * page rendered without the shell (sign-in, a standalone error page) therefore needs a
+ * `shellGeometry` override that sets the masthead and workbench limits to null.
  */
 export function describeShellGeometry(budget, probe) {
   if (!budget || !probe) return [];

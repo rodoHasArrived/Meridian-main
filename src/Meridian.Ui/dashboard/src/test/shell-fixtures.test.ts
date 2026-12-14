@@ -4,12 +4,14 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   SHELL_GEOMETRY_BUDGET,
+  SHELL_GEOMETRY_BUDGET_ENFORCED,
   SHELL_GEOMETRY_TARGET,
   SHELL_GEOMETRY_TARGET_VIEWPORT,
   SHELL_GEOMETRY_VIEWPORTS,
   SHELL_STANDARD_ROUTES,
   SHELL_WORKSPACES,
   describeShellGeometry,
+  isShellGeometryTargetViewport,
   measureShellGeometry,
   resolveShellGeometryBudget,
   type ShellGeometryBudget
@@ -34,7 +36,19 @@ describe("shell fixtures", () => {
     expect(SHELL_GEOMETRY_VIEWPORTS.map((viewport) => viewport.width)).toContain(1279);
   });
 
-  it("keeps the enforced budget at or above the routine target", () => {
+  it("identifies only the 1366x768 viewport as the routine-target viewport", () => {
+    expect(isShellGeometryTargetViewport({ width: 1366, height: 768 })).toBe(true);
+    expect(SHELL_GEOMETRY_VIEWPORTS.filter((viewport) => isShellGeometryTargetViewport(viewport))).toHaveLength(1);
+    expect(isShellGeometryTargetViewport({ width: 1440, height: 1100 })).toBe(false);
+    expect(isShellGeometryTargetViewport({ width: 1024, height: 900 })).toBe(false);
+    expect(isShellGeometryTargetViewport(null)).toBe(false);
+  });
+
+  it("keeps the budget report-only until it is calibrated in a browser run", () => {
+    expect(SHELL_GEOMETRY_BUDGET_ENFORCED).toBe(false);
+  });
+
+  it("keeps the budget at or above the routine target", () => {
     expect(SHELL_GEOMETRY_TARGET.contentMaxTopPx).toBe(180);
     const keys: (keyof ShellGeometryBudget)[] = ["mastheadMaxHeightPx", "workbenchMaxTopPx", "maxDocumentOverflowXPx"];
     for (const key of keys) {
@@ -42,11 +56,13 @@ describe("shell fixtures", () => {
     }
   });
 
-  it("fits the masthead and routine chrome floors from app-shell.css inside the target", () => {
+  // Floor checks only: these CSS variables are min-heights, so the rendered shell can be taller
+  // (below 980px the masthead stacks into grid rows plus padding). Real heights are measured by
+  // the capture and smoke probes.
+  it("keeps the masthead and routine chrome min-height floors from app-shell.css inside the target", () => {
     const css = readFileSync(resolve(process.cwd(), "src/styles/app-shell.css"), "utf8");
     const masthead = remPx("--shell-masthead-height", css);
     expect(masthead).toBeLessThanOrEqual(SHELL_GEOMETRY_TARGET.mastheadMaxHeightPx ?? 0);
-    expect(remPx("--shell-masthead-height-stacked", css)).toBeLessThanOrEqual(SHELL_GEOMETRY_TARGET.mastheadMaxHeightPx ?? 0);
     const chrome = masthead + remPx("--shell-title-min-height", css) + remPx("--shell-scope-min-height", css);
     expect(chrome).toBeLessThanOrEqual(SHELL_GEOMETRY_TARGET.contentMaxTopPx ?? 0);
   });

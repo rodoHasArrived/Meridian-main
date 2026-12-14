@@ -1227,16 +1227,31 @@ test("describeShellGeometry reports masthead, workbench top and horizontal overf
   assert.deepEqual(describeShellGeometry(null, { mastheadHeight: 999 }), []);
 });
 
-test("capture shell geometry enforces the budget, applies route overrides and reports target misses only", () => {
+test("capture shell geometry records budget breaches report-only until the budget is enforced", () => {
   const probe = { mastheadHeight: 48, workbenchTop: 49, contentTop: 212, documentOverflowX: 0 };
-  const routine = evaluateCaptureShellGeometry({}, probe);
-  assert.deepEqual(routine.issues, []);
-  assert.deepEqual(routine.targetMisses, ["workbench scroll region top 212px (limit 180px)"]);
   const tall = { ...probe, workbenchTop: 280 };
-  assert.deepEqual(evaluateCaptureShellGeometry({}, tall).issues, ["#workbench-content top 280px (limit 240px)"]);
-  const overridden = evaluateCaptureShellGeometry({ shellGeometry: { workbenchMaxTopPx: 300 } }, tall);
+  const reportOnly = evaluateCaptureShellGeometry({}, tall);
+  assert.equal(reportOnly.enforced, false);
+  assert.deepEqual(reportOnly.budgetBreaches, ["#workbench-content top 280px (limit 240px)"]);
+  assert.deepEqual(reportOnly.issues, []);
+  const enforced = evaluateCaptureShellGeometry({}, tall, null, { enforce: true });
+  assert.deepEqual(enforced.issues, ["#workbench-content top 280px (limit 240px)"]);
+  const overridden = evaluateCaptureShellGeometry({ shellGeometry: { workbenchMaxTopPx: 300 } }, tall, null, { enforce: true });
   assert.deepEqual(overridden.issues, []);
   assert.equal(overridden.budget.workbenchMaxTopPx, 300);
+});
+
+test("capture shell geometry measures routine-target misses only at the 1366x768 target viewport", () => {
+  const probe = { mastheadHeight: 48, workbenchTop: 49, contentTop: 212, documentOverflowX: 0 };
+  const atTarget = evaluateCaptureShellGeometry({}, probe, { width: 1366, height: 768 }, { enforce: true });
+  assert.equal(atTarget.targetMeasured, true);
+  assert.deepEqual(atTarget.issues, []);
+  assert.deepEqual(atTarget.targetMisses, ["workbench scroll region top 212px (limit 180px)"]);
+  for (const viewport of [{ width: 1440, height: 1100 }, { width: 1024, height: 900 }, null]) {
+    const elsewhere = evaluateCaptureShellGeometry({}, probe, viewport);
+    assert.equal(elsewhere.targetMeasured, false);
+    assert.deepEqual(elsewhere.targetMisses, []);
+  }
 });
 
 test("capture shell geometry without a measurement reports nothing", () => {

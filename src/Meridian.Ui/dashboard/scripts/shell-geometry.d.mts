@@ -32,8 +32,10 @@ export interface ShellStandardRoute {
 export const SHELL_GEOMETRY_TARGET_VIEWPORT: Readonly<ShellViewport>;
 export const SHELL_GEOMETRY_VIEWPORTS: readonly Readonly<Required<ShellViewport>>[];
 export const SHELL_GEOMETRY_BUDGET: Readonly<ShellGeometryBudget>;
+export const SHELL_GEOMETRY_BUDGET_ENFORCED: boolean;
 export const SHELL_GEOMETRY_TARGET: Readonly<ShellGeometryBudget>;
 export const SHELL_STANDARD_ROUTES: readonly Readonly<ShellStandardRoute>[];
+export function isShellGeometryTargetViewport(viewport: Partial<ShellViewport> | null | undefined): boolean;
 export function resolveShellGeometryBudget(base?: ShellGeometryBudget, overrides?: Partial<ShellGeometryBudget>): ShellGeometryBudget;
 export function describeShellGeometry(budget: ShellGeometryBudget | null | undefined, probe: ShellGeometryProbe | null | undefined): string[];
 export function measureShellGeometry(doc?: Document): ShellGeometryProbe;

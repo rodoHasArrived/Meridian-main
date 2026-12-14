@@ -9,8 +9,11 @@ import { pathToFileURL } from "node:url";
 import { runIntercompanyWorkQueueSmoke } from "../../src/Meridian.Ui/dashboard/scripts/smoke-intercompany-work-queue.mjs";
 import {
   SHELL_GEOMETRY_BUDGET,
+  SHELL_GEOMETRY_BUDGET_ENFORCED,
   SHELL_GEOMETRY_TARGET,
+  SHELL_GEOMETRY_TARGET_VIEWPORT,
   describeShellGeometry,
+  isShellGeometryTargetViewport,
   measureShellGeometry,
   resolveShellGeometryBudget
 } from "../../src/Meridian.Ui/dashboard/scripts/shell-geometry.mjs";
@@ -996,16 +999,25 @@ export function describePrimaryTaskPosition(primaryTask, measuredTop) {
 export { describeShellGeometry };
 
 /**
- * A capture's shell geometry result: issues against the enforced budget (with the route's
- * `shellGeometry` overrides applied) and report-only misses against the routine target.
+ * A capture's shell geometry result. `budgetBreaches` are measured against the budget with the
+ * route's `shellGeometry` overrides applied; they become blocking `issues` (kind "shell-geometry")
+ * only when the budget is enforced (SHELL_GEOMETRY_BUDGET_ENFORCED, report-only until calibrated).
+ * Routine-target misses are report-only and measured only when the capture viewport is the
+ * 1366x768 target viewport; at any other viewport `targetMeasured` is false and none are listed.
  */
-export function evaluateCaptureShellGeometry(capture, probe) {
+export function evaluateCaptureShellGeometry(capture, probe, viewport = null, { enforce = SHELL_GEOMETRY_BUDGET_ENFORCED } = {}) {
   // A probe that did not return a measurement (no page object) reports nothing.
   const budget = resolveShellGeometryBudget(SHELL_GEOMETRY_BUDGET, capture?.shellGeometry);
+  const budgetBreaches = describeShellGeometry(budget, probe);
+  const targetMeasured = isShellGeometryTargetViewport(viewport);
   return {
     budget,
-    issues: describeShellGeometry(budget, probe),
-    targetMisses: describeShellGeometry(SHELL_GEOMETRY_TARGET, probe)
+    enforced: Boolean(enforce),
+    budgetBreaches,
+    issues: enforce ? budgetBreaches : [],
+    targetMeasured,
+    targetViewport: SHELL_GEOMETRY_TARGET_VIEWPORT,
+    targetMisses: targetMeasured ? describeShellGeometry(SHELL_GEOMETRY_TARGET, probe) : []
   };
 }
 
@@ -1610,10 +1622,11 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
     : [];
   const chartsWithoutTables = Array.isArray(chartsWithoutTablesProbe) ? chartsWithoutTablesProbe : [];
   // Shell geometry: masthead height, where the workbench starts and whether the page scrolls
-  // sideways. Budget breaches block (kind "shell-geometry"); routine-target misses are report-only.
+  // sideways. Budget breaches block (kind "shell-geometry") only once the budget is enforced;
+  // routine-target misses are report-only and measured only at the 1366x768 target viewport.
   const shellGeometryMeasurement = await page.evaluate(measureShellGeometry);
   const shellGeometryProbe = shellGeometryMeasurement && typeof shellGeometryMeasurement === "object" ? shellGeometryMeasurement : null;
-  const shellGeometry = evaluateCaptureShellGeometry(capture, shellGeometryProbe);
+  const shellGeometry = evaluateCaptureShellGeometry(capture, shellGeometryProbe, viewport);
   const shellGeometryIssues = shellGeometry.issues;
   const contentIssues = partitionCaptureContentIssues(mainText, capture, { unexplainedDisabledActions, statusContradictions, truncatedBadges, unsourcedPositionTables, primaryTaskIssues, failureNoticeIssues, wrappedDetailValues, uncuedOverflowTables, monospaceProse, navRowIssues, chartsWithoutTables, clippedDetailPanels, overlappingChartLabels, shellGeometryIssues });
   if (contentIssues.blocking.length > 0) {
@@ -1681,7 +1694,13 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
     severityBadges,
     holdingsTables,
     ...(capture.primaryTask?.selector ? { primaryTaskTop } : {}),
-    shellGeometry: { probe: shellGeometryProbe, targetMisses: shellGeometry.targetMisses },
+    shellGeometry: {
+      probe: shellGeometryProbe,
+      enforced: shellGeometry.enforced,
+      budgetBreaches: shellGeometry.budgetBreaches,
+      targetMeasured: shellGeometry.targetMeasured,
+      targetMisses: shellGeometry.targetMisses
+    },
     // Exceptions the route catalog grants this capture, kept visible in the manifest.
     ...(contentIssues.allowed.length > 0 ? { allowedContentIssues: contentIssues.allowed } : {}),
     durationSeconds: Number(((Date.now() - started) / 1000).toFixed(2)),

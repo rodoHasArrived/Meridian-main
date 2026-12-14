@@ -4,11 +4,13 @@
 // read the same values.
 export {
   SHELL_GEOMETRY_BUDGET,
+  SHELL_GEOMETRY_BUDGET_ENFORCED,
   SHELL_GEOMETRY_TARGET,
   SHELL_GEOMETRY_TARGET_VIEWPORT,
   SHELL_GEOMETRY_VIEWPORTS,
   SHELL_STANDARD_ROUTES,
   describeShellGeometry,
+  isShellGeometryTargetViewport,
   measureShellGeometry,
   resolveShellGeometryBudget,
   type ShellGeometryBudget,
