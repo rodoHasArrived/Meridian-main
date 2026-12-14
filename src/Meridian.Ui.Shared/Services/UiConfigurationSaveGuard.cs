@@ -200,7 +200,7 @@ public static class UiConfigurationSaveGuard
         var property = path.Split('.').Last();
         if (CredentialProperties.Contains(property) && after is JsonValue value
             && value.TryGetValue<string>(out var credential) && !string.IsNullOrWhiteSpace(credential))
-            errors[path] = ["Store credentials through the owned provider credential workflow or environment; settings cannot write plaintext credentials."];
+            errors[path] = ["Settings cannot write plaintext credentials. Use Settings > Manage owned credentials for the selected connection."];
         if (!confirmed && (property.Equals("Adjustment", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(before?.ToString() ?? "all", after?.ToString() ?? "all", StringComparison.OrdinalIgnoreCase)
             || property.Equals("PreferAdjustedPrices", StringComparison.OrdinalIgnoreCase)

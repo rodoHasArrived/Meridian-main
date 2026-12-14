@@ -1,12 +1,52 @@
 using FluentAssertions;
 using Meridian.Core.Config;
 using Meridian.Core.Diagnostics;
+using Meridian.Tests.TestHelpers;
 using Xunit;
 
 namespace Meridian.Tests.Application.Services;
 
 public sealed class RuntimeDiagnosticRedactorTests
 {
+    [Fact]
+    public void SanitizeText_RedactsEveryCredentialSegment()
+    {
+        var result = RuntimeDiagnosticRedactor.SanitizeText(DiagnosticTokenSamples.Input);
+
+        DiagnosticTokenSamples.AssertRedacted(result);
+        RuntimeDiagnosticRedactor.SanitizeText(result).Should().Be(result);
+    }
+
+    [Theory]
+    [InlineData("Authorization: first.second+third/fourth==,ok", "Authorization: [REDACTED],ok")]
+    [InlineData("authorization='first.second+third/fourth==';ok", "authorization='[REDACTED]';ok")]
+    [InlineData("Authorization: bEaReR first.second+third/fourth== ok", "Authorization: bEaReR [REDACTED] ok")]
+    [InlineData("Basic first.second+third/fourth==)", "Basic [REDACTED])")]
+    [InlineData("Bearer first.second+third/fourth==\" ok", "Bearer [REDACTED]\" ok")]
+    [InlineData("failure (eyJHeader.payload.signature)", "failure ([REDACTED])")]
+    public void SanitizeText_PreservesSurroundingText(string input, string expected)
+    {
+        RuntimeDiagnosticRedactor.SanitizeText(input).Should().Be(expected);
+    }
+
+    [Fact]
+    public void SanitizeText_RedactsEscapedCredentialsInsideJsonMessages()
+    {
+        const string input = """{"message":"Bearer first\u002Bsecond\/last=, Basic \"first\/second\u003d\", eyJHeader\u002epayload.signature\u002Dtail ok"}""";
+
+        RuntimeDiagnosticRedactor.SanitizeText(input).Should().Be(
+            """{"message":"Bearer [REDACTED], Basic \"[REDACTED]\", [REDACTED] ok"}""");
+    }
+
+    [Fact]
+    public void SanitizeText_RedactsBrokerJsonWithEscapedQuotesAndNumericAccounts()
+    {
+        const string input = """{"secret_key":"first\"last","access_token":"access","refresh_token":"refresh","account_number":12345678,"status":"rejected"}""";
+
+        RuntimeDiagnosticRedactor.SanitizeText(input).Should().Be(
+            """{"secret_key":"[REDACTED]","access_token":"[REDACTED]","refresh_token":"[REDACTED]","account_number":"[REDACTED]","status":"rejected"}""");
+    }
+
     [Theory]
     [InlineData("Authorization: Bearer liveBearerToken123", "liveBearerToken123")]
     [InlineData("secretKey=paper-secret-value", "paper-secret-value")]
