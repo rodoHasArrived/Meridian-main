@@ -11,6 +11,10 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Ui
 
+Report setup shows missing advisory evidence and requires a matching server preflight for
+generation. Data separates provider diagnostics from credential verification and distinguishes
+pending backfills from confirmed gap recovery. See the [dashboard workflows](dashboard/README.md).
+
 In Accounting → Margin Control, the browser can trace charged net and the latest daily
 borrow fee check to retained statement lines. Unknown currencies withhold sums. See the
 [dashboard workflow](dashboard/README.md) for scope, limits and recovery.
@@ -201,8 +205,8 @@ unavailable and why an order-authority refusal happened (see the dashboard READM
 It also adds a three-tier type scale with sentence-case labels past two words and prose in the
 body face. Ratchets in `dashboard/scripts/design-system-ratchets.mjs`, and the sub-12px
 typography floor check in `dashboard/scripts/check-typography-floor.mjs` (run by `npm run lint`),
-keep legacy uses from growing. No shared contract changed; positions and orders still arrive as preformatted strings,
-so those tables sort on their text columns until a shared seam carries raw figures.
+keep legacy uses from growing. Legacy display strings remain available alongside exact financial
+values and their coverage. Display strings cannot establish a balance, a price or a verified position.
 
 The host-served bundle carries the operator-copy pass: display names in place of GUID-shaped
 identifiers on the close cockpit, trial balance heading, factor-paydown scope and loan-book

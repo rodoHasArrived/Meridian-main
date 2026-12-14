@@ -1,4 +1,5 @@
 import { QualityComparison } from "./data-screen.quality-comparison";
+import { gapActionDisabledReason, gapBackfillRange } from "./data-screen.gap-remediation";
 import { useState } from "react";
 import { SecurityCreateDraftPanel } from "@/components/meridian/security-create-draft";
 import { createDraftFormFromCoverageDraft } from "@/components/meridian/security-create-draft.view-model";
@@ -37,13 +38,19 @@ function revealCapabilityMatrix(toast: ToastApi, symbol?: string) {
   );
 }
 
-export function CoverageGapsRegion({ panel }: { panel: CoverageGapsViewModel }) {
+type BackfillSymbolAction = (symbol: string, provider?: string | null) => void;
+
+export function CoverageGapsRegion({ panel, onBackfillSymbol }: {
+  panel: CoverageGapsViewModel;
+  onBackfillSymbol?: BackfillSymbolAction;
+}) {
   const toast = useToast();
   // Review Priority 3: "Master this" and "New security" open the governed creation draft. Null is closed,
   // "" is a blank new security, and a symbol is the draft prefilled from that symbol's coverage draft.
   const [creating, setCreating] = useState<string | null>(null);
   const cellActions = useCellActions({
     toast,
+    ...(onBackfillSymbol ? { onBackfillSymbol } : {}),
     onMasterSymbol: (symbol) => void panel.requestDraft(symbol),
     onOpenCapabilityMatrix: (symbol) => revealCapabilityMatrix(toast, symbol),
     onAfterMutation: () => void panel.refresh()
@@ -187,17 +194,21 @@ export function CoverageGapsRegion({ panel }: { panel: CoverageGapsViewModel }) 
 
 export function DataQualityRegion({
   panel,
-  actionApi
+  actionApi,
+  onBackfillSymbol
 }: {
   panel: DataQualityPanelViewModel;
+  onBackfillSymbol?: BackfillSymbolAction;
   actionApi?: Partial<CellActionApi>;
 }) {
   const toast = useToast();
   const [comparison, setComparison] = useState<QualityException | null>(null);
   const cellActions = useCellActions({
     toast,
+    ...(onBackfillSymbol ? { onBackfillSymbol } : {}),
     onOpenCapabilityMatrix: (symbol) => revealCapabilityMatrix(toast, symbol),
     onCompare: setComparison,
+    qualityPanel: panel,
     onAfterMutation: () => void panel.refresh(),
     ...(actionApi ? { api: actionApi } : {})
   });
@@ -222,6 +233,9 @@ export function DataQualityRegion({
           </div>
         </CardHeader>
         <CardContent>
+          {cellActions.gapNotice && (
+            <StatusBanner className="mb-3 wrap-anywhere" role="status" aria-label="Gap remediation" {...cellActions.gapNotice} />
+          )}
           {panel.error ? (
             <StatusBanner tone="danger" title="Data quality unavailable" detail={panel.error} />
           ) : !panel.model ? (
@@ -238,7 +252,7 @@ export function DataQualityRegion({
                   >
                     <div className={cn("text-xs", usesTrackedCaps(card.label) && "uppercase tracking-wide")}>{card.label}</div>
                     <div className="mt-1 font-mono text-lg font-semibold">{card.value}</div>
-                    <div className="mt-1 text-xs opacity-80">{card.detail}</div>
+                    <div className="mt-1 text-xs">{card.detail}</div>
                   </div>
                 ))}
               </div>
@@ -253,9 +267,9 @@ export function DataQualityRegion({
                 <div>
                   <h3 className="text-sm font-semibold">Collected symbols</h3>
                   <div className="mt-2 overflow-x-auto rounded-md border">
-                    <div className="min-w-[760px] divide-y" role="list" aria-label="Composite quality by symbol">
+                    <ul className="min-w-[760px] divide-y" aria-label="Composite quality by symbol">
                       {panel.model.symbols.map((row) => (
-                        <details key={row.symbol} className="group text-sm" role="listitem">
+                        <li key={row.symbol}><details className="group text-sm">
                           <summary className="grid cursor-pointer list-none grid-cols-[7rem_7rem_1fr_auto] items-center gap-3 px-3 py-2 hover:bg-muted/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40">
                             <span className="font-mono font-semibold">{row.symbol}</span>
                             <span className="flex items-center gap-2">
@@ -310,10 +324,8 @@ export function DataQualityRegion({
                                 <h4 className="font-semibold">Open gaps</h4>
                                 <ul className="mt-1 grid gap-1.5" aria-label={`${row.symbol} open gaps`}>
                                   {row.openGaps.map((gap) => {
-                                    const disabledReason = !gap.canBackfill
-                                      ? gap.disabledReason ?? "Server policy has disabled remediation for this gap."
-                                      : null;
-                                    const disabledReasonId = `quality-gap-${gap.gapId.replace(/[^a-zA-Z0-9_-]/g, "-")}-disabled-reason`;
+                                    const descriptionId = `quality-gap-${gap.gapId.replace(/[^a-zA-Z0-9_-]/g, "-")}-description`;
+                                    const range = gapBackfillRange(gap);
                                     const context = {
                                       kind: "quality-gap" as const,
                                       symbol: gap.symbol,
@@ -326,6 +338,7 @@ export function DataQualityRegion({
                                       canBackfill: gap.canBackfill,
                                       disabledReason: gap.disabledReason
                                     };
+                                    const disabledReason = gapActionDisabledReason(context, panel);
                                     return (
                                       <li
                                         key={gap.gapId}
@@ -336,22 +349,27 @@ export function DataQualityRegion({
                                         <span className="font-mono">{gap.eventType}</span>
                                         <span className="text-xs text-muted-foreground">
                                           Gap <span className="font-mono text-foreground">{gap.gapId}</span>
-                                          {" · "}{gap.provider ?? "Default provider"}
+                                          {" · "}{gap.provider ?? "Provider unavailable"}
                                         </span>
                                         <span className="min-w-0 flex-1 text-muted-foreground">
                                           {formatTimestamp(new Date(gap.from))} – {formatTimestamp(new Date(gap.to))} ·{" "}
                                           {formatCount(gap.estimatedMissingEvents)} estimated missing
+                                          {!disabledReason && range ? (
+                                            <span id={descriptionId} className="block text-foreground">
+                                              Backfill covers {range}.
+                                            </span>
+                                          ) : null}
                                         </span>
                                         <Button
                                           type="button"
                                           variant="outline"
                                           size="sm"
-                                          disabled={!gap.canBackfill || cellActions.running}
-                                          title={disabledReason ?? "Backfill this exact provider and date range"}
+                                          disabled={Boolean(disabledReason) || cellActions.running}
+                                          title={disabledReason ?? `Backfill ${range} with ${gap.provider}`}
                                           aria-label={disabledReason
                                             ? `Backfill gap ${gap.gapId} unavailable: ${disabledReason}`
                                             : `Backfill gap ${gap.gapId} for ${gap.symbol}`}
-                                          aria-describedby={disabledReason ? disabledReasonId : undefined}
+                                          aria-describedby={descriptionId}
                                           onClick={() => cellActions.run(context, "backfill")}
                                         >
                                           {cellActions.running ? "Working…" : "Backfill gap"}
@@ -363,7 +381,7 @@ export function DataQualityRegion({
                                         />
                                         {disabledReason ? (
                                           <span
-                                            id={disabledReasonId}
+                                            id={descriptionId}
                                             className="basis-full text-xs text-muted-foreground"
                                           >
                                             Remediation unavailable: {disabledReason}
@@ -384,9 +402,9 @@ export function DataQualityRegion({
                               </div>
                             ) : null}
                           </div>
-                        </details>
+                        </details></li>
                       ))}
-                    </div>
+                    </ul>
                   </div>
                 </div>
               )}

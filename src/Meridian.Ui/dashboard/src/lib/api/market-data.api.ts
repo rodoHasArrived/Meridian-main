@@ -1,6 +1,6 @@
 // Symbol management, data quality monitoring, and live market data endpoints. Re-exported through @/lib/api.
 import { QUALITY_API_ENDPOINTS, SYMBOL_API_ENDPOINTS, historicalBarsEndpoint, marketDataOrderbookEndpoint, marketDataQuoteEndpoint, marketDataQuotesSnapshotEndpoint, marketDataTradesEndpoint, symbolArchiveEndpoint, symbolRemoveEndpoint, symbolSearchEndpoint } from "@/lib/workstation-endpoints";
-import { getJson, postJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import { getJson, postJson, postReceipt, type ApiRequestOptions } from "@/lib/api/http-client";
 
 // --- Symbol management ---
 
@@ -38,19 +38,23 @@ export function bulkAddSymbols(symbols: string[]) {
 
 // --- Quality monitoring ---
 
-export function getQualityDashboard() {
-  return getJson<import("@/types").QualityDashboardResponse>(QUALITY_API_ENDPOINTS.dashboard);
+export function getQualityDashboard(options: ApiRequestOptions = {}) {
+  return getJson<import("@/types").QualityDashboardResponse>(QUALITY_API_ENDPOINTS.dashboard, {
+    ...options, allowDevelopmentFallback: false
+  });
 }
 
-export function getQualityGaps() {
-  return getJson<import("@/types").QualityGapEntry[]>(QUALITY_API_ENDPOINTS.gaps);
+export function getQualityGaps(options: ApiRequestOptions = {}) {
+  return getJson<import("@/types").QualityGapEntry[]>(QUALITY_API_ENDPOINTS.gaps, {
+    ...options, allowDevelopmentFallback: false
+  });
 }
 
 export function remediateQualityGap(
   symbol: string,
   request: import("@/types").QualityGapRemediationRequest
 ) {
-  return postJson<import("@/types").QualityGapRemediationResponse>(
+  return postReceipt<import("@/types").QualityGapRemediationResponse>(
     `${QUALITY_API_ENDPOINTS.gaps}/${encodeURIComponent(symbol)}`,
     request
   );

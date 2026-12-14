@@ -339,6 +339,10 @@ describe("useWorkstationData", () => {
       await flushAsync();
     });
 
+    expect(api.getAccountingWorkspace).toHaveBeenCalledWith(expect.objectContaining({ allowDevelopmentFallback: false }));
+    expect(api.getReportingWorkspace).toHaveBeenCalledWith(expect.objectContaining({ allowDevelopmentFallback: false }));
+    expect(result.current.accountingReadStatus).toBe("available");
+    expect(result.current.reportingReadStatus).toBe("failed");
     expect(result.current.workspaceErrors.reporting).toBe("The requested Meridian data is unavailable.");
     expect(result.current.error).toBe("The requested Meridian data is unavailable.");
     expect(result.current.error).not.toContain("<!DOCTYPE");
@@ -441,6 +445,7 @@ describe("useWorkstationData", () => {
       resolveRequest<SystemOverviewResponse>("overview", 1, { marker: "scoped overview" } as unknown as SystemOverviewResponse);
       resolveRequest<DataWorkspaceResponse>("data", 1, { marker: "scoped data" } as unknown as DataWorkspaceResponse);
       resolveRequest<ProviderConnectionRow[]>("providerConnections", 1, []);
+      resolveRequest<ProviderRoutingConnection[]>("providerRoutingConnections", 1, []);
       resolveRequest<ProviderReadinessSummary>("providerReadiness", 1, buildProviderReadiness("scoped"));
       resolveRequest<WorkflowLibrary>("workflowLibrary", 1, { marker: "scoped workflows" } as unknown as WorkflowLibrary);
       resolveRequest<WorkflowPresetLibrary>("workflowPresets", 1, { generatedAt: "2026-01-01T00:01:00Z", presets: [] });
@@ -579,6 +584,7 @@ describe("useWorkstationData", () => {
       resolveRequest<SystemOverviewResponse>("overview", 1, { marker: "navigation overview" } as unknown as SystemOverviewResponse);
       resolveRequest<DataWorkspaceResponse>("data", 1, { marker: "navigation data" } as unknown as DataWorkspaceResponse);
       resolveRequest<ProviderConnectionRow[]>("providerConnections", 1, []);
+      resolveRequest<ProviderRoutingConnection[]>("providerRoutingConnections", 1, []);
       resolveRequest<ProviderReadinessSummary>("providerReadiness", 1, buildProviderReadiness("navigation"));
       resolveRequest<WorkflowLibrary>("workflowLibrary", 1, { marker: "navigation workflows" } as unknown as WorkflowLibrary);
       resolveRequest<WorkflowPresetLibrary>("workflowPresets", 1, { generatedAt: "2026-01-01T00:02:00Z", presets: [] });
@@ -662,6 +668,7 @@ describe("useWorkstationData", () => {
       resolveRequest<SystemOverviewResponse>("overview", 1, { marker: "data overview" } as unknown as SystemOverviewResponse);
       rejectRequest("data", 1, new Error("Data scoped failure."));
       resolveRequest<ProviderConnectionRow[]>("providerConnections", 1, []);
+      resolveRequest<ProviderRoutingConnection[]>("providerRoutingConnections", 1, []);
       resolveRequest<ProviderReadinessSummary>("providerReadiness", 1, buildProviderReadiness("data"));
       resolveRequest<WorkflowLibrary>("workflowLibrary", 1, { marker: "data workflows" } as unknown as WorkflowLibrary);
       resolveRequest<WorkflowPresetLibrary>("workflowPresets", 1, { generatedAt: "2026-01-01T00:03:00Z", presets: [] });
@@ -697,6 +704,7 @@ describe("useWorkstationData", () => {
       resolveRequest<SystemOverviewResponse>("overview", bootstrapIndex, { marker: "data overview" } as unknown as SystemOverviewResponse);
       data();
       resolveRequest<ProviderConnectionRow[]>("providerConnections", dataIndex, []);
+      resolveRequest<ProviderRoutingConnection[]>("providerRoutingConnections", dataIndex, []);
       resolveRequest<ProviderReadinessSummary>("providerReadiness", dataIndex, buildProviderReadiness("data"));
       resolveRequest<WorkflowLibrary>("workflowLibrary", bootstrapIndex, { marker: "data workflows" } as unknown as WorkflowLibrary);
       resolveRequest<WorkflowPresetLibrary>("workflowPresets", bootstrapIndex, { generatedAt: "2026-01-01T00:03:00Z", presets: [] });
@@ -1340,6 +1348,7 @@ describe("useWorkstationData", () => {
       await routingRefresh;
     });
 
+    expect(result.current.providerAuthorityCurrent).toBe(true);
     expect(result.current.providerRoutingConnections?.[0].connectionId).toBe("provider-alpaca-paper");
     expect(result.current.providerRoutingBindings).toHaveLength(1);
     expect(result.current.providerRoutingTrustSnapshots?.[0].score).toBe(82);
@@ -1401,6 +1410,7 @@ describe("useWorkstationData", () => {
       await failedRefresh;
     });
 
+    expect(result.current.providerAuthorityCurrent).toBe(false);
     expect(result.current.providerRoutingConnections?.[0].connectionId).toBe("provider-polygon");
     expect(result.current.workspaceErrors.settings).toContain("Routing connections timed out.");
     expect(result.current.providerRoutingRefreshing).toBe(false);

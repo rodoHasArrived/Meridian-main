@@ -59,6 +59,14 @@ a personal view. Ledger reporting permissions alone do not grant access.
 
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 
+The quality dashboard projects backfill eligibility per request. Both the gap list and symbol
+details disable remediation without storage management permission or a configured service.
+The command checks authorization and the selected dashboard revision again. A completed
+backfill does not establish that the original gap has closed.
+
+Reporting readiness passes the authenticated tenant and company to journal and reconciliation
+reads. A failed dependency cannot supply an empty set of blockers for the requested run.
+
 Options chain and quote responses forward optional provider observation evidence through refresh
 and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
 from receipt time, so a delayed underlying cannot appear current because the option quote is current.

@@ -330,6 +330,16 @@ Primary summaries use business labels while immutable IDs stay in technical disc
 continue to drive requests, record identity, and evidence links. Reporting review and income
 comparison panels use distinct per-run keys so form updates retain stable review evidence.
 
+In Data → Providers, **View diagnostics** opens the selected provider's evidence. Credential
+verification requires permission to manage credentials and a specific owned connection. When
+several connections belong to the same provider, choose one before opening its Settings editor.
+
+From an anomaly or coverage row, **Backfill symbol** opens the provider and date-range preview.
+Review that scope before running or queuing the job. For a specific gap, the request pins the
+gap ID and dashboard revision. An accepted request is pending. A completed backfill still needs
+verification. The dashboard lists a bounded set of recent gaps, so a missing row alone cannot
+establish recovery. The result and activity entry identify both the target and the outcome.
+
 Data → Backfills previews the historical adapter's quota, observed budget, and expected cost.
 The same dialog queues, schedules, or previews a provider administrator-approved equivalent.
 Workstation backfill receipts show the submission estimate, waiting states, observed providers,
@@ -3238,6 +3248,12 @@ sources; the browser sends `datasetSourceId` for on-demand and scheduled report-
 instead of embedding raw source rows in every request. Recent-run cards render the resolved source
 label and row count returned by the shared run projection, so operators can see which retained
 dataset powered the generated grids without parsing artifact names.
+Reporting → Run starts with an advisory check of reconciliation breaks and unposted journals.
+A failed read leaves that count unavailable. Select a runnable template or clone an accessible
+run to request a server preflight. The decision applies to that template version, scope,
+period and finality. Changing the parameters requires another check. Setup no longer offers
+example configurations as saved views.
+
 Template cards also show a shared access-governance panel with company-wide, user/group, or
 user-locked mode, resolved scope, runnable versus blocked posture, and the backend access summary;
 inaccessible template rows stay disabled instead of allowing browser-local report runs. Template

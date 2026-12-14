@@ -79,6 +79,7 @@ import { RateLimitHistoryPanel } from "@/screens/data-screen.rate-limit-history"
 import { SettingsChangeImpactBanner } from "@/screens/settings-change-impact";
 import { DATA_ROUTE_VIEW_COPY } from "@/screens/data-screen.route-state";
 import { DataBackfillWorkstream, DataExportWorkstream, DataQueryWorkstream } from "@/screens/data-screen.workstreams";
+import { backfillSucceeded } from "./data-screen.backfill-outcome";
 import { BackfillSubmissionPanel, BackfillReceiptEvidence } from "@/screens/data-screen.backfill-quota";
 import { ProviderProvenancePanel } from "@/components/meridian/provider-provenance-panel";
 import { IngestionOperationsWorkstream, StorageAssuranceWorkstream } from "@/screens/data-operations-assurance-workstreams";
@@ -122,6 +123,7 @@ import { VALUE_STATE_LABELS } from "@/lib/format";
 interface DataScreenProps {
   data: DataWorkspaceResponse | null;
   session?: SessionInfo | null;
+  canManageCredentials?: boolean;
   providerConnections?: ProviderConnectionRow[] | null;
   providerReadiness?: ProviderReadinessSummary | null;
   providerRoutingConnections?: ProviderRoutingConnection[] | null;
@@ -212,6 +214,7 @@ export function DataScreen(props: DataScreenProps) {
 function DataScreenContent({
   data: currentData,
   session = null,
+  canManageCredentials = false,
   providerConnections = null,
   providerReadiness = null,
   providerRoutingConnections = null,
@@ -255,7 +258,7 @@ function DataScreenContent({
     [onProviderSetupConfigured]
   );
   const providerEvidence = useMemo(() => ({
-    providerConnections,
+    canManageCredentials, providerConnections,
     providerReadiness,
     providerRoutingConnections,
     providerRoutingBindings,
@@ -264,7 +267,7 @@ function DataScreenContent({
     onProviderRoutingRefresh
   }), [
     onProviderRoutingRefresh,
-    providerConnections,
+    canManageCredentials, providerConnections,
     providerReadiness,
     providerRoutingBindings,
     providerRoutingConnections,
@@ -293,8 +296,8 @@ function DataScreenContent({
     if (!shared || !local || (shared.healthy === local.healthy && shared.total === local.total)) return null;
     return `Providers healthy counts every provider in use across the workstation (${formatProviderHealth(shared)}); the health cards below show ${formatProviderHealth(local)} loaded on this page.`;
   }, [sharedCounts, kpiProviders]);
-  const lastReceiptId = vm.result?.providerProvenance?.receiptId
-    ?? vm.queuedBackfills.find((row) => row.completedAt && row.quotaReceipt)?.executionId;
+  const lastReceiptId = (vm.result && backfillSucceeded(vm.result) ? vm.result.providerProvenance?.receiptId : null)
+    ?? vm.queuedBackfills.find((row) => row.status === "Completed" && row.completedAt && row.quotaReceipt)?.executionId;
   useEffect(() => {
     if (lastReceiptId) void onBackfillCompleted?.("data");
   }, [lastReceiptId, onBackfillCompleted]);
@@ -304,6 +307,14 @@ function DataScreenContent({
   const capabilityFreshness = useMemo(() => buildCapabilityFreshnessIndex(vm.providerSection.rows), [vm.providerSection.rows]);
   const corporateActionInboxPanel = useCorporateActionInboxPanel();
   const coverageGapsPanel = useCoverageGapsPanel();
+  const { refresh: refreshQuality } = qualityPanel;
+  const { refresh: refreshCoverage } = coverageGapsPanel;
+  const completedJob = vm.latestSubmission?.status === "Completed" ? vm.latestSubmission.executionId : null;
+  useEffect(() => {
+    if (vm.workstream !== "overview" || !(completedJob || (vm.result && backfillSucceeded(vm.result)))) return;
+    void refreshQuality();
+    void refreshCoverage();
+  }, [completedJob, refreshCoverage, refreshQuality, vm.result, vm.workstream]);
   const [savedQueryName, setSavedQueryName] = useState("");
   const activeWorkstream = vm.workstream;
   const showHealthMonitoring = activeWorkstream === "overview";
@@ -394,6 +405,7 @@ function DataScreenContent({
               {!analyticsUnavailable.has("data-quality") ? (
                 <DataQualityRegion
                   panel={qualityPanel}
+                  onBackfillSymbol={vm.openSymbolBackfill}
                   {...(dataQualityActionApi ? { actionApi: dataQualityActionApi } : {})}
                 />
               ) : null}
@@ -402,7 +414,7 @@ function DataScreenContent({
 
               {!analyticsUnavailable.has("corporate-actions") ? <CorporateActionInboxRegion panel={corporateActionInboxPanel} /> : null}
 
-              {!analyticsUnavailable.has("coverage-gaps") ? <CoverageGapsRegion panel={coverageGapsPanel} /> : null}
+              {!analyticsUnavailable.has("coverage-gaps") ? <CoverageGapsRegion panel={coverageGapsPanel} onBackfillSymbol={vm.openSymbolBackfill} /> : null}
             </div>
           </details>
         </div>
@@ -470,7 +482,7 @@ function DataScreenContent({
                       onClick={() => {
                         if (action.id === "add") vm.openProviderSetup();
                         if (action.id === "refresh") void onProviderRoutingRefresh?.();
-                        if (action.id === "diagnostics") void vm.verifySelectedProvider();
+                        if (action.id === "diagnostics") vm.selectProviderTab("diagnostics");
                       }}
                       disabled={action.disabled}
                       disabledReason={action.disabledReason}
@@ -506,6 +518,7 @@ function DataScreenContent({
                       onChange={(event) => vm.selectProvider(event.target.value)}
                       aria-label="Configured Provider"
                     >
+                      {!vm.providerSection.selectedRowId && <option value="">Select a current provider</option>}
                       {vm.providerSection.providerOptions.map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}
@@ -1107,7 +1120,7 @@ function ProviderDetailTabPanel({
 }) {
   if (activeTab === "credentials") {
     return (
-      <div id={`${DATA_PROVIDER_DETAIL_PANEL_ID}-credentials`} role="tabpanel" className="mt-3">
+      <div className="mt-3">
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {detail.credentialFields.map((field) => (
             <FieldTile key={field.id} field={field} />
@@ -1125,10 +1138,11 @@ function ProviderDetailTabPanel({
 
   if (activeTab === "diagnostics") {
     return (
-      <div id={`${DATA_PROVIDER_DETAIL_PANEL_ID}-diagnostics`} role="tabpanel" className="mt-3 space-y-3">
+      <div className="mt-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-background/45 px-3 py-2">
           <div className="min-w-0">
-            <div className="eyebrow-label">Diagnostics</div>
+            <div className="eyebrow-label">{detail.targetDescription ? "Verification target" : "Diagnostics"}</div>
+            {detail.targetDescription && <p id="provider-verification-target" className="text-sm">{detail.targetDescription}</p>}
             <p className="mt-1 text-xs leading-5 text-muted-foreground">{detail.verifyAction.statusLabel}</p>
             {detail.verifyAction.details.length > 0 ? (
               <ul className="mt-2 grid gap-1 text-xs leading-5 text-muted-foreground">
@@ -1144,6 +1158,7 @@ function ProviderDetailTabPanel({
             disabledReason={detail.verifyAction.disabledReason}
             busy={detail.verifyAction.busy}
             aria-label={detail.verifyAction.ariaLabel}
+            aria-describedby={detail.targetDescription ? "provider-verification-target" : undefined}
           >
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
             {detail.verifyAction.label}
@@ -1160,6 +1175,7 @@ function ProviderDetailTabPanel({
           </div>
         ) : (
           <div className="grid gap-2">
+            {detail.targetDescription && <p className="text-xs">Provider diagnostics can include other accounts.</p>}
             {detail.diagnostics.map((diagnostic) => (
               <ProviderDiagnosticRow key={diagnostic.id} diagnostic={diagnostic} />
             ))}
@@ -1170,8 +1186,9 @@ function ProviderDetailTabPanel({
   }
 
   return (
-    <div id={`${DATA_PROVIDER_DETAIL_PANEL_ID}-overview`} role="tabpanel" className="mt-3">
+    <div className="mt-3">
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {detail.targetDescription && <p className="col-span-full text-xs">Provider status can reflect another account. {detail.targetDescription}</p>}
         {detail.overviewFields.map((field) => (
           <FieldTile key={field.id} field={field} />
         ))}
@@ -1830,8 +1847,6 @@ function BackfillTriggerDialog({ vm, onBackfillCompleted }: { vm: DataOperations
   const quota = vm.preview?.quota;
   const throttled = quota?.exceedsBudget && !quota.queuedCommitment?.wouldBeRefused;
   const queuedAction = vm.scheduleForLater ? "Schedule backfill" : throttled ? "Queue with throttling" : "Queue backfill";
-  const latestSubmission = vm.queuedBackfills.find((row) => row.executionId === vm.submission?.executionId);
-  const submissionStatus = latestSubmission?.status ?? vm.submission?.status;
   return (
     <Dialog open={vm.dialogOpen} onOpenChange={(open) => { if (!open) vm.closeBackfillDialog(); }}>
       <DialogContent
@@ -1882,6 +1897,7 @@ function BackfillTriggerDialog({ vm, onBackfillCompleted }: { vm: DataOperations
               )}
               onChange={(event) => vm.updateBackfillForm("provider", event.target.value)}
             >
+              {!vm.form.provider && <option value="">{vm.dialogState.providerField.placeholder}</option>}
               {vm.dialogState.providerOptions.map((provider) => (
                 <option key={provider.value} value={provider.value}>
                   {provider.label}
@@ -1979,9 +1995,9 @@ function BackfillTriggerDialog({ vm, onBackfillCompleted }: { vm: DataOperations
           id="backfill-form-status"
           role="status"
           aria-live="polite"
-          tone={dataStatusToneToBannerTone(vm.dialogState.formStatusTone)}
+          tone={vm.submissionNotice?.tone ?? dataStatusToneToBannerTone(vm.dialogState.formStatusTone)}
           title="Backfill request status"
-          detail={vm.submission ? `Backfill ${submissionStatus?.toLowerCase()}.` : quota && vm.phase === "running" ? "Submitting the previewed backfill." : vm.dialogState.formStatusLabel}
+          detail={vm.submissionNotice?.message ?? (quota && vm.phase === "running" ? "Submitting the previewed backfill." : vm.dialogState.formStatusLabel)}
           className="mt-4"
         />
 
@@ -2001,7 +2017,7 @@ function BackfillTriggerDialog({ vm, onBackfillCompleted }: { vm: DataOperations
               ) : null}
           />
         )}
-        <span className="sr-only" aria-live="polite">{vm.statusAnnouncement}</span>
+        <span className="sr-only" aria-live="polite">{vm.submissionNotice?.message ?? vm.statusAnnouncement}</span>
         {vm.previewResultCard && <BackfillResultCard state={vm.previewResultCard} />}
         <BackfillSubmissionPanel vm={vm} providerField={providerField} />
         {vm.liveProgressState && <BackfillLiveProgress state={vm.liveProgressState} />}
@@ -2024,7 +2040,7 @@ function BackfillTriggerDialog({ vm, onBackfillCompleted }: { vm: DataOperations
           >
             {vm.dialogState.previewAction.label}
           </Button>
-          {vm.preview && !vm.submission && (
+          {vm.preview && !vm.submission && !vm.result && (
             <Button
               onClick={() => void vm.runBackfill()}
               disabled={vm.dialogState.runAction.disabled}

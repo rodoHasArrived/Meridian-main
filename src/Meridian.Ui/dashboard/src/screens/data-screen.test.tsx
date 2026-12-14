@@ -1,3 +1,5 @@
+import { ActivityLogProvider, useActivityLog } from "@/lib/activity-log/store";
+import { ToastProvider } from "@/components/ui/toast";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -23,6 +25,7 @@ import type {
   ProviderConnectionRow,
   ProviderCredentialVerificationResult,
   ProviderReadinessSummary,
+  ProviderRoutingConnection,
   ProviderSetupResult,
   SessionInfo
 } from "@/types";
@@ -98,6 +101,13 @@ const polygonConnection: ProviderConnectionRow = {
   affectedWorkflows: ["Strategy", "Backfill"],
   recommendedAction: "Keep provider active.",
   actionHref: "/settings#provider-polygon"
+};
+
+const polygonOwnedConnection: ProviderRoutingConnection = {
+  providerFamilyId: "polygon", connectionId: "Polygon-Paper-1", tenantId: "tenant-01",
+  externalAccountId: "acct-provider-01", credentialEnvironment: "paper", displayName: "Polygon paper 1",
+  enabled: true, connectionMode: "ReadOnly", connectionType: "Data", institutionId: null,
+  scope: null, tags: [], description: null, credentialReference: null, productionReady: false
 };
 
 const successfulVerification: ProviderCredentialVerificationResult = {
@@ -598,7 +608,49 @@ describe("DataScreen", () => {
     expect(within(databentoDetail).getByText("LATENCY_ELEVATED").closest("details")).not.toHaveAttribute("open");
   });
 
-  it("runs provider verification from the selected provider diagnostics tab", async () => {
+  it("lets a read-only operator inspect diagnostics without credential verification", async () => {
+    const verify = vi.spyOn(api, "verifyProviderConnection").mockResolvedValue(successfulVerification);
+    try {
+      renderWithRouter(<DataScreen data={data} providerConnections={[polygonConnection]}
+        providerRoutingConnections={[polygonOwnedConnection]} canManageCredentials={false} />,
+        { initialEntries: ["/data/providers"] });
+      await userEvent.click(screen.getByRole("button", { name: /view diagnostics for polygon/i }));
+      expect(screen.getByRole("tab", { name: "Diagnostics" })).toHaveAttribute("aria-selected", "true");
+      expect(document.querySelectorAll(`#${DATA_PROVIDER_DETAIL_PANEL_ID}-diagnostics`)).toHaveLength(1);
+      expect(screen.getByRole("button", { name: /verify credentials for .*unavailable/i })).toBeDisabled();
+      expect(screen.getByText(/requires permission to manage credentials/i)).toBeVisible();
+      expect(verify).not.toHaveBeenCalled();
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
+  it("requires a specific connection before Settings or verification and keeps the selected ID", async () => {
+    const other = { ...polygonOwnedConnection, displayName: "Polygon paper 2", connectionId: "Desk B+2", externalAccountId: "acct-02" };
+    const verify = vi.spyOn(api, "verifyProviderConnection").mockResolvedValue({ ...successfulVerification, externalAccountId: other.externalAccountId });
+    try {
+      renderWithRouter(<DataScreen data={data} providerConnections={[polygonConnection]}
+        providerRoutingConnections={[polygonOwnedConnection, other]} canManageCredentials />,
+        { initialEntries: ["/data/providers"] });
+      expect(screen.getByRole("button", { name: /open settings for polygon/i })).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: /view diagnostics for polygon/i }));
+      expect(screen.getByRole("button", { name: /verify credentials for .*unavailable/i })).toBeDisabled();
+      await userEvent.selectOptions(screen.getByLabelText("Configured Provider"), screen.getByRole("option", { name: /Polygon paper 2/ }));
+      expect(screen.getByRole("link", { name: /Open Settings for Polygon paper 2/ })).toHaveAttribute("href",
+        "/settings/providers/polygon/setup?connectionId=Desk%20B%2B2");
+      expect(verify).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: /verify credentials/i }));
+      expect(verify).toHaveBeenCalledWith("polygon", { connectionId: "Desk B+2", allowDevelopmentFallback: false });
+      expect(await screen.findByText("Verification passed.")).toBeVisible();
+      await userEvent.selectOptions(screen.getByLabelText("Configured Provider"), screen.getByRole("option", { name: /Polygon paper 1/ }));
+      expect(screen.queryByText("Verification passed.")).not.toBeInTheDocument();
+      expect(screen.queryByText(/acct-02/)).not.toBeInTheDocument();
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
+  it("identifies the owned verification target even when the provider catalog describes another account", async () => {
     const user = userEvent.setup();
     const verifyProviderConnection = vi.spyOn(api, "verifyProviderConnection").mockResolvedValueOnce(successfulVerification);
     const refreshProviderRouting = vi.fn();
@@ -606,7 +658,9 @@ describe("DataScreen", () => {
     renderWithRouter(
       <DataScreen
         data={data}
-        providerConnections={[polygonConnection]}
+        canManageCredentials
+        providerConnections={[{ ...polygonConnection, environment: "live", externalAccountId: "provider-wide-acct" }]}
+        providerRoutingConnections={[polygonOwnedConnection]}
         onProviderRoutingRefresh={refreshProviderRouting}
       />,
       { initialEntries: ["/data/providers"] }
@@ -614,10 +668,21 @@ describe("DataScreen", () => {
 
     expect(screen.getByRole("combobox", { name: "Configured Provider" })).toHaveValue("provider-row-polygon");
 
-    await user.click(screen.getByRole("tab", { name: "Diagnostics" }));
-    await user.click(screen.getByRole("button", { name: /run provider credential verification/i }));
+    await user.click(screen.getByRole("tab", { name: "Credentials" }));
+    const credentials = screen.getByRole("tabpanel", { name: "Credentials" });
+    expect(credentials).toHaveTextContent("Polygon-Paper-1");
+    expect(credentials).toHaveTextContent("acct-provider-01");
+    expect(credentials).toHaveTextContent("paper");
+    expect(credentials).not.toHaveTextContent(/provider-wide-acct|live|7F3A|Verified/i);
 
-    await waitFor(() => expect(verifyProviderConnection).toHaveBeenCalledWith("polygon"));
+    await user.click(screen.getByRole("tab", { name: "Diagnostics" }));
+    const verify = screen.getByRole("button", { name: /verify credentials/i });
+    expect(verify).toHaveAccessibleDescription("Connection Polygon-Paper-1 · Account acct-provider-01 · Environment paper");
+    expect(screen.getByText("Provider diagnostics can include other accounts.")).toBeVisible();
+    expect(verifyProviderConnection).not.toHaveBeenCalled();
+    await user.click(verify);
+
+    await waitFor(() => expect(verifyProviderConnection).toHaveBeenCalledWith("polygon", { connectionId: "Polygon-Paper-1", allowDevelopmentFallback: false }));
     await waitFor(() => expect(refreshProviderRouting).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("Verification passed.")).toBeInTheDocument();
     expect(screen.getByText("External account: acct-provider-01")).toBeInTheDocument();
@@ -634,7 +699,7 @@ describe("DataScreen", () => {
 
     expect(screen.getByRole("status", { name: "Polygon.io diagnostics empty state" }))
       .toHaveTextContent("Diagnostics not loaded yet");
-    expect(screen.getByRole("button", { name: "Provider verification unavailable for Polygon.io" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Verify credentials for Polygon.io (unavailable)" })).toBeDisabled();
   });
 
   it("reviews the template before opening the vault and requires a test before saving", async () => {
@@ -1293,11 +1358,13 @@ describe("DataScreen", () => {
     };
     vi.spyOn(api, "previewBackfill").mockResolvedValueOnce({
       provider: "polygon", providerDisplayName: "Polygon", from: "2024-01-01", to: "2024-01-31",
-      totalDays: 31, estimatedTradingDays: 21, symbols: [], estimatedDurationSeconds: 65, notes: [], quota
+      totalDays: 31, estimatedTradingDays: 21, estimatedDurationSeconds: 65, notes: [], quota,
+      symbols: [{ symbol: "AAPL", estimatedBars: 21, hasMarketHoursData: true, notes: [] }]
     });
-    const submit = vi.spyOn(api, "submitBackfill").mockResolvedValueOnce({
-      executionId: "admission-1", status: "Queued", provider: "polygon", scheduledAt: "2024-01-31T10:00:00Z", quota
-    });
+    const submit = vi.spyOn(api, "submitBackfill").mockImplementationOnce(async ({ submissionId }) => ({
+      executionId: submissionId.replaceAll("-", ""), httpStatus: 202, status: "Queued", provider: "polygon",
+      scheduledAt: "2024-01-31T10:00:00Z", quota
+    }));
     vi.spyOn(api, "getBackfillExecutionHistory").mockResolvedValue({
       executions: [], total: 0, autoRemediation: { total: 0, withReason: 0, lastOutcome: null, defaultProvider: "stooq" },
       timestamp: "2024-01-31T10:00:00Z"
@@ -1320,6 +1387,7 @@ describe("DataScreen", () => {
       from: "2024-01-01", to: "2024-01-31", submissionId: expect.any(String)
     }));
     expect(await screen.findByText("Queued · polygon")).toBeInTheDocument();
+    expect(document.querySelector("#backfill-form-status")).toHaveTextContent("Backfill request accepted. Status Queued.");
     expect(screen.getByText("Requests are paced to the shared provider budget.")).toBeInTheDocument();
   });
 
@@ -1365,6 +1433,64 @@ describe("DataScreen", () => {
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Backfill symbols" })).toBeEnabled());
     expect(screen.getByRole("status", { name: /preview ready — polygon/i })).toHaveTextContent("Preview only");
+  });
+
+  it.each([false, true])("previews an anomaly backfill and reports its business outcome (success %s)", async (success) => {
+    const user = userEvent.setup();
+    const timestamp = "2026-07-03T14:00:00Z";
+    const dashboard = vi.fn(async () => ({
+      timestamp, composite: null, recentGaps: [],
+      recentAnomalies: [{
+        id: "a-1", timestamp, symbol: "AAPL", type: 1, severity: 2, description: "Price spike",
+        expectedValue: 100, actualValue: 150, deviationPercent: 50, zScore: 4,
+        provider: "polygon", isAcknowledged: false, detectedAt: timestamp
+      }]
+    }));
+    const request = { provider: "polygon", symbols: ["AAPL"], from: "2026-07-01", to: "2026-07-03" };
+    const preview = vi.spyOn(api, "previewBackfill").mockResolvedValueOnce({
+      ...request, providerDisplayName: "Polygon", estimatedDurationSeconds: 5, notes: [],
+      totalDays: 3, estimatedTradingDays: 3,
+      symbols: [{ symbol: "AAPL", estimatedBars: 3, hasMarketHoursData: true, notes: [] }]
+    });
+    const trigger = vi.spyOn(api, "triggerBackfill").mockResolvedValueOnce({
+      ...request, httpStatus: 200, success, error: success ? null : "Source refused the range.",
+      barsWritten: success ? 3 : 0, startedUtc: timestamp, completedUtc: timestamp
+    });
+    vi.spyOn(api, "getBackfillProgress").mockResolvedValue({ isActive: false, timestamp });
+    vi.spyOn(api, "getBackfillExecutionHistory").mockResolvedValue({
+      executions: [], total: 0, autoRemediation: { total: 0, withReason: 0, lastOutcome: null, defaultProvider: "polygon" },
+      timestamp
+    });
+    function History() {
+      const { entries } = useActivityLog();
+      return <output data-testid="history">{entries.map(row => [row.tone, row.title, row.detail].join(" "))}</output>;
+    }
+    renderWithRouter(<ActivityLogProvider storage={null}><ToastProvider>
+      <History /><DataScreen data={data} dataQualityFetcher={dashboard} />
+    </ToastProvider></ActivityLogProvider>, { initialEntries: ["/data"] });
+
+    await user.click(screen.getByText("Review data diagnostics"));
+    await user.click(await screen.findByRole("button", { name: "Actions for the AAPL anomaly" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Backfill symbol/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Trigger backfill" });
+    expect(within(dialog).getByLabelText("Backfill provider")).toHaveValue("polygon");
+    expect(within(dialog).getByLabelText("Backfill symbols")).toHaveValue("AAPL");
+    expect(preview).not.toHaveBeenCalled();
+    expect(trigger).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText("Backfill start date"), { target: { value: request.from } });
+    fireEvent.change(within(dialog).getByLabelText("Backfill end date"), { target: { value: request.to } });
+    await user.click(within(dialog).getByRole("button", { name: "Preview backfill request" }));
+    expect(preview).toHaveBeenCalledWith(request);
+    expect(trigger).not.toHaveBeenCalled();
+    await user.click(await within(dialog).findByRole("button", { name: "Run previewed backfill request" }));
+    expect(trigger).toHaveBeenCalledExactlyOnceWith(request);
+    const message = success ? "Backfill completed. Verification pending." : "Backfill unsuccessful. Source refused the range.";
+    await waitFor(() => expect(dialog.querySelector("#backfill-form-status")).toHaveTextContent(message));
+    expect(dialog.querySelector("span.sr-only[aria-live]")).toHaveTextContent(message);
+    expect(document.querySelector('[aria-label="Notifications"]')).toHaveTextContent(message);
+    expect(screen.getByTestId("history")).toHaveTextContent(`${success ? "warning" : "danger"} ${message} AAPL · polygon · 2026-07-01 to 2026-07-03`);
+    expect(dashboard).toHaveBeenCalledTimes(success ? 2 : 1);
+    if (!success) expect(dialog).not.toHaveTextContent(/Backfill complete/i);
   });
 
   it("calls triggerBackfill after preview and shows success result", async () => {
@@ -1430,7 +1556,7 @@ describe("DataScreen", () => {
     };
 
     vi.spyOn(api, "previewBackfill").mockResolvedValueOnce(mockPreview);
-    vi.spyOn(api, "triggerBackfill").mockResolvedValueOnce(mockResult);
+    const trigger = vi.spyOn(api, "triggerBackfill").mockResolvedValueOnce({ ...mockResult, httpStatus: 200 });
     vi.spyOn(api, "getBackfillProgress").mockResolvedValue(mockProgress);
 
     renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/backfills"] });
@@ -1445,7 +1571,8 @@ describe("DataScreen", () => {
 
     await waitFor(() => {
       const resultStatus = screen.getByRole("status", { name: /backfill complete — polygon/i });
-      expect(resultStatus).toHaveTextContent("Written");
+      expect(resultStatus).toHaveTextContent("Verification pending");
+      expect(trigger).toHaveBeenCalledWith({ provider: "polygon", symbols: ["MSFT"], from: "2024-01-01", to: "2024-01-31" });
       expect(resultStatus).toHaveTextContent("MSFT");
       expect(resultStatus).toHaveTextContent("512");
     });

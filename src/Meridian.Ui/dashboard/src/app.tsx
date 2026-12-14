@@ -501,6 +501,7 @@ function AppShell({
     providerRoutingBindings,
     providerRoutingTrustSnapshots,
     providerRoutingRefreshing,
+    providerAuthorityCurrent,
     rolePermissionCatalog,
     securityAssetProfiles,
     ledgerMappingWorkbench,
@@ -518,6 +519,8 @@ function AppShell({
     workspaceErrors,
     workspaceRefresh,
     tradingReadStatus,
+    accountingReadStatus,
+    reportingReadStatus,
     figureSourceLoadedAt,
     figureSourcesStale,
     figureSourceScope,
@@ -946,6 +949,7 @@ function AppShell({
   }, [hash, pathname, search, shell.activeWorkspace]);
   const dataRouteElement = (
     <DataScreen
+      canManageCredentials={operator.canManageCredentials && providerAuthorityCurrent}
       data={data}
       session={session}
       providerConnections={providerConnections}
@@ -1210,7 +1214,10 @@ function AppShell({
                   <Route path="/accounting/*" element={<AccountingScreen data={accounting} multiAssetCoverage={portfolioMultiAssetCoverage} session={session} />} />
                   <Route path="/reporting/operations-record" element={<OperationsRecordReleaseScreen data={data} reporting={reporting} />} />
                   <Route path="/reporting/library" element={<ReportLibraryScreen data={reporting} />} />
-                  <Route path="/reporting/run" element={<ReportRunParametersScreen data={reporting} accounting={accounting} />} />
+                  <Route path="/reporting/run" element={<ReportRunParametersScreen
+                    data={reporting} accounting={accounting}
+                    accountingReadStatus={accountingReadStatus} reportingReadStatus={reportingReadStatus}
+                  />} />
                   <Route path="/reporting/preview" element={<ReportPreviewValidationScreen data={reporting} />} />
                   <Route path="/reporting/runs/detail" element={<ReportRunDetailScreen data={reporting} />} />
                   <Route path="/reporting/evidence" element={<EvidenceWorkbenchScreen />} />
