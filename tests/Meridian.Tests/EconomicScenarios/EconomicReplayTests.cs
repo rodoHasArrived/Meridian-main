@@ -96,6 +96,22 @@ public sealed class EconomicReplayTests
         Assert.Throws<ArgumentException>(() => InvestigationQueue.Rank([Case, Case with { Id = "2", Scope = "B" }], 2));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MandatoryDecisionsNeverConsumeOptionalBudget(bool blocked)
+    {
+        var required = Case with { Id = "required", Mandatory = true, CoverageBlocker = blocked ? "Missing evidence" : null };
+        var additional = Case with { Id = "extra", DecisionId = "other-review" };
+        var queue = InvestigationQueue.Rank([Case, additional, required], 1);
+
+        Assert.Equal(required.Id, Assert.Single(queue.Mandatory).Known.Id);
+        Assert.Equal(blocked, queue.Blocked.Any(x => x.Known.Id == required.Id));
+        Assert.Equal(additional.Id, Assert.Single(queue.Optional).Known.Id);
+        foreach (var selection in new[] { queue.Percentage, queue.Valuation, queue.Threshold, queue.Decision })
+            Assert.Equal(additional.Id, Assert.Single(selection));
+    }
+
     [Fact]
     public void SameBudgetAndIndependentLabelsDoNotAwardAutomaticLift()
     {

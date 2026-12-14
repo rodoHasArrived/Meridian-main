@@ -14,7 +14,9 @@ public sealed record InvestigationQueue(
             rows.Select(x => (x.Known.Scope, x.Known.Cutoff)).Distinct().Count() != 1)
             throw new ArgumentException("Expected unique cases in one scope at one cutoff.", nameof(cases));
 
-        var eligible = rows.Where(x => !x.Known.Mandatory && x.Blocker == null).ToArray();
+        var mandatory = rows.Where(x => x.Known.Mandatory).ToArray();
+        var reserved = mandatory.Select(x => x.Known.DecisionId).ToHashSet(StringComparer.Ordinal);
+        var eligible = rows.Where(x => x.Blocker == null && !reserved.Contains(x.Known.DecisionId)).ToArray();
         static decimal Impact(EconomicComparison x) => Math.Abs(x.First!.Exposure - x.Second!.Exposure);
         static decimal Distance(EconomicComparison x) =>
             Math.Min(Math.Abs(Math.Max(0, x.First!.RawDelivery) - x.Known.MinimumTransfer),
@@ -23,7 +25,7 @@ public sealed record InvestigationQueue(
         string[] Pick(IEnumerable<EconomicComparison> ranked) =>
             ranked.DistinctBy(x => x.Known.DecisionId).Take(budget).Select(x => x.Known.Id).ToArray();
 
-        return new(rows.Where(x => x.Known.Mandatory).ToArray(), rows.Where(x => x.Blocker != null).ToArray(),
+        return new(mandatory, rows.Where(x => x.Blocker != null).ToArray(),
             eligible,
             Pick(eligible.OrderByDescending(x => Impact(x) / Math.Max(x.First!.Exposure, x.Second!.Exposure))),
             Pick(eligible.OrderByDescending(Impact)),
