@@ -226,6 +226,8 @@ public static partial class WorkstationEndpoints
             "accounting-explanation-drivers", "accounting-explanation-entries",
             // Mirrors the dossier's ledger period/journal entry reads.
             "instrument-dossier-ledger",
+            // Mirrors GET /api/ledger/books/{id}/basis-reconciliation.
+            "accounting-basis-reconciliation",
             "accounting-payment-evidence-workflows", "accounting-private-capital-events", "accounting-private-capital-activity",
             "accounting-private-capital-subledgers", "accounting-private-capital-subledger", "accounting-private-capital-ledger-impacts",
             "accounting-private-capital-report-outputs", "accounting-prepared-deadlines",
