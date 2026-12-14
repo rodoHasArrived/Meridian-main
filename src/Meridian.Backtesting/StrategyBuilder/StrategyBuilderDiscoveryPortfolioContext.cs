@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Core.ReferenceData;
 
 namespace Meridian.Backtesting.StrategyBuilder;
 

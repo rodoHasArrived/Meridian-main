@@ -61,6 +61,24 @@ describe("ExecutionJournalPanel", () => {
     await waitFor(() => expect(getJournal).toHaveBeenCalledTimes(2));
   });
 
+  it("distinguishes fill cash, charges, and analytical price impact in a partial FIFO close", async () => {
+    vi.mocked(getJournalSummary).mockResolvedValueOnce({ orders: 1, fills: 1, coverage: "complete", method: "FIFO",
+      realizedPnl: 20, netRealizedPnl: 18, commissions: 0.4, fees: 0, explicitSlippageCost: 0.6, slippage: 2,
+      netFillCashFlow: 419, cashReconciliation: { openingBasis: 1000, closingBasis: 600,
+        openingDeferredCharges: 2.5, closingDeferredCharges: 1.5, residual: 0 } });
+    render(<ExecutionJournalPanel accountId={accountId} />);
+    const disclosure = await screen.findByText(/Reconcile fill cash flow to FIFO/);
+    expect(disclosure).toHaveTextContent("residual $0.00");
+    fireEvent.click(disclosure);
+    expect(screen.getByText("$2.50 / $1.50")).toBeVisible();
+    const journal = screen.getByRole("region", { name: "Operational trade journal" });
+    expect(journal).toHaveTextContent("Gross / net realized P&L$20.00 / $18.00");
+    expect(journal).toHaveTextContent("Net fill cash flow (USD)$419.00");
+    expect(journal).toHaveTextContent("Explicit slippage charge$0.60");
+    expect(journal).toHaveTextContent("Price shortfall against dispatch quotes$2.00");
+    expect(journal).toHaveTextContent("cannot establish settlement");
+  });
+
   it("aborts an in-flight journal when account scope clears and ignores its late evidence", async () => {
     let resolveOrders!: (orders: JournalOrder[]) => void;
     vi.mocked(getJournal).mockImplementationOnce(() => new Promise((resolve) => { resolveOrders = resolve; }));

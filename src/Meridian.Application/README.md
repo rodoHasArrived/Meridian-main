@@ -11,6 +11,11 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+Cross-source historical reconciliation requires a known common price basis before comparing
+prices or volumes. Missing basis evidence and raw/adjusted mismatches block closure while
+retaining each original observation. Equal numbers alone cannot certify comparable prices.
+Focused coverage: `CrossSourceBackfillReconciliationServiceTests`, `CrossProviderSimulationTests`.
+
 The JSONL pipeline and scheduled retention resolve the same disposition assessor. Maintenance
 requires working-set and strategy-history coverage. A host missing the workstation source preserves
 candidates. A pipeline without maintenance services does not start automatic removal.
@@ -104,6 +109,10 @@ revision, retained impact receipt and subject-scoped approval workflow whose aut
 scope. Only the original maker stages; the reviewer must differ from maker and submitter; the maker
 cannot approve. The service requires PostgreSQL Security Master, revision and ledger stores. See the
 [operator procedure](../../docs/operators/security-master-repairs-and-evidence.md).
+
+Replay, posting and impact comparison share `SecurityCashFlowRowValidation` in Contracts.
+Comparison uses only the retained schedules. Posting additionally requires matching lot
+history and retains its own accounting checks.
 
 `SecurityMasterImpactPreviewService` retains an immutable, content-addressed impact receipt for a
 governed Security Master draft: full previous and proposed terms (built by the shared

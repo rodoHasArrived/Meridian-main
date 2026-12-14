@@ -1,3 +1,4 @@
+import { caseCommandRestriction } from "./reconciliation-break-lifecycle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormRow } from "@/components/ui/form";
@@ -87,6 +88,7 @@ function hasPendingStatementHandoff(result: ReconciliationBulkCaseworkResult): b
 }
 
 export interface ReconciliationBulkTriage {
+  restriction: (kind: BulkTriageKind) => string | null;
   selectedIds: string[];
   isSelected: (breakId: string) => boolean;
   toggle: (breakId: string) => void;
@@ -113,11 +115,13 @@ export interface ReconciliationBulkTriage {
 export function useReconciliationBulkTriage({
   visibleBreakIds,
   visibleVersions,
+  visibleCases,
   beginItemsUpdate,
   receiptKey = null,
   services = defaultBulkTriageServices
 }: {
   visibleBreakIds: readonly string[];
+  visibleCases?: readonly ReconciliationBreakQueueItem[];
   visibleVersions: ReadonlyMap<string, number | undefined>;
   receiptKey?: string | null;
   /** Called as the execute starts; the returned function applies its committed cases, if still in scope. */
@@ -229,7 +233,15 @@ export function useReconciliationBulkTriage({
     }
   }, [services]);
 
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  // Keep mixed selections available for the server dry run, which reports per-row exclusions.
+  const restriction = useCallback((kind: BulkTriageKind) => {
+    const selected = visibleCases?.filter((item) => selectedSet.has(item.breakId)) ?? [];
+    const reasons = selected.map((item) => caseCommandRestriction(item, kind === "resolve" ? "Resolve" : "Assign"));
+    return reasons.length && reasons.every(Boolean) ? reasons[0] : null;
+  }, [visibleCases, selectedSet]);
   const start = useCallback((kind: BulkTriageKind) => {
+    if (restriction(kind)) return;
     // One bulk action at a time: a running check or execute is never replaced mid-flight.
     if (busyRef.current !== null || hasUnconfirmed) return;
     const next = emptyBulkTriageDraft(kind);
@@ -241,7 +253,7 @@ export function useReconciliationBulkTriage({
     if (kind === "resolve") loadTaxonomy();
     // Assign to me needs no input, so it checks straight away; executing still takes a confirm.
     if (kind === "assign") void runCheck(next, selectedIds);
-  }, [hasUnconfirmed, loadTaxonomy, runCheck, selectedIds]);
+  }, [hasUnconfirmed, loadTaxonomy, runCheck, selectedIds, restriction]);
 
   const updateDraft = useCallback((patch: Partial<BulkTriageDraft>) => {
     checkRevision.current += 1;
@@ -338,11 +350,11 @@ export function useReconciliationBulkTriage({
     }
   }, [receipt, receiptKey, retainReceipt, services]);
 
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
   const isSelected = useCallback((breakId: string) => selectedSet.has(breakId), [selectedSet]);
 
   return {
-    selectedIds, isSelected, toggle, selectAll, clear,
+    restriction, selectedIds, isSelected, toggle, selectAll, clear,
     draft, start, updateDraft, cancel, check, execute,
     busy, preview, previewIsCurrent, previewStale, receipt, checkOutcome, resume, message, taxonomy, taxonomyError
   };
@@ -380,8 +392,8 @@ export function ReconciliationBulkTriageBar({ triage, visibleCount }: { triage: 
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={count === 0 || triage.busy !== null || Boolean(triage.receipt && (!triage.receipt.result || triage.receipt.queueOnly))}
-                disabledReason={count === 0 ? NO_SELECTION_REASON : null}
+                disabled={count === 0 || !!triage.restriction(kind) || triage.busy !== null || Boolean(triage.receipt && (!triage.receipt.result || triage.receipt.queueOnly))}
+                disabledReason={count === 0 ? NO_SELECTION_REASON : triage.restriction(kind)}
                 aria-pressed={draft?.kind === kind}
                 onClick={() => triage.start(kind)}
               >
@@ -418,7 +430,7 @@ export function ReconciliationBulkTriageBar({ triage, visibleCount }: { triage: 
                 <FormRow label="Reason" labelFor="bulk-resolve-reason" hint="Recorded on every break as its resolution note.">
                   <Input id="bulk-resolve-reason" value={draft.reason} onChange={(event) => triage.updateDraft({ reason: event.target.value })} />
                 </FormRow>
-                <FormRow label="Evidence reference (optional)" labelFor="bulk-resolve-evidence" hint="For example journal:…, statement:… or evidence:…">
+                <FormRow label="Evidence reference (optional)" labelFor="bulk-resolve-evidence" hint="Use a retained statement or evidence reference. Prepare each adjusting journal from its case.">
                   <Input id="bulk-resolve-evidence" value={draft.evidenceLink} onChange={(event) => triage.updateDraft({ evidenceLink: event.target.value })} />
                 </FormRow>
                 <FormRow label="Root cause" labelFor="bulk-resolve-root-cause">

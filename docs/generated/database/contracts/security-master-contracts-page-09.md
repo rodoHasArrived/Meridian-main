@@ -2,11 +2,17 @@
 
 # `security-master-contracts` data objects - page 9 of 9
 
-Objects 641-669 of 669. References crossing pages remain available in the dependency manifest.
+Objects 641-671 of 671. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowResetFixing["StructuredCashFlowResetFixing"] {
+        +decimal? FixingRate
+        +DateOnly ResetDate
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowScenario["StructuredCashFlowScenario"] {
+    }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowScenarios["StructuredCashFlowScenarios"] {
     }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEntry["StructuredCashFlowScheduleEntry"] {
