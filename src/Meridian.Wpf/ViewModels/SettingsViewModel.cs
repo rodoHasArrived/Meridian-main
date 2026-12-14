@@ -952,6 +952,16 @@ public sealed class FeatureCapabilityToggleViewModel : BindableBase
 
     public bool HasEnforcementGap => EnforcementGap is not null;
 
+    /// <summary>
+    /// The Setup Assistant capability this feature depends on. Switching the feature on does not
+    /// configure it; the Setup Assistant says whether it can work here.
+    /// </summary>
+    public string? SetupDependency => Descriptor.SetupCapabilityId is { } setupId
+        ? $"Needs setup: {global::Meridian.Application.Setup.SetupAssistantPlanner.GetCapabilityLabel(setupId) ?? setupId}"
+        : null;
+
+    public bool HasSetupDependency => SetupDependency is not null;
+
     public string StateText => IsPermanent
         ? "Always on"
         : IsEnabled
