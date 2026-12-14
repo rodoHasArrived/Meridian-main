@@ -1,5 +1,6 @@
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
+using Meridian.Core.ReferenceData;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 

@@ -2670,7 +2670,9 @@ Deposit and Repo declare `Balance` (decided 2026-11-25): they are valued at thei
 balance, a quote does not scale the value, and accrued interest stays on the accrual path. The
 unit-kind overload keeps the legacy rule, and `SecurityQuoteConventionCoverageTests` pins the two
 routes to agree for every other catalogued class. `Iso4217Currencies` lists the ISO 4217 codes
-(plus the CNH and GBX market codes) that Security Master validation recognises. Contractual
+(plus the CNH and GBX market codes) that Security Master validation recognises; its ISO codes must
+match the current transaction codes of `Meridian.Core.ReferenceData.CurrencyCodeCatalog`, which
+`CurrencyCodeCatalogAgreementTests` enforces. Contractual
 cash-flow prepayment survival is computed in decimal (`survival-cpr-smm-psa-v2`); runs recorded
 under `-v1` replay with the original double arithmetic, and runs with no survival-rate assumption
 keep recording v1 so their evidence hashes are unchanged. `CommitmentLot` (commitment,
