@@ -16948,6 +16948,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionRestatementEvaluationStates"
     },
     {
@@ -37547,6 +37553,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionProviderReleaseStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto"
     },
     {
       "kind": "contract-set-member",
@@ -58379,6 +58391,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionProviderEventIdentityDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionProviderReleaseStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionRetainedSourceEvidenceDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto"
     },
     {
       "kind": "contract-reference",
@@ -82660,7 +82678,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "48878db7a62ae5171ec7d3f3dcdd050be212399dc67b01b04eaef5e5c7851e09",
+  "fingerprint": "ca4a286b644fd1bcf0fbc47355fbb4beb7766de7e4987d1c1195535d8cab8567",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99656,6 +99674,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionProviderReleaseStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.CorporateActionProviderReleaseStatusDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto"
     },
     {
       "classification": "class",
@@ -121413,11 +121437,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5097,
-    "contract_set_memberships": 6790,
-    "edges": 13736,
+    "contract_references": 5098,
+    "contract_set_memberships": 6792,
+    "edges": 13739,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6721
+    "nodes": 6722
   }
 }
