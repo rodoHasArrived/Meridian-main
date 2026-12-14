@@ -13,7 +13,7 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 | 3. Prepare research | Dataset references, source mix, symbols and realism → run inputs and evidence | Covered Call Studio has a bounded governed evidence loop. For a Strategy Builder definition, a comparison across stored data sources can be retained per revision and is read by the readiness review (see [Strategy builder research evidence](strategy-builder-research-evidence.md)). Universal point-in-time eligibility across providers remains unverified. |
 | 4. Simulate history | Eligible data, artifact, capital and effective parameters → backtest run and retained metrics | Backtesting engine, Strategy run library and API implemented. Summary-only engines can lack fill or ledger detail. |
 | 5. Assess robustness | Windows, parameters, retained runs → walk-forward evidence and comparison rows | Walk-forward service and promotion tests exist. Mixed engines and source hashes require disclosure. A different return does not identify its cause. |
-| 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. Sleeve targets can be netted into proposed trades for the account they share and checked against settled cash (see [Planning a rebalance across sleeves](#planning-a-rebalance-across-sleeves)). The plan is a stateless proposal: it reserves nothing, and order admission does not read it. |
+| 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. Sleeve targets can be netted into proposed trades for the account they share and checked against settled cash (see [Planning a rebalance across sleeves](#planning-a-rebalance-across-sleeves)). The plan is a stateless proposal: it reserves nothing, and order admission does not read it. Retained runs can be read as one portfolio over the dates they share, with the cash they drew on the same dates set against a shared amount (see [Reading retained runs as one portfolio](#reading-retained-runs-as-one-portfolio)). That reading reserves nothing; a shared multi-strategy budget with reservations bound to order admission remains unverified. |
 | 7. Qualify revision | Exact source run, artifact and keyed research evidence → review checklist | Promotion service and checklist implemented. Covered Call exit criteria bind evidence to the source run. Incomplete evidence requires review. |
 | 8. Prepare execution | Artifact, account, risk policy, feed and readiness evidence → scoped candidate | Trading readiness and Designer paper lane implemented for bounded combinations. Generic reusable deployment drafts and full broker capability portability were unverified. |
 | 9. Authorize | Scoped promotion request, operator, checks and audit → durable approval or rejection | Governed promotion endpoint and retained target run. Research review alone gives no execution permission. |
@@ -51,7 +51,7 @@ These are inspection scenarios. Existing tests identified above establish where 
 | Best in-sample parameter collapses out of sample | Inspect WalkForwardService evidence and promotion gate. Retain failure and revisit the experiment before seeking qualification. |
 | Dataset corrected after qualification | Match the original data dependency and manifest. A new run can assess the correction. Universal invalidation on vendor revision is unverified. |
 | Deployment parameters differ from research | Recompute artifact identity and review promotion lineage. A new revision requires applicable validation and authority. |
-| Two strategies compete for capital | Include existing positions, pending orders and reservations. A projected allocation cannot mutate balances. Portfolio-wide atomic reservation needs its own evidence. |
+| Two strategies compete for capital | Include existing positions, pending orders and reservations. A projected allocation cannot mutate balances. Portfolio-wide atomic reservation needs its own evidence. For retained runs, the portfolio study counts the dates on which the runs together drew more cash than a stated shared amount; it describes what the runs did and holds no reservation. |
 | Partially filled order disconnects and later cancels | Preserve received quantity, reconcile outstanding quantity by account; recovery tests include late fills and mismatched broker identities. Retry reconciliation without dispatch. |
 | Running strategy appears healthy while evidence is missing | Report actual runtime status independently of continuity, sync and accounting coverage. Retrieve missing sources before asserting health. |
 | Measured performance differs from ledger result | Run metrics and journals can reflect different periods or coverage. Inspect the bridge and leave an unresolved difference visible. |
@@ -248,6 +248,34 @@ Limits of this reading:
 - Nothing ties a funded quantity to a reservation. Two plans prepared at once can both count the same cash.
 - A target weight is typed in. Nothing yet derives it from a Strategy Builder definition's rebalance rule or a registered strategy's live targets.
 
+## Reading retained runs as one portfolio
+
+Reviewed source baseline `ae832f2b`. `POST /api/workstation/runs/portfolio-study` takes two to eight retained runs and adds the daily values they already hold. It needs `ViewStrategies` or `ManageStrategies` in the caller's tenant and company, and returns 404 when any named run is outside that scope. The browser Strategy screen offers it for the runs ticked for the equity-path chart. It simulates nothing, retains nothing, reserves no cash and creates no order, and it is not an input to promotion or to any risk control.
+
+The Strategy Builder combination study re-runs builder definitions over one window. Registered-strategy backtests, paper runs and live runs had no equivalent: the run comparison sets two runs side by side and the equity-path chart draws them on one scale, but neither adds them. A reader could not see how far two runs fell together, whether they needed cash on the same dates, or whether they held the same instrument.
+
+| Part of the answer | Definition | Not available when |
+|---|---|---|
+| Shared window | Latest first date to earliest last date of the runs' retained daily values. A run with no value on a date in the window carries its previous one; carried dates are counted per run | Fewer than two shared dates: status `no-common-window` |
+| Combined value, return and largest fall | Sum of the runs' values per date, measured from the first shared date | A run retained totals only: status `result-unavailable`, naming the run |
+| Sum of each run's largest fall | Each run's own largest fall inside the window, added. The combined fall cannot exceed it | — |
+| Correlation per pair | Pearson correlation of returns between successive dates on which both runs have their own value. Below 20 such returns it is shown as `small-sample` | Fewer than two shared returns, or a run that did not vary |
+| Share of risk | Each run's share of the variance of the combined daily return; the shares add up to one | Fewer than three dates, or a combined value that is not positive or does not vary |
+| Cash drawn together | Per date, each run's starting capital less its retained cash balance, added. With a shared cash amount: the dates on which the total exceeded it, the first such date and the largest shortfall | A run whose value comes from a separately modelled option layer (Covered Call): its cash covers the underlying account only |
+| Symbols held by more than one run | Symbols two or more runs held at the same day-end, the dates, and the dates one run was long while another was short. At most 25 are listed; the count is complete | — |
+
+A run can be given a capital amount in place of the capital it ran with. Its values and cash are then multiplied by allocation ÷ retained starting capital. No new simulation is run, so minimum lots, fixed fees and market capacity are ignored; the response says which runs were scaled.
+
+Limits a reader should keep in mind:
+
+- The runs are added as they were retained. In one account their orders in the same symbol would have interacted, and risk limits and available cash would have applied to the total.
+- Cash drawn rises with purchases, realised losses and borrowing, and falls with sales and realised gains. It is not buying power, margin requirement or a reservation. A date over the shared amount means the runs could not all have traded as retained on that date.
+- Runs that report different currencies are not added and nothing is converted: status `mixed-currency`. When a run retained no currency the amounts are added as retained and the response says so.
+- Mixing a backtest with a paper or live run is allowed and disclosed. A backtest's values are simulated fills.
+- Symbol overlap compares symbol text. It does not resolve two symbols to one issuer, an option to its underlying, or a renamed ticker.
+- A correlation over a short window describes that window. No figure is a forecast or a statistical test.
+- No absent figure is shown as zero. A shared cash amount that was not given leaves the count of dates unavailable, not zero.
+
 ## Remaining priorities
 
 0. **Next: carry a plan line into the governed order ticket.** A funded line should open the existing order preview with its sleeve, target and plan inputs attached, and order admission should re-read cash and holdings rather than trust the plan. Sleeve targets should come from the strategy's own retained targets where it has them.
@@ -257,7 +285,9 @@ Limits of this reading:
 3. **Next: builder definitions in the shared artifact identity**, so the revision assessment and the promotion checklist can read builder research. Today the builder's readiness review and the governed lane's promotion evidence are separate.
 4. **Later: bounds from research.** Derive the paper comparison's ranges from the backtest's own period-to-period variation. Research runs retain totals only, so this needs a retained per-period series first.
 5. **Later: trial ledger.** Count every study run on a builder definition. The study routes take a posted definition with no identifier and are declared non-mutating, so this changes their contract.
-6. **Later: WPF.** The preview, the research comparison, the revision assessment and the builder evidence panel have no desktop consumer.
+6. **Later: WPF.** The preview, the research comparison, the revision assessment, the builder evidence panel and the portfolio study have no desktop consumer.
+7. **Next: bind the shared-cash reading to a reservation.** The portfolio study describes retained runs. `SleeveCapitalReservationPlanner` already grants or refuses reservations against settled cash and has no workstation consumer. A deployment draft that names a sleeve budget per strategy and is checked by order admission would turn the reading into a control; it needs settlement, currency and concurrency rules first.
+8. **Later: one annualisation convention.** `BacktestMetricsEngine` annualises Sharpe and Sortino with √365 over the days it has snapshots for, `LiveRunMetricsTracker` with √252, and the Strategy Builder with 261 weekdays. A backtest Sharpe and a paper Sharpe of the same strategy are therefore not on one scale. Promotion thresholds read the backtest figure, so changing it is a policy decision, not a refactor.
 
 ## Remaining priorities after the pause/stop preview and research comparison (superseded)
 
