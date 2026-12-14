@@ -62,6 +62,11 @@ export interface FeatureCapabilityToggle {
   enforcedBy?: FeatureCapabilitySurface[] | null;
   /** What switching the capability off would fail to change; null when every surface honours it. */
   enforcementGap?: string | null;
+  /** Desktop page tags the switch hides when off. */
+  desktopPageTags?: string[] | null;
+  /** Setup Assistant capability the feature depends on; a switch that is on is not configured by itself. */
+  setupCapabilityId?: string | null;
+  setupCapabilityLabel?: string | null;
 }
 
 export type FeatureCapabilitySurface = "BrowserWorkstation" | "WpfWorkstation";

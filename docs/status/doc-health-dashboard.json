@@ -1,11 +1,11 @@
 {
-  "total_files": 1176,
+  "total_files": 1177,
   "orphaned_count": 347,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:b85304525b93ae7cd684ae9a176c666f9d99e679f0a868513c88924ef43dcbed",
+  "signal_digest": "sha256:73b2bcad0794803ac1bdbde122ecefe52f30c180da3a05c73dd66bb372ebcf5d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2860,6 +2860,13 @@
     },
     {
       "path": "docs/engineering/live-trading-engine.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/market-data-retention-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

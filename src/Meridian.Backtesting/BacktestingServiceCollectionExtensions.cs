@@ -157,6 +157,9 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetService<Microsoft.Extensions.Logging.ILogger<StrategyBuilder.StrategyBuilderDiscoveryMonitorService>>()));
         services.TryAddSingleton(sp => new StrategyArtifactRegistry(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceStore(resolveDataRoot(sp)));
+        // Retained Strategy Builder research re-runs against stored market data: retention preserves it.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Storage.Lifecycle.IMarketDataDependencySource,
+            StrategyBuilder.StrategyBuilderResearchMarketDataDependencySource>());
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
