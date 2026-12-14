@@ -420,12 +420,15 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     succeedFullRefresh
   ]);
 
+  // A denied Trading poll also revokes the order figure in older, still-pending batches.
+  const orderAccessRevision = useRef(0);
   const readBatch = useCallback(async (
     batch: RefreshEntry[],
     token: RequestLifecycleToken,
     pending: "batch" | "poll" = "batch"
   ): Promise<SettledRefreshEntry[]> => {
     if (!token.isCurrent() || scope !== currentScope.current) return [];
+    const orderRevision = orderAccessRevision.current;
     const owns = (entry: RefreshEntry) => token.isCurrent() && scope === currentScope.current
       && owners.current.get(entry.key) === token.signal;
     for (const entry of batch) owners.current.set(entry.key, token.signal);
@@ -468,6 +471,7 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
             invalidatePolls(true);
             invalidateFullRefresh({ resetStatus: true });
           } else {
+            if (entry.key === "trading") orderAccessRevision.current++;
             token.safeSetState(setState, current => discardRead(current, entry.key, reason));
           }
         }
@@ -494,9 +498,10 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     }
     if (expired.current) return [];
     const loadedAt = new Date(Date.now()).toISOString();
+    const ordersRevoked = orderRevision !== orderAccessRevision.current;
     token.safeSetState(setState, current => current.scope !== scope
       ? current
-      : mergeRefreshSettlements(current, entries, settlements, loadedAt));
+      : mergeRefreshSettlements(current, entries, settlements, loadedAt, ordersRevoked));
     return settlements;
   }, [entries, scope, invalidatePolls, invalidateFullRefresh]);
 
@@ -707,6 +712,9 @@ function discardRead(state: WorkstationDataState, key: RefreshDataKey, reason?: 
   };
   const next = { ...state, reads };
   assignRefreshValue(next, key, null);
+  if (key === "trading" && reason && next.crossScreenCounts) {
+    next.crossScreenCounts = { ...next.crossScreenCounts, openOrders: null };
+  }
   const figure = asFigureSource(key);
   if (figure) {
     next.figureSourceScope = { ...state.figureSourceScope };
@@ -883,7 +891,8 @@ function mergeRefreshSettlements(
   current: WorkstationDataState,
   entries: RefreshEntry[],
   settlements: SettledRefreshEntry[],
-  loadedAt: string
+  loadedAt: string,
+  ordersRevoked: boolean
 ): WorkstationDataState {
   let next: WorkstationDataState = {
     ...current,
@@ -912,6 +921,10 @@ function mergeRefreshSettlements(
       next.reads[key] = { ...next.reads[key], pending: false, status: "failed", message };
       if (figure) next.figureSourcesStale = withStaleFigures(next.figureSourcesStale, figure);
     }
+  }
+
+  if (next.crossScreenCounts && (ordersRevoked || next.reads.trading?.status === "denied" || next.reads.trading?.status === "unavailable")) {
+    next.crossScreenCounts = { ...next.crossScreenCounts, openOrders: null };
   }
 
   // A successful sibling read or unrelated workspace refresh cannot clear another
