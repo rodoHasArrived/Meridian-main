@@ -22,6 +22,7 @@ import {
   buildRunDetail,
   buildRunTable,
   nextPlotToolViewForKey,
+  parseLinkedComparisonRunIds,
   plotToolTabIdForView,
   shouldCloseRunDetailForKey,
   toggleRunSelection,
@@ -1495,3 +1496,113 @@ function createDeferred<T>() {
 
   return { promise, resolve, reject };
 }
+
+describe("linked run comparison", () => {
+  const olderRow = (runId: string): RunComparisonRow => ({ ...comparison[0], runId, strategyName: "Designer equity filter" });
+
+  function linkedServices(rows: RunComparisonRow[]): StrategyRunLibraryServices {
+    return {
+      compareRuns: vi.fn().mockResolvedValue(rows),
+      diffRuns: vi.fn().mockResolvedValue(diff),
+      getPromotionHistory: vi.fn(),
+      evaluatePromotion: vi.fn(),
+      approvePromotion: vi.fn(),
+      getRunReviewPacket: vi.fn()
+    };
+  }
+
+  it("accepts two to four distinct run ids and refuses anything else", () => {
+    expect(parseLinkedComparisonRunIds([" a ", "b", "a"])).toEqual({ ok: true, runIds: ["a", "b"] });
+    expect(parseLinkedComparisonRunIds(["a", "a"])).toMatchObject({ ok: false });
+    expect(parseLinkedComparisonRunIds(["a", "b", "c", "d", "e"])).toMatchObject({ ok: false });
+  });
+
+  it("compares runs that are older than the recent library and keeps them selected", async () => {
+    const services = linkedServices([olderRow("designer-old-1"), olderRow("run-1")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["designer-old-1", "run-1"]);
+    });
+
+    expect(services.compareRuns).toHaveBeenCalledWith(["designer-old-1", "run-1"]);
+    expect(result.current.showComparisonPanel).toBe(true);
+    expect(result.current.comparisonTable.rows.map((row) => row.runId)).toEqual(["designer-old-1", "run-1"]);
+    expect(result.current.selectedIds).toEqual(["designer-old-1", "run-1"]);
+    expect(result.current.selectionNotice).toBe("Comparing 2 runs from a link. 1 of them is not among the recent runs listed here.");
+
+    // Diff works on the linked pair too: it reads by run id, not from the library rows.
+    await act(async () => {
+      await result.current.diffSelectedRuns();
+    });
+    expect(services.diffRuns).toHaveBeenCalledWith("designer-old-1", "run-1");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenCalledTimes(2);
+    await act(async () => { await result.current.compareLinkedRuns(["bad"]); });
+    expect(result.current.showComparisonPanel).toBe(false);
+    expect(result.current.selectedIds).toEqual([]);
+  });
+
+  it("retains other linked runs on removal and allows a fresh pick even at the limit", async () => {
+    const ids = ["old-a", "old-b", "old-c", "old-d"];
+    const services = linkedServices(ids.map(olderRow));
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    expect(result.current.comparisonSelection.map((item) => item.id)).toEqual(ids);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+    act(() => { result.current.toggleRun("old-b"); });
+    expect(result.current.selectedIds).toEqual(["old-a", "old-c", "old-d"]);
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    act(() => { result.current.toggleRun("run-2"); });
+    expect(result.current.selectedIds).toEqual(["run-2"]);
+  });
+
+  it("explains an invalid link without calling the compare read", async () => {
+    const services = linkedServices([]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["only-one"]);
+    });
+
+    expect(services.compareRuns).not.toHaveBeenCalled();
+    expect(result.current.actionError).toBe("A comparison link must name two to 4 different runs.");
+  });
+
+  it("starts a fresh library selection when the operator picks a run after a linked comparison", async () => {
+    const services = linkedServices([olderRow("designer-old-1"), olderRow("designer-old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["designer-old-1", "designer-old-2"]);
+    });
+    act(() => {
+      result.current.toggleRun("run-2");
+    });
+
+    expect(result.current.selectedIds).toEqual(["run-2"]);
+    expect(result.current.showComparisonPanel).toBe(false);
+  });
+
+  it("compares a linked pair again after a diff, and never offers promotion for a linked run outside the library", async () => {
+    const services = linkedServices([olderRow("old-1"), olderRow("old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => { await result.current.compareLinkedRuns(["old-1", "old-2"]); });
+    await act(async () => { await result.current.diffSelectedRuns(); });
+    expect(services.diffRuns).toHaveBeenCalledWith("old-1", "old-2");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenLastCalledWith(["old-1", "old-2"]);
+
+    act(() => { result.current.toggleRun("old-2"); });
+    expect(result.current.selectedIds).toEqual(["old-1"]);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+
+    act(() => { result.current.clearRunSelection(); });
+    expect(result.current.selectedIds).toEqual([]);
+  });
+});
+

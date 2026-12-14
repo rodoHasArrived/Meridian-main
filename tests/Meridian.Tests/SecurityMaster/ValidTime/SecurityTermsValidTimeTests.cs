@@ -64,8 +64,8 @@ public sealed class SecurityTermsValidTimeTests
     [Fact]
     public void ReadValidFrom_AbsentOnEventsWrittenBeforeAdr034()
     {
-        SecurityTermsValidTime.ReadValidFrom(Json("""{"sourceSystem":"import"}""")).Should().BeNull();
-        SecurityTermsValidTime.ReadValidFrom(Json("""{"validFrom":"2026-03-15T00:00:00.0000000Z"}"""))
+        SecurityTermsValidTime.ReadValidFrom(ValidTimeTestData.Json("""{"sourceSystem":"import"}""")).Should().BeNull();
+        SecurityTermsValidTime.ReadValidFrom(ValidTimeTestData.Json("""{"validFrom":"2026-03-15T00:00:00.0000000Z"}"""))
             .Should().Be(Utc(2026, 3, 15));
     }
 
@@ -94,8 +94,8 @@ public sealed class SecurityTermsValidTimeTests
         long version, SecurityEconomicDefinitionRecord definition, DateTimeOffset recordedAt, DateTimeOffset? validFrom)
     {
         var metadata = validFrom is { } from
-            ? Json($$"""{"sourceSystem":"test","validFrom":"{{from.UtcDateTime:O}}"}""")
-            : Json("""{"sourceSystem":"test"}""");
+            ? ValidTimeTestData.Json($$"""{"sourceSystem":"test","validFrom":"{{from.UtcDateTime:O}}"}""")
+            : ValidTimeTestData.Json("""{"sourceSystem":"test"}""");
         return new SecurityMasterEventEnvelope(
             GlobalSequence: version,
             SecurityId: definition.SecurityId,

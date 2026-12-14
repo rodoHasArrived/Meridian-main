@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { ManualMatchLineage } from "./manual-match-lineage";
 import { AmountPassportTrigger } from "@/components/meridian/amount-passport";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -138,7 +139,8 @@ function compareColumns(statement: boolean, prior: ReconciliationBreakQueueItem 
     { id: "expected", label: statement ? "Ledger" : "Expected", numeric: true, render: (measure) => displayAmount(caseMeasureAmount(measure, "expected"), false, measure.unit) },
     { id: "residual", label: "Residual", numeric: true, render: (measure) => <>
       <ResidualAmount label={`${MEASURE_LABELS[measure.kind]} residual`} unit={measure.unit} kind={measure.kind} value={retainedResidual(measure)}
-        asOf={asOf} basis={statement ? "Statement minus ledger" : "Observed minus expected"} />
+        asOf={asOf} basis={measure.comparisonBasis ?? undefined} />
+      {retainedResidual(measure) != null ? <span className="block text-xs font-normal text-muted-foreground">{measure.comparisonBasis ?? "Basis not recorded"}</span> : null}
       {caseMeasureAmount(measure, "tolerance") != null ? <span className="block text-xs font-normal text-muted-foreground">Tolerance {displayAmount(caseMeasureAmount(measure, "tolerance"), false, measure.unit)}</span> : null}
     </> }
   ];
@@ -222,6 +224,7 @@ export function ReconciliationCaseEvidence({ item, relatedRows = [], onOpenCase,
   return (
     <div className="reconciliation-case-evidence">
       <p className="text-sm text-foreground">{item.reason}</p>
+      {item.manualMatchGroup ? <ManualMatchLineage group={item.manualMatchGroup} /> : null}
       {lineage ? <p className="text-sm text-muted-foreground"><strong className="text-foreground">{sourceRunChangeLabel(lineage)}</strong> · Occurrence {lineage.occurrenceNumber} · {sourceObservationAge(lineage)}</p> : null}
       <dl className="reconciliation-case-facts">
         <CaseFact label="Case version">{item.version}</CaseFact>
@@ -234,13 +237,13 @@ export function ReconciliationCaseEvidence({ item, relatedRows = [], onOpenCase,
       <section aria-labelledby={`${id}-compare`} className="reconciliation-case-section">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 id={`${id}-compare`} className="text-sm font-semibold">{statement ? "Statement and ledger" : "Observed and expected"}</h3>
-          {(statementEvidence?.match.residuals.length ?? measures.length) > 0 ? <p className="text-xs text-muted-foreground">Residual = {statement ? "statement − ledger" : "observed − expected"}</p> : null}
+          {statementEvidence && statementEvidence.match.residuals.length > 0 ? <p className="text-xs text-muted-foreground">Residual = statement − ledger</p> : null}
         </div>
         {statementEvidence ? <StatementMatchComparison evidence={statementEvidence} prior={comparable ? baseline?.statementEvidence : null} /> : measures.length > 0 ? <>
           <DenseDataTable columns={compareColumns(statement, comparable ? baseline ?? null : null, item.asOfDate)} rows={measures}
             getRowId={(measure) => `${measure.kind}:${measure.unit}:${measures.indexOf(measure)}`} ariaLabel="Retained residual components"
             emptyText="No retained residual components."
-            caption="The retained residual is the observed amount minus the expected amount in the supplied unit." />
+            caption="Residuals use the comparison basis and unit shown for each measure." />
           {unavailable.length > 0 ? <TechnicalDetails label="Unavailable observations">
             <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{unavailable.map((reason) => <li key={reason}>{reason}</li>)}</ul>
           </TechnicalDetails> : null}

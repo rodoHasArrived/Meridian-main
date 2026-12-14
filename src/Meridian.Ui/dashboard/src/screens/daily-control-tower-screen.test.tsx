@@ -1,3 +1,4 @@
+import { accountingPayload } from "@/scenarios/accounting-payload";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { useLocation } from "react-router-dom";
@@ -140,6 +141,38 @@ async function renderLoaded(options: Parameters<typeof renderScreen>[0] = {}) {
   await screen.findByRole("row", { name: "Cash break triage" });
   return result;
 }
+
+it("lists the same case once across casework, run summary and inbox, with review severity and retained evidence", async () => {
+  const item: OperatorTriageItem = { ...inboxBlocker, tone: "Warning", ownerId: "operator-1",
+    runId: "run-42", breakId: "run-42:cash", dueAt: "2026-06-01T18:00:00Z" };
+  vi.mocked(getOperatorTriageInbox).mockResolvedValue({ ...inboxResponse, items: [item] });
+  const buildShell = (inboxItems: OperatorTriageItem[]) => buildAppShellViewState({
+    pathname: "/today", loading: false, error: null, workspaceErrors: {}, inboxItems, dataProvenance: "real",
+    payload: {
+      ...payload, trading: null,
+      data: { ...payload.data!, providers: [{ ...payload.data!.providers[0], status: "Healthy" }] },
+      accounting: { ...accountingPayload, cashFlow: { ...accountingPayload.cashFlow!, tone: "success" } }
+    }
+  });
+  expect(buildShell([{ ...item, snoozedUntil: new Date(Date.now() + 60_000).toISOString() }]).attention.clear).toBe(true);
+  expect(buildShell([{ ...item, tone: "Critical" }]).attention).toMatchObject({ statusLabel: "Blocked", moreCount: 0 });
+  const shell = buildShell([item]);
+  expect(shell.attention.items).toHaveLength(1);
+  expect(shell.attention).toMatchObject({ title: "Cash variance needs review", statusLabel: "Review", moreCount: 0 });
+  expect(buildWorkspaceAttentionCounts(shell.workflowContinuity, [item])).toMatchObject({
+    total: 1, byWorkspace: { accounting: 1 }, bySource: { workspace: 0, inbox: 1 }
+  });
+  renderWithRouter(<DailyControlTowerScreen viewModel={shell.workflowContinuity} trustStrip={shell.trustStrip} attention={shell.attention} />);
+  await waitFor(() => expect(gridRowKeys()).toEqual(["inbox:cash-break"]));
+  const row = screen.getByRole("row", { name: "Cash variance needs review" });
+  expect(row).toHaveTextContent("Casework · Run summary · Shared inbox");
+  expect(row).toHaveTextContent("Review");
+  expect(row).not.toHaveTextContent("Blocked");
+  expect(row).toHaveTextContent("operator-1");
+  expect(within(row).getByRole("link")).toHaveAttribute("href", "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=run-42%3Acash");
+  expect(screen.getByText("Case updated 2026-01-01 00:00 UTC")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled();
+});
 
 describe("DailyControlTowerScreen new since you last looked", () => {
   beforeEach(() => {

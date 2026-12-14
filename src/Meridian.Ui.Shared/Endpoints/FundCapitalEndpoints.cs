@@ -11,7 +11,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>
 /// Fund capital previews: split a fund-level amount across participants, price a unit dealing on a
-/// complete valuation, plan sleeve reservations against shared settled cash, allocate a declared
+/// complete valuation, plan sleeve reservations against shared settled cash, net sleeve targets into
+/// proposed trades for the account they share, allocate a declared
 /// distribution to holders of record, build or restate investor unit statements, ladder capital
 /// activity against settled cash by currency, and link a class time-weighted return. Each route
 /// computes over the caller's inputs only; nothing is posted, retained, reserved or ordered.
@@ -45,6 +46,14 @@ public static class FundCapitalEndpoints
             .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageFundStructure, UserPermission.ViewLedgerReports)
             .DeclareNonMutating("Plans the posted sleeve reservations against the posted settled cash with SleeveCapitalReservationPlanner in memory; no cash moves, nothing is reserved and no order is authorized.")
             .Produces<SleeveCapitalReservationPlan>();
+
+        group.MapPost(UiApiRoutes.FundCapitalSleeveRebalancePreview, (SleeveRebalancePlanRequest? request) =>
+                Compute(() => SleeveTargetRebalancePlanner.Plan(request!), jsonOptions))
+            .WithTags("FundCapital")
+            .WithName("PreviewFundCapitalSleeveRebalance")
+            .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageFundStructure, UserPermission.ViewLedgerReports)
+            .DeclareNonMutating("Nets the posted sleeve targets against the posted holdings, working orders and settled cash with SleeveTargetRebalancePlanner in memory; no order is created, submitted or authorized and nothing is reserved.")
+            .Produces<SleeveRebalancePlan>();
 
         group.MapPost(UiApiRoutes.FundCapitalDistributionPreview, (FundUnitDistributionRequest? request) =>
                 Compute(() => FundUnitDistributionCalculator.Allocate(request!), jsonOptions))

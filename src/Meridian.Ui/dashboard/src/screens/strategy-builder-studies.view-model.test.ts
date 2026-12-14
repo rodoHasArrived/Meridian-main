@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StrategyBuilderResearchRun } from "@/types";
 import {
   buildNeighbourRows,
+  describeOverfitting,
   describeSelection,
   describeStability,
   parsePriorTrials,
@@ -266,6 +267,31 @@ describe("selection evidence", () => {
     expect(single.headline).toContain("Only one run");
     expect(single.tiles.some((tile) => tile.id === "deflated")).toBe(false);
     expect(describeSelection(null)).toBeNull();
+  });
+
+  it("warns when the run chosen on one half usually falls to the median on the other, and not otherwise", () => {
+    const base = {
+      status: "Computed" as const, trials: 8, runsLeftOut: 0, partitions: 10, splits: 252, observations: 250,
+      probabilityOfOutOfSampleLoss: 0.3, meanInSampleAnnualizedSharpe: 1.8, meanOutOfSampleAnnualizedSharpe: 0.4
+    };
+    const overfit = describeOverfitting({ ...base, probabilityOfOverfitting: 0.5 })!;
+    expect(overfit.tone).toBe("warning");
+    expect(overfit.headline).toContain("did no better than the median");
+    expect(overfit.tiles.find((tile) => tile.id === "pbo")).toMatchObject({ value: "50.0%", tone: "warning" });
+    expect(overfit.tiles.find((tile) => tile.id === "pbo-splits")?.value).toBe("252 of 10 blocks");
+
+    const holds = describeOverfitting({ ...base, probabilityOfOverfitting: 0.12, runsLeftOut: 1 })!;
+    expect(holds.tone).toBe("success");
+    expect(holds.headline).toContain("not a forecast");
+    expect(holds.headline).toContain("1 run could not be compared and is left out.");
+  });
+
+  it("says why there is no split-half check instead of showing a zero", () => {
+    const missing = describeOverfitting({ status: "NotComputable", trials: 3, runsLeftOut: 0, reason: "The runs have 30 weekday returns; at least 40 are needed to cut them into four blocks of 10." })!;
+    expect(missing.headline).toBe("No split-half check could be worked out. The runs have 30 weekday returns; at least 40 are needed to cut them into four blocks of 10.");
+    expect(missing.tiles.map((tile) => tile.id)).toEqual(["pbo-trials"]);
+    expect(describeOverfitting({ status: "SingleTrial", trials: 1, runsLeftOut: 0 })!.headline).toContain("Only one run");
+    expect(describeOverfitting(undefined)).toBeNull();
   });
 
   it("lists the best run's neighbours with their share of its objective", () => {

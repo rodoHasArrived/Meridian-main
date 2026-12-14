@@ -87,6 +87,8 @@ USER meridian
 
 # Environment variables
 ENV ASPNETCORE_URLS=http://+:8080
+# The experimental desktop host uses ADR-019's development posture explicitly.
+ENV MERIDIAN_API_DEPLOYMENT_MODE=LocalWorkstation
 ENV DOTNET_RUNNING_IN_CONTAINER=true
 ENV TZ=UTC
 ENV MDC_DATA_ROOT=/app/data

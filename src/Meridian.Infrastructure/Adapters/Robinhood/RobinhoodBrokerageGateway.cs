@@ -258,7 +258,7 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
 
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var errorBody = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             if (!publishReports && ((int)response.StatusCode >= 500 || response.StatusCode == System.Net.HttpStatusCode.RequestTimeout))
                 throw new HttpRequestException("Robinhood replacement outcome was not confirmed.", null, response.StatusCode);
             _logger.LogError("Robinhood order rejected: {StatusCode} {Body}", response.StatusCode, errorBody);
@@ -1122,7 +1122,7 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
             $"{BaseUrl}/{segment}/{snapshot.Id}/cancel/", content: null, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var body = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             var observed = await ReadOrderSnapshotAsync(client, snapshot.Id, ct).ConfigureAwait(false);
             chain.Snapshot = observed is null ? snapshot : MergeObservation(snapshot, observed);
             return (chain.Snapshot, $"Cancel request failed: {response.StatusCode} {body}");
@@ -1404,7 +1404,7 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
 
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var errorBody = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             if (!publishReports && ((int)response.StatusCode >= 500 || response.StatusCode == System.Net.HttpStatusCode.RequestTimeout))
                 throw new HttpRequestException("Robinhood replacement outcome was not confirmed.", null, response.StatusCode);
             _logger.LogError("Robinhood option order rejected: {StatusCode} {Body}", response.StatusCode, errorBody);

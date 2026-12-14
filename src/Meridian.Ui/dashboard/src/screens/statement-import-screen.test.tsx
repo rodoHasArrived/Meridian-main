@@ -13,6 +13,7 @@ vi.mock("@/lib/api", async () => {
   return {
     ...actual,
     getStatementConnectors: vi.fn(),
+    getStatementImportAccounts: vi.fn(async () => []),
     listStatementMappingProfiles: vi.fn(),
     previewStatementImport: vi.fn(),
     commitStatementImport: vi.fn(),
