@@ -333,13 +333,40 @@ describe("trading endpoint wiring", () => {
     expect(hasDevelopmentFixtureUsage()).toBe(true);
   });
 
-  it("passes account scope through the trading workspace endpoint", async () => {
-    await getTradingWorkspace({ fundAccountId: "fund account/1" });
+  describe("Trading account scope", () => {
+    const account = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/workstation/trading?fundAccountId=fund+account%2F1",
-      expect.anything()
-    );
+    it("requests only the selected account and verifies the returned identity", async () => {
+      const { signal } = new AbortController();
+      const response = { fundAccountId: account, openOrders: [] };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => response });
+      await expect(getTradingWorkspace({ fundAccountId: ` ${account.toUpperCase()} `, signal })).resolves.toEqual(response);
+      expect(fetchMock).toHaveBeenCalledWith(`/api/workstation/trading?fundAccountId=${account}`, expect.objectContaining({ signal }));
+    });
+
+    it.each(["", "  ", "fund account/1", "00000000-0000-0000-0000-000000000000"])("rejects malformed %j before fetching", async fundAccountId => {
+      await expect(getTradingWorkspace({ fundAccountId })).rejects.toThrow("valid fund account");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([[account, other], [account, null], [account, undefined], [undefined, account]] as const)(
+      "rejects a different or unverified account for request %s, response %s", async (requested, returned) => {
+        fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ fundAccountId: returned, openOrders: [] }) });
+        await expect(getTradingWorkspace({ fundAccountId: requested })).rejects.toThrow("does not match");
+      });
+
+    it("does not substitute an all-account fixture on a scoped outage", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 503, text: async () => "" });
+      await expect(getTradingWorkspace({ fundAccountId: account })).rejects.toMatchObject({ status: 503 });
+    });
+  });
+
+  it("treats a non-string account echo as a scope error instead of retaining old evidence", async () => {
+    const options = { fundAccountId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ fundAccountId: 123 }) });
+    await expect(getTradingWorkspace(options)).rejects.toThrow("requested account scope");
+    await expect(getPortfolioWorkspace(options)).rejects.toThrow("requested account scope");
   });
 
   describe("Portfolio account scope", () => {

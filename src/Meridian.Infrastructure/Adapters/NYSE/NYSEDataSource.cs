@@ -196,6 +196,10 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
             await _auth.EnsureAuthenticatedAsync(ct).ConfigureAwait(false);
             return !string.IsNullOrEmpty(_auth.AccessToken);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Log.Error(ex, "NYSE credential validation failed");
@@ -216,6 +220,10 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
             using var httpClient = _auth.CreateHttpClient();
             using var response = await httpClient.SendAsync(request, ct).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

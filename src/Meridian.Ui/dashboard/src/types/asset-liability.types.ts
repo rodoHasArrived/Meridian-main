@@ -55,3 +55,25 @@ export interface AssetLiabilityRunComparison {
   currencies: Array<{ currency: string; surplusBase: BondDecimal | null; surplusCompare: BondDecimal | null; surplusChange: BondDecimal | null; fundingRatioBase: BondDecimal | null; fundingRatioCompare: BondDecimal | null; netDv01Base: BondDecimal | null; netDv01Compare: BondDecimal | null; largestShortfallBase: BondDecimal | null; largestShortfallCompare: BondDecimal | null }>;
   notes: string[];
 }
+
+/** Dedicated funding proposal: minimum new money and the bonds to buy with it, under hard mandate limits. Analytical only; it carries no order authority. */
+export type AlmDedicationStatus = "Proposed" | "AlreadyFunded" | "Infeasible" | "Unavailable";
+export interface AlmDedicationCandidate { securityId: string; cleanPricePer100?: BondDecimal | null; maxFace?: BondDecimal | null }
+export interface AssetLiabilityDedicationRequest {
+  context: BondCalculationContext; liabilities: AlmLiabilityProfile; currency: string; openingLiquidity: AlmOpeningLiquidity[];
+  candidates: AlmDedicationCandidate[]; horizonEnd: string; includeExistingHoldings: boolean; maxPurchaseCost?: BondDecimal | null;
+  maxIssuerCostShare?: BondDecimal | null; maxSecurityCostShare?: BondDecimal | null; lotFace?: BondDecimal | null; maxNewMoney?: BondDecimal | null; runId?: string;
+}
+export interface AlmDedicationLedgerRow { date: string; liabilityPayments: BondDecimal; existingReceipts: BondDecimal; proposedReceipts: BondDecimal; purchaseCost: BondDecimal; newMoney: BondDecimal; closingCash: BondDecimal; shortfall: BondDecimal }
+export interface AssetLiabilityDedicationResult {
+  runId: string; methodologyVersion: string; scope: AssetLiabilityAnalysisResult["scope"]; context: BondCalculationContext; currency: string;
+  analysisStart: string; horizonEnd: string; holdingsBatchId: string | null; holdingsContentHash: string | null;
+  liabilityProfileId: string; liabilityProfileVersion: string; liabilityProfileContentSha256: string; status: AlmDedicationStatus;
+  openingCash: BondDecimal | null; minimumReserve: BondDecimal; newMoney: BondDecimal | null; totalPurchaseCost: BondDecimal | null;
+  purchases: Array<{ securityId: string; issuer: string | null; face: BondDecimal; cost: BondDecimal; costShare: BondDecimal }>;
+  candidates: Array<{ securityId: string; issuer: string | null; finalPaymentDate: string | null; costPer100: BondDecimal | null; priceSource: string; eligible: boolean; exclusionReason: string | null }>;
+  currentLedger: AlmDedicationLedgerRow[]; currentFirstShortfallDate: string | null; currentLargestShortfall: BondDecimal | null;
+  proposedLedger: AlmDedicationLedgerRow[]; solver: { name: string; runtimeVersion: string; status: string } | null;
+  diagnostics: string[]; assumptions: string[]; limitations: string[]; issues: string[]; generatedAt: string;
+}
+export interface AssetLiabilityDedicationRunSummary { runId: string; generatedAt: string; analysisStart: string; currency: string; liabilityProfileId: string; liabilityProfileVersion: string; status: AlmDedicationStatus; newMoney: BondDecimal | null; totalPurchaseCost: BondDecimal | null; currentFirstShortfallDate: string | null }
