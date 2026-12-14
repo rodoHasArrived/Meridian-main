@@ -208,6 +208,11 @@ receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previ
 and shows comparable bond and structured-credit schedules in instrument currency. Inspect the
 earlier, same-day and later changes and the first largest cumulative principal difference. Expand
 factor differences for observed inputs. Show unchanged dates to audit the full comparison.
+Use the unchanged-cash filter to isolate dates whose accrual evidence changed despite equal
+interest and principal totals. Expand **Review interest by window** for retained coupon amounts
+and earning balances. A missing window differs from zero interest. The factors on each segment
+are opening and post-event fractions of original principal. No ownership or posting is inferred.
+The footer covers all dates even while filtered.
 Payment dates provide no settlement evidence. For an unavailable comparison inspect the reason
 and raw calculations, then refresh the preview after resolving missing inputs. An older server
 without timing evidence requires an update before this panel will display comparison amounts.
@@ -1376,6 +1381,14 @@ account" empty state on the overview and in the one-line row on Orders and the o
 routes. Live, unknown and failed brokerage states keep blocking while offering the account choice.
 Trading account setup precedes headline results. Orders puts its supporting Trade journal after
 the blotter; with no account it collapses to “Select an account to see its journal”.
+
+Under Trading → Orders, the journal explains how signed fill cash reconciles to realized
+FIFO P&L over fill dates. Execution quality uses dispatch dates and an optional exact run ID.
+Enter a total-cost allowance in basis points to inspect covered attempts. Zero is an explicit
+budget. Clear the field to remove the comparison. The account and strategy results identify
+the number of attempts with complete charges. Inspect a row for its quote, cash and remaining
+units. Changing the scope hides earlier results while the new request runs. No result changes
+a risk limit or order. See [execution quality](../../../docs/engineering/execution-workflows.md#execution-quality).
 
 Required scope controls precede the results they govern. `FinancialRecordExplorerShell.scopeControls`
 provides that position before summaries and record grids. Run Ledger uses it for the searchable

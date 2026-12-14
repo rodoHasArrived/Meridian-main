@@ -16,6 +16,11 @@ with statement transactions. A claim records the investigator and leaves each di
 The [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement)
 explains evidence and access requirements.
 
+Trading → Orders uses the shared execution journal to reconcile retained fill cash to FIFO
+and inspect an exact run against an optional cost budget. The browser shows the covered
+population separately from all priced orders. See the
+[operator workflow](../../docs/engineering/execution-workflows.md#execution-quality).
+
 The [browser Strategy Builder](dashboard/README.md#strategy-builder) displays the same
 server-measured walk-forward evidence in current studies and saved revision details.
 The asset host does not calculate trading results or promotion eligibility.

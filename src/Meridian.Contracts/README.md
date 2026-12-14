@@ -104,6 +104,11 @@ currency, UTC economic date, signed timing differences, knowledge cutoffs and ch
 `Paid` is a legacy date flag without settlement evidence. Prefer the two accrual lists over the legacy
 summary bounds. A refusal provides a reason and no timing evidence,
 so no zero delta is implied.
+Each changed payment date can carry `InterestChanges` by exact retained accrual window.
+Window amounts, earning principal, unrounded interest and fractional factors serialize as
+decimal strings to preserve precision. Missing sides denote absent windows. A changed date
+can have zero net cash change when interest allocation or segment evidence differs. No
+segment evidence means the earning basis is unknown. Older responses omit the list.
 `ISecurityMasterCashFlowService.EvaluateProjectionAsync` evaluates selected terms against one frozen
 source without retaining calculation evidence. These contracts add no posting authority.
 

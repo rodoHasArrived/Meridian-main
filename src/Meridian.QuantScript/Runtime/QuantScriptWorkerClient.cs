@@ -991,25 +991,7 @@ internal static class WorkerLaunchResolver
             CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(executable) ?? AppContext.BaseDirectory
         };
-
-        var retainedEnvironment = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in new[]
-                 {
-                     "DOTNET_ROOT", "DOTNET_ROOT(x86)", "SystemRoot", "WINDIR",
-                     "TEMP", "TMP", "TMPDIR", "HOME"
-                 })
-        {
-            retainedEnvironment[name] = Environment.GetEnvironmentVariable(name);
-        }
-
-        startInfo.Environment.Clear();
-        foreach (var (name, value) in retainedEnvironment)
-        {
-            if (!string.IsNullOrEmpty(value))
-                startInfo.Environment[name] = value;
-        }
-        startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
-        startInfo.Environment["DOTNET_NOLOGO"] = "1";
+        WorkerProcessLauncher.ApplyEnvironmentAllowlist(startInfo);
         return startInfo;
     }
 }

@@ -32,12 +32,19 @@ public interface IWorkerProcessRunner
 
 /// <summary>
 /// Runs workers inside Meridian's <see cref="ContainedProcess"/> lifecycle boundary: the whole
-/// process tree is terminated on timeout, cancellation or disposal. The worker inherits no
-/// Meridian credentials beyond the parent environment, and receives only the scenario document.
+/// process tree is terminated on timeout, cancellation or disposal. Only allowlisted runtime
+/// variables and fixed Python settings reach the worker environment.
 /// </summary>
 public sealed class ContainedWorkerProcessRunner : IWorkerProcessRunner
 {
     private const long MaxOutputChars = 16 * 1024 * 1024;
+    private readonly Func<ProcessStartInfo, ContainedProcess> _start;
+
+    public ContainedWorkerProcessRunner() : this(static info => ContainedProcess.Start(info, ContainedProcessLimits.None))
+    {
+    }
+
+    internal ContainedWorkerProcessRunner(Func<ProcessStartInfo, ContainedProcess> start) => _start = start;
 
     public async Task<WorkerProcessOutcome> RunAsync(
         string executable,
@@ -58,6 +65,7 @@ public sealed class ContainedWorkerProcessRunner : IWorkerProcessRunner
         };
         foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
+        WorkerProcessLauncher.ApplyEnvironmentAllowlist(startInfo);
         // Keep the Python worker from importing modules from the working directory or user site.
         startInfo.Environment["PYTHONNOUSERSITE"] = "1";
         startInfo.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
@@ -65,7 +73,7 @@ public sealed class ContainedWorkerProcessRunner : IWorkerProcessRunner
         ContainedProcess contained;
         try
         {
-            contained = ContainedProcess.Start(startInfo, ContainedProcessLimits.None);
+            contained = _start(startInfo);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
         {
