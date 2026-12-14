@@ -102,7 +102,7 @@ Candidates found in the same pass, not acted on:
 | Area | Finding | Cleanup decision |
 | --- | --- | --- |
 | `ConnectivityProbeService` | Never registered, but `IConnectivityProbeService` is resolved optionally by backfill registration, `BackfillWorkerService` and `DiagnosticsPageViewModel`, so those lookups always get `null`. | Retired 2026-12-14 (owner chose retirement); see the third pass below. |
-| WPF `ContextMenuService`, `FloatingPageService` + `FloatingPageWindow`, `StringToBoolConverter` | No code, XAML or DI reference found. | Candidate for a Windows-validated change. |
+| WPF `ContextMenuService`, `FloatingPageService` + `FloatingPageWindow`, `StringToBoolConverter` | No code, XAML or DI reference found. | Removed 2026-12-14 (fourth pass). |
 | `ProviderOperationsResults.cs` (8 of 12 result classes), `BrokerAdapterTemplate.cs`, unused DTOs in `Contracts/Domain/MarketDataModels.cs`, unused nested constant classes in the Finnhub, Polygon, Alpaca and IB adapters | Declaration-only. Public contracts, scaffolds or provider reference constants. | Retain until each owner reviews; not removed as cleanup. |
 | `BrokerStatementNormalizer` and the unwired DataIntegration monitors | Unreferenced. | Retain: held for the data-quality activation lane (#3918), per the 2026-12-03 opportunity review. |
 
@@ -153,7 +153,7 @@ registration, no reflection or XAML use, and no use on an open pull request bran
 | `AccountOversightJsonContext`, `BondPerformanceJsonContext` | No `.Default` or resolver use. | Retain under the serialization-context rule; owner decision. |
 | Unreferenced public `Meridian.Contracts` DTOs (options, provider-routing, quality, export, reconciliation rollout, direct-lending replay, report-pack request and OAuth start/callback records, about 45 types) | No C#, F#, XAML or TypeScript consumer; listed only in the generated contract manifest. | Candidates only. Public contracts need a separate reviewed change and a manifest regeneration. |
 | Types referenced only by their own test file (`CredentialValidator`, `PositionLotSelector`, `MiddleOfficeOperationsService`, `ReconciliationCaseService`, `StatementRunMatchingService`, `PreferredReturnCalculator`, `CarriedInterestClawbackCalculator`, `BrokerCustodianMatchingPipeline`, `OperationalScheduler`, `DurableAutomatedJournalPoster`, and several `Meridian.Ui.Services` services) | Tested but not wired into any host. Several are documented as planned seams or calculation engines. | Owner decision: wire or retire. Not cleanup. |
-| WPF types with no code or XAML reference (`WorkspaceCompositionDefinition`, `WorkspaceCompositionSlot`, `WorkstationFilterModel`, `DataQualitySummaryModel`, `SearchFilterBarControl`, `KeyboardShortcut`, `TickerUpdateMessage`) | Candidates. | Remove in a Windows-validated WPF change. |
+| WPF types with no code or XAML reference (`WorkspaceCompositionDefinition`, `WorkspaceCompositionSlot`, `WorkstationFilterModel`, `DataQualitySummaryModel`, `SearchFilterBarControl`, `KeyboardShortcut`, `TickerUpdateMessage`) | Candidates. | Removed 2026-12-14 (fourth pass). |
 | `FileShadowProjectionWriter`, `IShadowProjectionWriter`; `IReconciliationFeedAdapter`, `IBrokerCustodianReconciliationFeedAdapter`; `DocumentedContractAttribute`; unused enums `BrokerType`, `HistoricalBarSessionDisposition`, `ConflictStrategy` | Unregistered seam, interfaces with no implementation, an attribute never applied, and enums no member is typed as. | Candidates. Confirm no persisted data or planned lane depends on them before removal. |
 
 Direct package references removed in the same pass. In each project no type or extension method of
@@ -174,7 +174,7 @@ Checked and kept, or left for an owner decision:
 | --- | --- | --- |
 | `System.Security.Cryptography.ProtectedData` in `Meridian.Application` | Not used in the project, but `Meridian.Wpf` uses `ProtectedData` without its own reference and receives it through this one. | Retain until `Meridian.Wpf` references the package itself. |
 | `Swashbuckle.AspNetCore` in `Meridian.Ui.Shared` | No Swashbuckle type is used; Swagger is wired in the `Meridian` host, which has its own reference. | Candidate. Not removed in this pass. |
-| Package references in `Meridian.Wpf` (`Microsoft.Extensions.Http.Polly`, `Microsoft.Extensions.Logging.Debug`, `ZstdSharp.Port`) and in test projects (`Microsoft.AspNetCore.Mvc.Testing`, `System.Reactive`, `Npgsql`, `Microsoft.Extensions.TimeProvider.Testing`) | No use found by namespace search. | Candidates. The WPF ones need a Windows-validated change. |
+| Package references in `Meridian.Wpf` (`Microsoft.Extensions.Http.Polly`, `Microsoft.Extensions.Logging.Debug`, `ZstdSharp.Port`) and in test projects (`Microsoft.AspNetCore.Mvc.Testing`, `System.Reactive`, `Npgsql`, `Microsoft.Extensions.TimeProvider.Testing`) | No use found by namespace search. | Test-project references removed 2026-12-14 (third pass). The WPF ones stay candidates; see the fourth pass. |
 | Project references `Meridian.Documents` → `Meridian.Contracts`, `Meridian.Execution.Tests` → `Meridian.Domain` / `Meridian.Identity` / `Meridian.Reporting`, `Meridian.Storage.Tests` → `Meridian.Infrastructure` | No namespace use in the evaluated sources. | Candidates. Removing them changes the generated dependency graph and the project-reference architecture tests' inputs. |
 
 ### 2026-12-14 second pass: duplicate implementations and forwarding wrappers
@@ -207,6 +207,26 @@ Baseline `c5dfe771`. Each consumer below was traced through C#, TypeScript, Pyth
 | `ConnectivityProbeService`, `IConnectivityProbeService` and the `OfflineFirstMode` switch (2026-12-08 candidate) | No host registered the probe, so every optional lookup got `null`. `OfflineFirstMode` therefore never paused backfill, and the WPF Diagnostics "Connectivity" row always read "Unknown" beside a red dot. The owner chose retirement over registering a 60-second probe of `connectivitycheck.gstatic.com`. | Removed: the probe and its interface, the offline branches, the subscription and requeue in `BackfillWorkerService`, the `CreateServices` probe parameter and its registration lookup, and the WPF Diagnostics connectivity row, view-model state and its subscription-cleanup test. `OfflineFirstMode` stays on `AppConfig` and in the schema so existing files load; `ConfigurationPipeline` warns when it is true (`ConfigurationUnificationTests.ConfigurationPipeline_RetiredOfflineFirstMode_LoadsWithWarning`). The ADR-010 evidence link now points to `AlpacaCorporateActionProvider`. No runtime behavior changes, because none of the removed code ever ran. |
 | `BackfillRequestQueue.RequeueInFlightAttemptAsync` | Its only production caller was the offline requeue branch removed above. A lifecycle test still uses it to build the stale-attempt-token scenario. | Retain. It is an internal queue primitive whose stale-token test still guards `CompleteRequestAsync` and `CancelInFlightRequestAsync`. Remove it together with that test only if the token scenario gets another construction. |
 | Direct project references found transitive-only on 2026-12-14 (`Meridian.Documents` → `Meridian.Contracts`, `Meridian.Execution.Tests` → `Domain` / `Identity` / `Reporting`, `Meridian.Storage.Tests` → `Infrastructure`) | Removing a reference that also arrives transitively changes no compiled code, so a successful build proves nothing. | Retain. The reference is declaration-only, and removal changes architecture-test inputs for no behavior gain. |
+
+### 2026-12-14 fourth pass: unreferenced WPF types
+
+Each type below was traced through C#, XAML (`x:Type`, `x:Static`, resource keys and `clr-namespace`
+imports), DI registration, `nameof`, string literals, the `Meridian.Wpf.csproj` compile items,
+`tests/Meridian.Wpf.Tests` and open pull request diffs. Linux builds `Meridian.Wpf` only as a stub, so the
+Windows `verify-desktop` job is the compile proof.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `ContextMenuService` | Lazy singleton with no caller; views build context menus in XAML. | Removed. |
+| `FloatingPageService` and `FloatingPageWindow` (`.xaml` and `.xaml.cs`) | No caller. The split-pane `PaneDropAction.FloatWindow` goes through `WorkspaceLayoutManager` and the AvalonDock host, not this service. | Removed. A `floating-page-positions.json` written under local app data by an older build is left in place and is no longer read. |
+| `StringToBoolConverter` | Not keyed in any resource dictionary or used by any binding. | Removed. |
+| `WorkspaceCompositionDefinition` and `WorkspaceCompositionSlot` | The only file in `Workstation/Composition/`; no reference. | Removed with the folder. |
+| `WorkstationFilterModel`, `DataQualitySummaryModel` | No reference outside `WorkstationPresentationModels.cs`. The sibling inspector, diagnostics, audit and routing models are used. | Removed. |
+| `SearchFilterBarControl` | Empty `ContentControl` subclass with no XAML or code use. | Removed; the three grid controls in the same file stay. |
+| `KeyboardShortcut` (`Models/AppConfig.cs`) | No reference and no JSON context registration; it was the file's only type. | Removed with the file. |
+| `TickerUpdateMessage` | No publisher or subscriber. | Removed. The `MessageTypes.TickerUpdate` name stays with the other public message-name constants. |
+| Private and nested WPF helper types reported by a declared-type scan (DTOs, API-client adapters, strategy stubs) | Each is used inside its own file. | False positives; retain. |
+| Package references in `Meridian.Wpf` (`Microsoft.Extensions.Http.Polly`, `Microsoft.Extensions.Logging.Debug`, `ZstdSharp.Port`) | No namespace use in `src/Meridian.Wpf`. `ZstdSharp.Port` carries a project comment and may pin a transitive version. | Candidates. Removing a package can change restore results, which only a Windows build of the real project proves. Remove them in a separate Windows-validated change. |
 
 ## Removal Rules
 
