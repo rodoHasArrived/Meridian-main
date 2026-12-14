@@ -2023,9 +2023,10 @@ public sealed class BrokeragePortfolioSyncServiceTests
     [Theory]
     [InlineData(-60, 0, WorkstationFinancialAvailability.Stale)]
     [InlineData(0, -60, WorkstationFinancialAvailability.Stale)]
+    [InlineData(0, -60, WorkstationFinancialAvailability.Stale, false)]
     [InlineData(10, 0, WorkstationFinancialAvailability.Unavailable)]
     public async Task Household_RecentSyncDoesNotRefreshOldOrInvalidBalanceObservation(
-        int sourceOffsetMinutes, int snapshotOffsetMinutes, WorkstationFinancialAvailability expected)
+        int sourceOffsetMinutes, int snapshotOffsetMinutes, WorkstationFinancialAvailability expected, bool scoped = true)
     {
         var root = CreateTempRoot();
         try
@@ -2039,7 +2040,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
             await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
                 id, AccountTypeDto.Brokerage, "PA-1", "Test brokerage", "USD", now.AddDays(-1), "tests"));
             await service.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-1", "tests"),
-                passportTenantId: "tenant", passportCompanyId: "company");
+                passportTenantId: scoped ? "tenant" : null, passportCompanyId: scoped ? "company" : null);
 
             var household = await service.GetHouseholdAsync("alpaca",
                 (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { id }),
@@ -2048,6 +2049,42 @@ public sealed class BrokeragePortfolioSyncServiceTests
             cash.Availability.Should().Be(expected);
             cash.ExactValue.Should().Be(expected == WorkstationFinancialAvailability.Stale ? "-12500" : null);
             household.CurrencyTotals.Single().CashValue!.Availability.Should().Be(expected);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Household_RobinhoodRetainedZerosDoNotProvePositionFieldsWereReported()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var (service, services) = CreateService(root,
+                new FixedPortfolioAdapter("robinhood", complete: true, unrealizedPnl: 0m, averagePrice: 0m),
+                new SequencedCashActivityAdapter("robinhood"), includeSecurityLookup: false);
+            await using var provider = services;
+            var id = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
+                id, AccountTypeDto.Brokerage, "RH-1", "Test brokerage", "USD", DateTimeOffset.UtcNow.AddDays(-1), "tests"));
+            await service.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("robinhood", "RH-1", "tests"),
+                passportTenantId: "tenant", passportCompanyId: "company");
+            var household = await service.GetHouseholdAsync("robinhood",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { id }),
+                passportTenantId: "tenant", passportCompanyId: "company");
+            var position = household.Positions.Single();
+            position.QuantityValue!.ExactValue.Should().Be("100");
+            position.AverageEntryPriceValue!.ExactValue.Should().BeNull();
+            position.UnrealizedPnlValue!.ExactValue.Should().BeNull();
+            foreach (var field in new[] { "average-price", "unrealized-pnl" })
+            {
+                var reference = position.AmountPassports![field];
+                reference.Origin.Should().Be("unavailable");
+                reference.IsZero.Should().BeFalse();
+                (await service.GetPositionPassportAsync(reference.Identity, CancellationToken.None))!.ExactValue.Should().BeNull();
+            }
         }
         finally
         {
@@ -2199,7 +2236,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
     }
 
     private sealed class FixedPortfolioAdapter(
-        string providerId, DateTimeOffset? retrievedAt = null, bool complete = false, decimal unrealizedPnl = 750m) : IBrokeragePortfolioSync
+        string providerId, DateTimeOffset? retrievedAt = null, bool complete = false, decimal unrealizedPnl = 750m, decimal averagePrice = 180m) : IBrokeragePortfolioSync
     {
         public string ProviderId { get; } = providerId;
 
@@ -2221,7 +2258,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
                     new BrokeragePositionSnapshotDto(
                         "AAPL",
                         100m,
-                        180m,
+                        averagePrice,
                         187.50m,
                         18750m,
                         unrealizedPnl,

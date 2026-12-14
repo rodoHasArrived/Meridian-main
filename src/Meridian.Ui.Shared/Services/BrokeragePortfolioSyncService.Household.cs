@@ -43,7 +43,8 @@ public sealed partial class BrokeragePortfolioSyncService
         // A recent sync can deliver a much older observation. Check both retained timestamps,
         // without substituting a portfolio retrieval time for the time of an individual mark.
         var now = _timeProvider.GetUtcNow();
-        var snapshot = projection.AmountPassportSnapshot is { } passport ? SnapshotAgeStatus(now - passport.AsOf) : null;
+        var retrievedAt = projection.AmountPassportSnapshot?.AsOf ?? projection.PortfolioRetrievedAt;
+        var snapshot = retrievedAt.HasValue ? SnapshotAgeStatus(now - retrievedAt.Value) : null;
         var observation = observedAt.HasValue ? SnapshotAgeStatus(now - observedAt.Value) : null;
         if (snapshot == "blocked" || observation == "blocked")
             return WorkstationFinancialValueDto.FromDecimal(null, basis, currency,
@@ -53,6 +54,17 @@ public sealed partial class BrokeragePortfolioSyncService
         return new(amount.Value.ToString(CultureInfo.InvariantCulture), currency, basis, observedAt,
             stale ? WorkstationFinancialAvailability.Stale : WorkstationFinancialAvailability.Complete);
     }
+
+    // A retained Robinhood position cannot distinguish omitted decimal fields from reported zeros.
+    private static bool AmbiguousPositionZero(string providerId, decimal value)
+        => value == 0m && string.Equals(providerId, "robinhood", StringComparison.OrdinalIgnoreCase);
+
+    private WorkstationFinancialValueDto PositionValue(FundAccountBrokerageSyncActivityDto projection,
+        decimal value, string basis, string? currency = null)
+        => AmbiguousPositionZero(projection.Link.ProviderId, value)
+            ? WorkstationFinancialValueDto.FromDecimal(null, basis, currency,
+                unavailableReason: "Position field presence cannot be verified")
+            : SnapshotValue(projection, value, basis, currency);
 
     // Alpaca permits an absent unrealized_pl even in a complete snapshot. The retained
     // decimal cannot tell that case apart from a reported zero.
@@ -70,7 +82,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 unavailableReason: "Provider did not distinguish missing P&L from zero");
 
         // Account sync time does not identify the observation time of a position mark.
-        return SnapshotValue(projection, amount, basis, position.Currency);
+        return PositionValue(projection, amount, basis, position.Currency);
     }
 
     internal static IReadOnlyList<BrokerageHouseholdCurrencyTotalDto> BuildCurrencyTotals(IReadOnlyList<BrokerageHouseholdAccountDto> accounts)

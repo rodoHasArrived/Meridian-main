@@ -657,8 +657,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 Description: position.Description,
                 PositionId: position.PositionId,
                 Currency: position.Currency,
-                QuantityValue: SnapshotValue(projection, position.Quantity, "SignedQuantity"),
-                AverageEntryPriceValue: SnapshotValue(projection, position.AverageEntryPrice, "AverageEntryPrice", position.Currency),
+                QuantityValue: PositionValue(projection, position.Quantity, "SignedQuantity"),
+                AverageEntryPriceValue: PositionValue(projection, position.AverageEntryPrice, "AverageEntryPrice", position.Currency),
                 MarketPriceValue: ValuationValue(projection, position, position.MarketPrice, "MarketPrice"),
                 MarketValueAmount: ValuationValue(projection, position, position.MarketValue, "MarketValue"),
                 UnrealizedPnlValue: ValuationValue(projection, position, position.UnrealizedPnl, "UnrealizedPnl"))
@@ -917,6 +917,7 @@ public sealed partial class BrokeragePortfolioSyncService
                     Description: action.Description))
                 .ToArray() ?? [])
         {
+            PortfolioRetrievedAt = portfolio?.RetrievedAt,
             AccountState = BrokerReportedAccountState.From(fundAccountId, link, portfolio, attemptedAt)
         };
     }
@@ -1031,6 +1032,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 Balance = prior.Balance,
                 Positions = prior.Positions,
                 AmountPassportSnapshot = prior.AmountPassportSnapshot,
+                PortfolioRetrievedAt = prior.PortfolioRetrievedAt,
                 AccountState = prior.AccountState ?? result.AccountState
             };
             status = status with

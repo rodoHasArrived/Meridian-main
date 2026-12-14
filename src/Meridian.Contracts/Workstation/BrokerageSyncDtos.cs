@@ -359,6 +359,10 @@ public sealed record FundAccountBrokerageSyncActivityDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BrokerageAmountPassportSnapshotDto? AmountPassportSnapshot { get; init; }
 
+    /// <summary>Provider retrieval time retained even when no amount passport was requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PortfolioRetrievedAt { get; init; }
+
     /// <summary>
     /// What the broker last reported about the account itself. Null on a view retained before this
     /// was recorded, and on a failed sync.
