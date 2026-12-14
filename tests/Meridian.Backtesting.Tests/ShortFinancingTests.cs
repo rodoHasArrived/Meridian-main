@@ -106,43 +106,62 @@ public sealed class ShortFinancingTests
     }
 
     [Fact]
+    public void RealismDescriptor_BorrowFeeSymbolsCannotImpersonateMultipleRates()
+    {
+        var one = Request() with { ShortBorrowFeeRates = new Dictionary<string, double> { ["ABC=0.01;XYZ"] = 0.02 } };
+        var two = Request() with { ShortBorrowFeeRates = new Dictionary<string, double> { ["ABC"] = 0.01, ["XYZ"] = 0.02 } };
+        one.ToRealismDescriptor().Should().NotBe(two.ToRealismDescriptor());
+    }
+
+    [Fact]
     public void Disclosure_RebateCredited_IsCaution()
     {
-        var item = BacktestEngine.BuildShortFinancingDisclosure(Request() with { AnnualShortRebateRate = 0.02 });
-
-        item!.Severity.Should().Be(BiasSeverity.Caution);
+        var item = Disclosure(0.02);
+        item.Severity.Should().Be(BiasSeverity.Caution);
         item.Title.Should().Be("Short rebate credited");
-        item.Detail.Should().Contain("2.00%").And.Contain("No borrow fee was charged.");
+        item.Detail.Should().Contain("2.00%").And.Contain("No net borrow fee was charged.");
     }
 
     [Fact]
     public void Disclosure_NoRebateAndNoFee_IsCaution()
     {
-        var item = BacktestEngine.BuildShortFinancingDisclosure(Request());
-
-        item!.Severity.Should().Be(BiasSeverity.Caution);
+        var item = Disclosure(0);
+        item.Severity.Should().Be(BiasSeverity.Caution);
         item.Title.Should().Be("Short borrow cost not modelled");
     }
 
     [Fact]
-    public void Disclosure_SymbolFees_IsInfoAndNamesTheSymbols()
+    public void Disclosure_DoesNotClaimChargesForOtherSymbols()
     {
-        var item = BacktestEngine.BuildShortFinancingDisclosure(Request() with
-        {
-            ShortBorrowFeeRates = new Dictionary<string, double> { ["xyz"] = 0.05, ["ABC"] = 0.01, ["ZERO"] = 0 }
-        });
+        var item = Disclosure(0, new() { ["ABC"] = 0.01 });
+        item.Severity.Should().Be(BiasSeverity.Caution);
+        item.Detail.Should().NotContain("ABC");
+    }
 
-        item!.Severity.Should().Be(BiasSeverity.Info);
-        item.Detail.Should().StartWith("Borrow fees were charged on ABC, XYZ.");
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.01)]
+    public void Disclosure_SymbolFees_ReportsOnlyNetCharges(double rebate)
+    {
+        var item = Disclosure(rebate, new() { ["xyz"] = 0.05, ["ABC"] = 0.01, ["ZERO"] = 0 });
+        item.Severity.Should().Be(BiasSeverity.Info);
+        item.Detail.Should().Be("Net borrow fees were charged on XYZ.");
     }
 
     [Fact]
     public void Disclosure_NegativeAccountRate_IsInfo()
     {
-        var item = BacktestEngine.BuildShortFinancingDisclosure(Request() with { AnnualShortRebateRate = -0.01 });
+        var item = Disclosure(-0.01);
+        item.Severity.Should().Be(BiasSeverity.Info);
+        item.Detail.Should().Be("Net borrow fees were charged on XYZ.");
+    }
 
-        item!.Severity.Should().Be(BiasSeverity.Info);
-        item.Detail.Should().StartWith("A general borrow fee was charged at the account rate.");
+    private static BiasDisclosureItem Disclosure(double rebate, Dictionary<string, double>? fees = null)
+    {
+        var portfolio = ShortPortfolio(new FinancialAccountRules(AnnualShortRebateRate: rebate), fees);
+        var date = new DateOnly(2024, 1, 8);
+        portfolio.AccrueDailyInterest(date);
+        return BacktestEngine.BuildShortFinancingDisclosure([portfolio.TakeSnapshot(DateTimeOffset.UnixEpoch, date)])!;
     }
 
     private static BacktestRequest Request() => new(new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3));

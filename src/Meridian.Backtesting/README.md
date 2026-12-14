@@ -579,7 +579,7 @@ charges a general borrow fee. `BacktestRequest.ShortBorrowFeeRates` sets an annu
 (hard-to-borrow names), charged net of the account rebate and posted as one `ShortRebateCashFlow`
 with the net rate (negative for a charge). Symbol fees are part of the realism fingerprint. A run
 that held short positions carries a `short-financing` bias-disclosure item. It is a Caution when a
-rebate was credited or no borrow fee was charged, and Info when fees were charged. Sharpe, Sortino, rolling replay
+net rebate was credited or any short had no net financing payment, and Info when all shorts incurred fees. Sharpe, Sortino, rolling replay
 metrics, and stitched walk-forward metrics use the same 365-observation annualization because
 the native snapshot series includes weekends. Trade cash flows contain only consideration;
 commission cash flows carry fees separately, and their sum reconciles to the cash movement.

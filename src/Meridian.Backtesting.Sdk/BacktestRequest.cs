@@ -278,7 +278,7 @@ public sealed record BacktestRequest(
                 .Select(pair => (Symbol: pair.Key.Trim().ToUpperInvariant(), Rate: pair.Value))
                 .OrderBy(pair => pair.Symbol, StringComparer.Ordinal))
             {
-                builder.Append(symbol).Append('=')
+                builder.Append(symbol.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(symbol).Append('=')
                     .Append(rate.ToString("R", CultureInfo.InvariantCulture)).Append(';');
             }
         }
