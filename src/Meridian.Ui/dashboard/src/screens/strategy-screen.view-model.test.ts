@@ -1585,5 +1585,24 @@ describe("linked run comparison", () => {
     expect(result.current.selectedIds).toEqual(["run-2"]);
     expect(result.current.showComparisonPanel).toBe(false);
   });
+
+  it("compares a linked pair again after a diff, and never offers promotion for a linked run outside the library", async () => {
+    const services = linkedServices([olderRow("old-1"), olderRow("old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => { await result.current.compareLinkedRuns(["old-1", "old-2"]); });
+    await act(async () => { await result.current.diffSelectedRuns(); });
+    expect(services.diffRuns).toHaveBeenCalledWith("old-1", "old-2");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenLastCalledWith(["old-1", "old-2"]);
+
+    act(() => { result.current.toggleRun("old-2"); });
+    expect(result.current.selectedIds).toEqual(["old-1"]);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+
+    act(() => { result.current.clearRunSelection(); });
+    expect(result.current.selectedIds).toEqual([]);
+  });
 });
 
