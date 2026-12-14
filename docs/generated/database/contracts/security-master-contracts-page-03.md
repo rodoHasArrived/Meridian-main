@@ -2,11 +2,13 @@
 
 # `security-master-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 669. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 671. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity["DataQualityRuleSeverity"] {
+    }
     class Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto["DataQualityRuleViolationDto"] {
         +DataQualityRuleCategory Category
         +DateTimeOffset DetectedAt
@@ -381,8 +383,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ISecurityValuationModel["ISecurityValuationModel"] {
     }
-    class Meridian_Contracts_SecurityMaster_ISecurityValuationService["ISecurityValuationService"] {
-    }
+    Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus
     Meridian_Contracts_SecurityMaster_DayCountPeriodContext --> Meridian_Contracts_SecurityMaster_DayCountReferencePeriod

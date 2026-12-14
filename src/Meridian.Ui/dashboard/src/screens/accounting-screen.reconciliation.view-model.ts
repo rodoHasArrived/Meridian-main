@@ -1,3 +1,4 @@
+import { caseCommandRestriction } from "./reconciliation-break-lifecycle";
 import { caseQueueTolerance } from "@/lib/reconciliation-measure-presentation";
 import { sourceObservationLabel, sourceObservationAge } from "./reconciliation-source-observation";
 import { getRunReviewPacketPath } from "@/lib/api";
@@ -1023,9 +1024,12 @@ export function buildReconciliationBreakRows(
     const assignBusy = actionBusy && action?.command === "assign";
     const resolveBusy = actionBusy && action?.command === "resolve";
     const dismissBusy = actionBusy && action?.command === "dismiss";
-    const canAssign = !action && item.status === "Open";
-    const canResolve = !action && item.status !== "Resolved";
-    const canDismiss = !action && item.status !== "Dismissed";
+    const assignRestriction = caseCommandRestriction(item, "Assign");
+    const canAssign = !action && !assignRestriction && item.status === "Open";
+    const resolveRestriction = caseCommandRestriction(item, "Resolve");
+    const canResolve = !action && !resolveRestriction && item.status !== "Resolved";
+    const dismissRestriction = caseCommandRestriction(item, "Dismiss");
+    const canDismiss = !action && !dismissRestriction && item.status !== "Dismissed";
     const isSelected = item.breakId === selectedBreakId;
     const financeLabel = financeBreakLabel(item.category);
 
@@ -1038,7 +1042,7 @@ export function buildReconciliationBreakRows(
       statusBadgeVariant: reconciliationBreakStatusBadgeVariant(item.status),
       detectedAtLabel: formatAccountingDate(item.detectedAt),
       lastUpdatedAtLabel: formatAccountingDate(item.lastUpdatedAt),
-      ownerLabel: item.assignedTo ?? "Unassigned",
+      ownerLabel: [item.assigneeDisplayName ?? item.assignedTo ?? item.assigneeId, item.team].filter(Boolean).join(" · ") || "Unassigned",
       rowAriaLabel: `${financeLabel} ${item.breakId}. ${item.status}. Variance ${varianceLabel}. ${item.reason}`,
       rowSelectAriaLabel: `Inspect reconciliation break ${item.breakId}`,
       detailPanelId: "reconciliation-break-detail-panel",
@@ -1053,7 +1057,7 @@ export function buildReconciliationBreakRows(
       canAssign,
       canResolve,
       canDismiss,
-      assignDisabledReason: buildBreakActionDisabledReason({
+      assignDisabledReason: assignRestriction ?? buildBreakActionDisabledReason({
         item,
         action,
         busy: assignBusy,
@@ -1061,7 +1065,7 @@ export function buildReconciliationBreakRows(
         busyReason: "Assignment is already in progress for this break.",
         completeReason: `Only open breaks can be assigned; this break is ${item.status}.`
       }),
-      resolveDisabledReason: buildBreakActionDisabledReason({
+      resolveDisabledReason: resolveRestriction ?? buildBreakActionDisabledReason({
         item,
         action,
         busy: resolveBusy,
@@ -1069,7 +1073,7 @@ export function buildReconciliationBreakRows(
         busyReason: "Resolution is already in progress for this break.",
         completeReason: "This break is already resolved."
       }),
-      dismissDisabledReason: buildBreakActionDisabledReason({
+      dismissDisabledReason: dismissRestriction ?? buildBreakActionDisabledReason({
         item,
         action,
         busy: dismissBusy,
@@ -1107,7 +1111,8 @@ function buildReconciliationBreakDetail(row: ReconciliationBreakRowViewModel): R
       { label: "Priority", value: formatReconciliationMetadata(row.priority, "Normal") },
       { label: "Urgency", value: buildReconciliationExceptionUrgency(row) },
       { label: "SLA tone", value: formatReconciliationMetadata(row.slaBadgeTone, "info") },
-      { label: "Age band", value: formatReconciliationMetadata(row.ageBand, "0-4h") },
+      { label: "Age band", value: formatReconciliationMetadata(row.ageBand, "Unknown") },
+      { label: "Follow-up due (UTC)", value: row.followUpDueDate ?? "No follow-up date" },
       { label: "Source observation", value: sourceObservationLabel(row.lineage) },
       { label: "Observed occurrence age", value: sourceObservationAge(row.lineage) },
       { label: "Business identity scope", value: row.lineage?.identityScopeId ?? "Legacy identity scope" },
@@ -1185,7 +1190,7 @@ function buildReconciliationExceptionUrgency(row: ReconciliationBreakRowViewMode
 
   if (active) {
     const trustGaps: string[] = [];
-    if (!row.assignedTo?.trim()) {
+    if (!row.assignedTo?.trim() && !row.assigneeId?.trim() && !row.team?.trim()) {
       trustGaps.push("assign owner");
     }
     if ((row.evidenceCount ?? 0) === 0) {

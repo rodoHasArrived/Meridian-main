@@ -169,6 +169,12 @@ public sealed record FundReconciliationBreakQueueRow(
     string SignOffChecklist = "Resolution, evidence, and dual-control sign-off required")
 {
     public ReconciliationBreakLineageDto? Lineage { get; init; }
+    public IReadOnlyList<ReconciliationPermittedCommandDto>? PermittedCommands { get; init; }
+    public bool HasLinkedAdjustment { get; init; }
+
+    // Older hosts omit this projection. When present, the authenticated server decision wins.
+    public bool Allows(string action) => PermittedCommands is null ||
+        PermittedCommands.Any(command => command.Action == action && command.Enabled);
 
     /// <summary>Case version the operator is looking at; sent with resolve and dismiss so a stale view conflicts.</summary>
     public long Version { get; init; }

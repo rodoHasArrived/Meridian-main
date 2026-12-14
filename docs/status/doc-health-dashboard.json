@@ -1,11 +1,11 @@
 {
-  "total_files": 1182,
-  "orphaned_count": 347,
+  "total_files": 1185,
+  "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:023fa56ee6439019398410ea3ce91665a29987d0d4ee5598cae73d84ba5141d9",
+  "signal_digest": "sha256:f596f06663e8fac49d6904333331c83101243f0e08aacf0d1091de222c3c2657",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -307,6 +307,7 @@
     "docs/docfx/api/index.md",
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
+    "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
@@ -2203,6 +2204,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/provider-simulation-certification.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/README.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3142,6 +3150,13 @@
     },
     {
       "path": "docs/engineering/plans/security-master-review-2026-12-13.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/security-master-review-2026-12-14.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -6117,6 +6132,13 @@
     },
     {
       "path": "docs/testing/evidence/wal-checksum-2026-10-07/third-party-notices/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/testing/finnhub-corporate-action-coverage.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

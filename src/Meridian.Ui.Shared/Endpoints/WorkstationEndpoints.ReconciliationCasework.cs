@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Contracts.Workstation;
+using Meridian.Identity;
+using Meridian.Identity.Auth;
 using Meridian.Strategies.Services;
 using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Services;
@@ -12,18 +14,28 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 public static partial class WorkstationEndpoints
 {
+    private static IReadOnlyList<string> ReconciliationAssignmentOperators(
+        HttpContext context, ReconciliationBreakQueueScope scope)
+        => context.RequestServices.GetService<UserProfileRegistry>()?.GetCompanyOperators(
+            scope.CompanyId, UserPermission.AdminMaintenance | UserPermission.ManageDirectLending | UserPermission.ModifySecurityMaster) ?? [];
+
     private static ReconciliationBreakQueueItem ProjectCaseCommandAvailability(
         ReconciliationBreakQueueItem item,
         HttpContext context)
-        => item with
+    {
+        var identified = TryResolveCurrentUser(context, out var actor);
+        var statement = string.Equals(item.SourceType, "statement", StringComparison.OrdinalIgnoreCase);
+        return item with
         {
+            Measures = item.Measures?.Select(measure => measure.WithComparisonBasis(statement)).ToArray(),
             PermittedCommands = FileReconciliationBreakQueueRepository.GetPermittedCommands(
                 item,
-                ResolveCurrentActor(context),
-                CanMutateReconciliationBreakQueue(context),
+                actor,
+                identified && CanMutateReconciliationBreakQueue(context),
                 EndpointAuthorization.DeriveActionOriginFromPrincipal(context) == OperationsActionOriginDto.HumanOperator,
                 HasGovernedWorkflowReopenPermission(context))
         };
+    }
 
     private static async Task<IResult> ApplyReconciliationCaseworkEndpointAsync(
         string breakId,
@@ -49,6 +61,14 @@ public static partial class WorkstationEndpoints
         if (!TryResolveCurrentUser(context, out var currentUser))
         {
             return Results.Unauthorized();
+        }
+
+        if (request.Action == ReconciliationCaseworkAction.Assign && request.Handoff is not null &&
+            !string.IsNullOrWhiteSpace(request.Assignee) &&
+            !string.Equals(request.Assignee.Trim(), currentUser, StringComparison.Ordinal) &&
+            !ReconciliationAssignmentOperators(context, queueScope).Contains(request.Assignee.Trim(), StringComparer.Ordinal))
+        {
+            return Results.BadRequest(new { error = "Select an active operator in this company or route to a team." });
         }
 
         var casework = context.RequestServices.GetService<IStatementReconciliationCaseworkHandoffService>();
@@ -77,14 +97,16 @@ public static partial class WorkstationEndpoints
             ApprovalReference = NormalizeOptional(request.ApprovalReference)
         };
         if (ClaimsCorrection(trusted.Action) &&
-            await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted).ConfigureAwait(false) is { } adjustmentBlocker)
+            await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted,
+                trusted.Action == ReconciliationCaseworkAction.Resolve ? trusted.ResolutionCode : null,
+                checkPostingEvidence: trusted.Action is ReconciliationCaseworkAction.Resolve or ReconciliationCaseworkAction.SignOff).ConfigureAwait(false) is { } adjustmentBlocker)
         {
             return ApiProblemDetails.Conflict(context, adjustmentBlocker);
         }
         try
         {
             var transition = await casework.ApplyAsync(queueScope, trusted, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(ToReconciliationCaseworkOperationResult(transition), jsonOptions);
+            return Results.Json(ToReconciliationCaseworkOperationResult(transition, context), jsonOptions);
         }
         catch (StatementReconciliationCaseworkHandoffException exception)
         {
@@ -149,14 +171,16 @@ public static partial class WorkstationEndpoints
             ApprovalReference = NormalizeOptional(request.ApprovalReference)
         };
         if (ClaimsCorrection(trusted.Action) &&
-            await FindAdjustmentResolutionBlockerAsync(context, queueScope, trusted.BreakIds, context.RequestAborted).ConfigureAwait(false) is { } adjustmentBlocker)
+            await FindAdjustmentResolutionBlockerAsync(context, queueScope, trusted.BreakIds, context.RequestAborted,
+                trusted.Action == ReconciliationCaseworkAction.Resolve ? trusted.ResolutionCode : null,
+                checkPostingEvidence: trusted.Action is ReconciliationCaseworkAction.Resolve or ReconciliationCaseworkAction.SignOff).ConfigureAwait(false) is { } adjustmentBlocker)
         {
             return ApiProblemDetails.Conflict(context, adjustmentBlocker);
         }
         try
         {
             var result = await casework.ApplyBulkAsync(queueScope, trusted, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(result, jsonOptions);
+            return Results.Json(ProjectBulkAvailability(result, context), jsonOptions);
         }
         catch (StatementReconciliationCaseworkHandoffException exception)
         {
@@ -167,11 +191,19 @@ public static partial class WorkstationEndpoints
         }
     }
 
+    private static ReconciliationBulkCaseworkResult ProjectBulkAvailability(
+        ReconciliationBulkCaseworkResult result, HttpContext context)
+        => result with
+        {
+            Results = result.Results.Select(row => row.Item is null ? row
+                : row with { Item = ProjectCaseCommandAvailability(row.Item, context) }).ToArray()
+        };
+
     private static ReconciliationCaseworkOperationResult ToReconciliationCaseworkOperationResult(
-        ReconciliationBreakQueueTransitionResult transition)
+        ReconciliationBreakQueueTransitionResult transition, HttpContext context)
         => new(
             transition.Status.ToString(),
-            transition.Item,
+            transition.Item is null ? null : ProjectCaseCommandAvailability(transition.Item, context),
             transition.Outcome,
             transition.Error,
             transition.ErrorCode.ToString(),

@@ -50,7 +50,7 @@ public sealed partial class SecurityMasterAmortizationLedgerBridge
                 continue;
             }
             if (row.RowVersion != SecurityCashFlowScheduleRowCodec.CurrentVersion
-                || !SecurityCashFlowScheduleRowCodec.TryValidateInterestSegments(row, out _))
+                || !SecurityCashFlowRowValidation.TryValidateInterestSegments(row, out _))
                 throw new InvalidOperationException("Interest principal segment evidence is inconsistent; pool accrual is blocked.");
         }
 

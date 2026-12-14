@@ -313,7 +313,7 @@ public sealed partial class FundLedgerViewModel
         }
     }
 
-    /// <summary>Evidence reference for the chosen resolution code, such as <c>journal:JE-1042</c>.</summary>
+    /// <summary>Supporting reference for the chosen resolution code.</summary>
     public string ReconciliationEvidenceText
     {
         get => ReconciliationSection.EvidenceText;
@@ -335,6 +335,10 @@ public sealed partial class FundLedgerViewModel
                 return "Resolution codes are unavailable from the server; resolve stays disabled until they load. Dismiss is still available.";
             if (string.IsNullOrWhiteSpace(SelectedReconciliationRootCauseCode) || string.IsNullOrWhiteSpace(SelectedReconciliationResolutionCode))
                 return "Choose a root cause and a resolution code to resolve. Dismiss records a false positive and needs only a note.";
+            if (IsAdjustmentDecision)
+                return SelectedBreakQueueItem?.HasLinkedAdjustment == true
+                    ? "The server will verify the linked posting before resolution."
+                    : "Link a posted journal through browser casework or retain a ledger event before resolving this adjustment.";
             var prefixes = RequiredEvidencePrefixes();
             if (prefixes.Count > 0 && !HasRequiredResolutionEvidence())
                 return $"{SelectedReconciliationResolutionCode} needs an evidence reference starting with {string.Join(" or ", prefixes)}.";
@@ -512,13 +516,13 @@ public sealed partial class FundLedgerViewModel
         ReconciliationSection.SelectedQueueView == FundReconciliationQueueView.BreakQueue;
 
     public bool CanStartReviewSelectedBreak =>
-        SupportsSelectedBreakActions &&
+        SupportsSelectedBreakActions && SelectedBreakQueueItem?.Allows("TransitionStatus") == true &&
         SelectedBreakQueueItem?.Status == ReconciliationBreakQueueStatus.Open &&
         !_isReconciliationActionInFlight &&
         !string.IsNullOrWhiteSpace(ReconciliationOperatorText);
 
     public bool CanResolveSelectedBreak =>
-        CanSubmitSelectedBreakDisposition &&
+        CanSubmitSelectedBreakDisposition && SelectedBreakQueueItem?.Allows("Resolve") == true &&
         HasReconciliationResolutionDecision;
 
     private bool CanSubmitSelectedBreakDisposition =>
@@ -533,7 +537,7 @@ public sealed partial class FundLedgerViewModel
         ReconciliationSourceDataRows.Count > 0;
 
     public bool CanMatchSelectedReconciliationItems =>
-        SupportsSelectedBreakActions &&
+        SupportsSelectedBreakActions && SelectedBreakQueueItem?.Allows("Resolve") == true &&
         SelectedBreakQueueItem?.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview &&
         !_isReconciliationActionInFlight &&
         !string.IsNullOrWhiteSpace(ReconciliationOperatorText) &&
@@ -543,7 +547,7 @@ public sealed partial class FundLedgerViewModel
 
     // Dismiss records the server's DismissedFalsePositive root cause and resolution, so it needs no
     // taxonomy choice and no independent approval: an operator and a note are enough.
-    public bool CanDismissSelectedBreak => CanSubmitSelectedBreakDisposition;
+    public bool CanDismissSelectedBreak => CanSubmitSelectedBreakDisposition && SelectedBreakQueueItem?.Allows("Dismiss") == true;
 
     public bool CanOpenSelectedReconciliationAccountWorkflow =>
         _currentReconciliationDetail?.SourceType == FundReconciliationSourceType.AccountRun &&
@@ -1325,9 +1329,13 @@ public sealed partial class FundLedgerViewModel
             .FirstOrDefault(option => string.Equals(option.Code, SelectedReconciliationResolutionCode, StringComparison.OrdinalIgnoreCase))
             ?.RequiredEvidencePrefixes ?? [];
 
-    // Mirrors the server rule: a code with evidence prefixes needs one of them in the evidence or the note.
+    private bool IsAdjustmentDecision =>
+        Meridian.Strategies.Services.ReconciliationBreakAdjustmentService.IsLedgerAdjustment(SelectedReconciliationResolutionCode);
+
     private bool HasRequiredResolutionEvidence()
     {
+        if (IsAdjustmentDecision)
+            return SelectedBreakQueueItem?.HasLinkedAdjustment == true;
         var prefixes = RequiredEvidencePrefixes();
         return prefixes.Count == 0 || prefixes.Any(prefix =>
             ReconciliationEvidenceText.Contains(prefix, StringComparison.OrdinalIgnoreCase) ||

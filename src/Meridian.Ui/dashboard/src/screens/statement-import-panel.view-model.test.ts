@@ -130,6 +130,7 @@ const fixtureCommitResult: StatementImportCommitResult = {
 
 function makeServices(overrides: Partial<StatementImportPanelServices> = {}): StatementImportPanelServices {
   return {
+    getAccounts: vi.fn(async () => [{ accountId: "FUND-A", accountCode: "A-100", institution: "Interactive Brokers" }]),
     getConnectors: vi.fn(async () => fixtureConnectors),
     listMappingProfiles: vi.fn(async () => fixtureProfiles),
     upsertMappingProfile: vi.fn(async (profile: StatementMappingProfile) => profile),

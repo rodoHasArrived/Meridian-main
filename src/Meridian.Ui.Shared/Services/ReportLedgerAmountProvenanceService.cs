@@ -87,29 +87,27 @@ public sealed partial class ReportLedgerAmountProvenanceService(
         var accountingAttestations = new List<AccountingPreparerAttestationDisclosureDto>();
         var passportSources = new List<AmountPassportRecordDto>();
         var staleSupport = false;
-        var contributingJournals = IndexContributingJournals(population.Journals, amount.LedgerEntryIds);
+        var contributingJournals = IndexContributingJournals(population.Journals, amount.LedgerEntryIds, scope, ct);
         var journalEntryIds = amount.JournalEntryIds.ToHashSet();
         foreach (var entryId in amount.LedgerEntryIds)
         {
             if (!contributingJournals.TryGetValue(entryId, out var match) || match.Count != 1
-                || !journalEntryIds.Contains(match.Record.Entry.JournalEntryId))
+                || !journalEntryIds.Contains(match.Posting.Record.Entry.JournalEntryId))
             {
                 warnings.Add("A contributing journal or line is missing or ambiguous in the retained report population.");
                 continue;
             }
-            var record = match.Record;
-            var line = record.Entry.Lines.Single(item => item.EntryId == entryId);
-            var postedSubject = $"{record.Entry.JournalEntryId:D}:{line.EntryId:D}:{(line.Debit > 0m ? "debit" : "credit")}";
-            // Historical balances may legitimately include earlier periods in the same book.
-            // Their source association must retain the journal's own period, never the report period.
-            var lineScope = scope with { PeriodId = record.PeriodId };
+            var posting = match.Posting;
+            var line = posting.Line;
+            var postedSubject = posting.SubjectId;
+            var lineScope = posting.Scope;
             if (passport is not null)
                 passportSources.Add(new("journal-line", postedSubject, $"Contributing {line.Account.Name} posting",
-                    Passport: AmountPassportFacts.PostedReference(record, line, lineScope, amount.Currency).Identity));
+                    Passport: AmountPassportFacts.PostedReference(posting.Record, line, lineScope, amount.Currency).Identity));
             // Classify the exact frozen record before source readiness can withhold its routes.
             // A report-level approval cannot cure an upstream preparer-only accounting decision.
-            accountingAttestations.AddRange(AccountingPreparerAttestationDisclosure.Read(record, lineScope) ?? []);
-            var proof = await postedAmounts.GetRetainedPacketAsync(postedSubject, lineScope, record, amount.Currency, ct)
+            accountingAttestations.AddRange(posting.Attestations ?? []);
+            var proof = await postedAmounts.GetRetainedPacketAsync(posting, amount.Currency, ct)
                 .ConfigureAwait(false);
             var verified = proof?.LedgerAmount;
             staleSupport |= verified?.RetainedSupportStale == true;
@@ -175,25 +173,23 @@ public sealed partial class ReportLedgerAmountProvenanceService(
     /// journals hold it, read in one pass over the population. A count other than one is missing
     /// or ambiguous support, exactly as a per-line scan of every journal would find it.
     /// </summary>
-    internal static Dictionary<Guid, (LedgerJournalEntryRecord Record, int Count)> IndexContributingJournals(
-        IReadOnlyList<LedgerJournalEntryRecord> journals, IReadOnlyList<Guid> entryIds)
+    internal static Dictionary<Guid, (RetainedJournalLine Posting, int Count)> IndexContributingJournals(
+        IReadOnlyList<LedgerJournalEntryRecord> journals, IReadOnlyList<Guid> entryIds,
+        LedgerAmountScopeDto scope, CancellationToken ct)
     {
-        var index = new Dictionary<Guid, (LedgerJournalEntryRecord Record, int Count)>(entryIds.Count);
+        var index = new Dictionary<Guid, (RetainedJournalLine Posting, int Count)>(entryIds.Count);
         if (entryIds.Count == 0)
             return index;
         var requested = entryIds.ToHashSet();
-        var seenInRecord = new HashSet<Guid>();
         foreach (var record in journals)
         {
-            seenInRecord.Clear();
-            foreach (var line in record.Entry.Lines)
+            foreach (var posting in RetainedJournalLine.Select(record, scope, requested, ct, useJournalPeriod: true))
             {
-                // A record counts once per line id, however many of its lines carry that id.
-                if (!requested.Contains(line.EntryId) || !seenInRecord.Add(line.EntryId))
-                    continue;
-                index[line.EntryId] = index.TryGetValue(line.EntryId, out var existing)
-                    ? (existing.Record, existing.Count + 1)
-                    : (record, 1);
+                // JournalEntry enforces uniqueness within a journal. Preserve ambiguity across journals.
+                var id = posting.Line.EntryId;
+                index[id] = index.TryGetValue(id, out var existing)
+                    ? (existing.Posting, existing.Count + 1)
+                    : (posting, 1);
             }
         }
         return index;

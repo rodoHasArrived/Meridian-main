@@ -26,12 +26,51 @@ public sealed record ExecutionPortfolioSnapshot(
     DateTimeOffset AsOf);
 
 /// <summary>Gateway health summary.</summary>
+/// <param name="IsAvailable">
+/// A gateway is configured and answered this read. It does not say the broker is reachable; read
+/// <paramref name="IsConnected"/> for that.
+/// </param>
+/// <param name="IsConnected">
+/// The routed broker gateway's own report of its connection. Null when orders are filled in
+/// process and there is no broker connection to report.
+/// </param>
+/// <param name="ConnectionDetail">Operator-facing explanation of the connection state.</param>
 public sealed record ExecutionGatewayHealth(
     string BrokerName,
     string Mode,
     bool IsAvailable,
     DateTimeOffset AsOf,
-    string? SelectedGatewayId = null);
+    string? SelectedGatewayId = null,
+    bool? IsConnected = null,
+    string? ConnectionDetail = null)
+{
+    /// <summary>
+    /// Builds the summary from the read-only view and the gateway orders are actually routed
+    /// through, so the connection state reported is the one order submission depends on.
+    /// </summary>
+    public static ExecutionGatewayHealth From(IOrderGateway view, IExecutionGateway? routed, DateTimeOffset asOf)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        var (isConnected, detail) = routed switch
+        {
+            IBrokerageGateway brokerage when brokerage.IsConnected =>
+                ((bool?)true, $"{brokerage.BrokerDisplayName} reports a live connection."),
+            IBrokerageGateway brokerage =>
+                ((bool?)false, $"{brokerage.BrokerDisplayName} is not connected. Orders routed to it are refused until it connects."),
+            null => ((bool?)null, "No routed gateway reports a connection state."),
+            _ => ((bool?)null, "Orders are filled in process by the paper gateway; there is no broker connection.")
+        };
+
+        return new ExecutionGatewayHealth(
+            BrokerName: view.BrokerName,
+            Mode: view.Mode.ToString(),
+            IsAvailable: true,
+            AsOf: asOf,
+            SelectedGatewayId: routed?.GatewayId,
+            IsConnected: isConnected,
+            ConnectionDetail: detail);
+    }
+}
 
 /// <summary>
 /// The order terms the active gateway declares it accepts. This is the adapter's own statement of
