@@ -269,8 +269,8 @@ public sealed partial class ExecutionJournal
                 || report.LotMultiplier is not (null or 1m) || report.LotUnitKind is not (null or SecurityLotUnitKind.Shares)
                 || report.AccruedInterestPer100 is not null || report.Legs is { Count: > 0 }
                 || report.AssetClass is { Length: > 0 } asset
-                    && !asset.Equals("us_equity", StringComparison.OrdinalIgnoreCase)
-                    && !asset.Equals("equity", StringComparison.OrdinalIgnoreCase)
+                    && !ProviderAssetClassCodeCatalog.IsCodeIgnoreCase(asset, SecurityAssetClassNames.Equity,
+                        ProviderAssetClassCodeProviders.Alpaca, ProviderAssetClassCodeProviders.Meridian)
                     && !asset.Equals(ExecutionReportingAssetClasses.UsdUsEquity, StringComparison.OrdinalIgnoreCase)))
                 return false;
             var id = entry.Report?.SecurityId ?? entry.State?.SecurityId;

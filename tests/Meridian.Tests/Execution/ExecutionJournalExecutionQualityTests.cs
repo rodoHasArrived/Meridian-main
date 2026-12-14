@@ -392,6 +392,19 @@ public sealed class ExecutionJournalExecutionQualityTests
     }
 
     [Theory]
+    [InlineData("US_EQUITY")]
+    [InlineData("equity")]
+    public async Task EquityDispatch_RecognizedReportCodesPreserveThePriceAndCostBasis(string assetClass)
+    {
+        await using var journal = new ExecutionJournal(Root());
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 1m, 100m, "trend");
+        await FillAsync(journal, "buy", OrderSide.Buy, 1m, 101m, 0m, 1, slippage: .25m, assetClass: assetClass);
+        var row = (await journal.ExecutionQualityAsync(Account, scope: Scope)).Orders.Single();
+        row.Cost!.TotalCost.Should().Be(1.25m);
+        (await journal.SummaryAsync(Account, scope: Scope)).NetFillCashFlow.Should().Be(-101.25m);
+    }
+
+    [Theory]
     [InlineData(100, "us_equity")]
     [InlineData(1, "us_option")]
     public async Task EquityDispatch_WithContradictoryBookedTerms_WithholdsBothMeasurements(int multiplier, string assetClass)
