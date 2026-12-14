@@ -110,7 +110,10 @@ for untrusted code or a way to distinguish concurrent user edits.
 ## Separate generation from the privileged writer
 
 `generated-repair.yml` prepares evidence without a write credential or persisted checkout
-credentials. Its `pull_request_target` event can run despite merge conflicts. An eligible
+credentials. It starts from a failed Meridian CI pull-request run (`workflow_run`) or a
+default-branch dispatch; the `pull_request_target` trigger was removed because GitHub blocks it
+by default in public repositories from 2026-12-02, and main-advance refresh dispatches every
+stale open PR, including conflicted ones. An eligible
 same-repository request with the repository App variable configured asks the publisher to dispatch
 generation on the default branch; forks and requests without that variable generate artifact-only
 candidates. The publisher never writes a target-event candidate. Version 2 run metadata records
