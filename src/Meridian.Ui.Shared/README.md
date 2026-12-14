@@ -6,10 +6,16 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui.Shared
+
+The account-scoped execution journal quality GET accepts an optional exact `runId` and
+a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
+apply before retrieving fills. The response separates quote coverage from complete cost
+coverage. The summary GET includes the FIFO cash reconciliation when supported.
+See [execution workflows](../../docs/engineering/execution-workflows.md#execution-quality).
 
 Retention diagnostics use the strategy-run store to enumerate retained backtests. A compatibility
 repository that cannot attest complete history can report known dependencies but cannot establish
@@ -41,6 +47,19 @@ See [the methodology](../../docs/domain/financial-arrangement-builder.md#account
 The strategy run diff compares retained position quantities, average cost bases and the
 realized and unrealized components of P&L. Ambiguous matches carry the original observations
 and a reason. The comparison uses the run-read scope for both inputs.
+
+Plaid balance synchronization admits the linked population before recording snapshots: every linked
+account must have exactly one current balance, a retained account/entity match, and matching currency.
+Retained Plaid account IDs must also be unique under the balance lookup's case-insensitive matching.
+Missing current cash remains unavailable even when available funds are reported; available and current
+balances have different meanings. Missing, duplicate, or inconsistent observations reject the response
+before snapshot writes. A numeric current balance of zero remains valid. This validation does not make
+unrelated storage failures transactional. The behavior applies to both workstation surfaces.
+
+Sample journal seeding reports a specific warning about an unresolved accounting mutation when a
+draft has pending recovery. It skips that draft under the existing mutation lease and leaves
+the retained operator draft and recovery intent unchanged. Other seeding failures retain
+generic warnings without exposing exception details.
 
 The existing posted-period comparison endpoint accepts `explainAccountKey` and
 `expectedPopulationHash` together to explain a selected account over the same stable journal

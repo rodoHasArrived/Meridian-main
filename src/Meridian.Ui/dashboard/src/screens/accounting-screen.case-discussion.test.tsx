@@ -17,6 +17,34 @@ async function open() {
   await screen.findByText("No retained comments.");
 }
 
+it("routes to just a team and requires an explicit destination", async () => {
+  const api = services();
+  vi.mocked(api.read).mockResolvedValue({ ...item(), assignmentOperators: ["trader"],
+    permittedCommands: [{ action: "Assign", enabled: true, disabledReason: null }] });
+  render(<ReconciliationCaseDiscussion breakId="case-a" services={api} />);
+  await open();
+  fireEvent.change(screen.getByLabelText("Assignment reason"), { target: { value: "Settlement query" } });
+  expect(screen.getByRole("button", { name: "Assign case" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Team"), { target: { value: "Trading Ops" } });
+  fireEvent.click(screen.getByRole("button", { name: "Assign case" }));
+  await screen.findByText("Assignment retained in case history.");
+  expect(api.assign).toHaveBeenCalledWith(expect.objectContaining({
+    action: "Assign", assignee: null, expectedVersion: 3, handoff: { team: "Trading Ops", comment: null, followUpDueDate: null }
+  }));
+});
+
+it("shows the server restriction and prevents assignment or comments on a read-only case", async () => {
+  const api = services();
+  vi.mocked(api.read).mockResolvedValue({ ...item(),
+    permittedCommands: [{ action: "Assign", enabled: false, disabledReason: "Requires operations permission." }] });
+  render(<ReconciliationCaseDiscussion breakId="case-a" services={api} />);
+  await open();
+  expect(screen.getByText("Requires operations permission.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Comment")).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Assign case" })).not.toBeInTheDocument();
+  expect(api.assign).not.toHaveBeenCalled();
+});
+
 it("submits retained case version and explicit mention IDs without resolving the case", async () => {
   const api = services(); const updated = vi.fn();
   render(<ReconciliationCaseDiscussion breakId="case-a" services={api} onUpdated={updated} />);

@@ -120,7 +120,7 @@ export function BreakLifecyclePanel({ item, onUpdated, operatorId, commandMemory
   services?: BreakLifecycleServices;
 }) {
   const id = useId();
-  const model = buildBreakLifecycleModel(item);
+  const model = buildBreakLifecycleModel(item, operatorId);
   const recoveryKey = operatorId && item.tenantId && item.companyId
     ? `meridian:reconciliation:decision:${JSON.stringify([operatorId, item.tenantId, item.companyId, item.breakId])}`
     : null;
@@ -274,7 +274,13 @@ export function BreakLifecyclePanel({ item, onUpdated, operatorId, commandMemory
   }
 
   function decisionReady(action: BreakLifecycleAction): { ready: boolean; reason: string | null } {
+    const latest = lifecycle.actions.find((entry) => entry.id === action.id);
+    if (!latest?.enabled) return { ready: false, reason: latest?.disabledReason ?? "This decision is unavailable." };
+    if (action.id === "signOff" && operatorId && operatorId.toLowerCase() === item.resolvedBy?.toLowerCase() && !reason.trim())
+      return { ready: false, reason: "Give a reason for the privileged sign-off override." };
     if (action.id === "waive" || action.id === "supersede") {
+      if (operatorId && operatorId.trim().toLowerCase() === approver.trim().toLowerCase())
+        return { ready: false, reason: "You cannot approve your own decision." };
       if (!reason.trim()) return { ready: false, reason: "Give a reason for the disposition." };
       if (evidenceLinks.length === 0) return { ready: false, reason: "Add at least one evidence link." };
       if (!approver.trim() || !approvalReference.trim()) return { ready: false, reason: "Name the approver and the approval reference." };
@@ -352,6 +358,9 @@ export function BreakLifecyclePanel({ item, onUpdated, operatorId, commandMemory
           ))}
         </div>
       </div>
+
+      {lifecycle.actions.filter((entry) => entry.id === "signOff" && entry.disabledReason && item.lifecycleState === "Resolved")
+        .map((entry) => <p key={entry.id} className="text-xs text-muted-foreground">{entry.disabledReason}</p>)}
 
       {activeAction && readiness ? (
         <form
