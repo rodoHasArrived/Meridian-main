@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+using System.Data.Common;
 
 namespace Meridian.Core.Config;
 
@@ -10,7 +10,7 @@ namespace Meridian.Core.Config;
 /// Masks API keys, secret keys, passwords, tokens, and other sensitive values
 /// while preserving enough information for debugging (first/last few characters).
 /// </remarks>
-public static partial class SensitiveValueMasker
+public static class SensitiveValueMasker
 {
     /// <summary>
     /// Default number of characters to show at the start of a masked value.
@@ -161,26 +161,29 @@ public static partial class SensitiveValueMasker
     }
 
     /// <summary>
-    /// Masks sensitive values in a connection string.
+    /// Returns a normalized connection string with sensitive values masked.
+    /// Unparseable input is redacted in full.
     /// </summary>
     public static string MaskConnectionString(string? connectionString)
     {
         if (string.IsNullOrEmpty(connectionString))
             return "[empty]";
 
-        // Common patterns to mask in connection strings
-        var result = connectionString;
+        try
+        {
+            // Parse quoted values and the final field even without a trailing semicolon.
+            var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+            foreach (var key in builder.Keys.Cast<string>().Where(IsSensitiveProperty).ToArray())
+            {
+                builder[key] = new string(MaskChar, key.Equals("AccountKey", StringComparison.OrdinalIgnoreCase) ? 16 : 8);
+            }
 
-        // Password=xxx; or Pwd=xxx;
-        result = PasswordRegex().Replace(result, "$1" + new string(MaskChar, 8) + ";");
-
-        // Secret=xxx;
-        result = SecretRegex().Replace(result, "$1" + new string(MaskChar, 8) + ";");
-
-        // AccountKey=xxx;
-        result = AccountKeyRegex().Replace(result, "$1" + new string(MaskChar, 16) + ";");
-
-        return result;
+            return builder.ConnectionString;
+        }
+        catch (ArgumentException)
+        {
+            return "[REDACTED]";
+        }
     }
 
     /// <summary>
@@ -229,13 +232,4 @@ public static partial class SensitiveValueMasker
 
         return result;
     }
-
-    [GeneratedRegex(@"(Password|Pwd)\s*=\s*[^;]+;", RegexOptions.IgnoreCase)]
-    private static partial Regex PasswordRegex();
-
-    [GeneratedRegex(@"(Secret)\s*=\s*[^;]+;", RegexOptions.IgnoreCase)]
-    private static partial Regex SecretRegex();
-
-    [GeneratedRegex(@"(AccountKey)\s*=\s*[^;]+;", RegexOptions.IgnoreCase)]
-    private static partial Regex AccountKeyRegex();
 }
