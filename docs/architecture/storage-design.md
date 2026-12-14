@@ -644,6 +644,14 @@ source and destination and the limitations; **Retrieve verified copy** is enable
 and the host's refusal (stale preview, occupied destination, altered archive) is shown with the
 refreshed assessment.
 
+Desktop: the WPF **Retention Assurance** page has a **Host market-data lifecycle** card with the same
+four views (disposition preview with a what-if period, archived market data with retrieval, and
+storage use by information class). It binds to `MarketDataLifecycleWorkspace` over
+`MarketDataLifecycleClient` in `Meridian.Ui.Services`, which read the same endpoints into the host's
+own records. A host that does not offer the services, a missing permission and an unreadable
+receipt log are each shown as such, never as an empty or verified result. Retrieval needs a preview
+of the selected archive and a reason, and sends the receipt id the preview showed.
+
 ### 2e. Storage Use by Information Class (Implemented)
 
 `StorageUsageReporter` lists file sizes under the storage root and every configured tier (including
