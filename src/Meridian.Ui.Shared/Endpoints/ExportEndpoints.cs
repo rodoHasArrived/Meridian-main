@@ -487,7 +487,6 @@ public static class ExportEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
 
-    private sealed record ExportPreviewRequest(string? ProfileId, string[]? Symbols, string[]? EventTypes, DateTime? StartDate, DateTime? EndDate, int? SampleSize);
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record QualityReportExportRequest(
         string? Format,

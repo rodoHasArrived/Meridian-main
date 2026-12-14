@@ -4,6 +4,8 @@ import {
   PageTrustProvider,
   selectWorstPageFreshness,
   usePageTrustRegistry,
+  usePageRefreshPhase,
+  type PageRefreshPhase,
   useReportPageFreshness,
   type PageTrustTone
 } from "@/lib/page-trust-context";
@@ -53,4 +55,26 @@ describe("page trust registry", () => {
   it("does nothing outside the shell", () => {
     expect(() => render(<Strip tone="review" value="Stale" />)).not.toThrow();
   });
+});
+
+function Panel({ phase }: { phase: PageRefreshPhase }) {
+  usePageRefreshPhase(phase);
+  return null;
+}
+
+it("withdraws panel refresh errors on recovery or navigation without changing observation freshness", () => {
+  function Workspace({ phases }: { phases: PageRefreshPhase[] }) {
+    const { registry, pageRefresh, pageFreshness } = usePageTrustRegistry();
+    return <PageTrustProvider registry={registry}>
+      <Strip tone="review" value="Stale" />
+      {phases.map(phase => <Panel key={phase} phase={phase} />)}
+      <output>{pageRefresh ?? "done"} · {pageFreshness?.value}</output>
+    </PageTrustProvider>;
+  }
+  const { rerender } = render(<Workspace phases={["partial", "failed", "refreshing"]} />);
+  expect(screen.getByText("failed · Stale")).toBeInTheDocument();
+  rerender(<Workspace phases={["partial"]} />);
+  expect(screen.getByText("partial · Stale")).toBeInTheDocument();
+  rerender(<Workspace phases={[]} />);
+  expect(screen.getByText("done · Stale")).toBeInTheDocument();
 });

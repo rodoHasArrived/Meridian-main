@@ -513,6 +513,50 @@ earlier runs keep their original projection. The comparison route reports which 
 quantitative attribution. Nothing in this workflow trades, transfers cash, posts journals or changes
 mandates or limits.
 
+### Find dedicated funding for a liability shortfall
+
+**Dedicated funding proposal** (below the asset-liability analysis) answers: *how much new money, invested
+in which Security Master bonds at the analysis start, would meet every payment in one currency on its
+date while keeping the reserve?* The methodology is `alm-dedication-v1`, routed at
+`POST /api/ledger/books/{book}/accounts/{account}/asset-liability-dedication`, with `GET` on the same
+route for retained proposals and `GET …/asset-liability-dedication/{runId}` for one retained request
+and result.
+
+- **Inputs.** The same liability profile shape as the analysis, the `currency` to fund, settled opening
+  cash rows (one per currency, optional `minimumReserve`), up to 200 `candidates` (`securityId`, an
+  optional stated `cleanPricePer100` and an optional `maxFace`), the horizon end, whether to count
+  receipts from accepted holdings (`includeExistingHoldings`, default true), and optional hard limits:
+  `maxNewMoney` (the funding actually available), `maxPurchaseCost`, `maxIssuerCostShare` and
+  `maxSecurityCostShare` (fractions of total purchase cost) and `lotFace` (whole lots). New money that
+  is not invested is held as cash. Without `maxNewMoney`, every shortfall can therefore be funded, and
+  the other limits change the purchase mix rather than feasibility.
+- **Current ledger.** Opening cash plus existing receipts minus liability payments, end of day.
+  Deficits are carried rather than floored, so a later receipt cannot hide an earlier shortfall. For
+  example, 10,000 opening, January +20,000/−50,000 and February +80,000/−40,000 closes January at
+  −20,000 and February at +20,000; the January shortfall is reported.
+- **Candidate eligibility.** Each candidate is priced and scheduled by the shared bond model per 100
+  face (`TotalCash`, including accrued interest and fees). A candidate is excluded, with its reason
+  shown, when it is in another currency, has embedded exercise rights, relies on projected floating
+  receipts, has no price, pays nothing by the last liability, or (with an issuer limit) has no known
+  issuer.
+- **Solve.** The governed HiGHS cash-flow matching model buys at the analysis start from opening cash
+  plus new money and minimizes new money, then purchase cost. Existing receipts are committed flows.
+  Every timeline date must close at or above the reserve. Surplus earns nothing. Receipts after the
+  last liability are not credited. Each published proposal is re-verified as a decimal cash ledger.
+- **Outcomes.** `Proposed` (minimum new money, purchases, cost shares and the ledger with the proposal),
+  `AlreadyFunded` (nothing to buy), `Infeasible` and `Unavailable`. An unavailable liability amount, a
+  missing opening-cash row, an incomplete holdings population or an unresolved existing schedule makes
+  the proposal `Unavailable`; none is treated as zero. When limits conflict, the result is `Infeasible`
+  and nothing is proposed. Diagnostic re-solves report the unconstrained minimum new money and name
+  whether the cost ceiling or the concentration limits block funding. Their purchases are never
+  reported. When no candidate is eligible, the proposal is the largest current shortfall in new money
+  held as cash.
+- **Not modeled.** Currency conversion, credit default or downgrade, market impact, bid-offer and
+  liquidity of the proposed bonds, and reinvestment income.
+
+Proposals are retained under their run ID like analyses. A different request under a retained ID is
+refused. A proposal is analytical: it creates no order, holding, journal, transfer or mandate change.
+
 ## Adopt US GAAP income and coupon policies
 
 Adopt these separately on an owned US GAAP amortized-cost book. Example governed `RulesJson` sections:

@@ -3267,6 +3267,7 @@ describe("SettingsScreen", () => {
     const tradingLink = screen.getByRole("link", { name: "Open Trading workspace diagnostic service" });
 
     expect(tradingLink).toHaveAttribute("href", "/api/workstation/trading");
+    expect(tradingLink).not.toHaveTextContent("/api/workstation/trading");
     expect(within(tradingLink).getByText("Failed")).toBeInTheDocument();
     expect(within(tradingLink).getByText("Workspace data unavailable. Try again or open diagnostics.")).toBeInTheDocument();
   });

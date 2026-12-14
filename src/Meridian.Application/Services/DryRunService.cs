@@ -310,8 +310,12 @@ public sealed class DryRunService
         // Check basic internet connectivity
         try
         {
-            var response = await httpClient.GetAsync("https://api.github.com/", ct);
+            using var response = await httpClient.GetAsync("https://api.github.com/", ct);
             section.AddCheck("Internet Connectivity", true, "Connected", "");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
@@ -323,8 +327,12 @@ public sealed class DryRunService
         {
             try
             {
-                var response = await httpClient.GetAsync("https://data.alpaca.markets/v2/stocks/bars/latest?symbols=SPY", ct);
+                using var response = await httpClient.GetAsync("https://data.alpaca.markets/v2/stocks/bars/latest?symbols=SPY", ct);
                 section.AddCheck("Alpaca API", true, $"Reachable ({(int)response.StatusCode})", "");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -338,8 +346,12 @@ public sealed class DryRunService
         {
             try
             {
-                var response = await httpClient.GetAsync("https://stooq.com/", ct);
+                using var response = await httpClient.GetAsync("https://stooq.com/", ct);
                 section.AddCheck("Stooq (Backfill)", true, "Reachable", "");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
             }
             catch
             {
