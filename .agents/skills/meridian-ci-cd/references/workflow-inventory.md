@@ -57,7 +57,7 @@ on a trigger or purpose stated here.
 
 | Workflow | File |
 |---|---|
-| Generated Repair | `generated-repair.yml` (read-only `pull_request_target`) |
+| Generated Repair | `generated-repair.yml` (read-only; CI-signal `workflow_run` and default-branch dispatch) |
 | Generated Repair Publisher | `generated-repair-publish.yml` (App token, validated provenance) |
 
 ## Release and certification
