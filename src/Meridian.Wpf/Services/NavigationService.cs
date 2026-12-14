@@ -332,7 +332,10 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
                 "Navigation to a page switched off by a feature capability was refused.",
                 ("page", canonicalPageTag),
                 ("capability", switchedOff.CapabilityKey));
-            _frame?.Navigate(new Page { Content = CreateCapabilitySwitchedOffContent(canonicalPageTag, switchedOff) });
+            // A refused navigation must leave both the frame and its journal untouched.
+            _serviceProvider?.GetService<NotificationService>()?.ShowNotification(
+                $"{ShellNavigationCatalog.GetPageTitle(canonicalPageTag)} is switched off",
+                $"Turn on '{switchedOff.DisplayName}' in Settings > Capability toggles to open it.");
             return false;
         }
 

@@ -673,6 +673,14 @@ public sealed class NavigationServiceTests : IDisposable
                 .AddSingleton<Meridian.Wpf.Features.IFeatureCapabilityGate>(gate)
                 .BuildServiceProvider();
             service.SetServiceProvider(provider);
+            var current = frame.Content;
+            var journalCount = frame.BackStack.Cast<object>().Count();
+            service.NavigateTo("TradingHours").Should().BeFalse();
+            RunMatUiAutomationFacade.DrainDispatcher();
+            frame.Content.Should().BeSameAs(current);
+            frame.BackStack.Cast<object>().Count().Should().Be(journalCount);
+            service.GetCurrentPageTag().Should().Be("Settings");
+
             service.GoBack();
             RunMatUiAutomationFacade.DrainDispatcher();
             frame.Content.Should().BeSameAs(first);
@@ -686,13 +694,43 @@ public sealed class NavigationServiceTests : IDisposable
         });
     }
 
+    [Fact]
+    public void CommandPalette_FiltersSearchResultsAndRefreshesWhenSwitchChanges()
+    {
+        WpfTestThread.Run(() =>
+        {
+            var service = NavigationService.Instance;
+            var key = Meridian.Core.Config.FeatureCapabilityCatalog.TradingHoursKey;
+            var gate = new StubFeatureCapabilityGate(key);
+            using var provider = new ServiceCollection()
+                .AddSingleton<Meridian.Wpf.Features.IFeatureCapabilityGate>(gate)
+                .BuildServiceProvider();
+            service.SetServiceProvider(provider);
+            using var vm = new MainPageViewModel(service, Meridian.Ui.Services.Services.FixtureModeDetector.Instance);
+            vm.ShowCommandPaletteCommand.Execute(null);
+            vm.CommandPaletteQuery = "Trading hours";
+            vm.CommandPalettePages.Should().NotContain(page => page.PageTag == "TradingHours");
+
+            gate.Disabled = false;
+            gate.Publish(new Meridian.Core.Config.CapabilityChangedEvent(key, true));
+            RunMatUiAutomationFacade.DrainDispatcher();
+            vm.CommandPalettePages.Should().Contain(page => page.PageTag == "TradingHours");
+            gate.Disabled = true;
+            gate.Publish(new Meridian.Core.Config.CapabilityChangedEvent(key, false));
+            RunMatUiAutomationFacade.DrainDispatcher();
+            vm.CommandPalettePages.Should().NotContain(page => page.PageTag == "TradingHours");
+        });
+    }
+
     private sealed class StubFeatureCapabilityGate(string disabledKey) : Meridian.Wpf.Features.IFeatureCapabilityGate, IObservable<Meridian.Core.Config.CapabilityChangedEvent>
     {
         private readonly List<IObserver<Meridian.Core.Config.CapabilityChangedEvent>> _observers = [];
 
         public IObservable<Meridian.Core.Config.CapabilityChangedEvent> Changes => this;
 
-        public bool IsEnabled(string key) => !string.Equals(key, disabledKey, StringComparison.OrdinalIgnoreCase);
+        public bool Disabled { get; set; } = true;
+
+        public bool IsEnabled(string key) => !Disabled || !string.Equals(key, disabledKey, StringComparison.OrdinalIgnoreCase);
 
         public void SetEnabled(string key, bool enabled) => throw new NotSupportedException();
 

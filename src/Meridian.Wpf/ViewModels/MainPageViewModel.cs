@@ -541,7 +541,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
         get => _commandPalette.Query;
         set
         {
-            if (_commandPalette.SetQuery(value, CurrentWorkspace, _navigationService.GetRegisteredPages()))
+            if (_commandPalette.SetQuery(value, CurrentWorkspace, AvailablePalettePages()))
             {
                 RaiseCommandPalettePropertiesChanged();
             }
@@ -819,7 +819,12 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     }
 
     private void OnPageAvailabilityChanged(object? sender, EventArgs e)
-        => DispatchToUi(RefreshShellNavigation);
+        => DispatchToUi(() =>
+        {
+            RefreshShellNavigation();
+            RefreshCommandPalettePages();
+            RefreshRecentPages();
+        });
 
     private void OnDesktopShellPreferencesChanged(object? sender, DesktopShellPreferences preferences)
     {
@@ -992,9 +997,12 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
             : targetPageTag);
     }
 
+    private IEnumerable<string> AvailablePalettePages()
+        => _navigationService.GetRegisteredPages().Where(_navigationService.IsPageAvailable);
+
     private void ShowCommandPalette()
     {
-        _commandPalette.Show(CurrentWorkspace, _navigationService.GetRegisteredPages());
+        _commandPalette.Show(CurrentWorkspace, AvailablePalettePages());
         RaiseCommandPalettePropertiesChanged();
     }
 
@@ -1204,7 +1212,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
 
     private void RefreshCommandPalettePages()
     {
-        _commandPalette.Refresh(CurrentWorkspace, _navigationService.GetRegisteredPages());
+        _commandPalette.Refresh(CurrentWorkspace, AvailablePalettePages());
         RaiseCommandPalettePropertiesChanged();
     }
 
@@ -1212,7 +1220,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     {
         var recent = _navigationService.GetBreadcrumbs()
             .Select(entry => entry.PageTag)
-            .Where(pageTag => !string.IsNullOrWhiteSpace(pageTag))
+            .Where(pageTag => !string.IsNullOrWhiteSpace(pageTag) && _navigationService.IsPageAvailable(pageTag))
             .Where(pageTag => string.Equals(InferWorkspaceFromPage(pageTag), CurrentWorkspace, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(pageTag => !string.Equals(pageTag, CurrentPageTag, StringComparison.OrdinalIgnoreCase))
