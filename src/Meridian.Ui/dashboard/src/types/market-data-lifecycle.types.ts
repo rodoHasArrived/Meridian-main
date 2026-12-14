@@ -234,3 +234,46 @@ export interface MarketDataArchiveRetrievalResult {
   explanation: string;
   assessment: MarketDataArchiveRetrievalPreview;
 }
+
+export type StoredInformationClass =
+  | "MarketData"
+  | "FinancialAndOperationalRecords"
+  | "LifecycleEvidence"
+  | "WriteAheadLog"
+  | "SystemState"
+  | "Unclassified";
+
+export interface StorageUsageBucket {
+  name: string;
+  bytes: number;
+  files: number;
+}
+
+export interface StorageUsageClass {
+  informationClass: StoredInformationClass | string;
+  description: string;
+  bytes: number;
+  files: number;
+  contributors: StorageUsageBucket[];
+}
+
+export interface MarketDataUsage {
+  logicalPartitions: number;
+  multiTierPartitions: number;
+  additionalCopyBytes: number;
+  byTier: StorageUsageBucket[];
+  byEventType: StorageUsageBucket[];
+  byAge: StorageUsageBucket[];
+  multiTierExamples: string[];
+}
+
+/** `GET /api/storage/lifecycle/storage-usage`: read-only space by information class. */
+export interface StorageUsageReport {
+  measuredAtUtc: string;
+  totalBytes: number;
+  totalFiles: number;
+  truncated: boolean;
+  classes: StorageUsageClass[];
+  marketData: MarketDataUsage;
+  limitations: string[];
+}

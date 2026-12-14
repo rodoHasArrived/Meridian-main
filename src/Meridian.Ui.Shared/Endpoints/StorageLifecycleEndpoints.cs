@@ -294,6 +294,21 @@ public static class StorageLifecycleEndpoints
         .WithName("GetMarketDataArchiveRetrievals")
         .Produces(200).Produces(409).Produces(503)
         .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
+        // GET /api/storage/lifecycle/storage-usage — read-only: space used by each class of stored information
+        group.MapGet(UiApiRoutes.StorageLifecycleStorageUsage, async (HttpContext context, CancellationToken ct) =>
+        {
+            var options = context.RequestServices.GetService<StorageOptions>();
+            if (options is null)
+                return Unavailable();
+
+            var report = await new StorageUsageReporter(options).MeasureAsync(ct).ConfigureAwait(false);
+            return Results.Json(report, jsonOptions);
+        })
+        .WithName("GetStorageUsageByInformationClass")
+        .WithDescription("Read-only. Lists file sizes under the storage root and configured tiers and reports space by information class (market data, financial and operational records, lifecycle evidence, write-ahead logs, system state), market data by tier, event type and age, and partitions held in more than one tier.")
+        .Produces(200).Produces(503)
+        .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
     }
 
     /// <summary>

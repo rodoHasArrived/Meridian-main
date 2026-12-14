@@ -21,7 +21,8 @@ import type {
   MarketDataDispositionReceiptLog,
   MarketDataPreservationHold,
   MarketDataPreservationHoldRegister,
-  MarketDataPreservationHoldRequest
+  MarketDataPreservationHoldRequest,
+  StorageUsageReport
 } from "@/types/market-data-lifecycle.types";
 
 /** Market-data lifecycle: host preservation holds, the read-only disposition preview, and disposal receipts. */
@@ -32,7 +33,8 @@ export const STORAGE_LIFECYCLE_API_ENDPOINTS = {
   dispositionReceipts: UI_API_ROUTES.StorageLifecycleDispositionReceipts,
   archiveIntegrity: UI_API_ROUTES.StorageLifecycleArchiveIntegrity,
   archiveRetrievalPreview: UI_API_ROUTES.StorageLifecycleArchiveRetrievalPreview,
-  archiveRetrieval: UI_API_ROUTES.StorageLifecycleArchiveRetrieval
+  archiveRetrieval: UI_API_ROUTES.StorageLifecycleArchiveRetrieval,
+  storageUsage: UI_API_ROUTES.StorageLifecycleStorageUsage
 } as const;
 
 export function storageLifecycleHoldReleaseEndpoint(holdId: string): string {
@@ -96,4 +98,9 @@ export function retrieveMarketDataArchive(
   options: ApiRequestOptions = {}
 ): Promise<MarketDataArchiveRetrievalResult> {
   return apiPostJson<MarketDataArchiveRetrievalResult>(STORAGE_LIFECYCLE_API_ENDPOINTS.archiveRetrieval, request, options);
+}
+
+/** Read-only: space used by each class of stored information, and market data by tier, event type and age. */
+export function getStorageUsageByInformationClass(options: ApiRequestOptions = {}): Promise<StorageUsageReport> {
+  return apiGetJson<StorageUsageReport>(STORAGE_LIFECYCLE_API_ENDPOINTS.storageUsage, options);
 }

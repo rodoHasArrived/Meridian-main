@@ -11,7 +11,8 @@ import type {
   MarketDataDispositionPreview,
   MarketDataDispositionReceiptLog,
   MarketDataPreservationHold,
-  MarketDataPreservationHoldRegister
+  MarketDataPreservationHoldRegister,
+  StorageUsageReport
 } from "@/types/market-data-lifecycle.types";
 
 vi.mock("@/lib/api/market-data-lifecycle.api", () => ({
@@ -22,7 +23,8 @@ vi.mock("@/lib/api/market-data-lifecycle.api", () => ({
   getMarketDataDispositionReceipts: vi.fn(),
   getMarketDataArchiveIntegrity: vi.fn(),
   getMarketDataArchiveRetrievalPreview: vi.fn(),
-  retrieveMarketDataArchive: vi.fn()
+  retrieveMarketDataArchive: vi.fn(),
+  getStorageUsageByInformationClass: vi.fn()
 }));
 
 const api = vi.mocked(lifecycleApi);
@@ -138,11 +140,31 @@ const archiveReport: MarketDataArchiveIntegrityReport = {
   limitations: ["Read-only: archived files were opened and hashed; nothing was moved, deleted or changed."]
 };
 
+const usageReport: StorageUsageReport = {
+  measuredAtUtc: "2026-12-14T12:00:00Z",
+  totalBytes: 3072,
+  totalFiles: 3,
+  truncated: false,
+  classes: [
+    { informationClass: "MarketData", description: "Market-data partitions.", bytes: 2048, files: 2, contributors: [{ name: "hot", bytes: 2048, files: 2 }] },
+    { informationClass: "FinancialAndOperationalRecords", description: "Ledgers and other records.", bytes: 1024, files: 1, contributors: [{ name: "ledger", bytes: 1024, files: 1 }] }
+  ],
+  marketData: {
+    logicalPartitions: 1, multiTierPartitions: 1, additionalCopyBytes: 1024,
+    byTier: [{ name: "Hot", bytes: 1024, files: 1 }, { name: "Warm", bytes: 1024, files: 1 }],
+    byEventType: [{ name: "Trade", bytes: 2048, files: 2 }],
+    byAge: [{ name: "Under 7 days", bytes: 2048, files: 2 }],
+    multiTierExamples: ["GLD/Trade/2024-01-02.jsonl"]
+  },
+  limitations: ["Read-only: file sizes were listed; nothing was opened, moved or deleted."]
+};
+
 function primeReads(holds: MarketDataPreservationHold[] = [activeHold, releasedHold]) {
   api.getMarketDataDispositionPreview.mockResolvedValue(hostPreview);
   api.getMarketDataPreservationHolds.mockResolvedValue(register(holds));
   api.getMarketDataDispositionReceipts.mockResolvedValue(receiptLog);
   api.getMarketDataArchiveIntegrity.mockResolvedValue(archiveReport);
+  api.getStorageUsageByInformationClass.mockResolvedValue(usageReport);
 }
 
 function renderPanel() {
@@ -262,11 +284,13 @@ describe("MarketDataRetentionSafety", () => {
     api.getMarketDataPreservationHolds.mockRejectedValue(unavailable);
     api.getMarketDataDispositionReceipts.mockRejectedValue(unavailable);
     api.getMarketDataArchiveIntegrity.mockRejectedValue(unavailable);
+    api.getStorageUsageByInformationClass.mockRejectedValue(unavailable);
     renderPanel();
 
     expect(await screen.findByText("The disposition preview is not available on this host")).toBeInTheDocument();
     expect(screen.getByText("The hold register is not available on this host")).toBeInTheDocument();
     expect(screen.getByText("Archive checks are not available on this host")).toBeInTheDocument();
+    expect(await screen.findByText("Storage lifecycle services are not registered on this host.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Retention disposition summary")).not.toBeInTheDocument();
     expect(screen.queryByText(/No retention run has deleted/)).not.toBeInTheDocument();
     // Unavailable is not a failed read, so there is nothing to retry.
@@ -359,5 +383,19 @@ describe("MarketDataRetentionSafety", () => {
     expect(await screen.findByText("The archive record changed; nothing was retrieved")).toBeInTheDocument();
     expect(screen.getByText("Already in place")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retrieve verified copy" })).not.toBeInTheDocument();
+  });
+
+  it("measures storage use by information class, keeping financial records apart from market data", async () => {
+    primeReads();
+    renderPanel();
+
+    const classes = await screen.findByLabelText("Storage use by information class");
+    const rows = within(classes).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Market data");
+    expect(rows[0]).toHaveTextContent("66.7%");
+    expect(rows[1]).toHaveTextContent("Financial and operational records");
+    expect(screen.getByText(/1 partition is stored in more than one tier/)).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Partitions stored in more than one tier")).getByText("GLD/Trade/2024-01-02.jsonl")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Measure again" })).toBeInTheDocument();
   });
 });

@@ -546,6 +546,7 @@ Read-only and operator endpoints (`StorageLifecycleEndpoints`):
 | `GET /api/storage/lifecycle/archive-retrieval/preview?logicalPath=` | ViewDiagnostics or ManageStorage | Read-only; whether the latest verified archive of a partition can be copied back, and where (see 2d) |
 | `POST /api/storage/lifecycle/archive-retrieval` | ManageStorage | Copies the reviewed archive back (`logicalPath`, `expectedReceiptId`, `reason`); never overwrites, keeps the archive (see 2d) |
 | `GET /api/storage/lifecycle/archive-retrievals` | ViewDiagnostics or ManageStorage | Retrieval receipts and the ids of interrupted retrievals |
+| `GET /api/storage/lifecycle/storage-usage` | ViewDiagnostics or ManageStorage | Read-only; space by information class, market data by tier, event type and age, partitions in more than one tier (see 2e) |
 
 `POST /api/admin/retention/apply` (ManageStorage) runs the `RetentionEnforcement` task through this
 guard and reports what happened: `filesDeleted`, `bytesFreed`, `filesPreserved`, the execution id and
@@ -642,6 +643,28 @@ verified archive whose original is gone offers **Preview retrieval**. The previe
 source and destination and the limitations; **Retrieve verified copy** is enabled only with a reason,
 and the host's refusal (stale preview, occupied destination, altered archive) is shown with the
 refreshed assessment.
+
+### 2e. Storage Use by Information Class (Implemented)
+
+`StorageUsageReporter` lists file sizes under the storage root and every configured tier (including
+tiers outside the root) and groups them by what the files hold, decided by location:
+
+| Class | Where | Governed by |
+|---|---|---|
+| `MarketData` | JSONL (any compression) and Parquet outside system and record-store directories | Market-data retention, subject to holds and retained dependents |
+| `FinancialAndOperationalRecords` | `MarketDataRetentionScope.ProtectedTopLevelDirectories` (`ledger`, `execution`, `reconciliation`, `portfolios`, ...) | Their owning domains; never market-data retention |
+| `LifecycleEvidence` | `_lifecycle` (holds, receipts, working-set manifests) | Kept as evidence |
+| `WriteAheadLog` | `_wal`, `wal` | The storage pipeline |
+| `SystemState` | Other `_`/`.` directories (catalog, dedup, temp) | The storage pipeline |
+| `Unclassified` | Other files in the market-data area (sidecars, staging, locks) | — |
+
+Market data is also broken down by tier, event type and age since last write, with the number of
+logical partitions (`MarketDataStorageLocation.LogicalPath`) and the partitions held in more than one
+tier. Their extra copies are reported as additional copy bytes, not asserted equal (tier receipts and
+the archive integrity check say whether they are). Sizes are on-disk lengths, not decompressed sizes
+or allocated blocks; a measurement stops after 2,000,000 files and says its totals are lower bounds.
+The browser **Market-data retention safety** panel shows it as **Storage use by information class**.
+The older `GET /api/admin/storage/usage` (per top-level folder) is unchanged.
 
 ### 2b. Research Working Sets for Offline Research (Implemented)
 

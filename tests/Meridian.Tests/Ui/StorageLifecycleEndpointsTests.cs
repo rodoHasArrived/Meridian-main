@@ -185,6 +185,31 @@ public sealed class StorageLifecycleEndpointsTests : TempDirectoryTestBase
         log2.GetProperty("receipts")[0].GetProperty("actor").GetString().Should().Be("ops-lead");
     }
 
+    [Fact]
+    public async Task StorageUsage_IsReadOnly_AndSeparatesRecordsFromMarketData()
+    {
+        var market = Path.Combine(StorageRoot, "hot", "SPY", "Trade", "2024-01-02.jsonl");
+        var ledger = Path.Combine(StorageRoot, "ledger", "journal.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(market)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(ledger)!);
+        await File.WriteAllBytesAsync(market, new byte[64]);
+        await File.WriteAllBytesAsync(ledger, new byte[16]);
+        await using var app = await CreateAppAsync(UserPermission.ViewDiagnostics, actor: "viewer");
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(UiApiRoutes.StorageLifecycleStorageUsage);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var report = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        report.GetProperty("totalBytes").GetInt64().Should().Be(80);
+        var classes = report.GetProperty("classes").EnumerateArray()
+            .ToDictionary(static c => c.GetProperty("informationClass").GetString()!, static c => c.GetProperty("bytes").GetInt64());
+        classes["MarketData"].Should().Be(64);
+        classes["FinancialAndOperationalRecords"].Should().Be(16);
+        report.GetProperty("marketData").GetProperty("logicalPartitions").GetInt32().Should().Be(1);
+        File.Exists(market).Should().BeTrue();
+    }
+
     private string StorageRoot => Path.Combine(TestDataRoot, "data");
 
     private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string? actor)
