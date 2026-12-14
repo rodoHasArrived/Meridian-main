@@ -196,19 +196,6 @@ public interface ISecurityActualCashActivitySource
         CancellationToken ct = default);
 }
 
-public sealed class NullSecurityMasterAccountingEventSourceAdapter : ISecurityMasterAccountingEventSourceAdapter
-{
-    public Task<SecurityMasterAccountingEventRequest?> BuildRequestAsync(
-        StrategyRunDetail detail,
-        ReconciliationRunRequest request,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(detail);
-        ArgumentNullException.ThrowIfNull(request);
-        return Task.FromResult<SecurityMasterAccountingEventRequest?>(null);
-    }
-}
-
 /// <summary>Generates Security Master accounting projections and related validation issues for a reporting period.</summary>
 public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccountingEventService
 {

@@ -319,6 +319,10 @@ public sealed class DataGapAnalyzer
                 }
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch
         {
             // Ignore parsing errors
