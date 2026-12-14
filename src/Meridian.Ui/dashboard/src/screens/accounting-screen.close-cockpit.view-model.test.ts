@@ -834,7 +834,7 @@ describe("accounting-screen close-cockpit view model", () => {
       "/accounting/journal-entries",
       "/accounting/capital-accounts",
       "/accounting/ledger",
-      "/accounting/reconciliation",
+      "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=run-42%3Acash",
       "/accounting/exceptions",
       "/accounting/security-master",
       "/accounting/approvals",
@@ -854,7 +854,7 @@ describe("accounting-screen close-cockpit view model", () => {
       tone: "warning"
     });
     expect(state.actionRows.map((action) => action.href)).toEqual([
-      "/accounting/reconciliation",
+      "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=run-42%3Acash",
       "/accounting/journal-entries",
       "/accounting/approvals",
       "/reporting/evidence"
@@ -2639,7 +2639,7 @@ describe("accounting-screen close-cockpit view model", () => {
       expect.objectContaining({ id: "evidence-source-records", detail: "Missing: custodian activity file" })
     ]));
     expect(state.actionRows.map((action) => action.href)).toEqual([
-      "/accounting/reconciliation",
+      "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=run-42%3Acash",
       "/accounting/approvals",
       "/reporting/evidence"
     ]);
@@ -3144,14 +3144,14 @@ describe("accounting-screen close-cockpit view model", () => {
       evidenceLabel: "2 evidence links",
       actionLabel: "Resolve cash break before close report release.",
       impactLabel: "Blocks close report release",
-      href: "/accounting/reconciliation"
+      href: `/accounting/reconciliation?reconciliationBreak=cash-variance&workflowId=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa&fundAccountId=${commandCenter.fundAccountId}&recordScope=1&ledgerBookId=${commandCenter.ledgerBookId}&periodId=2026-06`
     }));
     expect(state.blockerRows[0].detail).toContain("Severity: Critical.");
     expect(state.blockerRows[0].detail).toContain("Blocker: ReportPack.");
     expect(state.actionRows[0]).toMatchObject({
       id: "break:cash-variance",
       label: "Resolve cash break before close report release.",
-      href: "/accounting/reconciliation"
+      href: `/accounting/reconciliation?reconciliationBreak=cash-variance&workflowId=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa&fundAccountId=${commandCenter.fundAccountId}&recordScope=1&ledgerBookId=${commandCenter.ledgerBookId}&periodId=2026-06`
     });
   });
   it("uses the complete shared decision and refuses an incomplete ready headline", () => {

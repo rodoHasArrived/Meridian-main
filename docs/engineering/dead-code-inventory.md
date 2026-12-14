@@ -177,6 +177,20 @@ Checked and kept, or left for an owner decision:
 | Package references in `Meridian.Wpf` (`Microsoft.Extensions.Http.Polly`, `Microsoft.Extensions.Logging.Debug`, `ZstdSharp.Port`) and in test projects (`Microsoft.AspNetCore.Mvc.Testing`, `System.Reactive`, `Npgsql`, `Microsoft.Extensions.TimeProvider.Testing`) | No use found by namespace search. | Candidates. The WPF ones need a Windows-validated change. |
 | Project references `Meridian.Documents` → `Meridian.Contracts`, `Meridian.Execution.Tests` → `Meridian.Domain` / `Meridian.Identity` / `Meridian.Reporting`, `Meridian.Storage.Tests` → `Meridian.Infrastructure` | No namespace use in the evaluated sources. | Candidates. Removing them changes the generated dependency graph and the project-reference architecture tests' inputs. |
 
+### 2026-12-14 second pass: duplicate implementations and forwarding wrappers
+
+Baseline `9e6cb407`. A search for compatibility wrappers, forwarding classes and duplicated type
+bodies across `src` and `tests`, with each consumer traced through `using` resolution, DI
+registration and open pull request diffs.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `src/Meridian.Ledger/CurrencyCodeCatalog.cs` | Static wrapper; all six members forwarded to `Meridian.Core.ReferenceData.CurrencyCodeCatalog`. Ten files resolved it through `using Meridian.Ledger;` while eleven others used Core directly. | Removed. The ten consumers now use the Core catalog. Behavior unchanged. |
+| `Meridian.Ui.Shared.Services.OmsIntegrationService` + `InMemoryOmsIntegrationApiHandler`, and `Meridian.Ui.Services.Services.Integrations.OmsIntegrationApiHandler` + `AddOmsIntegrationApiHandlers` | The internal Ui.Shared handler and the Ui.Services handler had identical bodies. `AddWorkstationSharedServices` registered the first and `UiServer` immediately replaced it with the second. | Consolidated into `src/Meridian.Ui.Shared/Services/OmsIntegrationApiHandler.cs`, registered once by `AddWorkstationSharedServices`. The type name keeps no `InMemory` prefix, so production composition is unchanged; AR8-27 still tracks durable storage. |
+| `Iso4217Currencies` (Contracts) vs `CurrencyCodeCatalog` (Core) | Two hand-maintained ISO lists had drifted: Security Master accepted the withdrawn `ANG` and `BGN` and missed `XAD`. | Retained both: they differ on purpose in case rules, historical codes and `GBX`. The Security Master list was corrected and `CurrencyCodeCatalogAgreementTests` now fails when they drift. |
+| `StrategyRunContinuityDetail` / `StrategyRunContinuityDto`, `OperatorInboxDto.WorkItems`, `LedgerAccountSummary.Debits` / `Credits`, `SequenceErrorStatistics.Retained*` | Documented compatibility aliases on public records. | Retain: serialized or public contracts, so not cleanup. |
+| `Meridian.Ui.Shared.Services.ConfigStore` wrapper | Thin wrapper around the Application `ConfigStore` that supplies the web default path. | Retain: it carries the web default; #4248 removed its unused extension. |
+
 ## Removal Rules
 
 - Remove only private members or unreachable branches after checking references, `nameof`, string
