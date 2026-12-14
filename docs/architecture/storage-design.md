@@ -624,8 +624,18 @@ the location its tier-transition receipt recorded as the source, as a verified c
 
 Limits: only partitions archived by tier migration with a retained receipt can be retrieved, and
 only into `.jsonl` or gzip JSONL. A verified retrieval shows the data is what was archived, not that
-the original observations were correct. Retrieval does not de-duplicate readers that scan every
-tier.
+the original observations were correct.
+
+**One read per partition across tiers.** A verified copy that kept its source, or a retrieved
+archive, leaves one partition in two tier folders. `JsonlReplayer` (backtests and replay) reading a
+directory that holds `_lifecycle/market-data-tier-transitions.jsonl` passes its candidate files
+through `MarketDataTierCopyFilter`: files that receipts connect as copies form one group, the
+original location (a receipt source that is never a target) is kept, and the others are dropped
+only after every member's current decompressed payload hashes the same. Copies that disagree, or a
+receipt log that cannot be read, refuse the replay instead of guessing. Files no receipt connects
+are never merged, because two providers' files with the same name are different observations.
+Replay discovery also skips `_lifecycle`, so receipt logs are never read as market data. Other
+readers (DuckDB queries, the memory-mapped reader, catalog scans) do not apply this filter yet.
 
 Operator surface: in the browser **Market-data retention safety → Archived market data** section, a
 verified archive whose original is gone offers **Preview retrieval**. The preview shows the readiness,
