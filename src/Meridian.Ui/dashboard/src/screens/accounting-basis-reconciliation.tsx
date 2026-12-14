@@ -159,7 +159,7 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
                   { id: "primary", label: `This book · ${currency}`, align: "right", className: "tabular-nums", render: (line) => line.postedInPrimary ? amount(line.primaryBalance) : "Not posted", exportType: "decimal", exportValue: (line) => line.primaryBalance },
                   { id: "comparison", label: `Comparison · ${currency}`, align: "right", className: "tabular-nums", render: (line) => line.postedInComparison ? amount(line.comparisonBalance) : "Not posted", exportType: "decimal", exportValue: (line) => line.comparisonBalance },
                   { id: "difference", label: "Difference", align: "right", className: "tabular-nums", render: (line) => amount(line.difference), exportType: "decimal", exportValue: (line) => line.difference },
-                  { id: "explained", label: "Attributed", render: (line) => line.attributions.filter((a) => a.kind !== "Unattributed").map((a) => `${a.kind === "RecognitionOrTiming" ? "Recognition/timing" : a.kind} ${amount(a.difference)}`).join("; ") || "—",
+                  { id: "explained", label: "Attributed", render: (line) => line.attributions.filter((a) => a.kind !== "Unattributed").map((a) => `${a.kind === "RecognitionOrTiming" ? "Recognition/timing" : a.kind} ${amount(a.difference)}`).join("; ") || "No attributed difference",
                     exportValue: (line) => line.explained },
                   { id: "residual", label: "Unexplained", align: "right", className: "tabular-nums", render: (line) => amount(line.unexplainedResidual), exportType: "decimal", exportValue: (line) => line.unexplainedResidual }
                 ]} />
