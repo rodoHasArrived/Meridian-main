@@ -7,8 +7,8 @@
  */
 
 import { apiGetJson, type ApiRequestOptions } from "@/lib/api";
-import { directLendingObligationsEndpoint, directLendingPortfolioSummaryEndpoint } from "@/lib/workstation-endpoints";
-import type { LoanObligationFulfillment, LoanPortfolioSummary } from "@/types/direct-lending.types";
+import { directLendingObligationAgendaEndpoint, directLendingObligationsEndpoint, directLendingPortfolioSummaryEndpoint } from "@/lib/workstation-endpoints";
+import type { LoanObligationAgenda, LoanObligationFulfillment, LoanPortfolioSummary } from "@/types/direct-lending.types";
 
 export function getLoanPortfolioSummary(
   options: ApiRequestOptions = {}
@@ -27,4 +27,16 @@ export function getLoanObligations(
   options: ApiRequestOptions = {}
 ): Promise<LoanObligationFulfillment> {
   return apiGetJson<LoanObligationFulfillment>(directLendingObligationsEndpoint(loanId, query), { ...options, allowDevelopmentFallback: false });
+}
+
+/**
+ * Every loan's obligations on one dated list, composed server-side from the same per-loan views.
+ * Pure read with no development fixture: an unreachable host reads as unavailable, never as an
+ * empty agenda.
+ */
+export function getLoanObligationAgenda(
+  query: { asOf?: string | null; horizonDays?: number | null; dueSoonDays?: number | null } = {},
+  options: ApiRequestOptions = {}
+): Promise<LoanObligationAgenda> {
+  return apiGetJson<LoanObligationAgenda>(directLendingObligationAgendaEndpoint(query), { ...options, allowDevelopmentFallback: false });
 }

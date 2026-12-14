@@ -5,6 +5,7 @@ import {
   useOperatorReadinessConsoleViewModel,
   type OperatorReadinessConsoleServices
 } from "@/screens/operator-readiness-console.view-model";
+import { ApiError } from "@/lib/api-errors";
 import type { ApiRequestOptions } from "@/lib/api";
 import type {
   DataWorkspaceResponse,
@@ -16,6 +17,9 @@ import type {
   TradingWorkspaceResponse
 } from "@/types";
 import { requirePresent } from "@/test/fixtures";
+
+const firstAccount = "11111111-1111-1111-1111-111111111111";
+const secondAccount = "22222222-2222-2222-2222-222222222222";
 
 const readiness: TradingOperatorReadiness = {
   asOf: "2026-04-29T12:00:00Z",
@@ -88,7 +92,7 @@ const readiness: TradingOperatorReadiness = {
     operatorSignoff: null
   },
   brokerageSync: {
-    fundAccountId: "fund-1",
+    fundAccountId: firstAccount,
     providerId: "alpaca",
     externalAccountId: "PA-1",
     health: "Healthy",
@@ -124,7 +128,7 @@ const readiness: TradingOperatorReadiness = {
       tone: "Warning",
       createdAt: "2026-04-29T12:00:00Z",
       runId: "run-1",
-      fundAccountId: "fund-1",
+      fundAccountId: firstAccount,
       auditReference: "audit-promotion-1",
       workspace: "Trading",
       targetRoute: "/trading/readiness",
@@ -1406,7 +1410,7 @@ describe("operator readiness console view model", () => {
       ...readyReadiness,
       brokerageSync: {
         ...requirePresent(readyReadiness.brokerageSync, "readiness.brokerageSync"),
-        fundAccountId: "fund-2"
+        fundAccountId: secondAccount
       }
     };
     const fundTwoTrading: TradingWorkspaceResponse = {
@@ -1414,7 +1418,7 @@ describe("operator readiness console view model", () => {
       readiness: fundTwoReadiness
     };
     const getOperatorInbox = vi.fn((fundAccountId?: string, _options?: ApiRequestOptions) => {
-      if (fundAccountId === "fund-1") {
+      if (fundAccountId === firstAccount) {
         return Promise.resolve(inbox);
       }
 
@@ -1442,7 +1446,7 @@ describe("operator readiness console view model", () => {
     rerender({ tradingPayload: fundTwoTrading });
 
     await waitFor(() => expect(getOperatorInbox).toHaveBeenLastCalledWith(
-      "fund-2",
+      secondAccount,
       expect.objectContaining({ signal: expect.any(Object) })
     ));
     await waitFor(() => expect(result.current.inboxLoadingLabel).toBe("Loading operator inbox..."));
@@ -1451,6 +1455,52 @@ describe("operator readiness console view model", () => {
 
     requirePresent<(value: OperatorInbox) => void>(resolveFundTwoInbox, "fund-two inbox resolver")(cleanInbox);
     await waitFor(() => expect(result.current.inboxSummary).toBe("No operator work items need attention."));
+  });
+
+  it.each(["invalid-account", "", "00000000-0000-0000-0000-000000000000"])(
+    "never widens an invalid selection %j to the embedded account or the whole inbox",
+    async (fundAccountId) => {
+      const services = { getOperatorInbox: vi.fn(), getTradingReadiness: vi.fn() };
+      const { result } = renderHook(() => useOperatorReadinessConsoleViewModel({
+        strategy, trading: readyTrading, data, accounting: cleanGovernance, fundAccountId
+      }, services));
+      await waitFor(() => expect(result.current.inboxErrorText).toContain("Select a valid fund account"));
+      expect(result.current.overallLabel).toBe("Readiness unavailable");
+      expect(services.getOperatorInbox).not.toHaveBeenCalled();
+      expect(services.getTradingReadiness).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["denied", "different account"])("withholds embedded readiness after a %s response", async (outcome) => {
+    const getTradingReadiness = vi.fn<NonNullable<OperatorReadinessConsoleServices["getTradingReadiness"]>>();
+    if (outcome === "denied") {
+      getTradingReadiness.mockRejectedValue(new ApiError({ path: "/api/workstation/trading/readiness", status: 403 }));
+    } else {
+      getTradingReadiness.mockResolvedValue({
+        ...readyReadiness,
+        brokerageSync: { ...requirePresent(readyReadiness.brokerageSync, "brokerage"), fundAccountId: secondAccount }
+      });
+    }
+    const services = { getOperatorInbox: vi.fn().mockResolvedValue(cleanInbox), getTradingReadiness };
+    const { result } = renderHook(() => useOperatorReadinessConsoleViewModel({
+      strategy, trading: readyTrading, data, accounting: cleanGovernance, fundAccountId: firstAccount
+    }, services));
+    expect(result.current.overallLabel).toBe("Loading readiness");
+    await waitFor(() => expect(result.current.overallLabel).toBe("Readiness unavailable"));
+    expect(getTradingReadiness).toHaveBeenCalledWith(expect.objectContaining({ fundAccountId: firstAccount }));
+    expect(result.current.overallLevel).not.toBe("ready");
+  });
+
+  it("withholds inbox work items for another account", async () => {
+    const getOperatorInbox = vi.fn().mockResolvedValue({
+      ...inbox, items: inbox.items.map(item => ({ ...item, fundAccountId: secondAccount }))
+    });
+    const services = { getOperatorInbox };
+    const { result } = renderHook(() => useOperatorReadinessConsoleViewModel({
+      strategy, trading: readyTrading, data, accounting: cleanGovernance, fundAccountId: firstAccount
+    }, services));
+    await waitFor(() => expect(result.current.inboxErrorText).toContain("does not match the selected account"));
+    expect(result.current.workItems).toHaveLength(0);
   });
 
   it("uses valid operating fund account scope before readiness brokerage fallback for inbox refresh", async () => {
@@ -1488,11 +1538,11 @@ describe("operator readiness console view model", () => {
       ...readyReadiness,
       brokerageSync: {
         ...requirePresent(readyReadiness.brokerageSync, "readiness.brokerageSync"),
-        fundAccountId: "fund-2"
+        fundAccountId: secondAccount
       }
     };
     const getOperatorInbox = vi.fn((fundAccountId?: string, _options?: ApiRequestOptions) => {
-      if (fundAccountId === "fund-1") {
+      if (fundAccountId === firstAccount) {
         return fundOneInbox;
       }
 
@@ -1514,7 +1564,7 @@ describe("operator readiness console view model", () => {
     );
 
     await waitFor(() => expect(getOperatorInbox).toHaveBeenCalledWith(
-      "fund-1",
+      firstAccount,
       expect.objectContaining({ signal: expect.any(Object) })
     ));
     const fundOneSignal = getOperatorInbox.mock.calls[0]?.[1]?.signal;
@@ -1528,7 +1578,7 @@ describe("operator readiness console view model", () => {
     });
 
     await waitFor(() => expect(getOperatorInbox).toHaveBeenLastCalledWith(
-      "fund-2",
+      secondAccount,
       expect.objectContaining({ signal: expect.any(Object) })
     ));
     expect(fundOneSignal?.aborted).toBe(true);

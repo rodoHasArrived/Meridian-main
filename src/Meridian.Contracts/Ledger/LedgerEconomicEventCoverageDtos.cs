@@ -17,12 +17,16 @@ public enum LedgerEconomicEventCoverageStatusDto
     /// </summary>
     NotEvaluated = 0,
 
-    /// <summary>Every required book has at least one retained posting for the event by the cutoff.</summary>
+    /// <summary>
+    /// Every required book has at least one effective posting for the event by the cutoff: a posting
+    /// that is not a reversal and has not been reversed.
+    /// </summary>
     Complete = 1,
 
     /// <summary>
-    /// At least one required book has no retained posting for the event by the cutoff. A posting set
-    /// that committed in some books and failed in others stays visible here rather than passing.
+    /// At least one required book has no effective posting for the event by the cutoff (none, or only
+    /// reversed ones). A posting set that committed in some books and failed in others stays visible
+    /// here rather than passing.
     /// </summary>
     Incomplete = 2,
 
@@ -64,6 +68,13 @@ public sealed record LedgerEconomicEventCoverageEventDto(
     public IReadOnlyList<Guid> PostedBookIds { get; init; } = PostedBookIds ?? [];
     public IReadOnlyList<Guid> MissingRequiredBookIds { get; init; } = MissingRequiredBookIds ?? [];
     public IReadOnlyList<LedgerEconomicEventBookPostingDto> Postings { get; init; } = Postings ?? [];
+
+    /// <summary>
+    /// Books that posted the event but whose every posting for it was reversed, or is itself a
+    /// reversal, by the cutoff. Such a book has no effect from the event and is not in
+    /// <see cref="PostedBookIds"/>; a later rebook puts it back.
+    /// </summary>
+    public IReadOnlyList<Guid> ReversedBookIds { get; init; } = [];
 }
 
 /// <summary>
@@ -81,7 +92,7 @@ public sealed record LedgerEconomicEventCoverageDto(
     IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events,
     string? ContentHash)
 {
-    public const string MethodologyVersion = "ledger-economic-event-coverage-v1";
+    public const string MethodologyVersion = "ledger-economic-event-coverage-v2";
 
     public IReadOnlyList<LedgerEconomicEventCoverageBookDto> Books { get; init; } = Books ?? [];
     public IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events { get; init; } = Events ?? [];

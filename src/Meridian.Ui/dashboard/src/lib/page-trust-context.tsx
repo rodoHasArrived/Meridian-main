@@ -2,7 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useState,
@@ -18,7 +18,10 @@ export interface PageFreshness {
   value: string | null;
 }
 
+export type PageRefreshPhase = "refreshing" | "failed" | "partial";
+
 interface PageTrustRegistry {
+  reportRefresh: (id: string, phase: PageRefreshPhase | null) => void;
   report: (id: string, freshness: PageFreshness | null) => void;
 }
 
@@ -28,10 +31,20 @@ const toneRank: Record<PageTrustTone, number> = { ready: 0, unknown: 1, review: 
 
 /**
  * Shell-side registry: every posture strip on the current route reports its freshness fact here,
- * and the status bar reads the worst of them. The bar's "Sync" answer and the page's "Freshness"
- * answer therefore come from one check and cannot disagree.
+ * and the status bar reads the worst of them. Panel refreshes are tracked separately from
+ * observation freshness. Layout effects withdraw obsolete reports before the next paint.
  */
-export function usePageTrustRegistry(): { registry: PageTrustRegistry; pageFreshness: PageFreshness | null } {
+export function usePageTrustRegistry() {
+  const [phases, setPhases] = useState<ReadonlyMap<string, PageRefreshPhase>>(() => new Map());
+  const reportRefresh = useCallback((id: string, phase: PageRefreshPhase | null) => {
+    setPhases((current) => {
+      if ((current.get(id) ?? null) === phase) return current;
+      const next = new Map(current);
+      if (phase) next.set(id, phase);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const [reports, setReports] = useState<ReadonlyMap<string, PageFreshness>>(() => new Map());
 
   const report = useCallback((id: string, freshness: PageFreshness | null) => {
@@ -52,9 +65,12 @@ export function usePageTrustRegistry(): { registry: PageTrustRegistry; pageFresh
     });
   }, []);
 
-  const registry = useMemo(() => ({ report }), [report]);
+  const registry = useMemo(() => ({ report, reportRefresh }), [report, reportRefresh]);
   const pageFreshness = useMemo(() => selectWorstPageFreshness([...reports.values()]), [reports]);
-  return { registry, pageFreshness };
+  const active = new Set(phases.values());
+  const pageRefresh: PageRefreshPhase | null = active.has("failed") ? "failed"
+    : active.has("partial") ? "partial" : active.has("refreshing") ? "refreshing" : null;
+  return { registry, pageFreshness, pageRefresh };
 }
 
 /** The least-trustworthy freshness fact on the page; null when no strip reported one. */
@@ -80,11 +96,22 @@ export function useReportPageFreshness(tone: PageTrustTone, value: string | null
   const registry = useContext(PageTrustContext);
   const id = useId();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!registry) {
       return undefined;
     }
     registry.report(id, { tone, value });
     return () => registry.report(id, null);
   }, [registry, id, tone, value]);
+}
+
+/** Panels that perform their own reads can qualify a successful workspace refresh. */
+export function usePageRefreshPhase(phase: PageRefreshPhase | null): void {
+  const registry = useContext(PageTrustContext);
+  const id = useId();
+  useLayoutEffect(() => {
+    if (!registry || !phase) return;
+    registry.reportRefresh(id, phase);
+    return () => registry.reportRefresh(id, null);
+  }, [registry, id, phase]);
 }
