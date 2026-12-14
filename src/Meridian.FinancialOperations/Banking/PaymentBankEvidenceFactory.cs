@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Meridian.Contracts.Banking;
+using Meridian.Core.ReferenceData;
 using Meridian.Ledger;
 
 namespace Meridian.FinancialOperations.Banking;

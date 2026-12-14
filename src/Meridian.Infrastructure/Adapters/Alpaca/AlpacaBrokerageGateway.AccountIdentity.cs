@@ -82,6 +82,7 @@ public sealed partial class AlpacaBrokerageGateway
             PreviousCloseEquity = ParseNullableDecimal(account?.LastEquity),
             EquityEvidenceComplete = equity.HasValue,
             Cash = cash ?? 0m,
+            CashEvidenceComplete = cash.HasValue,
             BuyingPower = buyingPower ?? 0m,
             Currency = account?.Currency ?? string.Empty,
             Status = account?.Status ?? "unknown",

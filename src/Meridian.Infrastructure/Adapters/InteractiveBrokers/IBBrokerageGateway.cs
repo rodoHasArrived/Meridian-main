@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Core.Diagnostics;
 using Meridian.Core.Pipeline;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
@@ -1436,17 +1437,18 @@ public sealed partial class IBBrokerageGateway :
     private void OnErrorOccurred(object? sender, IBApiError error)
     {
         var callbackEpoch = Volatile.Read(ref _connectionEpoch);
+        var errorMessage = RuntimeDiagnosticRedactor.SanitizeText(error.ErrorMessage);
         // IB sends informational/warning messages through the same error callback. These
         // neither refuse a request nor provide terminal order-state evidence.
         if (error.ErrorCode is 399 or 10167 or 10197 || error.ErrorCode is >= 2100 and < 2200 and not 2102)
         {
-            _logger.LogInformation("IB message {ErrorCode}: {Message}", error.ErrorCode, error.ErrorMessage);
+            _logger.LogInformation("IB message {ErrorCode}: {Message}", error.ErrorCode, errorMessage);
             return;
         }
 
         if (_accountSummaryRequests.TryRemove(error.RequestId, out var collector))
         {
-            collector.Completion.TrySetException(new IBApiException(error.ErrorCode, error.ErrorMessage));
+            collector.Completion.TrySetException(new IBApiException(error.ErrorCode, errorMessage));
             return;
         }
 
@@ -1475,7 +1477,7 @@ public sealed partial class IBBrokerageGateway :
                 : pending?.Kind is PendingOrderOperationKind.Cancel or PendingOrderOperationKind.Modify ? pending : amendment;
         if (refusedOperation is not null)
         {
-            RejectPendingOperation(error.RequestId, refusedOperation, context, error.ErrorMessage, callbackEpoch);
+            RejectPendingOperation(error.RequestId, refusedOperation, context, errorMessage, callbackEpoch);
             return;
         }
 
@@ -1485,7 +1487,7 @@ public sealed partial class IBBrokerageGateway :
         if (pending?.Kind != PendingOrderOperationKind.Submit && error.ErrorCode != 201)
         {
             _logger.LogWarning("IB order {OrderId} message {ErrorCode}: {Message}",
-                error.RequestId, error.ErrorCode, error.ErrorMessage);
+                error.RequestId, error.ErrorCode, errorMessage);
             return;
         }
 
@@ -1501,7 +1503,7 @@ public sealed partial class IBBrokerageGateway :
             previous?.FilledQuantity ?? 0m,
             previous?.FillPrice,
             null,
-            error.ErrorMessage,
+            errorMessage,
             null,
             DateTimeOffset.UtcNow);
 

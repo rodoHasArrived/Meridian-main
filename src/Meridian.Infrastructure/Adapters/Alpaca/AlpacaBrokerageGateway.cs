@@ -12,6 +12,7 @@ using Meridian.Core.Pipeline;
 using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
+using Meridian.Infrastructure.Http;
 using Microsoft.Extensions.Logging;
 using AlpacaOptions = Meridian.Core.Config.AlpacaOptions;
 using OrderSide = Meridian.Execution.Sdk.OrderSide;
@@ -300,7 +301,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             if ((int)response.StatusCode >= 500 || (int)response.StatusCode is 408 or 409 or 422)
                 throw new HttpRequestException("Alpaca submission outcome is uncertain; recover the retained client order identity.",
                     null, response.StatusCode);
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var errorBody = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             _logger.LogError("Alpaca order rejected: {StatusCode} {Body}", response.StatusCode, errorBody);
 
             var rejectReport = new ExecutionReport

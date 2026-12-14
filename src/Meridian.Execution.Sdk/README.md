@@ -6,10 +6,14 @@ module_id: SRC-EXECUTION-SDK
 path: src/Meridian.Execution.Sdk
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-11-23
+last_reviewed: 2026-12-10
 ---
 
 # src/Meridian.Execution.Sdk
+
+`AccountInfo.CashEvidenceComplete` separates valid provider cash evidence from a legacy numeric
+fallback. It is optional and omitted when absent. Consumers deriving nullable financing balances
+must not interpret missing or malformed cash as evidence of a zero loan.
 
 `ExecutionReport.AccountingFillId` carries the canonical OMS fill identity to authoritative
 in-process subscribers after the accounting handoff. The hub replaces any gateway-supplied value

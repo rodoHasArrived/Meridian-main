@@ -225,7 +225,7 @@ export function useStatementFetchPanelViewModel({
     setDraftErrors((current) => ({ ...current, [field]: undefined }));
     setSaveMessage(null);
     setSaveError(null);
-    if (["connectorId", "externalAccountId", "mappingProfileId", "sinceDate", "datasets"].includes(field)) {
+    if (["connectorId", "externalAccountId", "fundAccountId", "sourceInstitution", "mappingProfileId", "sinceDate", "datasets"].includes(field)) {
       setPreview(null);
       setPreviewError(null);
       setSelectedKind(null);

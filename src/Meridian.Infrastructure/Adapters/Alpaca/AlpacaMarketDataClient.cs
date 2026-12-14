@@ -275,9 +275,8 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         {
             lock (_controlSync)
                 _pendingSubscription?.Completion.TrySetException(ex);
-            Log.Warning(ex, "Failed to parse Alpaca WebSocket message. Raw JSON: {RawJson}. " +
-                "This may indicate a protocol change or malformed message.",
-                message.Length > 500 ? message[..500] + "..." : message);
+            // A malformed frame can end inside a credential. Never log its raw contents.
+            Log.Warning(ex, "Failed to parse Alpaca WebSocket message ({Length} characters)", message.Length);
         }
         catch (Exception ex)
         {

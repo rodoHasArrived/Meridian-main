@@ -20,7 +20,7 @@ export interface BulkTriageDraft {
   reason: string;
   rootCauseCode: string;
   resolutionCode: string;
-  /** Optional retained evidence reference, e.g. `journal:je-1`. */
+  /** Optional retained evidence reference, e.g. `statement:batch-1`. */
   evidenceLink: string;
 }
 
