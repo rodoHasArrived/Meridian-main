@@ -313,6 +313,40 @@ public sealed class StrategyRunReviewTests : IDisposable
     }
 
     [Fact]
+    public async Task ReviewStoreThatCannotBeOpened_IsAnError_NotAnEmptyHistory()
+    {
+        // A privileged process ignores directory permissions, so the condition cannot be produced.
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+            return;
+
+        var service = Service(WithinRangePaper(), Backtest());
+        await service.RecordAsync("paper-1",
+            new RecordStrategyRunReviewRequest(Tokens.ConclusionDoNotProceed, "No."), "reviewer-1", Scope);
+        var directory = Path.Combine(_root, "strategies", "run-reviews");
+        File.SetUnixFileMode(directory, UnixFileMode.None);
+        try
+        {
+            // File.Exists would say false here. The hold must not disappear with the permission.
+            var read = () => service.GetLivePromotionHoldAsync(_runs["paper-1"], Scope);
+            await read.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+        finally
+        {
+            File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task ReviewStoreThatDoesNotExist_IsAnEmptyHistory_AndAReadCreatesNothing()
+    {
+        var service = Service(WithinRangePaper(), Backtest());
+
+        (await service.GetLivePromotionHoldAsync(_runs["paper-1"], Scope)).Should().BeNull();
+        (await service.GetAsync("paper-1", Scope))!.Reviews.Should().BeEmpty();
+        Directory.Exists(Path.Combine(_root, "strategies", "run-reviews")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task KeepObserving_AfterAnAdverseReview_DoesNotLiftTheHold()
     {
         var service = Service(WithinRangePaper(), Backtest());
