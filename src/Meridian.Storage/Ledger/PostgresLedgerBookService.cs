@@ -379,8 +379,6 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         };
 
         ValidateTransition(current, targetStatus);
-        await LedgerPeriodRequiredEventGate.EnsureRequiredEventsPostedAsync(_store, book, current, ct).ConfigureAwait(false);
-
         var now = DateTimeOffset.UtcNow;
         var closeEvent = new PeriodCloseEventRecord(
             EventId: Guid.NewGuid(),
@@ -398,24 +396,36 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
                 ? now
                 : current.ClosedAt
         };
+        // Hold the entity's postings from the required-event check until the transition commits, so a
+        // posting or reversal cannot change what the check saw before the period closes.
+        var hold = await LedgerPeriodRequiredEventGate.HoldEntityPostingsAsync(_store, book, ct).ConfigureAwait(false);
         LedgerAccountingPeriod saved;
-        if (string.Equals(targetStatus, HardClosedStatus, StringComparison.Ordinal))
+        try
         {
-            if (_store is not IAtomicLedgerPeriodCloseStore atomicCloseStore)
+            await LedgerPeriodRequiredEventGate.EnsureRequiredEventsPostedAsync(_store, book, current, ct).ConfigureAwait(false);
+            if (string.Equals(targetStatus, HardClosedStatus, StringComparison.Ordinal))
             {
-                throw new LedgerBookValidationException(
-                    "Hard-close requires a ledger store that can recheck temporary-account balances and persist the period transition atomically.");
-            }
+                if (_store is not IAtomicLedgerPeriodCloseStore atomicCloseStore)
+                {
+                    throw new LedgerBookValidationException(
+                        "Hard-close requires a ledger store that can recheck temporary-account balances and persist the period transition atomically.");
+                }
 
-            saved = await atomicCloseStore
-                .SaveHardClosedPeriodAsync(updated, current.Version, closeEvent, ct)
-                .ConfigureAwait(false);
+                saved = await atomicCloseStore
+                    .SaveHardClosedPeriodAsync(updated, current.Version, closeEvent, ct)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                saved = await _store
+                    .SavePeriodAsync(updated, current.Version, closeEvent, ct)
+                    .ConfigureAwait(false);
+            }
         }
-        else
+        finally
         {
-            saved = await _store
-                .SavePeriodAsync(updated, current.Version, closeEvent, ct)
-                .ConfigureAwait(false);
+            if (hold is not null)
+                await hold.DisposeAsync().ConfigureAwait(false);
         }
 
         var requiredRole = NormalizeOptional(request.RequiredSignoffRole) ?? "Fund Controller";

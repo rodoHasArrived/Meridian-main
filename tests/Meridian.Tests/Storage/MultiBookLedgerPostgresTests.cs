@@ -416,6 +416,52 @@ public sealed class MultiBookLedgerPostgresTests
         (await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, close)).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
     }
 
+    // While a close holds the entity's postings, an append to any of its books is refused (not queued),
+    // so nothing the required-event check read can change before the period transition commits.
+    [LedgerDatabaseFact]
+    public async Task EntityPostingHold_RefusesAppendsToTheEntitysBooks_UntilReleased()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var posting = fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 25m, type: "synthetic.purchase");
+
+        var hold = await fixture.Store.HoldEntityPostingsAsync(fixture.Gaap.FundProfileId, fixture.Gaap.FundStructureNodeId);
+        var duringHold = () => fixture.Store.AppendAsync(posting);
+        await duringHold.Should().ThrowAsync<LedgerValidationException>().WithMessage($"{LedgerEntityPostingHold.CloseInProgressCode}*");
+        (await fixture.Store.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: fixture.Gaap.LedgerBookId))).Should().BeEmpty();
+
+        await hold.DisposeAsync();
+        await fixture.Store.AppendAsync(posting);
+        (await fixture.Store.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: fixture.Gaap.LedgerBookId))).Should().ContainSingle();
+    }
+
+    // A close of a book with declared requirements waits for an append of the entity already in flight,
+    // so its required-event check reads after that append commits instead of racing it.
+    [LedgerDatabaseFact]
+    public async Task Close_OfADeclaredBook_WaitsForAnInFlightAppendOfTheEntity()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Declare(fixture.Gaap, "synthetic.purchase");
+        var service = new PostgresLedgerBookService(fixture.Store);
+        await using var inFlight = new Npgsql.NpgsqlConnection(fixture.Database.Options.ConnectionString);
+        await inFlight.OpenAsync();
+        await using var transaction = await inFlight.BeginTransactionAsync();
+        await using (var shared = new Npgsql.NpgsqlCommand("select pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", inFlight, transaction))
+        {
+            shared.Parameters.AddWithValue("key", $"ledger-entity-posting:multibook-fixture:{fixture.EntityId:D}");
+            await shared.ExecuteNonQueryAsync();
+        }
+
+        var close = service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId,
+            new CloseLedgerPeriodRequest(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller"));
+        var waited = await Task.WhenAny(close, Task.Delay(TimeSpan.FromMilliseconds(500))) != close;
+        waited.Should().BeTrue("the close must not check postings while an append of the entity is in flight");
+        (await fixture.Store.GetPeriodAsync(fixture.GaapPeriod.PeriodId))!.Status.Should().Be("Open");
+
+        await transaction.CommitAsync();
+        (await close.WaitAsync(TimeSpan.FromSeconds(30))).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, Guid.NewGuid(), 5m, type: "synthetic.purchase"));
+    }
+
     [LedgerDatabaseFact]
     public async Task Declarations_AreImmutablePerPolicyVersion_AndAnEntityWithoutThemClosesAsBefore()
     {
