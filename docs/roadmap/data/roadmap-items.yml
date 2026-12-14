@@ -1211,7 +1211,7 @@ items:
     decision_ids:
     - DEC-W9-ACCEPTANCE-001
     pr_references:
-    - 2525
+    - 2595
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W9-REPORT-005.md
     exit_criteria:
       - Governed report packs export deterministic client-presentable PDF and XLSX artifacts with retained hash and provenance manifests.
@@ -1322,11 +1322,7 @@ items:
     decision_ids:
     - DEC-W9-ACCEPTANCE-004
     pr_references:
-    - 1
-    - 2
-    - 3
-    - 4
-    - 2945
+    - 2993
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W9-SAFETY-007.md
     exit_criteria:
       - Kill-switch activation cancels all open orders across gateways, blocks new order submission, and persists breaker state fail-closed across restart.
@@ -3001,6 +2997,9 @@ items:
     - 4005
     - 4016
     - 4087
+    - 4203
+    - 4224
+    - 4241
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W12-BOOK-001.md
     exit_criteria:
       - Full-row acceptance demonstrates two books for one entity with declared supported accounting bases, functional currencies, fiscal calendars, chart mappings, policy versions, and independent period states. Financial-account, ledger-account, and accounting-book identities remain distinct.
@@ -3023,7 +3022,7 @@ items:
     evidence:
       - type: reference
         path: docs/product/meridian-design-document.md
-    last_reviewed: 2026-12-11
+    last_reviewed: 2026-12-14
 
   - id: W12-CAPITAL-001
     title: Governed investor capital and allocation lifecycle
@@ -4268,9 +4267,10 @@ items:
     health: yellow
     priority: high
     evidence_posture: in_progress
-    status_note: User-authorized joint rate/spread revaluation adds native-currency paired coverage, interaction and retained inspection. Draft implementation; independent human review and hosted checks remain required. No transaction authority is introduced.
+    status_note: User-authorized joint rate/spread revaluation adds native-currency paired coverage, interaction and retained inspection. Implementation merged in PR 4151; independent human review remains required. No transaction authority is introduced.
     decision_ids: []
-    pr_references: []
+    pr_references:
+      - 4151
     exit_criteria:
       - Opt-in joint rate and spread shocks reuse the baseline-selected bond pricing method, terms, curves and accepted quote; missing calibration or changed dependencies remain unavailable.
       - Native-currency baseline and stressed subtotals use identical covered positions, retain excluded holding identities, distinguish unavailable from zero, and never imply complete coverage from a priced subset.
@@ -4298,7 +4298,7 @@ items:
         path: docs/engineering/plans/financial-scenario-resilience.md
       - type: reference
         path: docs/operators/bond-workflows.md
-    last_reviewed: 2026-12-10
+    last_reviewed: 2026-12-14
 
   - id: W10-ALM-001
     title: Bounded asset-liability analysis over posted positions and declared terms
@@ -4318,6 +4318,7 @@ items:
       - DEC-FOUNDATION-BOUND-001
     pr_references:
       - 4020
+      - 4190
     exit_criteria:
       - Inputs are limited to posted positions, Security Master terms and declared liability profiles;
         no behavioural, macroeconomic or stochastic forecast inputs are accepted.
@@ -4342,7 +4343,7 @@ items:
         path: tests/Meridian.Tests/FixedIncome/AssetLiabilityEngineTests.cs
       - type: test
         path: tests/Meridian.Tests/Ui/WorkstationEndpointsTests.AssetLiability.cs
-    last_reviewed: 2026-12-08
+    last_reviewed: 2026-12-14
   - id: W10-CFSCEN-001
     title: Bounded contractual cash-flow scenarios with retained, comparable runs
     wave: W10
@@ -4407,6 +4408,7 @@ items:
       - DEC-FOUNDATION-BOUND-001
     pr_references:
       - 4028
+      - 4275
     exit_criteria:
       - Arrangements are built only from declared templates; terms outside a template's supported set
         are refused with a capability assessment that names them.
@@ -4429,9 +4431,11 @@ items:
         path: src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs
       - type: test
         path: tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs
+      - type: test
+        path: tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs
       - type: reference
         path: docs/domain/financial-arrangement-builder.md
-    last_reviewed: 2026-12-08
+    last_reviewed: 2026-12-14
 
   - id: W1-DATA-OBS-001
     title: Provider historical observation integrity and source agreement

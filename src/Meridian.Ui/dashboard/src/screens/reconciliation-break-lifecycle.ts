@@ -51,9 +51,19 @@ export function lifecycleStateLabel(state: ReconciliationCaseLifecycleState | nu
   return state ? LIFECYCLE_LABELS[state] ?? state : VALUE_STATE_LABELS.unavailable;
 }
 
+/** Older hosts omit the projection. An explicit list is exhaustive, including an empty list. */
+export function caseCommandRestriction(
+  item: Pick<ReconciliationBreakQueueItem, "permittedCommands">, action: string
+): string | null {
+  if (item.permittedCommands == null) return null;
+  const command = item.permittedCommands.find((entry) => entry.action === action);
+  return command?.enabled ? null : command?.disabledReason || "This decision is unavailable for your role or this case.";
+}
+
 /** Returns null when the payload carries no lifecycle state; the inspector then offers no lifecycle decisions. */
 export function buildBreakLifecycleModel(
-  item: Pick<ReconciliationBreakQueueItem, "lifecycleState" | "version"> | null | undefined
+  item: Pick<ReconciliationBreakQueueItem, "lifecycleState" | "version" | "resolvedBy" | "permittedCommands"> | null | undefined,
+  operatorId?: string | null
 ): BreakLifecycleModel | null {
   const state = item?.lifecycleState;
   if (!item || !state) return null;
@@ -67,20 +77,24 @@ export function buildBreakLifecycleModel(
     reason: string,
     nextState: ReconciliationCaseLifecycleState,
     suffix = ""
-  ): BreakLifecycleAction => ({
-    id,
-    label: actionLabel,
-    enabled: allowed && !versionMissing,
-    disabledReason: versionMissing ?? (allowed ? null : reason),
-    nextState,
-    preview: `${label} → ${lifecycleStateLabel(nextState)}${suffix}`
-  });
+  ): BreakLifecycleAction => {
+    const restriction = caseCommandRestriction(item, id[0].toUpperCase() + id.slice(1));
+    const selfSignOff = id === "signOff" && item.permittedCommands == null && operatorId?.trim()
+      && operatorId.trim().toLowerCase() === item.resolvedBy?.trim().toLowerCase();
+    const disabledReason = versionMissing ?? restriction ?? (!allowed ? reason
+      : selfSignOff ? "You resolved this case. Ask another operator to sign it off." : null);
+    return {
+      id, label: actionLabel, enabled: !disabledReason, disabledReason, nextState,
+      preview: `${label} → ${lifecycleStateLabel(nextState)}${suffix}`
+    };
+  };
+  const classifyRestriction = caseCommandRestriction(item, "SetRootCause") ?? caseCommandRestriction(item, "SetResolution");
 
   return {
     lifecycleState: state,
     lifecycleLabel: label,
-    canClassify: !terminal && !versionMissing,
-    classifyDisabledReason: versionMissing ?? (terminal ? `A ${label.toLowerCase()} break keeps its root cause and resolution. Reopen it to change them.` : null),
+    canClassify: !terminal && !versionMissing && !classifyRestriction,
+    classifyDisabledReason: versionMissing ?? classifyRestriction ?? (terminal ? `A ${label.toLowerCase()} break keeps its root cause and resolution. Reopen it to change them.` : null),
     actions: [
       action(
         "waive",

@@ -47,6 +47,9 @@ public sealed class SecurityCashFlowDiffEndpointTests
         period.GetProperty("paymentDate").GetString().Should().Be("2027-01-01");
         period.GetProperty("interestDelta").GetDecimal().Should().Be(625m);
         period.GetProperty("change").GetString().Should().Be("Changed");
+        var allocation = period.GetProperty("interestChanges")[0];
+        allocation.GetProperty("before").GetProperty("interest").GetString().Should().Be("12500");
+        allocation.GetProperty("after").GetProperty("interest").GetString().Should().Be("13125");
         await previews.DidNotReceiveWithAnyArgs().CreateAsync(default, default, default!, default);
     }
 

@@ -555,7 +555,11 @@ public sealed partial class WorkstationEndpointsTests
             var expectedMeasures = sourceBreak.Measures ?? ReconciliationBreakQueueProjection.BuildDefaultMeasures(
                 sourceBreak.ExpectedAmount, sourceBreak.ActualAmount, sourceBreak.Variance,
                 reconciliation.Summary.AmountTolerance, "currency");
-            item.Measures.Should().BeEquivalentTo(expectedMeasures, options => options.WithStrictOrdering(),
+            var expectedProjection = expectedMeasures.Select(measure => measure with
+            {
+                ComparisonBasis = measure.Expected.HasValue && measure.Actual.HasValue ? "Actual minus expected" : null
+            });
+            item.Measures.Should().BeEquivalentTo(expectedProjection, options => options.WithStrictOrdering(),
                 "retained casework must preserve the exact typed source measurements");
         }
         foreach (var measure in seededBreaks

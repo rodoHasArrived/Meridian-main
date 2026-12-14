@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   commitStatementImport,
   getStatementConnectors,
+  getStatementImportAccounts,
   listStatementMappingProfiles,
   previewStatementImport,
   upsertStatementMappingProfile
@@ -11,6 +12,7 @@ import { ACTIVATION_OUTCOME_KEYS, recordActivationOutcome } from "@/lib/first-ru
 import type {
   StatementColumnConfidence,
   StatementConnectorDescriptor,
+  StatementImportAccount,
   StatementImportCommitResult,
   StatementImportIssue,
   StatementImportPreview,
@@ -24,6 +26,7 @@ export const STATEMENT_FORMAT_DRIFT_ISSUE_CODE = "FORMAT_DRIFT";
 
 export interface StatementImportPanelServices {
   getConnectors: typeof getStatementConnectors;
+  getAccounts: typeof getStatementImportAccounts;
   listMappingProfiles: typeof listStatementMappingProfiles;
   upsertMappingProfile: typeof upsertStatementMappingProfile;
   previewImport: typeof previewStatementImport;
@@ -32,6 +35,7 @@ export interface StatementImportPanelServices {
 
 const DEFAULT_SERVICES: StatementImportPanelServices = {
   getConnectors: getStatementConnectors,
+  getAccounts: getStatementImportAccounts,
   listMappingProfiles: listStatementMappingProfiles,
   upsertMappingProfile: upsertStatementMappingProfile,
   previewImport: previewStatementImport,
@@ -46,6 +50,7 @@ export interface StatementImportCommitFormState {
   periodStart: string;
   periodEnd: string;
   toleranceProfileId: string;
+  retryReviewId?: string;
 }
 
 export type StatementImportCommitFormField = keyof StatementImportCommitFormState;
@@ -109,6 +114,7 @@ export const STATEMENT_IMPORT_COMMIT_FIELD_LABELS: Record<StatementImportCommitF
   externalAccountId: "External account",
   periodStart: "Period start",
   periodEnd: "Period end",
+  retryReviewId: "Quarantine review ID",
   toleranceProfileId: "Tolerance profile"
 };
 
@@ -316,6 +322,11 @@ export interface StatementImportPanelViewModel {
   loading: boolean;
   loadError: ApiErrorDisplay | null;
   connectors: StatementConnectorDescriptor[];
+  accounts: StatementImportAccount[];
+  accountsError: ApiErrorDisplay | null;
+  retryReviewId: string | null;
+  quarantineConfirmed: boolean;
+  confirmQuarantine: (confirmed: boolean) => void;
   profiles: StatementMappingProfile[];
   selectedFile: File | null;
   selectedConnectorId: string;
@@ -383,6 +394,9 @@ export function useStatementImportPanelViewModel(
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ApiErrorDisplay | null>(null);
   const [connectors, setConnectors] = useState<StatementConnectorDescriptor[]>([]);
+  const [accounts, setAccounts] = useState<StatementImportAccount[]>([]);
+  const [accountsError, setAccountsError] = useState<ApiErrorDisplay | null>(null);
+  const [quarantineConfirmed, confirmQuarantine] = useState(false);
   const [profiles, setProfiles] = useState<StatementMappingProfile[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedConnectorId, setSelectedConnectorId] = useState("");
@@ -414,6 +428,9 @@ export function useStatementImportPanelViewModel(
   const [commitError, setCommitError] = useState<ApiErrorDisplay | null>(null);
   const [commitResult, setCommitResult] = useState<StatementImportCommitResult | null>(null);
 
+  const retryReviewId = commitResult?.status === "Quarantined"
+    ? commitResult.reviewId ?? null
+    : commitForm.retryReviewId?.trim() || null;
   const previewRevisionRef = useRef(0);
   const commitFormRef = useRef(commitForm);
   commitFormRef.current = commitForm;
@@ -431,6 +448,13 @@ export function useStatementImportPanelViewModel(
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
+    setAccountsError(null);
+    setAccounts([]);
+    void services.getAccounts().then((available) => {
+      if (!cancelled) setAccounts(available);
+    }).catch((error) => {
+      if (!cancelled) setAccountsError(describeApiError(error, "Authorized fund accounts could not be loaded."));
+    });
     Promise.all([services.getConnectors(), services.listMappingProfiles()])
       .then(([nextConnectors, nextProfiles]) => {
         if (cancelled) {
@@ -471,6 +495,7 @@ export function useStatementImportPanelViewModel(
     const revision = previewRevisionRef.current + 1;
     previewRevisionRef.current = revision;
     setPreviewBusy(true);
+    confirmQuarantine(false);
     setPreviewError(null);
     setRowDispositions({});
     const binding = { ...args, form: JSON.stringify(commitFormRef.current) };
@@ -478,6 +503,7 @@ export function useStatementImportPanelViewModel(
     try {
       const next = await services.previewImport({
         file: args.file,
+        retryReviewId,
         connectorId: args.connectorId || undefined,
         mappingProfileId: args.profileId || undefined,
         externalAccountId: commitFormRef.current.externalAccountId.trim(),
@@ -513,7 +539,7 @@ export function useStatementImportPanelViewModel(
         setPreviewBusy(false);
       }
     }
-  }, [services]);
+  }, [services, retryReviewId]);
 
   useEffect(() => {
     const pendingRevision = previewRevisionRef.current + 1;
@@ -727,7 +753,12 @@ export function useStatementImportPanelViewModel(
 
   const updateCommitForm = useCallback((field: StatementImportCommitFormField, value: string) => {
     if (commitBusyRef.current) return;
-    setCommitForm((current) => ({ ...current, [field]: value }));
+    const account = field === "fundAccountId" ? accounts.find((option) => option.accountId === value) : null;
+    setCommitForm((current) => ({
+      ...current,
+      [field]: value,
+      ...(account ? { sourceInstitution: account.institution } : {})
+    }));
     setCommitFormErrors((current) => {
       if (!(field in current)) {
         return current;
@@ -739,7 +770,7 @@ export function useStatementImportPanelViewModel(
     });
     setCommitResult(null);
     setCommitError(null);
-  }, []);
+  }, [accounts]);
 
   const issues = preview?.issues ?? [];
   const hasBlockingIssues = issues.some((issue) => issue.severity === "Error");
@@ -796,12 +827,15 @@ export function useStatementImportPanelViewModel(
       return "Enter a reason for each row decision before committing.";
     }
 
+    if (preview.quarantineToken && preview.quarantinedRows?.length && !retryReviewId) {
+      return quarantineConfirmed ? null : "Confirm quarantine of the failed rows before committing valid rows.";
+    }
     if (hasBlockingIssues || preview.status !== "ReadyToImport") {
       return "Resolve preview errors before committing the statement import.";
     }
 
     return null;
-  }, [commitBusy, hasBlockingIssues, preview, previewBusy, previewError, previewRequirements, selectedFile, previewBinding, selectedConnectorId, selectedProfileId, commitForm, rowDispositions, profileSaveBusy]);
+  }, [commitBusy, quarantineConfirmed, retryReviewId, hasBlockingIssues, preview, previewBusy, previewError, previewRequirements, selectedFile, previewBinding, selectedConnectorId, selectedProfileId, commitForm, rowDispositions, profileSaveBusy]);
 
   const commit = useCallback(async () => {
     if (commitBusyRef.current) {
@@ -829,7 +863,7 @@ export function useStatementImportPanelViewModel(
     commitBusyRef.current = true;
     setCommitBusy(true);
     setCommitError(null);
-    setCommitResult(null);
+    if (!retryReviewId) setCommitResult(null);
 
     try {
       const result = await services.commitImport({
@@ -844,6 +878,8 @@ export function useStatementImportPanelViewModel(
         periodEnd: commitForm.periodEnd.trim(),
         toleranceProfileId: commitForm.toleranceProfileId.trim() || undefined,
         reviewId: preview!.reviewId,
+        quarantineToken: quarantineConfirmed ? preview!.quarantineToken : undefined,
+        retryReviewId,
         rowDispositions: Object.values(rowDispositions)
       });
       if (!mountedRef.current) {
@@ -851,6 +887,10 @@ export function useStatementImportPanelViewModel(
       }
 
       setCommitResult(result);
+      if (result.status === "Quarantined") return;
+      if (commitForm.retryReviewId) {
+        setCommitForm((current) => ({ ...current, retryReviewId: "" }));
+      }
       // A duplicate commit still means this statement's data is in the workspace, so both
       // outcomes satisfy the "import sample or real data" activation step.
       void recordActivationOutcome(ACTIVATION_OUTCOME_KEYS.dataImported);
@@ -866,7 +906,7 @@ export function useStatementImportPanelViewModel(
         setCommitBusy(false);
       }
     }
-  }, [commitDisabledReason, commitForm, selectedConnectorId, selectedFile, selectedProfileId, services, preview, rowDispositions]);
+  }, [commitDisabledReason, quarantineConfirmed, retryReviewId, commitForm, selectedConnectorId, selectedFile, selectedProfileId, services, preview, rowDispositions]);
 
   const selectedConnector = useMemo(
     () => connectors.find((entry) => entry.connectorId === selectedConnectorId) ?? null,
@@ -894,6 +934,11 @@ export function useStatementImportPanelViewModel(
     loading,
     loadError,
     connectors,
+    accounts,
+    accountsError,
+    quarantineConfirmed,
+    confirmQuarantine,
+    retryReviewId,
     profiles,
     selectedFile,
     selectedConnectorId,

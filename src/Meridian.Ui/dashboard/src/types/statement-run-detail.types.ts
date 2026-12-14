@@ -118,8 +118,42 @@ export const STATEMENT_RUN_STATUS_LABELS: Readonly<Record<number, string>> = Obj
  * so the rest is deliberately left untyped rather than mirrored and unused.
  */
 export interface StatementRunReconcileAcknowledgement {
+  matchingPreview?: { matchCount: number; breakCount: number; agreesWithRetainedRun: boolean } | null;
   runId?: string | null;
   /** `StatementRunStatus` ordinal. */
   status?: number | null;
   completedAtUtc?: string | null;
+}
+
+export interface StatementMatchCandidate {
+  breakId: string;
+  version: number;
+  isStatement: boolean;
+  reference: string;
+  amount: string;
+  currency: string;
+  activity: string;
+  tradeDate: string;
+  symbol?: string | null;
+  quantity: string;
+  recordId: string;
+}
+
+export interface StatementManualMatchGroup {
+  matchGroupId: string;
+  actor: string;
+  reason: string;
+  matchedAtUtc: string;
+  members: StatementMatchCandidate[];
+}
+
+export interface StatementManualMatchWorkspace {
+  runId: string;
+  fundAccountId: string;
+  externalAccountId: string;
+  candidates: StatementMatchCandidate[];
+  groups: StatementManualMatchGroup[];
+  canMatch: boolean;
+  pendingGroupIds?: string[];
+  retryableGroupIds?: string[];
 }

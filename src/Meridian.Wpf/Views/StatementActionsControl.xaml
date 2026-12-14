@@ -1,0 +1,208 @@
+<UserControl x:Class="Meridian.Wpf.Views.StatementActionsControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{DynamicResource MeridianBodyFontFamily}"
+             AutomationProperties.Name="Statement import and manual matching">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleIf" />
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+            <Setter Property="Margin" Value="0,6,8,6" />
+        </Style>
+        <Style x:Key="ReviewGrid" TargetType="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="CanUserDeleteRows" Value="False" />
+            <Setter Property="MaxHeight" Value="236" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="Background" Value="{StaticResource ConsoleBackgroundLightBrush}" />
+        </Style>
+        <Style x:Key="OptionalGrid" TargetType="DataGrid" BasedOn="{StaticResource ReviewGrid}">
+            <Style.Triggers>
+                <Trigger Property="HasItems" Value="False"><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+            </Style.Triggers>
+        </Style>
+        <DataTemplate x:Key="Candidates">
+            <DataGrid ItemsSource="{Binding}" Style="{StaticResource ReviewGrid}" MinHeight="106">
+                <DataGrid.Columns>
+                    <DataGridCheckBoxColumn Header="Use" Width="42"
+                        Binding="{Binding Toggle.Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <DataGridTextColumn Header="Reference" IsReadOnly="True" Binding="{Binding Member.Reference}" Width="130" />
+                    <DataGridTextColumn Header="Amount" IsReadOnly="True" Binding="{Binding Member.Amount}" />
+                    <DataGridTextColumn Header="Currency" IsReadOnly="True" Binding="{Binding Member.Currency}" />
+                    <DataGridTextColumn Header="Quantity" IsReadOnly="True" Binding="{Binding Member.Quantity}" />
+                    <DataGridTextColumn Header="Symbol" IsReadOnly="True" Binding="{Binding Member.Symbol}" />
+                    <DataGridTextColumn Header="Activity" IsReadOnly="True" Binding="{Binding Member.Activity}" />
+                    <DataGridTextColumn Header="Trade date" IsReadOnly="True" Binding="{Binding Member.TradeDate, StringFormat=yyyy-MM-dd}" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Border Style="{StaticResource CardStyle}">
+        <StackPanel IsEnabled="{Binding IsIdle, FallbackValue=False}">
+            <Expander Header="Import a statement" AutomationProperties.AutomationId="StatementImport">
+                <StackPanel>
+                    <WrapPanel>
+                        <Button Content="Load accounts and mappings" Style="{StaticResource Action}" Command="{Binding LoadAccountsCommand}" />
+                        <Button Content="Choose file…" Style="{StaticResource Action}" Click="ChooseFile" />
+                        <TextBlock Text="{Binding FilePath}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </WrapPanel>
+                    <UniformGrid Columns="4">
+                        <StackPanel Margin="0,0,8,6">
+                            <TextBlock Text="Fund account" />
+                            <ComboBox ItemsSource="{Binding Accounts}" SelectedItem="{Binding Account}" AutomationProperties.Name="Authorized fund account">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock><Run Text="{Binding AccountCode, Mode=OneWay}" /> · <Run Text="{Binding Institution, Mode=OneWay}" /></TextBlock>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                            <TextBlock Text="External account" />
+                            <TextBox Text="{Binding ExternalAccount, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="External account" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                            <TextBlock Text="Source" />
+                            <ComboBox ItemsSource="{Binding SourceKinds}" SelectedItem="{Binding SourceKind}" AutomationProperties.Name="Source kind" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                            <TextBlock Text="Institution" />
+                            <TextBox Text="{Binding SourceInstitution, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Source institution" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                            <TextBlock Text="Period start" />
+                            <DatePicker SelectedDate="{Binding Start}" AutomationProperties.Name="Statement period start" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                            <TextBlock Text="Period end" />
+                            <DatePicker SelectedDate="{Binding End}" AutomationProperties.Name="Statement period end" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                            <TextBlock Text="Mapping profile (optional)" />
+                            <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding Profile}" DisplayMemberPath="DisplayName" AutomationProperties.Name="Mapping profile" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,6">
+                            <TextBlock Text="Retry review ID (optional)" />
+                            <TextBox Text="{Binding RetryReviewId, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Quarantine review ID" />
+                        </StackPanel>
+                    </UniformGrid>
+                    <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}" AutomationProperties.Name="Statement in file"
+                              Visibility="{Binding HasChoices, Converter={StaticResource VisibleIf}}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock><Run Text="{Binding StatementId, Mode=OneWay}" /> · <Run Text="{Binding PeriodStart, Mode=OneWay}" /> – <Run Text="{Binding PeriodEnd, Mode=OneWay}" /> · <Run Text="{Binding Currency, Mode=OneWay}" /></TextBlock>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <WrapPanel>
+                        <Button Content="Preview statement" Style="{StaticResource Action}" Command="{Binding PreviewStatementCommand}" />
+                        <TextBlock Text="{Binding RowSummary}" VerticalAlignment="Center" />
+                        <Button Content="Load more rows" Command="{Binding MoreCommand}" Margin="8,6"
+                                Visibility="{Binding HasMore, Converter={StaticResource VisibleIf}}" Style="{StaticResource Action}" />
+                    </WrapPanel>
+                    <DataGrid ItemsSource="{Binding Preview.Issues}" Style="{StaticResource OptionalGrid}" IsReadOnly="True"
+                              AutomationProperties.Name="Import validation" MaxHeight="130">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Line" Binding="{Binding RowNumber}" />
+                            <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" />
+                            <DataGridTextColumn Header="Field" Binding="{Binding Field}" />
+                            <DataGridTextColumn Header="Issue" Binding="{Binding Message}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <DataGrid ItemsSource="{Binding Rows}" Style="{StaticResource OptionalGrid}" AutomationProperties.Name="Normalized statement rows">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Index" Binding="{Binding Row.NormalizedIndex}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Account" Binding="{Binding Row.Record.Account}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Date" Binding="{Binding Row.Record.TradeDate}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Type" Binding="{Binding Row.Record.ActivityType}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Symbol" Binding="{Binding Row.Record.Symbol}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Quantity" Binding="{Binding Row.Record.Quantity}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Cash" Binding="{Binding Row.Record.CashAmount}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Currency" Binding="{Binding Row.Record.Currency}" IsReadOnly="True" />
+                            <DataGridTemplateColumn Header="Exclude">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Excluded, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center"
+                                                  IsEnabled="{Binding Row.CanExclude}" ToolTip="{Binding Row.ExclusionDisabledReason}" AutomationProperties.Name="Exclude row" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Required exclusion reason" Binding="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="150" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <CheckBox Content="{Binding QuarantineLabel}" IsChecked="{Binding ConfirmQuarantine}"
+                              Visibility="{Binding HasQuarantine, Converter={StaticResource VisibleIf}}" />
+                    <Button Content="Commit reviewed rows" Style="{StaticResource Action}" HorizontalAlignment="Left"
+                            Command="{Binding CommitCommand}" IsEnabled="{Binding CanCommit}" />
+                    <TextBlock Text="{Binding ReceiptText}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+                    <Button Content="Re-run matching on imported statement" Command="{Binding ReconcileImportCommand}"
+                            Visibility="{Binding HasImportedRun, Converter={StaticResource VisibleIf}}"
+                            Style="{StaticResource Action}" HorizontalAlignment="Left" />
+                    <DataGrid ItemsSource="{Binding Outcomes}" Style="{StaticResource OptionalGrid}" IsReadOnly="True" AutomationProperties.Name="Row outcomes">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Index" Binding="{Binding NormalizedIndex}" />
+                            <DataGridTextColumn Header="Decision" Binding="{Binding Disposition}" />
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" />
+                            <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Expander>
+            <Expander Header="Match statement transactions" Margin="0,8,0,0" AutomationProperties.AutomationId="StatementManualMatch">
+                <StackPanel>
+                    <WrapPanel>
+                        <TextBlock Text="{Binding RunId, StringFormat='Run {0}', TargetNullValue='Select a statement run above'}"
+                                   VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <Button Content="Re-run matching" Command="{Binding ReconcileCommand}" Style="{StaticResource Action}" IsEnabled="{Binding HasRun}" />
+                        <Button Content="Load unmatched transactions" Command="{Binding LoadCandidatesCommand}" Style="{StaticResource Action}" IsEnabled="{Binding HasRun}" />
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource CardDescriptionStyle}">
+                        <Run Text="{Binding Workspace.FundAccountId, StringFormat='Fund account {0}', Mode=OneWay}" />
+                        <Run Text="{Binding Workspace.ExternalAccountId, StringFormat=' · External account {0}', Mode=OneWay}" />
+                    </TextBlock>
+                    <UniformGrid Columns="2" Margin="0,6" IsEnabled="{Binding Workspace.CanMatch, FallbackValue=False}">
+                        <StackPanel Margin="0,0,6,0">
+                            <TextBlock Text="Statement" />
+                            <ContentControl Content="{Binding StatementLines}" ContentTemplate="{StaticResource Candidates}" HorizontalContentAlignment="Stretch" />
+                        </StackPanel>
+                        <StackPanel Margin="6,0,0,0">
+                            <TextBlock Text="Ledger" />
+                            <ContentControl Content="{Binding LedgerLines}" ContentTemplate="{StaticResource Candidates}" HorizontalContentAlignment="Stretch" />
+                        </StackPanel>
+                    </UniformGrid>
+                    <TextBlock Text="{Binding SelectionText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="Rationale" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <Button DockPanel.Dock="Right" Content="Match and resolve selected cases" Command="{Binding MatchCommand}"
+                                IsEnabled="{Binding CanMatch}" Style="{StaticResource Action}" Margin="8,6" />
+                        <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" MaxLength="2000" VerticalAlignment="Center" AutomationProperties.Name="Match rationale" />
+                    </DockPanel>
+                    <DataGrid ItemsSource="{Binding Workspace.Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}" Style="{StaticResource OptionalGrid}" IsReadOnly="True" AutomationProperties.Name="Retained match groups">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Match group" Binding="{Binding MatchGroupId}" Width="200" />
+                            <DataGridTextColumn Header="Author" Binding="{Binding Actor}" />
+                            <DataGridTextColumn Header="Matched UTC" Binding="{Binding MatchedAtUtc, StringFormat=O}" />
+                            <DataGridTextColumn Header="Rows" Binding="{Binding Members.Count}" />
+                            <DataGridTextColumn Header="Rationale" Binding="{Binding Reason}" Width="*" />
+                        </DataGrid.Columns>
+                        <DataGrid.RowDetailsTemplate>
+                            <DataTemplate>
+                                <ItemsControl ItemsSource="{Binding Members}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock><Run Text="{Binding Reference, Mode=OneWay}" /> · <Run Text="{Binding Amount, Mode=OneWay}" /> <Run Text="{Binding Currency, Mode=OneWay}" /> · <Run Text="{Binding BreakId, Mode=OneWay}" /></TextBlock>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DataTemplate>
+                        </DataGrid.RowDetailsTemplate>
+                    </DataGrid>
+                    <Button Content="Retry pending handoff" Command="{Binding RetryCommand}" Style="{StaticResource Action}"
+                            HorizontalAlignment="Left" Visibility="{Binding CanRetry, Converter={StaticResource VisibleIf}}" />
+                </StackPanel>
+            </Expander>
+            <TextBlock Text="{Binding Feedback}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+    </Border>
+</UserControl>

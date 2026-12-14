@@ -4,6 +4,7 @@ using FluentAssertions;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.Identity.Auth;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.TestHost;
@@ -141,7 +142,7 @@ public sealed partial class WorkstationEndpointsTests
     public async Task MapWorkstationEndpoints_AdjustingJournalRoute_PreparesOneBalancedJournalAsTheSessionOperatorWithinItsTenant()
     {
         var journals = new AdjustmentJournalFixture();
-        await using var app = await CreateAppAsync(journals.Register);
+        await using var app = await CreateAppAsync(journals.Register, currentUserPermissions: UserPermission.ManageDirectLending);
         var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
         var client = app.GetTestClient();
 
@@ -155,6 +156,9 @@ public sealed partial class WorkstationEndpointsTests
         var result = (await first.Content.ReadFromJsonAsync<ReconciliationBreakAdjustmentResult>(ServerJsonOptions))!;
         result.DraftAlreadyExisted.Should().BeFalse();
         var draft = result.Draft;
+        result.Break.AdjustmentReview!.JournalEntryId.Should().Be(draft.JournalEntryId);
+        result.Break.AdjustmentReview.BlockedReason.Should().Contain("post it or reject it");
+        result.Break.PermittedCommands!.Single(command => command.Action == "Resolve").Enabled.Should().BeFalse();
         draft.Status.Should().Be(ManualJournalEntryStatusDto.Draft, "the route prepares a draft; posting stays with the workbench");
         draft.PreparedBy.Should().Be("ops-user", "the preparer is the authenticated operator");
         draft.Currency.Should().Be("USD");
@@ -204,15 +208,43 @@ public sealed partial class WorkstationEndpointsTests
             .Should().BeNullOrEmpty("the foreign break gained no journal link");
     }
 
+    [Fact]
+    public async Task AdjustingJournalRoute_RequiresJournalPermissionAndRetainedPostingEvidence()
+    {
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(journals.Register, currentUserPermissions: UserPermission.ModifySecurityMaster);
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        var item = await SeedInvestigatingBreakAsync(repository, "no-journal-access", withLedgerBook: true);
+        var response = await app.GetTestClient().PostAsJsonAsync(AdjustingJournalRoute(item.BreakId), AdjustmentRequest(item), ServerJsonOptions);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        journals.SaveCount.Should().Be(0);
+        var pasted = new ResolveReconciliationBreakRequest(item.BreakId, ReconciliationBreakQueueStatus.Resolved,
+            "ops-user", "journal:invented", "Correction")
+        { ExpectedVersion = item.Version, RootCauseCode = "LedgerClassification", ResolutionCode = "LedgerAdjusted" };
+        var resolution = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ReconciliationBreakResolve.Replace("{breakId}", item.BreakId), pasted, ServerJsonOptions);
+        resolution.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await repository.GetByIdAsync(TestReconciliationQueueScope, item.BreakId))!.Version.Should().Be(item.Version);
+    }
+
+    // The general queue fixture has no comparable values. A bank fee needs verified USD evidence.
+    private static ReconciliationBreakQueueItem BuildBankFeeBreak(string breakId) =>
+        BuildBreakQueueItem(breakId, AdjustmentLedgerBookId) with
+        {
+            Measures = [new(ReconciliationBreakMeasureKindDto.Value, 125m, 100m, 25m, 0m, "USD")]
+        };
+
     private static async Task<ReconciliationBreakQueueItem> SeedInvestigatingBreakAsync(
         IReconciliationBreakQueueRepository repository,
         string breakId,
         bool withLedgerBook)
     {
-        var seeded = BuildBreakQueueItem(breakId, withLedgerBook ? AdjustmentLedgerBookId : null) with
+        var seeded = (withLedgerBook ? BuildBankFeeBreak(breakId) : BuildBreakQueueItem(breakId, null)) with
         {
             FundProfileId = "fund-alpha",
-            AssignedTo = "controller-a"
+            AssignedTo = "controller-a",
+            // The unrelated timing case retains its own evidence. It cannot borrow the fee journal.
+            ResolutionCode = withLedgerBook ? "LedgerAdjusted" : "EvidenceAccepted",
+            EvidenceLinks = withLedgerBook ? null : ["evidence:timing-confirmation"]
         };
         (await repository.CreateIfMissingAsync(TestReconciliationQueueScope, seeded)).Should().BeTrue();
         var current = (await repository.GetByIdAsync(TestReconciliationQueueScope, breakId))!;
@@ -241,8 +273,8 @@ public sealed partial class WorkstationEndpointsTests
             Reason = "June variances explained.",
             Note = "June variances explained.",
             RootCauseCode = "LedgerClassification",
-            ResolutionCode = "LedgerAdjusted",
-            EvidenceLinks = ["journal:je-2026-06-30-fee"]
+            ResolutionCode = null,
+            EvidenceLinks = []
         };
 
     private static ReconciliationCaseworkCommand SignOffCommand(ReconciliationBreakQueueItem item, string commandId)

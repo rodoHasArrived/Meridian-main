@@ -99,7 +99,7 @@ describe("buildExecutionBlotterRow", () => {
 describe("buildExecutionBlotterMetrics", () => {
   it("reports gateway availability and account figures", () => {
     const metrics = buildExecutionBlotterMetrics(
-      { brokerName: "Alpaca", mode: "Live", isAvailable: true, asOf: "2026-05-29T14:00:00Z", selectedGatewayId: "alpaca-1" },
+      { brokerName: "Alpaca", mode: "Live", isAvailable: true, asOf: "2026-05-29T14:00:00Z", selectedGatewayId: "alpaca-1", isConnected: true },
       { cash: 25_000, portfolioValue: 85_270, unrealisedPnl: 2_610, realisedPnl: -140, positionCount: 3, asOf: "2026-05-29T14:00:00Z" }
     );
 
@@ -107,6 +107,29 @@ describe("buildExecutionBlotterMetrics", () => {
     expect(metrics.find((metric) => metric.id === "gateway")?.detail).toContain("alpaca-1");
     expect(metrics.find((metric) => metric.id === "unrealised")?.tone).toBe("success");
     expect(metrics.find((metric) => metric.id === "positions")?.value).toBe("3");
+  });
+
+  it("never calls a configured but disconnected broker gateway healthy", () => {
+    const metrics = buildExecutionBlotterMetrics(
+      { brokerName: "Alpaca", mode: "Live", isAvailable: true, asOf: "2026-05-29T14:00:00Z", isConnected: false,
+        connectionDetail: "Alpaca is not connected. Orders routed to it are refused until it connects." },
+      null
+    );
+    const gateway = metrics.find((metric) => metric.id === "gateway");
+    expect(gateway?.tone).toBe("warning");
+    expect(gateway?.detail).toContain("Orders routed to it are refused until it connects.");
+  });
+
+  it("says when there is no broker connection to report instead of claiming one", () => {
+    const metrics = buildExecutionBlotterMetrics(
+      { brokerName: "Paper", mode: "Paper", isAvailable: true, asOf: "2026-05-29T14:00:00Z", isConnected: null,
+        connectionDetail: "Orders are filled in process by the paper gateway; there is no broker connection." },
+      null
+    );
+    const gateway = metrics.find((metric) => metric.id === "gateway");
+    expect(gateway?.tone).toBe("default");
+    expect(gateway?.detail).toContain("there is no broker connection");
+    expect(gateway?.detail).not.toContain("connected ·");
   });
 
   it("escalates an unavailable gateway", () => {

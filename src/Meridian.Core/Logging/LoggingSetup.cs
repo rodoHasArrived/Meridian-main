@@ -166,6 +166,7 @@ public static class LoggingSetup
             .Enrich.FromLogContext()
             .Enrich.With<ThreadIdEnricher>()
             .Enrich.WithProperty("Application", "Meridian")
+            .Enrich.With<SensitiveDataEnricher>()
             .WriteTo.Console(
                 outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}",
                 levelSwitch: levelSwitch)

@@ -11,6 +11,15 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
+uses scoped case commands for assignment, review and sign-off. The Match page records settlement
+groups separately from the original statement evidence. Re-running the automatic matcher returns
+a comparison preview, while repairing a quarantined CSV creates the complete run.
+
+Data → Storage assurance distinguishes age previews from automatic writer capacity enforcement.
+A capacity receipt displays the host byte limit. An unavailable dependency source blocks both
+host checks. See [market-data disposal](../../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+
 Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
 evidence. The caller specifies money or quantity. The formatter preserves the original decimal
 digits and never uses a legacy display label to recover an amount.
@@ -199,6 +208,11 @@ receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previ
 and shows comparable bond and structured-credit schedules in instrument currency. Inspect the
 earlier, same-day and later changes and the first largest cumulative principal difference. Expand
 factor differences for observed inputs. Show unchanged dates to audit the full comparison.
+Use the unchanged-cash filter to isolate dates whose accrual evidence changed despite equal
+interest and principal totals. Expand **Review interest by window** for retained coupon amounts
+and earning balances. A missing window differs from zero interest. The factors on each segment
+are opening and post-event fractions of original principal. No ownership or posting is inferred.
+The footer covers all dates even while filtered.
 Payment dates provide no settlement evidence. For an unavailable comparison inspect the reason
 and raw calculations, then refresh the preview after resolving missing inputs. An older server
 without timing evidence requires an update before this panel will display comparison amounts.
@@ -949,6 +963,14 @@ Portfolio defaults to Live holdings. The source selector reveals retained run re
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
 
+Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
+sleeve targets, holdings, prices, working orders and settled cash to
+`POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
+settled cash covers and the findings to read first. The browser parses text and does no sizing.
+Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
+equity rows and reported cash only, and says what it left out. The panel has no submit action;
+editing any input clears a prepared plan.
+
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
 mirrored by the shared catalog at `/api/workstation/kpi-definitions`. A strip states one shared
 population once ("Covers: …") and mixed populations under each figure, and publishes it as
@@ -1359,6 +1381,14 @@ account" empty state on the overview and in the one-line row on Orders and the o
 routes. Live, unknown and failed brokerage states keep blocking while offering the account choice.
 Trading account setup precedes headline results. Orders puts its supporting Trade journal after
 the blotter; with no account it collapses to “Select an account to see its journal”.
+
+Under Trading → Orders, the journal explains how signed fill cash reconciles to realized
+FIFO P&L over fill dates. Execution quality uses dispatch dates and an optional exact run ID.
+Enter a total-cost allowance in basis points to inspect covered attempts. Zero is an explicit
+budget. Clear the field to remove the comparison. The account and strategy results identify
+the number of attempts with complete charges. Inspect a row for its quote, cash and remaining
+units. Changing the scope hides earlier results while the new request runs. No result changes
+a risk limit or order. See [execution quality](../../../docs/engineering/execution-workflows.md#execution-quality).
 
 Required scope controls precede the results they govern. `FinancialRecordExplorerShell.scopeControls`
 provides that position before summaries and record grids. Run Ledger uses it for the searchable
@@ -4068,6 +4098,7 @@ analytical read with no development fallback and no posting action. See
 <!-- source-roadmap-traceability:begin module=SRC-UI-DASHBOARD -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |
