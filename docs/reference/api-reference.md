@@ -1170,7 +1170,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**525 declarations** from **71 source files**.
+**527 declarations** from **72 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1878,7 +1878,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/ledger/economic-event-coverage` | GET | `async (string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerEconomicEventCoverageDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerEconomicEventCoverage")` | [L21](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs#L21) |
+| `/api/ledger/economic-event-coverage` | GET | `async (string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, string? requirementSource, HttpContext context) => …` | `Produces<LedgerEconomicEventCoverageDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerEconomicEventCoverage")` | [L21](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs#L21) |
 
 ### LedgerEndpoints.EntityControls
 
@@ -1894,6 +1894,15 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs](../
 | `/api/fund-structure/entities/{entityId}/lifecycle/history` | GET | `async (Guid entityId, HttpContext context) => …` | `Results.Json` | — | [L87](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs#L87) |
 | `/api/fund-structure/entities/{entityId}/lifecycle/review-preview` | POST | `async (Guid entityId, AppendEntityLifecycleRevisionRequestDto request, HttpContext context) => …` | `Results.BadRequest`; `Results.Conflict`; `Results.Json` | — | [L94](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs#L94) |
 | `/api/fund-structure/entities/{entityId}/lifecycle/revisions` | POST | `async (Guid entityId, AppendEntityLifecycleRevisionRequestDto request, HttpContext context) => …` | `Results.BadRequest`; `Results.Json`; `Results.Conflict` | — | [L120](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs#L120) |
+
+### LedgerEndpoints.EventRecognition
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EventRecognition.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EventRecognition.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/event-recognition` | GET | `async (Guid ledgerBookId, HttpContext context) => …` | `Produces<LedgerBookEventRecognitionDeclarationDto[]>(200)`; `Produces(403)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetLedgerBookEventRecognitionDeclarations")` | [L18](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EventRecognition.cs#L18) |
+| `/api/ledger/books/{ledgerBookId}/event-recognition` | POST | `async (Guid ledgerBookId, DeclareLedgerBookEventRecognitionRequestDto request, HttpContext context) => …` | `Produces<LedgerBookEventRecognitionDeclarationDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(409)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json`; `Results.NotFound`; `Results.Conflict` | `WithName("DeclareLedgerBookEventRecognition")` | [L47](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EventRecognition.cs#L47) |
 
 ### LedgerEndpoints.IntercompanyAccountBindings
 

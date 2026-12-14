@@ -379,6 +379,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         };
 
         ValidateTransition(current, targetStatus);
+        await LedgerPeriodRequiredEventGate.EnsureRequiredEventsPostedAsync(_store, book, current, ct).ConfigureAwait(false);
 
         var now = DateTimeOffset.UtcNow;
         var closeEvent = new PeriodCloseEventRecord(

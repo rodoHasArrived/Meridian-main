@@ -2,11 +2,33 @@
 
 # `ledger-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 684. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 687. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LegacyIntercompanyReviewModeDto["LegacyIntercompanyReviewModeDto"] {
+    }
+    class Meridian_Contracts_Ledger_LinkIntercompanyCounterpartRequest["LinkIntercompanyCounterpartRequest"] {
+        +string Reason
+        +Guid RequestId
+        +Guid TargetBookId
+        +Guid TargetJournalId
+    }
+    class Meridian_Contracts_Ledger_LockClosePeriodRequestDto["LockClosePeriodRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +IReadOnlyList~OperationsChecklistControlApprovalDto~ ChecklistControlApprovals
+        +string? ClosePackageId
+        +string? ClosePackageManifestId
+        +string? ClosePackageRetainedManifestRoute
+        +CloseReadinessScopeDto? CloseScope
+        +string? ControllerRole
+        +string? CorrelationId
+        +IReadOnlyList~string~ EvidenceLinks
+        +long ExpectedWorkflowVersion
+        +bool PrepareClosingEntriesOnly
+    }
     class Meridian_Contracts_Ledger_ManualJournalEntryDraftDto["ManualJournalEntryDraftDto"] {
         +AccountingBasisKindDto AccountingBasis
         +DateOnly AccountingDate
@@ -776,41 +798,6 @@ classDiagram
         +string Reason
         +string SubledgerEntryId
     }
-    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceFlowDto["PrivateCapitalPerformanceFlowDto"] {
-        +decimal Amount
-        +string CapitalAccountId
-        +DateOnly Date
-        +string FundEventType
-        +bool IsPosted
-        +string Kind
-        +string SubledgerEntryId
-    }
-    class Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto["PrivateCapitalPostingAuthorityDto"] {
-        +decimal Amount
-        +string? BankLineId
-        +string? BankTransactionHash
-        +string CallId
-        +string CommitmentId
-        +int CommitmentRevision
-        +DateOnly EffectiveDate
-        +string? FundingReceiptId
-        +string Kind
-        +string PlanHash
-        +PrivateCapitalScopeDto Scope
-    }
-    class Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto["PrivateCapitalPostingReceiptDto"] {
-        +decimal Amount
-        +string? BankLineId
-        +string CallId
-        +string CommitmentId
-        +DateOnly EffectiveDate
-        +string? FundingReceiptId
-        +string InstallmentId
-        +Guid JournalEntryId
-        +string Kind
-        +string PostingId
-        +PrivateCapitalScopeDto Scope
-    }
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_ManualJournalEntryEvidenceAttachmentDto
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_ManualJournalEntryLineDto
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_ManualJournalEntryStatusDto
@@ -887,5 +874,4 @@ classDiagram
     Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
     Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceStatusDto
     Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceExclusionDto
-    Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceFlowDto
 ```

@@ -12172,6 +12172,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DeclareLedgerBookEventRecognitionRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
     },
     {
@@ -13288,6 +13294,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookEventRecognitionDeclarationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto"
     },
     {
@@ -13439,6 +13451,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto"
     },
     {
       "kind": "contract-set-member",
@@ -33886,6 +33904,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DeclareLedgerBookEventRecognitionRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
     },
     {
@@ -35002,6 +35026,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookEventRecognitionDeclarationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto"
     },
     {
@@ -35153,6 +35183,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto"
     },
     {
       "kind": "contract-set-member",
@@ -54183,6 +54219,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageEventDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventBookPostingDto"
     },
@@ -72317,6 +72359,24 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.ck_ledger_book_event_recognition_declared_by on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_book_event_recognition_declarations.declared_by"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_event_recognition_reason on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_book_event_recognition_declarations.reason"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_event_recognition_types_array on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_book_event_recognition_declarations.source_event_types"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions",
       "target": "database:ledger.ledger_book_identity_revisions.change_kind"
     },
@@ -73882,6 +73942,25 @@
       "label": "",
       "source": "database:ledger.ledger_book_controls_version_check on ledger.ledger_book_controls",
       "target": "database:ledger.ledger_book_controls.version"
+    },
+    {
+      "constraint": "ledger_book_event_recognition_declarations_ledger_book_id_fkey",
+      "kind": "foreign-key",
+      "label": "ledger_book_id",
+      "source": "database:ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_books"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_book_event_recognition_declarations_ledger_book_id_fkey on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_books.ledger_book_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_book_event_recognition_declarations_ledger_book_id_fkey on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_books_pkey"
     },
     {
       "constraint": "ledger_book_identity_revisions_ledger_book_id_fkey",
@@ -80432,6 +80511,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:ledger",
+      "target": "database:ledger.ledger_book_event_recognition_declarations"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
       "target": "database:ledger.ledger_book_identity_revisions"
     },
     {
@@ -81772,7 +81857,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "1a23f0a6b2a5e87959b185fef37ce8c2f38caebc399d85bb7da4805c6685d711",
+  "fingerprint": "142c76e2eed6236e7b4d2d55f3b7ded6bd6034f3943bc6ab53c7260cc5b2751c",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -93995,6 +94080,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DeclareLedgerBookEventRecognitionRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DeclareLedgerBookEventRecognitionRequestDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.DimensionMappingProfileDto"
@@ -95111,6 +95202,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBookEventRecognitionDeclarationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBookEventRecognitionDeclarationDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerBookIdentityHistoryDto"
@@ -95264,6 +95361,12 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto"
     },
     {
       "classification": "class",
@@ -112301,6 +112404,21 @@
       "label": "ledger.ck_ledger_balance_checkpoints_source_sequence on ledger.ledger_balance_checkpoints"
     },
     {
+      "id": "database:ledger.ck_ledger_book_event_recognition_declared_by on ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_event_recognition_declared_by on ledger.ledger_book_event_recognition_declarations"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_event_recognition_reason on ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_event_recognition_reason on ledger.ledger_book_event_recognition_declarations"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_event_recognition_types_array on ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_event_recognition_types_array on ledger.ledger_book_event_recognition_declarations"
+    },
+    {
       "id": "database:ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions",
       "kind": "database-object",
       "label": "ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions"
@@ -113609,6 +113727,32 @@
       "id": "database:ledger.ledger_book_controls_version_check on ledger.ledger_book_controls",
       "kind": "database-object",
       "label": "ledger.ledger_book_controls_version_check on ledger.ledger_book_controls"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-table",
+      "label": "ledger.ledger_book_event_recognition_declarations",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations.declared_by",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_event_recognition_declarations.declared_by"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations.reason",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_event_recognition_declarations.reason"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations.source_event_types",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_event_recognition_declarations.source_event_types"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations_ledger_book_id_fkey on ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_event_recognition_declarations_ledger_book_id_fkey on ledger.ledger_book_event_recognition_declarations"
     },
     {
       "id": "database:ledger.ledger_book_identity_revisions",
@@ -120173,11 +120317,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5031,
-    "contract_set_memberships": 6704,
-    "edges": 13588,
-    "foreign_keys": 227,
+    "contract_references": 5032,
+    "contract_set_memberships": 6710,
+    "edges": 13602,
+    "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6663
+    "nodes": 6674
   }
 }

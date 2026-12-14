@@ -75,6 +75,25 @@ public sealed record LedgerEconomicEventCoverageEventDto(
     /// <see cref="PostedBookIds"/>; a later rebook puts it back.
     /// </summary>
     public IReadOnlyList<Guid> ReversedBookIds { get; init; } = [];
+
+    /// <summary>The event's accounting date: the UTC date of its earliest original posting in any book.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AccountingDate { get; init; }
+
+    /// <summary>The source event type the event's postings retained, when one is unambiguous.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EventType { get; init; }
+
+    /// <summary>
+    /// Under <see cref="LedgerEconomicEventRequirementSourceDto.Policy"/>, books with no event-recognition
+    /// declaration for the policy in force on the event's date. Their requirement is unknown, so they are
+    /// not treated as missing, and they are named so the gap in configuration is visible.
+    /// </summary>
+    public IReadOnlyList<Guid> UndeclaredBookIds { get; init; } = [];
+
+    /// <summary>Why an event could not be evaluated under the policy requirement, when it could not.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NotEvaluatedReason { get; init; }
 }
 
 /// <summary>
@@ -92,7 +111,7 @@ public sealed record LedgerEconomicEventCoverageDto(
     IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events,
     string? ContentHash)
 {
-    public const string MethodologyVersion = "ledger-economic-event-coverage-v2";
+    public const string MethodologyVersion = "ledger-economic-event-coverage-v3";
 
     public IReadOnlyList<LedgerEconomicEventCoverageBookDto> Books { get; init; } = Books ?? [];
     public IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events { get; init; } = Events ?? [];
@@ -106,7 +125,51 @@ public sealed record LedgerEconomicEventCoverageDto(
     /// </summary>
     public IReadOnlyList<Guid> ExcludedConsolidationBookIds { get; init; } = [];
 
-    public bool RequirementDeclared => Books.Any(static book => book.Required);
+    /// <summary>Where the required books for each event came from.</summary>
+    public LedgerEconomicEventRequirementSourceDto RequirementSource { get; init; } = LedgerEconomicEventRequirementSourceDto.Caller;
+
+    public bool RequirementDeclared => RequirementSource == LedgerEconomicEventRequirementSourceDto.Policy || Books.Any(static book => book.Required);
     public int CompleteEventCount => Events.Count(static item => item.Status == LedgerEconomicEventCoverageStatusDto.Complete);
     public int IncompleteEventCount => Events.Count(static item => item.Status == LedgerEconomicEventCoverageStatusDto.Incomplete);
+}
+
+/// <summary>Where economic-event coverage takes the books that must post each event from.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LedgerEconomicEventRequirementSourceDto>))]
+public enum LedgerEconomicEventRequirementSourceDto
+{
+    /// <summary>The caller names the required books for every event; none named means nothing is required.</summary>
+    Caller = 0,
+
+    /// <summary>
+    /// Each book's retained event-recognition declaration for the policy in force on the event's
+    /// accounting date decides whether that book must post the event's type.
+    /// </summary>
+    Policy = 1
+}
+
+/// <summary>
+/// A book's declaration, for one accounting policy version, of the source event types it recognizes
+/// and therefore must post. Retained once per book and policy version and never changed: a different
+/// set of event types is declared under a revised policy version.
+/// </summary>
+public sealed record LedgerBookEventRecognitionDeclarationDto(
+    Guid LedgerBookId,
+    string AccountingPolicyId,
+    string AccountingPolicyVersion,
+    IReadOnlyList<string> SourceEventTypes,
+    string DeclaredBy,
+    string Reason,
+    DateTimeOffset RecordedAtUtc)
+{
+    public IReadOnlyList<string> SourceEventTypes { get; init; } = SourceEventTypes ?? [];
+}
+
+/// <summary>Request to declare the event types a book recognizes under one of its policy versions.</summary>
+public sealed record DeclareLedgerBookEventRecognitionRequestDto(
+    string AccountingPolicyId,
+    string AccountingPolicyVersion,
+    IReadOnlyList<string> SourceEventTypes,
+    string Reason)
+{
+    public IReadOnlyList<string> SourceEventTypes { get; init; } = SourceEventTypes ?? [];
 }
