@@ -35,37 +35,24 @@ public static partial class WorkstationEndpoints
         var retainedCurves = await Task.WhenAll(runs.Select(run => readService.GetEquityCurveAsync(run.RunId, scope, context.RequestAborted))).ConfigureAwait(false);
         var curveById = runs.Zip(retainedCurves).ToDictionary(pair => pair.First.RunId, pair => pair.Second, StringComparer.Ordinal);
 
-        if (runs.Length == 0)
-        {
-            return new WorkstationStrategyPayload(
-                Metrics:
-                [
-                    new WorkstationMetricCard("active-runs", "Active Runs", "0", "0%", "success"),
-                    new WorkstationMetricCard("queued-runs", "Queued Promotions", "0", "0%", "default"),
-                    new WorkstationMetricCard("review-runs", "Needs Review", "0", "0%", "warning"),
-                    new WorkstationMetricCard("winning-runs", "Positive P&L", "0", "0%", "default")
-                ],
-                Runs: Array.Empty<WorkstationStrategyRunCard>(),
-                Comparisons: Array.Empty<WorkstationModeComparisonGroup>(),
-                Timeline: Array.Empty<WorkstationTimelineCard>(),
-                Workspace: new WorkstationStrategyWorkspaceSummary(0, null, null, false, false, 0),
-                PlotTool: BuildStrategyPlotToolPayload(Array.Empty<StrategyRunSummary>(), selectedRunIds: Array.Empty<string>()));
-        }
-
         var activeRuns = runs.Count(static run => run.Status is StrategyRunStatus.Running or StrategyRunStatus.Paused);
         var queuedPromotions = runs.Count(static run => run.Promotion is { RequiresReview: true } &&
             run.Promotion.State is StrategyRunPromotionState.CandidateForPaper or StrategyRunPromotionState.CandidateForLive);
         var reviewRuns = runs.Count(static run => run.Promotion?.RequiresReview == true || run.Status is StrategyRunStatus.Failed or StrategyRunStatus.Cancelled);
-        var winningRuns = runs.Count(static run => (run.NetPnl ?? 0m) > 0m);
-        var latestRun = runs[0];
+        var measuredRuns = runs.Count(static run => run.NetPnl.HasValue);
+        var winningRuns = runs.Count(static run => run.NetPnl > 0m);
+        var winningLabel = measuredRuns == runs.Length
+            ? winningRuns.ToString(CultureInfo.InvariantCulture)
+            : measuredRuns == 0 ? "Unavailable" : $"{winningRuns} · {measuredRuns} of {runs.Length} measured";
+        var latestRun = runs.FirstOrDefault();
 
         return new WorkstationStrategyPayload(
             Metrics:
             [
-                new WorkstationMetricCard("active-runs", "Active Runs", activeRuns.ToString(CultureInfo.InvariantCulture), activeRuns == 0 ? "0%" : $"+{activeRuns}", "success"),
-                new WorkstationMetricCard("queued-runs", "Queued Promotions", queuedPromotions.ToString(CultureInfo.InvariantCulture), queuedPromotions == 0 ? "0%" : $"+{queuedPromotions}", "default"),
-                new WorkstationMetricCard("review-runs", "Needs Review", reviewRuns.ToString(CultureInfo.InvariantCulture), reviewRuns == 0 ? "0%" : $"-{reviewRuns}", "warning"),
-                new WorkstationMetricCard("winning-runs", "Positive P&L", winningRuns.ToString(CultureInfo.InvariantCulture), winningRuns == 0 ? "0%" : $"+{winningRuns}", "default")
+                new WorkstationMetricCard("active-runs", "Active Runs", activeRuns.ToString(CultureInfo.InvariantCulture), Tone: "success"),
+                new WorkstationMetricCard("queued-runs", "Queued Promotions", queuedPromotions.ToString(CultureInfo.InvariantCulture)),
+                new WorkstationMetricCard("review-runs", "Needs Review", reviewRuns.ToString(CultureInfo.InvariantCulture), Tone: "warning"),
+                new WorkstationMetricCard("winning-runs", "Positive P&L", winningLabel)
             ],
             Runs: runs
                 .Zip(runDetails, (run, detail) =>
@@ -78,9 +65,7 @@ public static partial class WorkstationEndpoints
                     var comparison = comparisonById.GetValueOrDefault(run.RunId);
                     return BuildStrategyRunCard(run, detail) with
                     {
-                        Sharpe = comparison?.SharpeRatio is double sharpe && double.IsFinite(sharpe)
-                            ? sharpe.ToString("0.00", CultureInfo.InvariantCulture) : "—",
-                        MaxDrawdown = comparison?.MaxDrawdown,
+                        MaxDrawdown = comparison?.LastUpdatedAt == run.LastUpdatedAt ? comparison.MaxDrawdown : null,
                         TrendValues = selectedPoints.Select(point => point.TotalEquity).ToArray(),
                         TrendDates = selectedPoints.Select(point => point.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToArray()
                     };
@@ -90,12 +75,13 @@ public static partial class WorkstationEndpoints
             Timeline: runs.Select(BuildTimelineCard).ToArray(),
             Workspace: new WorkstationStrategyWorkspaceSummary(
                 TotalRuns: runs.Length,
-                LatestRunId: latestRun.RunId,
-                LatestStrategyName: latestRun.StrategyName,
+                LatestRunId: latestRun?.RunId,
+                LatestStrategyName: latestRun?.StrategyName,
                 HasLedgerCoverage: runs.Any(static run => !string.IsNullOrWhiteSpace(run.LedgerReference)),
                 HasPortfolioCoverage: runs.Any(static run => !string.IsNullOrWhiteSpace(run.PortfolioId)),
                 PromotionCandidates: queuedPromotions),
-            PlotTool: BuildStrategyPlotToolPayload(runs, selectedRunIds: Array.Empty<string>()));
+            // The run catalog has no retained scatter, regression or distribution observations.
+            PlotTool: null);
     }
 
     // Returns null when the strategy run read service is not registered so the route can
@@ -127,7 +113,7 @@ public static partial class WorkstationEndpoints
         var activeRuns = runs.Count(static run => run.Status is StrategyRunStatus.Running or StrategyRunStatus.Paused);
         var promotionCandidates = runs.Count(static run => run.Promotion is { RequiresReview: true } &&
             run.Promotion.State is StrategyRunPromotionState.CandidateForPaper or StrategyRunPromotionState.CandidateForLive);
-        var positivePnlRuns = runs.Count(static run => (run.NetPnl ?? 0m) > 0m);
+        var positivePnlRuns = runs.Count(static run => run.NetPnl > 0m);
         var latestRun = runs.FirstOrDefault();
         var alertItems = BuildBriefingAlerts(runs, details);
 
@@ -185,7 +171,10 @@ public static partial class WorkstationEndpoints
                     NetPnl: run.NetPnl,
                     TotalReturn: run.TotalReturn,
                     FinalEquity: run.FinalEquity,
-                    DrillIn: ToResearchDrillInLinks(run.DrillIn)))
+                    DrillIn: ToResearchDrillInLinks(run.DrillIn))
+                {
+                    SharpeMethodology = run.SharpeMethodology
+                })
                 .ToArray(),
             SavedComparisons: briefing.SavedComparisons
                 .Select(static comparison => new ResearchSavedComparison(

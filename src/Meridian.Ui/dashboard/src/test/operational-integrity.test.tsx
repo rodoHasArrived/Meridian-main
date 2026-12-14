@@ -14,7 +14,9 @@ import { DataScreen } from "@/screens/data-screen";
 import { useCellActions } from "@/screens/data-screen.cell-actions";
 import { buildBackfillResultCardState, buildBackfillTriggerState, buildProviderSection } from "@/screens/data-screen.view-model";
 import { ReportRunParametersScreen } from "@/screens/report-run-parameters-screen";
-import { pendingRemediation } from "@/test/financial-integrity-fixtures";
+import { buildPortfolioLedgerContinuityStatus } from "@/screens/portfolio-screen.workflow-continuity";
+import { buildPortfolioLinkedContextItem } from "@/screens/portfolio-screen.linked-context";
+import { integrityPortfolio, pendingRemediation } from "@/test/financial-integrity-fixtures";
 import { requirePresent } from "@/test/fixtures";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { installScenario } from "@/test/scenarios";
@@ -179,5 +181,14 @@ describe("0.15 · Failed backfill in a successful HTTP response", () => {
 
   it("announces the same business failure to screen readers", () => {
     expect(state.statusAnnouncement).toMatch(/failed|unsuccessful/i);
+  });
+});
+
+it("withholds the ready state across linked workspaces when risk cannot be evaluated", () => {
+  const portfolio = integrityPortfolio();
+  portfolio.risk = { ...portfolio.risk, state: "Unavailable", summary: "Account risk cannot be evaluated." };
+  expect(buildPortfolioLedgerContinuityStatus(portfolio)).toEqual({ label: "Unavailable", tone: "review" });
+  expect(buildPortfolioLinkedContextItem(portfolio, "AAPL")).toMatchObject({
+    statusLabel: "Risk unavailable", detail: portfolio.risk.summary, tone: "review"
   });
 });

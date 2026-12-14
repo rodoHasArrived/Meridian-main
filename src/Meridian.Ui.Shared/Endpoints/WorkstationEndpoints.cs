@@ -1426,27 +1426,6 @@ public static partial class WorkstationEndpoints
         return output.ToString();
     }
 
-    private static string BuildTradingBrokerageNotes(
-        StrategyRunSummary? run,
-        bool hasLiveExecutionState,
-        BrokerageConfiguration? brokerageConfiguration)
-    {
-        if (hasLiveExecutionState)
-        {
-            return "Live execution state from PaperTradingPortfolio and OrderManagementSystem.";
-        }
-
-        if (run?.Mode == StrategyRunMode.Paper && run.Promotion?.SuggestedNextMode == StrategyRunMode.Live)
-        {
-            var brokerageValidation = BrokerageValidationEvaluator.Evaluate(brokerageConfiguration);
-            return brokerageValidation.HasBlockingGap
-                ? $"Paper promotion is complete. Live promotion remains blocked. {brokerageValidation.Summary}"
-                : $"Paper promotion is complete. {brokerageValidation.Summary}";
-        }
-
-        return "Paper gateway not active. Start a paper session to see live position and order data.";
-    }
-
     /// <summary>
     /// The provider rows the Data workspace lists. Shared with the cross-screen counts endpoint so
     /// its provider-health count is counted over exactly these rows.
@@ -1860,79 +1839,35 @@ public static partial class WorkstationEndpoints
         var metrics = BuildPortfolioMetrics(book, holdings, readService is null ? null : allRuns.Length);
         var positions = holdings.Select(static holding => holding.Row).ToArray();
 
-        // The risk panel uses the execution book's own P&L and carries unmarked
-        // positions at cost. These are not the marked-only portfolio metrics.
-        var totalPnl = book?.Realized + book?.Unrealized;
-        var riskState = "Unavailable";
-        var riskSummary = "Portfolio risk information is unavailable.";
-        IReadOnlyList<string> activeGuardrails = [];
-        IReadOnlyList<WorkstationRiskGuardrail> guardrails = [];
-
-        if (book is not null && totalPnl.HasValue)
-        {
-            riskState = "Healthy";
-            riskSummary = "Portfolio exposure is within configured paper thresholds.";
-            switch (ClassifyFilledBookRisk(totalPnl.Value, book.Value))
-            {
-                case FilledBookRiskBand.Constrained:
-                    riskState = "Constrained";
-                    riskSummary = "Portfolio has breached the 5% drawdown threshold.";
-                    break;
-                case FilledBookRiskBand.Observe:
-                    riskState = "Observe";
-                    riskSummary = "Exposure nearing guardrail limits.";
-                    break;
-            }
-        }
-
         var runtimeRisk = book is not null && !accountId.HasValue
             ? await ResolveRuntimeRiskDescriptorAsync(context).ConfigureAwait(false) : null;
-        if (runtimeRisk is not null)
-        {
-            riskState = runtimeRisk.State;
-            riskSummary = runtimeRisk.Summary;
-            activeGuardrails = runtimeRisk.ActiveGuardrails;
-            guardrails = runtimeRisk.Guardrails;
-        }
+        var risk = BuildBookRisk(book, grossExposure, netExposureValue,
+            holdings.Any(static holding => !holding.MarketValue.HasValue), runtimeRisk);
 
-        if (holdings.Any(static h => !h.MarketValue.HasValue))
-            riskSummary += " Risk exposure includes unmarked positions at cost.";
-        var risk = new WorkstationTradingRiskState(
-            State: riskState,
-            Summary: riskSummary,
-            NetExposure: book is not null ? FormatHoldingMoney(netExposureValue, book.Currency) : "—",
-            GrossExposure: book is not null ? FormatHoldingMoney(grossExposure, book.Currency) : "—",
-            Var95: "—",
-            MaxDrawdown: book is not null && totalPnl.HasValue ? FormatRatioOrDash(totalPnl.Value, book.Value) : "—",
-            BuyingPowerUsed: book is not null ? FormatRatioOrDash(grossExposure, book.BuyingPower) : "—",
-            ActiveGuardrails: activeGuardrails,
-            Guardrails: guardrails);
-
-        var brokerageValidation = BrokerageValidationEvaluator.Evaluate(brokerageConfiguration);
-        var brokerage = new WorkstationTradingBrokerageState(
-            Provider: brokerageValidation.GatewayDisplayName,
-            Account: book?.AccountId?.ToString("D") ?? "—",
-            Environment: book?.ReportedPrices is not null ? "live" : "paper",
-            Connection: book is not null ? "Connected" : "Disconnected",
-            LastHeartbeat: "—",
-            OrderIngress: "—",
-            FillFeed: "—",
-            Notes: [book is null ? "No portfolio is available for this scope." : "Portfolio balances are reported by the selected book."]);
+        var gateway = book is null ? null : context.RequestServices.GetService<IExecutionGateway>();
+        var (brokerage, _) = BuildBrokerageState(gateway, brokerageConfiguration, book);
 
         // --- Run-linked equity rows ---
-        var runs = allRuns.Select(static run => new WorkstationPortfolioRunRow(
+        // Seeing linked identities under ViewTrades does not grant access to retained strategy performance.
+        var canReadPerformance = CanReadWorkstationTable(context, "strategy-runs");
+        var runs = allRuns.Select(run => new WorkstationPortfolioRunRow(
             RunId: run.RunId,
             StrategyName: run.StrategyName,
             Engine: run.Engine.ToString(),
             Mode: run.Mode.ToString().ToLowerInvariant(),
             Status: run.Status.ToString(),
-            Pnl: run.NetPnl.HasValue ? FormatCurrency(run.NetPnl.Value) : "—",
-            Sharpe: "—",
+            Pnl: canReadPerformance ? FormatRunPnl(run.NetPnl) : "Unavailable",
+            Sharpe: canReadPerformance ? FormatRunSharpe(run) : "Unavailable",
             Dataset: run.DatasetReference ?? "—",
             Window: run.StartedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             LastUpdated: run.LastUpdatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
             Notes: BuildRunNotes(run),
-            PromotionState: run.Promotion?.State.ToString())).ToArray();
+            PromotionState: run.Promotion?.State.ToString())
+        {
+            NetPnlValue = canReadPerformance ? WorkstationFinancialValueDto.FromDecimal(run.NetPnl, "NetPnl") : null,
+            TotalReturnValue = canReadPerformance ? WorkstationFinancialValueDto.FromDecimal(run.TotalReturn, "TotalReturn") : null,
+            SharpeMethodology = canReadPerformance ? run.SharpeMethodology : null
+        }).ToArray();
 
         return new WorkstationPortfolioPayload(
             Metrics: metrics,
@@ -2013,14 +1948,6 @@ public static partial class WorkstationEndpoints
             ?? new AssetOperationsReadService();
         return await service.GetOperationsAsync(securityId, context.RequestAborted).ConfigureAwait(false);
     }
-
-    private static string ResolveModeVariant(StrategyRunMode? mode)
-        => mode switch
-        {
-            StrategyRunMode.Paper => "paper",
-            StrategyRunMode.Live => "live",
-            _ => "research"
-        };
 
     private static WorkstationAccountingRunRecord BuildAccountingRunCard(
         StrategyRunSummary run,
@@ -2263,37 +2190,6 @@ public static partial class WorkstationEndpoints
         }
 
         return $"{(int)Math.Round(span.TotalDays)}d ago";
-    }
-
-    private static string FormatReturn(decimal? totalReturn, decimal? netPnl)
-    {
-        if (totalReturn is not null)
-        {
-            return FormatPercent(totalReturn.Value);
-        }
-
-        if (netPnl is not null)
-        {
-            return FormatCurrency(netPnl.Value);
-        }
-
-        return "n/a";
-    }
-
-    private static string FormatSharpeProxy(StrategyRunSummary run)
-    {
-        if (run.TotalReturn is null && run.NetPnl is null)
-        {
-            return "n/a";
-        }
-
-        var proxy = (run.TotalReturn ?? 0m) * 12m;
-        if (run.NetPnl is not null)
-        {
-            proxy += Math.Sign(run.NetPnl.Value) * 0.25m;
-        }
-
-        return proxy.ToString("0.00", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

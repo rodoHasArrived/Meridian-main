@@ -2,11 +2,46 @@
 
 # `direct-lending-contracts` data objects - page 2 of 2
 
-Objects 81-144 of 144. References crossing pages remain available in the dependency manifest.
+Objects 81-148 of 148. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% direct-lending-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_DirectLending_LoanSummaryDto["LoanSummaryDto"] {
+        +decimal AvailableToDraw
+        +CurrencyCode BaseCurrency
+        +Guid BorrowerId
+        +string BorrowerName
+        +decimal CommitmentAmount
+        +string FacilityName
+        +decimal InterestAccruedUnpaid
+        +DateOnly? LastAccrualDate
+        +DateOnly? LastPaymentDate
+        +Guid LoanId
+        +DateOnly MaturityDate
+        +DateOnly OriginationDate
+    }
+    class Meridian_Contracts_DirectLending_LoanTermsVersionDto["LoanTermsVersionDto"] {
+        +string? AmendmentReason
+        +DateTimeOffset RecordedAt
+        +string SourceAction
+        +DirectLendingTermsDto Terms
+        +string TermsHash
+        +int VersionNumber
+    }
+    class Meridian_Contracts_DirectLending_LookbackDayKind["LookbackDayKind"] {
+    }
+    class Meridian_Contracts_DirectLending_MixedPaymentResolutionDto["MixedPaymentResolutionDto"] {
+        +PaymentBreakdownDto Breakdown
+        +ExcessPaymentApplication? ExcessRuleApplied
+        +string? ExcessRuleNote
+        +decimal ExcessToPrepaidInterest
+        +decimal ExcessToPrincipal
+        +decimal PrepaymentPenaltyCharged
+        +string ResolutionBasis
+        +string? RuleVersion
+        +decimal UnappliedAmount
+    }
     class Meridian_Contracts_DirectLending_OutstandingBalancesDto["OutstandingBalancesDto"] {
         +decimal CommitmentFeeAccruedUnpaid
         +decimal FeesAccruedUnpaid
@@ -488,6 +523,7 @@ classDiagram
         +DateOnly NewAppraisalDate
         +decimal NewEstimatedValue
     }
+    Meridian_Contracts_DirectLending_MixedPaymentResolutionDto --> Meridian_Contracts_DirectLending_PaymentBreakdownDto
     Meridian_Contracts_DirectLending_PikCapitalizationPolicy --> Meridian_Contracts_DirectLending_PikCapitalizationFrequency
     Meridian_Contracts_DirectLending_PikCapitalizationPolicy --> Meridian_Contracts_DirectLending_PikElection
     Meridian_Contracts_DirectLending_ProjectionRunDto --> Meridian_Contracts_DirectLending_ProjectionRunStatus

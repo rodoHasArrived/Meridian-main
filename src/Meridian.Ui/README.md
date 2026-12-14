@@ -6,10 +6,14 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui
+
+Run the [Phase 0 validation suite](../../scripts/dev/phase0/README.md) to exercise the built
+workstation with synthetic financial evidence and intercepted commands. The suite checks
+routing, confirmation, recovery, accessibility and financial presentation across workspaces.
 
 Report setup shows missing advisory evidence and requires a matching server preflight for
 generation. Data separates provider diagnostics from credential verification and distinguishes

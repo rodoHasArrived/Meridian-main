@@ -6,7 +6,7 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui.Shared
@@ -128,6 +128,21 @@ through the same scope and permissions and returns its read-only per-payment-dat
 The scope comes from the authenticated workstation tenant/company through
 `WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
 are stored under the workstation data directory, separated by scope.
+
+## Trading and Portfolio evidence
+
+Both workspaces use the execution gateway's routing mode and connection state. An absent
+gateway leaves the environment and connection unknown, even when the selected book has
+positions or a retained paper run. Only an authorized book supplies the account identity.
+Heartbeat, order ingress, fill feed health and fill venue remain unavailable without direct
+observations. The selected gateway and the manual-entry restriction share one mode reading.
+Order limits and average fill prices retain every significant decimal, including sub-cent prices.
+
+When runtime guardrails are unavailable, the risk panel can compare cumulative book P&L
+with a positive portfolio value. Its summary identifies the comparison and any positions
+carried at cost. A missing P&L or nonpositive book value leaves that assessment unavailable.
+The legacy maximum drawdown and buying power usage fields carry an em dash until historical
+drawdown and measured utilization are available. Live guardrail measurements remain separate.
 
 ## Reviewed order submission
 

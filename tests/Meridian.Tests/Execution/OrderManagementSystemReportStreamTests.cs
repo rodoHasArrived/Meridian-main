@@ -197,15 +197,16 @@ public sealed class OrderManagementSystemReportStreamTests
         portfolio.Cash.Should().Be(100_000m - 1_500m);
     }
 
-    // IOrderGateway.StreamOrderUpdatesAsync over the OMS order-state broadcast: snapshots are
-    // captured when the OMS writes them, cover non-fill transitions, coalesce to each order's
-    // latest state for a slow reader, and survive retention eviction.
+    // OrderManagementSystem.SubscribeOrderStateChanges, the OMS order-state broadcast: snapshots
+    // are captured when the OMS writes them, cover non-fill transitions, coalesce to each order's
+    // latest state for a slow reader, and survive retention eviction. Statuses are the OMS's own
+    // (Meridian.Execution.Sdk.OrderStatus); nothing is translated on the way out.
 
-    private static async Task<List<Meridian.Execution.Models.OrderStatusUpdate>> ReadUpdatesUntilAsync(
-        IAsyncEnumerator<Meridian.Execution.Models.OrderStatusUpdate> updates,
-        Func<Meridian.Execution.Models.OrderStatusUpdate, bool> done)
+    private static async Task<List<OrderState>> ReadUpdatesUntilAsync(
+        IAsyncEnumerator<OrderState> updates,
+        Func<OrderState, bool> done)
     {
-        var seen = new List<Meridian.Execution.Models.OrderStatusUpdate>();
+        var seen = new List<OrderState>();
         while (true)
         {
             (await updates.MoveNextAsync()).Should().BeTrue("the expected order state must be published");
@@ -237,15 +238,15 @@ public sealed class OrderManagementSystemReportStreamTests
     };
 
     [Fact]
-    public async Task GovernedOrderGatewayStream_ReportsCumulativeFillTotalsAndAveragePrice()
+    public async Task OrderStateChanges_ReportsCumulativeFillTotalsAndAveragePrice()
     {
         // 4 @ 100 then 6 @ 110 is 10 filled at an average of 106; snapshots never go backwards.
         var gateway = CreateStreamGateway();
         using var oms = CreateStreamOms(gateway);
         await oms.StartAsync();
-        var view = new Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway(gateway, () => oms);
+        await using var subscription = oms.SubscribeOrderStateChanges();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var updates = view.StreamOrderUpdatesAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        await using var updates = subscription.ReadAllAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         var pending = updates.MoveNextAsync();
 
         var result = await oms.PlaceOrderAsync(StreamLimit("cumulative", limit: 120m));
@@ -255,9 +256,9 @@ public sealed class OrderManagementSystemReportStreamTests
             BuildReport(result.OrderId, OrderStatus.Filled, ExecutionReportType.Fill, filledQty: 10m, fillPrice: 110m));
 
         (await pending).Should().BeTrue();
-        var seen = new List<Meridian.Execution.Models.OrderStatusUpdate> { updates.Current };
-        if (updates.Current.Status != Meridian.Execution.Models.OrderStatus.Filled)
-            seen.AddRange(await ReadUpdatesUntilAsync(updates, update => update.Status == Meridian.Execution.Models.OrderStatus.Filled));
+        var seen = new List<OrderState> { updates.Current };
+        if (updates.Current.Status != OrderStatus.Filled)
+            seen.AddRange(await ReadUpdatesUntilAsync(updates, update => update.Status == OrderStatus.Filled));
 
         seen.Select(update => update.FilledQuantity).Should().BeInAscendingOrder();
         seen[^1].FilledQuantity.Should().Be(10m);
@@ -265,49 +266,49 @@ public sealed class OrderManagementSystemReportStreamTests
     }
 
     [Fact]
-    public async Task GovernedOrderGatewayStream_ReportsNonFillTransitions()
+    public async Task OrderStateChanges_ReportsNonFillTransitions()
     {
         // Acceptance and a broker cancellation carry no fill; both still reach the stream.
         var gateway = CreateStreamGateway();
         using var oms = CreateStreamOms(gateway);
         await oms.StartAsync();
-        var view = new Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway(gateway, () => oms);
+        await using var subscription = oms.SubscribeOrderStateChanges();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var updates = view.StreamOrderUpdatesAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        await using var updates = subscription.ReadAllAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         var pending = updates.MoveNextAsync();
 
         var result = await oms.PlaceOrderAsync(StreamLimit("non-fill"));
         (await pending).Should().BeTrue();
-        var seen = new List<Meridian.Execution.Models.OrderStatusUpdate> { updates.Current };
-        if (updates.Current.Status != Meridian.Execution.Models.OrderStatus.Accepted)
-            seen.AddRange(await ReadUpdatesUntilAsync(updates, update => update.Status == Meridian.Execution.Models.OrderStatus.Accepted));
+        var seen = new List<OrderState> { updates.Current };
+        if (updates.Current.Status != OrderStatus.Accepted)
+            seen.AddRange(await ReadUpdatesUntilAsync(updates, update => update.Status == OrderStatus.Accepted));
 
         await gateway.PublishAsync(
             BuildReport(result.OrderId, OrderStatus.Cancelled, ExecutionReportType.Cancelled, filledQty: 0m, fillPrice: null));
-        seen.AddRange(await ReadUpdatesUntilAsync(updates, update => update.Status == Meridian.Execution.Models.OrderStatus.Cancelled));
+        seen.AddRange(await ReadUpdatesUntilAsync(updates, update => update.Status == OrderStatus.Cancelled));
 
         seen.Should().Contain(update => update.OrderId == result.OrderId
-            && update.Status == Meridian.Execution.Models.OrderStatus.Accepted && update.FilledQuantity == 0m);
+            && update.Status == OrderStatus.Accepted && update.FilledQuantity == 0m);
         seen[^1].OrderId.Should().Be(result.OrderId);
         seen[^1].FilledQuantity.Should().Be(0m);
     }
 
     [Fact]
-    public async Task GovernedOrderGatewayStream_ReusedClientOrderIdIsReportedAsANewOrder()
+    public async Task OrderStateChanges_ReusedClientOrderIdIsReportedAsANewOrder()
     {
         var gateway = CreateStreamGateway();
         using var oms = CreateStreamOms(gateway);
         await oms.StartAsync();
-        var view = new Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway(gateway, () => oms);
+        await using var subscription = oms.SubscribeOrderStateChanges();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var updates = view.StreamOrderUpdatesAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        await using var updates = subscription.ReadAllAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         // Start reading before the first order so the stream is subscribed, then await that read
         // before calling MoveNextAsync again: an async iterator must not run two moves at once.
         var first = updates.MoveNextAsync();
 
         var original = await oms.PlaceOrderAsync(StreamLimit("reused-id", 10m, 100m));
         (await first).Should().BeTrue();
-        var seen = new List<Meridian.Execution.Models.OrderStatusUpdate> { updates.Current };
+        var seen = new List<OrderState> { updates.Current };
         await gateway.PublishAsync(
             BuildReport(original.OrderId, OrderStatus.Filled, ExecutionReportType.Fill, filledQty: 10m, fillPrice: 100m));
         await WaitUntilAsync(() => oms.GetOrder(original.OrderId)!.Status == OrderStatus.Filled,
@@ -320,23 +321,23 @@ public sealed class OrderManagementSystemReportStreamTests
             BuildReport(replacement.OrderId, OrderStatus.Filled, ExecutionReportType.Fill, filledQty: 5m, fillPrice: 200m));
 
         seen.AddRange(await ReadUpdatesUntilAsync(updates,
-            update => update.Status == Meridian.Execution.Models.OrderStatus.Filled && update.FilledQuantity == 5m));
+            update => update.Status == OrderStatus.Filled && update.FilledQuantity == 5m));
         seen[^1].AverageFillPrice.Should().Be(200m);
         seen.Should().NotContain(update => update.FilledQuantity > 10m,
             "the replacement order must not inherit the previous order's fills");
     }
 
     [Fact]
-    public async Task GovernedOrderGatewayStream_SlowReaderStillReceivesEveryOrdersFinalState()
+    public async Task OrderStateChanges_SlowReaderStillReceivesEveryOrdersFinalState()
     {
         // The reader does not consume while A and B fill: intermediate states coalesce, but each
         // order's final state is delivered and nothing is reported short or double-counted.
         var gateway = CreateStreamGateway();
         using var oms = CreateStreamOms(gateway);
         await oms.StartAsync();
-        var view = new Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway(gateway, () => oms);
+        await using var subscription = oms.SubscribeOrderStateChanges();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var updates = view.StreamOrderUpdatesAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        await using var updates = subscription.ReadAllAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         var first = updates.MoveNextAsync();
 
         var orderA = await oms.PlaceOrderAsync(StreamLimit("slow-a"));
@@ -354,11 +355,11 @@ public sealed class OrderManagementSystemReportStreamTests
                 && oms.GetOrder(orderB.OrderId)!.Status == OrderStatus.Filled,
             "both orders must fill in the OMS while the reader is idle");
 
-        var finals = new Dictionary<string, Meridian.Execution.Models.OrderStatusUpdate>();
+        var finals = new Dictionary<string, OrderState>();
         while (finals.Count < 2)
         {
             (await updates.MoveNextAsync()).Should().BeTrue();
-            if (updates.Current.Status == Meridian.Execution.Models.OrderStatus.Filled)
+            if (updates.Current.Status == OrderStatus.Filled)
                 finals[updates.Current.OrderId] = updates.Current;
         }
 
@@ -369,16 +370,16 @@ public sealed class OrderManagementSystemReportStreamTests
     }
 
     [Fact]
-    public async Task GovernedOrderGatewayStream_FinalStateSurvivesRetentionEviction()
+    public async Task OrderStateChanges_FinalStateSurvivesRetentionEviction()
     {
         // With one retained order, A's terminal state is evicted when B is submitted. The
         // snapshot was captured at write time, so the idle reader still receives A's final state.
         var gateway = CreateStreamGateway();
         using var oms = CreateStreamOms(gateway, new OrderManagementSystemOptions { MaxRetainedOrders = 1 });
         await oms.StartAsync();
-        var view = new Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway(gateway, () => oms);
+        await using var subscription = oms.SubscribeOrderStateChanges();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var updates = view.StreamOrderUpdatesAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        await using var updates = subscription.ReadAllAsync(cts.Token).GetAsyncEnumerator(cts.Token);
         var first = updates.MoveNextAsync();
 
         var orderA = await oms.PlaceOrderAsync(StreamLimit("evicted-a"));
@@ -392,7 +393,7 @@ public sealed class OrderManagementSystemReportStreamTests
             "retention must evict terminal order A once B is retained");
 
         var seen = await ReadUpdatesUntilAsync(updates,
-            update => update.OrderId == orderA.OrderId && update.Status == Meridian.Execution.Models.OrderStatus.Filled);
+            update => update.OrderId == orderA.OrderId && update.Status == OrderStatus.Filled);
         seen[^1].FilledQuantity.Should().Be(10m);
         seen[^1].AverageFillPrice.Should().Be(100m);
     }

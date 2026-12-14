@@ -71,6 +71,7 @@ const strategy: StrategyWorkspaceResponse = {
       dataset: "US Equities",
       window: "90d",
       pnl: "+4.2%",
+      totalReturnValue: { exactValue: "0.05", basis: "TotalReturn", availability: "Complete" },
       sharpe: "1.41",
       lastUpdated: "2m ago",
       notes: "",
@@ -1142,10 +1143,16 @@ describe("PortfolioScreen", () => {
     await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
       initialEntries: ["/portfolio/attribution"]
     });
-    expect(screen.getByRole("treegrid", { name: /run-linked equity/i })).toBeDefined();
-    expect(screen.getByRole("row", { name: /inspect mean reversion run evidence/i })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("region", { name: /mean reversion run detail/i })).toBeDefined();
-    expect(screen.getByText(/running paper run with \+4.2% p&l/i)).toBeDefined();
+    const table = screen.getByRole("treegrid", { name: /run-linked equity/i });
+    expect(within(table).getByRole("columnheader", { name: /total return/i })).toBeInTheDocument();
+    const row = within(table).getByRole("row", { name: /inspect mean reversion run evidence/i });
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(row).toHaveAccessibleName(/P&L Not available, total return \+5\.00%, Sharpe Not available/);
+    expect(within(row).getByText("+5.00%")).toBeVisible();
+    expect(within(row).getAllByText("Not available")).toHaveLength(2);
+    const detail = screen.getByRole("region", { name: /mean reversion run detail/i });
+    expect(detail).toHaveTextContent("Running paper run. P&L Not available, total return +5.00%, Sharpe Not available.");
+    expect(detail).not.toHaveTextContent(/4\.2%|1\.41/);
   });
 
   it("shows empty text when trading is null", async () => {
@@ -1591,7 +1598,7 @@ describe("PortfolioScreen", () => {
     expect(comparison).toHaveTextContent("Best P&L");
     expect(comparison).toHaveTextContent("Weakest P&L");
     expect(comparison).toHaveTextContent("No comparable P&L values.");
-    expect(comparison).toHaveTextContent("Ranking requires comparable monetary results.");
+    expect(comparison).toHaveTextContent("Ranking requires a shared currency and performance period.");
     expect(comparison).not.toHaveTextContent(/\+4\.2%|-1\.2%/);
     expect(comparison).toHaveTextContent("backtest, paper; Native, QuantConnect.");
 
@@ -1753,7 +1760,10 @@ describe("PortfolioScreen", () => {
     expect(drillIn).toHaveTextContent("Run-level commissions 480.");
   });
 
-  it("charts the daily-return distribution from a multi-point drill-in equity curve", async () => {
+  it.each([
+    { sharpeMethodology: null, expectedSharpe: "Not available" },
+    { sharpeMethodology: "Annualized daily excess returns", expectedSharpe: "1.41" }
+  ])("charts retained daily returns and shows Sharpe $expectedSharpe for the reported method", async ({ sharpeMethodology, expectedSharpe }) => {
     vi.spyOn(api, "getRunAttribution").mockResolvedValue({
       runId: "run-1",
       mode: "Paper",
@@ -1770,6 +1780,7 @@ describe("PortfolioScreen", () => {
       maxDrawdownPercent: 0.008,
       maxDrawdownRecoveryDays: 2,
       sharpeRatio: 1.41,
+      sharpeMethodology,
       sortinoRatio: 1.8,
       points: [
         { date: "2026-05-01", totalEquity: 100000, cash: 50000, dailyReturn: 0, drawdownFromPeak: 0, drawdownFromPeakPercent: 0 },
@@ -1818,6 +1829,10 @@ describe("PortfolioScreen", () => {
 
     // Equity/drawdown curve renders for a multi-point profile.
     const equityChart = await screen.findByRole("img", { name: "Equity and drawdown curve for Mean Reversion" });
+    const drillIn = screen.getByLabelText("Selected run portfolio drill-in evidence");
+    const sharpeReadout = within(drillIn).getByText("Sharpe").parentElement!;
+    expect(within(sharpeReadout).getByText(expectedSharpe)).toBeVisible();
+    if (sharpeMethodology) expect(drillIn).toHaveTextContent(sharpeMethodology);
     const comparison = screen.getByLabelText("Figure comparison note");
     expect(comparison).toHaveTextContent("10200.00 USD");
     expect(comparison).toHaveTextContent(observedAtUtc);

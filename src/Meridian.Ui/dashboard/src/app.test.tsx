@@ -1300,7 +1300,7 @@ describe("App", () => {
       // Only the account changed; the rest of the scope is kept.
       expect(params.get("symbol")).toBe("MSFT");
     });
-    expect(scopeBar()).toHaveAccessibleName(`Operating scope: Account ${fundAccountId}, Subject MSFT`);
+    expect(scopeBar()).toHaveAccessibleName(`Operating scope: Account ${fundAccountId} Not available, Subject MSFT Retained`);
     expect(screen.queryByLabelText("Fund account")).not.toBeInTheDocument();
     // Links built from the scope carry it, so a followed or copied link opens in the same scope.
     const portfolioLink = within(screen.getAllByRole("navigation").find((nav) => within(nav).queryByRole("link", { name: /Portfolio/ }))!)
