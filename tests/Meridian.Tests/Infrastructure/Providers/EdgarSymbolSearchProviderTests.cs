@@ -441,6 +441,28 @@ public sealed class EdgarSecurityMasterIngestProviderTests
     // ── FetchAllAsync ──────────────────────────────────────────────────────
 
     [Fact]
+    public async Task FetchAllAsync_WhenCancelledDuringFetch_ThrowsInsteadOfReportingNoCompanies()
+    {
+        using var cts = new CancellationTokenSource();
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        });
+        using var tickersClient = new HttpClient(handler) { BaseAddress = new Uri("https://www.sec.gov/") };
+        using var subClient = new HttpClient();
+        using var provider = new EdgarSecurityMasterIngestProvider(
+            NullLogger<EdgarSecurityMasterIngestProvider>.Instance,
+            tickersClient: tickersClient,
+            submissionsClient: subClient);
+
+        var act = () => provider.FetchAllAsync(enrichWithSubmissions: false, ct: cts.Token);
+
+        // An empty result would read as "EDGAR lists no companies" to the ingest caller.
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task FetchAllAsync_WithStubHttpClient_ReturnsMappedRequests()
     {
         using var handler = new StubHttpMessageHandler(_ =>

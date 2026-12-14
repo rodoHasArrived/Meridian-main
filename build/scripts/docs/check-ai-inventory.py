@@ -69,6 +69,21 @@ STALE_OPERATOR_SURFACE_LANGUAGE = (
     re.compile(r"\bWPF\b[^.\n]{0,80}\b(?:is\s+)?deferred\b", re.IGNORECASE),
     re.compile(r"\bdeferred\b[^.\n]{0,40}\bWPF\b", re.IGNORECASE),
 )
+# Agent guidance cited ADR-008, ADR-009, ADR-011 and ADR-012 for years although no such record
+# exists, and gave ADR-017 and ADR-021 invented meanings. A cited number must resolve to a record.
+ADR_REFERENCE = re.compile(r"\bADR-(\d{3})\b")
+ADR_RECORD_DIRS = ("docs/adr", "docs/adr/historical")
+ADR_REFERENCE_GLOBS = (
+    ".claude/skills/*/SKILL.md",
+    ".claude/skills/_shared/*.md",
+    ".claude/agents/*.md",
+    ".codex/skills/*/SKILL.md",
+    ".github/agents/*.md",
+    ".github/copilot-instructions.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    *SKILL_REFERENCE_GLOBS,
+)
 CURRENT_REPOSITORY_URL = "https://github.com/rodoHasArrived/Meridian-main"
 LEGACY_CANONICAL_LINK_PREFIXES = (
     "https://github.com/rodoHasArrived/Meridian/blob/main/",
@@ -643,6 +658,7 @@ def check_catalog_drift(root: Path, inventory: Sequence[InventoryItem]) -> list[
     findings.extend(check_skill_mirror(root))
     findings.extend(check_ui_platform_policy(root))
     findings.extend(check_stale_operator_surface_language(root, inventory))
+    findings.extend(check_adr_references(root))
     findings.extend(check_missing_workflow_references(root))
     findings.extend(check_known_error_statuses(root))
 
@@ -723,6 +739,48 @@ def check_stale_operator_surface_language(root: Path, inventory: Sequence[Invent
                     f"{rel_path} still uses stale operator-surface wording ({matched_phrase}); "
                     "per the v0.25 reactivation, describe both the browser workstation and the WPF "
                     "desktop workstation as active co-equal UI lanes over shared contracts."
+                ),
+            )
+        )
+
+    return findings
+
+
+def check_adr_references(root: Path) -> list[Finding]:
+    """Report agent guidance that cites an ADR number with no record under docs/adr."""
+    recorded = {
+        path.name[:3]
+        for adr_dir in ADR_RECORD_DIRS
+        for path in (root / adr_dir).glob("[0-9][0-9][0-9]-*.md")
+    }
+    if not recorded:
+        return []
+
+    scanned_paths: set[str] = set()
+    for pattern in ADR_REFERENCE_GLOBS:
+        scanned_paths.update(path.relative_to(root).as_posix() for path in root.glob(pattern))
+
+    findings: list[Finding] = []
+    for rel_path in sorted(scanned_paths):
+        path = root / rel_path
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        missing = sorted({number for number in ADR_REFERENCE.findall(text) if number not in recorded})
+        if not missing:
+            continue
+        cited = ", ".join(f"ADR-{number}" for number in missing)
+        findings.append(
+            Finding(
+                severity="drift",
+                surface="shared-ai-docs",
+                kind="unknown-adr-reference",
+                name=Path(rel_path).name,
+                path=rel_path,
+                expected_doc="docs/adr/README.md",
+                message=(
+                    f"{rel_path} cites {cited}, but no such record exists under docs/adr or "
+                    "docs/adr/historical; cite a recorded ADR or describe the convention without a number."
                 ),
             )
         )

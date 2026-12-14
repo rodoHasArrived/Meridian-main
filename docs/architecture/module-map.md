@@ -60,9 +60,9 @@ Reporting or UI project; those are reached through `Meridian.Ui.Shared` and the 
 | Application | `src/Meridian.Application` | Coordinate workflows; keep UI and provider specifics out |
 | Domain/Core/Contracts | `src/Meridian.Domain`, `src/Meridian.Core`, `src/Meridian.Contracts` | Keep business and contract types UI-independent, including workstation, private-capital, reporting, and identity payloads consumed by multiple surfaces |
 | Providers/Infrastructure | `src/Meridian.Infrastructure*`, `src/Meridian.ProviderSdk` | Isolate external API integration behind provider contracts |
-| Storage | `src/Meridian.Storage` | Preserve WAL and atomic-write durability expectations |
+| Storage | `src/Meridian.Storage`, `src/Meridian.Storage.Accounting` | Preserve WAL and atomic-write durability expectations |
 | Execution/Risk | `src/Meridian.Execution*`, `src/Meridian.Risk`, `src/Meridian.Connectivity.Fix` | Own order lifecycle and broker gateways, paper/live controls, execution recovery, and pre-trade validation within their published contracts; `Connectivity.Fix` is a read-only QuickFIX/n drop copy that references only `Execution.Sdk` and never sends application messages |
-| Accounting and Ledger | `src/Meridian.Ledger`, `src/Meridian.FSharp.Ledger` | Own ledger behavior, private-capital fund-event reconstruction, capital-account subledger impact, treasury ledger metadata, and accounting-record boundaries |
+| Accounting and Ledger | `src/Meridian.Ledger`, `src/Meridian.FSharp.Ledger` (F# kernels for other domains: `src/Meridian.FSharp`, `src/Meridian.FSharp.Trading`, `src/Meridian.FSharp.DirectLending.Aggregates`) | Own ledger behavior, private-capital fund-event reconstruction, capital-account subledger impact, treasury ledger metadata, and accounting-record boundaries |
 | Financial Operations | `src/Meridian.FinancialOperations` | Own close, reconciliation, accounting-basis workflows, and preparation of governed ledger instructions |
 | Instruments | `src/Meridian.Instruments` | Own instrument economics, Security Master-keyed Asset Operations, cash-flow projections, and factor-paydown projections |
 | Reference Data | `src/Meridian.ReferenceData` | Own asset-class/instrument-kind mapping, profile catalog contracts, and seeded approved asset-profile templates |
