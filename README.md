@@ -54,9 +54,8 @@ registered investment advisors, and their researchers, portfolio managers, trade
 operators. Fund operations are a first-class specialization within a customer-neutral model of
 entities, portfolios, accounts, books and periods.
 
-**What Meridian is not.** It is not a retail investing app, a research-data vendor, an investment
-adviser, an algorithmic execution venue, or an autonomous accounting agent. AI features can draft,
-match and summarize, but they never bypass approvals, period locks or ledger controls. See
+**What Meridian is not.** It is not a retail investing app, an algorithmic execution venue, or an
+autonomous accounting agent. AI features can draft, match and summarize, but they never bypass approvals, period locks or ledger controls. See
 [What Meridian Is — and Is Not](docs/product/meridian-design-document.md#13-what-meridian-is--and-is-not).
 An individual running their own capital is supported only as a labeled self-directed principal
 (`W14-ATTEST-001`, in progress).
@@ -175,7 +174,9 @@ the [generated Adapter Readiness Matrix](docs/source/generated/adapter-readiness
 [Provider Validation Matrix](docs/reference/provider-validation-matrix.md). They cover adapter
 capabilities, implementation limits and scoped validation evidence. For a connection on your
 installation, start with [Provider Credential Operations](docs/operators/provider-credentials.md).
-Configuration-defined REST/JSON connectors support [daily historical bars](docs/development/declarative-connectors.md).
+Configuration-defined [declarative connectors](docs/development/declarative-connectors.md) add a REST
+provider without code: daily historical bars from JSON or CSV responses and, optionally, cash
+dividends and splits, which always stay review-only.
 
 ## Architecture
 
