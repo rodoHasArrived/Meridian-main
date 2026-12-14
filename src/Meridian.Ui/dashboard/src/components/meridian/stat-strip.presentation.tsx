@@ -194,7 +194,10 @@ export function StatStripPresentation({
                 {!basesAgree && hasMetricBasisDetail(metric) ? <span className="text-xs text-muted-foreground">{metricBasisLabel(metric)}</span> : null}
                 {trust.freshnessDetail ? <span className="sr-only">{trust.freshnessDetail}</span> : null}
                 {delta ? (
-                  <span className="whitespace-nowrap text-xs text-muted-foreground">{delta}</span>
+                  <span className={cn(
+                    "text-xs text-muted-foreground",
+                    metric.id.startsWith("portfolio.") ? "min-w-0 whitespace-normal break-words" : "whitespace-nowrap"
+                  )}>{delta}</span>
                 ) : null}
                 {!provenanceLine && trust.provenanceText ? <span className="sr-only">{trust.provenanceText}</span> : null}
               </dd>

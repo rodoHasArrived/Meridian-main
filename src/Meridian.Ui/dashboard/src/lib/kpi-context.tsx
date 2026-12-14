@@ -39,7 +39,9 @@ function withOwnerEvidence(metric: ResolvedKpi, models: KpiReadModels, workspace
   const dimensions = JSON.parse(metric.scope) as Record<string, string | null>;
   const loadedAccount = retained || owner === "portfolio" ? undefined : resolveFigureScope(workspace, owner);
   if (loadedAccount !== undefined) dimensions.account = loadedAccount ?? "all";
-  const asOf = metric.provenance?.asOf ?? metric.asOf ?? (retained ? dimensions.asOf : payload.asOf);
+  const asOf = owner === "portfolio" && metric.id !== "portfolio.open-positions"
+    ? metric.financialValue?.observedAtUtc ?? null
+    : metric.provenance?.asOf ?? metric.asOf ?? (retained ? dimensions.asOf : payload.asOf);
   const source = metric.provenance?.source ?? metric.source ?? ownerLabels[owner];
   const qualifier = workspace?.dataLabel;
   const provenance = {

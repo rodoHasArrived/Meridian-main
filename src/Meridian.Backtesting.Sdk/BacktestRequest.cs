@@ -23,7 +23,10 @@ public enum BacktestCommissionKind
 /// <param name="Symbols">Symbols to restrict to; <c>null</c> means use the entire discovered universe.</param>
 /// <param name="InitialCash">Legacy starting cash balance in USD, used when <see cref="Accounts"/> is omitted.</param>
 /// <param name="AnnualMarginRate">Legacy annual margin interest rate, used when <see cref="Accounts"/> is omitted.</param>
-/// <param name="AnnualShortRebateRate">Legacy annual short rebate rate, used when <see cref="Accounts"/> is omitted.</param>
+/// <param name="AnnualShortRebateRate">
+/// Legacy annual short rebate rate, used when <see cref="Accounts"/> is omitted. Defaults to 0 (no
+/// rebate); see <see cref="FinancialAccountRules.AnnualShortRebateRate"/>.
+/// </param>
 /// <param name="Accounts">Optional explicit account definitions for multi-bank / multi-brokerage simulations.</param>
 /// <param name="DefaultBrokerageAccountId">
 /// Account used when an order does not explicitly name an account. Must reference a brokerage account.
@@ -124,7 +127,7 @@ public sealed record BacktestRequest(
     IReadOnlyList<string>? Symbols = null,
     decimal InitialCash = 100_000m,
     double AnnualMarginRate = 0.05,
-    double AnnualShortRebateRate = 0.02,
+    double AnnualShortRebateRate = 0.0,
     IReadOnlyList<FinancialAccount>? Accounts = null,
     string DefaultBrokerageAccountId = BacktestDefaults.DefaultBrokerageAccountId,
     string DataRoot = "./data",
@@ -194,6 +197,17 @@ public sealed record BacktestRequest(
     public string? LedgerJournalScopeId { get; init; }
 
     /// <summary>
+    /// Annual stock-borrow fee per symbol (e.g. <c>0.05</c> for a hard-to-borrow name at 5% a year),
+    /// charged each calendar day (ACT/365) on the market value of every short position in that
+    /// symbol, in every account, net of the account's
+    /// <see cref="FinancialAccountRules.AnnualShortRebateRate"/>. Symbols are matched without regard
+    /// to case. <c>null</c> (the default) charges no symbol-specific fee. Rates must be finite and
+    /// not negative.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, double>? ShortBorrowFeeRates { get; init; }
+
+    /// <summary>
     /// Captures every setting on this request that changes what numbers the run produces, so run
     /// identity can account for execution realism rather than strategy inputs alone.
     /// </summary>
@@ -254,6 +268,19 @@ public sealed record BacktestRequest(
                     .Append(rules.BuysRequireSettledCash ? '1' : '0').Append(':')
                     .Append(rules.SettlementDays.ToString(CultureInfo.InvariantCulture));
             builder.Append(';');
+        }
+
+        // Appended only when set, so runs without symbol borrow fees keep their fingerprints.
+        if (ShortBorrowFeeRates is { Count: > 0 } borrowFees)
+        {
+            builder.Append("borrow-fees:");
+            foreach (var (symbol, rate) in borrowFees
+                .Select(pair => (Symbol: pair.Key.Trim().ToUpperInvariant(), Rate: pair.Value))
+                .OrderBy(pair => pair.Symbol, StringComparer.Ordinal))
+            {
+                builder.Append(symbol.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(symbol).Append('=')
+                    .Append(rate.ToString("R", CultureInfo.InvariantCulture)).Append(';');
+            }
         }
 
         return builder.ToString();

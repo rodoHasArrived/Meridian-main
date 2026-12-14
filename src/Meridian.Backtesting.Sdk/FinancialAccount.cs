@@ -14,11 +14,17 @@ public enum FinancialAccountKind
 /// Brokerage accounts can opt into margin and shorting, while bank accounts typically use
 /// only the cash-interest portion of the configuration.
 /// </summary>
+/// <param name="AnnualShortRebateRate">
+/// Annual rate credited on the market value of short positions (ACT/365). The default is 0: most
+/// accounts receive no rebate on short-sale proceeds, so crediting one by default flattered every
+/// short strategy. A negative rate charges a general borrow fee; per-symbol fees are set with
+/// <see cref="BacktestRequest.ShortBorrowFeeRates"/>.
+/// </param>
 public sealed record FinancialAccountRules(
     bool AllowMargin = true,
     bool AllowShortSelling = true,
     double AnnualMarginRate = 0.05,
-    double AnnualShortRebateRate = 0.02,
+    double AnnualShortRebateRate = 0.0,
     double AnnualCashInterestRate = 0.0,
     LotSelectionMethod LotSelection = LotSelectionMethod.Fifo)
 {

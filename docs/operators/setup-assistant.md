@@ -212,6 +212,14 @@ with the configured operator session, so an assistant sees exactly the host-eval
 operator sees in Settings. It changes nothing. A refused or unavailable read is reported as such,
 never as readiness.
 
+The Setup Assistant answers whether a capability is configured and reachable. Whether a
+workstation feature is *switched on* is a separate question, answered by the feature switches in
+Settings (`GET /api/workstation/settings/feature-capabilities`, MCP `get_feature_capabilities`).
+Each switch reports `enforcedBy`, the surfaces that actually read it, and an `enforcementGap`
+when switching it off would not change every surface. Most switches are not yet read by any
+surface; turning one of those off records the preference but hides nothing. Regression tests
+compare these declarations with the browser and desktop source so they cannot silently drift.
+
 ## What the Setup Assistant never does
 
 - It does not create, migrate, or reset databases. Migrations run only through the host's

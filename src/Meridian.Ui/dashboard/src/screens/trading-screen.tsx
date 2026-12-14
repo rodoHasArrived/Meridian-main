@@ -484,7 +484,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   const orderTicket = useOrderTicketViewModel({
     fundAccountId,
     scopedPaperIntentKey: data?.scopedPaperOrderIntentKey,
-    positions: data?.positions ?? [],
+    positions: blotterVm.positionsAvailable ? data?.positions : null,
     risk: data?.risk ?? null,
     manualOrderEntry: data?.manualOrderEntry ?? null,
     onOrderAccepted: async () => {
@@ -498,6 +498,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
 
   const confirmVm = useTradingConfirmViewModel({
     fundAccountId,
+    positionsAvailable: blotterVm.positionsAvailable,
     onActionSettled: async () => {
       await Promise.all([
         executionEvidence.refresh(),
@@ -608,7 +609,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
     : data.brokerage.connection === "Degraded"
       ? "review"
       : "blocked";
-  const completenessCount = data.positions.length + data.openOrders.length + data.fills.length;
+  const completenessCount = blotterVm.positionRows.length + data.openOrders.length + data.fills.length;
   const readinessTone: OperationalTrustTone = readinessStatus === "Ready"
     ? "ready"
     : readinessStatus === "Blocked"
@@ -657,7 +658,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
           detail: hasRecoveryProjection ? "Latest broker portfolio observation" : "Latest brokerage heartbeat",
           tone: hasRecoveryProjection ? recoveryPortfolio?.isFresh === false ? "blocked" : recoveryUnavailable ? "unknown" : recoveryPortfolio?.isFresh ? "ready" : "blocked" : sourceTone
         }}
-        completeness={{
+        completeness={!blotterVm.positionsAvailable ? {
+          value: "Positions unavailable",
+          detail: `${pluralizeCount(data.openOrders.length, "open order")} · ${pluralizeCount(data.fills.length, "fill")}`,
+          tone: "unknown"
+        } : {
           value: hasRecoveryProjection ? recoveryPortfolio ? `${pluralizeCount(recoveryPortfolio.positionCount, "position")} · ${typeof reconciliation?.matchedOpenOrderCount === "number" ? pluralizeCount(reconciliation.matchedOpenOrderCount, "matched open order") : "Unknown matched open orders"}` : VALUE_STATE_LABELS.unavailable : `${pluralizeCount(data.positions.length, "position")} · ${pluralizeCount(crossCounts.openOrders ?? 0, "open order")} · ${pluralizeCount(data.fills.length, "fill")}`,
           detail: hasRecoveryProjection ? recoveryUnavailable ? "Current account evidence unverified" : recoveryPortfolio?.isComplete && recoveryPortfolio.isConsistent ? "Complete and consistent broker evidence" : "Incomplete or inconsistent broker evidence" : `${pluralizeCount(completenessCount, "execution record")} loaded`,
           tone: hasRecoveryProjection ? recoveryUnavailable ? "unknown" : recoveryPortfolio?.isComplete && recoveryPortfolio.isConsistent ? "ready" : "blocked" : completenessCount > 0 ? "ready" : "review"
@@ -740,13 +745,16 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   <Link className="underline underline-offset-2" to="/portfolio#compare-sources">Compare with Portfolio holdings</Link>
                 </p>
                 <CardDescription className="mt-2">
-                  Select a holding to keep risk, exposure, and guardrail context visible.
+                  {blotterVm.positionsAvailable
+                    ? "Select a holding to keep risk, exposure, and guardrail context visible."
+                    : "The position book could not be verified."}
                 </CardDescription>
               </div>
-              <CockpitChip label="Rows" value={String(blotterVm.positionRows.length)} />
+              <CockpitChip label="Rows" value={blotterVm.positionsAvailable ? String(blotterVm.positionRows.length) : VALUE_STATE_LABELS.unavailable} />
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            {!blotterVm.positionsAvailable ? <p role="status">{blotterVm.positionEmptyText}</p> : (
             <TableWorkbench
               workbenchId="trading-positions" sourceKey={fundAccountId ?? `default:${data.brokerage.account}`}
               sourceDescription="All positions in the current authorized workspace snapshot; source decimal text and recorded money strings retained without recalculation."
@@ -764,6 +772,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               onRowSelect={(position) => blotterVm.selectPosition(position.id)}
               emptyText={blotterVm.positionEmptyText}
             />
+            )}
           </CardContent>
         </Card>
 
