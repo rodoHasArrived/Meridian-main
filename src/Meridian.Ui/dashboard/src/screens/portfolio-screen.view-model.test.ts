@@ -1243,6 +1243,7 @@ describe("buildPortfolioScreenViewModel", () => {
     ]);
     expect(vm.positionRows[1].selectAriaLabel).toBe("Inspect MSFT Short holding");
     expect(vm.selectedPosition?.title).toBe("MSFT");
+    expect(vm.selectedPosition?.subtitle).toBe("Short · Quantity 25");
     expect(vm.selectedPositionChip).toEqual({ label: "Selected detail", value: "MSFT" });
     expect(vm.selectedPosition?.statusDetail).toContain("$10,250 exposure");
     expect(vm.selectedPosition?.fields.find((field) => field.label === "Guardrails")?.value).toBe("No active guardrails");

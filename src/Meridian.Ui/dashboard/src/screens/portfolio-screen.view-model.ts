@@ -2269,7 +2269,7 @@ function buildSelectedPositionDetail(
     record,
     linkedRef,
     title: position.symbol,
-    subtitle: `${position.side} · ${position.quantity} shares`,
+    subtitle: `${position.side} · Quantity ${position.quantity}`,
     ariaLabel: `${position.symbol} holding detail`,
     statusLabel: position.markFreshness.reviewRequired ? "Review required" : risk?.state ?? null,
     statusTitle: position.markFreshness.reviewRequired ? `${position.symbol} · Review required` : `${position.symbol} selected`,

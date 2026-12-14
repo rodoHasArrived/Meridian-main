@@ -3818,7 +3818,7 @@ function describeOrderEffectDetail(
 
   const before = describePositionLine(existingSigned, symbol);
   const after = describePositionLine(resultingSigned, symbol);
-  const deltaLabel = `${delta > 0 ? "+" : ""}${formatQuantity(delta)} shares`;
+  const deltaLabel = `${delta > 0 ? "+" : ""}${formatQuantity(delta)} units`;
   return `${before} → ${after} (${deltaLabel}).`;
 }
 

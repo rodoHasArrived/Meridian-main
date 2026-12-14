@@ -450,6 +450,7 @@ describe("trading blotter view model", () => {
     expect(state.executionDetailId).toBe("trading-execution-detail");
     expect(state.selectedPosition).toEqual(expect.objectContaining({
       title: "TSLA",
+      subtitle: "Short · Quantity 25",
       statusLabel: "Review required",
       statusTone: "warning",
       ariaLabel: "Position detail for TSLA"
