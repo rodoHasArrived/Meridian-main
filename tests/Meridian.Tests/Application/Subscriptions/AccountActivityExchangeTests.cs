@@ -420,6 +420,25 @@ public sealed class AccountActivityExchangeTests : IDisposable
             .Should().Throw<ArgumentException>().WithMessage("*sign convention*");
     }
 
+    [Fact]
+    public async Task OutOfRangeNumbersAndUndefinedCashDateBases_AreRefusedWithoutFailingTheFile()
+    {
+        var stage = Stage(File(
+            "1,buy,ACCT-001,2026-12-02,,TICKER,BIG,100000000000000000000,100000000000000000000,1,0,-1,USD,O-1,1",
+            FixtureABuy));
+
+        stage.Rows[0].Disposition.Should().Be(ActivityRowDisposition.Rejected);
+        stage.Diagnostics.Should().Contain(d => d.RowNumber == 2 && d.Code == "NumberOutOfRange");
+        stage.Rows[1].Disposition.Should().Be(ActivityRowDisposition.Accepted, "one oversized row does not stop the rest of the file");
+
+        var service = Services(out var holdings);
+        var opening = await StageHoldings(holdings, "2026-11-30", "100", "250", "10000.00");
+        var closing = await StageHoldings(holdings, "2026-12-09", "100", "250", "10000.00");
+        await FluentActions.Awaiting(() => service.RollForwardAsync(Tenant, Company, opening.StageId, closing.StageId,
+                (ActivityCashDateBasis)2, null, "meridian"))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*cash date basis*");
+    }
+
     private async Task<AccountActivityStage> StageAndRetain(AccountActivityExchangeService service, string csv)
     {
         var stage = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "f.csv", Bytes(csv));

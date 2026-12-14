@@ -22,6 +22,8 @@ public static class AccountActivityRollForward
         ArgumentNullException.ThrowIfNull(opening);
         ArgumentNullException.ThrowIfNull(activity);
         ArgumentNullException.ThrowIfNull(closing);
+        if (!Enum.IsDefined(cashDateBasis))
+            throw new ArgumentException("State the cash date basis (TradeDate or SettlementDate); it is never assumed.");
         foreach (var (stage, name) in new[] { (opening, "opening"), (closing, "closing") })
         {
             if (stage.Status != HoldingsStageStatus.Ready || stage.AccountId is null || stage.AsOfDate is null)

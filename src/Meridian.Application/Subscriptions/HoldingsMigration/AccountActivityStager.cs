@@ -29,6 +29,12 @@ public static class AccountActivityStager
     public const int MaxRows = 200_000;
     private const int MaxRevision = 1_000_000;
 
+    /// <summary>
+    /// Largest accepted magnitude for any quantity, price or amount. Products of two such values and
+    /// totals over the row limit stay well inside the decimal range, so no check can overflow.
+    /// </summary>
+    public const decimal MaxMagnitude = 100_000_000_000_000m;
+
     public static AccountActivityStage Stage(
         byte[] content, string fileName, AccountActivityProfileRecord profileRecord,
         AccountActivityRegisterSnapshot register, string tenantId, string companyId, string actor, DateTimeOffset stagedAtUtc)
@@ -248,7 +254,12 @@ public static class AccountActivityStager
                 return null;
             }
             if (HoldingsSnapshotStager.TryParseDecimal(value, profile.DecimalConvention, out var number))
-                return number;
+            {
+                if (Math.Abs(number) <= MaxMagnitude)
+                    return number;
+                Block(field, "NumberOutOfRange", $"'{field}' exceeds {MaxMagnitude.ToString("N0", CultureInfo.InvariantCulture)} in magnitude; such values cannot be checked or totalled safely.");
+                return null;
+            }
             Block(field, "InvalidNumber",
                 $"'{field}' value is not a plain {(profile.DecimalConvention == HoldingsDecimalConvention.Point ? "point" : "comma")}-decimal number; grouping separators, currency symbols, percent signs and parentheses are not interpreted.");
             return null;
