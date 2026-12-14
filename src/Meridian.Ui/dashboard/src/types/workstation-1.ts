@@ -57,7 +57,13 @@ export interface FeatureCapabilityToggle {
   stateSource?: FeatureCapabilityStateSource;
   /** True when configuration turns a permanent capability off; the override has no effect. */
   isOverrideIgnored?: boolean;
+  /** Workstation surfaces whose behaviour changes when the switch is off; empty when none reads it. */
+  enforcedBy?: FeatureCapabilitySurface[] | null;
+  /** What switching the capability off would fail to change; null when every surface honours it. */
+  enforcementGap?: string | null;
 }
+
+export type FeatureCapabilitySurface = "BrowserWorkstation" | "WpfWorkstation";
 
 export interface FeatureCapabilityToggleRequest {
   isEnabled: boolean;

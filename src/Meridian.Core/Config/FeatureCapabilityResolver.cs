@@ -144,4 +144,58 @@ public static class FeatureCapabilityResolver
             .Select(static entry => new FeatureCapabilityUnrecognizedOverride(entry.Key, entry.Value))
             .ToArray();
     }
+
+    /// <summary>
+    /// The surfaces that read every switchable capability, for comparing a declaration against.
+    /// </summary>
+    public const FeatureCapabilitySurfaces AllSurfaces =
+        FeatureCapabilitySurfaces.BrowserWorkstation | FeatureCapabilitySurfaces.WpfWorkstation;
+
+    /// <summary>
+    /// Names the surfaces that honour a capability switch, in a stable order, for API and tool
+    /// consumers. Empty when no surface reads it.
+    /// </summary>
+    public static IReadOnlyList<string> DescribeEnforcingSurfaces(FeatureCapabilityDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+
+        var surfaces = new List<string>(2);
+        if (descriptor.EnforcedBy.HasFlag(FeatureCapabilitySurfaces.BrowserWorkstation))
+        {
+            surfaces.Add(nameof(FeatureCapabilitySurfaces.BrowserWorkstation));
+        }
+
+        if (descriptor.EnforcedBy.HasFlag(FeatureCapabilitySurfaces.WpfWorkstation))
+        {
+            surfaces.Add(nameof(FeatureCapabilitySurfaces.WpfWorkstation));
+        }
+
+        return surfaces;
+    }
+
+    /// <summary>
+    /// Explains what switching a capability off would fail to change, or null when every
+    /// workstation surface honours it. Permanent capabilities cannot be switched off, so they have
+    /// no gap to explain.
+    /// </summary>
+    public static string? DescribeEnforcementGap(FeatureCapabilityDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+
+        if (descriptor.IsPermanent)
+        {
+            return null;
+        }
+
+        return (descriptor.EnforcedBy & AllSurfaces) switch
+        {
+            FeatureCapabilitySurfaces.None =>
+                "No workstation surface reads this switch yet, so turning it off changes nothing.",
+            FeatureCapabilitySurfaces.BrowserWorkstation =>
+                "Only the browser workstation reads this switch; the desktop workstation ignores it.",
+            FeatureCapabilitySurfaces.WpfWorkstation =>
+                "Only the desktop workstation reads this switch; the browser workstation ignores it.",
+            _ => null
+        };
+    }
 }
