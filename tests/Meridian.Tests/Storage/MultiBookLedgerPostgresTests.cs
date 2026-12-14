@@ -308,6 +308,26 @@ public sealed class MultiBookLedgerPostgresTests
         await store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, Guid.NewGuid(), 3m, at: lateJune));
     }
 
+    // A plain save that changes the policy together with a frozen field must not bypass governed history.
+    [LedgerDatabaseFact]
+    public async Task PlainSave_ChangingPolicyAndCurrencyOnABookWithGovernedHistory_IsRefused()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var unposted = await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with
+        {
+            LedgerBookId = Guid.NewGuid(),
+            FundStructureNodeId = Guid.NewGuid(),
+            DisplayName = "Synthetic unposted book"
+        });
+        await fixture.Revise(unposted, "synthetic-v2", new DateOnly(2026, 7, 1));
+        var current = (await fixture.Store.GetLedgerBookAsync(unposted.LedgerBookId))!;
+
+        var both = () => fixture.Store.SaveLedgerBookAsync(current with { AccountingPolicyVersion = "synthetic-v3", BaseCurrency = "EUR" });
+
+        await both.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.GovernedCode}*");
+        (await fixture.Store.GetLedgerBookAsync(unposted.LedgerBookId))!.AccountingPolicyVersion.Should().Be("synthetic-v2");
+    }
+
     [LedgerDatabaseFact]
     public async Task GovernedRevision_IsRefused_WhenBackdatedStaleIncompleteOrUngoverned_AndNothingIsRetained()
     {
@@ -321,10 +341,12 @@ public sealed class MultiBookLedgerPostgresTests
             fixture.Gaap.AccountingPolicyId, "synthetic-v1", fixture.Gaap.AccountingPolicyId, "synthetic-v2", new DateOnly(2026, 7, 1),
             "synthetic-controller", " "));
         var plainSave = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingPolicyVersion = "synthetic-v2", UpdatedAt = DateTimeOffset.UtcNow });
+        var future = () => fixture.Revise(fixture.Gaap, "synthetic-v2", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1));
         await onAPostedDate.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.BackdatedCode}*2026-06-15*");
         await stale.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.StaleCode}*");
         await noReason.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.RequestInvalidCode}*reason*");
         await plainSave.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.GovernedCode}*");
+        await future.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.FutureDatedCode}*");
 
         var now = DateTimeOffset.UtcNow;
         await fixture.Store.SavePeriodAsync(fixture.GaapPeriod with { Status = "SoftClosed", ClosedAt = now }, fixture.GaapPeriod.Version,

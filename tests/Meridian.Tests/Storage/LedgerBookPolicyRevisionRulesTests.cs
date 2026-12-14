@@ -33,6 +33,17 @@ public sealed class LedgerBookPolicyRevisionRulesTests
             .WithMessage($"{LedgerBookPolicyRevisionRules.RequestInvalidCode}*{missing}*");
     }
 
+    // A future effective date would change the current policy now while postings before it need the old one.
+    [Fact]
+    public void FutureDatedRevision_IsRefused_ButTodayIsAllowed()
+    {
+        var future = () => LedgerBookPolicyRevisionRules.Validate(Request() with { EffectiveFrom = new(2026, 7, 2) }, Book(),
+            new(null, null, null, new DateOnly(2026, 7, 1)));
+
+        future.Should().Throw<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.FutureDatedCode}*");
+        LedgerBookPolicyRevisionRules.Validate(Request(), Book(), new(null, null, null, new DateOnly(2026, 7, 1)));
+    }
+
     [Fact]
     public void MissingEffectiveDate_IsRefused()
     {

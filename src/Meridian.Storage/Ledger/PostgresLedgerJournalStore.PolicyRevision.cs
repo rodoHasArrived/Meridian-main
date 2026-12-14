@@ -31,7 +31,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookPolicyRevisi
         var context = new LedgerBookPolicyRevisionContext(
             await LatestClosedPeriodEndAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false),
             await LatestPostingDateAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false),
-            governed.Count == 0 ? null : governed.Max(static revision => revision.EffectiveFrom));
+            governed.Count == 0 ? null : governed.Max(static revision => revision.EffectiveFrom),
+            DateOnly.FromDateTime(DateTime.UtcNow));
         LedgerBookPolicyRevisionRules.Validate(request, book, context);
 
         await using var command = connection.CreateCommand();
