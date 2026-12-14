@@ -91,8 +91,8 @@ export function buildWorkflowContinuityViewModel(
   const nextStep = nextIndex === null ? null : steps[nextIndex] ?? activeStep;
   const stepStatuses = steps.map((step) => buildWorkflowContinuityStepStatus(step.id, statusContext));
   const attentionCount = stepStatuses.filter((status) => status.tone === "blocked" || status.tone === "review").length;
-  const operatorFocus = buildOperatorFocusViewModel(statusContext, operatingScope, isShellHome);
   const evidenceTimeline = buildEvidenceTimelineViewModel(statusContext, operatingScope);
+  const operatorFocus = buildOperatorFocusViewModel(statusContext, operatingScope, evidenceTimeline, isShellHome);
   const linkedContext = buildLinkedContextViewModel(statusContext, subjectSymbol, operatingScope);
   const disclosure = buildWorkflowContinuityDisclosureState(statusContext, operatorFocus, evidenceTimeline, linkedContext);
   const primaryOperatorFlowSteps = buildPrimaryOperatorWorkflowSteps(pathname, operatingScope);
@@ -411,6 +411,7 @@ interface OperatorFocusViewModel {
 }
 
 interface EvidenceTimelineViewModel {
+  proofById: ReadonlyMap<string, EvidenceTimelineCandidate | null>;
   summary: string;
   emptyText: string;
   overflowLabel: string | null;
@@ -452,7 +453,6 @@ function buildDecisionBriefViewModel({
   linkedContext,
   subjectSymbol
 }: DecisionBriefInput): AppShellDecisionBrief {
-  const latestEvidence = evidenceTimeline.items[0] ?? null;
   const focusItem = operatorFocus.leadingItem ?? operatorFocus.commandItems[0] ?? operatorFocus.items[0] ?? null;
 
   if (focusItem) {
@@ -467,7 +467,9 @@ function buildDecisionBriefViewModel({
       reason: focusItem.detail,
       statusLabel: formatDecisionStatusLabel(focusItem.tone),
       statusTone: focusItem.tone,
-      evidenceLabel: formatDecisionEvidenceLabel(latestEvidence),
+      evidenceLabel: focusItem.proof
+        ? `Linked evidence: ${focusItem.proof.workspaceLabel} ${focusItem.proof.timestampLabel}`
+        : "No evidence linked to this item",
       actionLabel: focusItem.actionLabel,
       actionHref: focusItem.route,
       actionAriaLabel: focusItem.ariaLabel
@@ -484,13 +486,16 @@ function buildDecisionBriefViewModel({
       reason: leadingContextItem?.detail ?? linkedContext.emptyText,
       statusLabel: linkedContext.postureLabel,
       statusTone: linkedContext.postureTone,
-      evidenceLabel: formatDecisionEvidenceLabel(latestEvidence),
+      // A suggested symbol or a workspace route does not identify a particular event.
+      evidenceLabel: "No evidence linked to this context",
       actionLabel: linkedContext.primaryActionLabel,
       actionHref: linkedContext.primaryActionHref,
       actionAriaLabel: linkedContext.primaryActionAriaLabel ?? linkedContext.primaryActionLabel
     };
   }
 
+  // Only a decision to review the timeline itself can lead with its newest event.
+  const latestEvidence = evidenceTimeline.items[0];
   if (latestEvidence) {
     return {
       label: "Decision brief",
@@ -500,7 +505,7 @@ function buildDecisionBriefViewModel({
       reason: latestEvidence.detail,
       statusLabel: formatDecisionStatusLabel(latestEvidence.tone),
       statusTone: latestEvidence.tone,
-      evidenceLabel: formatDecisionEvidenceLabel(latestEvidence),
+      evidenceLabel: `Latest evidence: ${latestEvidence.workspaceLabel} ${latestEvidence.timestampLabel}`,
       actionLabel: "Open latest evidence",
       actionHref: latestEvidence.route,
       actionAriaLabel: latestEvidence.ariaLabel
@@ -535,13 +540,10 @@ function formatDecisionStatusLabel(tone: AppShellWorkflowContinuityStatusTone): 
   }
 }
 
-function formatDecisionEvidenceLabel(item: AppShellEvidenceTimelineItem | null): string | null {
-  return item ? `Latest evidence: ${item.workspaceLabel} ${item.timestampLabel}` : null;
-}
-
 function buildOperatorFocusViewModel(
   context: WorkflowContinuityStatusContext,
   operatingScope: AppShellOperatingScopeState,
+  evidenceTimeline: EvidenceTimelineViewModel,
   financeFirst = false
 ): OperatorFocusViewModel {
   if (context.loading) {
@@ -555,7 +557,7 @@ function buildOperatorFocusViewModel(
     };
   }
 
-  const candidates = dedupeOperatorFocusCandidates([
+  const { candidates, duplicateIds } = dedupeOperatorFocusCandidates([
     ...buildWorkspaceErrorFocusItems(context),
     ...buildTradingOperatorFocusItems(context.payload.trading),
     ...buildDataOperatorFocusItems(context.payload.data),
@@ -566,12 +568,15 @@ function buildOperatorFocusViewModel(
     }),
     ...buildReportingOperatorFocusItems(context.payload.reporting),
     ...buildStrategyOperatorFocusItems(context.payload.strategy)
-  ]).sort((left, right) => compareOperatorFocusCandidates(left, right, financeFirst));
+  ]);
+  candidates.sort((left, right) => compareOperatorFocusCandidates(left, right, financeFirst));
 
   const leadingCandidate = financeFirst
     ? [...candidates].sort((left, right) => compareOperatorFocusCandidates(left, right))[0] ?? null
     : candidates[0] ?? null;
-  const visibleItems = candidates.slice(0, OPERATOR_FOCUS_VISIBLE_LIMIT).map((candidate) => toOperatorFocusItem(candidate, operatingScope));
+  const commandItems = candidates.map((candidate) =>
+    toOperatorFocusItem(candidate, operatingScope, duplicateIds.has(candidate.id) ? null : evidenceTimeline));
+  const visibleItems = commandItems.slice(0, OPERATOR_FOCUS_VISIBLE_LIMIT);
   const blockedCount = candidates.filter((item) => item.tone === "blocked").length;
   const reviewCount = candidates.filter((item) => item.tone === "review").length;
   const overflowCount = Math.max(0, candidates.length - visibleItems.length);
@@ -583,8 +588,8 @@ function buildOperatorFocusViewModel(
     emptyText: "Loaded workspaces have no ranked blockers.",
     overflowLabel: overflowCount > 0 ? `+${overflowCount} more focus ${overflowCount === 1 ? "item" : "items"}` : null,
     items: visibleItems,
-    commandItems: candidates.map((candidate) => toOperatorFocusItem(candidate, operatingScope)),
-    leadingItem: leadingCandidate ? toOperatorFocusItem(leadingCandidate, operatingScope) : null
+    commandItems,
+    leadingItem: commandItems.find((item) => item.id === leadingCandidate?.id) ?? null
   };
 }
 
@@ -678,16 +683,18 @@ function buildWorkspaceErrorFocusItems(context: WorkflowContinuityStatusContext)
   return candidates;
 }
 
-function dedupeOperatorFocusCandidates(candidates: OperatorFocusCandidate[]): OperatorFocusCandidate[] {
+function dedupeOperatorFocusCandidates(candidates: OperatorFocusCandidate[]) {
   const byId = new Map<string, OperatorFocusCandidate>();
+  const duplicateIds = new Set<string>();
   candidates.forEach((candidate) => {
     const existing = byId.get(candidate.id);
+    if (existing) duplicateIds.add(candidate.id);
     if (!existing || compareOperatorFocusCandidates(candidate, existing) < 0) {
       byId.set(candidate.id, candidate);
     }
   });
 
-  return Array.from(byId.values());
+  return { candidates: Array.from(byId.values()), duplicateIds };
 }
 
 function compareOperatorFocusCandidates(left: OperatorFocusCandidate, right: OperatorFocusCandidate, financeFirst = false): number {
@@ -732,13 +739,34 @@ function operatorFocusTonePriority(tone: AppShellWorkflowContinuityStatusTone): 
   }
 }
 
+// The queue and timeline prefix these three record IDs differently. The suffix
+// is the same break, run, or job ID on the same source record. Do not infer a
+// link from a similar route, summary, severity or workspace.
+function evidenceKey(issueId: string): string | null {
+  const separator = issueId.indexOf(":");
+  if (separator < 0) return null;
+  const recordId = issueId.slice(separator + 1);
+  if (!recordId.trim() || recordId === "undefined" || recordId === "null") return null;
+  switch (issueId.slice(0, separator)) {
+    case "break": return `accounting-break:${recordId}`;
+    case "reconciliation-run": return `accounting-reconciliation:${recordId}`;
+    case "backfill": return `data-backfill:${recordId}`;
+    default: return issueId;
+  }
+}
+
 function toOperatorFocusItem(
   candidate: OperatorFocusCandidate,
-  operatingScope: AppShellOperatingScopeState
+  operatingScope: AppShellOperatingScopeState,
+  timeline: EvidenceTimelineViewModel | null
 ): AppShellOperatorFocusItem {
   const { sourcePriority: _sourcePriority, sourceIndex: _sourceIndex, route, ...item } = candidate;
+  const key = evidenceKey(item.id);
+  const event = key ? timeline?.proofById.get(key) : null;
   return {
     ...item,
+    signoffStatus: key && timeline ? item.signoffStatus : null,
+    proof: event && event.workspaceLabel === item.workspaceLabel ? toEvidenceTimelineItem(event, operatingScope) : null,
     route: appendOperatingScopeToRoute(route, operatingScope)
   };
 }
@@ -791,7 +819,8 @@ function buildLinkedContextViewModel(
     reviewCount > 0 ? formatStatusCount(reviewCount, "review") : null,
     pendingCount > 0 ? formatStatusCount(pendingCount, "pending") : null
   ].filter(Boolean).join(", ");
-  const contextSource = subjectSymbol ? "active subject" : "suggested from loaded positions";
+  const contextSource = subjectSymbol ? "active subject" : "suggested from loaded records";
+  const contextSubject = subjectSymbol ?? `Suggested symbol ${symbol}`;
   const primaryItem = items.find((item) => item.tone !== "ready") ?? items[0] ?? null;
   const primaryActionLabel = primaryItem
     ? (primaryItem.tone === "ready" ? `Review ${symbol} context` : `Open ${primaryItem.label}`)
@@ -799,8 +828,8 @@ function buildLinkedContextViewModel(
 
   return {
     summary: statusSummary
-      ? `${symbol} needs ${formatCount(attentionCount, "check")} before action across ${formatCount(items.length, "workspace")}; ${statusSummary}.`
-      : `${symbol} context is clear across ${formatCount(items.length, "workspace")}.`,
+      ? `${contextSubject} needs ${formatCount(attentionCount, "check")} before action across ${formatCount(items.length, "workspace")}; ${statusSummary}.`
+      : `${contextSubject} context is clear across ${formatCount(items.length, "workspace")}.`,
     postureLabel: buildLinkedContextPostureLabel(blockedCount, reviewCount, pendingCount),
     postureTone: primaryItem?.tone ?? "ready",
     primaryActionLabel,
@@ -868,6 +897,7 @@ function buildEvidenceTimelineViewModel(
 ): EvidenceTimelineViewModel {
   if (context.loading) {
     return {
+      proofById: new Map(),
       summary: "Loading cross-workspace evidence timeline.",
       emptyText: "Recent audit and workflow events will appear after workspace data loads.",
       overflowLabel: null,
@@ -875,14 +905,21 @@ function buildEvidenceTimelineViewModel(
     };
   }
 
-  const candidates = dedupeEvidenceTimelineCandidates([
+  const events = [
     ...buildOverviewEvidenceTimelineItems(context),
     ...buildTradingEvidenceTimelineItems(context.payload.trading),
     ...buildDataEvidenceTimelineItems(context.payload.data),
     ...buildStrategyEvidenceTimelineItems(context.payload.strategy),
     ...buildPortfolioEvidenceTimelineItems(context.payload.portfolio),
     ...buildAccountingEvidenceTimelineItems(context.payload.accounting)
-  ]).sort(compareEvidenceTimelineCandidates);
+  ];
+  // A duplicate identity can still have a latest workstation event, but it
+  // cannot unambiguously identify the selected record's supporting proof.
+  const proofById = new Map<string, EvidenceTimelineCandidate | null>();
+  for (const event of events) {
+    proofById.set(event.id, proofById.has(event.id) ? null : event);
+  }
+  const candidates = dedupeEvidenceTimelineCandidates(events).sort(compareEvidenceTimelineCandidates);
 
   const visibleItems = candidates
     .slice(0, EVIDENCE_TIMELINE_VISIBLE_LIMIT)
@@ -892,6 +929,7 @@ function buildEvidenceTimelineViewModel(
   const latest = visibleItems[0] ?? null;
 
   return {
+    proofById,
     summary: candidates.length > 0 && latest
       ? `${formatCount(candidates.length, "evidence event")} across ${formatCount(workspaceCount, "workspace")}. Latest: ${latest.workspaceLabel} at ${latest.timestampLabel}.`
       : "No timestamped evidence events in loaded workspace data.",

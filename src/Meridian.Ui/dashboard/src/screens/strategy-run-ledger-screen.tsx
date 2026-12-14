@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { usePageRefreshPhase } from "@/lib/page-trust-context";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { FinancialRecordExplorerShell } from "@/components/meridian/financial-record-explorer";
@@ -69,24 +70,24 @@ export function StrategyRunLedgerScreen() {
   // and cannot be pinned to Primary either.
   const [selectedBasis, setSelectedBasis] = useState<AccountingBasisKind>(DEFAULT_ACCOUNTING_BASIS);
 
-  useEffect(() => {
-    let cancelled = false;
+  useLayoutEffect(() => {
+    const controller = new AbortController();
     setExplorerError(null);
     setExplorerLoading(true);
 
     // Scoped to the run on screen. Unscoped, the explorer answered for whichever run was newest,
     // so an operator reading an older run saw that run's rows under the newest run's header,
     // proof links and scope.
-    getFinancialRecordExplorer("ledger", {}, runId ? [{ filterId: "run", value: runId }] : [])
+    getFinancialRecordExplorer("ledger", { signal: controller.signal }, runId ? [{ filterId: "run", value: runId }] : [])
       .then((dto) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setExplorer(dto);
           setExplorerRunId(runId);
           setExplorerLoading(false);
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setExplorer(null);
           setExplorerLoading(false);
           setExplorerError(describeApiError(err, "The run ledger explorer failed to load."));
@@ -94,11 +95,12 @@ export function StrategyRunLedgerScreen() {
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [runId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setSelectedRowId(null);
     if (!runId) {
       setTrialBalanceRows([]);
       setTrialBalanceError(null);
@@ -109,7 +111,7 @@ export function StrategyRunLedgerScreen() {
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     // Drop the outgoing run's evidence first. The labels below recompute from runId
     // immediately and the trial-balance builder counts retained rows as "ready" even while
     // loading, so keeping them would show run A's ledger and journal as run B's.
@@ -120,9 +122,10 @@ export function StrategyRunLedgerScreen() {
     setJournalErrorText(null);
     setJournalLoading(true);
 
-    (asOf ? getRunTrialBalance(runId, { asOf }) : getRunTrialBalance(runId))
+    const cutoff = asOf ? { asOf } : undefined;
+    getRunTrialBalance(runId, cutoff, { signal: controller.signal })
       .then((rows) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setTrialBalanceRows(rows);
           // Resolved from the rows themselves rather than reset to a fixed basis: see
           // resolveAvailableAccountingBasis for why neither keeping nor pinning the selection works.
@@ -130,40 +133,46 @@ export function StrategyRunLedgerScreen() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setTrialBalanceRows([]);
           setSelectedBasis(DEFAULT_ACCOUNTING_BASIS);
           setTrialBalanceError(describeApiError(err, "The run trial balance failed to load."));
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setTrialBalanceLoading(false);
         }
       });
 
-    (asOf ? getRunLedgerJournal(runId, { asOf }) : getRunLedgerJournal(runId))
+    getRunLedgerJournal(runId, cutoff, { signal: controller.signal })
       .then((lines) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setJournalLines(lines);
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setJournalLines([]);
           setJournalErrorText("Journal lineage could not be loaded for this run.");
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setJournalLoading(false);
         }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [asOf, runId]);
+
+  usePageRefreshPhase(
+    explorerLoading || trialBalanceLoading || journalLoading ? "refreshing"
+      : runId && trialBalanceError && journalErrorText ? "failed"
+        : explorerError || trialBalanceError || journalErrorText ? "partial" : null
+  );
 
   const trialBalanceView = useMemo(
     () => buildAccountingTrialBalanceViewState({

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   useRequestLifecycle,
   type RequestLifecycleStatus,
@@ -37,7 +37,7 @@ import {
 } from "@/lib/api";
 import { getCrossScreenCounts } from "@/lib/api/operator-workstation.api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
-import { normalizeFundAccountGuid, portfolioAccountKey, PortfolioScopeError } from "@/lib/fund-account-scope";
+import { accountForRead, portfolioAccountKey, FundAccountScopeError } from "@/lib/fund-account-scope";
 import { FIGURE_SOURCE_KEYS, type FigureSourceKey } from "@/lib/workspace-figure-context";
 import type {
   BrokerageConnectionStatus,
@@ -123,6 +123,8 @@ interface SettledRefreshEntry {
 }
 
 export interface UseWorkstationDataOptions {
+  /** Opaque authenticated identity supplied by the shell. Never a bearer token. */
+  sessionKey?: string | null;
   activeWorkspace?: WorkspaceKey;
   workflowSummaryScope?: {
     hasOperatingContext?: boolean;
@@ -133,7 +135,30 @@ export interface UseWorkstationDataOptions {
   };
 }
 
+export type WorkspaceReadStatus = "loading" | "available" | "denied" | "failed" | "unavailable";
+
+export interface WorkspaceRefresh {
+  phase: "idle" | "refreshing" | "succeeded" | "partial" | "failed";
+  /** Completion of an actual workspace read. This never dates the underlying observations. */
+  lastSucceededAt: string | null;
+}
+
+interface ReadScope {
+  authorityRevision: number;
+  sessionKey: string | null;
+  workflow: NonNullable<UseWorkstationDataOptions["workflowSummaryScope"]>;
+}
+
+interface ReadResult {
+  pending: "batch" | "poll" | false;
+  status?: WorkspaceReadStatus;
+  lastSucceededAt?: string;
+  message?: string;
+}
+
 interface WorkstationDataState {
+  scope: ReadScope;
+  reads: Partial<Record<RefreshDataKey, ReadResult>>;
   session: SessionInfo | null;
   overview: SystemOverviewResponse | null;
   /** Open orders, provider health and open breaks, counted once for every screen (A3). */
@@ -191,6 +216,8 @@ interface WorkstationDataState {
 }
 
 const initialState: WorkstationDataState = {
+  scope: { sessionKey: null, authorityRevision: 0, workflow: {} },
+  reads: {},
   session: null,
   overview: null,
   crossScreenCounts: null,
@@ -242,7 +269,28 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
   const workflowSummaryFundProfileId = options.workflowSummaryScope?.fundProfileId ?? null;
   const workflowSummaryFundAccountId = options.workflowSummaryScope?.fundAccountId ?? null;
   const workflowSummaryFundDisplayName = options.workflowSummaryScope?.fundDisplayName ?? null;
+  const sessionKey = options.sessionKey ?? null;
+  const [authorityRevision, setAuthorityRevision] = useState(0);
+  const scope: ReadScope = useMemo(() => ({
+    sessionKey, authorityRevision,
+    workflow: {
+      hasOperatingContext: workflowSummaryHasOperatingContext,
+      operatingContext: workflowSummaryOperatingContext,
+      fundProfileId: workflowSummaryFundProfileId,
+      fundAccountId: portfolioAccountKey(workflowSummaryFundAccountId),
+      fundDisplayName: workflowSummaryFundDisplayName
+    }
+  }), [
+    sessionKey, authorityRevision, workflowSummaryHasOperatingContext, workflowSummaryOperatingContext,
+    workflowSummaryFundProfileId, workflowSummaryFundAccountId, workflowSummaryFundDisplayName
+  ]);
+  const entries = useMemo(() => createRefreshEntries(scope.workflow), [scope]);
+  const currentScope = useRef(scope);
   const activeWorkspaceRef = useRef<WorkspaceKey>(activeWorkspace);
+  // The same dataset can be requested by a poll and a workspace refresh. Lifecycle
+  // versions order requests within a lane; this table orders them across lanes.
+  const owners = useRef(new Map<RefreshDataKey, AbortSignal>());
+  const expired = useRef(false);
   const hasPublishedBootstrapRef = useRef(false);
   const documentVisible = useDocumentVisible();
   const fullRefreshLifecycle = useRequestLifecycle({
@@ -253,9 +301,10 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     staleMessage: "Older workstation refresh response discarded.",
     maxRetries: 2
   });
-  const failFullRefresh = fullRefreshLifecycle.fail;
-  const partialFullRefresh = fullRefreshLifecycle.partial;
-  const succeedFullRefresh = fullRefreshLifecycle.succeed;
+  const {
+    start: startFullRefresh, invalidate: invalidateFullRefresh, fail: failFullRefresh,
+    partial: partialFullRefresh, succeed: succeedFullRefresh
+  } = fullRefreshLifecycle;
   const refreshTradingRef = useRef<(options?: { attempt?: number }) => Promise<void>>(async () => {});
   const tradingRefreshLifecycle = useRequestLifecycle({
     operation: "trading workspace refresh",
@@ -284,25 +333,43 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     staleMessage: "Older portfolio response discarded.",
     maxRetries: 2
   });
+  const { start: startTrading, succeed: succeedTrading, fail: failTrading, invalidate: invalidateTrading } = tradingRefreshLifecycle;
+  const { start: startPortfolio, succeed: succeedPortfolio, partial: partialPortfolio, invalidate: invalidatePortfolio } = portfolioRefreshLifecycle;
+  const { start: startRouting, succeed: succeedRouting, partial: partialRouting, fail: failRouting, invalidate: invalidateRouting } = providerRoutingRefreshLifecycle;
   const [state, setState] = useState<WorkstationDataState>(() => ({
     ...initialState,
+    scope,
     refreshStatus: fullRefreshLifecycle.status,
     tradingRefreshStatus: tradingRefreshLifecycle.status,
     providerRoutingRefreshStatus: providerRoutingRefreshLifecycle.status,
     portfolioRefreshStatus: portfolioRefreshLifecycle.status
   }));
-  const portfolioAccountId = portfolioAccountKey(workflowSummaryFundAccountId);
-  const portfolioRefreshAccount = useRef(portfolioAccountId);
   const stateRef = useRef<WorkstationDataState>(state);
-  const lastLoadedAtRef = useRef<Partial<Record<RefreshDataKey, number>>>({});
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     stateRef.current = state;
-  }, [state]);
-
-  useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
-  }, [activeWorkspace]);
+  }, [state, activeWorkspace]);
+
+  const invalidatePolls = useCallback((resetStatus = false) => {
+    invalidateTrading({ resetStatus });
+    invalidatePortfolio({ resetStatus });
+    invalidateRouting({ resetStatus });
+  }, [invalidateTrading, invalidatePortfolio, invalidateRouting]);
+
+  useLayoutEffect(() => {
+    if (scope === currentScope.current) return;
+    const sessionChanged = !sameSession(currentScope.current, scope);
+    currentScope.current = scope;
+    owners.current.clear();
+    invalidateFullRefresh({ resetStatus: true });
+    invalidatePolls(true);
+    if (sessionChanged) {
+      expired.current = false;
+      hasPublishedBootstrapRef.current = false;
+    }
+    setState((current) => forScope(current, scope));
+  }, [scope, invalidateFullRefresh, invalidatePolls]);
 
   useEffect(() => {
     setState((current) => ({
@@ -323,6 +390,10 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     token: RequestLifecycleToken,
     settlements: SettledRefreshEntry[]
   ) => {
+    if (!settlements.length) {
+      invalidateFullRefresh();
+      return;
+    }
     const outcome = summarizeRefreshSettlements(settlements);
     if (outcome.kind === "success") {
       succeedFullRefresh(token);
@@ -344,237 +415,178 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     });
   }, [
     failFullRefresh,
+    invalidateFullRefresh,
     partialFullRefresh,
     succeedFullRefresh
   ]);
 
+  const readBatch = useCallback(async (
+    batch: RefreshEntry[],
+    token: RequestLifecycleToken,
+    pending: "batch" | "poll" = "batch"
+  ): Promise<SettledRefreshEntry[]> => {
+    if (!token.isCurrent() || scope !== currentScope.current) return [];
+    const owns = (entry: RefreshEntry) => token.isCurrent() && scope === currentScope.current
+      && owners.current.get(entry.key) === token.signal;
+    for (const entry of batch) owners.current.set(entry.key, token.signal);
+    token.safeSetState(setState, current => {
+      const reads = { ...current.reads };
+      for (const entry of batch) reads[entry.key] = { ...reads[entry.key], pending };
+      return { ...current, reads };
+    });
+
+    const results = await Promise.allSettled(batch.map(async entry => {
+      try {
+        const value = await entry.start({ signal: token.signal });
+        if (entry.key === "session" && owns(entry)) {
+          const previous = stateRef.current.session;
+          const next = value as SessionInfo | null;
+          if (!next) throw new FundAccountScopeError("Session unavailable.");
+          if (previous && (next.role !== previous.role || next.environment !== previous.environment)) {
+            // Siblings in this batch may have left before a change of permissions.
+            // Discard the batch and restart under the new authority.
+            owners.current.clear();
+            invalidatePolls(true);
+            invalidateFullRefresh({ resetStatus: true });
+            setAuthorityRevision(revision => revision + 1);
+          }
+        }
+        if (value == null) throw new Error(getRefreshEntryLabel(entry) + " data unavailable.");
+        return value;
+      } catch (reason) {
+        if (owns(entry) && isAccessLost(reason)) {
+          // Never wait for slow siblings to settle before quarantining a denied read.
+          if (entry.key === "session" || (isApiError(reason) && reason.status === 401)) {
+            expired.current = true;
+            owners.current.clear();
+            hasPublishedBootstrapRef.current = false;
+            const message = formatRequestError(reason, "Session unavailable.");
+            setState(current => ({
+              ...resetSession(current, scope), error: message, loading: false,
+              reads: { session: { status: "denied", message, pending: false } }
+            }));
+            invalidatePolls(true);
+            invalidateFullRefresh({ resetStatus: true });
+          } else {
+            token.safeSetState(setState, current => discardRead(current, entry.key, reason));
+          }
+        }
+        throw reason;
+      }
+    }));
+    const settlements = batch.flatMap((entry, index) => owns(entry) ? [{ entry, result: results[index] }] : []);
+    if (settlements.length === 0) return [];
+    const session = settlements.find(({ entry }) => entry.key === "session")?.result;
+    if (session?.status === "fulfilled") expired.current = false;
+    if (session?.status === "rejected" && (expired.current || !stateRef.current.session)) {
+      // A failed sign-in recovery is not an empty successful refresh. None of its
+      // sibling requests can establish an authenticated identity.
+      const status = expired.current ? "denied" : "failed";
+      const message = formatRequestError(session.reason, "Session unavailable.");
+      expired.current = true;
+      owners.current.clear();
+      invalidatePolls(true);
+      setState(current => ({
+        ...resetSession(current, scope), error: message, loading: false,
+        reads: { session: { status, message, pending: false } }
+      }));
+      return settlements.filter(({ entry }) => entry.key === "session");
+    }
+    if (expired.current) return [];
+    const loadedAt = new Date(Date.now()).toISOString();
+    token.safeSetState(setState, current => current.scope !== scope
+      ? current
+      : mergeRefreshSettlements(current, entries, settlements, loadedAt));
+    return settlements;
+  }, [entries, scope, invalidatePolls, invalidateFullRefresh]);
+
   const refresh = useCallback(async (
     options: { includeDeferred?: boolean } = {}
   ) => {
-    const activeWorkspace = activeWorkspaceRef.current;
+    if (scope !== currentScope.current) return;
+    const workspace = activeWorkspaceRef.current;
     const shouldFetchDeferred = options.includeDeferred === true || !hasPublishedBootstrapRef.current;
-    tradingRefreshLifecycle.invalidate();
-    providerRoutingRefreshLifecycle.invalidate();
-    portfolioRefreshLifecycle.invalidate({ resetStatus: portfolioRefreshAccount.current !== portfolioAccountId });
-    portfolioRefreshAccount.current = portfolioAccountId;
-    const token = fullRefreshLifecycle.start();
-    if (!token) {
-      return;
-    }
-
+    invalidatePolls();
+    const token = startFullRefresh();
+    if (!token) return;
     resetDevelopmentFixtureUsage();
-    setState((current) => ({
-      ...portfolioForAccount(current, portfolioAccountId),
-      loading: !hasPublishedBootstrapRef.current,
-      error: null,
-      workflowError: null,
-      workspaceErrors: {},
-      providerRoutingRefreshing: false
-    }));
-
-    const entries = createRefreshEntries({
-      hasOperatingContext: workflowSummaryHasOperatingContext,
-      operatingContext: workflowSummaryOperatingContext,
-      fundProfileId: workflowSummaryFundProfileId,
-      fundAccountId: workflowSummaryFundAccountId,
-      fundDisplayName: workflowSummaryFundDisplayName
+    const loading = !hasPublishedBootstrapRef.current;
+    setState(current => {
+      const compatible = forScope(current, scope);
+      return { ...compatible, loading, providerRoutingRefreshing: false, reads: clearPending(compatible.reads) };
     });
-    const primaryEntries = selectPrimaryRefreshEntries(entries, activeWorkspace);
-    const deferredEntries = entries.filter((entry) => !primaryEntries.includes(entry));
 
-    const primaryResults = await settleRefreshEntries(primaryEntries, { signal: token.signal });
-    if (!token.isCurrent()) {
-      fullRefreshLifecycle.markStale(token.version);
-      return;
-    }
+    const primaryEntries = selectPrimaryRefreshEntries(entries, workspace);
+    const deferredEntries = entries.filter(entry => !primaryEntries.includes(entry));
+    const primaryResults = await readBatch(primaryEntries, token);
+    if (!token.isCurrent()) return;
 
-    const primaryLoadedAt = new Date().toISOString();
-    const primaryPublished = token.safeSetState(setState, (current) => mergeRefreshSettlements(current, primaryResults, {
-      loading: false,
-      loadedAt: primaryLoadedAt,
-      replaceErrorsFor: getWorkspaceKeysForEntries(primaryEntries)
-    }));
-    if (primaryPublished) {
-      if (hasSuccessfulBootstrapEvidence(primaryResults)) {
-        hasPublishedBootstrapRef.current = true;
-      }
-      markRefreshEntriesLoaded(primaryResults, lastLoadedAtRef.current);
-    }
-
-    if (!shouldFetchDeferred || deferredEntries.length === 0) {
-      settleFullRefresh(token, primaryResults);
-      return;
-    }
-
-    const deferredResults = await settleRefreshEntries(deferredEntries, { signal: token.signal });
-    if (!token.isCurrent()) {
-      fullRefreshLifecycle.markStale(token.version);
-      return;
-    }
-
-    const deferredLoadedAt = new Date().toISOString();
-    // Full refresh already cleared prior errors. A deferred sibling (e.g. brokerage
-    // coverage) must not erase a failed primary read for the same workspace.
-    const deferredPublished = token.safeSetState(setState, (current) => mergeRefreshSettlements(current, deferredResults, {
-      loading: false,
-      loadedAt: deferredLoadedAt
-    }));
-    if (deferredPublished) {
-      markRefreshEntriesLoaded(deferredResults, lastLoadedAtRef.current);
-    }
-    settleFullRefresh(token, [...primaryResults, ...deferredResults]);
+    if (hasSuccessfulBootstrapEvidence(primaryResults)) hasPublishedBootstrapRef.current = true;
+    const deferred = !expired.current && shouldFetchDeferred && deferredEntries.length > 0
+      ? await readBatch(deferredEntries, token) : [];
+    if (token.isCurrent()) settleFullRefresh(token, [...primaryResults, ...deferred]);
   }, [
-    fullRefreshLifecycle.markStale,
-    fullRefreshLifecycle.start,
-    portfolioAccountId,
-    portfolioRefreshLifecycle.invalidate,
-    providerRoutingRefreshLifecycle.invalidate,
-    settleFullRefresh,
-    tradingRefreshLifecycle.invalidate,
-    workflowSummaryFundAccountId,
-    workflowSummaryFundDisplayName,
-    workflowSummaryFundProfileId,
-    workflowSummaryHasOperatingContext,
-    workflowSummaryOperatingContext
+    entries, scope, startFullRefresh, invalidatePolls, readBatch, settleFullRefresh
   ]);
 
   const refreshWorkspace = useCallback(async (
     workspace: WorkspaceKey = activeWorkspaceRef.current,
     options: { staleOnly?: boolean } = {}
   ) => {
-    const token = fullRefreshLifecycle.start({
-      busyMode: "drop",
-      runningMessage: "Refreshing active workspace evidence."
-    });
-    if (!token) {
-      return;
-    }
-
-    resetDevelopmentFixtureUsage();
-    const entries = selectPrimaryRefreshEntries(createRefreshEntries({
-      hasOperatingContext: workflowSummaryHasOperatingContext,
-      operatingContext: workflowSummaryOperatingContext,
-      fundProfileId: workflowSummaryFundProfileId,
-      fundAccountId: workflowSummaryFundAccountId,
-      fundDisplayName: workflowSummaryFundDisplayName
-    }), workspace);
+    if (scope !== currentScope.current) return;
+    const selected = selectPrimaryRefreshEntries(entries, workspace);
     const scopedEntries = options.staleOnly
-      ? entries.filter((entry) => shouldRefreshEntry(entry, stateRef.current, lastLoadedAtRef.current))
-      : entries;
-
-    if (scopedEntries.length === 0) {
-      fullRefreshLifecycle.succeed(token, { message: "Active workspace evidence is current." });
-      return;
-    }
-
-    const settlements = await settleRefreshEntries(scopedEntries, { signal: token.signal });
-    if (!token.isCurrent()) {
-      fullRefreshLifecycle.markStale(token.version);
-      return;
-    }
-
-    const loadedAt = new Date().toISOString();
-    const published = token.safeSetState(setState, (current) => mergeRefreshSettlements(current, settlements, {
-      loading: false,
-      loadedAt,
-      replaceErrorsFor: getWorkspaceKeysForEntries(scopedEntries)
-    }));
-    if (published) {
-      markRefreshEntriesLoaded(settlements, lastLoadedAtRef.current);
-    }
-    settleFullRefresh(token, settlements);
-  }, [
-    fullRefreshLifecycle.markStale,
-    fullRefreshLifecycle.start,
-    settleFullRefresh,
-    workflowSummaryFundAccountId,
-    workflowSummaryFundDisplayName,
-    workflowSummaryFundProfileId,
-    workflowSummaryHasOperatingContext,
-    workflowSummaryOperatingContext
-  ]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  useEffect(() => {
-    if (!hasPublishedBootstrapRef.current) {
-      return;
-    }
-
-    void refreshWorkspace(activeWorkspace, { staleOnly: true });
-  }, [activeWorkspace, refreshWorkspace]);
-
-  // Keep the trading cockpit fresh without re-fetching every workspace.
-  // Positions, orders, fills, and readiness status change as trading runs.
-  const refreshTrading = useCallback(async (options: { attempt?: number } = {}) => {
-    const token = tradingRefreshLifecycle.start({ busyMode: "drop", attempt: options.attempt });
+      ? selected.filter(entry => shouldRefreshEntry(entry, stateRef.current))
+      : selected;
+    if (scopedEntries.length === 0) return;
+    const token = startFullRefresh({ runningMessage: "Refreshing active workspace evidence." });
     if (!token) return;
-    try {
-      const requestedFundAccountId = normalizeFundAccountGuid(workflowSummaryFundAccountId);
-      const result = await getTradingWorkspace({
-        signal: token.signal,
-        fundAccountId: requestedFundAccountId
-      });
-      if (!token.isCurrent()) {
-        tradingRefreshLifecycle.markStale(token.version);
-        return;
-      }
-      const loadedAt = new Date().toISOString();
-      token.safeSetState(setState, (current) => {
-        const tradingError = current.workspaceErrors.trading;
-        const workspaceErrors = withoutWorkspaceError(current.workspaceErrors, "trading");
-        return {
-          ...current,
-          trading: result,
-          figureSourceLoadedAt: { ...current.figureSourceLoadedAt, trading: loadedAt },
-          figureSourcesStale: withoutStaleFigures(current.figureSourcesStale, "trading"),
-          figureSourceScope: { ...current.figureSourceScope, trading: requestedFundAccountId ?? null },
-          error: current.error === tradingError ? firstWorkspaceError(workspaceErrors) ?? null : current.error,
-          workspaceErrors,
-          usingDevelopmentFixtures: current.usingDevelopmentFixtures || hasDevelopmentFixtureUsage()
-        };
-      });
-      tradingRefreshLifecycle.succeed(token);
-    } catch (err) {
-      if (!token.isCurrent()) {
-        tradingRefreshLifecycle.markStale(token.version);
-        return;
-      }
-
-      const message = formatRequestError(err, "Trading workspace refresh failed.");
-      token.safeSetState(setState, (current) => {
-        const workspaceErrors = {
-          ...current.workspaceErrors,
-          trading: message
-        };
-        return {
-          ...current,
-          error: current.error ?? message,
-          workspaceErrors,
-          figureSourcesStale: withStaleFigures(current.figureSourcesStale, "trading")
-        };
-      });
-      tradingRefreshLifecycle.fail(token, err, { fallback: "Trading workspace refresh failed." });
-    } finally {
-      tradingRefreshLifecycle.finish(token);
-    }
+    resetDevelopmentFixtureUsage();
+    // A route change can supersede a batch while deferred requests are still pending.
+    setState(current => ({ ...current, reads: clearPending(current.reads, true) }));
+    const settlements = await readBatch(scopedEntries, token);
+    if (token.isCurrent()) settleFullRefresh(token, settlements);
   }, [
-    tradingRefreshLifecycle.fail,
-    tradingRefreshLifecycle.finish,
-    tradingRefreshLifecycle.markStale,
-    tradingRefreshLifecycle.start,
-    tradingRefreshLifecycle.succeed,
-    workflowSummaryFundAccountId
+    entries, scope, startFullRefresh, readBatch, settleFullRefresh
   ]);
+
+  const previousScope = useRef<ReadScope | null>(null);
+  useEffect(() => {
+    if (previousScope.current !== scope || !hasPublishedBootstrapRef.current) {
+      previousScope.current = scope;
+      void refresh();
+    } else {
+      void refreshWorkspace(activeWorkspace, { staleOnly: true });
+    }
+  }, [activeWorkspace, scope, refresh, refreshWorkspace]);
+
+  const refreshTrading = useCallback(async (options: { attempt?: number } = {}) => {
+    if (scope !== currentScope.current || expired.current) return;
+    const token = startTrading({ busyMode: "drop", attempt: options.attempt });
+    if (!token) return;
+    const [settlement] = await readBatch(entries.filter(entry => entry.key === "trading"), token, "poll");
+    if (!token.isCurrent()) return;
+    if (settlement?.result.status === "rejected") {
+      failTrading(token, settlement.result.reason, {
+        fallback: "Trading workspace refresh failed.",
+        retry: !isAccessLost(settlement.result.reason)
+      });
+    } else if (settlement) {
+      succeedTrading(token);
+    } else {
+      invalidateTrading();
+    }
+  }, [entries, scope, readBatch, startTrading, failTrading,
+    succeedTrading, invalidateTrading]);
 
   useEffect(() => {
     refreshTradingRef.current = refreshTrading;
   }, [refreshTrading]);
 
   const updateFeatureCapability = useCallback(async (capabilityKey: string, isEnabled: boolean) => {
+    if (scope !== currentScope.current || expired.current) return;
     const result = await setFeatureCapability(capabilityKey, isEnabled);
+    if (scope !== currentScope.current || expired.current) return;
     setState((current) => ({
       ...current,
       featureCapabilities: result,
@@ -583,203 +595,44 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
         ? firstWorkspaceError(withoutWorkspaceError(current.workspaceErrors, "settings")) ?? null
         : current.error
     }));
-  }, []);
+  }, [scope]);
 
-  // Keep provider-routing evidence current without reloading the full workstation.
   const refreshProviderRouting = useCallback(async () => {
-    const token = providerRoutingRefreshLifecycle.start({ busyMode: "drop" });
+    if (scope !== currentScope.current || expired.current) return;
+    const token = startRouting({ busyMode: "drop" });
     if (!token) return;
-    token.safeSetState(setState, (current) => ({ ...current, providerRoutingRefreshing: true }));
+    token.safeSetState(setState, current => ({ ...current, providerRoutingRefreshing: true }));
+    const results = await readBatch(entries.filter(entry => ROUTING_KEYS.includes(entry.key)), token, "poll");
+    if (!token.isCurrent()) return;
+    token.safeSetState(setState, current => ({ ...current, providerRoutingRefreshing: false }));
+    const outcome = summarizeRefreshSettlements(results);
+    if (!results.length) invalidateRouting();
+    else if (outcome.kind === "success") succeedRouting(token);
+    else if (outcome.kind === "failure") failRouting(token, new Error(outcome.failureMessages.join("; ")));
+    else partialRouting(token, new Error(outcome.failureMessages.join("; ")));
+  }, [entries, scope, readBatch, startRouting, invalidateRouting,
+    failRouting, partialRouting, succeedRouting]);
 
-    try {
-      const [providerConnections, providerReadiness, routingConnections, routingBindings, trustSnapshots] = await Promise.allSettled([
-        getProviderConnections({ signal: token.signal }),
-        getProviderReadiness({ signal: token.signal }),
-        getProviderRoutingConnections({ signal: token.signal }),
-        getProviderRoutingBindings({ signal: token.signal }),
-        getProviderRoutingTrustSnapshots({ signal: token.signal })
-      ]);
-
-      if (!token.isCurrent()) {
-        providerRoutingRefreshLifecycle.markStale(token.version);
-        return;
-      }
-
-      token.safeSetState(setState, (current) => {
-        let next = { ...current };
-        const previousSettingsError = current.workspaceErrors.settings;
-        const refreshErrors: string[] = [];
-
-        if (providerConnections.status === "fulfilled") {
-          next = { ...next, providerConnections: providerConnections.value };
-        } else {
-          refreshErrors.push(formatRequestError(providerConnections.reason, "Provider connection refresh failed."));
-        }
-
-        if (providerReadiness.status === "fulfilled") {
-          next = { ...next, providerReadiness: providerReadiness.value };
-        } else {
-          refreshErrors.push(formatRequestError(providerReadiness.reason, "Provider readiness refresh failed."));
-        }
-
-        if (routingConnections.status === "fulfilled") {
-          next = { ...next, providerRoutingConnections: routingConnections.value };
-        } else {
-          refreshErrors.push(formatRequestError(routingConnections.reason, "Provider-routing connection refresh failed."));
-        }
-
-        if (routingBindings.status === "fulfilled") {
-          next = { ...next, providerRoutingBindings: routingBindings.value };
-        } else {
-          refreshErrors.push(formatRequestError(routingBindings.reason, "Provider-routing binding refresh failed."));
-        }
-
-        if (trustSnapshots.status === "fulfilled") {
-          next = { ...next, providerRoutingTrustSnapshots: trustSnapshots.value };
-        } else {
-          refreshErrors.push(formatRequestError(trustSnapshots.reason, "Provider-routing trust refresh failed."));
-        }
-
-        const refreshError = refreshErrors.length > 0 ? refreshErrors.join("; ") : null;
-        const workspaceErrors = refreshError
-          ? { ...current.workspaceErrors, settings: refreshError }
-          : withoutWorkspaceError(current.workspaceErrors, "settings");
-        const error = refreshError
-          ? current.error === null || current.error === previousSettingsError
-            ? refreshError
-            : current.error
-          : current.error === previousSettingsError
-            ? firstWorkspaceError(workspaceErrors) ?? null
-            : current.error;
-
-        return {
-          ...next,
-          workspaceErrors,
-          error,
-          providerRoutingRefreshing: false,
-          usingDevelopmentFixtures: current.usingDevelopmentFixtures || hasDevelopmentFixtureUsage()
-        };
-      });
-      providerRoutingRefreshLifecycle.succeed(token);
-    } finally {
-      if (token.isCurrent()) {
-        token.safeSetState(setState, (current) => ({ ...current, providerRoutingRefreshing: false }));
-      }
-      providerRoutingRefreshLifecycle.finish(token);
-    }
-  }, [
-    providerRoutingRefreshLifecycle.finish,
-    providerRoutingRefreshLifecycle.markStale,
-    providerRoutingRefreshLifecycle.start,
-    providerRoutingRefreshLifecycle.succeed
-  ]);
-
-  // Keep portfolio and reporting live-view projections in sync with strategy execution.
   const refreshPortfolio = useCallback(async () => {
-    const token = portfolioRefreshLifecycle.start({ busyMode: "drop" });
+    if (scope !== currentScope.current || expired.current) return;
+    const token = startPortfolio({ busyMode: "drop" });
     if (!token) return;
-    try {
-      const [portfolio, portfolioMultiAssetCoverage, brokeragePortfolio, reporting] = await Promise.allSettled([
-        getPortfolioWorkspace({ signal: token.signal, fundAccountId: portfolioAccountId }),
-        getPortfolioMultiAssetCoverage({ signal: token.signal }),
-        getBrokerageHouseholdPortfolio("alpaca", { signal: token.signal }),
-        getReportingWorkspace({ signal: token.signal })
-      ]);
-      if (!token.isCurrent()) {
-        portfolioRefreshLifecycle.markStale(token.version);
-        return;
-      }
-      const loadedAt = new Date().toISOString();
-      token.safeSetState(setState, (current) => {
-        let next = { ...current };
-        const previousPortfolioError = current.workspaceErrors.portfolio;
-        const previousReportingError = current.workspaceErrors.reporting;
-        const refreshErrors: string[] = [];
-        const reportingRefreshErrors: string[] = [];
-        if (portfolio.status === "fulfilled") {
-          next = {
-            ...next,
-            portfolio: portfolio.value,
-            figureSourceScope: { ...next.figureSourceScope, portfolio: portfolioAccountId },
-            figureSourceLoadedAt: { ...next.figureSourceLoadedAt, portfolio: loadedAt },
-            figureSourcesStale: withoutStaleFigures(next.figureSourcesStale, "portfolio")
-          };
-        } else {
-          if (portfolioAccessDenied(portfolio.reason)) next = discardPortfolio(next);
-          next = { ...next, figureSourcesStale: withStaleFigures(next.figureSourcesStale, "portfolio") };
-          refreshErrors.push(formatRequestError(portfolio.reason, "Portfolio workspace refresh failed"));
-        }
-        if (portfolioMultiAssetCoverage.status === "fulfilled") {
-          next = { ...next, portfolioMultiAssetCoverage: portfolioMultiAssetCoverage.value };
-        } else {
-          refreshErrors.push(formatRequestError(portfolioMultiAssetCoverage.reason, "Multi-asset coverage refresh failed"));
-        }
-        if (brokeragePortfolio.status === "fulfilled") {
-          next = { ...next, brokeragePortfolio: brokeragePortfolio.value };
-        } else {
-          if (portfolioAccessDenied(brokeragePortfolio.reason)) next = { ...next, brokeragePortfolio: null };
-          refreshErrors.push(formatRequestError(brokeragePortfolio.reason, "Brokerage household portfolio refresh failed"));
-        }
-        if (reporting.status === "fulfilled") {
-          next = {
-            ...next,
-            reporting: reporting.value,
-            figureSourceLoadedAt: { ...next.figureSourceLoadedAt, reporting: loadedAt },
-            figureSourcesStale: withoutStaleFigures(next.figureSourcesStale, "reporting")
-          };
-        } else {
-          next = { ...next, figureSourcesStale: withStaleFigures(next.figureSourcesStale, "reporting") };
-          reportingRefreshErrors.push(formatRequestError(reporting.reason, "Reporting live portfolio refresh failed"));
-        }
-
-        const refreshError = refreshErrors.length > 0 ? refreshErrors.join("; ") : null;
-        const reportingRefreshError = reportingRefreshErrors.length > 0 ? reportingRefreshErrors.join("; ") : null;
-        let workspaceErrors = refreshError
-          ? { ...current.workspaceErrors, portfolio: refreshError }
-          : withoutWorkspaceError(current.workspaceErrors, "portfolio");
-        workspaceErrors = reportingRefreshError
-          ? { ...workspaceErrors, reporting: reportingRefreshError }
-          : withoutWorkspaceError(workspaceErrors, "reporting");
-        const primaryRefreshError = refreshError ?? reportingRefreshError;
-        const previousPrimaryError = refreshError ? previousPortfolioError : previousReportingError;
-        const error = primaryRefreshError
-          ? current.error === null || current.error === previousPrimaryError
-            ? primaryRefreshError
-            : current.error
-          : current.error === previousPortfolioError || current.error === previousReportingError
-            ? firstWorkspaceError(workspaceErrors) ?? null
-            : current.error;
-
-        next = {
-          ...next,
-          workspaceErrors,
-          error
-        };
-        return next;
-      });
-      // This lifecycle dates the Portfolio workspace payload. A transient failure can retain
-      // same-account evidence, while authorization failures clear it. Settling as partial
-      // keeps `lastSucceededAt` at the last time the payload did load. The other feeds report
-      // their failures through `workspaceErrors` and do not hold the workspace's time back, or an
-      // unconnected brokerage would make a healthy Portfolio workspace look permanently stale.
-      if (portfolio.status === "rejected") {
-        portfolioRefreshLifecycle.partial(token, portfolio.reason, { fallback: "Portfolio workspace refresh failed." });
-      } else {
-        portfolioRefreshLifecycle.succeed(token);
-      }
-    } finally {
-      portfolioRefreshLifecycle.finish(token);
+    const results = await readBatch(entries.filter(entry => PORTFOLIO_KEYS.includes(entry.key)), token, "poll");
+    if (!token.isCurrent()) return;
+    const portfolio = results.find(({ entry }) => entry.key === "portfolio")?.result;
+    // Only the holdings read advances its timestamp. Other failed reads are
+    // reflected independently in workspaceRefresh and workspaceErrors.
+    if (!portfolio) invalidatePortfolio();
+    else if (portfolio.status === "rejected") {
+      partialPortfolio(token, portfolio.reason, { fallback: "Portfolio workspace refresh failed." });
+    } else {
+      succeedPortfolio(token);
     }
-  }, [
-    portfolioAccountId,
-    portfolioRefreshLifecycle.finish,
-    portfolioRefreshLifecycle.markStale,
-    portfolioRefreshLifecycle.partial,
-    portfolioRefreshLifecycle.start,
-    portfolioRefreshLifecycle.succeed
-  ]);
+  }, [entries, scope, readBatch, startPortfolio, invalidatePortfolio,
+    partialPortfolio, succeedPortfolio]);
 
   const upsertWorkflowPreset = useCallback((preset: WorkflowPreset) => {
+    if (scope !== currentScope.current || expired.current) return;
     setState((current) => {
       const existingLibrary = current.workflowPresets ?? {
         generatedAt: preset.updatedAt,
@@ -801,47 +654,104 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
         }
       };
     });
-  }, []);
+  }, [scope]);
 
   usePollingInterval(refreshTrading, resolveTradingPollingInterval(activeWorkspace, documentVisible));
   usePollingInterval(refreshProviderRouting, resolveProviderRoutingPollingInterval(activeWorkspace, documentVisible));
   usePollingInterval(refreshPortfolio, resolvePortfolioPollingInterval(activeWorkspace, documentVisible));
 
-  // Hide the prior account synchronously, including the render before refresh() runs.
-  return { ...portfolioForAccount(state, portfolioAccountId), refresh, refreshWorkspace, refreshTrading, refreshPortfolio, refreshProviderRouting, updateFeatureCapability, upsertWorkflowPreset };
+  // Render only compatible evidence, even before layout effects invalidate old requests.
+  const visible = forScope(state, scope);
+  const workspaceRefresh = summarizeWorkspaceReads(visible, entries, activeWorkspace);
+  const read = visible.reads.trading;
+  const tradingReadStatus: WorkspaceReadStatus = visible.reads.session?.message && !visible.session
+    ? visible.reads.session.status ?? "unavailable"
+    : read?.status ?? (read?.pending || visible.loading || activeWorkspace === "trading" ? "loading" : "unavailable");
+  const { reads: _reads, scope: _scope, ...published } = visible;
+  return { ...published, workspaceRefresh, tradingReadStatus, refresh, refreshWorkspace, refreshTrading, refreshPortfolio, refreshProviderRouting, updateFeatureCapability, upsertWorkflowPreset };
 }
 
-function portfolioAccessDenied(error: unknown) {
-  return error instanceof PortfolioScopeError || (isApiError(error) && (error.status === 401 || error.status === 403));
+const ROUTING_KEYS: RefreshDataKey[] = ["providerConnections", "providerReadiness", "providerRoutingConnections", "providerRoutingBindings", "providerRoutingTrustSnapshots"];
+const PORTFOLIO_KEYS: RefreshDataKey[] = ["portfolio", "portfolioMultiAssetCoverage", "brokeragePortfolio", "reporting"];
+
+function isAccessLost(reason: unknown) {
+  return reason instanceof FundAccountScopeError || (isApiError(reason) && (reason.status === 401 || reason.status === 403));
 }
 
-function portfolioForAccount(state: WorkstationDataState, account: string | null) {
-  return state.figureSourceScope.portfolio !== undefined && state.figureSourceScope.portfolio !== account
-    ? discardPortfolio(state)
-    : state;
+function clearPending(reads: WorkstationDataState["reads"], keepPolls = false) {
+  const next = { ...reads };
+  for (const key of Object.keys(next) as RefreshDataKey[]) {
+    const read = next[key];
+    if (read?.pending && !(keepPolls && read.pending === "poll")) next[key] = { ...read, pending: false };
+  }
+  return next;
 }
 
-function discardPortfolio(state: WorkstationDataState): WorkstationDataState {
-  const figureSourceScope = { ...state.figureSourceScope };
-  const figureSourceLoadedAt = { ...state.figureSourceLoadedAt };
-  delete figureSourceScope.portfolio;
-  delete figureSourceLoadedAt.portfolio;
+function resetSession(state: WorkstationDataState, scope: ReadScope): WorkstationDataState {
   return {
-    ...state, portfolio: null, figureSourceScope, figureSourceLoadedAt,
-    figureSourcesStale: withoutStaleFigures(state.figureSourcesStale, "portfolio")
+    ...initialState,
+    scope,
+    refreshStatus: state.refreshStatus,
+    tradingRefreshStatus: state.tradingRefreshStatus,
+    providerRoutingRefreshStatus: state.providerRoutingRefreshStatus,
+    portfolioRefreshStatus: state.portfolioRefreshStatus
   };
 }
 
-function createRefreshEntries(
-  workflowSummaryScope: {
-    hasOperatingContext?: boolean;
-    operatingContext?: string | null;
-    fundProfileId?: string | null;
-    fundAccountId?: string | null;
-    fundDisplayName?: string | null;
-  } = {}
-): RefreshEntry[] {
-  const tradingFundAccountId = normalizeFundAccountGuid(workflowSummaryScope.fundAccountId);
+function discardRead(state: WorkstationDataState, key: RefreshDataKey, reason?: unknown): WorkstationDataState {
+  const reads = { ...state.reads };
+  delete reads[key];
+  if (reason) reads[key] = {
+    status: reason instanceof FundAccountScopeError ? "unavailable" : "denied",
+    pending: false, message: formatRequestError(reason, "Access unavailable.")
+  };
+  const next = { ...state, reads };
+  assignRefreshValue(next, key, null);
+  const figure = asFigureSource(key);
+  if (figure) {
+    next.figureSourceScope = { ...state.figureSourceScope };
+    next.figureSourceLoadedAt = { ...state.figureSourceLoadedAt };
+    delete next.figureSourceScope[figure];
+    delete next.figureSourceLoadedAt[figure];
+    next.figureSourcesStale = withoutStaleFigures(state.figureSourcesStale, figure);
+  }
+  return next;
+}
+
+function sameSession(previous: ReadScope, next: ReadScope) {
+  return previous.sessionKey === next.sessionKey && previous.authorityRevision === next.authorityRevision;
+}
+
+function forScope(state: WorkstationDataState, scope: ReadScope): WorkstationDataState {
+  if (state.scope === scope) return state;
+  if (!sameSession(state.scope, scope)) return resetSession(state, scope);
+  let next = discardRead(state, "workflowSummary");
+  if (state.scope.workflow.fundAccountId !== scope.workflow.fundAccountId) {
+    for (const key of ["trading", "portfolio", "crossScreenCounts"] as const) {
+      next = discardRead(next, key);
+    }
+  }
+  return { ...next, scope, workflowError: null, error: null, workspaceErrors: {}, reads: clearPending(next.reads) };
+}
+
+function summarizeWorkspaceReads(state: WorkstationDataState, entries: RefreshEntry[], workspace: WorkspaceKey): WorkspaceRefresh {
+  const relevant = selectPrimaryRefreshEntries(entries, workspace);
+  const reads = relevant.map(({ key }) => state.reads[key]);
+  const failures = reads.filter(read => read?.message);
+  const primary = workspace === "settings" ? undefined : state.reads[workspace];
+  const lastSucceededAt = workspace === "settings"
+    ? relevant.filter(entry => entry.category === "workspace").map(entry => state.reads[entry.key]?.lastSucceededAt ?? "").sort().at(-1) || null
+    : primary?.lastSucceededAt ?? null;
+  const core = relevant.filter(entry => entry.workspaceKeys?.includes(workspace));
+  const failed = primary?.message || (core.length > 0 && core.every(entry => state.reads[entry.key]?.message));
+  const phase = state.reads.session?.message && !state.session ? "failed"
+    : reads.some(read => read?.pending) ? "refreshing"
+      : failed ? "failed"
+        : failures.length ? "partial" : lastSucceededAt ? "succeeded" : "idle";
+  return { phase, lastSucceededAt };
+}
+
+function createRefreshEntries(workflowSummaryScope: ReadScope["workflow"]): RefreshEntry[] {
   const portfolioAccountId = portfolioAccountKey(workflowSummaryScope.fundAccountId);
   return [
     { key: "session", category: "bootstrap", start: (requestOptions) => getSession(requestOptions) },
@@ -851,16 +761,16 @@ function createRefreshEntries(
     {
       key: "crossScreenCounts",
       category: "bootstrap",
-      figureScope: tradingFundAccountId ?? null,
-      start: (requestOptions) => getCrossScreenCounts(tradingFundAccountId, requestOptions)
+      figureScope: portfolioAccountId,
+      start: (requestOptions) => getCrossScreenCounts(accountForRead(portfolioAccountId), requestOptions)
     },
     { key: "strategy", category: "workspace", workspaceKeys: ["strategy"], start: (requestOptions) => getStrategyWorkspace(requestOptions) },
     {
       key: "trading",
       category: "workspace",
       workspaceKeys: ["trading"],
-      figureScope: tradingFundAccountId ?? null,
-      start: (requestOptions) => getTradingWorkspace({ ...requestOptions, fundAccountId: tradingFundAccountId })
+      figureScope: portfolioAccountId,
+      start: (requestOptions) => getTradingWorkspace({ ...requestOptions, fundAccountId: accountForRead(portfolioAccountId) })
     },
     {
       key: "portfolio",
@@ -909,7 +819,7 @@ function createRefreshEntries(
         hasOperatingContext: workflowSummaryScope.hasOperatingContext,
         operatingContext: workflowSummaryScope.operatingContext ?? undefined,
         fundProfileId: workflowSummaryScope.fundProfileId ?? undefined,
-        fundAccountId: workflowSummaryScope.fundAccountId ?? undefined,
+        fundAccountId: accountForRead(portfolioAccountId),
         fundDisplayName: workflowSummaryScope.fundDisplayName ?? undefined,
         signal: requestOptions.signal
       })
@@ -927,17 +837,6 @@ function selectPrimaryRefreshEntries(entries: RefreshEntry[], activeWorkspace: W
     || entry.workspaceKeys?.includes(activeWorkspace) === true
     || entry.alsoLoadFor?.includes(activeWorkspace) === true
   ));
-}
-
-async function settleRefreshEntries(
-  entries: RefreshEntry[],
-  requestOptions: { signal: AbortSignal }
-): Promise<SettledRefreshEntry[]> {
-  const results = await Promise.allSettled(entries.map((entry) => entry.start(requestOptions)));
-  return entries.map((entry, index) => ({
-    entry,
-    result: results[index]
-  }));
 }
 
 function summarizeRefreshSettlements(settlements: SettledRefreshEntry[]) {
@@ -982,106 +881,64 @@ function withoutStaleFigures(stale: readonly FigureSourceKey[], source: FigureSo
 
 function mergeRefreshSettlements(
   current: WorkstationDataState,
+  entries: RefreshEntry[],
   settlements: SettledRefreshEntry[],
-  options: { loading: boolean; loadedAt: string; replaceErrorsFor?: WorkspaceKey[] }
+  loadedAt: string
 ): WorkstationDataState {
-  const next: WorkstationDataState = {
+  let next: WorkstationDataState = {
     ...current,
-    loading: options.loading,
-    providerRoutingRefreshing: false,
-    usingDevelopmentFixtures: hasDevelopmentFixtureUsage()
+    loading: current.loading && !settlements.some(({ entry }) => entry.key === "session"),
+    reads: { ...current.reads },
+    figureSourceLoadedAt: { ...current.figureSourceLoadedAt },
+    figureSourceScope: { ...current.figureSourceScope },
+    usingDevelopmentFixtures: current.usingDevelopmentFixtures || hasDevelopmentFixtureUsage()
   };
-  const workspaceErrors: WorkspaceErrorMap = { ...current.workspaceErrors };
-  for (const workspaceKey of options.replaceErrorsFor ?? []) {
-    delete workspaceErrors[workspaceKey];
-  }
-  const figureSourceLoadedAt: FigureSourceLoadedAtMap = { ...current.figureSourceLoadedAt };
-  let figureSourcesStale = current.figureSourcesStale;
-  const figureSourceScope = { ...current.figureSourceScope };
-  const bootstrapErrors: string[] = [];
-  const hasBootstrapSettlements = settlements.some((settlement) => settlement.entry.category === "bootstrap");
-  const hasWorkflowSettlements = settlements.some((settlement) => settlement.entry.category === "workflow");
-  const workflowErrors: string[] = hasWorkflowSettlements || !current.workflowError ? [] : [current.workflowError];
-  const currentErrorIsWorkspaceError = Object.values(current.workspaceErrors).includes(current.error ?? "");
 
   for (const { entry, result } of settlements) {
+    const key = entry.key;
+    const figure = asFigureSource(key);
     if (result.status === "fulfilled") {
-      assignRefreshValue(next, entry.key, result.value);
-      const figureSource = asFigureSource(entry.key);
-      if (figureSource) {
-        figureSourceLoadedAt[figureSource] = options.loadedAt;
-        figureSourcesStale = withoutStaleFigures(figureSourcesStale, figureSource);
-        if (entry.figureScope !== undefined) {
-          figureSourceScope[figureSource] = entry.figureScope;
-        }
+      assignRefreshValue(next, key, result.value);
+      next.reads[key] = { status: "available", pending: false, lastSucceededAt: loadedAt };
+      if (figure) {
+        next.figureSourceLoadedAt[figure] = loadedAt;
+        next.figureSourcesStale = withoutStaleFigures(next.figureSourcesStale, figure);
+        if (entry.figureScope !== undefined) next.figureSourceScope[figure] = entry.figureScope;
       }
-      continue;
-    }
-
-    if (entry.key === "brokeragePortfolio" && portfolioAccessDenied(result.reason)) {
-      next.brokeragePortfolio = null;
-    }
-    if (entry.key === "portfolio" && portfolioAccessDenied(result.reason)) {
-      next.portfolio = null;
-      delete figureSourceScope.portfolio;
-      delete figureSourceLoadedAt.portfolio;
-    }
-    const failedFigureSource = asFigureSource(entry.key);
-    if (failedFigureSource) {
-      figureSourcesStale = withStaleFigures(figureSourcesStale, failedFigureSource);
-    }
-    const message = formatRequestError(result.reason, `${getRefreshEntryLabel(entry)} request failed.`);
-    if (entry.category === "workspace") {
-      for (const workspaceKey of entry.workspaceKeys ?? []) {
-        appendWorkspaceError(workspaceErrors, workspaceKey, message);
-      }
-    } else if (entry.category === "workflow") {
-      if (!workflowErrors.includes(message)) {
-        workflowErrors.push(message);
-      }
+    } else if (isAccessLost(result.reason)) {
+      next = discardRead(next, key, result.reason);
     } else {
-      bootstrapErrors.push(message);
+      const message = formatRequestError(result.reason, getRefreshEntryLabel(entry) + " request failed.");
+      next.reads[key] = { ...next.reads[key], pending: false, status: "failed", message };
+      if (figure) next.figureSourcesStale = withStaleFigures(next.figureSourcesStale, figure);
     }
   }
 
-  next.workspaceErrors = workspaceErrors;
-  next.figureSourceLoadedAt = figureSourceLoadedAt;
-  next.figureSourcesStale = figureSourcesStale;
-  next.figureSourceScope = figureSourceScope;
-  next.workflowError = workflowErrors[0] ?? null;
-  const retainedGlobalError = !hasBootstrapSettlements && current.error && !currentErrorIsWorkspaceError
-    ? current.error
-    : null;
-  next.error = firstWorkspaceError(workspaceErrors) ?? bootstrapErrors[0] ?? retainedGlobalError ?? null;
+  // A successful sibling read or unrelated workspace refresh cannot clear another
+  // dataset's failure, even when both datasets contribute to the same workspace.
+  next.workspaceErrors = {};
+  next.workflowError = null;
+  let bootstrapError: string | null = null;
+  for (const entry of entries) {
+    const message = next.reads[entry.key]?.message;
+    if (!message) continue;
+    if (entry.category === "workspace") {
+      for (const key of entry.workspaceKeys ?? []) appendWorkspaceError(next.workspaceErrors, key, message);
+    } else if (entry.category === "workflow") {
+      next.workflowError ??= message;
+    } else {
+      bootstrapError ??= message;
+    }
+  }
+  next.error = firstWorkspaceError(next.workspaceErrors) ?? bootstrapError;
   return next;
 }
 
-function getWorkspaceKeysForEntries(entries: RefreshEntry[]): WorkspaceKey[] {
-  return Array.from(new Set(entries.flatMap((entry) => entry.workspaceKeys ?? [])));
-}
-
-function markRefreshEntriesLoaded(
-  settlements: SettledRefreshEntry[],
-  lastLoadedAt: Partial<Record<RefreshDataKey, number>>,
-  loadedAt = Date.now()
-) {
-  for (const { entry, result } of settlements) {
-    if (result.status === "fulfilled") {
-      lastLoadedAt[entry.key] = loadedAt;
-    }
-  }
-}
-
-function shouldRefreshEntry(
-  entry: RefreshEntry,
-  current: WorkstationDataState,
-  lastLoadedAt: Partial<Record<RefreshDataKey, number>>,
-  now = Date.now()
-) {
-  if (entry.key === "portfolio" && entry.figureScope !== current.figureSourceScope.portfolio) return true;
-  const currentValue = current[entry.key as keyof WorkstationDataState];
-  const loadedAt = lastLoadedAt[entry.key];
-  return currentValue == null || loadedAt === undefined || now - loadedAt > WORKSPACE_REFRESH_STALE_MS;
+function shouldRefreshEntry(entry: RefreshEntry, current: WorkstationDataState) {
+  const source = asFigureSource(entry.key);
+  if (source && entry.figureScope !== undefined && entry.figureScope !== current.figureSourceScope[source]) return true;
+  const read = current.reads[entry.key];
+  return read?.status !== "available" || !read.lastSucceededAt || Date.now() - Date.parse(read.lastSucceededAt) > WORKSPACE_REFRESH_STALE_MS;
 }
 
 function assignRefreshValue(state: WorkstationDataState, key: RefreshDataKey, value: unknown) {

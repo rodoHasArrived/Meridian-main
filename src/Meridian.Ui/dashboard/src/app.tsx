@@ -5,7 +5,7 @@ import {
   LoaderCircle
 } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
+import { useWorkstationOperator } from "@/hooks/use-workstation-operator";
 import "@/styles/app-shell.css";
 import { meridianBrandAssets } from "@/design-system/assets";
 import {
@@ -19,6 +19,7 @@ import {
   carryOperatingScopeIntoSearch,
   describeOperatingScopeForRoute,
   hasExplicitRecordScope,
+  operatingScopeApplicabilityForRoute,
   operatingScopeDimensionsForRoute,
   readOperatingScopeFromSearch,
   removeOperatingScopeFromSearch,
@@ -37,6 +38,7 @@ import { useScopeStructure } from "@/lib/operating-scope/use-scope-structure";
 import { FundScopeNarrowingProvider, type FundScopeNarrowingContextValue } from "@/lib/operating-scope/fund-scope-context";
 import {
   compactOperatingScope,
+  hasExplicitlyClearedOperatingScope,
   hasOperatingScopeValues,
   mergeOperatingScopes,
   operatingScopesEqual,
@@ -207,9 +209,7 @@ export function App() {
   return (
     <PriceAlertsProvider>
       <ToastProvider>
-        <ActivityLogProvider>
-          <AppRoot />
-        </ActivityLogProvider>
+        <AppRoot />
       </ToastProvider>
     </PriceAlertsProvider>
   );
@@ -318,7 +318,7 @@ function AppRoot() {
     );
   }
   return (
-    <AppShell
+    <OperatorWorkspace
       firstRunStatus={firstRun}
       demoMode={demoMode}
       demoModeProbeBusy={demoModeProbing}
@@ -377,17 +377,27 @@ function ActivationStatusGate({
   );
 }
 
-function AppShell({
-  firstRunStatus,
-  demoMode,
-  demoModeProbeBusy,
-  onRetryDemoModeProbe
-}: {
+interface WorkspaceProps {
   firstRunStatus?: FirstRunStatus | null;
   demoMode: { enabled?: boolean; provenance?: unknown } | null;
   demoModeProbeBusy?: boolean;
   onRetryDemoModeProbe?: () => void;
-}) {
+}
+
+function OperatorWorkspace(props: WorkspaceProps) {
+  const operator = useWorkstationOperator();
+  if (!operator.ready) return <WorkspaceRouteFallback title="Checking operator session" />;
+  return (
+    <ActivityLogProvider key={operator.generation} storage={operator.storage}>
+      <AppShell {...props} operator={operator} />
+    </ActivityLogProvider>
+  );
+}
+
+function AppShell({
+  firstRunStatus, demoMode, demoModeProbeBusy, onRetryDemoModeProbe, operator
+}: WorkspaceProps & { operator: ReturnType<typeof useWorkstationOperator> }) {
+  const signedInUsername = operator.username;
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
@@ -413,7 +423,7 @@ function AppShell({
   const location = useLocation();
   const { hash, pathname, search, key: locationKey } = location;
   const activeWorkspace = resolveWorkspaceKeyFromPath(pathname);
-  const routeOperatingScope = useMemo(() => readOperatingScopeFromSearch(search), [search]);
+  const routeOperatingScope = useMemo(() => readOperatingScopeFromSearch(search, pathname), [search, pathname]);
   const recordWorkspaceContext = useMemo(() => readRecordWorkspaceContext(search), [search]);
   const recordScopedRoute = hasExplicitRecordScope(search) || recordWorkspaceContext !== null;
   const recordScopedRouteRef = useRef(recordScopedRoute);
@@ -428,7 +438,7 @@ function AppShell({
   // chosen one since, so it never overrides a shared link or the operator's own choice.
   const openedUnscopedRef = useRef<boolean | null>(null);
   if (openedUnscopedRef.current === null) {
-    openedUnscopedRef.current = !recordScopedRoute && !hasOperatingScopeValues(operatingScopeInput);
+    openedUnscopedRef.current = !recordScopedRoute && !hasExplicitlyClearedOperatingScope() && !hasOperatingScopeValues(operatingScopeInput);
   }
   const currentOperatingScopeRef = useRef(operatingScopeInput);
   currentOperatingScopeRef.current = operatingScopeInput;
@@ -496,6 +506,8 @@ function AppShell({
     loading,
     error,
     workspaceErrors,
+    workspaceRefresh,
+    tradingReadStatus,
     figureSourceLoadedAt,
     figureSourcesStale,
     figureSourceScope,
@@ -509,6 +521,7 @@ function AppShell({
     upsertWorkflowPreset
   } = useWorkstationData({
     activeWorkspace,
+    sessionKey: String(operator.generation),
     workflowSummaryScope: {
       hasOperatingContext: hasOperatingScopeValues(operatingScopeInput),
       fundAccountId: operatingScopeInput.fundAccountId
@@ -521,7 +534,6 @@ function AppShell({
   // ("Meridian Operator", "<strategy> Desk") shared by every operator on the desk. With no signed-in
   // operator there is nothing to sync (the host preference routes need a session) and the
   // descriptions choice holds for the visit only.
-  const signedInUsername = useSignedInUsername();
   const preferenceOperatorKey = session && signedInUsername ? `${session.environment}:${signedInUsername}:${session.role}` : null;
   useEffect(() => {
     if (!preferenceOperatorKey || usingDevelopmentFixtures) return undefined;
@@ -650,7 +662,7 @@ function AppShell({
     writeStoredOperatingScope(compacted);
     setStoredOperatingScope(compacted);
     setRecentScopes((current) => rememberRecentScope(compacted, current));
-    const baseRoute = `${pathname}${removeOperatingScopeFromSearch(search)}`;
+    const baseRoute = `${pathname}${removeOperatingScopeFromSearch(search, pathname)}`;
     const scopeState = buildOperatingScopeFromSearch("", compacted);
     navigate(`${appendOperatingScopeToRoute(baseRoute, scopeState)}${hash}`, { replace: true });
   };
@@ -727,9 +739,15 @@ function AppShell({
   // Entity and Fund are applied on fund-narrowing routes only once the graph that places accounts
   // under them has loaded; otherwise those screens show every row and the bar says "retained".
   const fundStructureReady = scopeStructure.structure.status === "ready";
+  const scopeOptions = useMemo(() => ({
+    fundStructureReady, scope: operatingScopeInput, search: scopedSearch,
+    trading: tradingReadStatus === "available" ? trading : null, portfolio, strategy
+  }), [fundStructureReady, operatingScopeInput, scopedSearch, trading, tradingReadStatus, portfolio, strategy]);
+  const scopeApplicability = useMemo(
+    () => operatingScopeApplicabilityForRoute(pathname, scopeOptions), [pathname, scopeOptions]
+  );
   const scopeDimensionsInEffect = useMemo(
-    () => operatingScopeDimensionsForRoute(pathname, { fundStructureReady }),
-    [pathname, fundStructureReady]
+    () => operatingScopeDimensionsForRoute(pathname, scopeOptions), [pathname, scopeOptions]
   );
   const scopeBarValueLabels = useMemo(
     () => scopeValueLabels(operatingScopeInput, scopeStructure.structure, scopeStructure.structure.accounts),
@@ -790,7 +808,7 @@ function AppShell({
     return () => window.removeEventListener("pagehide", handlePageHide);
   }, []);
 
-  const { registry: pageTrustRegistry, pageFreshness } = usePageTrustRegistry();
+  const { registry: pageTrustRegistry, pageFreshness, pageRefresh } = usePageTrustRegistry();
   const droppedEvents = useDroppedEvents();
   // The shared operator inbox is read once, here, so the sidebar badges, the masthead pill and
   // Today's queue count the same attention list. Today receives this same state for triage.
@@ -825,6 +843,7 @@ function AppShell({
     },
     operatingContextScope: operatingScopeInput,
     inboxItems,
+    inboxRead: triageInbox.error ? "failed" : triageInbox.loading ? "loading" : "available",
     signedInUsername
   }), [
     pathname,
@@ -850,6 +869,8 @@ function AppShell({
     workflowSummary,
     operatingScopeInput,
     inboxItems,
+    triageInbox.error,
+    triageInbox.loading,
     signedInUsername
   ]);
   // Page status rows fold in the shell's source signals, so a page cannot read "All sources
@@ -863,14 +884,14 @@ function AppShell({
   );
   // Every figures strip prints the scope it was counted over; this is the one the route applies.
   const figureScopeLabel = useMemo(
-    () => describeOperatingScopeForRoute(pathname, shell.workflowContinuity.operatingScope, { fundStructureReady }),
-    [pathname, shell.workflowContinuity.operatingScope, fundStructureReady]
+    () => describeOperatingScopeForRoute(pathname, shell.workflowContinuity.operatingScope, scopeOptions),
+    [pathname, shell.workflowContinuity.operatingScope, scopeOptions]
   );
   // Sidebar badges are per-workspace views of the one attention list Today's queue shows.
   const workspaceAttention = useMemo(() => countAttention(shell.attention.items), [shell.attention.items]);
   const breadcrumbItems = useMemo(
-    () => buildWorkspaceBreadcrumbItems(pathname, shell.activeWorkspace, navigate, search),
-    [pathname, shell.activeWorkspace, navigate, search]
+    () => buildWorkspaceBreadcrumbItems(pathname, shell.activeWorkspace, navigate, scopedSearch),
+    [pathname, shell.activeWorkspace, navigate, scopedSearch]
   );
   // Recent and pinned pages for the palette (UX Phase D): the page's own name and its query, so
   // reopening one restores its scope and filters.
@@ -1005,12 +1026,15 @@ function AppShell({
   // The header Refresh is the one refresh control: it reloads the workstation payloads (deferred
   // ones too) and signals panels that load their own data to reload with it.
   const refreshEverything = () => {
-    setGlobalRefreshSequence((sequence) => sequence + 1);
-    void refresh({ includeDeferred: true });
+    void operator.verify().then((unchanged) => {
+      if (!unchanged) return;
+      setGlobalRefreshSequence((sequence) => sequence + 1);
+      void refresh({ includeDeferred: true });
+    });
   };
 
   return (
-    <SectionDescriptionPreferences operatorKey={preferenceOperatorKey}>
+    <SectionDescriptionPreferences key={JSON.stringify([session?.environment, session?.role])} operatorKey={preferenceOperatorKey}>
     <GlobalRefreshProvider sequence={globalRefreshSequence}>
     <MetricPassportSessionProvider scopeKey={JSON.stringify([operatingScopeInput, refreshStatus.inFlight])} sessionIdentity={session}>
     <EntityInspectorProvider scopeKey={JSON.stringify(operatingScopeInput)} sessionIdentity={session} refreshSequence={refreshStatus.inFlight ? 1 : 0}>
@@ -1097,6 +1121,7 @@ function AppShell({
                 <OperatingScopeBar
                   operatingScope={shell.workflowContinuity.operatingScope}
                   onEditOperatingScope={openScopePicker}
+                  scopeApplicability={scopeApplicability}
                   scopeDimensionsInEffect={scopeDimensionsInEffect}
                   valueLabels={scopeBarValueLabels}
                   // Trading works one fund account at a time, so its account step is in the bar.
@@ -1133,7 +1158,7 @@ function AppShell({
                   <Route path="/records/instrument/:id" element={<InstrumentDossierScreen portfolio={portfolio} trading={trading} accounting={accounting} brokeragePortfolio={brokeragePortfolio} />} />
                   <Route path="/trading/*" element={<TradingScreen
                     key={`${operatingScopeInput.fundAccountId ?? ""}/${trading?.scopedPaperOrderIntentKey ?? ""}`}
-                    data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                    readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/nav" element={<NavComparisonScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />
@@ -1141,6 +1166,7 @@ function AppShell({
                   <Route path="/portfolio/asset-detail" element={<AssetDetailScreen />} />
                   <Route path="/portfolio/*" element={(
                     <PortfolioScreen
+                      key={JSON.stringify([operatingScopeInput.fundAccountId, operatingScopeInput.fundId, operatingScopeInput.entityId])}
                       portfolio={portfolio}
                       trading={trading}
                       strategy={strategy}
@@ -1183,7 +1209,7 @@ function AppShell({
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
                   <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen />} />
-                  <Route path="/strategy/*" element={<StrategyScreen data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  <Route path="/strategy/*" element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/data/import/start" element={<ImportStartScreen />} />
                   <Route path="/data/quotes" element={<MarketDataScreen />} />
                   <Route path="/data/watchlist" element={<LegacyWorkspaceRedirect />} />
@@ -1198,7 +1224,7 @@ function AppShell({
                     <Route key={route} path={route} element={route === "/settings/diagnostics" ? <>
                       {settingsRouteElement}
                       <TechnicalDetails label="Cross-workspace readiness evidence" className="mt-4">
-                        <OperatorReadinessConsole strategy={strategy} trading={trading} data={data} accounting={accounting} reporting={reporting} fundAccountId={operatingScopeInput.fundAccountId} />
+                        <OperatorReadinessConsole key={operatingScopeInput.fundAccountId ?? ""} strategy={strategy} trading={trading} data={data} accounting={accounting} reporting={reporting} fundAccountId={operatingScopeInput.fundAccountId} />
                       </TechnicalDetails>
                     </> : settingsRouteElement} />
                   ))}
@@ -1220,9 +1246,8 @@ function AppShell({
 
       <WorkstationStatusBar
         items={buildWorkstationStatusItems({
-          workspaceLabel: headerWorkspace.label,
-          refreshing: loading || refreshStatus.inFlight,
-          hasError: Boolean(error),
+          refresh: workspaceRefresh,
+          pageRefresh,
           pageFreshness,
           shellFreshness: resolveShellFreshness(shell.trustStrip),
           droppedEvents
@@ -1244,6 +1269,7 @@ function AppShell({
       />
       <OnboardingCoachMark controller={onboardingTour} />
       <ScopePicker
+        scopeApplicability={scopeApplicability}
         scopeDimensionsInEffect={scopeDimensionsInEffect}
         open={scopePickerOpen}
         onOpenChange={setScopePickerOpen}

@@ -1377,6 +1377,19 @@ readonly scope fields. Reconciliation run selection uses the same combobox befor
 Comboboxes support Arrow keys, Enter, Escape, Tab, linked labels, active-option announcements, and
 optional required, validation and help semantics. Choosing a scope never grants trading authority.
 
+The route can carry more context than its dataset uses. `operatingScopeApplicabilityForRoute`
+labels symbol and historical date as retained on Orders. An account becomes applied to Orders,
+Positions or Portfolio holdings only when the response confirms the requested account and the
+relevant data is available. A missing or mismatched account cannot fall back to the whole book.
+Clearing scope also clears its persisted selection.
+
+The shell rechecks the signed-in operator on tab focus, page restore and manual refresh. Changing
+operator, company or permissions resets the shell. Scoped reads discard superseded responses and
+withdraw old rows and confirmations when account ownership changes. A refresh timestamp describes
+request completion. Observation freshness comes from the page's own evidence. Today links proof to
+the selected issue. Data Assurance retries a failed dataset independently, and only a successful
+empty response establishes a zero count.
+
 Focused regression coverage includes `app.test.tsx`, `workspace-header.test.tsx`,
 `workspace-views-menu.test.tsx`, `workflow-context-disclosure.test.tsx`, `scope-picker.test.tsx`,
 `operating-scope-bar.test.tsx`, `app-shell.operating-scope.test.ts`, the

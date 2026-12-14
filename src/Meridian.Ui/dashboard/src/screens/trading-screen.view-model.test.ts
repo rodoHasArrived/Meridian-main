@@ -1,3 +1,5 @@
+import { ApiError } from "@/lib/api-errors";
+import { buildTradingLinkedContextItem } from "./trading-screen.linked-context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
 import {
@@ -339,6 +341,8 @@ const executionControlsSnapshot: ExecutionControlSnapshot = {
 };
 
 const tradingWorkspace: TradingWorkspaceResponse = {
+  ordersAvailable: true,
+  positionsAvailable: true,
   metrics: [],
   positions: [
     {
@@ -513,6 +517,27 @@ describe("trading blotter view model", () => {
     expect(empty.workflowStrip.chips).toContainEqual({ label: "Positions", value: "0" });
   });
 
+  it("rejects obsolete placeholders, including in a partially populated position book", () => {
+    const placeholder = { ...tradingWorkspace.positions[0], positionKey: "—", symbol: "—", exposure: "No open positions" };
+    for (const positions of [[placeholder], [tradingWorkspace.positions[0], placeholder], []]) {
+      const blotter = buildTradingBlotterViewModel({ data: { ...tradingWorkspace, positionsAvailable: undefined, positions } });
+      expect(blotter).toMatchObject({ positionsAvailable: false, positionRows: [], selectedPosition: null });
+    }
+  });
+
+  it("does not allow cancellation or infer a verified order count from an incomplete response", () => {
+    for (const broken of [
+      { ...tradingWorkspace, fills: undefined as unknown as [] },
+      { ...tradingWorkspace, fills: [null] as unknown as [] },
+      { ...tradingWorkspace, openOrders: [{ ...tradingWorkspace.openOrders[0], orderId: "—" }] }
+    ]) {
+      expect(buildTradingLinkedContextItem(broken, "MSFT").statusLabel).toBe("Not available");
+      expect(buildTradingBlotterViewModel({ data: broken })).toMatchObject({
+        ordersAvailable: false, cancelAllDisabled: true, orderRows: [], fillRows: [], selectedOrder: null
+      });
+    }
+  });
+
   it("keeps unavailable and empty states in the view model", () => {
     const unavailable = buildTradingBlotterViewModel({ data: null });
 
@@ -526,13 +551,13 @@ describe("trading blotter view model", () => {
     expect(unavailable.positionEmptyText).toBe("Trading workspace data unavailable.");
     expect(unavailable.orderEmptyText).toBe("Trading workspace data unavailable.");
     expect(unavailable.fillEmptyText).toBe("Trading workspace data unavailable.");
-    expect(unavailable.cancelAllDisabledReason).toBe("No open orders require cancellation.");
+    expect(unavailable.cancelAllDisabledReason).toBe("Open orders unavailable.");
 
     const empty = buildTradingBlotterViewModel({
       data: { ...tradingWorkspace, positions: [], openOrders: [], fills: [] }
     });
 
-    expect(empty.positionEmptyText).toBe("No live positions in the active paper session.");
+    expect(empty.positionEmptyText).toBe("No open positions.");
     expect(empty.orderEmptyText).toBe("No open orders require operator action.");
     expect(empty.fillEmptyText).toBe("No recent fills have been reported for this session.");
     expect(empty.cancelAllAriaLabel).toBe("No open orders to cancel");
@@ -1126,6 +1151,33 @@ describe("trading readiness view model", () => {
     expect(result.current.refreshing).toBe(false);
   });
 
+  it("rejects account mismatches on initial readiness and on later reads", async () => {
+    const foreign = { ...blockedReadiness, brokerageSync: { ...blockedReadiness.brokerageSync!, fundAccountId: "fund-2" } };
+    const foreignItem = { ...blockedReadiness, workItems: [{ ...blockedReadiness.workItems[0], fundAccountId: "fund-2" }] };
+    const services: TradingReadinessServices = { getTradingReadiness: vi.fn().mockResolvedValue(foreignItem) };
+    const { result } = renderHook(() => useTradingReadinessViewModel({ initialReadiness: foreign, fundAccountId: "fund-1", services }));
+    expect(result.current.readiness).toBeNull();
+    expect(result.current.workItems).toHaveLength(0);
+    await act(async () => result.current.refresh());
+    expect(result.current.readiness).toBeNull();
+    expect(result.current.errorText).toMatch(/does not match/);
+  });
+
+  it("discards readiness and stops automatic reads after a permission change", async () => {
+    vi.useFakeTimers();
+    const denied = new ApiError({ path: "/api/workstation/trading/readiness", status: 403 });
+    const services: TradingReadinessServices = { getTradingReadiness: vi.fn().mockRejectedValue(denied) };
+    const { result, unmount } = renderHook(() => useTradingReadinessViewModel({ initialReadiness: blockedReadiness, fundAccountId: "fund-1", services }));
+    try {
+      expect(result.current.workItems).toHaveLength(1);
+      await act(async () => result.current.refresh());
+      expect(result.current.readiness).toBeNull();
+      expect(result.current.workItems).toHaveLength(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(services.getTradingReadiness).toHaveBeenCalledOnce();
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
   it("uses recovered server readiness only after synchronization completes and retains errors", async () => {
     const pending = createDeferred<TradingOperatorReadiness>();
     const synchronizeTradingBrokerage = vi.fn().mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error("Broker unavailable"));
@@ -1406,6 +1458,52 @@ describe("trading confirmation view model", () => {
     rerender(true);
     await act(() => result.current.executeConfirm());
     expect(services.closePosition).not.toHaveBeenCalled();
+  });
+
+  it("retires a reviewed order when it leaves the authorized blotter or the account changes", async () => {
+    const services: TradingConfirmServices = {
+      cancelOrder: vi.fn(), cancelAllOrders: vi.fn(), closePosition: vi.fn(),
+      pauseStrategy: vi.fn(), stopStrategy: vi.fn(), updateExecutionCircuitBreaker: vi.fn()
+    };
+    const initialProps = { fundAccountId: "A", data: tradingWorkspace };
+    const { result, rerender } = renderHook(({ fundAccountId, data }) => useTradingConfirmViewModel({
+      services, fundAccountId, blotter: buildTradingBlotterViewModel({ data })
+    }), { initialProps });
+    for (const changed of [
+      { ...initialProps, data: { ...tradingWorkspace, openOrders: [] } },
+      { ...initialProps, data: { ...tradingWorkspace, ordersAvailable: false } },
+      { ...initialProps, fundAccountId: "B" }
+    ]) {
+      act(() => {
+        result.current.openConfirm({ kind: "cancel-order", orderId: "PO-1" });
+        result.current.setReviewAcknowledged(true);
+      });
+      expect(result.current.canConfirm).toBe(true);
+      const formerCallback = result.current.executeConfirm;
+      rerender(changed);
+      expect(result.current.open).toBe(false);
+      rerender(initialProps);
+      await act(() => formerCallback());
+      await act(() => result.current.executeConfirm());
+      expect(services.cancelOrder).not.toHaveBeenCalled();
+    }
+  });
+
+  it("retires a close when the same position key changes quantity", () => {
+    const { result, rerender } = renderHook((quantity: string) => useTradingConfirmViewModel({
+      blotter: buildTradingBlotterViewModel({ data: {
+        ...tradingWorkspace, positions: [{ ...tradingWorkspace.positions[0], positionKey: "AAPL", quantity }]
+      } })
+    }), { initialProps: "100" });
+    act(() => {
+      result.current.openConfirm({ kind: "close-position", positionKey: "AAPL", symbol: "AAPL", quantity: "100", side: "Long" });
+      result.current.setReviewAcknowledged(true);
+    });
+    expect(result.current.canConfirm).toBe(true);
+    rerender("20");
+    expect(result.current.open).toBe(false);
+    rerender("100");
+    expect(result.current.canConfirm).toBe(false);
   });
 
   it("passes fund account scope into close-position confirmations", async () => {
@@ -1699,6 +1797,27 @@ describe("trading order ticket view model", () => {
     expect(result.current.acknowledgement.checked).toBe(false);
   });
 
+  it("discards the ticket review and rejects a held callback when a book is withheld", async () => {
+    const services: OrderTicketServices = { submitOrder: vi.fn() };
+    const { result, rerender } = renderHook(({ positionsAvailable }) => useOrderTicketViewModel({ services, positionsAvailable }),
+      { initialProps: { positionsAvailable: true } });
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", "AAPL");
+      result.current.updateField("quantity", "25");
+      result.current.setAcknowledged(true);
+    });
+    expect(result.current.canSubmit).toBe(true);
+    const submit = result.current.submitOrder;
+    rerender({ positionsAvailable: false });
+    expect(result.current.canSubmit).toBe(false);
+    expect(result.current.acknowledgement.checked).toBe(false);
+    rerender({ positionsAvailable: true });
+    await act(async () => submit());
+    expect(services.submitOrder).not.toHaveBeenCalled();
+    expect(result.current.canSubmit).toBe(false);
+  });
+
   it("withholds prior numeric editor text and review in the first render of another account scope", () => {
     const accountA = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
     const accountB = "7a4c2251-17f6-4fb7-8dbe-6fb4966e2749";
@@ -1928,7 +2047,7 @@ describe("buildOrderPreview", () => {
   it("returns an unavailable preview when symbol or quantity is missing", () => {
     const preview = buildOrderPreview({
       form: { ...emptyOrderTicketForm },
-      positions: [],
+      positions: [], positionsAvailable: true,
       risk: null
     });
 
@@ -1942,7 +2061,7 @@ describe("buildOrderPreview", () => {
 
   it("distinguishes an unavailable position book from a verified flat position", () => {
     const form = { symbol: "AAPL", side: "Sell", type: "Limit", quantity: 10, limitPrice: 125 } as const;
-    for (const book of [{}, { positions: null }, { positions: [longAaplPosition], positionsAvailable: false }]) {
+    for (const book of [{}, { positions: [] }, { positions: null }, { positions: [longAaplPosition], positionsAvailable: false }]) {
       const preview = buildOrderPreview({ form, risk: healthyRisk, ...book });
       expect(preview).toMatchObject({
         available: false, existing: null, effect: null, notional: null, resultingSignedQuantity: null,
@@ -1958,7 +2077,7 @@ describe("buildOrderPreview", () => {
   it("uses the limit price as the reference and computes notional for limit orders", () => {
     const preview = buildOrderPreview({
       form: { symbol: "MSFT", side: "Buy", type: "Limit", quantity: 10, limitPrice: 414.20 },
-      positions: [],
+      positions: [], positionsAvailable: true,
       risk: healthyRisk
     });
 
@@ -2007,7 +2126,7 @@ describe("buildOrderPreview", () => {
   it("surfaces a warning when a market order has no reference price", () => {
     const preview = buildOrderPreview({
       form: { symbol: "ZZZ", side: "Buy", type: "Market", quantity: 5, limitPrice: null },
-      positions: [],
+      positions: [], positionsAvailable: true,
       risk: null
     });
 

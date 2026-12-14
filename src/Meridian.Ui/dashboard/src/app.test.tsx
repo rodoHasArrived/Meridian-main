@@ -41,7 +41,11 @@ vi.mock("@/lib/api", async () => {
 
 // Signed in by default; deliberately different from the session's "Ops Desk" desk label.
 const signedInUsername = vi.hoisted(() => ({ value: "ops.user" as string | null }));
-vi.mock("@/lib/api/auth.api", () => ({ getSignedInUsername: vi.fn(async () => signedInUsername.value) }));
+vi.mock("@/lib/api/auth.api", () => ({
+  getSignedInUsername: vi.fn(async () => signedInUsername.value),
+  getSignedInOperator: vi.fn(async () => signedInUsername.value
+    ? { username: signedInUsername.value, identity: signedInUsername.value } : null)
+}));
 
 vi.mock("@/lib/api/operator-workstation.api", () => ({
   getCrossScreenCounts: vi.fn().mockResolvedValue(null),
@@ -118,6 +122,8 @@ function mockWorkstationData(overrides: Partial<WorkstationDataSnapshot>) {
     figureSourceLoadedAt: {},
     figureSourcesStale: [],
     figureSourceScope: {},
+    workspaceRefresh: { phase: overrides.loading ? "refreshing" : "idle", lastSucceededAt: null },
+    tradingReadStatus: overrides.trading ? "available" : "unavailable",
     refreshStatus: idleRequestStatus("workstation overview refresh"),
     tradingRefreshStatus: idleRequestStatus("trading workspace refresh"),
     providerRoutingRefreshStatus: idleRequestStatus("provider routing refresh"),
@@ -689,6 +695,7 @@ describe("App", () => {
     }));
     const user = userEvent.setup();
     renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     // The operator applies an empty scope while the default is still loading.
     await openScopePicker(user);
@@ -726,6 +733,7 @@ describe("App", () => {
   it("opens and closes the command palette with Control+K", async () => {
     const user = userEvent.setup();
     renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
     const trigger = screen.getByRole("button", { name: "Go to route, action, evidence... Ctrl K" });
     expect(trigger).toHaveAccessibleDescription("Open workstation command palette (Ctrl K). Keyboard shortcut: Ctrl K.");
 
@@ -752,10 +760,11 @@ describe("App", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("provides a skip link into the workbench content", () => {
+  it("provides a skip link into the workbench content", async () => {
     mockWorkstationData({ loading: false });
 
     renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     expect(screen.getByRole("link", { name: "Skip to workbench" })).toHaveAttribute("href", "#workbench-content");
     const main = screen.getByRole("main", { name: "Trading workbench" });
@@ -763,10 +772,11 @@ describe("App", () => {
     expect(main).toHaveAttribute("aria-busy", "false");
   });
 
-  it("marks the named workbench landmark busy during bootstrap", () => {
+  it("marks the named workbench landmark busy during bootstrap", async () => {
     mockWorkstationData({ loading: true });
 
     renderWithRouter(<App />, { initialEntries: ["/reporting/report-packs"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     expect(screen.getByRole("main", { name: "Reporting workbench" })).toHaveAttribute("aria-busy", "true");
   });
@@ -938,6 +948,7 @@ describe("App", () => {
     });
 
     renderWithRouter(<App />, { initialEntries: ["/data/providers"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     expect(document.querySelector('[data-design-system-component="Masthead"]')).toHaveClass("mds-masthead");
     expect(screen.queryByText("Data", { selector: ".sub" })).not.toBeInTheDocument();
@@ -957,8 +968,60 @@ describe("App", () => {
     })).toHaveAttribute("href", "/data/providers");
   });
 
+  it("keeps the Orders symbol and historical date visible as retained context", async () => {
+    renderWithRouter(<App />, { initialEntries: ["/trading/orders?symbol=ZZTEST&asOf=2026-04-28"] });
+    await waitFor(() => expect(scopeBar()).toHaveAccessibleDescription(/Retained for other screens: Subject ZZTEST, Period .*2026-04-28/));
+    expect(within(scopeBar()).getAllByText("Retained")).toHaveLength(2);
+  });
+
+  it("never restores a saved operator default into a tab that explicitly cleared its scope", async () => {
+    writeStoredOperatingScope({});
+    vi.mocked(getOperatorScopePreference).mockResolvedValueOnce({
+      defaultScope: { symbol: "MSFT" }, updatedAt: "2026-11-06T09:00:00Z"
+    });
+    renderWithRouter(<App />, { initialEntries: ["/trading/orders"] });
+    await act(async () => { await Promise.resolve(); });
+    expect(scopeBar()).toHaveAccessibleName(EMPTY_SCOPE_BAR_NAME);
+    expect(readStoredOperatingScope()).toEqual({});
+  });
+
+  it("does not start workspace reads under an unresolved caller or accept an obsolete identity", async () => {
+    let settleFirst!: (value: { username: string; identity: string }) => void;
+    const first = new Promise<{ username: string; identity: string }>(resolve => { settleFirst = resolve; });
+    vi.mocked(authApi.getSignedInOperator).mockReturnValueOnce(first)
+      .mockResolvedValueOnce({ username: "bob", identity: "company-b:bob" });
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    expect(mockedUseWorkstationData).not.toHaveBeenCalled();
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await screen.findByRole("group", { name: /Signed in as bob/ });
+    await act(async () => { settleFirst({ username: "alice", identity: "company-a:alice" }); });
+    expect(screen.getByRole("group", { name: /Signed in as bob/ })).toBeInTheDocument();
+  });
+
+  it("drops sensitive panel state when a different operator returns to the same desk", async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "alice", identity: "company-a:alice" });
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+    await user.click(scopeBar());
+    expect(screen.getByRole("dialog")).toBeVisible();
+    const previousSession = mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey;
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "bob", identity: "company-a:bob" });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await screen.findByRole("group", { name: /Signed in as bob/ });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey).not.toBe(previousSession);
+  });
+
+  it("announces the active workspace's failed refresh even when no global error was set", async () => {
+    mockWorkstationData({ workspaceRefresh: { phase: "failed", lastSucceededAt: null } });
+    renderWithRouter(<App />, { initialEntries: ["/portfolio"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
+    expect(screen.getByRole("contentinfo", { name: "Workstation status" })).toHaveTextContent("Refresh failed");
+  });
+
   it("groups current session context for assistive technology", async () => {
-    vi.spyOn(authApi, "getSignedInUsername").mockResolvedValue("ops.lead");
+    vi.spyOn(authApi, "getSignedInOperator").mockResolvedValueOnce({ identity: "ops.lead", username: "ops.lead" });
     renderWithRouter(<App />, { initialEntries: ["/trading"] });
 
     // The person is the signed-in username; "Ops Desk" (the session displayName) is the desk label.
@@ -974,8 +1037,9 @@ describe("App", () => {
     expect(await within(strip).findByText("PAPER")).toHaveAttribute("data-environment", "paper");
   });
 
-  it("renders an informative startup status while workstation bootstrap is loading", () => {
+  it("renders an informative startup status while workstation bootstrap is loading", async () => {
     renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     const status = screen.getByRole("status", { name: "Preparing workspace" });
     expect(status).toHaveAttribute("aria-busy", "true");
@@ -1027,6 +1091,7 @@ describe("App", () => {
     });
 
     renderWithRouter(<App />, { initialEntries: ["/data/quotes?symbol=MSFT"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     expect(screen.getByRole("region", { name: "Operating scope bar" })).toBeInTheDocument();
     expect(scopeBar()).toHaveAccessibleName("Operating scope: Subject MSFT");
@@ -1098,6 +1163,7 @@ describe("App", () => {
     renderWithRouter(<App />, {
       initialEntries: ["/portfolio?symbol=MSFT&fundAccountId=fund-1&runId=run-9&provider=Alpaca&from=2026-05-01&to=2026-05-15"]
     });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     const operatingScope = scopeBar();
     expect(within(operatingScope).getByText("Subject")).toBeInTheDocument();
@@ -1149,6 +1215,7 @@ describe("App", () => {
     renderWithRouter(<><App /><LocationProbe /></>, {
       initialEntries: ["/portfolio?symbol=MSFT&fundAccountId=fund-1&provider=Alpaca"]
     });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     const storageKey = "meridian.workstation.operatingContext.v1";
     expect(JSON.parse(window.localStorage.getItem(storageKey) ?? "{}")).toMatchObject({
@@ -1427,6 +1494,7 @@ describe("App", () => {
     });
 
     renderWithRouter(<App />, { initialEntries: ["/portfolio"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     expect(scopeBar()).toHaveTextContent("MSFT");
     await user.keyboard("{Control>}k{/Control}");
@@ -1612,6 +1680,7 @@ describe("App", () => {
   it("opens and closes the responsive workspace navigation drawer", async () => {
     const user = userEvent.setup();
     renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     expect(screen.queryByRole("dialog", { name: "Workspace navigation" })).not.toBeInTheDocument();
 
@@ -1669,6 +1738,7 @@ describe("App", () => {
     });
 
     renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("region", { name: "Operating scope bar" });
 
     expect(screen.getByRole("status", { name: "Some workspace data is unavailable" })).toBeInTheDocument();
     const diagnosticsLink = screen.getByRole("link", {
