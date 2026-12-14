@@ -53,7 +53,7 @@ public sealed class DeclarativeCsvConnectorTests
     public async Task CsvVendor_IsAddedThroughConfiguration_AndAdmitsBarsWithItsDeclaredSemantics()
     {
         var handler = new StubHandler(_ => Csv(GoodCsv));
-        using var runtime = Runtime(handler, ("tabula-key", "tabula-synthetic-key-1"));
+        using var runtime = Runtime(handler, ("tabula-key", "placeholder"));
         var (providers, report) = runtime.CreateProviders(
             [Instance("tabula-us", definitionPath: "tabula.json")], readDefinition: Definitions(("tabula.json", TabulaDefinition)));
         report.Failures.Should().BeEmpty();
@@ -69,8 +69,8 @@ public sealed class DeclarativeCsvConnectorTests
         acquisition.Bars[1].Volume.Should().Be(1_200_000);
         var request = handler.Requests.Single().Uri;
         request.AbsolutePath.Should().Be("/daily/AAPL.csv");
-        request.Query.Should().Contain("from=2026-01-05").And.Contain("apikey=tabula-synthetic-key-1");
-        provider.Description.Should().NotContain("tabula-synthetic-key-1");
+        request.Query.Should().Contain("from=2026-01-05").And.Contain("apikey=placeholder");
+        provider.Description.Should().NotContain("placeholder");
     }
 
     [Fact]
