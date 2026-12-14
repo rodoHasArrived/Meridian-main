@@ -1174,7 +1174,7 @@ function AppShell({
             refreshing={loading || refreshStatus.inFlight}
           />
 
-          <div className="workbench-scroll px-4 py-4 lg:px-6 lg:py-5">
+          <div className="workbench-scroll">
             {shell.statusPanel ? <WorkspaceStatus panel={shell.statusPanel} onRetry={refresh} refreshing={refreshStatus.inFlight} /> : null}
             <WorkspaceSectionNav operatingContextScope={operatingScopeInput} />
             {shell.canRenderRoutes ? (

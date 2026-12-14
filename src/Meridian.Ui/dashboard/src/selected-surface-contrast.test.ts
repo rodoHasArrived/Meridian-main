@@ -10,6 +10,7 @@ type Rgb = [number, number, number];
 
 const styles = postcss.parse(readFileSync(resolve(process.cwd(), "src/styles/index.css"), "utf8"));
 const tableStyles = postcss.parse(readFileSync(resolve(process.cwd(), "src/styles/ui-kit-primitives.css"), "utf8"));
+const shellStyles = postcss.parse(readFileSync(resolve(process.cwd(), "src/styles/app-shell.css"), "utf8"));
 const buttonSource = readFileSync(resolve(process.cwd(), "src/design-system/primitives/button.tsx"), "utf8");
 const semanticText = [
   { utility: "text-danger", role: "--ws-row-selected-danger-text", shade: "--red-dim" },
@@ -147,5 +148,23 @@ describe("selected and tinted workstation text", () => {
       expect(color, utility).toBe(`var(${role})`);
     }
     expect(buttonSource).toContain('destructive: "mds-btn--danger border-danger/60 bg-danger/10 text-[var(--red-dim)] hover:bg-danger/15"');
+  });
+
+  it("keeps the seeded/simulated masthead qualifier on shared semantic tokens above AA in every scope", () => {
+    for (const { name, tokens } of scopes) {
+      const masthead = rgb(tokens.get("--ws-masthead-bg")!, tokens);
+      for (const role of ["--topbar-text-warn", "--chrome-warn"]) {
+        expect(tokens.has(role), `${name} must own ${role}`).toBe(true);
+        expect(contrast(rgb(`var(${role})`, tokens), masthead), `${role} on the masthead in ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    const colors = new Map<string, string | undefined>();
+    shellStyles.walkRules((rule) => {
+      if (rule.selector === ".workstation-trust-summary .workstation-trust-data" || rule.selector === ".workstation-provenance-chip") {
+        colors.set(rule.selector, declarations(rule).get("color"));
+      }
+    });
+    expect(colors.get(".workstation-trust-summary .workstation-trust-data")).toBe("var(--topbar-text-warn)");
+    expect(colors.get(".workstation-provenance-chip")).toBe("var(--chrome-warn)");
   });
 });
