@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
@@ -782,7 +781,7 @@ public sealed class InvestmentThesisService(
     }
 
     private static string Hash(string text) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(text);
 
     private static InvestmentThesisCandidateDto NewCandidate(
         StrategyRunEntry run, string? label, string actor, DateTimeOffset now, int sequence, int revision) =>
