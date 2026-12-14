@@ -1480,16 +1480,16 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs](../..
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/execution/orders/preview` | POST | `async (OrderRequest request, HttpContext context) => …` | `Results.BadRequest`; `Results.StatusCode`; `Results.Json` | — | [L18](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L18) |
-| `/api/execution/strategy-parity` | GET | `async (Guid accountId, string runId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L36](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L36) |
-| `/api/execution/journal/orders` | GET | `async (Guid accountId, string? symbol, string? strategy, string? tag, DateTimeOffset? from, DateTimeOffset? to, string? status, int? take, HttpContext context) => …` | `Results.Json` | — | [L45](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L45) |
-| `/api/execution/journal/orders/{orderId}` | GET | `async (string orderId, Guid accountId, string? attemptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L55](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L55) |
-| `/api/execution/journal/summary` | GET | `async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) => …` | `Results.Json` | — | [L65](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L65) |
-| `/api/execution/journal/execution-quality` | GET | `async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) => …` | `Results.Json` | — | [L73](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L73) |
-| `/api/execution/notifications` | GET | `async (Guid accountId, HttpContext context) => …` | `Results.Json` | — | [L82](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L82) |
-| `/api/execution/notifications/stream` | GET | `async (Guid accountId, HttpContext context) => …` | — | — | [L92](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L92) |
-| `/api/execution/alert-settings` | GET | `async (Guid accountId, HttpContext context) => …` | `Results.Json` | — | [L124](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L124) |
-| `/api/execution/alert-settings` | POST | `async (ExecutionAlertSettings settings, HttpContext context) => …` | `Results.StatusCode`; `Results.BadRequest`; `Results.NoContent` | — | [L134](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L134) |
+| `/api/execution/orders/preview` | POST | `async (OrderRequest request, HttpContext context) => …` | `Results.BadRequest`; `Results.StatusCode`; `Results.Json` | — | [L19](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L19) |
+| `/api/execution/strategy-parity` | GET | `async (Guid accountId, string runId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L37](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L37) |
+| `/api/execution/journal/orders` | GET | `async (Guid accountId, string? symbol, string? strategy, string? tag, DateTimeOffset? from, DateTimeOffset? to, string? status, int? take, HttpContext context) => …` | `Results.Json` | — | [L46](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L46) |
+| `/api/execution/journal/orders/{orderId}` | GET | `async (string orderId, Guid accountId, string? attemptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L56](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L56) |
+| `/api/execution/journal/summary` | GET | `async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) => …` | `Results.Json` | — | [L66](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L66) |
+| `/api/execution/journal/execution-quality` | GET | `async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, string? budgetBasisPoints, string? runId, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | — | [L74](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L74) |
+| `/api/execution/notifications` | GET | `async (Guid accountId, HttpContext context) => …` | `Results.Json` | — | [L102](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L102) |
+| `/api/execution/notifications/stream` | GET | `async (Guid accountId, HttpContext context) => …` | — | — | [L112](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L112) |
+| `/api/execution/alert-settings` | GET | `async (Guid accountId, HttpContext context) => …` | `Results.Json` | — | [L144](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L144) |
+| `/api/execution/alert-settings` | POST | `async (ExecutionAlertSettings settings, HttpContext context) => …` | `Results.StatusCode`; `Results.BadRequest`; `Results.NoContent` | — | [L154](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs#L154) |
 
 ### ExternalGlPostingEndpoints
 
@@ -2228,10 +2228,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L780](../../src/Meridian/UiServer.cs#L780) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L793](../../src/Meridian/UiServer.cs#L793) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L827](../../src/Meridian/UiServer.cs#L827) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L881](../../src/Meridian/UiServer.cs#L881) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L902](../../src/Meridian/UiServer.cs#L902) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L778](../../src/Meridian/UiServer.cs#L778) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L791](../../src/Meridian/UiServer.cs#L791) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L825](../../src/Meridian/UiServer.cs#L825) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L879](../../src/Meridian/UiServer.cs#L879) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L900](../../src/Meridian/UiServer.cs#L900) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

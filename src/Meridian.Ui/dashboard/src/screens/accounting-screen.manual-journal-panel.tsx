@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { JournalLifecycleControls } from "./journal-lifecycle-controls";
 // Manual journal entry workbench panel, extracted from accounting-screen.tsx.
 import { AssetAccountingWorkflowPanel } from "./accounting-screen.asset-workflow-panel";
@@ -900,6 +901,11 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
               </label>
             </div>
 
+            {view.draft.reconciliationBreakId ? <Link className="text-sm underline underline-offset-4"
+              to={`/accounting/reconciliation?${new URLSearchParams({ reconciliationBreak: view.draft.reconciliationBreakId,
+                ledgerBookId: view.draft.ledgerBookId ?? "", fundProfileId: view.draft.fundProfileId })}`}>
+              Open reconciliation case {view.draft.reconciliationBreakId}
+            </Link> : null}
             <TechnicalDetails
               label="Journal system details"
               className="mt-3"

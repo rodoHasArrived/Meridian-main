@@ -237,6 +237,11 @@ function describeReconcileAcknowledgement(
     return null;
   }
 
+  const preview = acknowledgement.matchingPreview;
+  if (preview) {
+    return `Matching preview against the current book: ${preview.matchCount} matches, ${preview.breakCount} breaks. ${preview.agreesWithRetainedRun
+      ? "Matches the original evidence." : "Differs from the original evidence."} Retained case decisions are unchanged.`;
+  }
   const statusLabel = resolveOrdinalLabel(acknowledgement.status, STATEMENT_RUN_STATUS_LABELS, "Run status");
   return acknowledgement.completedAtUtc
     ? `Matching returned ${statusLabel}, completed ${acknowledgement.completedAtUtc}.`

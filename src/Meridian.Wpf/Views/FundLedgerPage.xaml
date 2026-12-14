@@ -1149,6 +1149,8 @@
                                     </Grid>
                                 </Border>
 
+                                <agreementViews:StatementActionsControl DataContext="{Binding StatementActions}" Margin="0,0,0,16" />
+
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
@@ -1463,7 +1465,7 @@
                                                               TabIndex="22" />
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="2">
-                                                    <TextBlock Text="Evidence reference (e.g. journal:JE-1042)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                    <TextBlock Text="Supporting evidence reference" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
                                                     <TextBox Text="{Binding ReconciliationEvidenceText, UpdateSourceTrigger=PropertyChanged}"
                                                              AutomationProperties.AutomationId="ReconciliationEvidenceTextBox"
                                                              AutomationProperties.Name="Evidence reference"
@@ -1701,7 +1703,7 @@
 
                                                 <DockPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,12,0,0">
                                                     <Button DockPanel.Dock="Right"
-                                                            Content="Match As Reconciled"
+                                                            Content="Resolve with selected evidence"
                                                             Click="OnMatchSelectedReconciliationItemsClick"
                                                             IsEnabled="{Binding CanMatchSelectedReconciliationItems}"
                                                             Style="{StaticResource SecondaryButtonStyle}"

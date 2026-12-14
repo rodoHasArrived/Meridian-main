@@ -42,6 +42,8 @@ public sealed record StatementImportCommitRequest(
     /// </summary>
     public StatementAccountingScope? AccountingScope { get; init; }
     public string? ReviewId { get; init; }
+    public string? RetryReviewId { get; init; }
+    public string? QuarantineToken { get; init; }
     public IReadOnlyList<StatementImportRowDispositionDto> RowDispositions { get; init; } = [];
     public string? TenantId { get; init; }
     public string? CompanyId { get; init; }

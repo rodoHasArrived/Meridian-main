@@ -74,6 +74,97 @@ public sealed class ReconciliationBreakAdjustmentServiceTests : IDisposable
         (await _queue.GetAuditHistoryAsync("brk-1")).Should().NotBeEmpty("the link is an audited casework command");
     }
 
+    [Theory]
+    [InlineData(500, "Assets:Cash", "Liabilities:Suspense")]
+    [InlineData(-500, "Liabilities:Suspense", "Assets/Cash")]
+    public async Task Review_UsesSignedCashEffectAndExactLines(int difference, string debit, string credit)
+    {
+        var item = await SeedBreakAsync("brk-cash", variance: Math.Abs(difference));
+        var result = await _service.PrepareAsync(Scope, Request(item) with
+        {
+            DebitAccountPath = debit,
+            CreditAccountPath = credit
+        }, "controller-1");
+        var comparison = result.Break with
+        {
+            Category = ReconciliationBreakCategory.CashMismatch,
+            SourceType = "statement",
+            AccountingPeriodId = result.Draft.PeriodId,
+            AsOfDate = result.Draft.AccountingDate,
+            Measures = [new(ReconciliationBreakMeasureKindDto.Value, 120000m, 120000m + difference, difference, 1m, "USD")]
+        };
+
+        var draftReview = await _service.ReviewAsync(comparison);
+        draftReview!.BlockedReason.Should().Contain("post it or reject it");
+        draftReview.ProjectedCashResidual.Should().Be("0");
+        draftReview.Lines.Should().Equal(
+            new ReconciliationAdjustmentLine("Debit", debit, "500", "USD"),
+            new ReconciliationAdjustmentLine("Credit", credit, "500", "USD"));
+
+        _drafts[result.Draft.JournalEntryId] = result.Draft with { Status = ManualJournalEntryStatusDto.Posted };
+        (await _service.ReviewAsync(comparison))!.BlockedReason.Should().BeNull();
+        (await _service.ReviewAsync(comparison with { AccountingPeriodId = "elsewhere" }))!.ProjectedCashResidual.Should().BeNull();
+        (await _service.ReviewAsync(result.Break))!.ProjectedCashResidual.Should().BeNull();
+        (await _service.ReviewAsync(comparison, requirePosting: true))!.BlockedReason.Should().BeNull();
+        (await _service.ReviewAsync(comparison with { AccountingPeriodId = "elsewhere" }, requirePosting: true))!
+            .BlockedReason.Should().Contain("period");
+        _drafts[result.Draft.JournalEntryId] = result.Draft with
+        {
+            Status = ManualJournalEntryStatusDto.Posted,
+            Lines = result.Draft.Lines.Select(line => line with { Amount = 400m }).ToArray()
+        };
+        (await _service.ReviewAsync(comparison, requirePosting: true))!.BlockedReason.Should().Contain("cash difference");
+        (await _service.ReviewAsync(result.Break, requirePosting: true))!.BlockedReason.Should().Contain("amount");
+    }
+
+    [Fact]
+    public async Task Prepare_RefusesQuantityOnlyAndWrongComparisonCurrency()
+    {
+        var item = await SeedBreakAsync("brk-quantity", variance: 500m);
+        ReconciliationBreakAdjustmentService.AdjustmentUnavailableReason(item with
+        {
+            Measures = [new(ReconciliationBreakMeasureKindDto.Quantity, 0m, 500m, 500m, 0m, "units")]
+        }).Should().Contain("monetary");
+        var money = item with { BreakId = "brk-currency", Measures = [new(ReconciliationBreakMeasureKindDto.Value, 1000m, 1500m, 500m, 0m, "CAD")] };
+        (await _queue.CreateIfMissingAsync(Scope, money)).Should().BeTrue();
+        var retained = await _queue.GetByIdAsync(Scope, money.BreakId);
+        var request = () => _service.PrepareAsync(Scope, Request(retained!), "controller-1");
+        await request.Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*currency*");
+        _drafts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MigratedBreak_ReusesOriginalDraftAndHonorsItsPostingStatus()
+    {
+        var original = await SeedBreakAsync("legacy", 25m, sourceBreakId: "source-1");
+        var prepared = await _service.PrepareAsync(Scope, Request(original), "controller-1");
+        await _queue.CreateOrMigrateAsync(original with { BreakId = "current" }, original.BreakId);
+        var current = (await _queue.GetByIdAsync(Scope, "current"))!;
+        var retry = await _service.PrepareAsync(Scope, Request(current), "controller-1");
+        retry.Draft.JournalEntryId.Should().Be(prepared.Draft.JournalEntryId);
+        _drafts.Should().ContainSingle();
+        (await _service.GetResolutionBlockerAsync(current)).Should().Contain("Draft");
+        _drafts[prepared.Draft.JournalEntryId] = prepared.Draft with { Status = ManualJournalEntryStatusDto.Posted };
+        (await _service.ReviewAsync(current, requirePosting: true))!.BlockedReason.Should().BeNull();
+        _drafts[prepared.Draft.JournalEntryId] = prepared.Draft with { Status = ManualJournalEntryStatusDto.Rejected };
+        (await _service.GetResolutionBlockerAsync(current)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Review_RejectsForeignPostedJournalAndDoesNotExposeItsContents()
+    {
+        var item = await SeedBreakAsync("brk-link", variance: 500m);
+        var result = await _service.PrepareAsync(Scope, Request(item), "controller-1");
+        _drafts[result.Draft.JournalEntryId] = result.Draft with
+        {
+            Status = ManualJournalEntryStatusDto.Posted,
+            ReconciliationBreakId = "other"
+        };
+        var review = await _service.ReviewAsync(result.Break);
+        review!.BlockedReason.Should().Contain("does not belong");
+        review.Lines.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Prepare_IsIdempotentPerBreak()
     {
@@ -170,13 +261,14 @@ public sealed class ReconciliationBreakAdjustmentServiceTests : IDisposable
         string breakId,
         decimal variance,
         ReconciliationBreakQueueStatus status = ReconciliationBreakQueueStatus.Open,
-        bool withCloseScope = true)
+        bool withCloseScope = true,
+        string? sourceBreakId = null)
     {
         var now = DateTimeOffset.UtcNow;
         var item = new ReconciliationBreakQueueItem(
             breakId, "run-1", "Synthetic strategy", ReconciliationBreakCategory.AmountMismatch, status,
             variance, "Cash differs from the bank statement.", AssignedTo: null, DetectedAt: now, LastUpdatedAt: now,
-            LedgerBookId: withCloseScope ? BookId : null)
+            LedgerBookId: withCloseScope ? BookId : null, SourceBreakId: sourceBreakId)
         {
             TenantId = Scope.TenantId,
             CompanyId = Scope.CompanyId,

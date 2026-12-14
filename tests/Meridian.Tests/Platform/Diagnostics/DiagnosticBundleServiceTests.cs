@@ -10,6 +10,7 @@ using Meridian.Contracts.Monitoring;
 using Meridian.Contracts.Pipeline;
 using Meridian.Platform.Diagnostics;
 using Meridian.ProviderSdk;
+using Meridian.Tests.TestHelpers;
 using Xunit;
 
 namespace Meridian.Tests.Platform.Diagnostics;
@@ -29,11 +30,12 @@ public sealed class DiagnosticBundleServiceTests : IDisposable
 
         await File.WriteAllTextAsync(
             Path.Combine(logsRoot, "meridian-20260520.log"),
-            """
+            $"""
             2026-05-20T12:00:00Z Provider auth failed secretKey=log-secret-value token=log-token-value accountNumber=ACCT-778899
             2026-05-20T12:00:01Z Authorization: Bearer liveBearerToken12345
             2026-05-20T12:00:02Z callback=https://example.test/callback?api_key=query-secret&symbol=AAPL
             2026-05-20T12:00:03Z provider callback=https://operator:raw-url-secret@example.test/orders?client_secret=client-query-secret
+            2026-05-20T12:00:04Z {DiagnosticTokenSamples.Input}
             """);
         await File.WriteAllTextAsync(Path.Combine(dataRoot, "statements", "accountNumber=ACCT-123456.csv"), "fixture");
 
@@ -64,6 +66,7 @@ public sealed class DiagnosticBundleServiceTests : IDisposable
         File.Exists(result.ZipPath).Should().BeTrue();
 
         var bundleText = ReadAllBundleText(result.ZipPath!);
+        DiagnosticTokenSamples.AssertRedacted(bundleText);
         bundleText.Should().NotContain("config-key-id");
         bundleText.Should().NotContain("config-secret-key");
         bundleText.Should().NotContain("log-secret-value");

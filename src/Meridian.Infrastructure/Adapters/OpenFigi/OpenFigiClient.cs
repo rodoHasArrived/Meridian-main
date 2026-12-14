@@ -3,6 +3,7 @@ using DataSourceType = Meridian.Infrastructure.DataSources.DataSourceType;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Core.Diagnostics;
 using Meridian.Core.Exceptions;
 using Meridian.Core.Logging;
 using Meridian.Core.Subscriptions.Models;
@@ -269,7 +270,7 @@ public sealed class OpenFigiClient : IDisposable
 
             if (!response.IsSuccessStatusCode)
             {
-                var error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var error = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
                 _log.Warning("OpenFIGI filter returned {Status}: {Error}", response.StatusCode, error);
                 return Array.Empty<FigiMapping>();
             }
@@ -388,7 +389,7 @@ public sealed class OpenFigiClient : IDisposable
 
             if (!response.IsSuccessStatusCode)
             {
-                var error = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var error = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
                 _log.Warning("OpenFIGI mapping returned {Status}: {Error}", response.StatusCode, error);
 
                 if ((int)response.StatusCode == 429)
@@ -419,7 +420,7 @@ public sealed class OpenFigiClient : IDisposable
             {
                 if (r.Error is not null)
                 {
-                    _log.Debug("OpenFIGI error: {Error}", r.Error);
+                    _log.Debug("OpenFIGI error: {Error}", RuntimeDiagnosticRedactor.SanitizeText(r.Error));
                     return Array.Empty<FigiMapping>();
                 }
 
