@@ -117,9 +117,11 @@ public abstract partial class ReconciliationBreakQueueRepository :
             // These additions are API projections, not schema-6 persistence fields. Serializing
             // them on load would change the canonical bytes of an existing integrity envelope.
             string[] excluded = typeInfo.Type == typeof(ReconciliationBreakQueueItem)
-                ? [nameof(ReconciliationBreakQueueItem.VarianceExact), nameof(ReconciliationBreakQueueItem.ToleranceBandExact), nameof(ReconciliationBreakQueueItem.PermittedCommands)]
+                ? [nameof(ReconciliationBreakQueueItem.VarianceExact), nameof(ReconciliationBreakQueueItem.ToleranceBandExact),
+                    nameof(ReconciliationBreakQueueItem.PermittedCommands), nameof(ReconciliationBreakQueueItem.AssignmentOperators)]
                 : typeInfo.Type == typeof(ReconciliationBreakMeasureDto)
-                    ? [nameof(ReconciliationBreakMeasureDto.ExpectedExact), nameof(ReconciliationBreakMeasureDto.ActualExact), nameof(ReconciliationBreakMeasureDto.VarianceExact), nameof(ReconciliationBreakMeasureDto.ToleranceExact)]
+                    ? [nameof(ReconciliationBreakMeasureDto.ExpectedExact), nameof(ReconciliationBreakMeasureDto.ActualExact), nameof(ReconciliationBreakMeasureDto.VarianceExact), nameof(ReconciliationBreakMeasureDto.ToleranceExact),
+                        nameof(ReconciliationBreakMeasureDto.ComparisonBasis)]
                     : [];
             for (var index = typeInfo.Properties.Count - 1; index >= 0; index--)
             {
@@ -496,6 +498,12 @@ public abstract partial class ReconciliationBreakQueueRepository :
                     {
                         BreakId = item.BreakId,
                         SourceFingerprint = item.SourceFingerprint,
+                        // Legacy ledger-only cases used the evidence prefix as their import ID.
+                        // Correct that pointer only for the identical run and source break.
+                        SourceImportId = existing.SourceType == "statement" && item.SourceType == "statement"
+                            && existing.RunId == item.RunId && item.SourceImportId == item.RunId
+                            && existing.SourceBreakId is not null && existing.SourceBreakId == item.SourceBreakId
+                            ? item.SourceImportId : existing.SourceImportId,
                         DataProvenanceToken = RetainStrongestProvenance(existing.DataProvenanceToken, item.DataProvenanceToken),
                         LedgerBookId = item.LedgerBookId ?? existing.LedgerBookId,
                         AccountingPeriodId = string.IsNullOrWhiteSpace(item.AccountingPeriodId)
@@ -1623,6 +1631,7 @@ public abstract partial class ReconciliationBreakQueueRepository :
                     ApprovalActor: request.ApprovalActor,
                     ApprovalReference: request.ApprovalReference,
                     SupersedingBreakId: request.SupersedingBreakId);
+                var review = ManualMatchReview(item, command, request);
                 var validation = successorChanged
                     ? new ReconciliationBreakQueueTransitionResult(ReconciliationBreakQueueTransitionStatus.Conflict, item,
                         "The superseding case version changed since preview.", ReconciliationBreakQueueTransitionErrorCode.ConcurrencyConflict)
@@ -1632,7 +1641,9 @@ public abstract partial class ReconciliationBreakQueueRepository :
                         command,
                         _items,
                         pendingSupersessionEdges)
-                    ?? ValidateCaseworkCommand(item, command)
+                    ?? (review is null ? ValidateCaseworkCommand(item, command)
+                        : ValidateCaseworkCommand(item, review)
+                          ?? ValidateCaseworkCommand(ApplyCaseworkMutation(item, review, startedAt), command))
                     ?? await ValidatePreparerApprovalReferenceAsync(item, command, ct).ConfigureAwait(false);
                 if (validation is null &&
                     command.Action == ReconciliationCaseworkAction.Supersede &&
@@ -1694,11 +1705,20 @@ public abstract partial class ReconciliationBreakQueueRepository :
                 }
 
                 var now = DateTimeOffset.UtcNow;
-                var next = ApplyCaseworkMutation(entry.Item!, entry.Command!, now);
-                next = StatementCaseworkHandoffObligation.MarkPending(entry.Item!, entry.Command!, next);
+                var before = entry.Item!;
+                if (ManualMatchReview(before, entry.Command!, request) is { } review)
+                {
+                    var investigating = ApplyCaseworkMutation(before, review, now);
+                    await AppendAuditAsync(CreateAudit(review, before, investigating, now), ct).ConfigureAwait(false);
+                    before = investigating;
+                }
+                var next = ApplyCaseworkMutation(before, entry.Command!, now);
+                if (request.ManualMatchGroup is { } match)
+                    next = next with { ManualMatchGroup = match };
+                next = StatementCaseworkHandoffObligation.MarkPending(before, entry.Command!, next);
                 next = StampComputedFields(next, now);
                 _items![entry.BreakId] = next;
-                await AppendAuditAsync(CreateAudit(entry.Command!, entry.Item!, next, now) with { EventType = "BulkActionCaseSucceeded" }, ct).ConfigureAwait(false);
+                await AppendAuditAsync(CreateAudit(entry.Command!, before, next, now) with { EventType = "BulkActionCaseSucceeded" }, ct).ConfigureAwait(false);
                 if (HasSlaChanged(entry.Item!, next))
                 {
                     await AppendAuditAsync(CreateAudit(entry.Command!, entry.Item!, next, now) with

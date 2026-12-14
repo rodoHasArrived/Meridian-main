@@ -206,6 +206,8 @@ public sealed class CsvStatementConnector(
         }
 
         var records = new List<StatementCanonicalRecord>();
+        var sourceLines = new List<int>();
+        var rejectedAccounts = new Dictionary<int, string?>();
         if (!issues.Any(static issue => issue.Severity == StatementParseIssue.ErrorSeverity))
         {
             var fieldByColumnIndex = new Dictionary<int, StatementCanonicalField>();
@@ -274,6 +276,11 @@ public sealed class CsvStatementConnector(
                     }
 
                     records.Add(record);
+                    sourceLines.Add(rowNumber);
+                }
+                else
+                {
+                    rejectedAccounts[rowNumber] = mappedValues.GetValueOrDefault(StatementCanonicalField.Account);
                 }
 
                 // The record cap above bounds what a row produces; it does not bound what a row that
@@ -304,7 +311,11 @@ public sealed class CsvStatementConnector(
             records,
             issues,
             fingerprint)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile) };
+        {
+            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile),
+            CsvSourceLines = sourceLines,
+            CsvRejectedAccounts = rejectedAccounts
+        };
     }
 
     private static StatementCanonicalRecord? WithReceiptMetadata(StatementCanonicalRecord record,
