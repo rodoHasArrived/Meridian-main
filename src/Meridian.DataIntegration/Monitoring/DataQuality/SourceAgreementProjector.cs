@@ -24,10 +24,12 @@ public static class SourceAgreementProjector
     /// <param name="comparison">Recorded comparison for the symbol and date.</param>
     /// <param name="config">Comparison window and retention settings of the monitor.</param>
     /// <param name="currentResolution">Tolerances that apply to the symbol now.</param>
+    /// <param name="utcHour">Optional detail filter applied before ranking and truncation.</param>
     public static SourceAgreementResponse Project(
         CrossProviderComparison comparison,
         CrossProviderConfig config,
-        CrossProviderToleranceResolution currentResolution)
+        CrossProviderToleranceResolution currentResolution,
+        int? utcHour = null)
     {
         ArgumentNullException.ThrowIfNull(comparison);
         ArgumentNullException.ThrowIfNull(config);
@@ -43,9 +45,21 @@ public static class SourceAgreementProjector
                 IntervalsOverGapThreshold: p.GapCount))
             .ToArray();
 
-        var alerting = comparison.Discrepancies.Count(d => !d.IsInformational);
+        if (utcHour is < 0 or > 23)
+        {
+            throw new ArgumentOutOfRangeException(nameof(utcHour));
+        }
+
+        var hours = comparison.Discrepancies
+            .GroupBy(d => d.Timestamp.UtcDateTime.Hour)
+            .OrderBy(group => group.Key)
+            .Select(group => new SourceAgreementHour(group.Key,
+                group.Count(d => !d.IsInformational), group.Count(d => d.IsInformational)))
+            .ToArray();
+        var alerting = hours.Sum(hour => hour.AlertCount);
         var informational = comparison.Discrepancies.Count - alerting;
         var disagreements = comparison.Discrepancies
+            .Where(d => utcHour is null || d.Timestamp.UtcDateTime.Hour == utcHour)
             .OrderByDescending(d => d.IsInformational ? 0 : 1)
             .ThenByDescending(d => d.Timestamp)
             .Take(MaxDisagreementRows)
@@ -79,7 +93,11 @@ public static class SourceAgreementProjector
             Providers: providers,
             Disagreements: disagreements,
             Method: method,
-            ComparedAt: comparison.ComparedAt);
+            ComparedAt: comparison.ComparedAt)
+        {
+            Hours = hours,
+            UtcHour = utcHour
+        };
     }
 
     private static string ResolveStatus(int providerCount, int comparisonCount, int alerting)
@@ -119,12 +137,12 @@ public static class SourceAgreementProjector
             SourceAgreementStatuses.SingleSource =>
                 $"Only {providers[0].Provider} recorded {scope}. Agreement cannot be assessed from one source.",
             SourceAgreementStatuses.NoConcurrentObservations =>
-                $"{providers.Count} providers recorded {scope}, but their observations never arrived within {config.ComparisonWindowSeconds} seconds of each other while this host was comparing them, so no values were compared.",
+                $"{providers.Count} providers recorded {scope}, but no values were compared by this host using the {config.ComparisonWindowSeconds}-second lookback.",
             SourceAgreementStatuses.WithinTolerance =>
                 $"{providers.Count} providers recorded {scope}. Their latest observations were compared {comparison.ComparisonCount:N0} time(s) and " +
-                "no difference above tolerance was recorded. This is agreement between sources, not proof that either value is correct." + informationalNote,
+                "no alerting differences remain in memory. Older differences may have expired or been displaced. This is not proof that either value is correct." + informationalNote,
             _ =>
-                $"{alerting} difference(s) above tolerance were recorded between providers for {scope}." + informationalNote
+                $"{alerting} difference(s) above tolerance remain in memory for {scope}." + informationalNote
         };
     }
 

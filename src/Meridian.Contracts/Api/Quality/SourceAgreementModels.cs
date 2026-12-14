@@ -22,7 +22,17 @@ public sealed record SourceAgreementResponse(
     IReadOnlyList<SourceAgreementProviderResponse> Providers,
     IReadOnlyList<SourceAgreementDisagreementResponse> Disagreements,
     SourceAgreementMethodResponse Method,
-    DateTimeOffset ComparedAt);
+    DateTimeOffset ComparedAt)
+{
+    /// <summary>Optional UTC trigger hour restricting detail rows only. Status and totals cover the day.</summary>
+    public int? UtcHour { get; init; }
+
+    /// <summary>Non-empty UTC hours across all retained differences for this day, before the detail limit.</summary>
+    public IReadOnlyList<SourceAgreementHour> Hours { get; init; } = [];
+}
+
+/// <summary>Counts of recorded field differences, including repeats, by triggering event time.</summary>
+public sealed record SourceAgreementHour(int UtcHour, int AlertCount, int InformationalCount);
 
 /// <summary>Stable status codes for <see cref="SourceAgreementResponse.Status"/>.</summary>
 public static class SourceAgreementStatuses

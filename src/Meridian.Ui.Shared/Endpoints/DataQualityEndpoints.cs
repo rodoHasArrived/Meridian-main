@@ -350,12 +350,23 @@ public static class DataQualityEndpoints
         app.MapGet(UiApiRoutes.QualityComparisonStatistics, () =>
             guard.HandleSync(() => Json(qualityService.CrossProvider.GetStatistics()))).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
-        app.MapGet(UiApiRoutes.QualitySourceAgreement, (string symbol, string? date, string? eventType) =>
+        app.MapGet(UiApiRoutes.QualitySourceAgreement, (string symbol, string? date, string? eventType, string? utcHour) =>
             guard.HandleSync(() =>
             {
                 if (string.IsNullOrWhiteSpace(symbol))
                 {
                     throw new DataQualityRequestValidationException(nameof(symbol), "symbol is required.");
+                }
+
+                int? detailHour = null;
+                if (utcHour is not null)
+                {
+                    if (!int.TryParse(utcHour, NumberStyles.None, CultureInfo.InvariantCulture, out var hour) || hour > 23)
+                    {
+                        throw new DataQualityRequestValidationException(nameof(utcHour), "Use a UTC hour from 0 through 23.");
+                    }
+
+                    detailHour = hour;
                 }
 
                 var normalizedEventType = NormalizeAgreementEventType(eventType);
@@ -365,7 +376,8 @@ public static class DataQualityEndpoints
                 var response = SourceAgreementProjector.Project(
                     comparison,
                     qualityService.CrossProvider.Config,
-                    qualityService.CrossProvider.ResolvePolicy(trimmedSymbol));
+                    qualityService.CrossProvider.ResolvePolicy(trimmedSymbol),
+                    detailHour);
                 return Results.Json(response, QualityApiJsonContext.Default.SourceAgreementResponse);
             })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 

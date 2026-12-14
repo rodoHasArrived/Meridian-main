@@ -7,6 +7,6 @@ export function qualitySymbolGapAnalysisEndpoint(symbol: string, date: string): 
   return UI_API_ROUTES.QualityGapAnalysis + queryString({ symbol, date });
 }
 
-export function qualitySourceAgreementEndpoint(symbol: string, date: string, eventType: string): string {
-  return UI_API_ROUTES.QualitySourceAgreement.replace("{symbol}", encodeURIComponent(symbol)) + queryString({ date, eventType });
+export function qualitySourceAgreementEndpoint(symbol: string, date: string, eventType: string, utcHour?: number): string {
+  return UI_API_ROUTES.QualitySourceAgreement.replace("{symbol}", encodeURIComponent(symbol)) + queryString({ date, eventType, utcHour });
 }

@@ -10,12 +10,13 @@ const STATUSES: readonly SourceAgreementStatus[] = ["no-observations", "single-s
 
 /** Rejects answers for a different symbol, date or event type rather than showing them under this request. */
 export async function getSourceAgreement(
-  symbol: string, utcDate: string, eventType: SourceAgreementEventType, options: ApiRequestOptions = {}
+  symbol: string, utcDate: string, eventType: SourceAgreementEventType, options: ApiRequestOptions & { utcHour?: number } = {}
 ): Promise<SourceAgreementResponse> {
   if (!symbol.trim()) throw new Error("A market-data symbol is required.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(utcDate)) throw new Error("The comparison date must use the yyyy-MM-dd format.");
+  const { utcHour, ...request } = options;
   const response = await apiGetJson<SourceAgreementResponse>(
-    qualitySourceAgreementEndpoint(symbol.trim(), utcDate, eventType), { ...options, allowDevelopmentFallback: false }
+    qualitySourceAgreementEndpoint(symbol.trim(), utcDate, eventType, utcHour), { ...request, allowDevelopmentFallback: false }
   );
   if (!response || response.symbol?.toUpperCase() !== symbol.trim().toUpperCase() || response.utcDate !== utcDate || response.eventType !== eventType) {
     throw new Error("The host answered for a different symbol, date or event type.");
@@ -37,5 +38,39 @@ export async function getSourceAgreement(
     || (response.status === "within-tolerance" && response.comparisonsPerformed === 0)) {
     throw new Error("Comparison counts conflict with the recorded evidence.");
   }
+  validateHours(response, utcHour);
   return response;
+}
+
+// A server ignoring the query must never make a day sample look like a complete hour.
+function validateHours(response: SourceAgreementResponse, requested?: number) {
+  const { hours, utcHour, disagreements } = response;
+  if ((utcHour ?? undefined) !== requested || (requested != null && !hours)) {
+    throw new Error("The host did not confirm the requested UTC hour.");
+  }
+  if (hours === undefined) return;
+  const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+  if (!Array.isArray(hours) || hours.length > 24 || hours.some((bin, index) =>
+    !bin || !count(bin.utcHour) || bin.utcHour > 23 || (index > 0 && hours[index - 1].utcHour >= bin.utcHour)
+    || !count(bin.alertCount) || !count(bin.informationalCount))
+    || hours.reduce((sum, bin) => sum + bin.alertCount, 0) !== response.alertingDisagreementCount
+    || hours.reduce((sum, bin) => sum + bin.informationalCount, 0) !== response.informationalDifferenceCount) {
+    throw new Error("Hourly counts conflict with the retained day.");
+  }
+
+  const remaining = new Map(hours.map(bin => [bin.utcHour, { ...bin }]));
+  for (const row of disagreements) {
+    const instant = new Date(row.observedAt);
+    const hour = instant.getUTCHours();
+    const bin = remaining.get(hour);
+    if (!bin || !/(Z|[+-]\d\d:\d\d)$/i.test(row.observedAt) || instant.toISOString().slice(0, 10) !== response.utcDate
+      || (requested != null && hour !== requested)
+      || --bin[row.informational ? "informationalCount" : "alertCount"] < 0) {
+      throw new Error("Difference details conflict with their UTC hour.");
+    }
+  }
+  if (!disagreements.length && hours.some(bin => (requested == null || bin.utcHour === requested)
+    && bin.alertCount + bin.informationalCount > 0)) {
+    throw new Error("Recorded differences are missing from the response.");
+  }
 }
