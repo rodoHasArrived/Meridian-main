@@ -245,6 +245,13 @@ public sealed record StrategyRunSummary(
     StrategyRunPaperStatus? PaperStatus = null,
     IReadOnlyDictionary<string, string>? Parameters = null)
 {
+    // Retained alongside the summary so every workstation projection sees the same revision.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SharpeRatio { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharpeMethodology { get; init; }
+
     public string? StrategyVersionSha256 { get; init; }
     public string? DataProvenanceToken { get; init; }
     public Guid? FundAccountId { get; init; }
@@ -799,6 +806,12 @@ public sealed record StrategyRunComparison(
     IReadOnlyList<string>? CompatibilityWarnings = null,
     StrategyRunArtifactCompleteness? ArtifactCompleteness = null)
 {
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharpeMethodology { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
 
@@ -939,6 +952,12 @@ public sealed record RunComparisonDto(
     IReadOnlyList<string>? CompatibilityWarnings = null,
     StrategyRunArtifactCompleteness? ArtifactCompleteness = null)
 {
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharpeMethodology { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
 
@@ -1060,7 +1079,13 @@ public sealed record MetricsDiff(
     decimal? BaseMaxDrawdown = null,
     decimal? TargetMaxDrawdown = null,
     double? BaseSharpeRatio = null,
-    double? TargetSharpeRatio = null);
+    double? TargetSharpeRatio = null,
+    WorkstationFinancialValueDto? NetPnlDeltaValue = null,
+    WorkstationFinancialValueDto? TotalReturnDeltaValue = null,
+    WorkstationFinancialValueDto? BaseNetPnlValue = null,
+    WorkstationFinancialValueDto? TargetNetPnlValue = null,
+    WorkstationFinancialValueDto? BaseTotalReturnValue = null,
+    WorkstationFinancialValueDto? TargetTotalReturnValue = null);
 
 // ---------------------------------------------------------------------------
 // Track C drill-in models
@@ -1086,7 +1111,8 @@ public sealed record EquityCurveSummary(
     int MaxDrawdownRecoveryDays,
     double SharpeRatio,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double SortinoRatio,
-    IReadOnlyList<EquityCurvePoint> Points);
+    IReadOnlyList<EquityCurvePoint> Points,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharpeMethodology = null);
 
 /// <summary>A single executed fill from a strategy run.</summary>
 public sealed record RunFillEntry(

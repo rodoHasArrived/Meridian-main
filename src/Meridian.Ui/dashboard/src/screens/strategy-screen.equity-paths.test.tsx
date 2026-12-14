@@ -158,7 +158,7 @@ describe("StrategyScreen equity paths on one scale", () => {
   it("leaves the two-run compare and diff selection untouched", async () => {
     const user = userEvent.setup();
     renderScreen(twoRuns);
-    const secondRow = screen.getByRole("row", { name: "Inspect Index Momentum run detail" });
+    const secondRow = screen.getByRole("row", { name: /^Inspect Index Momentum run detail\./ });
 
     await user.click(chartToggle("Mean Reversion FX"));
     await user.click(chartToggle("Index Momentum"));

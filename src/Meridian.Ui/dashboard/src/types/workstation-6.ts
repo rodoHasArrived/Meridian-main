@@ -1339,6 +1339,7 @@ export interface EquityCurvePoint {
 }
 
 export interface EquityCurveSummary {
+  sharpeMethodology?: string | null;
   runId: string;
   initialEquity: number;
   finalEquity: number;

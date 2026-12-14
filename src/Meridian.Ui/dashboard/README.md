@@ -1000,7 +1000,14 @@ Navigation and overviews (UX Phase D):
   months) and lists every provider in use, untimed ones as "No timestamp".
 - The provider capability matrix has a Freshness column (Current, Stale or No evidence, with the
   age), joined by provider id from the provider rows (`buildCapabilityFreshnessIndex`).
-- The Strategy overview has a run leaderboard: top 5 runs by Sharpe, then unranked runs.
+- The Strategy overview ranks up to five runs by retained Sharpe when they share a documented
+  method. Runs without a supported ratio remain visible and unranked. Mixed methods prevent
+  ranking. The inspector identifies the method used for each available ratio.
+- Run history, linked Portfolio runs and operator readiness keep monetary P&L and fractional
+  return separate. The browser renders the exact decimal text supplied with each metric and
+  identifies an unknown denomination. Legacy percentage labels and proxy ratios are withheld.
+  The full-population CSV labels its return column as a fraction. The browser displays percentages.
+  The comparison panel omits monetary differences for conflicting denominations.
 
 Workflow features (UX Phase E):
 - `lib/due-urgency.ts` and `components/meridian/due-chip.tsx` turn a due date into urgency in UTC
@@ -1468,8 +1475,9 @@ units, as-of, calculation basis, and source links. Historical studies link the s
 Live prints link to the selected tape record and depth points to the captured order-book levels. Report
 Writer keeps rendered grid-row order, including repeated category labels. Portfolio run charts
 link their retained equity and return series, and cash projections link to the contributing flows
-for the selected bucket. PlotTool's scatter and residual distribution are illustrative and disclose
-the lack of retained observations.
+for the selected bucket. PlotTool reads the selected study's timestamped sample rows. The current
+scatter contract provides only SVG positions without observation identities, so the browser omits
+the scatter plot. Distribution buckets retain their source values and order without inferred units.
 
 Loan book accepts numeric and named host enums and preserves unknown values without inventing
 USD. Server `currencyTotals` retain their denomination and an explicit no-FX notice; scalar
@@ -1969,8 +1977,11 @@ resolution, report run, and analysis export each call `recordActivationOutcome` 
 outcome is complete the chip leaves the masthead (it stays while its checklist sheet is open); the
 host keeps the completion record, and the sample-workspace badge and desktop launch remain.
 
-Strategy's PlotTool never substitutes literal values for run-linked metrics: a missing Net P&L,
-total return, Sharpe ratio or max drawdown renders `Unavailable` with a neutral tone.
+Strategy Lab displays analytical results only for the matching study with retained evidence.
+When observations are missing, both PlotTool tabs explain the limitation and preserve access to run
+history. Simulated observations require an explicit `Illustrative` response in a `fixture-only`
+development session. The synthetic examples in `src/test/strategy-plot-fixture.ts` exercise the
+browser contract independently of the production workspace, which returns no PlotTool payload.
 
 Quant Lab plots preserve the worker's calculated series, including fractional cumulative returns
 and drawdowns, without repeating financial transformations in the browser. Notebook execution

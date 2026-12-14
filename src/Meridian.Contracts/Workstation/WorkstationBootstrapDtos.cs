@@ -112,7 +112,13 @@ public sealed record WorkstationStrategyRunCard(
     decimal? MaxDrawdown = null,
     IReadOnlyList<decimal>? TrendValues = null,
     IReadOnlyList<string>? TrendDates = null,
-    string? SearchText = null);
+    string? SearchText = null)
+{
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharpeMethodology { get; init; }
+}
 
 public sealed record WorkstationModeComparisonRun(
     string RunId,
@@ -120,7 +126,11 @@ public sealed record WorkstationModeComparisonRun(
     string Status,
     decimal? NetPnl,
     decimal? TotalReturn,
-    WorkstationRunDrillInLinks DrillIn);
+    WorkstationRunDrillInLinks DrillIn)
+{
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+}
 
 /// <summary>
 /// Minimal run digest attached to session and strategy payloads.
@@ -990,7 +1000,17 @@ public sealed record WorkstationPortfolioRunRow(
     string Window,
     string LastUpdated,
     string Notes,
-    string? PromotionState);
+    string? PromotionState)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkstationFinancialValueDto? NetPnlValue { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkstationFinancialValueDto? TotalReturnValue { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharpeMethodology { get; init; }
+}
 
 /// <summary>
 /// Unified payload returned by <c>GET /api/workstation/portfolio</c>.

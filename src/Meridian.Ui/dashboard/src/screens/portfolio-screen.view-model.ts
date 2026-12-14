@@ -1,5 +1,6 @@
 import { humanizeIdentifiersInText } from "@/lib/display-labels";
 import { useState } from "react";
+import { compareExactDecimals, strategyPerformance } from "@/lib/strategy-performance";
 import { resolveKpi } from "@/lib/kpi-registry";
 import { isBondAssetClass } from "@/lib/fixed-income-navigation";
 import { measureDisplayedPositionAmounts, type PositionValueMeasurement } from "@/lib/position-value-graphic";
@@ -56,20 +57,6 @@ export { resolveBrokerageAccountFilterKeyCommand } from "@/screens/portfolio-scr
 
 type PortfolioRiskState = TradingWorkspaceResponse["risk"];
 type PortfolioBrokerageStatus = TradingWorkspaceResponse["brokerage"];
-type PortfolioSourceRun = {
-  id: string;
-  strategyName: string;
-  engine: string;
-  mode: string;
-  status: string;
-  dataset: string;
-  window: string;
-  pnl: string;
-  sharpe: string;
-  lastUpdated: string;
-  notes: string;
-  promotionState?: string | null;
-};
 
 export interface PortfolioPositionRow {
   securityId?: string | null;
@@ -116,7 +103,9 @@ export interface PortfolioRunRow {
   status: string;
   pnl: string;
   pnlTone: "success" | "danger" | "default";
+  totalReturn: string;
   sharpe: string;
+  sharpeMethodology: string | null;
   dataset: string;
   window: string;
   lastUpdated: string;
@@ -648,7 +637,7 @@ export function buildPortfolioScreenViewModel({
 }): PortfolioScreenViewModel {
   const positions = portfolio?.positions ?? [];
   const runs = portfolio
-    ? portfolio.runs.map(toPortfolioRunRecord)
+    ? portfolio.runs.map(({ runId, ...run }) => ({ ...run, id: runId }))
     : strategy?.runs ?? [];
   const cashFlow = portfolio?.cashFlow ?? accounting?.cashFlow ?? null;
   const risk = portfolio?.risk ?? trading?.risk ?? null;
@@ -740,7 +729,9 @@ export function buildPortfolioScreenViewModel({
   });
 
   const runRows: PortfolioRunRow[] = runs.map((r) => {
-    const tone = pnlTone(r.pnl);
+    const { pnl, pnlExact, totalReturn, sharpe, sharpeMethodology } = strategyPerformance(r);
+    const sign = pnlExact == null ? 0 : compareExactDecimals(pnlExact, "0");
+    const metrics = `P&L ${pnl}, total return ${totalReturn}, Sharpe ${sharpe}`;
     const isSelected = r.id === selectedRunStableId;
 
     return {
@@ -750,9 +741,11 @@ export function buildPortfolioScreenViewModel({
       mode: r.mode,
       modeBadgeVariant: modeBadgeVariant(r.mode),
       status: r.status,
-      pnl: r.pnl,
-      pnlTone: tone,
-      sharpe: r.sharpe,
+      pnl,
+      pnlTone: sign > 0 ? "success" : sign < 0 ? "danger" : "default",
+      totalReturn,
+      sharpe,
+      sharpeMethodology,
       dataset: r.dataset,
       window: r.window,
       lastUpdated: r.lastUpdated,
@@ -761,8 +754,8 @@ export function buildPortfolioScreenViewModel({
       isSelected,
       expanded: isSelected,
       detailPanelId: "portfolio-run-detail",
-      selectAriaLabel: `Inspect ${r.strategyName} run evidence`,
-      ariaLabel: `${r.strategyName} ${r.mode} run: ${r.status}, P&L ${r.pnl}, Sharpe ${r.sharpe}`
+      selectAriaLabel: `Inspect ${r.strategyName} run evidence, ${r.mode}, ${r.status}, ${metrics}`,
+      ariaLabel: `${r.strategyName} ${r.mode} run: ${r.status}, ${metrics}`
     };
   });
 
@@ -1043,8 +1036,8 @@ export function buildPortfolioRunComparisonSummary(
   runs: PortfolioRunRow[],
   selectedRun: PortfolioRunRow | null
 ): PortfolioRunComparisonSummary {
-  // Runs expose display-only P&L, sometimes a return, with no comparable currency
-  // or period. Keep the individual results visible without inventing a money ranking.
+  // The display window does not establish a common performance period.
+  // Exact amounts alone cannot support a ranking across these runs.
   const modeSet = distinctNormalizedValues(runs.map((run) => run.mode));
   const engineSet = distinctNormalizedValues(runs.map((run) => run.engine));
   const hasCrossMode = modeSet.length > 1;
@@ -1056,13 +1049,13 @@ export function buildPortfolioRunComparisonSummary(
     description: runs.length > 0
       ? `${formatCountLabel(runs.length, "strategy run")} compared across ${formatCountLabel(modeSet.length, "mode")} and ${formatCountLabel(engineSet.length, "engine")}.`
       : "No strategy runs are available for portfolio comparison.",
-    statusTone: runs.length === 0 ? "warning" : hasCrossMode || hasCrossEngine ? "warning" : "success",
+    statusTone: "warning",
     cards: [
       {
         id: "selected-rank",
         label: "Selected rank",
         value: VALUE_STATE_LABELS.unavailable,
-        detail: selectedRun ? "Ranking requires comparable monetary results." : "Select a run to compare it against the portfolio run set.",
+        detail: selectedRun ? "Ranking requires a shared currency and performance period." : "Select a run to compare it against the portfolio run set.",
         tone: "warning"
       },
       {
@@ -1497,23 +1490,6 @@ function buildBrokerageAccountOptions(
   }
 
   return options;
-}
-
-function toPortfolioRunRecord(run: PortfolioWorkspaceResponse["runs"][number]): PortfolioSourceRun {
-  return {
-    id: run.runId,
-    strategyName: run.strategyName,
-    engine: run.engine,
-    mode: run.mode,
-    status: run.status,
-    dataset: run.dataset,
-    window: run.window,
-    pnl: run.pnl,
-    sharpe: run.sharpe,
-    lastUpdated: run.lastUpdated,
-    notes: run.notes,
-    promotionState: run.promotionState
-  };
 }
 
 function toBrokerageAccountRow(
@@ -2325,7 +2301,7 @@ function buildSelectedRunDetail(run: PortfolioRunRow, continuity: StrategyRunCon
     statusTitle: continuityBlockers.length > 0 ? `${run.strategyName} continuity review` : `${run.strategyName} selected`,
     statusDetail: continuityBlockers.length > 0
       ? `${run.status} ${run.mode} run has ${formatCountLabel(continuityBlockers.length, "continuity blocker")}. ${continuityDetail}`
-      : `${run.status} ${run.mode} run with ${run.pnl} P&L and ${run.sharpe} Sharpe. ${run.notes || "No operator notes attached."}`,
+      : `${run.status} ${run.mode} run. P&L ${run.pnl}, total return ${run.totalReturn}, Sharpe ${run.sharpe}. ${run.notes || "No operator notes attached."}`,
     statusTone,
     statusBadgeLabel: continuityBlockers.length > 0 ? continuityLabel : run.status,
     statusBadgeVariant: statusTone === "default" ? "outline" : statusTone,
@@ -2336,8 +2312,10 @@ function buildSelectedRunDetail(run: PortfolioRunRow, continuity: StrategyRunCon
       { label: "Status", value: run.status, tone: statusTone },
       { label: "Dataset", value: run.dataset, tone: "default" },
       { label: "Window", value: run.window, tone: "muted" },
-      { label: "P&L", value: run.pnl, tone: pnlFieldTone(run.pnl) },
+      { label: "P&L", value: run.pnl, tone: run.pnlTone },
+      { label: "Total return", value: run.totalReturn, tone: "default" },
       { label: "Sharpe", value: run.sharpe, tone: "default" },
+      ...(run.sharpeMethodology ? [{ label: "Sharpe methodology", value: run.sharpeMethodology, tone: "muted" as const }] : []),
       {
         label: "Continuity",
         value: continuityLabel,

@@ -116,32 +116,49 @@ public sealed class StrategyRunComparisonService
             string.Equals(row.RunId, targetDetail.Summary.RunId, StringComparison.Ordinal));
 
         var parameterChanges = BuildParameterDiff(baseDetail.Parameters, targetDetail.Parameters);
-        // Imported summaries can contain normalization defaults for unavailable capital and risk
-        // statistics. The retained format cannot identify which individual values were sourced.
-        var baseSummary = baseDetail.HasSummaryOnlyResult ? null : baseDetail.Summary;
-        var targetSummary = targetDetail.HasSummaryOnlyResult ? null : targetDetail.Summary;
-        if (baseDetail.HasSummaryOnlyResult)
+        // The read service checks each metric separately. A covered-call run and
+        // a partial external report can both retain genuine summary measurements.
+        var baseSummary = baseDetail.Summary;
+        var targetSummary = targetDetail.Summary;
+        if (baseComparison?.LastUpdatedAt != baseSummary.LastUpdatedAt)
             baseComparison = null;
-        if (targetDetail.HasSummaryOnlyResult)
+        if (targetComparison?.LastUpdatedAt != targetSummary.LastUpdatedAt)
             targetComparison = null;
 
+        // Preserve historical comparisons in undisclosed run units only when neither
+        // side identifies a currency. Never subtract a declared amount from an
+        // unknown or a different denomination without an authoritative conversion.
+        var baseCurrency = baseDetail.Portfolio?.LedgerCurrency?.Trim();
+        var targetCurrency = targetDetail.Portfolio?.LedgerCurrency?.Trim();
+        var comparableMoney = string.Equals(baseCurrency, targetCurrency, StringComparison.OrdinalIgnoreCase);
+        var netPnlDelta = comparableMoney ? targetSummary.NetPnl - baseSummary.NetPnl : null;
+        var totalReturnDelta = targetSummary.TotalReturn - baseSummary.TotalReturn;
         var metrics = new MetricsDiff(
-            NetPnlDelta: targetSummary?.NetPnl - baseSummary?.NetPnl,
-            TotalReturnDelta: targetSummary?.TotalReturn - baseSummary?.TotalReturn,
+            NetPnlDelta: netPnlDelta,
+            TotalReturnDelta: totalReturnDelta,
             FillCountDelta: targetDetail.ObservedFillCount - baseDetail.ObservedFillCount,
-            BaseNetPnl: baseSummary?.NetPnl,
-            TargetNetPnl: targetSummary?.NetPnl,
-            BaseTotalReturn: baseSummary?.TotalReturn,
-            TargetTotalReturn: targetSummary?.TotalReturn,
-            FinalEquityDelta: SubtractNullable(targetSummary?.FinalEquity, baseSummary?.FinalEquity),
-            MaxDrawdownDelta: SubtractNullable(targetComparison?.MaxDrawdown, baseComparison?.MaxDrawdown),
-            SharpeRatioDelta: SubtractNullable(targetComparison?.SharpeRatio, baseComparison?.SharpeRatio),
-            BaseFinalEquity: baseSummary?.FinalEquity,
-            TargetFinalEquity: targetSummary?.FinalEquity,
+            BaseNetPnl: baseSummary.NetPnl,
+            TargetNetPnl: targetSummary.NetPnl,
+            BaseTotalReturn: baseSummary.TotalReturn,
+            TargetTotalReturn: targetSummary.TotalReturn,
+            FinalEquityDelta: comparableMoney ? SubtractNullable(targetSummary.FinalEquity, baseSummary.FinalEquity) : null,
+            MaxDrawdownDelta: comparableMoney ? SubtractNullable(targetComparison?.MaxDrawdown, baseComparison?.MaxDrawdown) : null,
+            SharpeRatioDelta: baseComparison?.SharpeMethodology is not null &&
+                baseComparison.SharpeMethodology == targetComparison?.SharpeMethodology
+                    ? SubtractNullable(targetComparison.SharpeRatio, baseComparison.SharpeRatio)
+                    : null,
+            BaseFinalEquity: baseSummary.FinalEquity,
+            TargetFinalEquity: targetSummary.FinalEquity,
             BaseMaxDrawdown: baseComparison?.MaxDrawdown,
             TargetMaxDrawdown: targetComparison?.MaxDrawdown,
             BaseSharpeRatio: baseComparison?.SharpeRatio,
-            TargetSharpeRatio: targetComparison?.SharpeRatio);
+            TargetSharpeRatio: targetComparison?.SharpeRatio,
+            NetPnlDeltaValue: WorkstationFinancialValueDto.FromDecimal(netPnlDelta, "NetPnlDelta", comparableMoney ? baseCurrency : null),
+            TotalReturnDeltaValue: WorkstationFinancialValueDto.FromDecimal(totalReturnDelta, "TotalReturnDelta"),
+            BaseNetPnlValue: WorkstationFinancialValueDto.FromDecimal(baseSummary.NetPnl, "NetPnl", baseCurrency),
+            TargetNetPnlValue: WorkstationFinancialValueDto.FromDecimal(targetSummary.NetPnl, "NetPnl", targetCurrency),
+            BaseTotalReturnValue: WorkstationFinancialValueDto.FromDecimal(baseSummary.TotalReturn, "TotalReturn"),
+            TargetTotalReturnValue: WorkstationFinancialValueDto.FromDecimal(targetSummary.TotalReturn, "TotalReturn"));
 
         var baseCompleteness = BuildArtifactCompleteness(baseDetail.Summary, baseDetail);
         var targetCompleteness = BuildArtifactCompleteness(targetDetail.Summary, targetDetail);
@@ -149,8 +166,10 @@ public sealed class StrategyRunComparisonService
         var targetStrategyVersion = ResolveStrategyVersion(targetDetail.Parameters);
         var compatibilityWarnings = BuildDiffWarnings(baseDetail, targetDetail, baseCompleteness, targetCompleteness)
             .ToList();
+        if (!comparableMoney)
+            compatibilityWarnings.Add("Run currencies differ or are incomplete. Monetary differences require a common denomination.");
         if (baseDetail.HasSummaryOnlyResult || targetDetail.HasSummaryOnlyResult)
-            compatibilityWarnings.Add("Summary-only import lacks field-level evidence for normalized metrics. Review the original engine report.");
+            compatibilityWarnings.Add("Summary-only results may lack individual measurements. Review the retained engine evidence.");
         if (!havePositionSnapshots)
             compatibilityWarnings.Add("Position comparison requires a retained portfolio snapshot from each run.");
         if (positions.Unresolved.Count > 0)

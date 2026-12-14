@@ -3,8 +3,9 @@ import * as workstationApi from "@/lib/api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import { rebaseToFirst, sampleEvenly } from "@/components/charts/compare-series";
 import type { CompareItem, CompareSeriesState } from "@/components/charts/SelectionCompare";
-import { formatCount as formatCountValue, formatMoney, formatNumber, formatRatioAsPercent, VALUE_STATE_LABELS } from "@/lib/format";
-import { formatText, STRATEGY_MONEY, STRATEGY_SIGNED_RETURN } from "@/screens/strategy-screen.formatters";
+import { formatCount as formatCountValue, formatMoney, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
+import { runReturn } from "@/lib/strategy-performance";
+import { formatText, STRATEGY_MONEY } from "@/screens/strategy-screen.formatters";
 import type { StrategyRunLibraryServices } from "@/screens/strategy-screen.view-model";
 import type { EquityCurveSummary, StrategyRunRecord } from "@/types";
 
@@ -121,9 +122,8 @@ export function formatStrategyEquityPathIndex(value: number, scale?: { step: num
 
 /** Total return exactly as the run record reports it; never derived from the plotted path. */
 export function formatStrategyEquityPathTotalReturn(run: StrategyRunRecord | undefined): string {
-  return typeof run?.totalReturn === "number" && Number.isFinite(run.totalReturn)
-    ? formatRatioAsPercent(run.totalReturn, STRATEGY_SIGNED_RETURN)
-    : "Not reported";
+  const { text } = runReturn(run?.totalReturnValue, run?.totalReturn);
+  return text === VALUE_STATE_LABELS.unavailable ? "Not reported" : text;
 }
 
 /**

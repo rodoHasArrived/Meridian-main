@@ -1142,6 +1142,8 @@
         "Retained strategy runs",
         "Index Momentum",
         "Mean Reversion FX",
+        "$4,200.00",
+        "+4.20%",
         "Promotions",
         "Run leaderboard"
       ]
@@ -1157,6 +1159,8 @@
       ],
       "waitForTexts": [
         "Mean Reversion FX",
+        "$4,200.00",
+        "+4.20%",
         "Promotions"
       ]
     },
@@ -1171,6 +1175,7 @@
       ],
       "waitForTexts": [
         "PlotTool workstation",
+        "Analytical observations are unavailable for this study.",
         "Promotions"
       ]
     },

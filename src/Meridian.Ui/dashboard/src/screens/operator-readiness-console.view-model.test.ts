@@ -146,6 +146,7 @@ const strategy: StrategyWorkspaceResponse = {
       dataset: "US equities",
       window: "30d",
       pnl: "+1.1%",
+      totalReturnValue: { exactValue: "0.05", basis: "TotalReturn", availability: "Complete" },
       sharpe: "1.2",
       lastUpdated: "2m ago",
       notes: "Ready for paper review."
@@ -390,6 +391,9 @@ describe("operator readiness console view model", () => {
       tone: "success"
     });
     expect(state.latestRuns[0].ariaLabel).toContain("Index Momentum: Needs Review");
+    expect(state.latestRuns[0].meta).toBe("run-1 · 2m ago · P&L Not available · Total return +5.00% · Sharpe Not available");
+    expect(state.latestRuns[0].ariaLabel).toContain(state.latestRuns[0].meta);
+    expect(state.panels[0].selectedDetail?.meta).toBe(state.latestRuns[0].meta);
     expect(state.latestRuns[0].detailId).toBe("readiness-row-latest-runs-run-1-detail");
     expect(state.panels.map((panel) => panel.id)).toEqual([
       "latest-runs",
