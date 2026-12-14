@@ -82,6 +82,7 @@ public sealed partial class BrokeragePortfolioSyncService
     {
         var valuation = field is "mark" or "market-value" or "unrealized-pnl";
         var missing = (value == 0m && !snapshot.IsComplete)
+            || AmbiguousPositionZero(providerId, value)
             || (field == "unrealized-pnl" && AmbiguousUnrealizedZero(providerId, value));
         var origin = missing ? "unavailable" : !valuation ? "sourced" : valuationBasis switch
         {
