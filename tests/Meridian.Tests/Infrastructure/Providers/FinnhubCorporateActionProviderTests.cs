@@ -261,7 +261,7 @@ public sealed class FinnhubCorporateActionProviderTests
     [InlineData(true, "2023-12-20", "invalid", "invalid-record")]
     [InlineData(true, "2024-02-10", "2024-02-30", "invalid-record")]
     [InlineData(true, "2023-12-20", "2024-02-01", "invalid-record")]
-    [InlineData(true, "2024-02-10", "2024-01-02", "invalid-record")]
+    [InlineData(true, "\"freq\":4", "\"recordDate\":\"2024-02-11\"", "invalid-record")]
     [InlineData(true, "0.125", "-1", "invalid-record")]
     [InlineData(true, "\"freq\":4", "\"recordDate\":\"invalid\"", "invalid-record")]
     [InlineData(true, "\"freq\":4", "\"payDate\":\"2024-02-11\"", "invalid-record")]

@@ -256,8 +256,9 @@ public sealed partial class FinnhubCorporateActionProvider : ICorporateActionPro
             var pay = OptionalDate(record.PayDate);
             var payment = OptionalDate(record.PaymentDate);
             var payable = pay ?? payment;
+            // Large special dividends can go ex on the business day after payment.
             if ((pay.HasValue && payment.HasValue && pay != payment)
-                || payable < exDate || payable < recordDate || terms.DeclarationDate > window.End)
+                || payable < recordDate || terms.DeclarationDate > window.End)
                 return null;
 
             command = new CorporateActionCommand(window.SecurityId, "Dividend", exDate,
