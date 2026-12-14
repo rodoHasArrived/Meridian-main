@@ -31,6 +31,7 @@ import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
 import { LoanMaturityView, maturityBucketId } from "@/screens/loan-maturity-view";
 import { LoanIndexFixingSection } from "@/screens/loan-index-fixings";
 import { LoanObligationsPanel } from "@/screens/loan-obligations-panel";
+import { LoanObligationAgendaPanel } from "@/screens/loan-obligation-agenda-panel";
 
 const toneClassName: Record<LoanBookTone, string> = {
   default: "text-foreground",
@@ -127,7 +128,9 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
   const pendingRead = useRef<AbortController | null>(null);
   const [maturityFilter, setMaturityFilter] = useState<string | null>(() => new URLSearchParams(window.location.search).get("loanMaturity"));
   const [selectedLoanId, setSelectedLoanId] = useState<string>(() => new URLSearchParams(window.location.search).get("loanFacility") ?? "");
-  const updateSelection = (filter: string | null, loanId = selectedLoanId) => {
+  const [agendaWindow, setAgendaWindow] = useState<{ asOf: string; horizonDays: number }>();
+  const updateSelection = (filter: string | null, loanId = selectedLoanId, selectedWindow?: typeof agendaWindow) => {
+    if (selectedWindow || loanId !== selectedLoanId) setAgendaWindow(selectedWindow);
     setMaturityFilter(filter);
     setSelectedLoanId(loanId);
     const url = new URL(window.location.href);
@@ -139,6 +142,7 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
     const restore = () => {
       const query = new URLSearchParams(window.location.search);
       setMaturityFilter(query.get("loanMaturity"));
+      setAgendaWindow(undefined);
       setSelectedLoanId(query.get("loanFacility") ?? "");
     };
     window.addEventListener("popstate", restore);
@@ -234,6 +238,9 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
 
             {resolved ? <LoanMaturityView summary={resolved} selectedId={maturityFilter} onSelect={(id) => updateSelection(id)} /> : null}
 
+            {/* Dated obligations across the book; choosing one opens that facility's own obligation view below. */}
+            {summary === undefined ? <LoanObligationAgendaPanel selectedLoanId={selectedLoanId} onSelectLoan={(id, dates) => updateSelection(maturityFilter, id, dates)} /> : null}
+
             <DenseDataTable
               columns={loanColumns}
               rows={filteredRows}
@@ -246,7 +253,7 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             />
             {maturityFilter ? <p className="text-xs text-muted-foreground">Showing {filteredRows.length} of {view.rows.length} loaded facilities.</p> : null}
             {selectedLoanId && !filteredRows.some((row) => row.loanId === selectedLoanId) ? <p className="text-xs text-warning" role="status">The selected facility is outside the maturity filter or unavailable; its selection is retained.</p> : null}
-            <LoanScenarioSection loanId={selectedLoanId} onSelect={(id) => updateSelection(maturityFilter, id)} loans={view.rows.map((row) => ({ loanId: row.loanId, facilityName: row.facilityName }))} />
+            <LoanScenarioSection agendaWindow={agendaWindow} loanId={selectedLoanId} onSelect={(id) => updateSelection(maturityFilter, id)} loans={view.rows.map((row) => ({ loanId: row.loanId, facilityName: row.facilityName }))} />
             {summary === undefined ? <LoanIndexFixingSection /> : null}
           </>
         ) : null}
@@ -273,7 +280,7 @@ function HypotheticalArrangementSection() {
  * Due obligations and cash-flow scenarios for one facility. The loan is chosen explicitly; the
  * obligation view only reads retained records, and nothing is projected until the operator asks.
  */
-function LoanScenarioSection({ loans, loanId, onSelect }: { loans: Array<{ loanId: string; facilityName: string }>; loanId: string; onSelect: (id: string) => void }) {
+function LoanScenarioSection({ loans, loanId, onSelect, agendaWindow }: { agendaWindow?: { asOf: string; horizonDays: number }; loans: Array<{ loanId: string; facilityName: string }>; loanId: string; onSelect: (id: string) => void }) {
   const selected = loans.find((loan) => loan.loanId === loanId) ?? null;
   if (loans.length === 0) return null;
   // A facility is chosen by name. The loan identifier is appended only when two facilities share
@@ -296,7 +303,7 @@ function LoanScenarioSection({ loans, loanId, onSelect }: { loans: Array<{ loanI
           {loans.map((loan) => <option key={loan.loanId} value={loan.loanId} title={loan.loanId}>{optionLabel(loan)}</option>)}
         </Select>
       </label>
-      {selected ? <LoanObligationsPanel key={selected.loanId} loanId={selected.loanId} facilityName={selected.facilityName} /> : null}
+      {selected ? <LoanObligationsPanel key={`${selected.loanId}/${agendaWindow?.asOf}/${agendaWindow?.horizonDays}`} agendaWindow={agendaWindow} loanId={selected.loanId} facilityName={selected.facilityName} /> : null}
       {selected ? <ContractualCashFlowWorkbench subjectKind="Loan" subjectId={selected.loanId} subjectLabel={selected.facilityName} /> : null}
     </div>
   );

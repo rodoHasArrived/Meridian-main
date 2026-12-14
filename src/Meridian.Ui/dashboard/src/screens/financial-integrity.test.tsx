@@ -9,8 +9,6 @@ import { mixedCurrencyAccounts, mixedCurrencyTotals } from "@/test/financial-int
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { installScenario } from "@/test/scenarios";
 
-// Task 0.01 captures known defects. Remove each .fails when its numbered fix lands.
-// Keep setup, API calls and rendering outside expected failures so unrelated errors fail the suite.
 describe("0.03 · Exposure across two large positions", () => {
   let headline: string | null;
   beforeAll(async () => {
@@ -87,15 +85,16 @@ describe("0.05–0.06 · Retained backtest with return only, chart inputs empty"
     expect(state.runTable.rows[0].strategyName).toBe("Carry");
   });
 
-  it.fails("keeps return out of monetary P&L in the row and its accessible name", () => {
+  it("keeps return out of monetary P&L in the row and its accessible name", () => {
     const row = state.runTable.rows[0];
-    expect([row.pnlText, row.rowAriaLabel]).toEqual([
-      expect.not.stringContaining("%"), expect.not.stringMatching(/P&L [^,]*%/)
-    ]);
+    expect(row).toMatchObject({ pnlText: "Not available", returnText: "+5.00%", sharpeText: "Not available" });
+    expect(row.rowAriaLabel).toContain("P&L Not available");
+    expect(row.rowAriaLabel).toContain("+5.00%");
+    expect(row.rowAriaLabel).not.toMatch(/P&L [^,]*%/);
   });
 
   it("introduces no samples or histogram bars", () => {
-    expect([state.plotTool.workspace.points, state.plotTool.statistics.distributionBars]).toEqual([[], []]);
+    expect([state.plotTool.statistics.sampleTable.rows, state.plotTool.statistics.distributionBars]).toEqual([[], []]);
   });
 });
 

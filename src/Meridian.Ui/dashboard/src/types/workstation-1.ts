@@ -854,6 +854,9 @@ export interface StrategyRunRecord {
   totalReturn?: number | null;
   finalEquity?: number | null;
   biasDisclosure?: import("./workstation-6").BiasDisclosure | null;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 // --- Promotion workflow types ---

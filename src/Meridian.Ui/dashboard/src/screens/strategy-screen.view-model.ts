@@ -1,3 +1,4 @@
+import { compareExactDecimals, retainedSharpe, runMoney, runReturn, strategyPerformance } from "@/lib/strategy-performance";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isApiError } from "@/lib/api-errors";
 import * as workstationApi from "@/lib/api";
@@ -10,10 +11,7 @@ import {
   formatOptionalNotes,
   formatPromotionState,
   formatText,
-  STRATEGY_SIGNED_RETURN,
-  isLiveAdjacentMode,
-  parseDecimalToken,
-  parsePercentToken
+  isLiveAdjacentMode
 } from "@/screens/strategy-screen.formatters";
 import { buildPositionDiffDetail, formatPositionEvidence, formatPositionQuantity } from "./strategy-screen.position-evidence";
 export { formatPositionObservation } from "./strategy-screen.position-evidence";
@@ -38,15 +36,12 @@ import type {
   RunComparisonRow,
   RunDiff
 } from "@/types";
-import { formatCount as formatCountValue, formatDecimal, formatNumber, formatRatioAsPercent as formatRatioAsPercentValue, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
+import { formatCount as formatCountValue, formatNumber, formatRatioAsPercent as formatRatioAsPercentValue, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 import { buildStrategyEquityPathCompareItem, defaultGetRunEquityCurve } from "@/screens/strategy-screen.equity-paths.view-model";
 import {
   buildRunComparisonOverlay, buildSelectionText, buildStrategyCommandStates, describeRunSelectionRefusal, RUN_COMPARE_MAX, toggleRunSelection,
   type RunCurveInput
 } from "@/screens/strategy-screen.comparison.view-model";
-
-/** Badge text of the analytics panel when no analytics source is connected. */
-export const PLOT_TOOL_NOT_CONNECTED_LABEL = "Not connected";
 
 export type StrategyCommand = "compare" | "diff" | "history";
 export type StrategyPlotToolView = "workspace" | "statistics";
@@ -246,6 +241,7 @@ export interface StrategyRunTableRow {
   modeLabel: string;
   statusText: string;
   pnlText: string;
+  returnText: string;
   sharpeText: string;
   lastUpdatedText: string;
   selectedForComparison: boolean;
@@ -349,6 +345,7 @@ export interface StrategyComparisonTableRow {
   maxDrawdownText: string;
   maxDrawdownTone: StrategyComparisonValueTone;
   sharpeRatioText: string;
+  sharpeMethodology?: string;
   fillCountText: string;
   promotionStateText: string;
   evidenceText: string;
@@ -506,14 +503,13 @@ export interface StrategyPromotionHistoryDetailState {
 }
 
 export interface StrategyPlotToolState {
-  // placeholder-vocabulary-ignore: shares the server analytics evidence status enum.
-  analyticsEvidenceStatus?: "Retained" | "Illustrative" | "Unavailable" | "Unverified";
+  analyticsEvidenceStatus: NonNullable<StrategyPlotToolPayload["analyticsEvidenceStatus"]>;
   studies: StrategyPlotStudyItem[];
   workspace: StrategyPlotWorkspaceState;
   statistics: StrategyPlotStatisticsState;
 }
 
-export interface StrategyPlotStudyItem {
+interface PlotStudy {
   id: string;
   title: string;
   subtitle: string;
@@ -523,6 +519,9 @@ export interface StrategyPlotStudyItem {
   metricText: string;
   noteText: string;
   isActive: boolean;
+}
+
+export interface StrategyPlotStudyItem extends PlotStudy {
   detailPanelId: string;
   detailExpanded: boolean;
   ariaLabel: string;
@@ -543,33 +542,9 @@ export interface StrategyPlotStudyDetailState {
 }
 
 export interface StrategyPlotWorkspaceState {
-  eyebrow: string;
-  title: string;
-  description: string;
   statusBadgeLabel: string;
   statusBadgeVariant: StrategyComparisonBadgeVariant;
-  expression: string;
-  notebookToolbarAriaLabel: string;
   notebookToolbarItems: StrategyToolbarItem[];
-  studyTableEmptyText: string;
-  studyTableCaption: string;
-  selectedStudyEmptyText: string;
-  toolbarPills: string[];
-  metaItems: string[];
-  xAxisLabel: string;
-  yAxisLabel: string;
-  xTicks: StrategyPlotAxisTick[];
-  yTicks: StrategyPlotAxisTick[];
-  points: StrategyPlotScatterPoint[];
-  scatterChart: StrategyPlotScatterChartState;
-  studySummary: StrategyPlotWorkspaceField[];
-  legendItems: StrategyPlotLegendItem[];
-  focusPoint: StrategyPlotFocusPointState;
-  signalCards: StrategyPlotSignalCard[];
-  consoleTitle: string;
-  consoleBody: string;
-  overlayTitle: string;
-  overlayItems: string[];
 }
 
 export interface StrategyToolbarItem {
@@ -580,137 +555,13 @@ export interface StrategyToolbarItem {
 }
 
 export interface StrategyPlotStatisticsState {
-  eyebrow: string;
-  title: string;
-  description: string;
   summaryTiles: StrategyPlotSummaryTile[];
   distributionBars: number[];
-  distributionChart: StrategyPlotDistributionChartState;
   distributionSummary: string;
   distributionFootnote: string;
-  moments: StrategyPlotMomentRow[];
   momentsTable: StrategyResultTableState<StrategyPlotMomentRow>;
-  regression: StrategyPlotRegressionState;
-  sampleRows: StrategyPlotSampleRow[];
+  regression: StrategyPlotRegressionState | null;
   sampleTable: StrategyResultTableState<StrategyPlotSampleRow>;
-}
-
-export interface StrategyPlotAxisTick {
-  value: number;
-  label: string;
-}
-
-export interface StrategyPlotScatterPoint {
-  x: number;
-  y: number;
-  emphasis: boolean;
-}
-
-export interface StrategyPlotScatterChartState {
-  ariaLabel: string;
-  titleId: string;
-  descriptionId: string;
-  title: string;
-  description: string;
-  viewBox: string;
-  gridLines: StrategyPlotChartLine[];
-  xTicks: StrategyPlotAxisTick[];
-  yTicks: StrategyPlotAxisTick[];
-  xAxisLabel: string;
-  yAxisLabel: string;
-  trendLine: StrategyPlotTrendLineState;
-  points: StrategyPlotScatterPointMark[];
-  marker: StrategyPlotMarkerState;
-}
-
-export interface StrategyPlotChartLine {
-  id: string;
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  stroke: string;
-  strokeWidth: number;
-  opacity?: number;
-  strokeDasharray?: string;
-}
-
-export interface StrategyPlotTrendLineState {
-  points: string;
-  stroke: string;
-  strokeWidth: number;
-  strokeDasharray: string;
-}
-
-export interface StrategyPlotScatterPointMark {
-  id: string;
-  x: number;
-  y: number;
-  radius: number;
-  fill: string;
-  fillOpacity: number;
-  ariaLabel: string;
-}
-
-export interface StrategyPlotMarkerState {
-  x: number;
-  y: number;
-  radius: number;
-  fill: string;
-  stroke: string;
-  strokeWidth: number;
-  labelX: number;
-  labelY: number;
-  labelTextX: number;
-  labelTextY: number;
-  labelWidth: number;
-  labelHeight: number;
-  labelRadius: number;
-  labelFill: string;
-  labelStroke: string;
-  labelText: string;
-  verticalGuide: StrategyPlotChartLine;
-  horizontalGuide: StrategyPlotChartLine;
-}
-
-export interface StrategyPlotDistributionChartState {
-  ariaLabel: string;
-  bars: StrategyPlotDistributionBar[];
-}
-
-export interface StrategyPlotDistributionBar {
-  id: string;
-  heightPercent: number;
-  tone: "selected" | "base";
-  ariaLabel: string;
-}
-
-export interface StrategyPlotWorkspaceField {
-  id: string;
-  label: string;
-  value: string;
-}
-
-export interface StrategyPlotLegendItem {
-  id: string;
-  label: string;
-  detail: string;
-  tone: "history" | "current" | "trend" | "muted";
-}
-
-export interface StrategyPlotFocusPointState {
-  label: string;
-  xValueText: string;
-  yValueText: string;
-  detail: string;
-}
-
-export interface StrategyPlotSignalCard {
-  id: string;
-  label: string;
-  value: string;
-  detail: string;
-  tone: "default" | "success" | "warning" | "danger";
 }
 
 export interface StrategyPlotSummaryTile {
@@ -757,13 +608,23 @@ export function useStrategyRunLibraryViewModel(
   data: StrategyWorkspaceResponse | null,
   services: StrategyRunLibraryServices = defaultStrategyServices
 ) {
-  const [selectedRun, setSelectedRun] = useState<StrategyRunRecord | null>(null);
-  const [selectedReviewPacket, setSelectedReviewPacket] = useState<StrategyRunReviewPacket | null>(null);
+  const [selection, setSelection] = useState<{ id: string; accountId?: string } | null>(null);
+  const selectedRun = data?.runs.find(run => run.id === selection?.id) ?? null;
+  // A refresh can revise metrics or revoke a run while its review dialog is open.
+  // Scope both the packet and its pending request to this exact library record.
+  const [review, setReview] = useState<{
+    selection: NonNullable<typeof selection>;
+    run: StrategyRunRecord;
+    packet: StrategyRunReviewPacket | null;
+  } | null>(null);
+  const currentReview = review && review.selection === selection && review.run === selectedRun ? review : null;
+  const selectedReviewPacket = currentReview?.packet ?? null;
+  const selectedRunEvidenceStatus: StrategyRunEvidenceLoadStatus = !selectedRun
+    ? "idle" : !currentReview ? "loading" : selectedReviewPacket ? "ready" : "unavailable";
   const selectedRunEvidenceLoop = selectedReviewPacket?.run.evidenceLoop;
   const selectedRunReplayProvenance = selectedReviewPacket?.run.replayProvenance;
   const selectedRunExecutionAssumptions = selectedReviewPacket?.run.executionAssumptions;
   const selectedRunAcceptanceChecklist = selectedReviewPacket?.run.acceptanceChecklist ?? undefined;
-  const [selectedRunEvidenceStatus, setSelectedRunEvidenceStatus] = useState<StrategyRunEvidenceLoadStatus>("idle");
   const [inspectedRunId, setInspectedRunId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   // Why the last run was not added to the comparison (the selection is full), until it changes.
@@ -794,7 +655,6 @@ export function useStrategyRunLibraryViewModel(
   const comparisonReads = useRef<AbortController | null>(null);
   const promotionRequestId = useRef(0);
   const promotionApprovalInFlightRef = useRef(false);
-  const reviewPacketRequestId = useRef(0);
 
   const metrics = useMemo(() => data?.metrics ?? [], [data?.metrics]);
   // Stable while the payload is unchanged, so the callbacks that read it are not rebuilt each render.
@@ -922,44 +782,35 @@ export function useStrategyRunLibraryViewModel(
   }, [resetSelectionState]);
 
   useEffect(() => {
-    if (selectedIds.length >= 2 && selectedIds.some((id) => !runs.some((run) => run.id === id))) {
+    if (selectedIds.some((id) => !runs.some((run) => run.id === id))) {
       clearRunSelection();
       setSelectionNotice("A selected run left the current library. Select runs again to compare.");
     }
   }, [runs, selectedIds, clearRunSelection]);
 
+  useEffect(() => {
+    if (!selection || !selectedRun) {
+      setSelection(null);
+      setReview(null);
+      return;
+    }
+    let current = true;
+    const { id, accountId } = selection;
+    const read = accountId ? services.getRunReviewPacket(id, accountId) : services.getRunReviewPacket(id);
+    void read.then(packet => {
+      if (!current) return;
+      const matches = packet.runId === id && packet.run.summary.runId === id
+        && (!accountId || packet.run.summary.fundAccountId?.toLowerCase() === accountId.toLowerCase());
+      setReview({ selection, run: selectedRun, packet: matches ? packet : null });
+    }).catch(() => {
+      if (current) setReview({ selection, run: selectedRun, packet: null });
+    });
+    return () => { current = false; };
+  }, [selection, selectedRun, services]);
+
   const openRunDetail = useCallback((run: StrategyRunRecord, evidenceAccountId?: string) => {
-    const requestId = reviewPacketRequestId.current + 1;
-    reviewPacketRequestId.current = requestId;
-    setSelectedRun(run);
-    setSelectedReviewPacket(null);
-    setSelectedRunEvidenceStatus("loading");
-
-    const read = evidenceAccountId
-      ? services.getRunReviewPacket(run.id, evidenceAccountId)
-      : services.getRunReviewPacket(run.id);
-    void read
-      .then((packet) => {
-        if (reviewPacketRequestId.current !== requestId) {
-          return;
-        }
-
-        if (packet.runId !== run.id || packet.run.summary.runId !== run.id) {
-          setSelectedRunEvidenceStatus("unavailable");
-          return;
-        }
-        setSelectedReviewPacket(packet);
-        setSelectedRunEvidenceStatus("ready");
-      })
-      .catch(() => {
-        if (reviewPacketRequestId.current !== requestId) {
-          return;
-        }
-
-        setSelectedReviewPacket(null);
-        setSelectedRunEvidenceStatus("unavailable");
-      });
-  }, [services]);
+    setSelection({ id: run.id, accountId: evidenceAccountId });
+  }, []);
 
   const selectRunDetail = useCallback((runId: string) => {
     setInspectedRunId(runId);
@@ -973,10 +824,8 @@ export function useStrategyRunLibraryViewModel(
   }, [openRunDetail, runs]);
 
   const closeRunDetail = useCallback(() => {
-    reviewPacketRequestId.current += 1;
-    setSelectedRun(null);
-    setSelectedReviewPacket(null);
-    setSelectedRunEvidenceStatus("idle");
+    setSelection(null);
+    setReview(null);
   }, []);
 
   const closeRunDetailForKey = useCallback((key: string) => {
@@ -1094,6 +943,9 @@ export function useStrategyRunLibraryViewModel(
         return;
       }
 
+      if (result.baseRunId !== requestedRunIds[0] || result.targetRunId !== requestedRunIds[1]) {
+        throw new Error("Run difference does not match the selected base and target. Refresh and select the pair again.");
+      }
       setRunDiff(result);
       setRunDiffLoaded(true);
     } catch (err) {
@@ -1125,6 +977,7 @@ export function useStrategyRunLibraryViewModel(
         return;
       }
 
+      if (result.runId !== run.id) throw new Error("The evaluation does not match the selected run. Evaluate it again.");
       setPromotionEval(result);
       setPromoteState("evaluated");
     } catch (err) {
@@ -1143,7 +996,7 @@ export function useStrategyRunLibraryViewModel(
     }
 
     const run = state.selectedRuns[0];
-    if (!run || !promotionEval?.isEligible) return;
+    if (!run || !promotionEval?.isEligible || promotionEval.runId !== run.id) return;
     if (!promotionAcknowledged) {
       setPromoteError("Acknowledge the canonical checklist and retained source evidence before approving Paper promotion.");
       return;
@@ -1346,22 +1199,8 @@ export function buildStrategyRunLibraryState({
     ? promotionHistory.find((record) => record.promotionId === resolvedPromotionHistoryId) ?? null
     : null;
   const promotionHistoryTable = buildPromotionHistoryTable(promotionHistory, resolvedPromotionHistoryId);
-  const basePlotTool = buildPlotToolStateFromApiOrFallback(plotToolFromApi);
-  const resolvedPlotStudyId = resolveSelectedPlotStudyId(basePlotTool.studies, selectedPlotStudyId);
-  const plotTool: StrategyPlotToolState = {
-    ...basePlotTool,
-    workspace: {
-      ...basePlotTool.workspace,
-      notebookToolbarAriaLabel: "Strategy notebook filters",
-      notebookToolbarItems: buildPlotNotebookToolbarItems(basePlotTool.studies, resolvedPlotStudyId),
-      studyTableEmptyText: basePlotTool.studies.length > 0
-        ? "No retained PlotTool studies are available."
-        : basePlotTool.workspace.studyTableEmptyText,
-      studyTableCaption: "Retained strategy notebooks aligned to the active PlotTool workspace. Select a row to inspect the notebook detail.",
-      selectedStudyEmptyText: "No PlotTool study is selected."
-    },
-    studies: buildPlotStudyRows(basePlotTool.studies, resolvedPlotStudyId)
-  };
+  const plotTool = buildPlotToolState(plotToolFromApi, selectedPlotStudyId);
+  const resolvedPlotStudyId = plotTool.studies.find((study) => study.detailExpanded)?.id ?? null;
   const selectedPlotStudy = resolvedPlotStudyId
     ? plotTool.studies.find((study) => study.id === resolvedPlotStudyId) ?? null
     : null;
@@ -1788,6 +1627,7 @@ export function buildRunTable(
       const modeLabel = formatText(run.mode).toUpperCase();
       const statusText = formatText(run.status);
       const selectedForComparison = selectedIds.includes(run.id);
+      const performance = strategyPerformance(run);
       const runLabel = (nameCounts.get(strategyName) ?? 0) > 1 ? `${strategyName} (${run.id})` : strategyName;
       const detailExpanded = run.id === inspectedRunId;
 
@@ -1799,13 +1639,14 @@ export function buildRunTable(
         modeBadgeVariant: modeBadgeVariantFor(run.mode),
         modeLabel,
         statusText,
-        pnlText: formatText(run.pnl),
-        sharpeText: formatText(run.sharpe),
+        pnlText: performance.pnl,
+        returnText: performance.totalReturn,
+        sharpeText: performance.sharpe,
         lastUpdatedText: formatText(run.lastUpdated),
         selectedForComparison,
         detailPanelId,
         detailExpanded,
-        rowAriaLabel: `${strategyName}: ${statusText}, ${modeLabel}, P&L ${formatText(run.pnl)}, Sharpe ${formatText(run.sharpe)}.`,
+        rowAriaLabel: `${strategyName}: ${statusText}, ${modeLabel}, P&L ${performance.pnl}, Return ${performance.totalReturn}, Sharpe ${performance.sharpe}.`,
         rowSelectAriaLabel: `Inspect ${runLabel} run detail`,
         selectAriaLabel: `${selectedForComparison ? "Remove" : "Select"} ${runLabel} for compare and diff`,
         openDetailLabel: `Open ${strategyName} run detail`,
@@ -1818,398 +1659,94 @@ export function buildRunTable(
   };
 }
 
-function buildPlotToolStateFromApiOrFallback(
-  plotToolFromApi: StrategyPlotToolPayload | null | undefined
+// PlotTool has one observation sheet for its active study. A different notebook can
+// still be inspected, but must never inherit that sheet or any statistics from it.
+export function buildPlotToolState(
+  payload: StrategyPlotToolPayload | null,
+  selectedStudyId: string | null = null
 ): StrategyPlotToolState {
-  if (plotToolFromApi?.workspace && plotToolFromApi.statistics) {
-    const workspace = plotToolFromApi.workspace as StrategyPlotWorkspaceState;
-    const statistics = plotToolFromApi.statistics as StrategyPlotStatisticsState;
-    const status = plotToolFromApi.analyticsEvidenceStatus;
-    if (status !== "Retained" && status !== "Illustrative") {
-      const empty = buildEmptyPlotToolState();
-      const detail = "No retained statistical observations are connected. Run metadata does not establish a scatter history, distribution or regression.";
-      return {
-        ...empty,
-        // placeholder-vocabulary-ignore: server analytics evidence status enum.
-        analyticsEvidenceStatus: status === "Unavailable" ? "Unavailable" : "Unverified",
-        studies: Array.isArray(plotToolFromApi.studies) ? plotToolFromApi.studies as StrategyPlotStudyItem[] : [],
-        workspace: { ...empty.workspace, title: "Statistical observations unavailable", description: detail,
-          studyTableEmptyText: detail, statusBadgeLabel: "Analytics unavailable", metaItems: ["Statistical evidence unavailable"] },
-        statistics: { ...empty.statistics, title: "Statistical evidence unavailable", description: detail }
-      };
-    }
-
-    return {
-      analyticsEvidenceStatus: status,
-      studies: (plotToolFromApi.studies as StrategyPlotStudyItem[]) ?? [],
-      workspace: ensurePlotToolWorkspaceChartState(workspace),
-      statistics: ensurePlotToolStatisticsChartState(statistics)
-    };
-  }
-
-  return buildEmptyPlotToolState();
-}
-
-function buildEmptyPlotToolState(): StrategyPlotToolState {
-  const xAxisLabel = "Spread";
-  const yAxisLabel = "Implied volatility";
-  const focusPoint: StrategyPlotFocusPointState = {
-    label: "No marker",
-    xValueText: "N/A",
-    yValueText: "N/A",
-    detail: "Connect strategy analytics before inspecting scatter observations."
-  };
-
-  return {
-    analyticsEvidenceStatus: "Unavailable", // placeholder-vocabulary-ignore: server analytics evidence status enum.
-    studies: [],
-    workspace: {
-      eyebrow: "Strategy · Analytics",
-      title: "Strategy analytics not connected",
-      description: "Connect a strategy analytics source to inspect notebooks, scatter analysis, or statistics.",
-      statusBadgeLabel: PLOT_TOOL_NOT_CONNECTED_LABEL,
-      statusBadgeVariant: "outline",
-      expression: "Strategy analytics not connected",
-      toolbarPills: ["No catalog", "No samples", "No overlay", "No diff"],
-      notebookToolbarAriaLabel: "Strategy notebook filters",
-      notebookToolbarItems: [],
-      studyTableEmptyText: "No retained PlotTool studies are available. Connect an approved PlotTool catalog before selecting notebooks.",
-      studyTableCaption: "PlotTool notebooks are available after the Strategy endpoint returns retained studies.",
-      selectedStudyEmptyText: "No PlotTool study is selected.",
-      metaItems: ["Catalog not connected", "0 obs"],
-      xAxisLabel,
-      yAxisLabel,
-      xTicks: [],
-      yTicks: [],
-      points: [],
-      scatterChart: buildPlotToolScatterChartState({
-        points: [],
-        xTicks: [],
-        yTicks: [],
-        xAxisLabel,
-        yAxisLabel,
-        markerPoint: { x: 0, y: 0, emphasis: false },
-        focusPoint,
-        chartStudyLabel: "Unconnected PlotTool"
-      }),
-      studySummary: [
-        { id: "source", label: "Source", value: "Not connected" },
-        { id: "catalog", label: "Formula catalog", value: VALUE_STATE_LABELS.unavailable },
-        { id: "samples", label: "Samples", value: "0" }
-      ],
-      legendItems: [
-        { id: "history", label: "History", detail: "No observations", tone: "muted" },
-        { id: "current", label: "Current", detail: "No marker", tone: "muted" },
-        { id: "trend", label: "OLS fit", detail: VALUE_STATE_LABELS.unavailable, tone: "muted" }
-      ],
-      focusPoint,
-      signalCards: [
-        {
-          id: "connection",
-          label: "Connection",
-          value: VALUE_STATE_LABELS.unavailable,
-          detail: "Strategy analytics have not returned any data.",
-          tone: "warning"
-        }
-      ],
-      consoleTitle: "Expression editor unavailable",
-      consoleBody: "Connect an approved formula catalog before authoring or previewing PlotTool expressions here.",
-      overlayTitle: "Meridian overlays",
-      overlayItems: [
-        "Notebook coverage: no retained PlotTool studies.",
-        "Evidence status: unavailable until strategy analytics are connected.",
-        "Diff status: unavailable until strategy analytics are connected."
-      ]
-    },
-    statistics: {
-      eyebrow: "Statistics view",
-      title: "PlotTool statistics not connected",
-      description: "No PlotTool distribution, regression, or observation sheet is available from the Strategy endpoint.",
-      summaryTiles: [],
-      distributionBars: [],
-      distributionChart: buildPlotToolDistributionChartState([]),
-      distributionSummary: "Connect strategy analytics before reviewing residual distributions.",
-      distributionFootnote: "No latest observation is available.",
-      moments: [],
-      momentsTable: buildPlotToolMomentsTable([]),
-      regression: {
-        equation: VALUE_STATE_LABELS.unavailable,
-        detailItems: ["Connect strategy analytics before reviewing regression output."]
-      },
-      sampleRows: [],
-      sampleTable: buildPlotToolSampleTable([])
-    }
-  };
-}
-
-export function buildPlotToolState({
-  metrics,
-  runs,
-  selectedRuns,
-  comparison,
-  runDiff
-}: {
-  metrics: MetricSnapshot[];
-  runs: StrategyRunRecord[];
-  selectedRuns: StrategyRunRecord[];
-  comparison: RunComparisonRow[];
-  runDiff: RunDiff | null;
-}): StrategyPlotToolState {
-  const activeRun = selectedRuns[0] ?? runs[0] ?? null;
-  const companionRun = selectedRuns[1] ?? runs[1] ?? null;
-  const studyName = formatText(activeRun?.strategyName ?? "Meridian PlotTool");
-  const companionName = companionRun ? formatText(companionRun.strategyName) : null;
-  const datasetName = formatText(activeRun?.dataset ?? "Cross-asset sandbox");
-  const windowName = formatText(activeRun?.window ?? "MAX");
-  const observationCount = 2184 + (runs.length * 9);
-  const correlation = 0.84;
-  const rSquared = 0.71;
-  const beta = 0.48;
-  const meanX = 66.84;
-  const meanY = 71.42;
-  // Run-linked metrics never fall back to invented literals: a missing value
-  // renders VALUE_STATE_LABELS.unavailable so the PlotTool never shows fabricated performance.
-  const parsedSharpe = parseDecimalToken(activeRun?.sharpe);
-  const parsedReturn = activeRun?.totalReturn ?? parsePercentToken(activeRun?.pnl);
-  const activeComparison = comparison.find((row) => row.runId === activeRun?.id);
-  const maxDrawdown = activeComparison?.maxDrawdown ?? null;
-  const netPnl = activeComparison ? activeComparison.netPnl : activeRun?.netPnl ?? null;
-  const queuedMetric = metrics.find((metric) => /queue/i.test(metric.label))?.value ?? `${runs.filter((run) => run.status === "Queued").length}`;
-  const reviewMetric = metrics.find((metric) => /review/i.test(metric.label))?.value ?? `${runs.filter((run) => /review/i.test(run.status)).length}`;
-  const promotionCue = formatPromotionState(activeRun?.promotionState ?? activeComparison?.promotionState ?? null);
-  const evidenceCue = activeComparison ? buildComparisonEvidenceText(activeComparison) : "Compare a pair to attach ledger and audit evidence.";
-  const diffCue = runDiff
-    ? !hasBothPortfolioSnapshots(runDiff)
-      ? `${runDiff.parameterChanges.length} parameter changes. Position comparison unavailable.`
-      : `${runDiff.parameterChanges.length} parameter changes and ${runDiff.addedPositions.length + runDiff.removedPositions.length + runDiff.modifiedPositions.length} position changes linked.${runDiff.unresolvedPositions?.length ? ` Unresolved symbol matches: ${runDiff.unresolvedPositions.length}.` : ""}`
-    : "Load a diff to attach position and parameter drift.";
-  const chartStudyLabel = companionName ? `${studyName} vs ${companionName}` : studyName;
-  const latestObservation = plotToolSampleRows[0];
-  const focusPoint = findLastPlotPoint(plotToolScatterPoints, (point) => point.emphasis) ?? plotToolScatterPoints[plotToolScatterPoints.length - 1];
-  const xAxisLabel = "Spread (bps)";
-  const yAxisLabel = "3m implied vol";
-  const focusPointState: StrategyPlotFocusPointState = {
-    label: "Current marker",
-    xValueText: latestObservation.spreadText,
-    yValueText: latestObservation.impliedVolText,
-    detail: `${latestObservation.signalText} · highlighted at ${formatText(activeRun?.lastUpdated ?? "2m ago")} · x ${focusPoint.x}, y ${focusPoint.y}`
-  };
-  const momentRows: StrategyPlotMomentRow[] = [
-    { id: "net-pnl", label: "Net P&L", value: formatRunAmount(netPnl, true), benchmark: "Run units" },
-    { id: "return", label: "Total return", value: formatRatioAsPercentValue(parsedReturn, STRATEGY_SIGNED_RETURN), benchmark: "Run linked" },
-    { id: "sharpe", label: "Sharpe ratio", value: formatNullableNumber(parsedSharpe, 3), benchmark: "Operator review" },
-    { id: "drawdown", label: "Max drawdown", value: formatRunAmount(maxDrawdown), benchmark: "Run units" },
-    { id: "promotion", label: "Promotion state", value: promotionCue, benchmark: "Strategy status" },
-    { id: "evidence", label: "Evidence pack", value: evidenceCue, benchmark: "Ledger / audit" }
-  ];
-  const sampleRows = plotToolSampleRows;
-  const studyRows: StrategyPlotStudyItem[] = runs.map((run, index) => ({
-    id: run.id,
-    title: formatText(run.strategyName),
-    subtitle: `${formatText(run.dataset)} · ${formatText(run.window)} · ${formatText(run.engine)}`,
-    statusText: formatText(run.status),
-    statusBadgeLabel: formatText(run.mode).toUpperCase(),
-    statusBadgeVariant: badgeVariantForMode(run.mode),
-    metricText: `${formatText(run.pnl)} · Sharpe ${formatText(run.sharpe)}`,
-    noteText: formatOptionalNotes(run.notes),
-    isActive: activeRun ? run.id === activeRun.id : index === 0,
-    detailPanelId: STRATEGY_PLOT_STUDY_DETAIL_PANEL_ID,
-    detailExpanded: false,
-    ariaLabel: `${formatText(run.strategyName)} PlotTool study. ${formatText(run.status)} ${formatText(run.mode)}. ${formatText(run.pnl)} and Sharpe ${formatText(run.sharpe)}.`,
-    rowSelectAriaLabel: `Inspect ${formatText(run.strategyName)} PlotTool study detail`
+  const status = payload?.analyticsEvidenceStatus;
+  const demo = status === "Illustrative" && import.meta.env.DEV && import.meta.env.VITE_MERIDIAN_DEV_MODE === "fixture-only";
+  const trusted = status === "Retained" || demo;
+  const catalog = readPlotRows(trusted ? payload?.studies : null,
+    ["id", "title", "subtitle", "statusText", "statusBadgeLabel", "metricText", "noteText"]);
+  const studies = catalog.map((study) => ({
+    ...study,
+    isActive: study.isActive === true,
+    statusBadgeVariant: badgeVariantForMode(study.statusBadgeLabel)
   }));
+  const selected = resolveSelectedPlotStudyId(studies, selectedStudyId);
+  const active = studies.filter((study) => study.isActive);
+  const scoped = active.length === 1 && active[0].id === selected;
+  const statistics = readPlotStatistics(scoped ? payload?.statistics : null);
+  const available = statistics.sampleTable.hasRows || statistics.distributionBars.length > 0;
+  // placeholder-vocabulary-ignore: server analytics evidence status enum.
+  const missingStatus = !payload || status === "Unavailable" || trusted ? "Unavailable" : "Unverified";
 
   return {
-    analyticsEvidenceStatus: "Illustrative",
-    studies: studyRows,
+    analyticsEvidenceStatus: demo ? "Illustrative" : available ? "Retained" : missingStatus,
+    studies: buildPlotStudyRows(studies, selected),
     workspace: {
-      eyebrow: "Strategy · PlotTool",
-      title: `${chartStudyLabel} workstation`,
-      description: "Meridian notebooks, evidence cues, and factor scatter analysis folded into the Strategy route.",
-      statusBadgeLabel: formatText(activeRun?.mode ?? "Strategy").toUpperCase(),
-      statusBadgeVariant: badgeVariantForMode(activeRun?.mode ?? "Strategy"),
-      expression: buildPlotExpression(activeRun, companionRun),
-      toolbarPills: [
-        windowName,
-        `Daily (${windowName})`,
-        companionName ? "Pair overlay" : "Single study",
-        runDiff ? "Diff linked" : "0d lag"
-      ],
-      notebookToolbarAriaLabel: "Strategy notebook filters",
-      notebookToolbarItems: buildPlotNotebookToolbarItems(studyRows, activeRun?.id ?? runs[0]?.id ?? null),
-      studyTableEmptyText: "No retained PlotTool studies are available.",
-      studyTableCaption: "Retained strategy notebooks aligned to the active PlotTool workspace. Select a row to inspect the notebook detail.",
-      selectedStudyEmptyText: "No PlotTool study is selected.",
-      metaItems: [
-        datasetName,
-        `${formatCountValue(observationCount)} obs`,
-        `β ${formatDecimal(beta, 2)}`,
-        `R² ${formatDecimal(rSquared, 2)}`,
-        `ρ ${formatDecimal(correlation, 2)}`
-      ],
-      xAxisLabel,
-      yAxisLabel,
-      xTicks: plotToolXTicks,
-      yTicks: plotToolYTicks,
-      points: plotToolScatterPoints,
-      scatterChart: buildPlotToolScatterChartState({
-        points: plotToolScatterPoints,
-        illustrative: true,
-        xTicks: plotToolXTicks,
-        yTicks: plotToolYTicks,
-        xAxisLabel,
-        yAxisLabel,
-        markerPoint: focusPoint,
-        focusPoint: focusPointState,
-        chartStudyLabel
-      }),
-      studySummary: [
-        { id: "primary", label: "Primary notebook", value: studyName },
-        { id: "companion", label: "Pair target", value: companionName ?? "Select a second run" },
-        { id: "promotion", label: "Promotion status", value: promotionCue },
-        { id: "evidence", label: "Evidence pack", value: evidenceCue },
-        { id: "diff", label: "Diff status", value: diffCue },
-        { id: "refresh", label: "Last refresh", value: formatText(activeRun?.lastUpdated ?? latestObservation.timestamp) }
-      ],
-      legendItems: [
-        { id: "history", label: "History", detail: `${formatCountValue(observationCount)} observations`, tone: "history" },
-        { id: "current", label: "Current", detail: `${latestObservation.spreadText} / ${latestObservation.impliedVolText}`, tone: "current" },
-        { id: "trend", label: "OLS fit", detail: "y = 0.48x + 39.31", tone: "trend" },
-        { id: "refresh", label: "Refresh", detail: formatText(activeRun?.lastUpdated ?? "2m ago"), tone: "muted" }
-      ],
-      focusPoint: focusPointState,
-      signalCards: [
-        {
-          id: "correlation",
-          label: "Correlation",
-          value: formatDecimal(correlation, 2),
-          detail: `${studyName} paired with ${datasetName}`,
-          tone: "success"
-        },
-        {
-          id: "regression",
-          label: "Regression beta",
-          value: formatDecimal(beta, 2),
-          detail: "OLS slope on the active notebook",
-          tone: "default"
-        },
-        {
-          id: "queued",
-          label: "Queued studies",
-          value: queuedMetric,
-          detail: "Run-library backlog still attached to Strategy",
-          tone: Number.parseInt(queuedMetric, 10) > 0 ? "warning" : "default"
-        },
-        {
-          id: "review",
-          label: "Review queue",
-          value: reviewMetric,
-          detail: isUnavailableLabel(promotionCue) ? "Promotion status pending." : promotionCue,
-          tone: reviewMetric === "0" ? "success" : "warning"
-        }
-      ],
-      consoleTitle: "Expression editor",
-      consoleBody: companionName
-        ? `Meridian is staging ${chartStudyLabel} for comparison. Pair evidence, diff results, and promotion status stay aligned with the selected run pair.`
-        : "Select a second run to promote this notebook into pair analysis. Strategy keeps compare, diff, and promotion evidence attached to the PlotTool console.",
-      overlayTitle: "Meridian overlays",
-      overlayItems: [
-        `Notebook coverage: ${runs.length} retained ${runs.length === 1 ? "study" : "studies"} in Strategy.`,
-        `Evidence status: ${evidenceCue}`,
-        `Diff status: ${diffCue}`
-      ]
+      statusBadgeLabel: demo ? "Simulated observations" : available ? "Retained analytics" : VALUE_STATE_LABELS.unavailable,
+      statusBadgeVariant: "outline",
+      notebookToolbarItems: buildPlotNotebookToolbarItems(studies, selected)
     },
-    statistics: {
-      eyebrow: "Statistics view",
-      title: `${chartStudyLabel} analysis`,
-      description: `${datasetName} · ${windowName} · refreshed ${formatText(activeRun?.lastUpdated ?? "2m ago")}`,
-      summaryTiles: [
-        {
-          id: "observations",
-          label: "N obs",
-          value: formatCountValue(observationCount),
-          detail: "99.7% complete",
-          tone: "default"
-        },
-        {
-          id: "mean-y",
-          label: "Mean (Y)",
-          value: formatDecimal(meanY, 2),
-          detail: "σ̂ ±18.30",
-          tone: "default"
-        },
-        {
-          id: "mean-x",
-          label: "Mean (X)",
-          value: formatDecimal(meanX, 2),
-          detail: "σ̂ ±32.41",
-          tone: "default"
-        },
-        {
-          id: "correlation",
-          label: "Correlation",
-          value: formatDecimal(correlation, 2),
-          detail: "Pearson ρ",
-          tone: "success"
-        },
-        {
-          id: "r-squared",
-          label: "R²",
-          value: formatDecimal(rSquared, 2),
-          detail: "OLS fit",
-          tone: "success"
-        },
-        {
-          id: "beta",
-          label: "β (slope)",
-          value: formatDecimal(beta, 2),
-          detail: "SE 0.014",
-          tone: "success"
-        },
-        {
-          id: "hit-rate",
-          label: "Hit rate",
-          value: "62.3%",
-          detail: "5d horizon",
-          tone: "success"
-        },
-        {
-          id: "sharpe",
-          label: "Sharpe (5d)",
-          value: formatNullableNumber(parsedSharpe, 2),
-          detail: "Run-linked",
-          tone: parsedSharpe === null ? "default" : parsedSharpe >= 1 ? "success" : "warning"
-        },
-        {
-          id: "drawdown",
-          label: "Max drawdown (run units)",
-          value: formatRunAmount(maxDrawdown),
-          detail: "Full run",
-          tone: "default"
-        }
-      ],
-      distributionBars: plotToolDistributionBars,
-      distributionChart: buildPlotToolDistributionChartState(plotToolDistributionBars),
-      distributionSummary: `${formatCountValue(observationCount)} samples centered on spread ${formatDecimal(meanX, 2)} and IV ${formatDecimal(meanY, 2)}.`,
-      distributionFootnote: `Latest observation ${latestObservation.timestamp} · ${latestObservation.signalText} · z-score ${latestObservation.zScoreText}.`,
-      moments: momentRows,
-      momentsTable: buildPlotToolMomentsTable(momentRows),
-      regression: {
-        equation: "y = 0.48x + 39.31",
-        detailItems: [
-          `${chartStudyLabel} stays inside Meridian's evidence-backed strategy workspace.`,
-          `Queued studies: ${queuedMetric} · Review required: ${reviewMetric}.`,
-          diffCue
-        ]
-      },
-      sampleRows,
-      sampleTable: buildPlotToolSampleTable(sampleRows)
-    }
+    statistics
   };
+}
+
+// Workspace.points only carries SVG positions. Neither position nor array order
+// identifies an observation. Only use the timed records on the source sheet.
+function readPlotStatistics(input: unknown): StrategyPlotStatisticsState {
+  const source = plotRecord(input);
+  const rows = readPlotRows(source.sampleRows, ["id", "timestamp", "spreadText", "impliedVolText", "zScoreText", "signalText"]);
+  const samples = rows.every((row) => !isUnavailableLabel(row.timestamp.trim()))
+    ? rows.map((row) => ({ ...row, tone: plotTone(row.tone) })) : [];
+  const bars = source.distributionBars;
+  const distributionBars = Array.isArray(bars) && bars.every((bar) => Number.isSafeInteger(bar) && bar >= 0) ? bars : [];
+  const regression = plotRecord(source.regression);
+  const hasSamples = samples.length > 0;
+  const hasDistribution = distributionBars.length > 0;
+  return {
+    summaryTiles: hasSamples
+      ? readPlotRows(source.summaryTiles, ["id", "label", "value", "detail"]).map((tile) => ({ ...tile, tone: plotTone(tile.tone) }))
+      : [],
+    distributionBars,
+    distributionSummary: hasDistribution && typeof source.distributionSummary === "string" ? source.distributionSummary : "",
+    distributionFootnote: hasDistribution && typeof source.distributionFootnote === "string" ? source.distributionFootnote : "",
+    momentsTable: buildPlotToolMomentsTable(hasSamples ? readPlotRows(source.moments, ["id", "label", "value", "benchmark"]) : []),
+    regression: hasSamples && typeof regression.equation === "string" && !isUnavailableLabel(regression.equation.trim())
+      ? { equation: regression.equation, detailItems: Array.isArray(regression.detailItems)
+        ? regression.detailItems.filter((item) => typeof item === "string") : [] }
+      : null,
+    sampleTable: buildPlotToolSampleTable(samples)
+  };
+}
+
+function plotRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+function plotTone(value: unknown): StrategyPlotSampleRow["tone"] {
+  return value === "success" || value === "danger" || value === "warning" ? value : "default";
+}
+
+// The API's study and statistics arrays are untyped on the browser boundary.
+// Reject an ambiguous set as a whole instead of claiming partial rows are complete.
+function readPlotRows<Key extends string>(input: unknown, fields: Key[]) {
+  if (!Array.isArray(input)) return [];
+  const ids = new Set<string>();
+  const rows = input.map(plotRecord);
+  const valid = rows.every((row): row is Record<string, unknown> & Record<Key, string> => {
+    if (typeof row.id !== "string" || !row.id.trim() || ids.has(row.id)) return false;
+    ids.add(row.id);
+    return fields.every((key) => typeof row[key] === "string");
+  });
+  return valid ? rows : [];
 }
 
 export function buildPlotStudyRows(
-  studies: StrategyPlotStudyItem[],
+  studies: PlotStudy[],
   selectedStudyId: string | null = resolveSelectedPlotStudyId(studies, null)
 ): StrategyPlotStudyItem[] {
   return studies.map((study) => {
@@ -2243,21 +1780,21 @@ export function buildPlotStudyDetail(study: StrategyPlotStudyItem): StrategyPlot
     eyebrow: "Selected notebook",
     title: study.title,
     subtitle: study.subtitle,
-    description: `${study.statusText} study retained in the PlotTool workstation. ${study.noteText}`,
+    description: `${study.statusText} study. ${study.noteText}`,
     statusLabel: study.statusBadgeLabel,
     statusVariant: study.statusBadgeVariant,
     fields: [
       { label: "Study ID", value: study.id },
       { label: "Status", value: study.statusText },
       { label: "Metric", value: study.metricText },
-      { label: "Notebook", value: study.isActive ? "Active PlotTool notebook" : "Retained notebook" },
+      { label: "Notebook", value: study.isActive ? "Active PlotTool notebook" : "Other notebook" },
       { label: "Operator note", value: study.noteText }
     ]
   };
 }
 
 export function buildPlotNotebookToolbarItems(
-  studies: StrategyPlotStudyItem[],
+  studies: PlotStudy[],
   selectedStudyId: string | null = resolveSelectedPlotStudyId(studies, null)
 ): StrategyToolbarItem[] {
   const selectedStudy = selectedStudyId
@@ -2265,22 +1802,22 @@ export function buildPlotNotebookToolbarItems(
     : null;
 
   return [
-    { id: "count", label: "Notebook set", value: `${studies.length} retained` },
+    { id: "count", label: "Notebook set", value: formatCountValue(studies.length) },
     { id: "selected", label: "Selected", value: selectedStudy ? formatText(selectedStudy.title) : "None", active: selectedStudy !== null },
     { id: "lane", label: "Workspace", value: "Strategy" }
   ];
 }
 
 function resolveSelectedPlotStudyId(
-  studies: StrategyPlotStudyItem[],
+  studies: PlotStudy[],
   selectedStudyId: string | null
 ): string | null {
   if (studies.length === 0) {
     return null;
   }
 
-  if (selectedStudyId && studies.some((study) => study.id === selectedStudyId)) {
-    return selectedStudyId;
+  if (selectedStudyId !== null) {
+    return studies.some((study) => study.id === selectedStudyId) ? selectedStudyId : null;
   }
 
   return studies.find((study) => study.isActive)?.id ?? studies[0].id;
@@ -2292,7 +1829,7 @@ export function buildPlotToolMomentsTable(
   return {
     rows: moments,
     hasRows: moments.length > 0,
-    caption: "PlotTool moments for the active strategy pair.",
+    caption: "PlotTool moments for the selected study.",
     emptyText: "No PlotTool moments are available for the active strategy context."
   };
 }
@@ -2334,10 +1871,10 @@ export function buildComparisonRow(
 ): StrategyComparisonTableRow {
   const modeText = titleCase(formatText(row.mode));
   const statusText = formatText(row.status);
-  const netPnlText = formatRunAmount(row.netPnl, true);
-  const totalReturnText = formatRatioAsPercentValue(row.totalReturn, STRATEGY_SIGNED_RETURN);
+  const { text: netPnlText, exact: pnl } = runMoney(row.netPnlValue);
+  const { text: totalReturnText, exact: ratio } = runReturn(row.totalReturnValue, row.totalReturn);
   const maxDrawdownText = formatRunAmount(row.maxDrawdown);
-  const sharpeRatioText = formatNullableNumber(row.sharpeRatio, 3);
+  const { sharpe: sharpeRatioText, sharpeMethodology } = retainedSharpe(row.sharpeRatio, row.sharpeMethodology);
   const fillCountText = Number.isFinite(row.fillCount) ? formatCountValue(row.fillCount) : VALUE_STATE_LABELS.unavailable;
   const promotionStateText = formatPromotionState(row.promotionState);
   const evidenceText = buildComparisonEvidenceText(row);
@@ -2353,12 +1890,13 @@ export function buildComparisonRow(
     statusText,
     statusBadgeVariant: badgeVariantForStatus(row.status),
     netPnlText,
-    netPnlTone: toneForSignedValue(row.netPnl),
+    netPnlTone: toneForExact(pnl),
     totalReturnText,
-    totalReturnTone: toneForSignedValue(row.totalReturn),
+    totalReturnTone: toneForExact(ratio, row.totalReturnValue === undefined ? row.totalReturn : null),
     maxDrawdownText,
     maxDrawdownTone: "muted",
     sharpeRatioText,
+    sharpeMethodology: sharpeMethodology ?? undefined,
     fillCountText,
     promotionStateText,
     evidenceText,
@@ -2367,7 +1905,7 @@ export function buildComparisonRow(
     detailPanelId,
     detailExpanded: selectedRunId === row.runId,
     rowSelectAriaLabel: `Inspect ${strategyName} comparison evidence`,
-    ariaLabel: `${strategyName}: ${statusText}; net P&L ${netPnlText}, max drawdown ${maxDrawdownText} in run units; return ${totalReturnText}; promotion ${promotionStateText}; ${evidenceText}. ${artifactCompletenessText}. ${warningText}.`
+    ariaLabel: `${strategyName}: ${statusText}; net P&L ${netPnlText}, max drawdown ${maxDrawdownText} in run units; return ${totalReturnText}; Sharpe ${sharpeRatioText}; promotion ${promotionStateText}; ${evidenceText}. ${artifactCompletenessText}. ${warningText}.`
   };
 }
 
@@ -2392,6 +1930,7 @@ export function buildComparisonDetail(
       { label: "Return", value: row.totalReturnText },
       { label: "Max drawdown (run units)", value: row.maxDrawdownText },
       { label: "Sharpe", value: row.sharpeRatioText },
+      ...(row.sharpeMethodology ? [{ label: "Sharpe method", value: row.sharpeMethodology }] : []),
       { label: "Fills", value: row.fillCountText },
       { label: "Promotion", value: row.promotionStateText },
       { label: "Evidence", value: row.evidenceText },
@@ -2550,8 +2089,8 @@ function formatRunAmount(value: number | null | undefined, signed = false): stri
 }
 
 function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
-  const netPnlValue = formatRunAmount(metrics.netPnlDelta, true);
-  const returnValue = formatRatioAsPercentValue(metrics.totalReturnDelta, STRATEGY_SIGNED_RETURN);
+  const { text: netPnlValue, exact: pnlDelta } = runMoney(metrics.netPnlDeltaValue, "NetPnlDelta");
+  const { text: returnValue, exact: returnDelta } = runReturn(metrics.totalReturnDeltaValue, metrics.totalReturnDelta, "TotalReturnDelta");
   const fillValue = formatCountValue(metrics.fillCountDelta, { signed: true, fallback: VALUE_STATE_LABELS.unavailable });
   const finalEquityValue = formatRunAmount(metrics.finalEquityDelta ?? null, true);
   const drawdownValue = formatRunAmount(metrics.maxDrawdownDelta ?? null, true);
@@ -2562,15 +2101,15 @@ function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
       id: "net-pnl-delta",
       label: "Net P&L delta",
       value: netPnlValue,
-      tone: toneForSignedValue(metrics.netPnlDelta),
-      ariaLabel: `Net P&L delta ${netPnlValue}. Base ${formatRunAmount(metrics.baseNetPnl)}. Target ${formatRunAmount(metrics.targetNetPnl)}.`
+      tone: toneForExact(pnlDelta),
+      ariaLabel: `Net P&L delta ${netPnlValue}. Base ${runMoney(metrics.baseNetPnlValue).text}. Target ${runMoney(metrics.targetNetPnlValue).text}.`
     },
     {
       id: "return-delta",
       label: "Return delta",
       value: returnValue,
-      tone: toneForSignedValue(metrics.totalReturnDelta),
-      ariaLabel: `Return delta ${returnValue}. Base ${formatRatioAsPercentValue(metrics.baseTotalReturn, STRATEGY_SIGNED_RETURN)}. Target ${formatRatioAsPercentValue(metrics.targetTotalReturn, STRATEGY_SIGNED_RETURN)}.`
+      tone: toneForExact(returnDelta, metrics.totalReturnDeltaValue === undefined ? metrics.totalReturnDelta : null),
+      ariaLabel: `Return delta ${returnValue}. Base ${runReturn(metrics.baseTotalReturnValue, metrics.baseTotalReturn).text}. Target ${runReturn(metrics.targetTotalReturnValue, metrics.targetTotalReturn).text}.`
     },
     {
       id: "fill-delta",
@@ -2857,6 +2396,16 @@ function formatOptionalPromotionReason(value: string | null | undefined): string
   return trimmed && trimmed.length > 0 ? trimmed : "No approval reason was recorded.";
 }
 
+function performanceFields(run: StrategyRunRecord) {
+  const performance = strategyPerformance(run);
+  return [
+    { id: "pnl", label: "P&L", value: performance.pnl },
+    { id: "return", label: "Return", value: performance.totalReturn },
+    { id: "sharpe", label: "Sharpe", value: performance.sharpe },
+    ...(performance.sharpeMethodology ? [{ id: "sharpe-method", label: "Sharpe method", value: performance.sharpeMethodology }] : [])
+  ];
+}
+
 export function buildRunDetail(
   run: StrategyRunRecord,
   evidenceLoop: StrategyRunEvidenceLoop | null = null,
@@ -2902,8 +2451,7 @@ export function buildRunDetail(
     summaryLabel: "Selected strategy run evidence",
     summaryRows: [
       { id: "status", label: "Status", value: statusText },
-      { id: "pnl", label: "P&L", value: formatText(run.pnl) },
-      { id: "sharpe", label: "Sharpe", value: formatText(run.sharpe) },
+      ...performanceFields(run),
       { id: "updated", label: "Updated", value: formatText(run.lastUpdated) }
     ],
     technicalRows: [
@@ -2948,8 +2496,7 @@ export function buildInlineRunDetail(run: StrategyRunRecord, panelId = STRATEGY_
     openDetailLabel: `Open ${title} run detail dialog`,
     fields: [
       { id: "status", label: "Status", value: statusText },
-      { id: "pnl", label: "P&L", value: formatText(run.pnl) },
-      { id: "sharpe", label: "Sharpe", value: formatText(run.sharpe) },
+      ...performanceFields(run),
       { id: "updated", label: "Updated", value: formatText(run.lastUpdated) },
       { id: "notes", label: "Notes", value: formatOptionalNotes(run.notes) }
     ],
@@ -2987,22 +2534,6 @@ export { buildStrategyCommandStates, RUN_COMPARE_MAX, toggleRunSelection } from 
 
 export function shouldCloseRunDetailForKey(key: string): boolean {
   return key === "Escape" || key === "Esc";
-}
-
-function buildPlotExpression(
-  activeRun: StrategyRunRecord | null,
-  companionRun: StrategyRunRecord | null
-): string {
-  const primaryKey = sanitizeDomId(activeRun?.strategyName ?? "plottool").replace(/-/g, "_");
-  const companionKey = companionRun
-    ? sanitizeDomId(companionRun.strategyName).replace(/-/g, "_")
-    : null;
-
-  if (companionKey) {
-    return `${primaryKey}.spread() vs ${companionKey}.implied_volatility(3m, forward, 100)`;
-  }
-
-  return `${primaryKey}.spread() vs ${primaryKey}.implied_volatility(3m, forward, 100)`;
 }
 
 function buildComparisonEvidenceText(row: RunComparisonRow): string {
@@ -3058,282 +2589,6 @@ function buildRunDiffMetadataSummary(runDiff: RunDiff): string {
   ].join(" | ");
 }
 
-function ensurePlotToolWorkspaceChartState(workspace: StrategyPlotWorkspaceState): StrategyPlotWorkspaceState {
-  if (workspace.scatterChart) {
-    return workspace;
-  }
-
-  const points = workspace.points ?? [];
-  const markerPoint = findLastPlotPoint(points, (point) => point.emphasis) ?? points[points.length - 1] ?? { x: 0, y: 0, emphasis: false };
-  const focusPoint = workspace.focusPoint ?? {
-    label: "Current marker",
-    xValueText: VALUE_STATE_LABELS.unavailable,
-    yValueText: VALUE_STATE_LABELS.unavailable,
-    detail: `Selected PlotTool marker at x ${markerPoint.x}, y ${markerPoint.y}.`
-  };
-
-  return {
-    ...workspace,
-    xTicks: workspace.xTicks ?? [],
-    yTicks: workspace.yTicks ?? [],
-    xAxisLabel: workspace.xAxisLabel ?? "Spread (bps)",
-    yAxisLabel: workspace.yAxisLabel ?? "3m implied vol",
-    points,
-    focusPoint,
-    scatterChart: buildPlotToolScatterChartState({
-      points,
-      xTicks: workspace.xTicks ?? [],
-      yTicks: workspace.yTicks ?? [],
-      xAxisLabel: workspace.xAxisLabel ?? "Spread (bps)",
-      yAxisLabel: workspace.yAxisLabel ?? "3m implied vol",
-      markerPoint,
-      focusPoint,
-      chartStudyLabel: workspace.title ?? "PlotTool"
-    })
-  };
-}
-
-function ensurePlotToolStatisticsChartState(statistics: StrategyPlotStatisticsState): StrategyPlotStatisticsState {
-  const distributionBars = statistics.distributionBars ?? [];
-
-  return {
-    ...statistics,
-    distributionBars,
-    distributionChart: statistics.distributionChart ?? buildPlotToolDistributionChartState(distributionBars),
-    momentsTable: statistics.momentsTable ?? buildPlotToolMomentsTable(statistics.moments ?? []),
-    sampleTable: statistics.sampleTable ?? buildPlotToolSampleTable(statistics.sampleRows ?? [])
-  };
-}
-
-function buildPlotToolScatterChartState({
-  points,
-  xTicks,
-  yTicks,
-  xAxisLabel,
-  yAxisLabel,
-  markerPoint,
-  focusPoint,
-  chartStudyLabel,
-  illustrative = false
-}: {
-  points: StrategyPlotScatterPoint[];
-  xTicks: StrategyPlotAxisTick[];
-  yTicks: StrategyPlotAxisTick[];
-  xAxisLabel: string;
-  yAxisLabel: string;
-  markerPoint: StrategyPlotScatterPoint;
-  focusPoint: StrategyPlotFocusPointState;
-  chartStudyLabel: string;
-  illustrative?: boolean;
-}): StrategyPlotScatterChartState {
-  const labelX = Math.min(markerPoint.x + 10, 512);
-  const labelY = Math.max(markerPoint.y - 26, 52);
-  const labelText = `${focusPoint.xValueText}, ${focusPoint.yValueText}`;
-
-  return {
-    ariaLabel: `${chartStudyLabel} PlotTool scatter chart. Current marker ${labelText}.`,
-    titleId: "plottool-scatter-title",
-    descriptionId: "plottool-scatter-description",
-    title: `${chartStudyLabel} scatter`,
-    description: `${xAxisLabel} against ${yAxisLabel}. ${focusPoint.detail}`,
-    viewBox: "0 0 640 320",
-    gridLines: buildPlotToolGridLines(),
-    xTicks,
-    yTicks,
-    xAxisLabel,
-    yAxisLabel,
-    trendLine: {
-      points: illustrative ? "90,250 150,222 210,198 270,170 330,142 390,114 450,88 510,66 564,54" : "",
-      stroke: "var(--chart-up)",
-      strokeWidth: 2,
-      strokeDasharray: "5 4"
-    },
-    points: points.map((point, index) => ({
-      id: `plot-point-${index}`,
-      x: point.x,
-      y: point.y,
-      radius: point.emphasis ? 5 : 3.25,
-      fill: point.emphasis ? "var(--chart-up)" : "var(--chart-ma20)",
-      fillOpacity: point.emphasis ? 0.95 : 0.65,
-      ariaLabel: `${point.emphasis ? "Emphasized" : "History"} observation ${index + 1}, x ${point.x}, y ${point.y}`
-    })),
-    marker: {
-      x: markerPoint.x,
-      y: markerPoint.y,
-      radius: 6,
-      fill: "var(--state-warn-fg)",
-      stroke: "var(--surface-topbar)",
-      strokeWidth: 2,
-      labelX,
-      labelY,
-      labelTextX: labelX + 8,
-      labelTextY: labelY + 14,
-      labelWidth: 96,
-      labelHeight: 22,
-      labelRadius: 4,
-      labelFill: "var(--surface-input)",
-      labelStroke: "var(--state-warn-fg)",
-      labelText,
-      verticalGuide: {
-        id: "current-marker-x",
-        x1: markerPoint.x,
-        y1: 40,
-        x2: markerPoint.x,
-        y2: 290,
-        stroke: "var(--state-warn-fg)",
-        strokeWidth: 1,
-        strokeDasharray: "4 4",
-        opacity: 0.55
-      },
-      horizontalGuide: {
-        id: "current-marker-y",
-        x1: 50,
-        y1: markerPoint.y,
-        x2: 610,
-        y2: markerPoint.y,
-        stroke: "var(--state-warn-fg)",
-        strokeWidth: 1,
-        strokeDasharray: "4 4",
-        opacity: 0.55
-      }
-    }
-  };
-}
-
-function buildPlotToolGridLines(): StrategyPlotChartLine[] {
-  const horizontal = [40, 90, 140, 190, 240, 290].map((y) => ({
-    id: `h-${y}`,
-    x1: 50,
-    y1: y,
-    x2: 610,
-    y2: y,
-    stroke: y === 290 ? "var(--chart-grid-major)" : "var(--chart-grid)",
-    strokeWidth: 1
-  }));
-  const vertical = [50, 130, 210, 290, 370, 450, 530, 610].map((x) => ({
-    id: `v-${x}`,
-    x1: x,
-    y1: 40,
-    x2: x,
-    y2: 290,
-    stroke: x === 50 ? "var(--chart-grid-major)" : "var(--chart-grid)",
-    strokeWidth: 1
-  }));
-
-  return [...horizontal, ...vertical];
-}
-
-function buildPlotToolDistributionChartState(bars: number[]): StrategyPlotDistributionChartState {
-  return {
-    ariaLabel: "PlotTool residual distribution chart",
-    bars: bars.map((bar, index) => ({
-      id: `distribution-bar-${index}`,
-      heightPercent: Math.max(bar, 4),
-      tone: index >= 8 && index <= 14 ? "selected" : "base",
-      ariaLabel: `Distribution bucket ${index + 1}: ${bar}% density`
-    }))
-  };
-}
-
-const plotToolXTicks: StrategyPlotAxisTick[] = [
-  { value: 40, label: "20" },
-  { value: 120, label: "40" },
-  { value: 200, label: "60" },
-  { value: 280, label: "80" },
-  { value: 360, label: "100" },
-  { value: 440, label: "140" },
-  { value: 520, label: "180" },
-  { value: 600, label: "200" }
-];
-
-const plotToolYTicks: StrategyPlotAxisTick[] = [
-  { value: 44, label: "120" },
-  { value: 98, label: "100" },
-  { value: 152, label: "80" },
-  { value: 206, label: "60" },
-  { value: 260, label: "40" }
-];
-
-const plotToolScatterPoints: StrategyPlotScatterPoint[] = [
-  { x: 90, y: 250, emphasis: false },
-  { x: 105, y: 244, emphasis: false },
-  { x: 118, y: 238, emphasis: false },
-  { x: 132, y: 232, emphasis: true },
-  { x: 148, y: 224, emphasis: false },
-  { x: 164, y: 216, emphasis: false },
-  { x: 180, y: 208, emphasis: false },
-  { x: 196, y: 200, emphasis: false },
-  { x: 214, y: 192, emphasis: true },
-  { x: 230, y: 184, emphasis: false },
-  { x: 246, y: 176, emphasis: false },
-  { x: 264, y: 168, emphasis: false },
-  { x: 282, y: 160, emphasis: false },
-  { x: 300, y: 152, emphasis: true },
-  { x: 318, y: 144, emphasis: false },
-  { x: 336, y: 136, emphasis: false },
-  { x: 356, y: 128, emphasis: false },
-  { x: 374, y: 120, emphasis: false },
-  { x: 394, y: 112, emphasis: true },
-  { x: 414, y: 104, emphasis: false },
-  { x: 434, y: 96, emphasis: false },
-  { x: 456, y: 88, emphasis: false },
-  { x: 478, y: 80, emphasis: false },
-  { x: 500, y: 74, emphasis: true },
-  { x: 520, y: 68, emphasis: false },
-  { x: 542, y: 62, emphasis: false },
-  { x: 564, y: 56, emphasis: false }
-];
-
-const plotToolDistributionBars = [12, 20, 28, 39, 50, 64, 75, 86, 94, 100, 96, 89, 80, 69, 57, 46, 36, 28, 22, 18, 14, 11, 8, 5];
-
-const plotToolSampleRows: StrategyPlotSampleRow[] = [
-  {
-    id: "row-1",
-    timestamp: "2026-04-25",
-    spreadText: "88.40",
-    impliedVolText: "73.80",
-    zScoreText: "+1.14",
-    signalText: "Crowded vol",
-    tone: "warning"
-  },
-  {
-    id: "row-2",
-    timestamp: "2026-04-24",
-    spreadText: "82.10",
-    impliedVolText: "69.20",
-    zScoreText: "+0.74",
-    signalText: "Carry stable",
-    tone: "success"
-  },
-  {
-    id: "row-3",
-    timestamp: "2026-04-23",
-    spreadText: "77.40",
-    impliedVolText: "64.50",
-    zScoreText: "+0.32",
-    signalText: "Neutral",
-    tone: "default"
-  },
-  {
-    id: "row-4",
-    timestamp: "2026-04-22",
-    spreadText: "69.90",
-    impliedVolText: "59.10",
-    zScoreText: "-0.18",
-    signalText: "Compression",
-    tone: "default"
-  },
-  {
-    id: "row-5",
-    timestamp: "2026-04-21",
-    spreadText: "62.80",
-    impliedVolText: "53.40",
-    zScoreText: "-0.74",
-    signalText: "Mean reversion",
-    tone: "success"
-  }
-];
-
 function badgeVariantForMode(mode: string | null | undefined): StrategyComparisonBadgeVariant {
   const normalized = mode?.trim().toLowerCase();
   if (normalized === "paper") {
@@ -3366,6 +2621,10 @@ function badgeVariantForStatus(status: string | null | undefined): StrategyCompa
   }
 
   return "outline";
+}
+
+function toneForExact(exact: string | null, legacy?: number | null): StrategyComparisonValueTone {
+  return toneForSignedValue(exact == null ? legacy : compareExactDecimals(exact, "0"));
 }
 
 function toneForSignedValue(value: number | null | undefined): StrategyComparisonValueTone {
@@ -3411,14 +2670,4 @@ function modeBadgeVariantFor(mode: StrategyRunRecord["mode"]): StrategyRunDetail
 function sanitizeDomId(value: string): string {
   const normalized = value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
   return normalized || "run";
-}
-
-function findLastPlotPoint<T>(items: T[], predicate: (item: T) => boolean): T | undefined {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    if (predicate(items[index])) {
-      return items[index];
-    }
-  }
-
-  return undefined;
 }

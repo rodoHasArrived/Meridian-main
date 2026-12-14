@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, Route, Routes } from "react-router-dom";
 import { routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { StrategyScreen } from "@/screens/strategy-screen";
-import { buildPlotToolState } from "@/screens/strategy-screen.view-model";
+import { retainedPlot } from "@/test/strategy-plot-fixture";
 import { ApiError } from "@/lib/api-errors";
 import * as api from "@/lib/api";
 import { afterEach, beforeEach } from "vitest";
@@ -27,6 +27,9 @@ const twoRuns: StrategyWorkspaceResponse = {
       dataset: "FX Majors",
       window: "90d",
       pnl: "+4.2%",
+      totalReturnValue: { exactValue: "0.05", basis: "TotalReturn", availability: "Complete" },
+      netPnlValue: { exactValue: "10000", currency: "USD", basis: "NetPnl", availability: "Complete" },
+      sharpeMethodology: "Daily excess returns",
       sharpe: "1.41",
       lastUpdated: "2m ago",
       notes: "Primary paper candidate."
@@ -40,6 +43,7 @@ const twoRuns: StrategyWorkspaceResponse = {
       dataset: "US Equities",
       window: "180d",
       pnl: "+1.9%",
+      totalReturn: 0.019,
       sharpe: "0.91",
       lastUpdated: "5m ago",
       notes: "Completed backtest run."
@@ -47,22 +51,7 @@ const twoRuns: StrategyWorkspaceResponse = {
   ]
 };
 
-const plotToolState = buildPlotToolState({
-  metrics: twoRuns.metrics,
-  runs: twoRuns.runs,
-  selectedRuns: twoRuns.runs,
-  comparison: [],
-  runDiff: null
-});
-
-const twoRunsWithPlotTool: StrategyWorkspaceResponse = {
-  ...twoRuns,
-  plotTool: {
-    ...plotToolState,
-    tabs: [],
-    activeView: "workspace"
-  }
-};
+const twoRunsWithPlotTool: StrategyWorkspaceResponse = { ...twoRuns, plotTool: retainedPlot };
 
 function equity(runId: string, values: number[]): EquityCurveSummary {
   return {
@@ -180,6 +169,30 @@ describe("StrategyScreen", () => {
     expect(loading).toHaveClass("border-[var(--state-pending-bd)]", "bg-[var(--state-pending-bg)]");
     expect(screen.getByText("Loading")).toBeInTheDocument();
     expect(screen.getByLabelText("Route Strategy")).toBeInTheDocument();
+  });
+
+  it("refreshes an open run, rejects late evidence and closes when access to the run disappears", async () => {
+    const user = userEvent.setup();
+    const pending = createDeferred<StrategyRunReviewPacket>();
+    vi.mocked(api.getRunReviewPacket).mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(buildRunReviewPacket(["Check the refreshed evidence."]));
+    const { rerender } = renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+    const dialog = screen.getByRole("dialog", { name: "Mean Reversion FX" });
+    expect(dialog).toHaveTextContent("$10,000.00");
+
+    const refreshed = { ...twoRuns.runs[0]!, netPnlValue: { ...twoRuns.runs[0]!.netPnlValue!, exactValue: "-500" } };
+    rerender(<TestMemoryRouter><StrategyScreen data={{ ...twoRuns, runs: [refreshed] }} /></TestMemoryRouter>);
+    expect(dialog).toHaveTextContent("-$500.00");
+    expect(dialog).not.toHaveTextContent("$10,000.00");
+    await waitFor(() => expect(dialog).toHaveTextContent("Check the refreshed evidence."));
+    await act(async () => { pending.resolve(buildRunReviewPacket(["Stale packet"])); await pending.promise; });
+    expect(dialog).not.toHaveTextContent("Stale packet");
+
+    rerender(<TestMemoryRouter><StrategyScreen data={{ ...twoRuns, runs: [] }} /></TestMemoryRouter>);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    rerender(<TestMemoryRouter><StrategyScreen data={twoRuns} /></TestMemoryRouter>);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("opens a detail dialog with run notes when the Open button is clicked", async () => {
@@ -380,40 +393,47 @@ describe("StrategyScreen", () => {
     expect(screen.getAllByText("PAPER").length).toBeGreaterThan(0);
   });
 
-  it("renders an honest PlotTool not-connected state when no payload is available", () => {
-    renderWithRouter(<StrategyScreen data={twoRuns} />, { initialEntries: ["/strategy/lab"] });
-
+  it("keeps run history accessible from both PlotTool tabs without analytical observations", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />, { initialEntries: ["/strategy/lab?runId=run-1"] });
     expect(screen.getByText("PlotTool workstation")).toBeInTheDocument();
-    expect(screen.getAllByText("Strategy analytics not connected").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("No retained PlotTool studies are available. Connect an approved PlotTool catalog before selecting notebooks.")).toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "PlotTool scatter observations unavailable" }))
-      .toHaveTextContent("No PlotTool observations yet");
-    expect(screen.getByRole("link", { name: "Review provider connections for PlotTool" }))
-      .toHaveAttribute("href", "/settings/providers");
-    expect(screen.queryByRole("region", { name: "Selected PlotTool study detail for Mean Reversion FX" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "PlotTool observations unavailable" })).toHaveTextContent(
+      "Analytical observations are unavailable for this study. Run history and retained performance results remain available."
+    );
+    expect(screen.getByRole("link", { name: "View run history" })).toHaveAttribute("href", "/strategy/promotions?runId=run-1");
+    expect(screen.queryByText("Strategy notebooks")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Statistics" }));
+    expect(screen.getByRole("status", { name: "PlotTool observations unavailable" })).toBeInTheDocument();
+    expect(screen.queryByText("Regression")).not.toBeInTheDocument();
+    expect(screen.queryByText("Distribution profile")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "PlotTool observation sheet" })).not.toBeInTheDocument();
   });
 
-  it("renders the payload-backed PlotTool workstation view with a table alternative", async () => {
-    const user = userEvent.setup();
-    renderWithRouter(<StrategyScreen data={twoRunsWithPlotTool} />, { initialEntries: ["/strategy/lab"] });
+  it("does not imply retained results exist when there are no runs", () => {
+    renderWithRouter(<StrategyScreen data={{ ...twoRuns, runs: [] }} />, { initialEntries: ["/strategy/lab"] });
+    expect(screen.getByRole("status", { name: "PlotTool observations unavailable" })).toHaveTextContent("No retained runs are available.");
+  });
 
-    expect(screen.getByText("PlotTool workstation")).toBeInTheDocument();
-    expect(screen.getByLabelText("PlotTool study brief")).toBeInTheDocument();
-    expect(screen.getByText("Strategy notebooks")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Selected PlotTool study detail for Mean Reversion FX" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Mean Reversion FX vs Index Momentum scatter" })).toBeInTheDocument();
-    expect(screen.getByText(/Spread \(bps\) against 3m implied vol/)).toBeInTheDocument();
-    expect(screen.getByLabelText("PlotTool chart legend")).toBeInTheDocument();
-    expect(screen.getAllByText("Current marker").length).toBeGreaterThan(0);
-    expect(screen.getByText("Meridian overlays")).toBeInTheDocument();
-    const inspector = screen.getByRole("table", { name: "PlotTool scatter observations chart data" });
-    expect(inspector).toHaveTextContent("Current marker");
-    expect(screen.getByText(/Illustrative chart · retained market observation proof unavailable/)).toBeInTheDocument();
-    const marker = screen.getByRole("button", { name: /Current marker.*88.40, 73.80/ });
-    await user.click(marker);
-    await user.keyboard("{Home}");
-    expect(inspector).toHaveTextContent("Illustrative observation 1");
-    expect(inspector).toHaveTextContent("SVG units");
+  it("shows source values and timestamps without exposing SVG positions as observations", () => {
+    renderWithRouter(<StrategyScreen data={twoRunsWithPlotTool} />, { initialEntries: ["/strategy/lab"] });
+    const table = screen.getByRole("table", { name: "PlotTool observation sheet" });
+    expect(table).toHaveTextContent("2026-04-24T14:30:00Z");
+    expect(table).toHaveTextContent("8.125 bps");
+    expect(table).toHaveTextContent("17.25%");
+    expect(screen.getByRole("tabpanel")).not.toHaveTextContent(/SVG units|561|279|X position|Y position/);
+    expect(screen.queryByText("View observation table")).not.toBeInTheDocument();
+  });
+
+  it("labels observations shown in explicit fixture-only development mode", () => {
+    try {
+      vi.stubEnv("VITE_MERIDIAN_DEV_MODE", "fixture-only");
+      const demo = { ...retainedPlot, analyticsEvidenceStatus: "Illustrative" as const };
+      renderWithRouter(<StrategyScreen data={{ ...twoRuns, plotTool: demo }} />, { initialEntries: ["/strategy/lab"] });
+      expect(screen.getByText("Development example · Simulated observations")).toBeInTheDocument();
+      expect(screen.getByRole("table", { name: "PlotTool observation sheet" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("links PlotTool notebook rows to the selected study detail panel", async () => {
@@ -431,13 +451,16 @@ describe("StrategyScreen", () => {
 
     expect(secondStudy).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Selected PlotTool study detail for Index Momentum" })).toBeInTheDocument();
-    expect(screen.getByText("Completed study retained in the PlotTool workstation. Completed backtest run.")).toBeInTheDocument();
+    expect(screen.getByText("Completed study. Completed backtest run.")).toBeInTheDocument();
     expect(screen.getByLabelText("Selected: Index Momentum")).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "PlotTool observation sheet" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "PlotTool observations unavailable" })).toBeInTheDocument();
 
     firstStudy.focus();
     await user.keyboard("{Enter}");
 
     expect(firstStudy).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("table", { name: "PlotTool observation sheet" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Selected PlotTool study detail for Mean Reversion FX" })).toBeInTheDocument();
     expect(screen.getByLabelText("Selected: Mean Reversion FX")).toBeInTheDocument();
   });
@@ -449,13 +472,14 @@ describe("StrategyScreen", () => {
     await user.click(screen.getByRole("tab", { name: "Statistics" }));
 
     expect(screen.getByText("Distribution profile")).toBeInTheDocument();
-    expect(screen.getAllByText("Residual distribution").length).toBeGreaterThan(0);
-    expect(screen.getByRole("table", { name: "PlotTool residual distribution chart chart data" })).toBeInTheDocument();
-    const distributionChart = screen.getByRole("img", { name: "PlotTool residual distribution chart" });
-    expect(distributionChart.parentElement?.closest('[role="img"]')).toBeNull();
-    expect(screen.getByText("Regression frame")).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "PlotTool moments table" })).toBeInTheDocument();
-    expect(screen.getByText("PlotTool moments for the active strategy pair.")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "PlotTool distribution" })).toBeInTheDocument();
+    const values = screen.getByRole("table", { name: "PlotTool distribution chart data" });
+    expect(values).toHaveTextContent("Bucket 1");
+    expect(values).toHaveTextContent("0");
+    expect(values).not.toHaveTextContent(/%|Illustrative/);
+    expect(screen.getByText("y = 2x + 1")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "PlotTool moments table" })).toHaveTextContent("8.00 bps");
+    expect(screen.getByText("PlotTool moments for the selected study.")).toBeInTheDocument();
     expect(screen.getByText("Observation sheet")).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "PlotTool observation sheet" })).toBeInTheDocument();
     expect(screen.getByText("Recent PlotTool observations with spread, implied volatility, z-score, and signal.")).toBeInTheDocument();
@@ -492,8 +516,8 @@ describe("StrategyScreen", () => {
     const user = userEvent.setup();
     renderWithRouter(<StrategyScreen data={twoRuns} />);
 
-    const firstRow = screen.getByRole("row", { name: "Inspect Mean Reversion FX run detail" });
-    const secondRow = screen.getByRole("row", { name: "Inspect Index Momentum run detail" });
+    const firstRow = screen.getByRole("row", { name: /^Inspect Mean Reversion FX run detail\..*P&L \$10,000\.00, Return \+5\.00%, Sharpe 1\.41/ });
+    const secondRow = screen.getByRole("row", { name: /^Inspect Index Momentum run detail\..*P&L Not available, Return \+1\.90%, Sharpe Not available/ });
     expect(firstRow).toHaveAttribute("aria-controls", "strategy-run-library-selected-run-detail");
     expect(firstRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Selected strategy run detail for Mean Reversion FX" })).toBeInTheDocument();
@@ -664,6 +688,8 @@ describe("StrategyScreen", () => {
         engine: "MeridianNative",
         status: "Running",
         netPnl: 3200,
+        netPnlValue: { exactValue: "3200", basis: "NetPnl", availability: "Complete" },
+        sharpeMethodology: "Daily excess returns",
         totalReturn: 0.042,
         finalEquity: null,
         maxDrawdown: 1500,
@@ -728,8 +754,8 @@ describe("StrategyScreen", () => {
       expect(cells.some((el) => el.closest("td") !== null)).toBe(true);
     });
     expect(screen.getByRole("treegrid", { name: "Strategy run comparison evidence" })).toBeInTheDocument();
-    const firstComparisonRow = screen.getByRole("row", { name: "Inspect Carry Alpha comparison evidence" });
-    const secondComparisonRow = screen.getByRole("row", { name: "Inspect Index Momentum comparison evidence" });
+    const firstComparisonRow = screen.getByRole("row", { name: /^Inspect Carry Alpha comparison evidence\..*net P&L 3,200 · Currency unavailable.*return \+4\.20%.*Sharpe 1\.41/ });
+    const secondComparisonRow = screen.getByRole("row", { name: /^Inspect Index Momentum comparison evidence\./ });
     expect(firstComparisonRow).toHaveAttribute("aria-controls", "strategy-run-comparison-selected-detail");
     expect(firstComparisonRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Selected comparison evidence for Carry Alpha" })).toBeInTheDocument();
@@ -877,6 +903,9 @@ describe("StrategyScreen", () => {
       ],
       metrics: {
         netPnlDelta: 1200,
+        netPnlDeltaValue: { exactValue: "1200", basis: "NetPnlDelta", currency: "USD", availability: "Complete" },
+        baseNetPnlValue: { exactValue: "3200", basis: "NetPnl", currency: "USD", availability: "Complete" },
+        targetNetPnlValue: { exactValue: "4400", basis: "NetPnl", currency: "USD", availability: "Complete" },
         totalReturnDelta: 0.01,
         fillCountDelta: 5,
         baseNetPnl: 3200,
@@ -930,7 +959,7 @@ describe("StrategyScreen", () => {
     expect(screen.getByRole("region", { name: "Strategy run diff for Mean Reversion FX and Index Momentum" }))
       .toBeInTheDocument();
     expect(screen.getByLabelText("Run diff metric summary")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Net P&L delta \+1,200/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Net P&L delta \$1,200\.00. Base \$3,200\.00. Target \$4,400\.00/ })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: /Final equity delta \+2,500/ })).toBeInTheDocument();
     expect(screen.getByLabelText("Run diff artifact completeness")).toHaveTextContent(
       "Target Paper / BrokerPaper: Ready 3/5"
@@ -1288,8 +1317,7 @@ describe("StrategyScreen route views", () => {
     expect(screen.getByRole("link", { name: /^Open Promotions:/ })).toHaveAttribute("href", "/strategy/promotions");
     expect(screen.getByText("PlotTool analytics")).toBeInTheDocument();
 
-    expect(screen.getByRole("link", { name: "Review provider connections for PlotTool analytics" }))
-      .toHaveAttribute("href", "/settings/providers");
+    expect(screen.getByRole("link", { name: "Inspect study availability" })).toHaveAttribute("href", "/strategy/lab");
     expect(screen.queryByText("PlotTool workstation")).not.toBeInTheDocument();
     expect(screen.queryByText("Strategy run library")).not.toBeInTheDocument();
   });

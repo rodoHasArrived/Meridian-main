@@ -1137,6 +1137,9 @@ export interface StrategyBriefingRun {
   totalReturn: number | null;
   finalEquity: number | null;
   drillIn: StrategyRunDrillInLinks;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 export interface StrategySavedComparisonMode {
@@ -1146,6 +1149,8 @@ export interface StrategySavedComparisonMode {
   netPnl: number | null;
   totalReturn: number | null;
   drillIn: StrategyRunDrillInLinks;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
 }
 
 export interface StrategySavedComparison {
@@ -1548,6 +1553,9 @@ export interface PortfolioRunRow {
   lastUpdated: string;
   notes: string;
   promotionState: string | null;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 export interface PortfolioWorkspaceResponse {

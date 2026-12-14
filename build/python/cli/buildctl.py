@@ -2151,6 +2151,8 @@ def build_parser() -> argparse.ArgumentParser:
     from pr_overlap import add_parser as add_pr_overlap_parser
     from integration_env import add_parser as add_integration_env_parser
     from gated_tests import add_parser as add_gated_tests_parser
+    from worktrees import add_parser as add_worktrees_parser
+    from clean_generated import add_parser as add_clean_parser
     from first_ring import add_parser as add_first_ring_parser
     add_environment_parser(sub)
     add_integration_env_parser(sub)
@@ -2160,6 +2162,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_dev_db_parser(sub)
     add_fixtures_parser(sub)
     add_gated_tests_parser(sub)
+    add_worktrees_parser(sub)
+    add_clean_parser(sub)
     add_first_ring_parser(sub)
 
     return parser
@@ -2226,6 +2230,12 @@ def main() -> int:
     if args.command == "gated-tests":
         from gated_tests import cmd_gated_tests
         return cmd_gated_tests(args, REPO_ROOT)
+    if args.command == "worktrees":
+        from worktrees import cmd_worktrees
+        return cmd_worktrees(args, REPO_ROOT)
+    if args.command == "clean":
+        from clean_generated import cmd_clean
+        return cmd_clean(args, REPO_ROOT)
     if args.command == "first-ring":
         from first_ring import cmd_first_ring
         return cmd_first_ring(args, REPO_ROOT)
