@@ -1,4 +1,6 @@
+import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { CaseInspector } from "./case-inspector";
+import { StatementManualMatch } from "./statement-manual-match";
 import { ReportReviewPanel } from "@/screens/report-review-panel";
 import { DueChip } from "@/components/meridian/due-chip";
 import { describeDue, sortByUrgency } from "@/lib/due-urgency";
@@ -875,6 +877,7 @@ export function ConsolidationWorkflowScreen() {
 }
 
 export function ReconciliationMatchWorkbenchScreen({ data }: FinanceStandardScreenProps) {
+  const operatorId = useSignedInUsername();
   const [searchParams, setSearchParams] = useSearchParams();
   const { key: navigationKey } = useLocation();
   const fundScope = useFundScopeNarrowingContext();
@@ -898,7 +901,7 @@ export function ReconciliationMatchWorkbenchScreen({ data }: FinanceStandardScre
     const matchesRun = (row: ReconciliationBreakQueueItem) => !runId
       || row.runId.toLowerCase() === runId
       || row.sourceImportId?.toLowerCase() === runId;
-    if (!breakId) return rows.find(matchesRun) ?? null;
+    if (!breakId) return rows.find(row => row.sourceImportId && matchesRun(row)) ?? rows.find(matchesRun) ?? null;
     // Import links identify source records, and the governed queue gives those records its own IDs.
     return rows.find((row) => row.breakId.toLowerCase() === breakId && matchesRun(row))
       ?? rows.find((row) => row.sourceBreakId?.toLowerCase() === breakId && matchesRun(row))
@@ -907,7 +910,9 @@ export function ReconciliationMatchWorkbenchScreen({ data }: FinanceStandardScre
   const workspaceBreaks = scopeBreaks(data?.breakQueue ?? []);
   const workspaceSelection = selectBreak(workspaceBreaks);
   // An import can publish cases after the shell's Accounting snapshot was loaded.
-  const needsQueueRead = hasAddress && canResolveAddress && workspaceSelection === null;
+  const [matched, setMatched] = useState<{ navigationKey: string; revision: number } | null>(null);
+  const revision = matched?.navigationKey === navigationKey ? matched.revision : 0;
+  const needsQueueRead = revision > 0 || (hasAddress && canResolveAddress && workspaceSelection === null);
   const [queueRead, setQueueRead] = useState<{
     navigationKey: string;
     rows: ReconciliationBreakQueueItem[] | null;
@@ -923,7 +928,7 @@ export function ReconciliationMatchWorkbenchScreen({ data }: FinanceStandardScre
         if (!controller.signal.aborted) setQueueRead({ navigationKey, rows: null });
       });
     return () => controller.abort();
-  }, [needsQueueRead, fundAccountId, navigationKey]);
+  }, [needsQueueRead, fundAccountId, navigationKey, revision]);
 
   const currentRead = needsQueueRead && queueRead?.navigationKey === navigationKey ? queueRead : null;
   const breaks = currentRead?.rows ? scopeBreaks(currentRead.rows) : workspaceBreaks;
@@ -983,8 +988,14 @@ export function ReconciliationMatchWorkbenchScreen({ data }: FinanceStandardScre
               {caseChoices.map((choice, index) => <option key={choice.id} value={choice.id}>{choice.label}{(caseLabelCounts.get(choice.label) ?? 0) > 1 ? ` · Retained case ${index + 1}` : ""}</option>)}
             </Select>
           </FormRow>
+          {selectedBreak?.sourceImportId ? (
+            <StatementManualMatch key={selectedBreak.breakId} runId={selectedBreak.sourceImportId}
+              accountId={selectedBreak.fundAccountId} onSaved={() => setMatched({ navigationKey, revision: revision + 1 })} />
+          ) : selectedBreak ? (
+            <p className="text-sm text-muted-foreground">Select a statement case to match settlement records or re-run matching.</p>
+          ) : null}
           {selectedBreak ? (
-            <CaseInspector key={selectedBreak.breakId} caseId={selectedBreak.breakId} initialCase={selectedBreak} relatedCases={breaks} />
+            <CaseInspector operatorId={operatorId} key={`${selectedBreak.breakId}:${revision}`} caseId={selectedBreak.breakId} initialCase={selectedBreak} relatedCases={breaks} />
           ) : (
             <StatusBanner role="status" tone="info" title={emptyState.title} detail={emptyState.detail} />
           )}

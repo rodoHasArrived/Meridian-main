@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
+uses scoped case commands for assignment, review and sign-off. The Match page records settlement
+groups separately from the original statement evidence. Re-running the automatic matcher returns
+a comparison preview, while repairing a quarantined CSV creates the complete run.
+
 Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
 evidence. The caller specifies money or quantity. The formatter preserves the original decimal
 digits and never uses a legacy display label to recover an amount.

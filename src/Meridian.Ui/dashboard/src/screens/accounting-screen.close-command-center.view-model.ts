@@ -1,4 +1,6 @@
+import { openBreaksHref } from "@/lib/reconciliation-break-links";
 import {
+  appendRouteQuery,
   normalizeLocalWorkstationRoute,
   WORKSTATION_ROUTE_CATALOG,
 } from "@/lib/workspace";
@@ -75,6 +77,7 @@ export function buildCloseCommandCenterViewState({
   }
 
   const openBreakCount = data.breakQueue.filter((item) => isOpenAccountingBreakStatus(item.status)).length;
+  const reviewBreaksHref = openBreaksHref(data.breakQueue);
   const workflowOpenBreakCount = workflow?.breakCases.filter((item) => isOpenAccountingBreakStatus(item.status)).length ?? 0;
   const closeBlockers = workflow ? collectCloseCommandCenterBlockers(workflow) : [];
   const incompleteEvidenceCategories = workflow?.accountingRecordSummary?.evidenceCategories.filter((category) => !category.isComplete) ?? [];
@@ -119,7 +122,7 @@ export function buildCloseCommandCenterViewState({
         ? `${formatCount(openBreakCount, "queue break")} open; the close workflow also tracks ${formatCount(workflowOpenBreakCount, "break case")}.`
         : `${formatCount(openBreakCount, "queue break")} open.`,
       tone: openBreakCount > 0 ? "warning" : "success",
-      href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation
+      href: reviewBreaksHref
     },
     {
       id: "source-files",
@@ -236,7 +239,7 @@ export function buildCloseCommandCenterViewState({
       {
         id: "reconciliation",
         label: "Review breaks",
-        href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+        href: reviewBreaksHref,
         ariaLabel: "Open Accounting reconciliation breaks from close command center",
         tone: openBreakCount + workflowOpenBreakCount > 0 ? "warning" : "success"
       },
@@ -335,6 +338,21 @@ function buildSharedFinancialOperationsCommandCenterViewState(
       actionLabel: decision.requiredAction,
       impactLabel: decision.category
     }));
+  // FinancialOperationsCommandCenterReadService emits "break:<opaque break id>".
+  // Keep specific evidence routes, but give generic reconciliation links the exact case.
+  const queueRoute = (row: FinancialOperationsCommandCenter["queueRows"][number]) => {
+    const href = localCommandCenterRoute(row.routeHint, row.sourceKind);
+    if (href !== WORKSTATION_ROUTE_CATALOG.accountingReconciliation || row.sourceKind !== "reconciliation-break"
+      || !row.queueId.startsWith("break:") || row.queueId === "break:") return href;
+    return appendRouteQuery(href, {
+      reconciliationBreak: row.queueId.slice("break:".length),
+      workflowId: row.workflowId,
+      fundAccountId: commandCenter.fundAccountId,
+      recordScope: commandCenter.fundAccountId ? "1" : undefined,
+      ledgerBookId: commandCenter.ledgerBookId,
+      periodId: commandCenter.periodId
+    });
+  };
   const queueBlockerRows = commandCenter.queueRows.map((row) => {
     const metadata = [
       row.severityLabel ? `Severity: ${row.severityLabel}.` : null,
@@ -348,7 +366,7 @@ function buildSharedFinancialOperationsCommandCenterViewState(
       label: `${row.kindLabel} - ${row.title}`,
       detail: [row.detail, row.actionLabel, ...metadata].join(" ").trim(),
       tone: row.isBlocked ? "danger" as AccountingToolingTone : "warning" as AccountingToolingTone,
-      href: localCommandCenterRoute(row.routeHint, row.sourceKind),
+      href: queueRoute(row),
       statusLabel: row.statusLabel,
       ownerLabel: row.ownerLabel,
       dueLabel: row.slaLabel ?? row.dueLabel,
@@ -377,7 +395,7 @@ function buildSharedFinancialOperationsCommandCenterViewState(
     }));
   const blockerRows = [...projectionBlockerRows, ...decisionBlockerRows, ...queueBlockerRows].slice(0, 10);
   const routedRows = commandCenter.queueRows
-    .filter((row) => localCommandCenterRoute(row.routeHint, row.sourceKind))
+    .filter(queueRoute)
     .slice(0, 3);
   const routedDecisionRows = (closeSupportDecision?.decisions ?? [])
     .filter((decision) => localCommandCenterRoute(decision.routeHint, decision.category))
@@ -386,7 +404,7 @@ function buildSharedFinancialOperationsCommandCenterViewState(
     ? routedRows.map((row) => ({
       id: row.queueId,
       label: row.actionLabel || row.title,
-      href: localCommandCenterRoute(row.routeHint, row.sourceKind) ?? WORKSTATION_ROUTE_CATALOG.accountingApprovals,
+      href: queueRoute(row) ?? WORKSTATION_ROUTE_CATALOG.accountingApprovals,
       ariaLabel: `Open ${row.title} from close command center`,
       tone: row.isBlocked ? "warning" : "success"
     }))

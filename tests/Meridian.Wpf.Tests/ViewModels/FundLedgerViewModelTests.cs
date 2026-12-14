@@ -500,8 +500,12 @@ public sealed partial class FundLedgerViewModelTests
                 viewModel.SelectedReconciliationRootCauseCode = "CustodianPositionLag";
                 viewModel.SelectedReconciliationResolutionCode = "LedgerAdjusted";
                 viewModel.CanResolveSelectedBreak.Should().BeFalse("LedgerAdjusted needs a journal or ledger-event reference");
-                viewModel.ReconciliationResolutionRequirementText.Should().Contain("journal:");
+                viewModel.ReconciliationResolutionRequirementText.Should().Contain("posted journal");
                 viewModel.ReconciliationEvidenceText = "journal:JE-1042";
+                viewModel.CanResolveSelectedBreak.Should().BeFalse("pasting a journal reference cannot prove a posting");
+                viewModel.SelectedReconciliationResolutionCode = "EvidenceAccepted";
+                viewModel.CanResolveSelectedBreak.Should().BeFalse("evidence acceptance requires its own reference");
+                viewModel.ReconciliationEvidenceText = "evidence:statement-42";
                 viewModel.CanResolveSelectedBreak.Should().BeTrue();
                 var reviewedVersion = viewModel.SelectedBreakQueueItem!.Version;
 
@@ -515,17 +519,17 @@ public sealed partial class FundLedgerViewModelTests
                 viewModel.ReconciliationBreakQueueItems.Should().ContainSingle(item =>
                     item.BreakId == "run-fund-ops:price-gap" &&
                     item.Status == ReconciliationBreakQueueStatus.Resolved &&
-                    item.ResolutionNote == "Reviewed custodian statement and matched ledger adjustment. Evidence: journal:JE-1042");
+                    item.ResolutionNote == "Reviewed custodian statement and matched ledger adjustment. Evidence: evidence:statement-42");
                 var resolveRequest = fakeApiClient.ResolveRequests.Should().ContainSingle().Subject;
                 resolveRequest.ExpectedVersion.Should().Be(reviewedVersion);
                 resolveRequest.RootCauseCode.Should().Be("CustodianPositionLag");
-                resolveRequest.ResolutionCode.Should().Be("LedgerAdjusted");
+                resolveRequest.ResolutionCode.Should().Be("EvidenceAccepted");
                 resolveRequest.OperatorRationale.Should().Be("Reviewed custodian statement and matched ledger adjustment.");
                 viewModel.ReconciliationDetailSignoffText.Should().Contain("Decision captured");
                 viewModel.ReconciliationDetailSignoffText.Should().Contain("close approval blocked");
                 viewModel.ReconciliationAuditRows.Should().Contain(row =>
                     row.Title == "Break closed" &&
-                    row.Description == "Reviewed custodian statement and matched ledger adjustment. Evidence: journal:JE-1042");
+                    row.Description == "Reviewed custodian statement and matched ledger adjustment. Evidence: evidence:statement-42");
                 viewModel.ReconciliationActionFeedbackText.Should().StartWith("Break resolved and audit note captured.");
                 viewModel.ReconciliationActionFeedbackText.Should().Contain("completed with warnings");
                 viewModel.ReconciliationActionFeedbackText.Should().Contain("supporting-evidence-stale");
