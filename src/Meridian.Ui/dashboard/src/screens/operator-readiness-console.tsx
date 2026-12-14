@@ -317,7 +317,7 @@ export function OperatorReadinessConsole({
         </CardContent>
       </Card>
 
-      <OperatorWorklistsPanel fundAccountId={fundAccountId} />
+      <OperatorWorklistsPanel fundAccountId={fundAccountId} refreshKey={vm.inboxAsOf} />
     </div>
   );
 }

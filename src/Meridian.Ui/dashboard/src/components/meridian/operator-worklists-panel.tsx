@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { actionLabelForOperatorWorkItem, routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,6 +33,8 @@ import {
 
 interface OperatorWorklistsPanelProps {
   fundAccountId?: string | null;
+  /** Changes whenever the host console refreshes its inbox; the worklist reloads with it. */
+  refreshKey?: string | null;
 }
 
 type EditorMode = { kind: "create" } | { kind: "edit"; worklist: OperatorWorklist };
@@ -52,7 +55,7 @@ function errorMessage(error: unknown, fallback: string): string {
  * operator's permissions already admit, so a worklist only narrows what is shown; it never changes,
  * assigns or resolves a work item.
  */
-export function OperatorWorklistsPanel({ fundAccountId }: OperatorWorklistsPanelProps) {
+export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWorklistsPanelProps) {
   const [catalog, setCatalog] = useState<OperatorWorklistCatalog | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>(() => readSelectedWorklistId());
@@ -111,7 +114,7 @@ export function OperatorWorklistsPanel({ fundAccountId }: OperatorWorklistsPanel
         setResultError(errorMessage(error, "Worklist items could not be loaded."));
       });
     return () => controller.abort();
-  }, [catalog, selected, fundAccountId, reloadToken]);
+  }, [catalog, selected, fundAccountId, reloadToken, refreshKey]);
 
   const selectWorklist = (worklistId: string) => {
     setSelectedId(worklistId);
@@ -205,6 +208,10 @@ export function OperatorWorklistsPanel({ fundAccountId }: OperatorWorklistsPanel
       setBusy(false);
     }
   };
+
+  // Kinds a retained definition names that this host no longer offers. They stay visible so the
+  // operator can clear them deliberately; the host refuses to save them.
+  const retiredDraftKinds = draft.kinds.filter((kind) => !(catalog?.options.kinds ?? []).includes(kind));
 
   const toggleKind = (kind: string, checked: boolean) =>
     setDraft((current) => ({
@@ -325,6 +332,10 @@ export function OperatorWorklistsPanel({ fundAccountId }: OperatorWorklistsPanel
                   <Checkbox key={kind} label={formatKind(kind)} checked={draft.kinds.includes(kind)}
                     onCheckedChange={(checked) => toggleKind(kind, checked)} />
                 ))}
+                {retiredDraftKinds.map((kind) => (
+                  <Checkbox key={kind} label={`${formatKind(kind)} (retired; clear to save)`} checked
+                    onCheckedChange={(checked) => toggleKind(kind, checked)} />
+                ))}
               </div>
             </fieldset>
             {editorError ? (
@@ -390,7 +401,7 @@ export function OperatorWorklistsPanel({ fundAccountId }: OperatorWorklistsPanel
                     </span>
                     <span className="flex items-center gap-2">
                       <Badge variant="outline">{item.tone}</Badge>
-                      {item.targetRoute ? <Link className="text-sm underline" to={item.targetRoute}>Open</Link> : null}
+                      <Link className="text-sm underline" to={routeForOperatorWorkItem(item)}>{actionLabelForOperatorWorkItem(item)}</Link>
                     </span>
                   </li>
                 ))}

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { actionLabelForOperatorWorkItem, routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import {
@@ -69,8 +70,8 @@ function result(worklist: OperatorWorklist, overrides: Partial<OperatorWorklistR
   };
 }
 
-function renderPanel() {
-  return render(<MemoryRouter><OperatorWorklistsPanel fundAccountId="fund-1" /></MemoryRouter>);
+function renderPanel(refreshKey: string | null = null) {
+  return render(<MemoryRouter><OperatorWorklistsPanel fundAccountId="fund-1" refreshKey={refreshKey} /></MemoryRouter>);
 }
 
 beforeEach(() => {
@@ -88,8 +89,9 @@ describe("OperatorWorklistsPanel", () => {
     expect(await screen.findByText("Showing 1 of 4 visible inbox items.")).toBeVisible();
     expect(getOperatorWorklistItems).toHaveBeenCalledWith("builtin-needs-attention", "fund-1", expect.anything());
     expect(screen.getByText("Kind is ReconciliationBreak (−3)")).toBeVisible();
-    expect(within(screen.getByRole("list", { name: "Worklist items" })).getByRole("link", { name: "Open" }))
-      .toHaveAttribute("href", "/accounting/reconciliation");
+    const item = result(builtIn).items[0]!;
+    expect(within(screen.getByRole("list", { name: "Worklist items" })).getByRole("link", { name: actionLabelForOperatorWorkItem(item) }))
+      .toHaveAttribute("href", routeForOperatorWorkItem(item));
     // Built-ins are read-only: no Edit or Delete.
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
@@ -182,6 +184,52 @@ describe("OperatorWorklistsPanel", () => {
 
     expect(await screen.findByText("Deleted Desk breaks. Showing Needs attention.")).toBeVisible();
     expect(deleteOperatorWorklist).toHaveBeenCalledWith("wl-desk", 3);
+  });
+
+  it("opens items through workstation routes, never the raw API target", async () => {
+    const apiTarget = { ...result(builtIn).items[0]!, targetRoute: "/api/workstation/reconciliation/break-queue" };
+    vi.mocked(getOperatorWorklistItems).mockResolvedValue(result(builtIn, { items: [apiTarget] }));
+    renderPanel();
+
+    const link = await within(await screen.findByRole("list", { name: "Worklist items" }))
+      .findByRole("link", { name: actionLabelForOperatorWorkItem(apiTarget) });
+    expect(link.getAttribute("href")).not.toContain("/api/");
+    expect(link).toHaveAttribute("href", routeForOperatorWorkItem(apiTarget));
+  });
+
+  it("reloads the worklist when the console refreshes its inbox", async () => {
+    const view = renderPanel("2026-12-14T09:00:00Z");
+    await screen.findByText("Showing 1 of 4 visible inbox items.");
+    const calls = vi.mocked(getOperatorWorklistItems).mock.calls.length;
+
+    view.rerender(<MemoryRouter><OperatorWorklistsPanel fundAccountId="fund-1" refreshKey="2026-12-14T09:05:00Z" /></MemoryRouter>);
+
+    await waitFor(() => expect(vi.mocked(getOperatorWorklistItems).mock.calls.length).toBe(calls + 1));
+  });
+
+  it("lets the operator clear a retired kind so a retained worklist can be saved", async () => {
+    const legacy: OperatorWorklist = {
+      ...mine,
+      criteria: { ...mine.criteria, kinds: ["ReconciliationBreak", "ManualJournalApproval"] },
+      compatibility: [{ field: "kinds", value: "ManualJournalApproval", outcome: "KindRetired", detail: "Retired." }]
+    };
+    vi.mocked(getOperatorWorklists).mockResolvedValue({ worklists: [builtIn, legacy], options });
+    vi.mocked(updateOperatorWorklist).mockResolvedValue({ ...legacy, revision: 4, compatibility: [] });
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-desk");
+    renderPanel();
+    await screen.findByText(/Revision 3/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Edit Desk breaks" });
+    const retired = within(form).getByRole("checkbox", { name: /Manual journal approval \(retired; clear to save\)/ });
+    expect(retired).toBeChecked();
+    fireEvent.click(retired);
+    expect(within(form).queryByRole("checkbox", { name: /retired/ })).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Save revision 4" }));
+
+    await waitFor(() => expect(updateOperatorWorklist).toHaveBeenCalledWith("wl-desk", expect.objectContaining({
+      criteria: expect.objectContaining({ kinds: ["ReconciliationBreak"] })
+    })));
   });
 });
 
