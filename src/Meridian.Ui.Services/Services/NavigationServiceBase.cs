@@ -89,6 +89,20 @@ public abstract class NavigationServiceBase
     }
 
     /// <summary>
+    /// Removes the breadcrumb for an entry pruned from the native back stack.
+    /// The frame still displays the current page.
+    /// </summary>
+    protected void DiscardPreviousBreadcrumb()
+    {
+        if (_navigationHistory.Count > 1)
+        {
+            var current = _navigationHistory.Pop();
+            _navigationHistory.Pop();
+            _navigationHistory.Push(current);
+        }
+    }
+
+    /// <summary>
     /// Gets the page type for a given tag.
     /// </summary>
     public Type? GetPageType(string pageTag)

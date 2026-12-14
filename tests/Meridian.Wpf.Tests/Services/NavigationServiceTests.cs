@@ -652,6 +652,40 @@ public sealed class NavigationServiceTests : IDisposable
         });
     }
 
+    [Fact]
+    public void GoBack_SkipsDisabledEntryWithoutAddingAnotherFrameOrLosingTheCurrentBreadcrumb()
+    {
+        WpfTestThread.Run(() =>
+        {
+            var service = NavigationService.Instance;
+            var frame = new Frame { JournalOwnership = System.Windows.Navigation.JournalOwnership.OwnsJournal };
+            service.Initialize(frame);
+            service.NavigateTo("LiveData").Should().BeTrue();
+            RunMatUiAutomationFacade.DrainDispatcher();
+            var first = frame.Content;
+            service.NavigateTo("TradingHours").Should().BeTrue();
+            RunMatUiAutomationFacade.DrainDispatcher();
+            service.NavigateTo("Settings").Should().BeTrue();
+            RunMatUiAutomationFacade.DrainDispatcher();
+
+            var gate = new StubFeatureCapabilityGate(Meridian.Core.Config.FeatureCapabilityCatalog.TradingHoursKey);
+            using var provider = new ServiceCollection()
+                .AddSingleton<Meridian.Wpf.Features.IFeatureCapabilityGate>(gate)
+                .BuildServiceProvider();
+            service.SetServiceProvider(provider);
+            service.GoBack();
+            RunMatUiAutomationFacade.DrainDispatcher();
+            frame.Content.Should().BeSameAs(first);
+            frame.CanGoBack.Should().BeFalse();
+            service.GetBreadcrumbs().Should().ContainSingle(entry => entry.PageTag == "LiveData");
+
+            service.GoBack();
+            RunMatUiAutomationFacade.DrainDispatcher();
+            frame.Content.Should().BeSameAs(first);
+            service.GetCurrentPageTag().Should().Be("LiveData");
+        });
+    }
+
     private sealed class StubFeatureCapabilityGate(string disabledKey) : Meridian.Wpf.Features.IFeatureCapabilityGate, IObservable<Meridian.Core.Config.CapabilityChangedEvent>
     {
         private readonly List<IObserver<Meridian.Core.Config.CapabilityChangedEvent>> _observers = [];

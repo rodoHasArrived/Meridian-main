@@ -441,26 +441,30 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     }
 
     /// <inheritdoc />
-    protected override void GoBackCore()
+    public override void GoBack()
     {
-        if (_frame?.CanGoBack ?? false)
+        // Prune disabled destinations in both journals before asking the base
+        // service to move. Navigating to a notice here would push a new entry.
+        while (_frame is { CanGoBack: true } frame && FindSwitchedOffBackTarget(GetBreadcrumbs()) is not null)
         {
-            // The frame journal restores page instances without passing through
-            // NavigateToPageCore, so a page whose switch was turned off after it was visited
-            // would come back. Explain it instead, as forward navigation does.
-            var history = GetBreadcrumbs();
-            var switchedOff = FindSwitchedOffBackTarget(history);
-            if (switchedOff is not null)
+            if (frame.RemoveBackEntry() is null)
             {
-                var targetPageTag = ShellNavigationCatalog.GetCanonicalPageTag(history[1].PageTag);
-                LoggingService.Instance.LogInfo(
-                    "Back navigation to a page switched off by a feature capability was refused.",
-                    ("page", targetPageTag),
-                    ("capability", switchedOff.CapabilityKey));
-                _frame.Navigate(new Page { Content = CreateCapabilitySwitchedOffContent(targetPageTag, switchedOff) });
                 return;
             }
 
+            DiscardPreviousBreadcrumb();
+        }
+
+        // If only disabled entries remained, stay on the current page and keep
+        // its breadcrumb. Otherwise the base method pops it as the frame moves.
+        base.GoBack();
+    }
+
+    /// <inheritdoc />
+    protected override void GoBackCore()
+    {
+        if (_frame?.CanGoBack == true)
+        {
             _frame.GoBack();
         }
     }
