@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Meridian.Application.EconomicScenarios;
 using Meridian.Contracts.EconomicScenarios;
 
@@ -6,6 +7,27 @@ namespace Meridian.Tests.EconomicScenarios;
 public sealed class EconomicReplayTests
 {
     private static readonly EconomicCase Case = SyntheticStudy.Cases()[0];
+
+    [Theory]
+    [InlineData("2026-12-14", 2)]
+    [InlineData("2026-12-14T12:00:00", 2)]
+    [InlineData("2026-12-14T12:00:00Z", 0)]
+    [InlineData("2026-12-14T07:00:00-05:00", 0)]
+    public void RankingRequiresAnExplicitInstant(string cutoff, int expectedExitCode)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var input = JsonSerializer.SerializeToNode(new[] { Case })!;
+            input[0]!["Cutoff"] = cutoff;
+            File.WriteAllText(path, input.ToJsonString());
+            Assert.Equal(expectedExitCode, EconomicScenarioCli.Run(["--economic-scenarios", "rank", path]));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 
     [Fact]
     public void MinimumPrecedesRoundingAndPrincipalIsNotExpense()

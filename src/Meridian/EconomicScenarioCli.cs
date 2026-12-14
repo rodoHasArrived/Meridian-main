@@ -59,7 +59,10 @@ internal static class EconomicScenarioCli
         public override DateTimeOffset Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
         {
             var value = reader.GetString();
-            if (value == null || (!value.EndsWith('Z') && !(value.Length >= 6 && value[^6] is '+' or '-')))
+            // The year separator in a date-only string also occurs six characters from the end.
+            // Require a time before testing the offset so parsing cannot infer the host time zone.
+            if (value is not { Length: >= 17 } || value[10] != 'T' ||
+                (!value.EndsWith('Z') && !(value.Length >= 22 && value[^6] is '+' or '-')))
                 throw new JsonException("A timestamp requires an explicit offset or Z.");
             return reader.GetDateTimeOffset();
         }
