@@ -1891,56 +1891,6 @@ public partial class ReconciliationBreakQueueRepository
            before.SlaBreachedAt != after.SlaBreachedAt ||
            !string.Equals(before.SlaPolicyId, after.SlaPolicyId, StringComparison.OrdinalIgnoreCase);
 
-    private ReconciliationBreakQueueAuditEvent CreateAudit(ReconciliationCaseworkCommand command, ReconciliationBreakQueueItem before, ReconciliationBreakQueueItem after, DateTimeOffset now)
-        => new(
-            EventId: Guid.NewGuid().ToString("N"),
-            BreakId: command.BreakId,
-            EventType: ToAuditEventType(command.Action),
-            PreviousStatus: before.Status,
-            NewStatus: after.Status,
-            PreviousLifecycleState: before.LifecycleState,
-            NewLifecycleState: after.LifecycleState,
-            OccurredAt: now,
-            AssignedTo: after.AssignedTo,
-            ReviewedBy: after.ReviewedBy,
-            ResolvedBy: after.ResolvedBy,
-            Note: command.Note,
-            ExceptionRoute: after.ExceptionRoute,
-            ToleranceBand: after.ToleranceBand,
-            RequiredSignoffRole: after.RequiredSignoffRole,
-            SignoffStatus: after.SignoffStatus,
-            ExternalAccountId: after.ExternalAccountId,
-            CustodianId: after.CustodianId,
-            UpstreamSyncCursor: after.UpstreamSyncCursor,
-            Actor: command.Actor,
-            BeforePayload: JsonSerializer.Serialize(before, _jsonOptions),
-            AfterPayload: JsonSerializer.Serialize(after, _jsonOptions),
-            CorrelationId: command.CorrelationId,
-            CommandId: command.CommandId,
-            Source: command.Source,
-            Reason: command.Reason,
-            CausationId: command.CausationId);
-
-    private static string ToAuditEventType(ReconciliationCaseworkAction action)
-        => action switch
-        {
-            ReconciliationCaseworkAction.Assign => "Assigned",
-            ReconciliationCaseworkAction.ChangePriority => "PriorityChanged",
-            ReconciliationCaseworkAction.TransitionStatus => "StatusChanged",
-            ReconciliationCaseworkAction.AddComment => "CommentAdded",
-            ReconciliationCaseworkAction.EditComment => "CommentEdited",
-            ReconciliationCaseworkAction.DeleteComment => "CommentDeleted",
-            ReconciliationCaseworkAction.SetRootCause => "RootCauseSet",
-            ReconciliationCaseworkAction.SetResolution => "ResolutionSet",
-            ReconciliationCaseworkAction.LinkEvidence => "EvidenceLinked",
-            ReconciliationCaseworkAction.SignOff => "SignedOff",
-            ReconciliationCaseworkAction.Reopen => "Reopen",
-            ReconciliationCaseworkAction.Resolve => "ResolutionSet",
-            ReconciliationCaseworkAction.Waive => "Waived",
-            ReconciliationCaseworkAction.Supersede => "Superseded",
-            _ => action.ToString()
-        };
-
     private static string ComputeDispositionEvidenceHash(
         ReconciliationCaseworkCommand command,
         IReadOnlyList<string> evidence)
