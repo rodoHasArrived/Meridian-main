@@ -342,6 +342,10 @@ public sealed partial class WorkstationEndpointsTests
         gross.Availability.Should().Be(WorkstationFinancialAvailability.Stale);
         gross.ObservedAtUtc.Should().Be(IntegrityClose);
         PortfolioAmount(gross).Should().Be(1_275_000m);
+        var summary = await client.GetFromJsonAsync<WorkstationPortfolioSummaryPayload>(
+            UiApiRoutes.WorkstationPortfolioSummary, ServerJsonOptions);
+        summary!.Telemetry.IsStale.Should().BeTrue();
+        summary.Telemetry.StaleReason.Should().Be("stale-valuation");
         PortfolioMetric(portfolio!, "portfolio-cash").Availability.Should().Be(WorkstationFinancialAvailability.Complete);
     }
 

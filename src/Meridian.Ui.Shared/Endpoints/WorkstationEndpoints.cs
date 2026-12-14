@@ -1962,7 +1962,10 @@ public static partial class WorkstationEndpoints
         };
 
         var serialized = JsonSerializer.Serialize(basePayload);
-        var stale = string.Equals(basePayload.Brokerage.Connection, "Disconnected", StringComparison.OrdinalIgnoreCase);
+        var staleReason = string.Equals(basePayload.Brokerage.Connection, "Disconnected", StringComparison.OrdinalIgnoreCase)
+            ? "brokerage-disconnected"
+            : cards.Any(card => card.FinancialValue?.Availability == WorkstationFinancialAvailability.Stale)
+                ? "stale-valuation" : null;
 
         return new WorkstationPortfolioSummaryPayload(
             FundAccountId: string.IsNullOrWhiteSpace(fundAccountId) ? "all" : fundAccountId!,
@@ -1974,8 +1977,8 @@ public static partial class WorkstationEndpoints
             Telemetry: new WorkstationPortfolioSummaryTelemetry(
                 RefreshLatencyMs: (long)Math.Max(0, (DateTimeOffset.UtcNow - started).TotalMilliseconds),
                 PayloadSizeBytes: System.Text.Encoding.UTF8.GetByteCount(serialized),
-                IsStale: stale,
-                StaleReason: stale ? "brokerage-disconnected" : null,
+                IsStale: staleReason is not null,
+                StaleReason: staleReason,
                 AsOfUtc: DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture)),
             DrillThroughRoutes: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {

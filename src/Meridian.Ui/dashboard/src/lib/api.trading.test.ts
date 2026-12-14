@@ -346,6 +346,12 @@ describe("trading endpoint wiring", () => {
     const account = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
+    it("recognizes the summary route's explicit whole-book selector", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ positions: [] }) });
+      await expect(getPortfolioWorkspace({ fundAccountId: "all" })).resolves.toEqual({ positions: [] });
+      expect(fetchMock).toHaveBeenCalledWith("/api/workstation/portfolio", expect.anything());
+    });
+
     it("requests only the selected account and verifies the returned identity", async () => {
       const { signal } = new AbortController();
       const response = { fundAccountId: account, positions: [] };

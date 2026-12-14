@@ -1,6 +1,5 @@
 using System.Globalization;
 using Meridian.Contracts.Workstation;
-using Meridian.Core.ReferenceData;
 using Meridian.Domain.Collectors;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;

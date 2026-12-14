@@ -37,7 +37,7 @@ import {
 } from "@/lib/api";
 import { getCrossScreenCounts } from "@/lib/api/operator-workstation.api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
-import { normalizeFundAccountGuid, PortfolioScopeError } from "@/lib/fund-account-scope";
+import { normalizeFundAccountGuid, portfolioAccountKey, PortfolioScopeError } from "@/lib/fund-account-scope";
 import { FIGURE_SOURCE_KEYS, type FigureSourceKey } from "@/lib/workspace-figure-context";
 import type {
   BrokerageConnectionStatus,
@@ -805,11 +805,6 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
 
   // Hide the prior account synchronously, including the render before refresh() runs.
   return { ...portfolioForAccount(state, portfolioAccountId), refresh, refreshWorkspace, refreshTrading, refreshPortfolio, refreshProviderRouting, updateFeatureCapability, upsertWorkflowPreset };
-}
-
-// Keep invalid input distinct from an explicit clear. The API rejects it before any unscoped read.
-function portfolioAccountKey(value: string | null | undefined) {
-  return value?.trim().toLowerCase() ?? null;
 }
 
 function portfolioAccessDenied(error: unknown) {
