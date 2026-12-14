@@ -27670,7 +27670,25 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryAccountEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryEvidenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -70005,6 +70023,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryAccountEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TreasuryEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.UnresolvedPositionComparison",
       "target": "contract:Meridian.Contracts.Workstation.PositionDiffObservation"
     },
@@ -82516,7 +82546,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "e675bf356dc6d1ae08d2358ab587812eac50637629ae45c1df671d7e60482764",
+  "fingerprint": "8185fbee24630b3695b0268f537b7621fd9d4d7e61e6b23993d7e4dfae06f86b",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -110237,9 +110267,27 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TreasuryAccountEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TreasuryAccountEvidenceDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TreasuryEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TreasuryEvidenceDto"
     },
     {
       "classification": "dto",
@@ -121185,11 +121233,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5088,
-    "contract_set_memberships": 6775,
-    "edges": 13712,
+    "contract_references": 5090,
+    "contract_set_memberships": 6778,
+    "edges": 13717,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6707
+    "nodes": 6710
   }
 }
