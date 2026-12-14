@@ -214,11 +214,29 @@ never as readiness.
 
 The Setup Assistant answers whether a capability is configured and reachable. Whether a
 workstation feature is *switched on* is a separate question, answered by the feature switches in
-Settings (`GET /api/workstation/settings/feature-capabilities`, MCP `get_feature_capabilities`).
-Each switch reports `enforcedBy`, the surfaces that actually read it, and an `enforcementGap`
-when switching it off would not change every surface. Most switches are not yet read by any
-surface; turning one of those off records the preference but hides nothing. Regression tests
-compare these declarations with the browser and desktop source so they cannot silently drift.
+Settings (`GET /api/workstation/settings/feature-capabilities`, MCP `get_feature_capabilities`,
+CLI `--feature-capabilities`). Each switch reports:
+
+- `enforcedBy`: the surfaces that honour it, and an `enforcementGap` when switching it off would
+  not change every surface;
+- `desktopPageTags`: the desktop pages it hides when off. The desktop workstation leaves them out of
+  navigation and, if one is opened anyway, shows that it is switched off instead of the page;
+- `setupCapabilityId` / `setupCapabilityLabel`: the capability above that decides whether the
+  feature can actually work. A switch that is on does not configure anything.
+
+| Switch | Desktop workstation | Browser workstation |
+|---|---|---|
+| Trading hours | Hides Trading hours | Not read |
+| Security master | Hides Security master and Symbol mapping | Hides the Security Master review queues on Accounting |
+| Retention assurance | Hides Archive health, Storage optimization and Retention assurance | Not read |
+| Workflow library | Hides Workflow library | Hides workflows in the command palette |
+| Inline provider management | Not read | Hides inline provider setup and routing controls |
+| Reporting review workbench, Reporting delivery readiness | Not read | Not read |
+
+The two reporting switches have no separate page on either surface yet; their review and delivery
+work is part of the Reporting workspace, so turning them off records the preference but hides
+nothing. Workspace and Settings switches are permanent. Regression tests compare these
+declarations with the browser and desktop source so they cannot silently drift.
 
 ## What the Setup Assistant never does
 

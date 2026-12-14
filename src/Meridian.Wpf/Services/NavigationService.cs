@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -100,6 +101,42 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     public void SetServiceProvider(IServiceProvider serviceProvider)
     {
         _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+
+        // Feature switches can hide pages at runtime; tell navigation lists to rebuild when one
+        // changes so they never keep offering a page that would now be refused.
+        _capabilitySubscription?.Dispose();
+        _capabilitySubscription = serviceProvider.GetService<Meridian.Wpf.Features.IFeatureCapabilityGate>()?.Changes
+            .Subscribe(new CapabilityChangeRelay(this));
+    }
+
+    /// <summary>
+    /// Raised when a feature switch that can hide pages changes. Handlers may run off the UI thread.
+    /// </summary>
+    public event EventHandler? PageAvailabilityChanged;
+
+    private IDisposable? _capabilitySubscription;
+
+    private void RaisePageAvailabilityChanged() => PageAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+
+    private sealed class CapabilityChangeRelay(NavigationService owner) : IObserver<Meridian.Core.Config.CapabilityChangedEvent>
+    {
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void OnNext(Meridian.Core.Config.CapabilityChangedEvent value)
+        {
+            if (Meridian.Core.Config.FeatureCapabilityCatalog.All.Any(descriptor =>
+                    string.Equals(descriptor.CapabilityKey, value.CapabilityKey, StringComparison.OrdinalIgnoreCase)
+                    && descriptor.DesktopPageTags is { Count: > 0 }))
+            {
+                owner.RaisePageAvailabilityChanged();
+            }
+        }
     }
 
     /// <summary>
@@ -121,6 +158,9 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     {
         _frame = null;
         _serviceProvider = null;
+        _capabilitySubscription?.Dispose();
+        _capabilitySubscription = null;
+        PageAvailabilityChanged = null;
         _navigationScopeProvider.Value = null;
         NavigationStarting = null;
         _presentationMode = WorkspaceChromePresentationMode.Standalone;
@@ -153,6 +193,12 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         IServiceScope? workspaceScope = null)
     {
         var canonicalPageTag = ShellNavigationCatalog.GetCanonicalPageTag(pageTag);
+        var switchedOff = FindSwitchedOffCapability(canonicalPageTag);
+        if (switchedOff is not null)
+        {
+            return CreateCapabilitySwitchedOffContent(canonicalPageTag, switchedOff);
+        }
+
         var requestedPageType = GetPageType(pageTag) ?? GetPageType(canonicalPageTag)
             ?? throw new InvalidOperationException($"Unknown page tag '{pageTag}'.");
         var pageType = GetPageType(canonicalPageTag) ?? requestedPageType;
@@ -176,6 +222,19 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         try
         {
             var canonicalPageTag = ShellNavigationCatalog.GetCanonicalPageTag(pageTag);
+            var switchedOff = FindSwitchedOffCapability(canonicalPageTag);
+            if (switchedOff is not null)
+            {
+                // The page is switched off in Settings. Say so on screen instead of opening it
+                // or failing silently, and report the navigation as not having happened.
+                LoggingService.Instance.LogInfo(
+                    "Navigation to a page switched off by a feature capability was refused.",
+                    ("page", canonicalPageTag),
+                    ("capability", switchedOff.CapabilityKey));
+                _frame?.Navigate(new Page { Content = CreateCapabilitySwitchedOffContent(canonicalPageTag, switchedOff) });
+                return false;
+            }
+
             var requestedPageType = GetPageType(pageTag) ?? GetPageType(canonicalPageTag);
             if (requestedPageType is null)
             {
@@ -189,6 +248,53 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         {
             _navigationScopeProvider.Value = previousProvider;
         }
+    }
+
+    /// <inheritdoc />
+    public bool IsPageAvailable(string pageTag)
+        => IsPageRegistered(pageTag)
+           && FindSwitchedOffCapability(ShellNavigationCatalog.GetCanonicalPageTag(pageTag)) is null;
+
+    /// <summary>
+    /// Returns the feature capability that hides this page when it is switched off, or null when
+    /// the page is not gated, its switch is on, or no capability gate is composed.
+    /// </summary>
+    private Meridian.Core.Config.FeatureCapabilityDescriptor? FindSwitchedOffCapability(string canonicalPageTag)
+    {
+        var descriptor = Meridian.Core.Config.FeatureCapabilityCatalog.FindByDesktopPage(canonicalPageTag);
+        if (descriptor is null)
+        {
+            return null;
+        }
+
+        var gate = _serviceProvider?.GetService<Meridian.Wpf.Features.IFeatureCapabilityGate>();
+        return gate is null || gate.IsEnabled(descriptor.CapabilityKey) ? null : descriptor;
+    }
+
+    private static FrameworkElement CreateCapabilitySwitchedOffContent(string pageTag, Meridian.Core.Config.FeatureCapabilityDescriptor descriptor)
+    {
+        var panel = new StackPanel
+        {
+            Margin = new Thickness(24)
+        };
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"{ShellNavigationCatalog.GetPageTitle(pageTag)} is switched off",
+            FontSize = 24,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 12)
+        });
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"The '{descriptor.DisplayName}' feature capability is off, so this page is hidden. " +
+                   "Turn it back on in Settings > Capability toggles to open it.",
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        System.Windows.Automation.AutomationProperties.SetAutomationId(panel, "FeatureCapabilitySwitchedOff");
+        return panel;
     }
 
     private IServiceProvider? ResolveWorkspaceServiceProvider(string pageTag)
