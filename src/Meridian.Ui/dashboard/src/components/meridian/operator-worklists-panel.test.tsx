@@ -286,6 +286,61 @@ describe("OperatorWorklistsPanel", () => {
     expect(await screen.findByText("Showing 1 of 7 visible inbox items.")).toBeVisible();
     expect(getOperatorWorklistItems).toHaveBeenLastCalledWith("builtin-needs-attention", "fund-2", expect.anything());
   });
+
+  it("hides the previous worklist's items while another worklist loads", async () => {
+    renderPanel();
+    await screen.findByText("Showing 1 of 4 visible inbox items.");
+    vi.mocked(getOperatorWorklistItems).mockImplementation(() => new Promise(() => {}));
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Worklist" }), { target: { value: "wl-desk" } });
+
+    await waitFor(() => expect(screen.queryByText("Showing 1 of 4 visible inbox items.")).toBeNull());
+    expect(screen.queryByRole("list", { name: "Worklist items" })).toBeNull();
+  });
+
+  it("keeps the draft and conflict recovery when reloading the latest revision fails", async () => {
+    window.localStorage.setItem(SELECTED_WORKLIST_STORAGE_KEY, "wl-desk");
+    vi.mocked(updateOperatorWorklist).mockRejectedValue(new ApiError({
+      path: "/api/workstation/operator/worklists/wl-desk", status: 409,
+      responseBody: JSON.stringify({ code: "stale_revision", message: "This worklist changed to revision 4 since you loaded it. Reload before saving.", currentRevision: 4 })
+    }));
+    renderPanel();
+    await screen.findByText(/Revision 3/);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Edit Desk breaks" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Mentions" }), { target: { value: "November" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save revision 4" }));
+    await within(form).findByText(/changed to revision 4/);
+
+    vi.mocked(getOperatorWorklists).mockRejectedValue(new Error("network down"));
+    fireEvent.click(within(form).getByRole("button", { name: "Reload latest" }));
+
+    expect(await within(form).findByText(/latest revision could not be loaded/)).toBeVisible();
+    expect(screen.getByRole("form", { name: "Edit Desk breaks" })).toBeVisible();
+    expect(within(form).getByRole("textbox", { name: "Mentions" })).toHaveValue("November");
+    expect(screen.queryByText("This worklist was deleted elsewhere.")).toBeNull();
+  });
+
+  it("clears a preview when the criteria change and ignores one answering older criteria", async () => {
+    let answer: (value: OperatorWorklistResult) => void = () => {};
+    vi.mocked(previewOperatorWorklist).mockResolvedValueOnce(result(builtIn, { matchedCount: 2 }));
+    renderPanel();
+    await screen.findByText("Showing 1 of 4 visible inbox items.");
+    fireEvent.click(screen.getByRole("button", { name: "New worklist" }));
+    const form = screen.getByRole("form", { name: "New worklist" });
+
+    fireEvent.click(within(form).getByRole("button", { name: "Preview" }));
+    expect(await within(form).findByText(/Preview: 2 of 4/)).toBeVisible();
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Promotion review" }));
+    expect(within(form).queryByText(/Preview: 2 of 4/)).toBeNull();
+
+    vi.mocked(previewOperatorWorklist).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(within(form).getByRole("button", { name: "Preview" }));
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Ledger period close" }));
+    answer(result(builtIn, { matchedCount: 3 }));
+    await waitFor(() => expect(within(form).getByRole("button", { name: "Preview" })).toBeEnabled());
+    expect(within(form).queryByText(/Preview: 3 of 4/)).toBeNull();
+  });
 });
 
 describe("operator worklist form helpers", () => {

@@ -90,6 +90,13 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
 
   // Results and previews belong to one account scope. Drop them as soon as the scope changes, and
   // ignore a preview that answers for the previous scope.
+  // A preview answers for one version of the draft; any edit clears it and outdates a pending one.
+  const draftVersionRef = useRef(0);
+  useEffect(() => {
+    draftVersionRef.current += 1;
+    setPreview(null);
+  }, [draft]);
+
   const scopeRef = useRef(fundAccountId ?? null);
   useEffect(() => {
     if (scopeRef.current === (fundAccountId ?? null)) return;
@@ -166,13 +173,15 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
     }
     setBusy(true);
     const scope = fundAccountId ?? null;
+    const draftVersion = draftVersionRef.current;
+    const isCurrent = () => scopeRef.current === scope && draftVersionRef.current === draftVersion;
     try {
       const next = await previewOperatorWorklist(criteriaFromDraft(draft), fundAccountId);
-      if (scopeRef.current !== scope) return;
+      if (!isCurrent()) return;
       setPreview(next);
       setEditorError(null);
     } catch (error) {
-      if (scopeRef.current !== scope) return;
+      if (!isCurrent()) return;
       setPreview(null);
       setEditorError(errorMessage(error, "The preview could not be run."));
     } finally {
@@ -208,7 +217,12 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
 
   const reloadAfterConflict = async () => {
     const next = await loadCatalog();
-    const current = next?.worklists.find((item) => mode?.kind === "edit" && item.worklistId === mode.worklist.worklistId);
+    if (!next) {
+      // A failed reload says nothing about deletion; keep the draft and the conflict recovery.
+      setEditorError("The latest revision could not be loaded. Your draft is kept; try Reload latest again.");
+      return;
+    }
+    const current = next.worklists.find((item) => mode?.kind === "edit" && item.worklistId === mode.worklist.worklistId);
     if (current) {
       openEditor({ kind: "edit", worklist: current }, draftFromWorklist(current, false));
       setStatus(`Reloaded revision ${current.revision}. Reapply your change and save.`);
@@ -242,6 +256,10 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
       ...current,
       kinds: checked ? [...current.kinds, kind] : current.kinds.filter((value) => value !== kind)
     }));
+
+  // A result is shown only for the worklist it answers, so switching worklists never leaves another
+  // worklist's items on screen while the new request is in flight.
+  const shownResult = result && result.worklistId === selectedWorklistId ? result : null;
 
   return (
     <Card role="region" aria-label="Saved worklists" className="panel-surface">
@@ -390,32 +408,32 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
           </p>
         ) : null}
 
-        {result && result.compatibility.length > 0 ? (
+        {shownResult && shownResult.compatibility.length > 0 ? (
           <div role="note" aria-label="Compatibility notices" className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
             <p className="font-semibold">Parts of this worklist are not applied on this host</p>
             <ul className="mt-1 list-disc pl-5">
-              {result.compatibility.map((notice) => <li key={`${notice.field}:${notice.value}`}>{notice.detail}</li>)}
+              {shownResult.compatibility.map((notice) => <li key={`${notice.field}:${notice.value}`}>{notice.detail}</li>)}
             </ul>
           </div>
         ) : null}
 
         {resultError ? <p role="alert" className="text-sm text-danger">{resultError}</p> : null}
 
-        {result ? (
+        {shownResult ? (
           <>
             <p role="status" className="text-sm">
-              Showing {result.matchedCount} of {result.visibleInboxCount} visible inbox items.
+              Showing {shownResult.matchedCount} of {shownResult.visibleInboxCount} visible inbox items.
             </p>
             <ul aria-label="Worklist criteria" className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              {result.criteria.map((effect) => (
+              {shownResult.criteria.map((effect) => (
                 <li key={effect.criterion} className="rounded-full border border-border/70 px-2 py-0.5">
                   {effect.description}{effect.excludedCount > 0 ? ` (−${effect.excludedCount})` : ""}
                 </li>
               ))}
             </ul>
-            {result.items.length > 0 ? (
+            {shownResult.items.length > 0 ? (
               <ul aria-label="Worklist items" className="grid gap-2">
-                {result.items.map((item) => (
+                {shownResult.items.map((item) => (
                   <li key={item.workItemId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2">
                     <span className="min-w-0">
                       <span className="block font-semibold text-foreground">{item.label}</span>
