@@ -233,7 +233,8 @@ class GitChangeTests(SyntheticRepository):
 
     def test_same_project_uses_of_a_removed_type_are_breaks(self) -> None:
         self.write("src/Meridian.Contracts/Settlement/Batch.cs",
-                   "namespace Meridian.Contracts.Settlement;\npublic sealed record SettlementBatch(SettlementInstructionDto[] Items);\n")
+                   "namespace Meridian.Contracts.Settlement;\n"
+                   "public sealed record SettlementBatch(SettlementInstructionDto[] Items);\n")
         self.commit_all()
         self.write(CONTRACT, "namespace Meridian.Contracts.Settlement;\n")
         removed = self.type_entry(impact.analyse(self.root, impact._plan().collect_changed_paths(self.root)),
@@ -247,6 +248,32 @@ class GitChangeTests(SyntheticRepository):
         self.write(CONTRACT, "namespace Meridian.Contracts.Settlement;\n")
         result = impact.analyse(self.root, impact._plan().collect_changed_paths(self.root))
         self.assertFalse(any(item["removed"] for item in result["types"]))
+
+    def test_deleted_linked_file_keeps_the_project_that_compiled_it(self) -> None:
+        self.write("src/Meridian.Wpf/ViewModels/JournalViewModel.cs",
+                   "namespace Meridian.Wpf;\npublic sealed class JournalViewModel { JournalStore? Store; }\n")
+        self.write("src/Meridian.Wpf/Meridian.Wpf.csproj", _project("Synth.Ledger", "Synth.Storage.Accounting"))
+        self.commit_all()
+        (self.root / "src/Synth.Storage/Ledger/JournalStore.cs").unlink()
+        result = impact.analyse(self.root, impact._plan().collect_changed_paths(self.root))
+        changed = result["changed"][0]
+        self.assertFalse(changed["exists"])
+        self.assertEqual(changed["project"], "Synth.Storage.Accounting")
+        removed = self.type_entry(result, "JournalStore")
+        self.assertTrue(removed["removed"])
+        self.assertEqual(removed["consumers"], {"Meridian.Wpf": ["src/Meridian.Wpf/ViewModels/JournalViewModel.cs"]})
+        self.assertEqual(removed["nameOnly"], {})
+
+    def test_unrelated_same_named_type_edited_in_the_same_change_does_not_hide_a_removal(self) -> None:
+        self.commit_all()
+        self.write(CONTRACT, "namespace Meridian.Contracts.Settlement;\n")
+        legacy = "src/Synth.Storage/Legacy/SettlementInstructionDto.cs"
+        self.write(legacy, FILES[legacy] + "// edit\n")
+        result = impact.analyse(self.root, impact._plan().collect_changed_paths(self.root))
+        removed = self.type_entry(result, "SettlementInstructionDto")
+        self.assertTrue(removed["removed"])
+        self.assertIn("Synth.Ledger", removed["consumers"])
+        self.assertIn("Meridian.Wpf", removed["consumers"])
 
     def test_analysis_leaves_the_working_tree_unchanged(self) -> None:
         self.commit_all()

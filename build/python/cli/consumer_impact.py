@@ -171,6 +171,64 @@ def project_graph(root: Path) -> dict[str, set[str]]:
     return graph
 
 
+def _glob_regex(pattern: str) -> re.Pattern:
+    """MSBuild-style glob (``**`` spans directories, ``*`` and ``?`` do not) as a full-path regex."""
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+def link_patterns(root: Path) -> list[tuple[re.Pattern, str]]:
+    """(repository-relative include pattern, compiling project directory) for every linked Compile Include.
+
+    Matching a pattern does not need the file to exist, so a deleted linked file keeps the project that
+    compiled it (expanding the glob against today's tree would no longer find it)."""
+    patterns: list[tuple[re.Pattern, str]] = []
+    src = root / "src"
+    if not src.is_dir():
+        return patterns
+    resolved_root = root.resolve()
+    for project in sorted([*src.glob("*/*.csproj"), *src.glob("*/*.fsproj")]):
+        directory = project.parent.relative_to(root).as_posix()
+        try:
+            tree = ET.parse(project)
+        except (ET.ParseError, OSError):
+            continue
+        for element in tree.iter():
+            include = element.get("Include") if element.tag.split("}")[-1] == "Compile" else None
+            if not include:
+                continue
+            for raw in (part.strip().replace("\\", "/") for part in include.split(";")):
+                if not raw.startswith("..") or "$(" in raw or "@(" in raw:
+                    continue
+                parts = raw.split("/")
+                static = next((i for i, part in enumerate(parts) if any(c in part for c in "*?[")), len(parts))
+                try:
+                    anchor = (project.parent / "/".join(parts[:static])).resolve().relative_to(resolved_root)
+                except (OSError, ValueError):
+                    continue
+                if anchor.as_posix().startswith(directory + "/"):
+                    continue
+                full = "/".join([anchor.as_posix(), *parts[static:]]) if static < len(parts) else anchor.as_posix()
+                patterns.append((_glob_regex(full), directory))
+    return patterns
+
+
 def compile_overrides(root: Path) -> tuple[dict[str, str], set[str], list[str]]:
     """({file: project directory that compiles it via a linked Compile Include}, {files removed from their
     directory's project}, warnings). Meridian.Storage.Accounting compiles src/Meridian.Storage/Ledger/** and
@@ -214,10 +272,18 @@ class Ownership:
                                       "subsystem": UNCATALOGUED})
         self.by_path = {project["path"]: project for project in self.projects}
         self.linked, self.removed, self.warnings = compile_overrides(root)
+        self.root = root
+        self.patterns: list[tuple[re.Pattern, str]] | None = None
 
     def of(self, path: str) -> dict | None:
         if path in self.linked:
             return self.by_path.get(self.linked[path])
+        if not (self.root / path).exists():
+            if self.patterns is None:
+                self.patterns = link_patterns(self.root)
+            for pattern, directory in self.patterns:
+                if pattern.match(path):
+                    return self.by_path.get(directory)
         return owning_project(path, self.projects)
 
 
@@ -300,13 +366,14 @@ def _git(root: Path, *arguments: str) -> subprocess.CompletedProcess:
                           errors="replace", check=False)
 
 
-def removed_types(root: Path, paths: list[str], base: str | None) -> list[str]:
-    """Types the diff of src/ sources stops declaring (the diff parser is shared with `pr-overlap`, rule 13).
+def removed_types(root: Path, paths: list[str], base: str | None) -> dict[str, list[str]]:
+    """{changed src/ source: types its diff stops declaring} (the diff parser is shared with `pr-overlap`).
 
-    The caller drops names the owning projects still declare."""
+    Per file, so each removed name keeps the project it was removed from. The caller drops names that
+    project still declares; a same-named type elsewhere, even one edited in the same change, does not count."""
     sources = [path for path in paths if PurePosixPath(path).suffix in SOURCE_SUFFIXES and path.startswith("src/")]
     if not sources:
-        return []
+        return {}
     reference = "HEAD"
     if base is not None:
         merge_base = _git(root, "merge-base", "HEAD", base)
@@ -314,11 +381,16 @@ def removed_types(root: Path, paths: list[str], base: str | None) -> list[str]:
             raise ImpactError(f"cannot resolve base {base!r}: {merge_base.stderr.strip()}")
         reference = merge_base.stdout.strip()
     if _git(root, "rev-parse", "--verify", "-q", f"{reference}^{{commit}}").returncode != 0:
-        return []
-    diff = _git(root, "diff", "--no-color", "--no-ext-diff", "-U0", reference, "--", *sources)
-    if diff.returncode != 0:
-        return []
-    return _overlap().removed_names(diff.stdout)["types"]
+        return {}
+    removed: dict[str, list[str]] = {}
+    overlap = _overlap()
+    for source in sources:
+        diff = _git(root, "diff", "--no-color", "--no-ext-diff", "-U0", reference, "--", source)
+        if diff.returncode == 0 and diff.stdout:
+            names = overlap.removed_names(diff.stdout)["types"]
+            if names:
+                removed[source] = names
+    return removed
 
 
 def still_declared_in(root: Path, names: list[str], directories: list[str]) -> set[str]:
@@ -346,10 +418,10 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
     graph = project_graph(root)
     ownership = Ownership(root, projects, graph)
     first_ring = _first_ring()
-    gone = removed_types(root, paths, base)
+    removed_by_file = removed_types(root, paths, base)
 
     changed: list[dict] = []
-    names: set[str] = set(gone)
+    names: set[str] = {name for found in removed_by_file.values() for name in found}
     short: set[str] = set()
     changed_sources = [path for path in paths if PurePosixPath(path).suffix in SOURCE_SUFFIXES
                        and path.startswith("src/")]
@@ -367,8 +439,18 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
         warnings.append("No changed C#/F# file under src/; impact covers source types only "
                         "(use `recommend-validation` for docs, scripts, SQL and browser-only changes).")
     owner_directories = sorted({item["projectPath"] for item in changed if item["projectPath"]})
-    remaining = still_declared_in(root, gone, owner_directories)
-    gone = [name for name in gone if name not in short and name not in remaining]
+    project_of = {item["path"]: item["projectPath"] for item in changed}
+    # {removed name: projects it was removed from}; a name another file in the change still declares moved.
+    removed_from: dict[str, set[str]] = {}
+    for path, found in removed_by_file.items():
+        for name in found:
+            if project_of.get(path):
+                removed_from.setdefault(name, set()).add(project_of[path])
+    moved = {name for name in removed_from
+             if any(name in item["declares"] and item["projectPath"] in removed_from[name] for item in changed)}
+    gone = sorted(name for name, owners in removed_from.items()
+                  if name not in short and name not in moved
+                  and name not in still_declared_in(root, [name], sorted(owners)))
 
     hits = find_consumers(root, names, set(changed_sources))
     declaring: dict[str, set[str]] = {}
@@ -397,7 +479,7 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
         # Same-project uses of a removed type break too; for a kept type they are the project's own business.
         outside = files if removed_name else [f for f in files if not any(f.startswith(p + "/") for p in own)]
         # A .NET project that cannot see the declaring project names a different type of the same name.
-        seen_from = set(owner_directories) if removed_name else own
+        seen_from = removed_from.get(name, set()) if removed_name else own
         reach = set().union(*(reach_by_owner.get(p, {p}) for p in seen_from)) if seen_from else set()
         by_project: dict[str, list[str]] = {}
         name_only: dict[str, list[str]] = {}
