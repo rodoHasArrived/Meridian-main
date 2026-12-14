@@ -378,8 +378,8 @@ function DispositionPreviewSection({
       <div>
         <h3 id="retention-preview-title" className="text-sm font-semibold">Disposition preview</h3>
         <p className="text-xs text-muted-foreground">
-          Read-only. The same checks the retention sweep runs before deleting anything. Try a what-if period to see what a
-          different retention would do; it does not change the host's policy.
+          This read-only preview covers file age. The host checks any storage limit separately.
+          Try a what-if period without changing the host's policy.
         </p>
       </div>
       <form
@@ -490,7 +490,7 @@ function DispositionReceiptsSection({ state }: { state: Loadable<MarketDataDispo
                       <span>{formatTimestamp(row.recordedAtUtc)}</span>
                     </div>
                     <div className="text-muted-foreground">
-                      <span title={`Maintenance execution ${row.executionId} · receipt ${row.receiptId}`}>Retention run</span> · {row.policyLabel}
+                      <span title={`Retention execution ${row.executionId} · receipt ${row.receiptId}`}>Retention run</span> · {row.policyLabel}
                     </div>
                     <div className="text-muted-foreground">
                       {row.phase === "Outcome"

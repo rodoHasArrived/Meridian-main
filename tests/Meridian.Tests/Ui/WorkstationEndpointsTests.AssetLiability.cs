@@ -64,6 +64,44 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task DedicatedFundingProposal_IsSolvedRetainedImmutableAndListedThroughTheAccountRoute()
+    {
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure, currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserTenantId: fixture.Scope.TenantId, currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        var client = app.GetTestClient();
+        var profile = new AlmLiabilityProfileDto("synthetic-obligations", "Synthetic obligations", "v1", "synthetic fixture", [],
+            [new("y2", fixture.Date.AddYears(2), "USD", 105m, AlmLiabilityBasis.Contractual, "Scheduled payment")]);
+        var request = new AssetLiabilityDedicationRequest(fixture.Context, profile, "USD", [new("USD", 0m, "synthetic statement")],
+            [new(fixture.Security, 100m)], fixture.Date.AddYears(2), IncludeExistingHoldings: false)
+        { RunId = "dedication-endpoint-1" };
+
+        using var proposed = await client.PostAsJsonAsync(fixture.Route + "/asset-liability-dedication", request, BondWorkflowEndpointsTests.Transport);
+        proposed.StatusCode.Should().Be(HttpStatusCode.OK, await proposed.Content.ReadAsStringAsync());
+        using (var json = JsonDocument.Parse(await proposed.Content.ReadAsStringAsync()))
+        {
+            json.RootElement.GetProperty("status").GetString().Should().Be("Proposed");
+            // The 2-year 5% candidate pays 5 then 105 per 100; with no reinvestment 110 per 100 funds 105,
+            // so 105 / 110 × 100 face at a stated price of 100 costs 95.4545… of new money.
+            decimal.Parse(json.RootElement.GetProperty("newMoney").GetString()!, System.Globalization.CultureInfo.InvariantCulture)
+                .Should().BeApproximately(105m / 110m * 100m, 0.001m);
+        }
+
+        var original = await client.GetStringAsync(fixture.Route + "/asset-liability-dedication/dedication-endpoint-1");
+        using var retry = await client.PostAsJsonAsync(fixture.Route + "/asset-liability-dedication", request, BondWorkflowEndpointsTests.Transport);
+        retry.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var conflict = await client.PostAsJsonAsync(fixture.Route + "/asset-liability-dedication", request with
+        { MaxPurchaseCost = 1m }, BondWorkflowEndpointsTests.Transport);
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.GetStringAsync(fixture.Route + "/asset-liability-dedication/dedication-endpoint-1")).Should().Be(original);
+
+        using var history = JsonDocument.Parse(await client.GetStringAsync(fixture.Route + "/asset-liability-dedication"));
+        history.RootElement.EnumerateArray().Select(row => row.GetProperty("runId").GetString()).Should().Equal("dedication-endpoint-1");
+        using var missing = await client.GetAsync(fixture.Route + "/asset-liability-dedication/unknown-run");
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Scenario_BorrowerArrangement_ModelsFeesAndDebtServiceAndReopensExactInputs()
     {
         using var fixture = await BondEndpointFixture.CreateAsync();
