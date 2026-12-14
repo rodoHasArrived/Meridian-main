@@ -8,7 +8,7 @@ on:
         required: false
         default: "docs/screenshots/desktop"
       create_pr:
-        description: Open a catalog refresh pull request after capture and validation pass.
+        description: Open a validated refresh pull request when dispatched on the default branch.
         type: boolean
         required: false
         default: true
@@ -17,15 +17,11 @@ on:
     - cron: "41 10 * * 1"
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
-  # The workflow always checks out the default branch and opens a refresh PR on
-  # a per-run automation/desktop-screenshot-capture-* branch, closing older
-  # refresh PRs, so every dispatch must share one concurrency lane regardless of
-  # the ref it was dispatched from. A per-ref group would let cross-branch
-  # dispatches race and close each other's refresh PRs. Runs serialize (no cancellation) so an in-flight capture still finishes.
+  # Serialize captures so a newer refresh cannot close another run's PR
+  # while that run is still publishing.
   group: desktop-screenshot-capture
   cancel-in-progress: false
 
@@ -44,6 +40,10 @@ jobs:
     name: Capture Desktop Screenshots
     runs-on: windows-latest
     timeout-minutes: 60
+    outputs:
+      source-sha: ${{ steps.checkout.outputs.commit }}
+      output-dir: ${{ steps.validate_output_dir.outputs.safe_output_dir }}
+      artifact-id: ${{ steps.archive.outputs.artifact-id }}
 
     steps:
       - name: Check out repository
@@ -185,6 +185,7 @@ jobs:
       # The complete archive already includes these catalog PNGs as well as
       # workflow captures and a manifest; retain one authoritative download.
       - name: Upload complete screenshot artifact
+        id: archive
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -193,27 +194,61 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Run the same generators as Meridian CI. Windows line ending conversions
+  # can change protected text outside the generated blocks.
+  publish-screenshots:
+    needs: capture-screenshots
+    if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out captured revision
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.capture-screenshots.outputs.source-sha }}
+          persist-credentials: false
+
+      - name: Download this capture's complete archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.capture-screenshots.outputs.artifact-id }}
+          merge-multiple: true
+          path: artifacts/desktop-screenshot-capture/all-screenshots
+
       - name: Stage validated catalog refresh
-        if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule') }}
-        shell: pwsh
+        id: stage_catalog
         env:
-          OUTPUT_DIR: ${{ steps.validate_output_dir.outputs.safe_output_dir }}
+          OUTPUT_DIR: ${{ needs.capture-screenshots.outputs.output-dir }}
+          CATALOG: artifacts/desktop-screenshot-capture/all-screenshots/catalog
         run: |
-          New-Item -ItemType Directory -Force -Path $env:OUTPUT_DIR | Out-Null
-          # Replace the whole catalog so renamed or removed screens drop out.
-          Get-ChildItem -LiteralPath $env:OUTPUT_DIR -Filter '*.png' -File | Remove-Item -Force
-          Copy-Item -Path (Join-Path $env:CAPTURE_DIR '*.png') -Destination $env:OUTPUT_DIR -Force
+          set -euo pipefail
+          python scripts/dev/validate-screenshot-captures.py --surface desktop --output-dir "$CATALOG" \
+            --desktop-workflows scripts/dev/desktop-workflows.json --desktop-workflow screenshot-catalog
+          mkdir -p "$OUTPUT_DIR"
+          find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.png' -delete
+          cp "$CATALOG"/*.png "$OUTPUT_DIR/"
+
+      - name: Set up Node.js for maintained generation
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install dashboard dependencies
+        run: npm ci --prefix src/Meridian.Ui/dashboard --include=optional --prefer-offline --no-fund
+
+      - name: Regenerate reviewed outputs for the screenshot catalog
+        id: prepare_refresh
+        if: ${{ steps.stage_catalog.outcome == 'success' }}
+        uses: ./.github/actions/prepare-screenshot-refresh
+        with:
+          pr-token-configured: ${{ secrets.SCREENSHOT_PR_TOKEN != '' }}
 
       - name: Open screenshot refresh pull request
         id: refresh_pr
-        if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule') }}
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
-          # A PR opened with the default GITHUB_TOKEN starts no other workflows,
-          # so the required checks would never run on it. SCREENSHOT_PR_TOKEN
-          # (a GitHub App or fine-grained token with contents and pull-requests
-          # write) lets them run; without it the PR still opens, unchecked.
-          token: ${{ secrets.SCREENSHOT_PR_TOKEN || github.token }}
+          token: ${{ secrets.SCREENSHOT_PR_TOKEN }}
           # Each run publishes on its own branch: create-pull-request rebuilds
           # its branch from the base, so a fixed branch needs a force-push, which
           # repository rules forbid. The next step closes older refresh PRs.
@@ -228,9 +263,10 @@ jobs:
 
             Source commit: ${{ steps.checkout.outputs.commit }}
             Capture evidence: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-            Review the rendered screens before merging.
+            Review the rendered screens and confirm Meridian CI passed on this head before merging.
           add-paths: |
-            ${{ steps.validate_output_dir.outputs.safe_output_dir }}/*.png
+            ${{ needs.capture-screenshots.outputs.output-dir }}/*.png
+            ${{ steps.prepare_refresh.outputs.reviewed-paths }}
           delete-branch: true
 
       - name: Close superseded screenshot refresh PRs
@@ -239,4 +275,4 @@ jobs:
         with:
           branch-prefix: automation/desktop-screenshot-capture
           keep-pr-number: ${{ steps.refresh_pr.outputs.pull-request-number }}
-          token: ${{ secrets.SCREENSHOT_PR_TOKEN || github.token }}
+          token: ${{ secrets.SCREENSHOT_PR_TOKEN }}

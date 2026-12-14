@@ -1,6 +1,10 @@
 import importlib.util
 import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -63,7 +67,7 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/dev/validate-screenshot-captures.py", self.web_workflow)
         self.assertIn("--surface web", self.web_workflow)
         self.assertIn("--require-fresh", self.web_workflow)
-        self.assertIn("pull-requests: write", self.web_workflow)
+        self.assertNotIn("pull-requests: write", self.web_workflow)
         pull_request = assert_pinned_action(
             self, self.web_workflow, "capture-web-screenshots", "peter-evans/create-pull-request"
         )
@@ -76,7 +80,8 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         self.assertNotIn("continue-on-error: true", self.web_workflow)
         self.assertEqual(
             pull_request.get("if"),
-            "${{ success() && (inputs.create_pr || github.event_name == 'schedule') && steps.validate_web.outcome == 'success' }}",
+            "${{ success() && (inputs.create_pr || github.event_name == 'schedule') && steps.validate_web.outcome == 'success'"
+            " && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}",
         )
         self.assertEqual(
             pull_request.get("with", {}).get("branch"),
@@ -156,7 +161,8 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         self.assertIn("--require-fresh", self.desktop_screenshot_workflow)
         self.assertNotIn("continue-on-error: true", self.desktop_screenshot_workflow)
         self.assertIn(
-            "if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule') }}",
+            "if: ${{ success() && (inputs.create_pr || github.event_name == 'schedule')"
+            " && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}",
             self.desktop_screenshot_workflow,
         )
         self.assertIn("name: desktop-screenshots-complete-${{ github.run_number }}", self.desktop_screenshot_workflow)
@@ -937,7 +943,7 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["create_pr"]["type"], "boolean")
         self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["create_pr"]["default"], "true")
         dispatch = workflow["jobs"]["capture-web-screenshots"]
-        self.assertEqual(dispatch["permissions"], {"contents": "write", "pull-requests": "write"})
+        self.assertEqual(dispatch.get("permissions", workflow["permissions"]), {"contents": "read"})
         steps = dispatch["steps"]
         stage = next(step for step in steps if step.get("name") == "Stage validated catalog refresh")
         publish = next(step for step in steps if step.get("id") == "refresh_pr")
@@ -1192,9 +1198,60 @@ class ScreenshotRefreshPublicationTests(unittest.TestCase):
     def test_refresh_prs_use_a_token_that_triggers_required_checks(self) -> None:
         for name in ("web-screenshot-capture.yml", "desktop-screenshot-capture.yml"):
             with self.subTest(workflow=name):
-                step = self.publish_step(self.load(name))
-                self.assertEqual(step["with"]["token"], "${{ secrets.SCREENSHOT_PR_TOKEN || github.token }}")
-                self.assertIn("actions/runs/${{ github.run_id }}", step["with"]["body"])
+                workflow = self.load(name)
+                publish = self.publish_step(workflow)
+                job = next(job for job in workflow["jobs"].values() if publish in job["steps"])
+                self.assertEqual(job.get("permissions", workflow["permissions"]), {"contents": "read"})
+                self.assertEqual(publish["with"]["token"], "${{ secrets.SCREENSHOT_PR_TOKEN }}")
+                self.assertIn("actions/runs/${{ github.run_id }}", publish["with"]["body"])
+                guard = publish.get("if", job.get("if"))
+                self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", guard)
+                self.assertIn("github.event_name == 'schedule'", guard)
+                steps = job["steps"]
+                stage = next(step for step in steps if step.get("id") == "stage_catalog")
+                prepare = next(step for step in steps if step.get("id") == "prepare_refresh")
+                self.assertEqual(stage.get("if", job.get("if")), guard)
+                self.assertEqual(prepare["if"], "${{ steps.stage_catalog.outcome == 'success' }}")
+                self.assertEqual(prepare["uses"], "./.github/actions/prepare-screenshot-refresh")
+                self.assertEqual(prepare["with"]["pr-token-configured"], "${{ secrets.SCREENSHOT_PR_TOKEN != '' }}")
+                self.assertNotIn("continue-on-error", prepare)
+                self.assertLess(steps.index(stage), steps.index(prepare))
+                self.assertLess(steps.index(prepare), steps.index(publish))
+                self.assertEqual(publish["with"]["add-paths"].splitlines(), [
+                    stage["env"]["OUTPUT_DIR"] + "/*.png",
+                    "${{ steps.prepare_refresh.outputs.reviewed-paths }}",
+                ])
+
+    def test_refresh_preparation_requires_token_and_includes_only_reviewed_generated_changes(self) -> None:
+        action = REPO_ROOT / ".github/actions/prepare-screenshot-refresh/action.yml"
+        steps = yaml.load(action.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["runs"]["steps"]
+        self.assertEqual(steps[0]["if"], "inputs.pr-token-configured != 'true'")
+        self.assertIn("SCREENSHOT_PR_TOKEN", steps[0]["run"])
+        self.assertIn("exit 1", steps[0]["run"])
+        regen = next(step for step in steps if "python build/python/cli/buildctl.py regen --fix" in step.get("run", ""))
+        select = next(step for step in steps if step.get("id") == "reviewed")
+        self.assertLess(steps.index(regen), steps.index(select))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            report = root / "artifacts/maintained-generation/report.json"
+            report.parent.mkdir(parents=True)
+            report.write_text(json.dumps({"changed_outputs": {
+                "modified": ["docs/status/doc-health-dashboard.md", "docs/status/TODO.md", "docs/diagrams/uml/test.png"],
+                "added": ["src/Meridian.Ui/wwwroot/workstation/index.html", "docs/generated/database/new.md"],
+                "deleted": ["docs/generated/database/old.md"],
+            }}), encoding="utf-8")
+            policy = root / "build/scripts/maintained-generation-outputs.json"
+            policy.parent.mkdir(parents=True)
+            policy.write_bytes((REPO_ROOT / policy.relative_to(root)).read_bytes())
+            output = root / "output"
+            subprocess.run(
+                [sys.executable, "-c", select["run"]], cwd=root, check=True,
+                env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "build/scripts"), "GITHUB_OUTPUT": str(output)},
+            )
+            self.assertEqual(output.read_text(encoding="utf-8").splitlines(), [
+                "paths<<EOF", "docs/status/doc-health-dashboard.md",
+                "docs/generated/database/new.md", "docs/generated/database/old.md", "EOF",
+            ])
 
     def test_refresh_workflows_run_weekly_and_default_to_opening_a_pr(self) -> None:
         for name in ("web-screenshot-capture.yml", "desktop-screenshot-capture.yml"):
@@ -1203,7 +1260,6 @@ class ScreenshotRefreshPublicationTests(unittest.TestCase):
                 self.assertEqual(len(workflow["on"]["schedule"]), 1)
                 create_pr = workflow["on"]["workflow_dispatch"]["inputs"]["create_pr"]
                 self.assertEqual((create_pr["type"], create_pr["default"]), ("boolean", "true"))
-                self.assertIn("github.event_name == 'schedule'", self.publish_step(workflow)["if"])
 
     def test_refresh_prs_never_reuse_a_branch_that_would_need_a_force_push(self) -> None:
         # Repository rules reject force-pushes (GH013), and create-pull-request
@@ -1242,12 +1298,25 @@ class ScreenshotRefreshPublicationTests(unittest.TestCase):
         steps = workflow["jobs"]["capture-screenshots"]["steps"]
         capture = next(step for step in steps if step.get("id") == "capture_desktop")
         validate = next(step for step in steps if step.get("name") == "Validate desktop screenshot captures")
-        stage = next(step for step in steps if step.get("name") == "Stage validated catalog refresh")
+        archive = next(step for step in steps if step.get("id") == "archive")
+        self.assertLess(steps.index(validate), steps.index(archive))
         self.assertIn("-OutputDir $env:CAPTURE_DIR", capture["run"])
         self.assertIn('--output-dir "${{ env.CAPTURE_DIR }}"', validate["run"])
         self.assertNotIn("docs/screenshots", workflow["env"]["CAPTURE_DIR"])
-        self.assertIn("Remove-Item", stage["run"])
-        self.assertLess(steps.index(validate), steps.index(stage))
+        job = workflow["jobs"]["publish-screenshots"]
+        self.assertEqual(job["needs"], "capture-screenshots")
+        self.assertEqual(job["runs-on"], "ubuntu-latest")
+        self.assertIn("success()", job["if"])
+        steps = job["steps"]
+        checkout = next(step for step in steps if step.get("id") == "checkout")
+        download = next(step for step in steps if step.get("uses", "").startswith("actions/download-artifact@"))
+        stage = next(step for step in steps if step.get("id") == "stage_catalog")
+        self.assertEqual(checkout["with"]["ref"], "${{ needs.capture-screenshots.outputs.source-sha }}")
+        self.assertEqual(download["with"]["artifact-ids"], "${{ needs.capture-screenshots.outputs.artifact-id }}")
+        self.assertEqual(stage["env"]["CATALOG"], download["with"]["path"] + "/catalog")
+        self.assertLess(steps.index(download), steps.index(stage))
+        self.assertLess(stage["run"].index("validate-screenshot-captures.py"), stage["run"].index("-delete"))
+        self.assertIn('cp "$CATALOG"/*.png "$OUTPUT_DIR/"', stage["run"])
         self.assertLess(steps.index(stage), steps.index(self.publish_step(workflow)))
 
     def test_web_routes_config_is_confined_to_scripts_dev(self) -> None:

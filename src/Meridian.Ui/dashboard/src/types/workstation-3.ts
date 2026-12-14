@@ -1511,6 +1511,10 @@ export interface BrokerageWiringStatus {
 }
 
 export interface TradingWorkspaceResponse {
+  /** The account validated by the server for this read. */
+  fundAccountId?: string | null;
+  /** Whether the order manager supplied the open order and fill populations. */
+  ordersAvailable?: boolean | null;
   metrics: MetricSnapshot[];
   /** A withheld position book must not be interpreted as a verified empty account. */
   positionsAvailable?: boolean | null;

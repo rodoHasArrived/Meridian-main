@@ -400,6 +400,22 @@ sys.exit(1 if failed else 0)
         self.assertEqual(list(self.snapshots.iterdir()), [], "Hook leaked a temporary snapshot")
         return result
 
+    def test_pre_push_blocks_dashboard_barrel_and_duplicate_helper_failures(self) -> None:
+        (self.bin / "python3").symlink_to(sys.executable)
+        remote_tip = self._git("rev-parse", "HEAD")
+        head = self._commit("src/types.ts", "// dashboard change\n", "Update dashboard")
+        self._stamp(head)
+        refs = [f"refs/heads/topic {head} refs/heads/topic {remote_tip}"]
+        for name in ("check-dashboard-type-barrel.py", "check-duplicate-helpers.py"):
+            with self.subTest(ratchet=name):
+                path = f"build/scripts/ci/{name}"
+                self._write(path, "raise SystemExit('baseline exceeded')\n")
+                result = self._pre_push(refs, expected=1)
+                self.assertIn(f"ratchet {name} failed", result.stderr)
+                self.assertIn("baseline exceeded", result.stderr)
+                self._write(path, "raise SystemExit(0)\n")
+        self._pre_push(refs)
+
     def test_pre_push_checks_only_files_changed_since_remote_tip(self) -> None:
         remote_tip = self._git("rev-parse", "HEAD")
         head = self._commit("src/Example.cs", "// GOOD pushed change\n", "Change example")

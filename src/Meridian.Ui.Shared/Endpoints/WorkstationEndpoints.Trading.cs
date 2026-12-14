@@ -41,17 +41,66 @@ public static partial class WorkstationEndpoints
                 && await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(fundAccountId.Value, context)
                     .ConfigureAwait(false);
 
-    /// <summary>
-    /// Open orders the trading blotter shows: every order the OMS reports open, limited to the
-    /// selected fund account when a broker book is attached. The open-order count is this list's length.
-    /// </summary>
-    private static IReadOnlyList<OrderState> SelectVisibleOpenOrders(
-        IOrderManager? oms,
-        BrokeragePortfolioState? brokerPortfolio,
-        Guid? fundAccountId) =>
-        oms?.GetOpenOrders()
-            .Where(order => brokerPortfolio is null || order.FundAccountId == fundAccountId)
-            .ToArray() ?? [];
+    // Account grants apply to paper and retained reads as well as live broker reads.
+    // Never accept an empty, ambiguous or unsupported account selector as an unfiltered read.
+    private static bool IsValidTradingAccountQuery(Guid? fundAccountId, IQueryCollection query) =>
+        !query.ContainsKey("accountId") && fundAccountId != Guid.Empty &&
+        (!query.TryGetValue("fundAccountId", out var supplied) || supplied.Count == 1 && fundAccountId.HasValue);
+
+    private static Task<bool> CanReadTradingAccountAsync(Guid? fundAccountId, HttpContext context) =>
+        !IsValidTradingAccountQuery(fundAccountId, context.Request.Query) ? Task.FromResult(false)
+            : fundAccountId.HasValue
+                ? FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(fundAccountId.Value, context)
+                : Task.FromResult(true);
+
+    private static Task<bool> CanReadInboxAccountAsync(Guid? fundAccountId, HttpContext context) =>
+        IsValidTradingAccountQuery(fundAccountId, context.Request.Query)
+            ? CanReadTriageAccountAsync(fundAccountId, context)
+            : Task.FromResult(false);
+
+    private static async Task<bool> CanReadTradingBookAsync(
+        IOrderManager? oms, BrokeragePortfolioState? broker, Guid? fundAccountId, HttpContext context)
+    {
+        if (!await CanReadBrokerPortfolioAsync(broker, fundAccountId, context).ConfigureAwait(false))
+            return false;
+
+        return oms is not Meridian.Execution.OrderManagementSystem { ScopedPaperBook: { } paper }
+            || fundAccountId == paper.FundAccountId &&
+                await ExecutionEndpoints.CanAccessScopedPaperBookAsync(context, paper, UserPermission.ViewTrades).ConfigureAwait(false);
+    }
+
+    // Open orders, fills and the cross-screen count share exactly the same population.
+    // The endpoint already authorized an explicit account. With no selection, check
+    // each tagged account before including its orders alongside the host's paper book.
+    private static async Task<IReadOnlyList<OrderState>> SelectVisibleOrdersAsync(
+        IEnumerable<OrderState> orders, Guid? fundAccountId, HttpContext context, int limit = int.MaxValue)
+    {
+        var grants = new Dictionary<Guid, bool>();
+        var rows = new List<OrderState>();
+        foreach (var order in orders)
+        {
+            if (fundAccountId.HasValue)
+            {
+                if (order.FundAccountId != fundAccountId)
+                    continue;
+            }
+            else if (order.FundAccountId is { } owner)
+            {
+                if (!grants.TryGetValue(owner, out var allowed))
+                    grants[owner] = allowed = owner != Guid.Empty &&
+                        await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(owner, context).ConfigureAwait(false);
+                if (!allowed)
+                    continue;
+            }
+            else if (order.IntentId.HasValue || !string.IsNullOrWhiteSpace(order.BrokerAccountId))
+                continue;
+
+            rows.Add(order);
+            if (rows.Count == limit)
+                break;
+        }
+        return rows;
+    }
 
     // PR-03: returns typed DTO instead of anonymous object.
     // Returns null when neither the execution layer nor the strategy run read service is
@@ -62,29 +111,17 @@ public static partial class WorkstationEndpoints
         var portfolio = context.RequestServices.GetService<IPortfolioState>();
         var oms = context.RequestServices.GetService<IOrderManager>();
         var brokerPortfolio = portfolio as BrokeragePortfolioState;
-        var canReadBrokerPortfolio = await CanReadBrokerPortfolioAsync(brokerPortfolio, fundAccountId, context)
-            .ConfigureAwait(false);
-        if (!canReadBrokerPortfolio)
+        if (portfolio is null && oms is null && readService is null)
+            return null;
+
+        if (!await CanReadTradingBookAsync(oms, brokerPortfolio, fundAccountId, context).ConfigureAwait(false))
         {
-            // The workstation still needs its account-selection/recovery panel. Hide the
-            // host's singleton broker book until its owning account is explicitly selected
-            // and authorized, including when a different authorized account was selected.
-            portfolio = null;
-            oms = null;
-        }
-        if (oms is Meridian.Execution.OrderManagementSystem { ScopedPaperBook: { } paperBook } &&
-            (fundAccountId != paperBook.FundAccountId ||
-             !await ExecutionEndpoints.CanAccessScopedPaperBookAsync(context, paperBook, UserPermission.ViewTrades).ConfigureAwait(false)))
-        {
+            // Preserve the account selection and recovery UI without treating a
+            // different account's singleton broker or paper book as a flat book.
             portfolio = null;
             oms = null;
         }
         var brokerageConfiguration = context.RequestServices.GetService<BrokerageConfiguration>();
-
-        if (portfolio is null && oms is null && readService is null && brokerPortfolio is null)
-        {
-            return null;
-        }
 
         // Resolve the most relevant paper run (for run-level metadata)
         StrategyRunSummary? run = null;
@@ -98,6 +135,7 @@ public static partial class WorkstationEndpoints
                         scope: scope,
                         ct: context.RequestAborted)
                     .ConfigureAwait(false))
+                .Where(candidate => candidate.FundAccountId == fundAccountId)
                 .ToArray();
             run = TradingOperatorReadinessService.FindScopedCoveredCallPaperTarget(runs)
                 ?? runs.FirstOrDefault(static candidate => candidate.Mode == StrategyRunMode.Paper)
@@ -113,13 +151,14 @@ public static partial class WorkstationEndpoints
         var (holdings, grossExposure, netExposureValue) = ValuePortfolioBook(book, context);
         var positions = holdings.Select(static holding => holding.Row).ToArray();
         var totalPnl = book?.Realized + book?.Unrealized;
-        var visibleOpenOrders = SelectVisibleOpenOrders(oms, brokerPortfolio, fundAccountId);
-        var openOrderCount = visibleOpenOrders.Count;
-
         // --- Open orders (live OMS when available) — PR-03: typed rows ---
         WorkstationTradingOrderRow[] openOrders;
+        var allOrdersVisible = true;
         if (oms is not null)
         {
+            var allOpenOrders = oms.GetOpenOrders();
+            var visibleOpenOrders = await SelectVisibleOrdersAsync(allOpenOrders, fundAccountId, context).ConfigureAwait(false);
+            allOrdersVisible = visibleOpenOrders.Count == allOpenOrders.Count;
             openOrders = visibleOpenOrders.Select(static order => new WorkstationTradingOrderRow(
                 OrderId: order.OrderId.ToString(),
                 Symbol: order.Symbol,
@@ -164,7 +203,9 @@ public static partial class WorkstationEndpoints
             riskSummary = "Portfolio risk information is unavailable.";
         }
 
-        var runtimeRisk = canReadBrokerPortfolio && book is not null
+        // Runtime guardrails describe the aggregate host. A selected account must
+        // never inherit another account's exposure or risk posture.
+        var runtimeRisk = !fundAccountId.HasValue && allOrdersVisible && book is not null
             ? await ResolveRuntimeRiskDescriptorAsync(context).ConfigureAwait(false) : null;
         if (runtimeRisk is not null)
         {
@@ -179,10 +220,13 @@ public static partial class WorkstationEndpoints
         // exposure beside them would show, say, $100k gross next to a gross guardrail
         // reading $160k and Constrained — so the headline figures come from that snapshot
         // whenever it is available, and fall back to filled positions when it is not.
-        if (book is not null && canReadBrokerPortfolio && context.RequestServices.GetService<Meridian.Risk.IPortfolioExposureProvider>() is { } exposureProvider)
+        var exposureProvider = book is null ? null : context.RequestServices.GetService<IPortfolioExposureProvider>();
+        var exposureSnapshot = !fundAccountId.HasValue && allOrdersVisible ? exposureProvider?.GetSnapshot()
+            : brokerPortfolio is not null && exposureProvider is IAccountScopedPortfolioExposureProvider scoped
+                ? scoped.GetSnapshot(fundAccountId) : null;
+        if (exposureSnapshot is { IsComplete: true } && exposureSnapshot.FundAccountId == fundAccountId &&
+            exposureSnapshot.AsOf != DateTimeOffset.MinValue)
         {
-            var exposureSnapshot = brokerPortfolio is null ? exposureProvider.GetSnapshot()
-                : exposureProvider.GetSnapshot(fundAccountId);
             grossExposure = exposureSnapshot.GrossExposure;
             netExposureValue = exposureSnapshot.NetExposure;
         }
@@ -203,9 +247,11 @@ public static partial class WorkstationEndpoints
         WorkstationTradingFillRow[] fills;
         if (oms is not null)
         {
-            fills = oms.GetCompletedOrders(20)
-                .Where(order => (brokerPortfolio is null && !order.IntentId.HasValue) || order.FundAccountId == fundAccountId)
-                .Select(static order => new WorkstationTradingFillRow(
+            // Apply the display limit after account filtering. Twenty newer records
+            // from another account must not crowd the selected account out.
+            var filledOrders = oms.GetCompletedOrders(int.MaxValue).Where(static order => order.FilledQuantity > 0m);
+            var visibleFills = await SelectVisibleOrdersAsync(filledOrders, fundAccountId, context, 20).ConfigureAwait(false);
+            fills = visibleFills.Select(static order => new WorkstationTradingFillRow(
                 FillId: order.OrderId.ToString(),
                 OrderId: order.OrderId.ToString(),
                 Symbol: order.Symbol,
@@ -233,7 +279,8 @@ public static partial class WorkstationEndpoints
             Metrics:
             [
                 TradingMetric("portfolio-net-pnl", "trading-net-pnl"),
-                new WorkstationMetricCard("trading-open-orders", "Open Orders", openOrderCount.ToString(CultureInfo.InvariantCulture), openOrderCount == 0 ? "0" : $"+{openOrderCount}", "default"),
+                new WorkstationMetricCard("trading-open-orders", "Open Orders",
+                    oms is null ? "Unavailable" : openOrders.Length.ToString(CultureInfo.InvariantCulture)),
                 TradingMetric("portfolio-cash", "trading-cash"),
                 TradingMetric("portfolio-value", "trading-portfolio-value")
             ],
@@ -267,7 +314,9 @@ public static partial class WorkstationEndpoints
                 : ResolveManualOrderEntry(context.RequestServices.GetService<IExecutionGateway>(), brokerageConfiguration),
             ScopedPaperOrderIntentKey: intentKey)
         {
-            PositionsAvailable = book is not null
+            PositionsAvailable = book is not null,
+            OrdersAvailable = oms is not null,
+            FundAccountId = fundAccountId
         };
     }
 

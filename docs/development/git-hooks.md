@@ -4,7 +4,9 @@ Use the repository-managed pre-commit hook to check whitespace in staged C# and 
 
 ## Install
 
-From the repository root:
+Codex setup (`scripts/ai/setup.sh`) runs the installer without forcing a change to an existing
+hook configuration. If installation fails, setup warns and continues unless you used `--strict`.
+To install manually, run this from the repository root:
 
 ```bash
 ./scripts/dev/install-git-hooks.sh
@@ -148,9 +150,14 @@ tree) into a temporary directory and runs the same folder-mode command as pre-co
 such changes, and branch deletions, skip .NET formatting and do not require the SDK. A formatting
 failure blocks the push and prints a scoped fix command. Do not bypass it with `--no-verify`.
 
-Pre-push covers the whitespace part of the pre-push checklist in `CLAUDE.md` and `AGENTS.md`. Still
-run `python build/python/cli/buildctl.py regen --fix` and `make verify-fast` (or the touched lane)
-yourself, and commit regenerated reviewed files in the same push.
+For changes under `src/`, `docs/`, `tests/`, `build/`, or `.github/`, the hook also checks file
+size, inline SHA-256, the test skip register, the dashboard type barrel, and duplicate helpers.
+These checks read the working tree, so push from a clean checkout. See the
+[CI ratchet fixes](../ai/ai-known-errors.md#ai-20261130-ci-ratchets-trip-on-first-push).
+
+The hook compares the pushed tree with the regeneration stamp for those same paths. Run
+`python build/python/cli/buildctl.py regen --fix`, commit the reviewed outputs with your change,
+and run `make verify-fast` or the touched lane before pushing.
 
 ## Claude Code edit hook
 
