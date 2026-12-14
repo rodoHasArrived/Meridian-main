@@ -657,6 +657,31 @@ export interface StrategyBuilderSelectionEvidence {
   method?: string[] | null;
 }
 
+/**
+ * How often the run chosen on one half of the window ranked at or below the median on the other
+ * half (probability of backtest overfitting by combinatorially symmetric cross-validation).
+ * Evidence about this sample, not a forecast.
+ */
+export interface StrategyBuilderOverfittingEvidence {
+  status: StrategyBuilderSelectionStatus;
+  /** Runs whose returns were compared. */
+  trials: number;
+  /** Runs with a result whose returns could not be compared. */
+  runsLeftOut: number;
+  basis?: "Total" | "OverBaseline" | null;
+  partitions?: number | null;
+  splits?: number | null;
+  observations?: number | null;
+  observationsLeftOut?: number | null;
+  probabilityOfOverfitting?: number | null;
+  probabilityOfOutOfSampleLoss?: number | null;
+  medianLogit?: number | null;
+  meanInSampleAnnualizedSharpe?: number | null;
+  meanOutOfSampleAnnualizedSharpe?: number | null;
+  reason?: string | null;
+  method?: string[] | null;
+}
+
 /** A run one grid step from the best along one parameter, the others unchanged. */
 export interface StrategyBuilderNeighbour {
   parameter: string;
@@ -696,6 +721,8 @@ export interface StrategyBuilderSweepResponse {
   selection?: StrategyBuilderSelectionEvidence | null;
   /** Null when no parameter had a neighbouring value. */
   stability?: StrategyBuilderParameterStability | null;
+  /** Null when the study did not run, or from a server that does not measure it. */
+  overfitting?: StrategyBuilderOverfittingEvidence | null;
 }
 
 export interface StrategyBuilderWalkForwardRequest {

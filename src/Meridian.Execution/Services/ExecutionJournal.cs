@@ -3,7 +3,6 @@ using Meridian.Contracts.Integrity;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Serialization;
 using Meridian.Storage.Archival;
-using Meridian.Ledger;
 
 namespace Meridian.Execution.Services;
 
@@ -33,7 +32,25 @@ public sealed record JournalOrder(
 
 public sealed record JournalSummary(int Orders, int Fills, decimal? RealizedPnl, decimal? Commissions,
     decimal? Fees, decimal? Slippage, string Coverage, string Method = "FIFO operational attribution",
-    decimal? NetRealizedPnl = null, IReadOnlyList<JournalAttribution>? Attributions = null);
+    decimal? NetRealizedPnl = null, IReadOnlyList<JournalAttribution>? Attributions = null)
+{
+    /// <summary>Reported cash slippage on the window's fills, separate from the Slippage price comparison.</summary>
+    public decimal? ExplicitSlippageCost { get; init; }
+
+    /// <summary>Signed consideration less all explicit charges on fills in this window, in USD.</summary>
+    public decimal? NetFillCashFlow { get; init; }
+
+    /// <summary>Available only with a single continuous USD equity book and complete charges.</summary>
+    public JournalCashReconciliation? CashReconciliation { get; init; }
+}
+
+/// <summary>
+/// Operational FIFO reconciliation, excluding funding, transfers and settlement. Residual is signed
+/// fill cash plus the changes in open basis and deferred entry charges less closed net P&amp;L.
+/// Both sides derive from execution evidence. This cannot confirm a ledger posting.
+/// </summary>
+public sealed record JournalCashReconciliation(decimal OpeningBasis, decimal ClosingBasis,
+    decimal OpeningDeferredCharges, decimal ClosingDeferredCharges, decimal Residual);
 
 /// <summary>Single-writer, crash-replayable WAL. Identity/content conflicts fail closed.</summary>
 public sealed partial class ExecutionJournal : IAsyncDisposable
@@ -325,81 +342,8 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         }
     }
 
-    public async Task<JournalSummary> SummaryAsync(Guid accountId, CancellationToken ct = default, string? scope = null,
-        DateTimeOffset? from = null, DateTimeOffset? to = null)
-    {
-        var orders = await OrdersAsync(accountId, take: int.MaxValue, ct: ct, scope: scope).ConfigureAwait(false);
-        var fills = new List<JournalFill>();
-        var economicsComplete = orders.Count > 0;
-        foreach (var order in orders)
-            economicsComplete &= CollectFills(order, fills);
-        // Report only evidence-backed costs. Null is distinct from a broker-reported zero.
-        bool InWindow(DateTimeOffset at) => (from is null || at >= from) && (to is null || at < to);
-        var windowFills = fills.Where(fill => InWindow(fill.Report.Timestamp)).ToArray();
-        decimal? commissions = windowFills.All(fill => fill.Report.Commission.HasValue) ? windowFills.Sum(fill => fill.Report.Commission!.Value) : null;
-        decimal? fees = windowFills.All(fill => fill.Report.Fees.HasValue) ? windowFills.Sum(fill => fill.Report.Fees!.Value) : null;
-        decimal? slippage = windowFills.All(fill => fill.Reference is not null)
-            ? windowFills.Sum(fill => (fill.Price - fill.Reference!.Price) * fill.Quantity * (fill.Report.Side == OrderSide.Buy ? 1m : -1m)) : null;
-        var economicOrders = orders.Where(order => order.FilledQuantity > 0m).ToArray();
-        economicsComplete &= economicOrders.Length > 0;
-        var supportedEconomics = economicOrders.All(order => order.Events.Any(entry => entry.Kind == "Dispatch" && entry.ReportingAssetClass == ExecutionReportingAssetClasses.UsdUsEquity));
-        if (!supportedEconomics)
-            slippage = null;
-        // An initial holding or unknown history cannot be reconstructed from executions alone.
-        var lots = new Dictionary<string, List<ReportingLot>>(StringComparer.OrdinalIgnoreCase);
-        var realized = 0m;
-        var retained = (await ReadAsync(accountId, ct).ConfigureAwait(false)).Where(entry => scope is null || entry.Scope == scope).ToArray();
-        var opening = retained.Where(entry => entry.Opening is not null).ToArray();
-        var complete = economicsComplete && supportedEconomics && !retained.Any(entry => entry.Kind == "EconomicCoverageGap")
-            && economicOrders.All(order => opening.Any(entry => entry.Scope == order.Scope && entry.Opening is { IsComplete: true, IsFlat: true }));
-        if (!economicsComplete)
-        { commissions = null; fees = null; slippage = null; }
-        var attributed = new List<JournalAttribution>();
-        foreach (var fill in fills.OrderBy(fill => fill.Report.Timestamp))
-        {
-            var symbolScope = $"{fill.Order.Scope}\0{fill.Order.Symbol}";
-            if (!lots.TryGetValue(symbolScope, out var book))
-                lots[symbolScope] = book = [];
-            decimal? costs = fill.Report.Commission is { } commission && fill.Report.Fees is { } fee ? commission + fee : null;
-            if (fill.Report.Side == OrderSide.Buy)
-            { book.Add(new(fill.Quantity, fill.Quantity * fill.Price, costs, fill.Order.StrategyId, fill.Order.RunId, fill.Order.Tag)); continue; }
-            var consumption = LotConsumption.Consume(book, fill.Quantity, lot => lot.Quantity);
-            var relief = LotBasisRelief.Allocate(consumption.Slices, lot => lot.Quantity, lot => lot.Basis);
-            foreach (var slice in relief)
-            {
-                var lot = slice.Lot;
-                var gross = slice.Quantity * fill.Price - slice.CostBasis;
-                if (InWindow(fill.Report.Timestamp))
-                    realized += gross;
-                decimal? allocated = lot.Costs.HasValue && costs.HasValue
-                    ? lot.Costs.Value * slice.Quantity / lot.Quantity + costs.Value * slice.Quantity / fill.Quantity : null;
-                if (InWindow(fill.Report.Timestamp))
-                    attributed.Add(new(lot.StrategyId, lot.RunId, lot.Tag, gross, allocated.HasValue ? gross - allocated.Value : null));
-                if (slice.ClosesLot)
-                    book.Remove(lot);
-                else
-                    book[book.IndexOf(lot)] = lot with
-                    {
-                        Quantity = lot.Quantity - slice.Quantity,
-                        Basis = lot.Basis - slice.CostBasis,
-                        Costs = lot.Costs is { } openCost ? openCost - openCost * slice.Quantity / lot.Quantity : null
-                    };
-            }
-            if (consumption.Shortfall > 0m)
-                complete = false;
-        }
-        var attribution = attributed.GroupBy(row => (row.StrategyId, row.RunId, row.Tag)).Select(group => new JournalAttribution(
-            group.Key.StrategyId, group.Key.RunId, group.Key.Tag, group.Sum(row => row.GrossRealizedPnl),
-            complete && group.All(row => row.NetRealizedPnl.HasValue) ? group.Sum(row => row.NetRealizedPnl!.Value) : null)).ToArray();
-        return new(orders.Count(order => order.Events.Any(entry => InWindow(entry.Report?.Timestamp ?? entry.ActivityFill?.FilledAt ?? entry.RecordedAt))),
-            windowFills.Length, complete ? realized : null, commissions, fees, slippage,
-            complete && commissions.HasValue && fees.HasValue ? "retained-window" : "incomplete",
-            NetRealizedPnl: complete && attributed.All(row => row.NetRealizedPnl.HasValue) ? attributed.Sum(row => row.NetRealizedPnl!.Value) : null,
-            Attributions: complete ? attribution : []);
-    }
-
     private readonly record struct JournalFill(
-        JournalOrder Order, decimal Quantity, decimal Price, ExecutionReport Report, OrderMarketReference? Reference);
+        JournalOrder Order, decimal Quantity, decimal Price, ExecutionReport Report, OrderMarketReference? Reference, ExecutionJournalEntry Source);
 
     /// <summary>
     /// Adds the order's retained fills to <paramref name="fills"/> as increments, preferring
@@ -410,13 +354,19 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
     private static bool CollectFills(JournalOrder order, List<JournalFill> fills)
     {
         var complete = true;
-        var activities = order.Events.Where(entry => entry.ActivityFill is not null).Select(entry => entry.ActivityFill!)
-            .DistinctBy(fill => fill.FillId).OrderBy(fill => fill.FilledAt).ToArray();
-        if (activities.Length > 0 && activities.Sum(fill => fill.Quantity) >= order.FilledQuantity)
+        var dispatch = order.Events.FirstOrDefault(entry => entry.Kind == "Dispatch");
+        var reference = ReferenceCoverage(dispatch) == JournalExecutionQualityCoverage.Measured ? dispatch!.Reference : null;
+        bool Matches(string symbol, OrderSide side) =>
+            string.Equals(order.Symbol, symbol, StringComparison.OrdinalIgnoreCase)
+            && side is OrderSide.Buy or OrderSide.Sell && order.Side == side.ToString();
+        var activities = order.Events.Where(entry => entry.ActivityFill is not null)
+            .DistinctBy(entry => entry.ActivityFill!.FillId).OrderBy(entry => entry.ActivityFill!.FilledAt).ToArray();
+        if (activities.Length > 0 && activities.Sum(entry => entry.ActivityFill!.Quantity) >= order.FilledQuantity)
         {
-            foreach (var fill in activities)
+            foreach (var entry in activities)
             {
-                if (fill.Quantity <= 0m || fill.Price <= 0m)
+                var fill = entry.ActivityFill!;
+                if (fill.Quantity <= 0m || fill.Price <= 0m || !Matches(fill.Symbol, fill.Side))
                 { complete = false; continue; }
                 fills.Add(new(order, fill.Quantity, fill.Price, new ExecutionReport
                 {
@@ -429,33 +379,41 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
                     FillPrice = fill.Price,
                     Commission = fill.Commission,
                     Timestamp = fill.FilledAt
-                }, order.Events.FirstOrDefault(entry => entry.Reference is not null)?.Reference));
+                }, reference, entry));
             }
             return complete;
         }
         var watermark = 0m;
         var value = 0m;
         var unpricedAdvance = false;
-        var reference = order.Events.FirstOrDefault(entry => entry.Reference is not null)?.Reference;
-        foreach (var entry in order.Events.Where(entry => entry.Report is not null).OrderBy(entry => entry.Report!.Timestamp))
+        foreach (var entry in order.Events.Where(entry => entry.Report is not null)
+            .OrderBy(entry => entry.Report!.Timestamp).ThenBy(entry => entry.Report!.FilledQuantity))
         {
             var report = entry.Report!;
             if (report.FilledQuantity <= watermark)
                 continue;
+            if (!Matches(report.Symbol, report.Side))
+                complete = false;
             if (report.FillPrice is not > 0m)
             { unpricedAdvance = true; continue; }
             var price = report.FillPrice.Value;
             var quantity = report.FilledQuantity - watermark;
             // Quantity that filled without a price is only recovered by a later cumulative
             // average. A later increment price belongs to its own increment, not to that quantity.
-            if (unpricedAdvance && !report.FillPriceIsCumulativeAverage)
-                complete = false;
+            // A cumulative average can restore a price but cannot restore per-execution charges.
+            // Never assign the last increment's commission to the entire recovered quantity.
+            if (unpricedAdvance || report.LastFillQuantity is { } last && last != quantity)
+            {
+                if (!report.FillPriceIsCumulativeAverage)
+                    complete = false;
+                report = report with { Commission = null, Fees = null, SlippageCost = null };
+            }
             unpricedAdvance = false;
             if (report.FillPriceIsCumulativeAverage)
                 price = (report.FilledQuantity * price - value) / quantity;
             if (price <= 0m)
             { complete = false; continue; }
-            fills.Add(new(order, quantity, price, report, reference));
+            fills.Add(new(order, quantity, price, report, reference, entry));
             value += quantity * price;
             watermark = report.FilledQuantity;
         }

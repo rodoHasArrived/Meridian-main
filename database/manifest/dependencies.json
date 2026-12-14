@@ -13546,6 +13546,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto"
     },
     {
@@ -18629,6 +18641,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowCalculationReceipt"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowRowValidation"
     },
     {
       "kind": "contract-set-member",
@@ -25870,6 +25888,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityInterestBasis"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityInterestChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityMasterAccountingIssueDto"
     },
     {
@@ -26255,6 +26285,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityReleasedReportImpact"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest"
     },
     {
       "kind": "contract-set-member",
@@ -35404,6 +35440,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto"
     },
     {
@@ -39197,6 +39245,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowCalculationReceipt"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowRowValidation"
     },
     {
       "kind": "contract-set-member",
@@ -54675,6 +54729,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceKindDto"
     },
@@ -54695,6 +54755,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerBasisReconciliationBookDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisPolicyAttributionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBasisReconciliationDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
     },
     {
       "kind": "contract-reference",
@@ -67899,6 +67965,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityInterestChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
       "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus"
     },
@@ -67943,6 +68015,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityIdentityDrillInDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityInterestChange",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityAccrualWindow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityInterestChange",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest"
     },
     {
       "kind": "contract-reference",
@@ -68411,6 +68495,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityReleasedReportImpact",
       "target": "contract:Meridian.Contracts.Workstation.SecurityImpactIssue"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityInterestBasis"
     },
     {
       "kind": "contract-reference",
@@ -82570,7 +82660,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "7663073b430d2208f9d38bf9455e815c3d4d5e092023fabef13d4e3063e8598c",
+  "fingerprint": "48878db7a62ae5171ec7d3f3dcdd050be212399dc67b01b04eaef5e5c7851e09",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -96167,6 +96257,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto"
@@ -101252,6 +101354,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowCalculationReceipt",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityCashFlowCalculationReceipt"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCashFlowRowValidation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityCashFlowRowValidation"
     },
     {
       "classification": "dto",
@@ -108490,6 +108598,18 @@
       "label": "Meridian.Contracts.Workstation.SecurityImpactPeriod"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityInterestBasis",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityInterestBasis"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityInterestChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityInterestChange"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.SecurityMasterAccountingIssueDto",
       "kind": "contract-type",
@@ -108878,6 +108998,12 @@
       "id": "contract:Meridian.Contracts.Workstation.SecurityReleasedReportImpact",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SecurityReleasedReportImpact"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityWindowInterest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityWindowInterest"
     },
     {
       "classification": "request",
@@ -121287,11 +121413,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5091,
-    "contract_set_memberships": 6781,
-    "edges": 13721,
+    "contract_references": 5097,
+    "contract_set_memberships": 6790,
+    "edges": 13736,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6715
+    "nodes": 6721
   }
 }

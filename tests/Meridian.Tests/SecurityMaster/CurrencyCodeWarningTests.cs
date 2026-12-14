@@ -27,6 +27,8 @@ public sealed class CurrencyCodeWarningTests
     [InlineData("XAU")]
     [InlineData("CNH")]
     [InlineData("GBX")]
+    [InlineData("XAD")]
+    [InlineData("XCG")]
     public void RecognisedRecordCurrency_IsNotReported(string currency)
         => Issues(Record("Equity", currency, new { })).Should().NotContain(i => i.Code == Code);
 
@@ -35,6 +37,8 @@ public sealed class CurrencyCodeWarningTests
     [InlineData("usd")]
     [InlineData("ABC")]
     [InlineData("HRK")]
+    [InlineData("ANG")]
+    [InlineData("BGN")]
     [InlineData("XXX")]
     public void UnrecognisedRecordCurrency_IsAWarningOnTheCurrencyField(string currency)
     {

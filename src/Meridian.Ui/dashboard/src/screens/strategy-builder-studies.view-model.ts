@@ -9,6 +9,7 @@ import type {
   StrategyBuilderParameterRange,
   StrategyBuilderParameterStability,
   StrategyBuilderResearchRun,
+  StrategyBuilderOverfittingEvidence,
   StrategyBuilderSelectionEvidence,
   StrategyBuilderSweepResponse,
   StrategyBuilderWalkForwardObservation,
@@ -658,6 +659,44 @@ export function describeSelection(selection: StrategyBuilderSelectionEvidence | 
     headline: passes
       ? `The best run's Sharpe ratio stands above what picking the best of ${formatCount(tried)} runs with no edge would be expected to produce. That describes this window; it is not a forecast.`
       : `Picking the best of ${formatCount(tried)} runs with no edge would be expected to produce a Sharpe ratio the best run's does not clearly exceed. The result may owe more to the search than to the strategy.`,
+    tone,
+    tiles,
+    method
+  };
+}
+
+/** Above this share of splits the in-sample choice usually fails to beat the median out of sample. */
+export const OVERFITTING_THRESHOLD = 0.5;
+
+/** What to show for a sweep's overfitting estimate; null when the response carries none. */
+export function describeOverfitting(overfitting: StrategyBuilderOverfittingEvidence | null | undefined): SelectionView | null {
+  if (!overfitting) return null;
+  const method = overfitting.method ?? [];
+  const leftOut = overfitting.runsLeftOut > 0
+    ? ` ${pluralizeCount(overfitting.runsLeftOut, "run")} could not be compared and ${overfitting.runsLeftOut === 1 ? "is" : "are"} left out.`
+    : "";
+  const tiles: SelectionTile[] = [{ id: "pbo-trials", label: "Runs compared", value: formatCount(overfitting.trials), tone: "neutral" }];
+  if (overfitting.status === "NotComputable") {
+    return { headline: `No split-half check could be worked out. ${overfitting.reason ?? ""}${leftOut}`.trim(), tone: "neutral", tiles, method };
+  }
+  if (overfitting.status === "SingleTrial") {
+    return { headline: "Only one run had returns to compare, so there was no choice to check on other data.", tone: "neutral", tiles, method };
+  }
+
+  const pbo = overfitting.probabilityOfOverfitting;
+  const overfit = typeof pbo === "number" && pbo >= OVERFITTING_THRESHOLD;
+  const tone = typeof pbo !== "number" ? "neutral" : overfit ? "warning" : "success";
+  tiles.push(
+    { id: "pbo-splits", label: "Half-and-half splits", value: `${formatCount(overfitting.splits ?? null)} of ${formatCount(overfitting.partitions ?? null)} blocks`, tone: "neutral" },
+    { id: "pbo", label: "Chosen run at or below the median elsewhere", value: probability(pbo), tone },
+    { id: "pbo-loss", label: "Chosen run lost on the other half", value: probability(overfitting.probabilityOfOutOfSampleLoss), tone: "neutral" },
+    { id: "pbo-in", label: "Chosen run Sharpe where chosen", value: ratio(overfitting.meanInSampleAnnualizedSharpe), tone: "neutral" },
+    { id: "pbo-out", label: "Same run's Sharpe on the other half", value: ratio(overfitting.meanOutOfSampleAnnualizedSharpe), tone: "neutral" }
+  );
+  return {
+    headline: (overfit
+      ? "Picking the best run on one half of the window usually picked one that did no better than the median on the other half. The ranking does not carry over, so the best run may owe its place to the data it was chosen on."
+      : "Picking the best run on one half of the window usually picked one that stayed above the median on the other half. That describes this window; it is not a forecast.") + leftOut,
     tone,
     tiles,
     method

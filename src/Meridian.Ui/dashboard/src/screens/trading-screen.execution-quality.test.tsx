@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getJournalExecutionQuality, type JournalExecutionQuality, type JournalExecutionQualityOrder } from "@/lib/api/execution-workflows.api";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
@@ -36,6 +36,8 @@ describe("execution quality formatting", () => {
   it("signs a shortfall as a cost and keeps a missing figure apart from zero", () => {
     expect(formatShortfall(8)).toBe("+$8.00");
     expect(formatShortfall(-1)).toBe("-$1.00");
+    expect(formatShortfall(-0.001)).toBe("-$0.001");
+    expect(formatShortfall(0.00001)).toBe("+$0.00001");
     expect(formatShortfall(null)).toBe("Not available");
     expect(formatShortfall(0)).not.toBe("Not available");
     expect(formatShortfallBasisPoints(46.67)).toBe("+46.67 bp");
@@ -75,6 +77,76 @@ describe("ExecutionQualityPanel", () => {
     expect(blind).toHaveTextContent("No quote was retained at dispatch");
     expect(blind).toHaveTextContent("Not available");
     expect(getJournalExecutionQuality).toHaveBeenCalledWith(accountId, expect.objectContaining({ signal: expect.any(AbortSignal) }), { from: undefined, to: undefined });
+  });
+
+  it("compares only covered fills to the declared budget and opens the right attempt", async () => {
+    const cost = { coveredOrders: 1, referenceValue: 400, priceShortfall: 2, commissions: 0.2, fees: 0, slippageCost: 0.2,
+      totalCost: 2.4, totalCostBasisPoints: 60, budgetAmount: 2, excessCost: 0.4 };
+    const sale = order({ orderId: "reused", side: "Sell", status: "Cancelled", runId: "r 1", averageFillPrice: 99.5, filledQuantity: 4,
+      unfilledQuantity: 6, priceShortfall: 2, priceShortfallBasisPoints: 50, commissions: 0.2, slippageCost: 0.2,
+      netFillCashFlow: 397.6, costCoverage: "measured", cost });
+    const missing = order({ orderId: "reused", attemptId: "a2", runId: "r 1", slippageCost: null, costCoverage: "charges-incomplete" });
+    const total = { key: null, measuredOrders: 2, filledOrders: 2, priceShortfall: 10, referenceValue: 1400, cost };
+    vi.mocked(getJournalExecutionQuality).mockResolvedValueOnce({
+      ...quality, accountId, runId: "r 1", budgetBasisPoints: 50, orders: [sale, missing], total, byStrategy: [{ ...total, key: "trend" }]
+    });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText("Exact run ID"), { target: { value: "r 1" } });
+    fireEvent.change(screen.getByLabelText("Cost budget (bp)"), { target: { value: "50" } });
+    const costs = await screen.findByRole("region", { name: "Total execution cost" });
+    expect(getJournalExecutionQuality).toHaveBeenLastCalledWith(accountId, expect.any(Object), expect.objectContaining({ runId: "r 1", budgetBasisPoints: "50" }));
+    expect(screen.getByTestId("execution-quality-totals")).toHaveTextContent("2 of 2 filled orders");
+    expect(costs).toHaveTextContent("1 of 2 filled orders");
+    expect(costs).toHaveTextContent("Price shortfall+$2.00");
+    expect(costs).toHaveTextContent("Total cost (USD)+$2.40");
+    expect(costs).toHaveTextContent("+60.00 bp");
+    expect(costs).toHaveTextContent("Cost less budget+$0.40");
+    expect(screen.getByRole("table", { name: "Execution quality by strategy" })).toHaveTextContent("1 of 2");
+    fireEvent.click(screen.getByRole("button", { name: /reused · inspect attempt a1/ }));
+    const drawer = screen.getByRole("dialog", { name: "Order cost evidence" });
+    expect(drawer).toHaveTextContent("Filled / unfilled quantity4 / 6");
+    expect(drawer).toHaveTextContent("Net fill cash flow (USD) · +$397.60");
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: /reused · inspect attempt a2/ }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("A commission, fee or explicit slippage charge is missing");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Explicit slippage chargeNot available");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("Cost less budget");
+  });
+
+  it("preserves a zero allowance, ignores a late response, and hides figures for an invalid input", async () => {
+    let finish!: (response: JournalExecutionQuality) => void;
+    vi.mocked(getJournalExecutionQuality).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ ...quality, budgetBasisPoints: 0 });
+    renderPanel();
+    await waitFor(() => expect(getJournalExecutionQuality).toHaveBeenCalledTimes(1));
+    const signal = vi.mocked(getJournalExecutionQuality).mock.calls[0]![1]!.signal!;
+    const budget = screen.getByLabelText("Cost budget (bp)");
+    fireEvent.change(budget, { target: { value: "0" } });
+    await screen.findByTestId("execution-quality-totals");
+    expect(signal.aborted).toBe(true);
+    expect(getJournalExecutionQuality).toHaveBeenLastCalledWith(accountId, expect.any(Object), expect.objectContaining({ budgetBasisPoints: "0" }));
+    await act(async () => { finish({ ...quality, method: "Stale response" }); });
+    expect(screen.queryByText(/Stale response/)).not.toBeInTheDocument();
+    for (const value of ["10000.001", "-1", "1e3", "1,000"]) {
+      fireEvent.change(budget, { target: { value } });
+      expect(screen.getByRole("alert")).toHaveTextContent("0 to 10,000 bp");
+      expect(screen.queryByTestId("execution-quality-totals")).not.toBeInTheDocument();
+    }
+    expect(getJournalExecutionQuality).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { accountId: "wrong", runId: "same", budgetBasisPoints: 12, orders: [] },
+    { accountId, runId: null, budgetBasisPoints: 12, orders: [] },
+    { accountId, runId: "same", budgetBasisPoints: null, orders: [] },
+    { accountId, runId: "same", budgetBasisPoints: 12, orders: [order({ runId: "other" })] }
+  ])("rejects a response outside the selected account, run or scenario", async patch => {
+    vi.mocked(getJournalExecutionQuality).mockResolvedValueOnce({ ...quality, ...patch });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText("Exact run ID"), { target: { value: "same" } });
+    fireEvent.change(screen.getByLabelText("Cost budget (bp)"), { target: { value: "12" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("did not match");
+    expect(screen.queryByTestId("execution-quality-totals")).not.toBeInTheDocument();
   });
 
   it("asks again for the chosen dates", async () => {
