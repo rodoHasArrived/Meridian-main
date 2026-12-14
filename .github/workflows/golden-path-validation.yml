@@ -2,6 +2,7 @@ name: Golden Path Validation
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/golden-path-validation.yml"
       - "build/scripts/docs/generate-pilot-readiness-dashboard.py"
@@ -45,6 +46,8 @@ env:
 jobs:
   browser-w4-parity:
     name: Browser W4 Parity
+    # Draft pull requests skip this job (a draft cannot merge); marking the PR ready runs it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -107,6 +110,8 @@ jobs:
 
   pilot-harness:
     name: Pilot Acceptance Harness
+    # Draft pull requests skip this job (a draft cannot merge); marking the PR ready runs it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
@@ -171,7 +176,8 @@ jobs:
 
   pilot-acceptance:
     name: Pilot Acceptance Evidence
-    if: always()
+    # Runs after any outcome of its inputs, except on a draft, where they skip by design.
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true)
     runs-on: ubuntu-latest
     needs:
       - browser-w4-parity
