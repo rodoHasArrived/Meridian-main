@@ -36,7 +36,8 @@ def _load(name: str, file: str):
 ci = _load("ci_failures_under_test", "ci_failures.py")
 
 RUNNER = "/home/runner/work/Meridian-main/Meridian-main"
-SECRET_PASSWORD = "s3cret-Synthetic-Pw"
+# Built at runtime so secret scanners do not mistake the fixture for a credential.
+SECRET_PASSWORD = "".join(("s3cret", "-Synthetic", "-Pw"))
 SECRET_TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0"
 
 
@@ -375,6 +376,66 @@ class GitHubEvidenceTests(unittest.TestCase):
         client.get.assert_not_called()
 
 
+class ReviewFindingTests(unittest.TestCase):
+    def test_parameterised_test_names_are_redacted(self):
+        theory = ("Synthetic.Ledger.Tests.ConnectTests", f"Opens(password: {SECRET_PASSWORD})", "Failed", "boom", "")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            make_repo(root)
+            evidence = root / "evidence"
+            evidence.mkdir()
+            (evidence / "t.trx").write_bytes(trx([theory]))
+            code, out, _ = call(args(from_dir=[str(evidence)], output="artifacts/r.json"), root)
+            self.assertEqual(code, 1)
+            for text in (out, (root / "artifacts/r.json").read_text(encoding="utf-8")):
+                self.assertNotIn(SECRET_PASSWORD, text)
+
+    def test_redacted_vitest_title_runs_the_whole_file(self):
+        failures = ci.parse_vitest(vitest("src/a.test.ts", [("A", f"token: {SECRET_TOKEN}", "m")]), "a.json")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            command = ci.analyse({**ci._empty_evidence(), "tests": failures}, Path(tmp))["commands"][0]
+        self.assertNotIn("-t", command["argv"])
+        self.assertNotIn(SECRET_TOKEN, json.dumps(command))
+
+    def test_wpf_hosted_rerun_targets_windows(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            make_repo(root, ("Meridian.Wpf.Tests",))
+            wpf = ci.parse_trx(trx([("Meridian.Wpf.Tests.ShellTests", "Opens", "Failed", "boom", "")],
+                                   assembly="Meridian.Wpf.Tests"), "w.trx")
+            hosted = ci.analyse({**ci._empty_evidence(), "tests": wpf}, root, fresh=True)["commands"][0]["hosted"]
+        self.assertIn("runner=windows-latest", hosted)
+        self.assertIn("enable_full_wpf_build=true", hosted)
+
+    def test_only_the_runs_attempt_is_read(self):
+        artifacts = [{"name": "meridian-ci-dotnet-7-1"}, {"name": "meridian-ci-dotnet-7-2"},
+                     {"name": "meridian-ci-browser-7-1"}]
+        self.assertEqual([a["name"] for a in ci.select_attempt(artifacts, 2)],
+                         ["meridian-ci-dotnet-7-2", "meridian-ci-browser-7-1"])
+        self.assertEqual([a["name"] for a in ci.select_attempt(artifacts, None)],
+                         ["meridian-ci-dotnet-7-2", "meridian-ci-browser-7-1"])
+
+    def test_json_run_local_keeps_stdout_parseable(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            make_repo(root)
+            evidence = root / "evidence"
+            evidence.mkdir()
+            (evidence / "t.trx").write_bytes(trx([ACCRUAL_FAILURE]))
+            seen = []
+
+            def fake_run(argv, cwd=None, check=False, stdout=None, **kwargs):
+                if argv[0] == "git":
+                    return no_git(argv)
+                seen.append(stdout)
+                return subprocess.CompletedProcess(argv, 0)
+
+            with mock.patch.object(ci.subprocess, "run", side_effect=fake_run):
+                code, out, _ = call(args(from_dir=[str(evidence)], json=True, run_local=True), root)
+            self.assertIsNotNone(seen[0], "child output must not inherit stdout in JSON mode")
+            self.assertIn("reproduction", json.loads(out))
+
+
 class OpenPullRequestTests(unittest.TestCase):
     def test_terms_and_search_exclude_the_runs_own_pull_request(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -485,7 +546,7 @@ class LocalReproductionTests(unittest.TestCase):
                       "commands": [{"kind": "dotnet", "target": "tests/S/S.csproj", "argv": ["python3", "buildctl.py", "test"]}],
                       "run": None}
 
-            def fake_run(argv, cwd=None, check=False, **kwargs):
+            def fake_run(argv, cwd=None, check=False, stdout=None, **kwargs):
                 if argv[0] == "git":
                     return no_git(argv)
                 run_id = argv[argv.index("--run-id") + 1]

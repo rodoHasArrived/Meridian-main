@@ -177,9 +177,10 @@ def parse_trx(data: bytes, source: str, *, environ: dict[str, str] | None = None
         failures.append({
             "kind": "dotnet",
             "project": project,
-            "className": class_name,
-            "method": method_name,
-            "testName": test_name,
+            "className": redact(class_name, environ),
+            "method": redact(method_name, environ),
+            # Parameterised display names can carry argument values; publish only the redacted form.
+            "testName": redact(test_name, environ),
             "message": short_message(message or stack, environ),
             "location": _stack_location(stack, class_name),
             "source": source,
@@ -221,8 +222,9 @@ def parse_vitest(data: bytes, source: str, *, environ: dict[str, str] | None = N
             failures.append({
                 "kind": "browser",
                 "file": file,
-                "title": str(assertion.get("title", "")),
-                "testName": str(assertion.get("fullName") or assertion.get("title", "")),
+                "title": redact(str(assertion.get("title", "")), environ),
+                "rawTitleRedacted": redact(str(assertion.get("title", "")), environ) != str(assertion.get("title", "")),
+                "testName": redact(str(assertion.get("fullName") or assertion.get("title", "")), environ),
                 "message": short_message(message, environ),
                 "location": _vitest_location(message, file),
                 "source": source,
@@ -477,6 +479,9 @@ def analyse(evidence: dict, root: Path, *, run: dict | None = None, jobs: list[d
         branch = (run or {}).get("headBranch") or _git(root, "rev-parse", "--abbrev-ref", "HEAD") or "<branch>"
         hosted = ["gh", "workflow", "run", "targeted-test.yml", "--ref", "<branch>" if branch == "HEAD" else branch,
                   "-f", "mode=dotnet-filtered", "-f", f"dotnet_project={project}", "-f", f"dotnet_filter={expression}"]
+        if "Wpf" in project:
+            # targeted-test.yml defaults to ubuntu-latest, where WPF test projects compile to an empty stub.
+            hosted += ["-f", "runner=windows-latest", "-f", "enable_full_wpf_build=true"]
         commands.append({"kind": "dotnet", "target": project, "tests": [f["testName"] for f in failures],
                          "argv": argv, "hosted": hosted, "windowsOnly": "Wpf" in project})
 
@@ -485,7 +490,8 @@ def analyse(evidence: dict, root: Path, *, run: dict | None = None, jobs: list[d
         browser.setdefault(failure["file"], []).append(failure)
     for file, failures in sorted(browser.items()):
         argv = ["npx", "vitest", "run", file]
-        titles = [f["title"] for f in failures if f["title"]]
+        # A title changed by redaction no longer matches the test; run the whole file instead.
+        titles = [f["title"] for f in failures if f["title"] and not f.get("rawTitleRedacted")]
         if titles and len(titles) == len(failures):
             argv += ["-t", "|".join(_js_regex_escape(title) for title in sorted(set(titles)))]
         commands.append({"kind": "browser", "target": f"{DASHBOARD}/{file}", "tests": [f["testName"] for f in failures],
@@ -742,6 +748,30 @@ def _run_record(run: dict) -> dict:
             "pullRequests": sorted(int(pr["number"]) for pr in run.get("pull_requests") or [] if "number" in pr)}
 
 
+def select_attempt(artifacts: list[dict], attempt) -> list[dict]:
+    """Keep one attempt's artifacts per lane (names end in -<run_number>-<run_attempt>).
+
+    A rerun keeps earlier attempts' archives under the same run; mixing them would report tests the
+    latest attempt already passed. Prefer the run's attempt, else the newest attempt of each lane.
+    """
+    lanes: dict[str, dict[int, list[dict]]] = {}
+    for artifact in artifacts:
+        match = re.match(r"^(.*-)\d+-(\d+)$", str(artifact.get("name", "")))
+        if not match:
+            lanes.setdefault(str(artifact.get("name", "")), {}).setdefault(0, []).append(artifact)
+            continue
+        lanes.setdefault(match.group(1), {}).setdefault(int(match.group(2)), []).append(artifact)
+    try:
+        wanted = int(attempt) if attempt is not None else None
+    except (TypeError, ValueError):
+        wanted = None
+    selected = []
+    for by_attempt in lanes.values():
+        chosen = wanted if wanted in by_attempt else max(by_attempt)
+        selected += by_attempt[chosen]
+    return selected
+
+
 def fetch_evidence(client: GitHub, root: Path, run: dict, jobs: list[dict], *, include_integrations: bool,
                    cache_dir: Path, environ: dict[str, str] | None = None) -> dict:
     artifacts = client.get(f"repos/{client.repo}/actions/runs/{run['id']}/artifacts?per_page=100") or {}
@@ -751,7 +781,7 @@ def fetch_evidence(client: GitHub, root: Path, run: dict, jobs: list[dict], *, i
     if include_integrations and INTEGRATION_ARTIFACT_PREFIX not in want:
         want.append(INTEGRATION_ARTIFACT_PREFIX)
     evidence = _empty_evidence()
-    for artifact in artifacts.get("artifacts", []):
+    for artifact in select_attempt(artifacts.get("artifacts", []), run.get("attempt")):
         name = str(artifact.get("name", ""))
         if not name.startswith(tuple(want)):
             continue
@@ -836,7 +866,7 @@ def _trx_outcomes(directory: Path) -> tuple[list[dict], dict[str, str]]:
         for result in root.iter():
             if _tag(result) == "UnitTestResult":
                 outcome = result.get("outcome", "").lower()
-                outcomes[result.get("testName", "")] = {"notexecuted": "skipped"}.get(outcome, outcome)
+                outcomes[redact(result.get("testName", ""))] = {"notexecuted": "skipped"}.get(outcome, outcome)
     return failures, outcomes
 
 
@@ -851,7 +881,7 @@ def _vitest_outcomes(path: Path) -> tuple[list[dict], dict[str, str]]:
         for assertion in file_result.get("assertionResults", []) or []:
             status = {"pending": "skipped", "skipped": "skipped", "todo": "skipped"}.get(assertion.get("status"),
                                                                                          assertion.get("status"))
-            outcomes[str(assertion.get("fullName") or assertion.get("title"))] = status
+            outcomes[redact(str(assertion.get("fullName") or assertion.get("title")))] = status
     return failures, outcomes
 
 
@@ -873,24 +903,28 @@ def revision_note(root: Path, run: dict | None) -> str | None:
             f"(git worktree add --detach ../ci-{tested[:8]} {tested[:12]}).")
 
 
-def run_local(report: dict, root: Path, out_dir: Path) -> dict:
+def run_local(report: dict, root: Path, out_dir: Path, *, quiet_stdout: bool = False) -> dict:
+    """Rerun each command; with quiet_stdout (JSON mode) progress and child output go to stderr."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    progress = sys.stderr if quiet_stdout else sys.stdout
+    child_stdout = sys.stderr if quiet_stdout else None
     rows: list[dict] = []
     stamp = time.strftime("%Y%m%dT%H%M%S")
     for index, command in enumerate(report["commands"], 1):
         ci_tests = [t for t in report["tests"]
                     if (t.get("projectPath") or f"{DASHBOARD}/{t.get('file')}") == command["target"]]
         if command.get("windowsOnly") and os.name != "nt":
-            print(f"\n[ci-failures {index}/{len(report['commands'])}] NOT RUN {command['target']}: WPF tests need Windows.")
+            print(f"\n[ci-failures {index}/{len(report['commands'])}] NOT RUN {command['target']}: WPF tests need Windows.",
+                  file=progress)
             rows += [{"testName": t["testName"], "verdict": "not-run-platform"} for t in ci_tests]
             continue
-        print(f"\n[ci-failures {index}/{len(report['commands'])}] {_command_line(command)}", flush=True)
+        print(f"\n[ci-failures {index}/{len(report['commands'])}] {_command_line(command)}", file=progress, flush=True)
         try:
             if command["kind"] == "dotnet":
                 run_id = f"ci-failures-{stamp}-{index}"
                 results = out_dir / "local-results"
                 argv = [sys.executable, *command["argv"][1:], "--run-id", run_id, "--results-directory", str(results)]
-                code = subprocess.run(argv, cwd=root, check=False).returncode
+                code = subprocess.run(argv, cwd=root, check=False, stdout=child_stdout).returncode
                 failures, outcomes = _trx_outcomes(results / run_id) if (results / run_id).is_dir() else ([], {})
             else:
                 npx = shutil.which("npx") or shutil.which("npx.cmd")
@@ -901,7 +935,7 @@ def run_local(report: dict, root: Path, out_dir: Path) -> dict:
                 report_path = out_dir / f"vitest-{stamp}-{index}.json"
                 argv = [npx, *command["argv"][1:], "--reporter=default", "--reporter=json",
                         f"--outputFile.json={report_path}"]
-                code = subprocess.run(argv, cwd=root / command["cwd"], check=False).returncode
+                code = subprocess.run(argv, cwd=root / command["cwd"], check=False, stdout=child_stdout).returncode
                 failures, outcomes = _vitest_outcomes(report_path)
         except KeyboardInterrupt:
             print("ci-failures: interrupted; later reruns were not started.", file=sys.stderr)
@@ -1008,7 +1042,7 @@ def cmd_ci_failures(args: argparse.Namespace, repo_root: Path) -> int:
         return 2
 
     if args.run_local and report["commands"]:
-        report["reproduction"] = run_local(report, repo_root, cache_dir)
+        report["reproduction"] = run_local(report, repo_root, cache_dir, quiet_stdout=args.json)
     elif args.run_local:
         print("ci-failures: no failed tests to rerun locally; see the failed steps instead.", file=sys.stderr)
 
