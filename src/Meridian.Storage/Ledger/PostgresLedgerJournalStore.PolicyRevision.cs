@@ -32,7 +32,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookPolicyRevisi
             await LatestClosedPeriodEndAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false),
             await LatestPostingDateAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false),
             governed.Count == 0 ? null : governed.Max(static revision => revision.EffectiveFrom),
-            DateOnly.FromDateTime(DateTime.UtcNow));
+            DateOnly.FromDateTime(DateTime.UtcNow),
+            await OpenPeriodStartsAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false));
         LedgerBookPolicyRevisionRules.Validate(request, book, context);
 
         await using var command = connection.CreateCommand();
@@ -141,6 +142,26 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookPolicyRevisi
             DateTime dateTime => DateOnly.FromDateTime(dateTime),
             _ => null
         };
+    }
+
+    private async Task<IReadOnlyCollection<DateOnly>> OpenPeriodStartsAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid ledgerBookId, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            $"""
+            select start_date
+            from {Qualified("accounting_periods")}
+            where ledger_book_id = @ledger_book_id
+              and status = 'Open';
+            """;
+        command.Parameters.AddWithValue("ledger_book_id", ledgerBookId);
+        var starts = new HashSet<DateOnly>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            starts.Add(DateOnly.FromDateTime(reader.GetDateTime(0)));
+        return starts;
     }
 
     /// <summary>The UTC accounting date of the book's latest retained journal, matching the period guard.</summary>

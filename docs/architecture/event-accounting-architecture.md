@@ -132,9 +132,15 @@ accounting-policy id and version, periods, close status and postings.
   accounting date** (the UTC journal date the period guard also uses): a date before the first
   governed revision resolves to that revision's prior policy, so a late posting into an earlier open
   period stays under the earlier version. A book with no governed revision resolves to its current
-  policy, as before. Specialized posting paths that compare to the book's current policy (amortization,
-  FX settlement, corporate actions, factor paydown, lot reference authority) still do, so a backdated
-  posting across a revision is refused there rather than misattributed.
+  policy, as before. A revision must also take effect on the **start date of one of the book's open
+  periods** (`ledger-book.policy-revision-not-period-start`), so exactly one policy version governs
+  each period. Period records report the policy in force at their start, and
+  `ILedgerBookService.GetBookAsOfAsync(bookId, accountingDate)` returns the book with the policy in
+  force on that date. The posting-rule candidate service and the asset accounting event spine load the
+  book that way for the posting's accounting date, so a late posting into an earlier open period is
+  checked against, and stamped with, the policy then in force. Storage-specialized paths that still
+  compare with the book's current policy (amortization, FX settlement, corporate actions, factor paydown,
+  lot reference authority) refuse such a posting rather than misattribute it.
 - **Shared economic event, separate postings.** One economic event may be posted once per book. The
   book is the posting aggregate, so source-event and idempotency collisions are book-scoped: a replay
   in one book has no second effect and does not suppress the other book's posting. Trade-fill

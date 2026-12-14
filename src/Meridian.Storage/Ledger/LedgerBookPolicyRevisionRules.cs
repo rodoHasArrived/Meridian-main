@@ -21,6 +21,10 @@ public sealed record LedgerBookPolicyRevisionRequest(
 /// <param name="LatestClosedPeriodEnd">End date of the book's latest soft- or hard-closed period, if any.</param>
 /// <param name="LatestPostingDate">Accounting date of the book's latest retained journal, if any.</param>
 /// <param name="LatestGovernedEffectiveFrom">Effective date of the book's latest governed revision, if any.</param>
+/// <param name="OpenPeriodStarts">
+/// Start dates of the book's open accounting periods. When supplied, a revision must take effect on one
+/// of them, so every period is governed by exactly one policy version.
+/// </param>
 /// <param name="Today">
 /// The current UTC accounting date. A revision may not take effect after it: the book's current policy
 /// changes when the revision is saved, and posting producers stamp the current policy, so a future
@@ -30,7 +34,8 @@ public sealed record LedgerBookPolicyRevisionContext(
     DateOnly? LatestClosedPeriodEnd,
     DateOnly? LatestPostingDate,
     DateOnly? LatestGovernedEffectiveFrom,
-    DateOnly? Today = null);
+    DateOnly? Today = null,
+    IReadOnlyCollection<DateOnly>? OpenPeriodStarts = null);
 
 /// <summary>Stores that can apply a governed, effective-dated ledger book policy revision.</summary>
 public interface ILedgerBookPolicyRevisionStore
@@ -68,6 +73,7 @@ public static class LedgerBookPolicyRevisionRules
     public const string BackdatedCode = "ledger-book.policy-revision-backdated";
     public const string GovernedCode = "ledger-book.policy-revision-governed";
     public const string FutureDatedCode = "ledger-book.policy-revision-future-dated";
+    public const string NotPeriodStartCode = "ledger-book.policy-revision-not-period-start";
 
     /// <summary>Refuses a revision that is incomplete, stale, a no-op, or would apply to history.</summary>
     public static void Validate(LedgerBookPolicyRevisionRequest request, LedgerBookRecord book, LedgerBookPolicyRevisionContext context)
@@ -103,6 +109,13 @@ public static class LedgerBookPolicyRevisionRules
                 $"{FutureDatedCode}: the revision would take effect on {request.EffectiveFrom:yyyy-MM-dd}, after today ({today:yyyy-MM-dd}). " +
                 "The book's current policy changes when the revision is saved and posting producers stamp the current policy, so a " +
                 "future effective date would refuse every posting dated before it. Revise the policy on or after its effective date.");
+        }
+
+        if (context.OpenPeriodStarts is { } starts && !starts.Contains(request.EffectiveFrom))
+        {
+            throw new LedgerBookValidationException(
+                $"{NotPeriodStartCode}: a policy revision takes effect at the start of an open accounting period of the book, so that each " +
+                $"period is governed by one policy version; {request.EffectiveFrom:yyyy-MM-dd} is not the start of an open period.");
         }
 
         if (context.LatestClosedPeriodEnd is { } closedEnd && request.EffectiveFrom <= closedEnd)
@@ -153,6 +166,16 @@ public static class LedgerBookPolicyRevisionRules
         if (string.IsNullOrWhiteSpace(first.PriorAccountingPolicyId) || string.IsNullOrWhiteSpace(first.PriorAccountingPolicyVersion))
             throw new InvalidDataException($"Ledger book '{book.LedgerBookId:D}' governed revision {first.RevisionNo} has no retained prior policy.");
         return (first.PriorAccountingPolicyId, first.PriorAccountingPolicyVersion);
+    }
+
+    /// <summary>The book with the policy in force on <paramref name="accountingDate"/> in place of its current policy.</summary>
+    public static LedgerBookRecord InForceBook(
+        LedgerBookRecord book,
+        IReadOnlyList<LedgerBookIdentityRevisionRecord> revisions,
+        DateOnly accountingDate)
+    {
+        var (policyId, policyVersion) = ResolveInForce(book, revisions, accountingDate);
+        return book with { AccountingPolicyId = policyId, AccountingPolicyVersion = policyVersion };
     }
 
     private static bool Same(string? left, string? right)

@@ -23,6 +23,7 @@ public sealed partial class WorkstationEndpointsTests
         var f = new AssetPositionValuationFixture();
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(f.Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(f.Book);
+        books.GetBookAsOfAsync(f.Book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(f.Book);
         var registry = Substitute.For<IFundProfileTenancyRegistry>();
         registry.ResolveAsync(f.Book.FundProfileId, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(f.Book.FundProfileId,
             refusal == "foreign-tenant" ? "foreign" : "tenant-test", refusal == "foreign-company" ? "foreign" : "tenant-test"));
@@ -52,6 +53,7 @@ public sealed partial class WorkstationEndpointsTests
         var f = new AssetPositionValuationFixture();
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(f.Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(f.Book);
+        books.GetBookAsOfAsync(f.Book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(f.Book);
         var authorization = Substitute.For<IScopedAuthorizationService>();
         authorization.AuthorizeAsync(Arg.Any<string>(), Arg.Any<UserPermission>(), Arg.Any<AccessScopeKindDto>(), Arg.Any<Guid?>(), Arg.Any<UserPermission>(), Arg.Any<CancellationToken>())
             .Returns(new ScopedAuthorizationDecisionDto(true, "ops-user", UserPermission.ViewTrades, AccessScopeKindDto.Account, f.Book.FundStructureNodeId, "Authorized"));
