@@ -141,11 +141,10 @@ public sealed record StrategyDesignDraftSummary(
     int TransitionCount,
     DateTimeOffset UpdatedAt,
     string ValidationSummary,
-    string? Revision = null)
-{
-    /// <summary>Server-derived strategy identifier for retained runs in the authenticated company.</summary>
-    public string? RetainedStrategyId { get; init; }
-}
+    string? Revision = null,
+    // Server-derived strategy identifier for retained runs in the authenticated company. Positional so
+    // the C#/TypeScript contract-parity check sees it (it reads positional record members only).
+    string? RetainedStrategyId = null);
 
 /// <summary>
 /// Request body for saving a strategy design draft.
