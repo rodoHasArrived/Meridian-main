@@ -127,7 +127,14 @@ describe("resolveShellFreshness", () => {
       .toEqual({ tone: "review", value: "Providers 1 of 4 healthy" });
     expect(resolveShellFreshness({ items: [item("source", "blocked", "SEEDED"), item("providers", "review")] }))
       .toEqual({ tone: "blocked", value: "Provenance SEEDED" });
-    expect(resolveShellFreshness({ items: [item("source", "ready"), item("providers", "ready")] })).toEqual({ tone: "ready", value: null });
+    expect(resolveShellFreshness({ items: [item("source", "ready"), item("providers", "ready")] })).toEqual({ tone: "unknown", value: null });
+  });
+
+  it("does not let healthy cached providers clear a failed workspace read", () => {
+    const data = { providers: [{ status: "Healthy" }] } as unknown as DataWorkspaceResponse;
+    const state = build({ data, workspaceErrors: { data: "Service unavailable" } });
+    expect(state.items.find(item => item.id === "providers")).toMatchObject({ tone: "blocked", value: "Unavailable" });
+    expect(resolveShellFreshness(state)).toEqual({ tone: "blocked", value: "Providers Unavailable" });
   });
 
   it("is unknown while loading or when the pill has no source items", () => {

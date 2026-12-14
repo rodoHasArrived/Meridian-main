@@ -218,6 +218,34 @@ public sealed class DeclarativeConnectorCatalogService
     }
 
     /// <summary>
+    /// Resolves like <see cref="Resolve"/>, with each instance's health read from its retained
+    /// receipts so eligible instances are ordered healthy, degraded, failing. Health never changes
+    /// eligibility. Contacts nothing.
+    /// </summary>
+    public async Task<DeclarativeSourceResolutionResponse> ResolveAsync(
+        HistoricalSourceRequirement requirement,
+        IReadOnlyList<DeclarativeConnectorInstanceConfig>? configured,
+        DateTimeOffset now,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requirement);
+        var report = _runtime.Discover(configured, _readDefinition);
+        var candidates = _runtime.DescribeCandidates(report).ToList();
+        if (_evidence is not null)
+        {
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                if (!IsValidInstanceId(candidates[i].SourceId))
+                    continue;
+                var assessment = await AssessAsync(candidates[i].SourceId, now, DeclarativeInstanceHealthOptions.Default, ct).ConfigureAwait(false);
+                candidates[i] = candidates[i].WithHealth(assessment);
+            }
+        }
+
+        return new(HistoricalSourceResolver.Resolve(requirement, candidates), _evidence is null ? "declarative-instances" : "declarative-instances+health");
+    }
+
+    /// <summary>
     /// Builds a requirement from query values, or returns the problem when a value is invalid.
     /// </summary>
     public static (HistoricalSourceRequirement? Requirement, string? Error) ParseRequirement(

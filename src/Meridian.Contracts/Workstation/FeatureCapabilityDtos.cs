@@ -31,6 +31,12 @@ public sealed record FeatureCapabilitySettingsResponse(
 /// What switching the capability off would fail to change, or null when every workstation
 /// surface honours it or it cannot be switched off.
 /// </param>
+/// <param name="DesktopPageTags">Desktop pages the switch hides when off; empty when it hides none.</param>
+/// <param name="SetupCapabilityId">
+/// The Setup Assistant capability the feature depends on, when it has one. Switching a feature
+/// on does not configure it; read that capability's readiness to know whether it can work.
+/// </param>
+/// <param name="SetupCapabilityLabel">The linked Setup Assistant capability's label.</param>
 public sealed record FeatureCapabilityToggleDto(
     string CapabilityKey,
     string DisplayName,
@@ -45,7 +51,10 @@ public sealed record FeatureCapabilityToggleDto(
     string StateSource = "Default",
     bool IsOverrideIgnored = false,
     IReadOnlyList<string>? EnforcedBy = null,
-    string? EnforcementGap = null);
+    string? EnforcementGap = null,
+    IReadOnlyList<string>? DesktopPageTags = null,
+    string? SetupCapabilityId = null,
+    string? SetupCapabilityLabel = null);
 
 /// <summary>
 /// A configured feature-capability override whose key matches no declared capability.

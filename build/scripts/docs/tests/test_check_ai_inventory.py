@@ -703,6 +703,40 @@ class CheckAiInventoryTests(unittest.TestCase):
 
             self.assertFalse(any(finding.kind == "stale-operator-surface-language" for finding in findings))
 
+    def test_check_catalog_drift_reports_adr_citation_without_a_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write_ui_platform_policy_docs(root)
+            write(root / "docs" / "adr" / "017-modular-operational-monolith.md")
+            write(root / "docs" / "adr" / "historical" / "013-bounded-channel-policy.md")
+            reference = ".claude/skills/meridian-blueprint/references/blueprint-patterns.md"
+            write(root / reference, "Follow ADR-013 and ADR-017. Composite storage is ADR-008.\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            findings = [
+                finding
+                for finding in check_ai_inventory.check_catalog_drift(root, inventory)
+                if finding.kind == "unknown-adr-reference"
+            ]
+
+            self.assertEqual([reference], [finding.path for finding in findings])
+            self.assertIn("ADR-008", findings[0].message)
+            self.assertNotIn("ADR-013", findings[0].message)
+            self.assertNotIn("ADR-017", findings[0].message)
+
+    def test_check_catalog_drift_skips_adr_citations_when_no_records_are_present(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write_ui_platform_policy_docs(root)
+            write(root / "AGENTS.md", "See ADR-008.\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            findings = check_ai_inventory.check_catalog_drift(root, inventory)
+
+            self.assertFalse(any(finding.kind == "unknown-adr-reference" for finding in findings))
+
     def test_build_payload_uses_portable_repository_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -244,27 +244,3 @@ public sealed class ValidationResult
     /// </summary>
     public static implicit operator bool(ValidationResult result) => result.IsValid;
 }
-
-/// <summary>
-/// Extension methods for working with multiple validation results.
-/// </summary>
-public static class ValidationExtensions
-{
-    /// <summary>
-    /// Combines multiple validation results, returning the first error or warning found.
-    /// </summary>
-    /// <param name="results">The validation results to combine.</param>
-    /// <returns>Combined validation result.</returns>
-    public static ValidationResult Combine(params ValidationResult[] results)
-    {
-        foreach (var result in results)
-            if (!result.IsValid && !result.IsWarning)
-                return result;
-
-        foreach (var result in results)
-            if (result.IsWarning)
-                return result;
-
-        return ValidationResult.Success();
-    }
-}

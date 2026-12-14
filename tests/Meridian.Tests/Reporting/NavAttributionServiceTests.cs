@@ -51,6 +51,43 @@ public sealed class NavAttributionServiceTests
     }
 
     [Fact]
+    public async Task AttributeAsync_WhenCancelledDuringSecurityLookup_ThrowsInsteadOfReturningUnclassifiedNav()
+    {
+        using var cts = new CancellationTokenSource();
+        var securityMaster = Substitute.For<SecurityMasterQueryService>();
+        securityMaster
+            .GetByIdentifierAsync(default, default!, default, default, default)
+            .ReturnsForAnyArgs<Task<Meridian.Contracts.SecurityMaster.SecurityDetailDto?>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+        var service = new NavAttributionService(securityMaster);
+        var fund = BuildFundWithMixedAccountTypes();
+
+        var act = () => service.AttributeAsync(new NavAttributionRequest("fund-nav", AsOf, fund), cts.Token);
+
+        // A failed lookup still degrades to "unknown security"; a cancelled one must not finish the report.
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task AttributeAsync_WhenSecurityLookupFails_StillCompletesWithUnknownSecurity()
+    {
+        var securityMaster = Substitute.For<SecurityMasterQueryService>();
+        securityMaster
+            .GetByIdentifierAsync(default, default!, default, default, default)
+            .ReturnsForAnyArgs<Task<Meridian.Contracts.SecurityMaster.SecurityDetailDto?>>(_ =>
+                throw new InvalidOperationException("security master unavailable"));
+        var service = new NavAttributionService(securityMaster);
+        var fund = BuildFundWithMixedAccountTypes();
+
+        var result = await service.AttributeAsync(new NavAttributionRequest("fund-nav", AsOf, fund));
+
+        result.Consolidated.TotalNav.Should().Be(1100m);
+    }
+
+    [Fact]
     public async Task AttributeAsync_TotalNav_IsAssetsMinusLiabilities()
     {
         var service = CreateService();

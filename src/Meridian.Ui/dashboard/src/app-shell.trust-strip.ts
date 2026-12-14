@@ -237,6 +237,15 @@ function buildProviderTrustStripItem({
   bootstrapFailed: boolean;
   dataWorkspaceError?: string;
 }): AppShellTrustStripItem {
+  // Last-loaded provider rows and the shared count may predate the failed read.
+  if (dataWorkspaceError) {
+    const detail = `Data workspace failed: ${dataWorkspaceError}`;
+    return {
+      id: "providers", label: "Providers", value: "Unavailable", tone: "blocked",
+      detail, ariaLabel: `Providers Unavailable. ${detail}`,
+      href: WORKSTATION_ROUTE_CATALOG.settingsBackendCapabilityCoverage, actionLabel: "Open diagnostics"
+    };
+  }
   if (!data && sharedProviders) {
     // Routes that do not load the Data workspace show the same count the Data screen shows.
     const value = `${sharedProviders.healthy} of ${sharedProviders.total} healthy`;
@@ -267,10 +276,8 @@ function buildProviderTrustStripItem({
       };
     }
 
-    const failed = bootstrapFailed || Boolean(dataWorkspaceError);
-    const detail = dataWorkspaceError
-      ? `Data workspace failed: ${dataWorkspaceError}`
-      : failed
+    const failed = bootstrapFailed;
+    const detail = failed
         ? "Workspace bootstrap failed before provider health loaded."
         : "Provider health is unavailable in the loaded workspace data.";
     return {
@@ -358,16 +365,11 @@ export interface AppShellFreshness {
 const SHELL_FRESHNESS_ITEMS = ["source", "providers"] as const;
 const SHELL_TONE_RANK: Record<AppShellTrustStripTone, number> = { pending: 0, ready: 1, review: 2, blocked: 3 };
 
-/**
- * The freshness of the sources every screen depends on, judged by the same items the masthead
- * pill shows: data provenance and provider health (which already caps a provider whose evidence
- * is stale). The status bar starts from this and a page can only make it worse, so the footer
- * cannot say "up to date" while the pill above it says a source needs review.
- */
+/** Source health may warn about freshness but never proves an observation is current. */
 export function resolveShellFreshness(state: Pick<AppShellTrustStripState, "items">): AppShellFreshness {
   const items = state.items.filter((item) => (SHELL_FRESHNESS_ITEMS as readonly string[]).includes(item.id));
   if (items.length === 0) return { tone: "unknown", value: null };
   const worst = items.reduce((current, item) => SHELL_TONE_RANK[item.tone] > SHELL_TONE_RANK[current.tone] ? item : current);
-  if (worst.tone === "pending") return { tone: "unknown", value: null };
-  return { tone: worst.tone, value: worst.tone === "ready" ? null : `${worst.label} ${worst.value}` };
+  if (worst.tone === "pending" || worst.tone === "ready") return { tone: "unknown", value: null };
+  return { tone: worst.tone, value: `${worst.label} ${worst.value}` };
 }

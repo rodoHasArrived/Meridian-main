@@ -134,7 +134,9 @@ export function useHostedDesigner(
     const controller = new AbortController();
     const options = { signal: controller.signal };
     void getStrategyDesignerDrafts(options).then(value => {
-      if (!controller.signal.aborted) setDrafts(value);
+      if (!controller.signal.aborted) {
+        setDrafts(current => [...current, ...value.filter(draft => !current.some(item => item.documentId === draft.documentId))]);
+      }
     }).catch(() => undefined);
     void getStrategyDesignerTemplates(options).then(value => {
       if (!controller.signal.aborted)
@@ -215,12 +217,14 @@ export function useHostedDesigner(
   }
 
   function openDraft(documentId: string) {
-    if (!documentId || (document.dirty && !window.confirm("Discard unsaved changes to this draft?"))) return;
+    if (!documentId || pending.current || (document.dirty && !window.confirm("Discard unsaved changes to this draft?"))) return false;
     void command("opening", async () => {
       const saved = await getStrategyDesignerDraft(documentId);
+      if (saved.documentId !== documentId) throw new Error("The host returned a different draft.");
       replaceDraft(fromStrategyDesignDocument(saved));
       setMessage("Saved draft opened.");
     });
+    return true;
   }
 
   function save() {
