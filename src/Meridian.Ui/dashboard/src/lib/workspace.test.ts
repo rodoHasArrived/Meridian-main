@@ -230,9 +230,9 @@ describe("workspace metadata", () => {
       "Operations Record"
     );
     expect(resolveWorkstationRouteBreadcrumbLabel("/accounting/journal-entries/detail", workspaceForKey("accounting")))
-      .toBe("Journal Entries / Detail");
+      .toBe("Journal entry");
     expect(resolveWorkstationRouteBreadcrumbLabel("/accounting/approvals/inbox", workspaceForKey("accounting")))
-      .toBe("Approvals / Inbox");
+      .toBe("Approvals inbox");
     expect(resolveWorkstationRouteBreadcrumbLabel("/accounting/exceptions", workspaceForKey("accounting")))
       .toBe("Exceptions");
     expect(resolveWorkstationRouteBreadcrumbLabel("/accounting/configure", workspaceForKey("accounting")))

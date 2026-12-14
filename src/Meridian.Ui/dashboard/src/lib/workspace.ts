@@ -493,6 +493,13 @@ const WORKSTATION_ROUTE_VIEW_LABELS: Readonly<Record<string, Readonly<Record<str
  * The page heading names the task the operator is doing on that route.
  */
 export const WORKSTATION_ROUTE_TASK_TITLES: Readonly<Record<string, string>> = {
+  "/accounting/accounts/detail": "Account detail",
+  "/accounting/approvals/inbox": "Approvals inbox",
+  "/accounting/evidence/detail": "Evidence detail",
+  "/accounting/journal-entries/detail": "Journal entry",
+  "/accounting/reconciliation/match": "Match reconciliation",
+  "/accounting/security-master/detail": "Security detail",
+  "/reporting/runs/detail": "Report run",
   "/data/import/start": "Start import",
   "/settings/diagnostics/advanced": "Advanced diagnostics"
 };

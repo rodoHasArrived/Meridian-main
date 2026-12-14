@@ -110,6 +110,7 @@ export function WorkspaceHeader({
       {/* One row, in visual and focus order: breadcrumb ending in the page heading, the scope
           bar, then the actions. */}
       <div className="workspace-header-shell workstation-header-row">
+        <div className="workstation-header-title">
         <nav aria-label="Breadcrumb" className="workstation-header-crumbs">
           <ol>
             {ancestors.map((item, index) => (
@@ -130,14 +131,16 @@ export function WorkspaceHeader({
             ))}
             <li>
               <h1 className="type-page-title text-foreground" aria-current="page">{currentCrumb?.label ?? viewModel.title}</h1>
-              {viewModel.badges.map((badge) => (
-                <Badge key={badge.id} variant={badge.variant} aria-label={badge.ariaLabel}>
-                  {badge.label}
-                </Badge>
-              ))}
             </li>
           </ol>
         </nav>
+        {/* Maturity sits beside the heading but outside the breadcrumb, so it is not read as a trail step. */}
+        {viewModel.badges.map((badge) => (
+          <Badge key={badge.id} variant={badge.variant} aria-label={badge.ariaLabel}>
+            {badge.label}
+          </Badge>
+        ))}
+        </div>
         {context || scope ? <div className="workstation-header-scope">{context ?? scope}</div> : null}
         <div className="workstation-header-actions">
           {viewModel.refreshAction && onRefresh ? (

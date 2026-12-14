@@ -81,7 +81,9 @@ describe("WorkspaceHeader", () => {
     const heading = screen.getByRole("heading", { level: 1, name: "Portfolio" });
     const badge = screen.getByLabelText("Portfolio product maturity: Preview");
     expect(badge).toHaveTextContent("Preview");
-    expect(heading.parentElement).toContainElement(badge);
+    // Beside the heading, but not inside the breadcrumb trail.
+    expect(heading.closest(".workstation-header-title")).toContainElement(badge);
+    expect(screen.getByLabelText("Breadcrumb")).not.toContainElement(badge);
     expect(within(screen.getByLabelText("About Portfolio")).getByText("Product maturity: Preview.")).toBeInTheDocument();
   });
 

@@ -131,3 +131,25 @@ describe("resolveWorkstationRoutePresentation", () => {
     expect(resolveWorkstationRoutePresentation(pathname).workspaceKey).toBe(workspaceKey);
   });
 });
+
+describe("mounted route page titles", () => {
+  it("names every concrete mounted route by a task title, not a joined path", () => {
+    const appSource = readFileSync(fileURLToPath(new URL("../app.tsx", import.meta.url)), "utf8");
+    const literalPaths = [...appSource.matchAll(/<Route path="([^"]+)"/g)].map((match) => match[1]);
+    const concretePaths = [...new Set([...literalPaths, ...WORKSTATION_MOUNTED_ROUTE_PATTERNS])]
+      .filter((path) => !path.includes("*"))
+      .map((path) => path.replace(/:[A-Za-z]+/g, "sample"));
+    expect(concretePaths).toContain("/accounting/journal-entries/detail");
+    for (const path of concretePaths) {
+      const presentation = resolveWorkstationRoutePresentation(path);
+      expect(presentation.isNotFound, path).toBe(false);
+      expect(presentation.pageTitle, path).not.toContain(" / ");
+    }
+    expect(resolveWorkstationRoutePresentation("/accounting/journal-entries/detail").pageTitle).toBe("Journal entry");
+    expect(resolveWorkstationRoutePresentation("/accounting/approvals/inbox").pageTitle).toBe("Approvals inbox");
+    expect(resolveWorkstationRoutePresentation("/accounting/reconciliation/match").pageTitle).toBe("Match reconciliation");
+    expect(resolveWorkstationRoutePresentation("/accounting/accounts/detail").pageTitle).toBe("Account detail");
+    expect(resolveWorkstationRoutePresentation("/accounting/security-master/detail").pageTitle).toBe("Security detail");
+    expect(resolveWorkstationRoutePresentation("/reporting/runs/detail").pageTitle).toBe("Report run");
+  });
+});

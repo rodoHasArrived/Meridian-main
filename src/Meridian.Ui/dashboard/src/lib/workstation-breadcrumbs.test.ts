@@ -34,10 +34,15 @@ describe("buildWorkstationBreadcrumbs", () => {
 
   it("adds a parent crumb only for implemented destination routes", () => {
     const trail = crumbs("/accounting/journal-entries/detail");
-    expect(trail.map((crumb) => crumb.label)).toEqual(["Today", "Accounting", "Adjustments", "Journal Entries / Detail"]);
+    expect(trail.map((crumb) => crumb.label)).toEqual(["Today", "Accounting", "Adjustments", "Journal entry"]);
     trail.filter((crumb) => crumb.route).forEach((crumb) => {
       expect(isMountedWorkstationRoute(crumb.route!.split("?", 1)[0])).toBe(true);
     });
+
+    expect(crumbs("/accounting/approvals/inbox").map((crumb) => crumb.label))
+      .toEqual(["Today", "Accounting", "Approvals", "Approvals inbox"]);
+    expect(crumbs("/accounting/reconciliation/match").map((crumb) => crumb.label))
+      .toEqual(["Today", "Accounting", "Reconciliation", "Match reconciliation"]);
 
     // "/data/import" is a destination; "/settings/providers/x" is not, so it is skipped.
     expect(crumbs("/data/import/start").map((crumb) => crumb.label)).toEqual(["Today", "Data", "Import data", "Start import"]);
