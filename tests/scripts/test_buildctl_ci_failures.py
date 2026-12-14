@@ -165,7 +165,7 @@ class RedactionTests(unittest.TestCase):
         self.assertIn("[redacted]", cleaned)
 
     def test_report_and_retained_json_omit_secrets(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             make_repo(root)
             evidence = root / "evidence"
@@ -181,7 +181,7 @@ class RedactionTests(unittest.TestCase):
 
 class AnalysisTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         make_repo(self.root, ("Synthetic.Ledger.Tests", "Meridian.Wpf.Tests"))
 
@@ -264,7 +264,7 @@ class AnalysisTests(unittest.TestCase):
 
 class CollectionTests(unittest.TestCase):
     def test_zip_is_read_in_memory_even_with_traversal_names(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             archive = root / "cache" / "meridian-ci-dotnet-1-1.zip"
             archive.parent.mkdir()
@@ -283,7 +283,7 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(evidence["steps"][0]["lane"], "verify-browser")
 
     def test_bad_archive_is_an_input_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "x.zip"
             path.write_bytes(b"not a zip")
             with self.assertRaises(ci.CiFailuresError):
@@ -329,7 +329,7 @@ class GitHubEvidenceTests(unittest.TestCase):
             {"name": "verify-docs-workflows", "conclusion": "failure"}]
 
     def test_only_failed_jobs_are_fetched_and_cache_is_reused(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             cache = Path(tmp) / "artifacts/ci-failures/7"
             client = FakeGitHub({1: browser_archive()})
             run = {"id": 7}
@@ -343,7 +343,7 @@ class GitHubEvidenceTests(unittest.TestCase):
 
     def test_download_writes_atomically(self):
         """Fixture F: an interrupted download leaves no partial archive that a rerun would trust."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             target = Path(tmp) / "a.zip"
             client = ci.GitHub.__new__(ci.GitHub)
             client.repo = "synthetic/meridian"
@@ -360,7 +360,7 @@ class GitHubEvidenceTests(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_github_unavailable_exits_3_with_offline_guidance(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             with mock.patch.object(ci, "GitHub", side_effect=ci.GitHubUnavailable("gh api failed: HTTP 401")):
                 with mock.patch.object(ci, "_load_sibling", return_value=mock.Mock(repository_from_remote=lambda r: "a/b")):
                     code, _, err = call(args(run="7"), Path(tmp))
@@ -377,7 +377,7 @@ class GitHubEvidenceTests(unittest.TestCase):
 
 class OpenPullRequestTests(unittest.TestCase):
     def test_terms_and_search_exclude_the_runs_own_pull_request(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             make_repo(root)
             evidence = ci._empty_evidence()
@@ -395,7 +395,7 @@ class OpenPullRequestTests(unittest.TestCase):
             self.assertEqual(ci._run_record({"id": 1, "pull_requests": [{"number": 7}]})["pullRequests"], [7])
 
     def test_local_directory_scan_ignores_this_commands_cache(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             stale = root / "ci-failures/123/local-results/run"
             stale.mkdir(parents=True)
@@ -405,7 +405,7 @@ class OpenPullRequestTests(unittest.TestCase):
 
 class CommandTests(unittest.TestCase):
     def test_from_dir_exit_codes_and_tracked_output_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             make_repo(root)
             init_git(root)
@@ -425,7 +425,7 @@ class CommandTests(unittest.TestCase):
 
     def test_working_tree_is_preserved(self):
         """Fixture I: unrelated uncommitted and untracked work is untouched by an analysis."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             make_repo(root)
             init_git(root)
@@ -453,7 +453,7 @@ class LocalReproductionTests(unittest.TestCase):
                          ["reproduced", "passed-locally", "skipped-locally", "not-found-locally"])
 
     def test_revision_note(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             make_repo(root)
             first = init_git(root)
@@ -467,7 +467,7 @@ class LocalReproductionTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "the not-run path is for non-Windows hosts")
     def test_wpf_rerun_is_not_run_off_windows(self):
         """Fixture J: an unsupported platform reports NOT RUN, never a pass."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             report = {"tests": [{"testName": "W.T", "projectPath": "tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj"}],
                       "commands": [{"kind": "dotnet", "target": "tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj",
                                     "argv": ["python3", "x"], "windowsOnly": True}], "run": None}
@@ -478,7 +478,7 @@ class LocalReproductionTests(unittest.TestCase):
             self.assertEqual(result["summary"], {"not-run-platform": 1})
 
     def test_dotnet_rerun_reads_the_local_trx(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             report = {"tests": [{"testName": "Synthetic.Ledger.Tests.AccrualTests.Thirty360_AccruesOneMonth",
                                  "projectPath": "tests/S/S.csproj"}],
