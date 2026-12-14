@@ -2,7 +2,7 @@
 
 **Status:** active (schema version 1: daily historical bars, plus optional corporate actions; durable evidence and read-only operator API)
 **Owner:** core-team
-**Reviewed:** 2026-12-12
+**Reviewed:** 2026-12-14
 
 ## What this is
 
@@ -85,6 +85,44 @@ Meridian does not infer what a provider's numbers mean. The definition must say:
 Paths are a constrained subset: `$` then `.name` or `[index]` segments (at most 16). There are no
 wildcards, filters, recursion or scripts. `fields.symbol` is optional but recommended: when mapped,
 rows for another instrument are rejected.
+
+### CSV responses
+
+Vendors that publish delimited files instead of JSON are declared with
+`historicalBars.responseFormat: "csv"`. Each response page must be a table with a header row, and
+`fields` then name **header columns** rather than JSON paths:
+
+```json
+{
+  "historicalBars": {
+    "path": "/daily/{{symbol}}.csv",
+    "query": { "from": "{{startDate}}", "to": "{{endDate}}" },
+    "responseFormat": "csv",
+    "csv": { "delimiter": "," },
+    "fields": { "date": "Date", "open": "Open", "high": "High", "low": "Low", "close": "Close", "volume": "Volume" },
+    "semantics": { "priceBasis": "raw", "interval": "daily", "timestampMeaning": "sessionDate", "currency": "USD" }
+  }
+}
+```
+
+- `csv.delimiter` is `,` (default), `;`, `|` or a tab (`"\t"`). `csv` is refused without
+  `responseFormat: "csv"`; `rowsPath` and `pagination` are refused with it (`not-applicable`).
+- Column names are matched exactly after trimming (1-64 characters, no quotes, control characters
+  or delimiter). Unmapped columns, such as an `Adj Close` beside a raw `Close`, are ignored and
+  never retained.
+- `DeclarativeCsv` (in `Meridian.ProviderSdk.Declarative`) reads RFC 4180 text strictly: UTF-8 only
+  (a BOM is accepted), quoted fields with doubled quotes, delimiters and line breaks, blank lines
+  skipped. Mapped cells are trimmed and presented to the same admission rules as JSON rows; an empty
+  cell is a missing value (`missing-field`), never zero.
+- A page is refused as a whole (`malformed-response`, counted as shape drift by instance health)
+  when it is not UTF-8, has no header row, lacks a mapped column or lists it twice, has an
+  unterminated or misplaced quote, or has a record with a different number of fields from the
+  header. A header-only page is an `empty` outcome.
+- Definitions that do not use `responseFormat` or `csv` export, and therefore fingerprint, exactly as
+  before; existing revisions and receipts need no migration.
+
+The conformance kit runs against a CSV definition (`DeclarativeCsvDailyBarConformanceTests`), so
+the wire format the compiled Stooq adapter needed code for can now be added as configuration.
 
 ### Row admission
 
@@ -273,8 +311,28 @@ market, optional pinned sources). Mandatory constraints are checked **before** a
 
 Non-blocking findings (`entitlement-undeclared`, `instrument-partially-mapped`,
 `instrument-pass-through`) are reported for context. Eligible sources are then ordered by pin
-order, priority and ID. A higher priority never overrides a blocking finding, and an empty eligible
-set is an explicit `unavailable` decision, not a fallback to an incompatible source.
+order, observed health, priority and ID. A higher priority never overrides a blocking finding, and
+an empty eligible set is an explicit `unavailable` decision, not a fallback to an incompatible source.
+
+### Health-aware ordering
+
+When a source's health is known (`HistoricalSourceCandidate.Health`, from
+[instance health](#5a-instance-health-from-receipts)), eligible sources are ordered healthy or
+unassessed first, then `degraded` (finding `source-degraded`), then `failing` (finding
+`source-failing`). These findings never block:
+
+- health cannot make an incompatible source eligible, and a compatible source is never excluded
+  because of past failures. A failing instance stays a last resort, and its next successful
+  acquisition is how it recovers;
+- pinned order is never changed by health (finding `source-failing-pinned`), because pinning exists
+  to reproduce a result from named sources.
+
+`ResolvedHistoricalSourceReader.ReadAsync` and `ResolveAsync` read each declarative instance's
+retained receipts once per reader (one backfill run under a source policy) and order by that
+snapshot; pass `observeHealth: false` to order by priority alone. Unreadable evidence leaves a
+source unassessed. The resolve preview API applies the same ordering and reports the scope
+`declarative-instances+health` when the host retains evidence. Compiled adapters have no receipts,
+so they are unassessed.
 
 ### Backfill under a source policy
 
@@ -429,8 +487,9 @@ requests.
 | `unresolved-instruments` | Acquisitions asked for sessions the instance has no provider identifier for |
 | `stale` | Optional (`StaleAfter`): no admitting acquisition within the given age |
 
-A clean acquisition after drift clears the drift signal. Health is advisory: it does not change
-routing priority, disable an instance, alter stored bars or touch accounting records.
+A clean acquisition after drift clears the drift signal. Health orders eligible sources during
+source resolution (see [health-aware ordering](#health-aware-ordering)); it never changes
+eligibility, disables an instance, alters stored bars or touches accounting records.
 
 ## 5b. Corporate actions through configuration
 
@@ -509,8 +568,8 @@ every bar; an absent price never admitted as a bar or a zero; 401, 403, 500 and 
 as success with bars (429 must fail, so routing can wait or rotate); malformed payloads never
 yielding bars; caller cancellation propagating, including from a hung provider. A provider author
 subclasses it with a factory over `ScriptedProviderTransport` (in-memory, deterministic) and a
-renderer for the vendor's wire format. It runs today for a declarative instance (JSON) and for
-Stooq (CSV).
+renderer for the vendor's wire format. It runs today for a declarative JSON instance, a declarative
+CSV instance and Stooq (compiled CSV).
 
 ## Security boundaries
 
@@ -568,13 +627,16 @@ Existing definitions, stored bars and receipt digests require no migration.
 
 ## Limits of schema version 1
 
-- Daily historical bars over REST/JSON, plus cash dividends and splits for definitions that also
+- Daily historical bars over REST (JSON or CSV pages), plus cash dividends and splits (JSON) for definitions that also
   declare bars. No corporate-action-only definitions, other corporate-action families (spin-offs,
   mergers, rights), intraday, quotes, trades, reference data, accounts, positions or execution.
 - Upstream lineage is applied to corporate-action confirmation only; daily-bar source agreement
   does not read it yet.
 - No OAuth flows; bearer, header and query secrets only.
-- No CSV, XML, GraphQL, WebSocket, SFTP or SQL transports.
+- No XML, GraphQL, WebSocket, SFTP or SQL, and no local-file transport. CSV pages cannot be
+  paginated, and corporate actions are JSON only.
+- Health ordering applies to sources resolved under a requirement (preview and policy backfills).
+  Composite failover without a policy keeps its own health ordering and does not read receipts.
 - Receipts are retained beside the data root, not inside stored bar files; linking a stored bar back
   to its receipt is by instance (`Source`), symbol and session range. Receipt files are not rotated
   or compacted yet.
