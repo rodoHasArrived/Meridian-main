@@ -166,7 +166,7 @@ public sealed partial class StructuredCashFlowScheduleRowVersionTests
         => new(Security().SecurityId, StructuredCashFlowSourceKind.CalculatedBullet,
             StructuredCashFlowScenario.Base, AsOf, [row]);
 
-    private static SecurityDetailDto FactoredSecurity() => Security() with
+    private static SecurityDetailDto FactoredSecurity(string paydown = "2026-07-01") => Security() with
     {
         AssetClass = "StructuredCredit",
         AssetSpecificTerms = JsonSerializer.SerializeToElement(new
@@ -185,7 +185,7 @@ public sealed partial class StructuredCashFlowScheduleRowVersionTests
             factorScheduleEntries = new[]
             {
                 new { asOfDate = "2026-01-01", factor = 0.8m },
-                new { asOfDate = "2026-07-01", factor = 0.6m }
+                new { asOfDate = paydown, factor = 0.6m }
             }
         })
     };

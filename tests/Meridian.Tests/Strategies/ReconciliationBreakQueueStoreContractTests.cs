@@ -91,7 +91,10 @@ public abstract class ReconciliationBreakQueueStoreContractTests
         var before = await repo.GetAuditHistoryAsync(Scope, item.BreakId);
         var command = new ReconciliationCaseworkCommand(
             item.BreakId, ReconciliationCaseworkAction.Assign, "alice", "contract-assign", "contract-correlation",
-            "contract-test", current.Version, Reason: "Owner", Assignee: "bob");
+            "contract-test", current.Version, Reason: "Owner", Assignee: "bob")
+        {
+            Handoff = new("Trading Ops", new DateOnly(2027, 1, 20), "Verify the wire.")
+        };
 
         var applied = await repo.ApplyCaseworkCommandAsync(Scope, command);
 
@@ -105,7 +108,11 @@ public abstract class ReconciliationBreakQueueStoreContractTests
         history.Select(static entry => entry.Sequence).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
         (await reopened.ApplyCaseworkCommandAsync(Scope, command)).Item!.Version
             .Should().Be(applied.Item.Version, "the exact command replays without a second mutation");
-        (await reopened.GetByIdAsync(Scope, item.BreakId))!.AssignedTo.Should().Be("bob");
+        var retained = (await reopened.GetByIdAsync(Scope, item.BreakId))!;
+        retained.AssignedTo.Should().Be("bob");
+        retained.Team.Should().Be("Trading Ops");
+        retained.FollowUpDueDate.Should().Be(new DateOnly(2027, 1, 20));
+        retained.Comments.Should().ContainSingle(comment => comment.AuthorId == "alice" && comment.Body == "Verify the wire.");
     }
 
     protected async Task Bulk_casework_is_all_or_nothing_scenario()

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
-import { getSecurityCashFlowDiff, type SecurityAccrualWindow, type SecurityCashFlowTiming, type SecurityCashFlowWindow, type SecurityCashFlowPeriodDiff, type SecurityCashFlowReceiptDiff } from "@/lib/api/security-impact-preview.api";
+import { getSecurityCashFlowDiff, type SecurityAccrualWindow, type SecurityWindowInterest, type SecurityCashFlowTiming, type SecurityCashFlowWindow, type SecurityCashFlowPeriodDiff, type SecurityCashFlowReceiptDiff } from "@/lib/api/security-impact-preview.api";
 import { formatEnumLabel } from "@/lib/display-labels";
 import { formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 
@@ -39,10 +39,42 @@ function ScheduleTiming({ timing }: { timing: SecurityCashFlowTiming }) {
   </>;
 }
 
+function WindowInterest({ label, side }: { label: string; side?: SecurityWindowInterest | null }) {
+  return <div>
+    <strong>{label}</strong> {side ? `scheduled interest ${side.interest}` : "no matching window"}
+    {side && (side.segments.length === 0 ? <p>No segment evidence retained.</p> : <>
+      {side.hasUnsegmentedInterest && <p>Some interest lacks segment evidence.</p>}
+      <ul>{side.segments.map((segment, index) => <li key={index}>
+        {segment.start} – {segment.end} · Principal {segment.referencePrincipal} · Unrounded interest {segment.unroundedInterestAmount}
+        {" · "}Factor {segment.factor} → {segment.factorAfter}
+      </li>)}</ul>
+    </>)}
+  </div>;
+}
+
+function InterestReview({ period }: { period: SecurityCashFlowPeriodDiff }) {
+  const changes = period.interestChanges;
+  if (!changes?.length) return null;
+  return <details>
+    <summary>Review interest by window ({changes.length})</summary>
+    <p>Amounts use the instrument currency. Factors show the fraction of original principal earning interest and the fraction after the segment ends.</p>
+    {changes.map(({ window, before, after }) => <div className="my-2" key={`${window.start}/${window.end}`}>
+      <p>{accruals([window])}</p>
+      <WindowInterest label="Before" side={before} />
+      <WindowInterest label="Proposed" side={after} />
+    </div>)}
+  </details>;
+}
+
+function unchangedCash(period: SecurityCashFlowPeriodDiff) {
+  return period.change === "Changed" && period.interestDelta === 0 && period.principalDelta === 0;
+}
+
 const columns: DenseDataTableColumn<SecurityCashFlowPeriodDiff>[] = [
   { id: "paymentDate", label: "Payment date", rowHeader: true, render: row => row.paymentDate },
   { id: "accrual", label: "Accrual windows", render: row => <>
     <div>Old {accruals(row.beforeAccruals)}</div><div>New {accruals(row.afterAccruals)}</div>
+    <InterestReview period={row} />
   </> },
   { id: "beforeInterest", label: "Old interest", numeric: true, render: row => amount(row.beforeInterest) },
   { id: "afterInterest", label: "New interest", numeric: true, render: row => amount(row.afterInterest) },
@@ -63,7 +95,7 @@ export function SecurityCashFlowDiff({ receiptId }: { receiptId: string }) {
 function ReceiptComparison({ receiptId }: { receiptId: string }) {
   const [diff, setDiff] = useState<SecurityCashFlowReceiptDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showUnchanged, setShowUnchanged] = useState(false);
+  const [filter, setFilter] = useState<"changes" | "all" | "basis">("changes");
   useEffect(() => {
     const controller = new AbortController();
     getSecurityCashFlowDiff(receiptId, controller.signal).then(value => {
@@ -71,7 +103,9 @@ function ReceiptComparison({ receiptId }: { receiptId: string }) {
     }).catch(() => { if (!controller.signal.aborted) setError("The cash-flow comparison could not be loaded; the impact is unknown."); });
     return () => controller.abort();
   }, [receiptId]);
-  const rows = useMemo(() => diff?.periods.filter(period => showUnchanged || period.change !== "Unchanged") ?? [], [diff, showUnchanged]);
+  const basisOnly = useMemo(() => diff?.periods.filter(unchangedCash) ?? [], [diff]);
+  const rows = useMemo(() => filter === "basis" ? basisOnly
+    : diff?.periods.filter(period => filter === "all" || period.change !== "Unchanged") ?? [], [basisOnly, diff, filter]);
   if (error) return <p role="alert">{error}</p>;
   if (!diff) return <p role="status">Loading the cash-flow comparison…</p>;
   if (diff.status !== "Available")
@@ -82,15 +116,20 @@ function ReceiptComparison({ receiptId }: { receiptId: string }) {
     <h4>Cash-flow comparison</h4>
     <ScheduleTiming timing={diff.timing} />
     <p>{diff.changedPeriodCount} of {diff.periods.length} payment dates change. Total interest change {delta(diff.totalInterestDelta)}. Total principal change {delta(diff.totalPrincipalDelta)}.</p>
-    {unchanged > 0 ? <label className="flex items-center gap-2"><input type="checkbox" checked={showUnchanged} onChange={event => setShowUnchanged(event.target.checked)} />Show {unchanged} unchanged payment dates</label> : null}
+    {diff.periods.some(period => !period.interestChanges) && <p role="status">Window-level interest comparison unavailable. Date totals can hide offsetting changes.</p>}
+    {basisOnly.length > 0 && <label className="flex items-center gap-2">
+      <input type="checkbox" checked={filter === "basis"} onChange={event => setFilter(event.target.checked ? "basis" : "changes")} />
+      Only show accrual changes with unchanged interest and principal totals ({basisOnly.length})
+    </label>}
+    {unchanged > 0 ? <label className="flex items-center gap-2"><input type="checkbox" checked={filter === "all"} onChange={event => setFilter(event.target.checked ? "all" : "changes")} />Show {unchanged} unchanged payment dates</label> : null}
     <DenseDataTable
       columns={columns}
       rows={rows}
       getRowId={row => row.paymentDate}
       ariaLabel="Cash flows by payment date"
       emptyText="No payment date changes."
-      footerLabel="Cash-flow change totals"
-      footerCells={{ paymentDate: "Total", interestDelta: delta(diff.totalInterestDelta), principalDelta: delta(diff.totalPrincipalDelta) }}
+      footerLabel="All payment dates"
+      footerCells={{ paymentDate: "Total (all dates)", interestDelta: delta(diff.totalInterestDelta), principalDelta: delta(diff.totalPrincipalDelta) }}
     />
   </section>;
 }
