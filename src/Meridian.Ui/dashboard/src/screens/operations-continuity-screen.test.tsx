@@ -1116,6 +1116,19 @@ describe("OperationsContinuityScreen", () => {
     expect(resolveOperationsContinuityBreakCase).not.toHaveBeenCalled();
   });
 
+  it("opens the selected close workflow's break cases and keeps the account and period", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={["/accounting/close?periodId=2026-05&fundAccountId=fund-1"]}>
+      <OperationsContinuityScreen closeHub />
+    </MemoryRouter>);
+    expect(await screen.findByRole("link", { name: "Review breaks" })).toHaveAttribute(
+      "href", `/accounting/close?periodId=2026-05&fundAccountId=fund-1&closeTab=blockers&workflowId=${workflowId}#close-break-cases`
+    );
+    await user.click(screen.getByRole("link", { name: "Review breaks" }));
+    await waitFor(() => expect(document.getElementById("close-break-cases")).toHaveFocus());
+    expect(screen.getByRole("tab", { name: "Blockers" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("keeps Close tab and workflow selection shareable without dropping scope or anchors", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={["/accounting/close?periodId=2026-05&fundAccountId=fund-1#manifest"]}>

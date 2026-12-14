@@ -24538,6 +24538,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationAdjustmentLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationAdjustmentReview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult"
     },
     {
@@ -24767,6 +24779,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationCorrelationContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationHandoffDto"
     },
     {
       "kind": "contract-set-member",
@@ -26578,6 +26596,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementImportAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementImportCommitResultDto"
     },
     {
@@ -26638,6 +26662,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementManualMatchGroupDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementManualMatchRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementManualMatchWorkspaceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementMappingProfileActivityCodeDto"
     },
     {
@@ -26662,6 +26704,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementMatchCandidateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementMatchSelectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementMatchSummaryDto"
     },
     {
@@ -26669,6 +26723,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementMatchTier"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementMatchingPreviewDto"
     },
     {
       "kind": "contract-set-member",
@@ -66171,6 +66231,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationAdjustmentReview",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationAdjustmentLine"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
       "target": "contract:Meridian.Contracts.Ledger.ManualJournalEntryDraftDto"
     },
@@ -66227,6 +66293,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakQueueItem",
       "target": "contract:Meridian.Contracts.Reconciliation.RetainedStatementCaseEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakQueueItem",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationAdjustmentReview"
     },
     {
       "kind": "contract-reference",
@@ -66321,6 +66393,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakQueueItem",
+      "target": "contract:Meridian.Contracts.Workstation.StatementManualMatchGroupDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakQueueProjectionDto",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakQueueProjectionItemDto"
     },
@@ -66377,6 +66455,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationBulkCaseworkRequest",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationCaseworkAction"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationBulkCaseworkRequest",
+      "target": "contract:Meridian.Contracts.Workstation.StatementManualMatchGroupDto"
     },
     {
       "kind": "contract-reference",
@@ -66479,6 +66563,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationCaseworkCommand",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationCaseworkCloseScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationCaseworkCommand",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationHandoffDto"
     },
     {
       "kind": "contract-reference",
@@ -68871,6 +68961,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementManualMatchGroupDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementMatchCandidateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementManualMatchRequestDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementMatchSelectionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementManualMatchWorkspaceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementManualMatchGroupDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementManualMatchWorkspaceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementMatchCandidateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementMappingProfileDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementMappingProfileActivityCodeDto"
     },
@@ -68981,6 +69095,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementRunDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementMatchSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementRunDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementMatchingPreviewDto"
     },
     {
       "kind": "contract-reference",
@@ -82714,7 +82834,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "ebd72593bba4e8b02273f3c80ec7f41536afde83f67dd80915e5e49c869b981f",
+  "fingerprint": "2bb6445d1651b12c0fb0876a787bcc1592b4c942313d24577dc894a442c2cffd",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -107302,6 +107422,18 @@
       "label": "Meridian.Contracts.Workstation.RecommendedActionDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.ReconciliationAdjustmentLine",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReconciliationAdjustmentLine"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.ReconciliationAdjustmentReview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReconciliationAdjustmentReview"
+    },
+    {
       "classification": "result",
       "id": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
       "kind": "contract-type",
@@ -107534,6 +107666,12 @@
       "id": "contract:Meridian.Contracts.Workstation.ReconciliationCorrelationContext",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ReconciliationCorrelationContext"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ReconciliationHandoffDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReconciliationHandoffDto"
     },
     {
       "classification": "record",
@@ -109343,6 +109481,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementImportAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementImportAccountDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StatementImportCommitResultDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StatementImportCommitResultDto"
@@ -109403,6 +109547,24 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementManualMatchGroupDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementManualMatchGroupDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementManualMatchRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementManualMatchRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementManualMatchWorkspaceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementManualMatchWorkspaceDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StatementMappingProfileActivityCodeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StatementMappingProfileActivityCodeDto"
@@ -109427,6 +109589,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementMatchCandidateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementMatchCandidateDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementMatchSelectionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementMatchSelectionDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StatementMatchSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StatementMatchSummaryDto"
@@ -109436,6 +109610,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StatementMatchTier",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StatementMatchTier"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementMatchingPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementMatchingPreviewDto"
     },
     {
       "classification": "dto",
@@ -121503,11 +121683,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5101,
-    "contract_set_memberships": 6795,
-    "edges": 13745,
+    "contract_references": 5111,
+    "contract_set_memberships": 6805,
+    "edges": 13765,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6727
+    "nodes": 6737
   }
 }
