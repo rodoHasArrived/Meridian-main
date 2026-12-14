@@ -23,7 +23,7 @@ export function buildPositionDetail(
     id: "selected-position",
     objectType: "Position",
     title: row.symbol,
-    subtitle: `${row.side} · ${row.quantity} shares`,
+    subtitle: `${row.side} · Quantity ${row.quantity}`,
     statusLabel: row.markFreshness.reviewRequired ? "Review required" : risk?.state ?? "Position",
     statusTone: row.markFreshness.reviewRequired ? "warning" : riskStateTone(risk?.state, row.unrealizedPnlTone),
     ariaLabel: `Position detail for ${row.symbol}`,

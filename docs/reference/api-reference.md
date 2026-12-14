@@ -1082,6 +1082,37 @@ governance admin surface.
 | GET | `/api/environment-designer/runtime/versions/{versionId}` | Fetch the runtime projection for a specific published version. |
 
 
+### Workstation financial values
+
+These reads retain legacy display fields for existing clients. New consumers should use the
+optional `WorkstationFinancialValueDto` object when available. The absence of that object means
+no exact evidence was supplied. Never parse a formatted label to recover an amount.
+
+| Read | Exact evidence |
+| --- | --- |
+| `GET /api/workstation/portfolio` and `GET /api/workstation/portfolio/summary` | Metric cards supply exact gross and net exposure, independent realized and unrealized P&L, cash, book value and open position count when supported. Only marked positions contribute to exposure. P&L can retain observations without a current mark. |
+| `GET /api/workstation/trading` and Portfolio | `WorkstationTradingPositionRow` can include signed `quantityValue` and `contractMultiplierValue` for a verified book. Trading sets `positionsAvailable` to distinguish unavailable data from a verified empty list. |
+| `GET /api/portfolio/household` | Each authorized `BrokerageHouseholdAccountDto` can carry `cashValue`, `equityValue` and `buyingPowerValue`. Each `BrokerageHouseholdPositionDto` can carry `quantityUnit` (shares or contracts when known), `quantityValue`, `averageEntryPriceValue`, `marketPriceValue`, `marketValueAmount` and `unrealizedPnlValue`. |
+
+For a scoped book, send a single authorized `fundAccountId` GUID. The Portfolio workspace
+echoes the verified identity. A mismatched or unsupported scope withholds the figures and
+position rows. A verified flat book has an exact `PositionCount` of zero. Check this evidence
+before treating an empty list as flat. Account-scoped reads exclude unallocated run history.
+
+`exactValue` is signed invariant decimal text. Preserve all digits through JSON parsing and
+formatting. `currency` can be absent for a quantity or unknown for money. `basis` identifies
+the measure. `observedAtUtc` carries the source observation, when known.
+
+`FinancialAvailabilityConverter` writes `WorkstationFinancialAvailability` as a string.
+`Complete` describes coverage for this measure only. `Partial` carries a positive `coveredCount`
+below `totalCount`. `Stale` retains the last value. `Unavailable` carries no decimal and may
+include `unavailableReason`. Neither coverage nor a completed refresh establishes mark freshness.
+
+Household exact values require retained evidence of snapshot completeness. Per-currency
+`BrokerageHouseholdCurrencyTotalDto` totals can carry `cashValue` and `equityValue`.
+Buying power remains account-specific. A legacy Alpaca unrealized P&L of zero is ambiguous because the provider
+can omit that field. Use the availability state and keep currencies separate.
+
 ### Workstation Accounting Control Routes (v1 additive compatibility)
 
 The workstation accounting-control workflows use additive-compatible v1 contracts.
@@ -1170,7 +1201,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**524 declarations** from **71 source files**.
+**525 declarations** from **72 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1316,16 +1347,16 @@ Source: [src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs](../../src/M
 | `/api/loans/{loanId}/journals` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1271](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1271) |
 | `/api/journals/{journalEntryId}/post` | POST | `async (Guid journalEntryId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1279](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1279) |
 | `/api/loans/{loanId}/reconcile` | POST | `async (Guid loanId, ReconcileLoanRequest? request, HttpContext context) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1302](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1302) |
-| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1352](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1352) |
-| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1360](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1360) |
-| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1369](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1369) |
-| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1378](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1378) |
-| `/api/servicer-reports` | POST | `(JsonElement body, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | — | [L1401](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1401) |
-| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1423](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1423) |
-| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1433](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1433) |
-| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1442](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1442) |
-| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1451](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1451) |
-| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1471](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1471) |
+| `/api/loans/{loanId}/reconciliation-runs` | GET | `async (Guid loanId, HttpContext context) => …` | `Results.Json` | — | [L1380](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1380) |
+| `/api/reconciliation/{runId}/results` | GET | `async (Guid runId, HttpContext context) => …` | `Results.Json` | — | [L1388](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1388) |
+| `/api/reconciliation/exceptions` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1397](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1397) |
+| `/api/reconciliation/exceptions/{exceptionId}/resolve` | POST | `async (Guid exceptionId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L1406](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1406) |
+| `/api/servicer-reports` | POST | `(JsonElement body, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | — | [L1429](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1429) |
+| `/api/servicer-reports/{batchId}` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1451](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1451) |
+| `/api/servicer-reports/{batchId}/position-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1461](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1461) |
+| `/api/servicer-reports/{batchId}/transaction-lines` | GET | `async (Guid batchId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — | [L1470](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1470) |
+| `/api/loans/rebuild-checkpoints` | GET | `async (HttpContext context) => …` | `Results.Json` | — | [L1479](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1479) |
+| `/api/loans/rebuild-all` | POST | `async (HttpContext context) => …` | `Results.Json` | — | [L1499](../../src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs#L1499) |
 
 ### EnvironmentDesignerEndpoints
 
@@ -1923,6 +1954,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs](.
 | `/api/ledger/books/{ledgerBookId}/periods/{periodId}/comparison` | GET | `async (Guid ledgerBookId, Guid periodId, Guid? baselinePeriodId, DateTimeOffset? asOf, AccountingBasisKindDto? accountingBasis, PostedComparisonMeasureDto? measure, string? explainAccountKey, string? expectedPopulationHash, HttpContext context) => …` | `Produces<PostedPeriodComparisonDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.BadRequest`; `Results.Json`; `Results.NotFound` | `WithName("GetPostedLedgerPeriodComparison")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L19) |
 | `/api/ledger/books/{ledgerBookId}/execution-journal-entries` | GET | `async (Guid ledgerBookId, Guid? fillId, string? orderId, HttpContext context) => …` | `Produces<IReadOnlyList<LedgerJournalEntryDto>>(200)`; `Produces(400)`; `Produces(403)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionJournalLineage")` | [L74](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs#L74) |
 
+### LedgerEndpoints.SourceEventDuplicateAudit
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/source-event-duplicates` | GET | `async (Guid ledgerBookId, HttpContext context) => …` | `Produces<LedgerSourceEventDuplicateGroup[]>(200)`; `Produces(403)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetLedgerBookSourceEventDuplicates")` | [L17](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.SourceEventDuplicateAudit.cs#L17) |
+
 ### MoneyMarketFundEndpoints
 
 Source: [src/Meridian.Ui.Shared/Endpoints/MoneyMarketFundEndpoints.cs](../../src/Meridian.Ui.Shared/Endpoints/MoneyMarketFundEndpoints.cs)
@@ -2138,8 +2177,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1319](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1319) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1322](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1322) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1321) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1324](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1324) |
 
 ### WorkstationEndpoints.OperatorTriage
 

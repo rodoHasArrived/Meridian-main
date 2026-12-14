@@ -141,8 +141,7 @@ export interface NarrowedHouseholdPortfolio {
 
 /**
  * The brokerage household narrowed to the chosen fund or entity: its accounts, the positions held
- * in them, and per-currency household totals recomputed over the accounts kept. Unchanged (same object) unless
- * the narrowing applied.
+ * in them, and only balances supported by the retained accounts. Unchanged unless narrowing applied.
  */
 export function narrowHouseholdPortfolioToFundScope(
   portfolio: BrokerageHouseholdPortfolio | null | undefined,

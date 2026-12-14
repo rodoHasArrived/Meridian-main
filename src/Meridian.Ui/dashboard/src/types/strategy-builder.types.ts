@@ -730,7 +730,41 @@ export interface StrategyBuilderWalkForwardWindow {
   error?: string | null;
 }
 
+/** Compact server observations for both the current study and its retained revision. */
+export interface StrategyBuilderWalkForwardObservation {
+  index: number;
+  trainFrom: string;
+  trainTo: string;
+  testFrom: string;
+  testTo: string;
+  selectedParameters: Record<string, number> | null;
+  trainRunsFailed: number;
+  trainObjective: number | null;
+  testObjective: number | null;
+  tradingDays: number | null;
+  netPnl: number | null;
+  ruleContribution: number | null;
+  status: "NoSelection" | "TestFailed" | "NoTradingDays" | "MissingBaseline" | "Measured";
+  result: number | null;
+  withoutWindow: number | null;
+}
+
+export interface StrategyBuilderWalkForwardDiagnostics {
+  basis: "RuleContribution" | "NetPnl";
+  datasetIdentity: string | null;
+  windows: StrategyBuilderWalkForwardObservation[];
+  measuredWindows: number;
+  positiveWindows: number;
+  pairedObjectives: number;
+  complete: boolean;
+  total: number | null;
+  strongestIndex: number | null;
+  withoutStrongest: number | null;
+  dependsOnStrongest: boolean;
+}
+
 export interface StrategyBuilderWalkForwardResponse {
+  diagnostics?: StrategyBuilderWalkForwardDiagnostics | null;
   validation: StrategyBuilderValidation;
   objective: StrategyBuilderObjective;
   windows?: StrategyBuilderWalkForwardWindow[] | null;
@@ -1287,6 +1321,7 @@ export interface StrategyBuilderBacktestEvidence {
 }
 
 export interface StrategyBuilderWalkForwardEvidence {
+  diagnostics?: StrategyBuilderWalkForwardDiagnostics | null;
   trainingDays: number;
   testDays: number;
   stepDays: number;

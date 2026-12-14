@@ -6,7 +6,7 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui/dashboard
@@ -15,6 +15,19 @@ The [reconciliation workflow](../../../docs/operators/reconciliation-operations.
 uses scoped case commands for assignment, review and sign-off. The Match page records settlement
 groups separately from the original statement evidence. Re-running the automatic matcher returns
 a comparison preview, while repairing a quarantined CSV creates the complete run.
+
+Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
+evidence. The caller specifies money or quantity. The formatter preserves the original decimal
+digits and never uses a legacy display label to recover an amount.
+
+Phase 0 regression cases run with
+`npm --prefix src/Meridian.Ui/dashboard run test -- integrity financial-value use-workstation-data.test`
+from the repository root. In fixture mode open `/workstation/portfolio?scenario=integrity.partial`
+for the unpriced holding. The other scenarios are `integrity.large`, `integrity.failed`,
+`integrity.denied`, `integrity.orders` and `integrity.quality-failed`. The test harness
+`installScenario` rejects undeclared requests by default. Its optional `expectedRequests`
+checks the method, path, query, order and count. Each `it.fails` assertion documents an
+outstanding defect and becomes a regular assertion when its numbered task lands.
 
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
 and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
@@ -1032,20 +1045,12 @@ Rendering (UX Phase F):
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
 
-The holdings table, the headline figures and the holding detail panel read one model,
-`lib/holdings-model.ts`, so they cannot disagree. Values the source supplies are shown
-unchanged. When the source omits them, the model derives two row figures and says so:
-
-- Market value: the last recorded value (quantity × recorded price), marked "Stale" with the
-  price date, or "no price date" when the source gave none. A mark the shared valuation policy
-  rates Current is not marked stale.
-- Weight: the holding's share of the headline total exposure, with that basis in the tooltip.
-
-A value that does not exist renders "—" with the reason as a tooltip and screen-reader text,
-never a sentence in the cell. Currency has its own column: the supplied ISO code, or USD for a
-"$" amount under the same rule the headline total uses. The line under the table restates the
-headline total. Headline aggregates are unchanged: missing or mixed denominations still
-withhold them.
+The holdings table, headline figures and holding detail panel read `lib/holdings-model.ts`.
+The portfolio source supplies the signed exact market value with quotation and multiplier
+already applied. Mark freshness appears separately. A row needs both a supplied weight
+and its basis to display a weight. Currency comes from the three-letter currency field.
+Missing figures show a dash with an explanation. The browser cannot infer dollars from a
+currency symbol or use simulated study P&L to fill gaps in holdings.
 
 The screenshot harness independently reads `[data-kpi-rendered-value]`, checks it
 against the registry display annotation, then compares KPI ID + applied scope across
@@ -3949,6 +3954,13 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   validation findings and `warnings`, like a refused backtest. A study runs as the builder's one
   request in flight, so every other command waits for it. Apply writes a sweep row's parameter
   values into the definition being edited; it does not save.
+- **Walk-forward evidence.** Both the current result and **Inspect windows** in retained
+  research use `WalkForwardAnalysis`. It charts matched training and test scores, shows
+  selected parameters and distinguishes missing tests or baselines from measured zero.
+  Each omission total holds the other selections fixed. This differs from *By period*,
+  which uses one definition instead of selecting anew on earlier training data.
+  See [coverage and interpretation](../../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence)
+  and [sealed working sets](../../../docs/operators/research-working-sets.md).
 - **By period and Combine.** `strategy-builder-portfolio-studies.tsx` adds two more study tabs.
   *By period* (`/periods`) splits the run by calendar year, quarter or month and states whether
   the result rests on one period: the result without the best period, how many periods gained,

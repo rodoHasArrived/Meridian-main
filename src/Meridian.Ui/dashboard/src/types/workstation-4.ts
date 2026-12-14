@@ -9,8 +9,6 @@ import type {
 } from "../types";
 import type { TreasuryCashPosition } from "./treasury-cash";
 
-export type * from "./statement-import.types";
-
 export interface MarginPositionContribution {
   symbol: string;
   quantity: number;

@@ -603,7 +603,8 @@ export const SYMBOL_API_ENDPOINTS = {
 /** Direct-lending read surface. Servicing writes stay desktop-owned for now. */
 export const DIRECT_LENDING_API_ENDPOINTS = {
   portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary,
-  obligations: UI_API_ROUTES.DirectLendingObligations
+  obligations: UI_API_ROUTES.DirectLendingObligations,
+  obligationAgenda: UI_API_ROUTES.DirectLendingObligationAgenda
 } as const;
 
 export function directLendingPortfolioSummaryEndpoint(): string {
@@ -618,6 +619,16 @@ export function directLendingObligationsEndpoint(loanId: string, query: { asOf?:
   const route = DIRECT_LENDING_API_ENDPOINTS.obligations.replace("{loanId:guid}", encodeURIComponent(loanId));
   const search = params.toString();
   return search ? `${route}?${search}` : route;
+}
+
+/** Read-only debt-service agenda across the loan book; `asOf` is a bare `YYYY-MM-DD` date. */
+export function directLendingObligationAgendaEndpoint(query: { asOf?: string | null; horizonDays?: number | null; dueSoonDays?: number | null } = {}): string {
+  const params = new URLSearchParams();
+  if (query.asOf) params.set("asOf", query.asOf);
+  if (query.horizonDays !== undefined && query.horizonDays !== null) params.set("horizonDays", String(query.horizonDays));
+  if (query.dueSoonDays !== undefined && query.dueSoonDays !== null) params.set("dueSoonDays", String(query.dueSoonDays));
+  const search = params.toString();
+  return search ? `${DIRECT_LENDING_API_ENDPOINTS.obligationAgenda}?${search}` : DIRECT_LENDING_API_ENDPOINTS.obligationAgenda;
 }
 
 export const QUALITY_API_ENDPOINTS = {

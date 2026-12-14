@@ -483,6 +483,27 @@ describe("TradingScreen", () => {
     expect(within(workflowStrip).getByRole("button", { name: /open strategy controls panel/i })).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("keeps the blotter usable without claiming zero positions or offering position actions on a withheld book", async () => {
+    await renderTradingScreen({ ...data, positionsAvailable: false });
+    const positions = screen.getByRole("region", { name: "Position book and selected detail" });
+    expect(positions).toHaveTextContent("Positions unavailable.");
+    expect(positions).not.toHaveTextContent(/Rows0|AAPL|No live positions|0 positions/i);
+    expect(within(positions).queryByRole("button", { name: /close|export/i })).not.toBeInTheDocument();
+    const confidence = screen.getByLabelText("Trading data confidence");
+    expect(confidence).toHaveTextContent("Positions unavailable");
+    expect(confidence).not.toHaveTextContent(/0 positions|execution records loaded/i);
+    const orders = screen.getByRole("region", { name: "Order blotter and selected detail" });
+    expect(orders).toHaveTextContent("MSFT");
+
+    const user = userEvent.setup();
+    await user.click(within(orders).getByRole("button", { name: /new order/i }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "150");
+    const preview = screen.getByRole("region", { name: "Order impact preview" });
+    expect(preview).toHaveTextContent("Position impact unavailable");
+    expect(preview).not.toHaveTextContent(/flat|opens new|adds to|\$/i);
+  });
+
   it("renders the position book with wiring state on the positions route", async () => {
     await renderTradingScreen(data, "/trading/positions");
     expect(screen.getByTestId("trading-position-source")).toHaveTextContent(/^Source: (Paper|Live) session/);

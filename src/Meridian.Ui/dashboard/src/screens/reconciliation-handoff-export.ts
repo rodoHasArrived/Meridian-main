@@ -1,3 +1,4 @@
+import { formatFixed } from "@/lib/format";
 import { safeTableCsv } from "@/lib/table-workbench";
 import type { ReconciliationBreakQueueItem } from "@/types";
 import { caseResidual, caseResidualUnit, caseVarianceLabel } from "./reconciliation-case-values";
@@ -19,7 +20,7 @@ export function openCaseHandoffCsv(filtered: readonly ReconciliationBreakQueueIt
     const residual = caseResidual(row);
     return [
       row.breakId, row.runId, row.fundAccountId, row.strategyName, row.category, row.status, row.assigneeId ?? row.assignedTo,
-      row.team, row.detectedAt, elapsed >= 0 ? Number((elapsed / 3_600_000).toFixed(2)) : null, row.ageBand,
+      row.team, row.detectedAt, elapsed >= 0 ? Number(formatFixed(elapsed / 3_600_000, 2)) : null, row.ageBand,
       row.slaState, row.slaDueAt, row.followUpDueDate, typeof residual === "string" ? { kind: "decimal" as const, value: residual } : residual,
       caseResidualUnit(row), caseVarianceLabel(row), row.version, exportedAt
     ];

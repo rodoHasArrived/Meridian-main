@@ -607,6 +607,40 @@ Expected result: `status` is `Current`, `Partial` (with `warnings`) or `Unavaila
 0–3660 days returns `400`; an unknown loan returns `404`. Reading requires `ViewDirectLending` or
 `ManageDirectLending` and changes nothing.
 
+### Debt-Service Agenda Across The Loan Book
+
+`Portfolio → Loan book → Debt-service agenda` reads
+`GET /api/loans/obligations/agenda?asOf=YYYY-MM-DD&horizonDays=90&dueSoonDays=7`. It places every
+facility's obligations from the view above on one dated list, so an operator can see what is past
+due, due today or due soon across the book without opening each facility. Selecting a row (or a
+facility under **Facilities to review**) opens that facility's own due obligations below the loan
+table.
+
+- **Same figures as the facility view.** Each row is the facility's own obligation view: same
+  projection run, receipts, attribution method, duplicate and reversal handling. The agenda adds no
+  calculation of its own.
+- **Attention.** `Past due` (due before `asOf` with an amount outstanding), `Due today`, `Due soon`
+  (outstanding and due within `dueSoonDays`, default 7), `Covered` (fully covered by retained
+  receipts) or `Scheduled`. The default filter shows only the first three; `Outstanding` and
+  `All in window` widen it. A passed due date never makes a row covered.
+- **Totals by component and currency.** Expected, covered, outstanding, past-due outstanding and
+  received-beyond-expected amounts are summed across facilities within one component and one
+  currency. Currencies are never combined.
+- **Unavailable is not zero.** A facility with no completed projection run is listed under
+  **Facilities to review** as having no established obligations; a facility whose read failed is
+  listed as could not be read. Neither adds a zero to the totals. The agenda `status` is `Current`,
+  `Partial` (some facility is partial, unavailable or unreadable) or `Unavailable` (no facility's
+  obligations could be established).
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/loans/obligations/agenda?asOf=2026-10-15&horizonDays=90&dueSoonDays=7" -WebSession $operatorSession
+```
+
+Expected result: a horizon outside 0–3660 days or a due-soon window outside 0–90 days returns `400`.
+Reading requires `ViewDirectLending` or `ManageDirectLending`; it requests no projection, runs no
+reconciliation, opens no case and posts nothing. The desktop client does not show the agenda yet;
+use the per-facility `Direct Lending → Obligations` tab there.
+
 ## Mandatory Checks
 
 - Confirm provider/provider-connection state is current.

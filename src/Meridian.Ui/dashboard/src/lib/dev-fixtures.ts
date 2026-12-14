@@ -631,7 +631,9 @@ const fixtureTradingWorkspace: TradingWorkspaceResponse = {
       markPrice: "189.00",
       dayPnl: "+$90",
       unrealizedPnl: "+$90",
-      exposure: "$18,900"
+      exposure: "$18,900",
+      exposureExact: "18900", marketValue: "18900", currency: "USD", averagePriceExact: "188.10",
+      markPriceExact: "189.00", unrealizedPnlExact: "90", weight: "100.0%", weightBasis: "Gross exposure"
     }
   ],
   openOrders: [
@@ -2192,8 +2194,12 @@ const fixtureSecurityIdentities: Record<string, SecurityIdentityDrillIn> = {
 const fixturePortfolioWorkspace: PortfolioWorkspaceResponse = {
   metrics: [
     { id: "portfolio-equity", label: "Portfolio equity", value: "$312,400", delta: "+1.2%", tone: "success" },
-    { id: "portfolio-cash", label: "Cash", value: "$87,500", delta: "28% reserve", tone: "default" },
-    { id: "portfolio-exposure", label: "Exposure", value: "$54,347", delta: "3 positions", tone: "default" },
+    { id: "portfolio-cash", label: "Cash", value: "$87,500", delta: "", tone: "default",
+      financialValue: { exactValue: "87500", currency: "USD", basis: "Cash", availability: "Complete" } },
+    { id: "portfolio-total-exposure", label: "Gross exposure", value: "$18,900", delta: "", tone: "default",
+      financialValue: { exactValue: "18900", currency: "USD", basis: "GrossMarketValue", availability: "Complete", coveredCount: 1, totalCount: 1 } },
+    { id: "portfolio-unrealized-pnl", label: "Unrealized P&L", value: "+$90", delta: "", tone: "success",
+      financialValue: { exactValue: "90", currency: "USD", basis: "MarkedPnl", availability: "Complete", coveredCount: 1, totalCount: 1 } },
     { id: "portfolio-sync", label: "Brokerage sync", value: "Stale", delta: "review", tone: "warning" }
   ],
   positions: fixtureTradingWorkspace.positions,

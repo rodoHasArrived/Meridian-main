@@ -58,17 +58,14 @@ public static class BrokerageServiceRegistration
 
         // Register the DI-resolvable IOrderGateway: a read-only view in both modes. The contract
         // has no submit or cancel member, so order placement cannot bypass the OMS pre-trade gate
-        // stack. In paper mode the view sits over the OMS's own paper IExecutionGateway and reads
-        // order updates from the OMS.
+        // stack. In paper mode the view sits over the OMS's own paper IExecutionGateway.
         services.TryAddSingleton<IOrderGateway>(sp =>
         {
             var brokerageConfig = sp.GetRequiredService<BrokerageConfiguration>();
 
             if (!brokerageConfig.LiveExecutionEnabled
                 || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfig) == ExecutionMode.Paper)
-                return new OmsGovernedExecutionOrderGateway(
-                    sp.GetRequiredService<IExecutionGateway>(),
-                    () => sp.GetService<IOrderManager>());
+                return new OmsGovernedExecutionOrderGateway(sp.GetRequiredService<IExecutionGateway>());
 
             // Resolve the named brokerage gateway via keyed registration.
             return new BrokerageGatewayAdapter(

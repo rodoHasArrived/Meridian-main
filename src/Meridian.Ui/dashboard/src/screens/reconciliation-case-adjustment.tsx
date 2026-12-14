@@ -7,12 +7,13 @@ import { getManualJournalEntryWorkbench } from "@/lib/api/accounting-workspace.a
 import { prepareReconciliationAdjustment } from "@/lib/api/reconciliation-adjustment.api";
 import { describeApiError } from "@/lib/api-errors";
 import { parseExactDecimal } from "@/lib/exact-financial-value";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import type { ReconciliationBreakQueueItem } from "@/types";
 import { caseMeasure, caseVarianceLabel, formatReconciliationValue, retainedMeasureResidual } from "./reconciliation-case-values";
 
 function residualSummary(item: ReconciliationBreakQueueItem) {
   if (item.statementEvidence) return item.statementEvidence.match.residuals.map(({ measure, residual, unit }) =>
-    `${measure} ${formatReconciliationValue(residual, unit, true)} ${unit}`).join(" · ") || "Unavailable";
+    `${measure} ${formatReconciliationValue(residual, unit, true)} ${unit}`).join(" · ") || VALUE_STATE_LABELS.unavailable;
   if ((item.measures?.length ?? 0) <= 1) return caseVarianceLabel(item);
   return item.measures!.map((measure) => `${measure.kind} ${caseVarianceLabel({ ...item, measures: [measure] })}`).join(" · ");
 }

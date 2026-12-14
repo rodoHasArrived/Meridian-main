@@ -204,7 +204,10 @@ public sealed record BrokerageHouseholdAccountDto(
     DateTimeOffset SyncedAt,
     int PositionCount,
     int CashTransactionCount,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    WorkstationFinancialValueDto? CashValue = null,
+    WorkstationFinancialValueDto? EquityValue = null,
+    WorkstationFinancialValueDto? BuyingPowerValue = null);
 
 public sealed record BrokerageHouseholdPositionDto(
     Guid FundAccountId,
@@ -222,7 +225,13 @@ public sealed record BrokerageHouseholdPositionDto(
     string? Description = null,
     string? PositionId = null,
     string? Currency = null,
-    MarkFreshnessAssessmentDto? MarkFreshness = null)
+    MarkFreshnessAssessmentDto? MarkFreshness = null,
+    WorkstationFinancialValueDto? QuantityValue = null,
+    WorkstationFinancialValueDto? AverageEntryPriceValue = null,
+    WorkstationFinancialValueDto? MarketPriceValue = null,
+    WorkstationFinancialValueDto? MarketValueAmount = null,
+    WorkstationFinancialValueDto? UnrealizedPnlValue = null,
+    string? QuantityUnit = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? AccruedInterest { get; init; }
@@ -242,7 +251,9 @@ public sealed record BrokerageHouseholdCurrencyTotalDto(
     string Currency,
     decimal? Cash,
     decimal? Equity,
-    int AccountCount);
+    int AccountCount,
+    WorkstationFinancialValueDto? CashValue = null,
+    WorkstationFinancialValueDto? EquityValue = null);
 
 /// <summary>
 /// The synchronized brokerage household. Totals are grouped by currency and never summed across
@@ -348,6 +359,10 @@ public sealed record FundAccountBrokerageSyncActivityDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BrokerageAmountPassportSnapshotDto? AmountPassportSnapshot { get; init; }
+
+    /// <summary>Provider retrieval time retained even when no amount passport was requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PortfolioRetrievedAt { get; init; }
 
     /// <summary>
     /// What the broker last reported about the account itself. Null on a view retained before this
