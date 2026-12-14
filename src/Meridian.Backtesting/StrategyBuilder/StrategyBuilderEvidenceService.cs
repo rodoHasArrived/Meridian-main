@@ -243,6 +243,7 @@ public sealed class StrategyBuilderEvidenceService(
                                 response.Windows.Count(window => window.Test is { Summary.TradingDays: > 0 }),
                                 response.OutOfSampleNetPnl, response.OutOfSampleRuleContribution, response.OutOfSampleClosedTrades,
                                 response.OutOfSampleWinRate, response.MeanTrainObjective, response.MeanTestObjective)
+                            { Diagnostics = response.Diagnostics }
                         };
                     }
 
@@ -532,16 +533,27 @@ public sealed class StrategyBuilderEvidenceService(
             // Without trade rules there is no baseline, so the study is read on its net result.
             var hasRules = saved.Definition.Rules.Count > 0;
             var result = hasRules ? study.OutOfSampleRuleContribution : study.OutOfSampleNetPnl;
-            var scored = study.WindowsScored > 0 && result is not null;
+            var diagnostics = study.Diagnostics;
+            // Earlier records count observed tests but cannot prove baseline coverage for rules.
+            var complete = study.Windows > 0 && study.WindowsScored == study.Windows && result is not null
+                && (diagnostics is null ? !hasRules
+                    : diagnostics.Complete && diagnostics.Windows.Count == study.Windows
+                        && diagnostics.Basis == (hasRules ? StrategyBuilderObjective.RuleContribution : StrategyBuilderObjective.NetPnl)
+                        && diagnostics.Total == result);
+            var basis = hasRules ? "rule contribution" : "net result";
+            var detail = !complete
+                ? diagnostics is null && hasRules
+                    ? "This earlier study did not retain baseline coverage by window. Record a new walk-forward study to verify rule contribution."
+                    : $"Test results with trading days cover {study.WindowsScored} of {Count(study.Windows, "window")}. Complete {basis} is unverified."
+                : FormattableString.Invariant($"Out-of-sample {basis} across all {study.Windows} test periods was {result:0.00##########################}.")
+                    + (result <= 0m ? " The result was not positive." : "");
+            if (diagnostics is not null && !diagnostics.Complete)
+                detail += $" {diagnostics.MeasuredWindows} windows measured {basis}. Inspect the missing periods.";
+            if (complete && diagnostics is { DependsOnStrongest: true })
+                detail += FormattableString.Invariant($" Omitting the strongest test period leaves {diagnostics.WithoutStrongest:0.00##########################}.");
             requirements.Add(new("out-of-sample", "A walk-forward study of the saved revision", true,
-                !scored || result <= 0m ? StrategyBuilderReadinessStatus.ReviewRequired : StrategyBuilderReadinessStatus.Satisfied,
-                !scored
-                    ? $"None of the {Count(study.Windows, "window")} produced an out-of-sample result."
-                    : hasRules
-                        ? FormattableString.Invariant($"Over {study.WindowsScored} of {Count(study.Windows, "window")} the rules added {result:0.00} out of sample across {Count(study.OutOfSampleClosedTrades, "closed trade")}.")
-                            + (result <= 0m ? " The rules did not add to the baseline on data they were not chosen on." : "")
-                        : FormattableString.Invariant($"Over {study.WindowsScored} of {Count(study.Windows, "window")} the net result out of sample was {result:0.00}.")
-                            + (result <= 0m ? " The strategy did not gain on data its parameters were not chosen on." : ""),
+                complete && result > 0m ? StrategyBuilderReadinessStatus.Satisfied : StrategyBuilderReadinessStatus.ReviewRequired,
+                detail,
                 [walkForward.Record.EvidenceId]));
         }
 
