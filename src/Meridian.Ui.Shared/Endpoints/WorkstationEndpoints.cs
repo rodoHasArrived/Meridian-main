@@ -426,7 +426,7 @@ public static partial class WorkstationEndpoints
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationOperatorInbox), async (Guid? fundAccountId, HttpContext context) =>
         {
-            if (!await CanReadTradingAccountAsync(fundAccountId, context).ConfigureAwait(false))
+            if (!await CanReadInboxAccountAsync(fundAccountId, context).ConfigureAwait(false))
                 return EndpointHelpers.Forbidden();
             var inbox = await BuildOperatorInboxAsync(fundAccountId, context).ConfigureAwait(false);
             return Results.Json(inbox, jsonOptions);
@@ -1383,11 +1383,6 @@ public static partial class WorkstationEndpoints
         await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(selectedAccount, context).ConfigureAwait(false)
             ? selectedAccount
             : null;
-
-    private static Task<bool> CanReadTradingAccountAsync(Guid? fundAccountId, HttpContext context) =>
-        fundAccountId.HasValue && context.RequestServices.GetService<LiveBrokeragePortfolioSyncService>()?.IsActive == true
-            ? FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(fundAccountId.Value, context)
-            : Task.FromResult(true);
 
     private static string NormalizeOperatorInboxToken(string value)
     {

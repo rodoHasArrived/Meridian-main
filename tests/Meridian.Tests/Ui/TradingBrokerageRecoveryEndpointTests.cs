@@ -251,6 +251,12 @@ public sealed class TradingBrokerageRecoveryEndpointTests
         var payload = await response.Content.ReadFromJsonAsync<WorkstationTradingPayload>(JsonOptions);
         payload.Should().NotBeNull();
         payload!.PositionsAvailable.Should().BeFalse();
+        payload.OrdersAvailable.Should().BeFalse();
+        payload.FundAccountId.Should().Be(selectOtherAuthorizedAccount ? otherAccount : null);
+        payload.Metrics.Single(metric => metric.Id == "trading-open-orders").Value.Should().Be("Unavailable");
+        var counts = await harness.App.GetTestClient().GetFromJsonAsync<WorkstationCrossScreenCountsDto>(
+            UiApiRoutes.WorkstationCrossScreenCounts + (selectOtherAuthorizedAccount ? $"?fundAccountId={otherAccount:D}" : ""), JsonOptions);
+        counts!.OpenOrders.Should().BeNull();
         payload.Positions.Should().NotContain(position => position.Symbol == "AAPL");
         payload.OpenOrders.Should().BeEmpty();
         payload.Fills.Should().BeEmpty();
@@ -270,6 +276,8 @@ public sealed class TradingBrokerageRecoveryEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var payload = await response.Content.ReadFromJsonAsync<WorkstationTradingPayload>(JsonOptions);
         payload!.PositionsAvailable.Should().BeTrue();
+        payload.FundAccountId.Should().Be(harness.AccountId);
+        payload.OrdersAvailable.Should().BeTrue();
         payload.Positions.Should().ContainSingle(position => position.Symbol == "AAPL");
     }
 

@@ -1067,6 +1067,8 @@ public static class UiApiRoutes
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";
     /// <summary>Read-only view of a loan's projected obligations beside the retained receipts attributed to them.</summary>
     public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
+    /// <summary>Read-only debt-service agenda: every loan's obligations on one dated list, from the same per-loan views.</summary>
+    public const string DirectLendingObligationAgenda = "/api/loans/obligations/agenda";
     public const string DirectLendingContractualRuns = "/api/loans/{subjectId:guid}/projections/contractual-runs";
     public const string DirectLendingContractualRun = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}";
     public const string DirectLendingContractualRunCompare = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}/compare/{otherRunId:guid}";
