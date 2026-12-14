@@ -27,7 +27,7 @@ CATEGORIES: list[tuple[str, str]] = [
         "Documentation",
         r"^(docs|verify-docs|docs-health|docs-stale-mark|docs-stale-update|"
         r"docs-hashes-refresh|docs-source-readmes-sync|"
-        r"docs-source-readmes-tree-check|gen-context|verify-adrs|"
+        r"docs-source-readmes-tree-check|gen-context|verify-adrs|verify-provider-matrix|"
         r"verify-contracts|verify-tooling-metadata|gen-interfaces|"
         r"gen-structure|gen-providers|gen-workflows|gen-workflow-manifest|"
         r"update-claude-md|generate-icons|generate-diagrams|docs-lint|"
