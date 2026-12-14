@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { reconcileStatementRun } from "@/lib/api/statement-run-detail.api";
 import { StatementImportRows, StatementImportOutcomes } from "./statement-import-rows";
 import { ArrowRight, Plus, Trash2 } from "lucide-react";
 
@@ -23,7 +25,7 @@ import {
 import { StatementFetchPanel } from "@/screens/statement-fetch-panel";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
 import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
-import type { ApiErrorDisplay } from "@/lib/api-errors";
+import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 
 export interface StatementImportPanelProps extends UseStatementImportPanelOptions {
   fetchServices?: Partial<StatementFetchPanelServices>;
@@ -96,6 +98,7 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
           ) : null}
           {sourceMode === "scheduled" && !viewModel.loading ? (
             <StatementFetchPanel
+              accounts={viewModel.accounts}
               connectors={viewModel.connectors}
               profiles={viewModel.profiles}
               services={options.fetchServices}
@@ -447,7 +450,17 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
         {viewModel.commitError ? (
           <ErrorBanner title="Statement import commit failed" error={viewModel.commitError} />
         ) : null}
-        {viewModel.hasBlockingIssues ? (
+        {viewModel.accountsError ? (
+          <ErrorBanner title="Fund accounts could not be loaded" error={viewModel.accountsError} />
+        ) : null}
+        {viewModel.preview?.quarantineToken && !viewModel.retryReviewId ? (
+          <Checkbox
+            label={`Quarantine ${viewModel.preview.quarantinedRows?.length} failed rows and commit ${viewModel.preview.recordCount} valid rows`}
+            hint="This saves the valid rows in intake. No run or close evidence is created until the full statement is ready."
+            checked={viewModel.quarantineConfirmed}
+            onCheckedChange={viewModel.confirmQuarantine}
+          />
+        ) : viewModel.hasBlockingIssues ? (
           <StatusBanner
             tone="warning"
             title="Preview reported blocking errors"
@@ -474,13 +487,23 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             error={errors.sourceInstitution}
             onChange={(value) => viewModel.updateCommitForm("sourceInstitution", value)}
           />
-          <CommitField
-            id="statement-commit-fund-account"
-            label="Fund account"
-            value={viewModel.commitForm.fundAccountId}
-            error={errors.fundAccountId}
-            onChange={(value) => viewModel.updateCommitForm("fundAccountId", value)}
-          />
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="statement-commit-fund-account">Fund account</Label>
+            <Select
+              id="statement-commit-fund-account"
+              value={viewModel.commitForm.fundAccountId}
+              disabled={viewModel.accounts.length === 0}
+              aria-invalid={Boolean(errors.fundAccountId)}
+              onChange={(event) => viewModel.updateCommitForm("fundAccountId", event.target.value)}
+            >
+              <option value="">{viewModel.accounts.length ? "Select a fund account" : "No authorized accounts available"}</option>
+              {viewModel.accounts.map((account) => (
+                <option key={account.accountId} value={account.accountId}>
+                  {account.accountCode} · {account.institution}
+                </option>
+              ))}
+            </Select>
+          </div>
           <CommitField
             id="statement-commit-external-account"
             label="External account"
@@ -506,6 +529,20 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
           />
         </div>
 
+        {viewModel.commitResult?.status !== "Quarantined" ? (
+          <details>
+            <summary className="cursor-pointer text-sm">Resume a saved quarantine</summary>
+            <p className="my-2 text-xs text-muted-foreground">
+              Upload the original file and use the same account and period. Enter the saved review ID to verify the repair.
+            </p>
+            <CommitField
+              id="statement-commit-retry-review"
+              label="Quarantine review ID"
+              value={viewModel.commitForm.retryReviewId ?? ""}
+              onChange={(value) => viewModel.updateCommitForm("retryReviewId", value)}
+            />
+          </details>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -515,7 +552,8 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             busyLabel="Committing statement import…"
             onClick={() => void viewModel.commit()}
           >
-            Commit statement import
+            {viewModel.retryReviewId ? "Retry quarantined rows and run matching"
+              : viewModel.preview?.quarantineToken ? "Commit valid rows" : "Commit statement import"}
           </Button>
         </div>
 
@@ -567,6 +605,21 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
     return null;
   }
 
+  if (result.status === "Quarantined") {
+    return (
+      <PanelSurface className="flex flex-col gap-3 p-4">
+        <StatusBanner
+          tone="warning"
+          title={`${result.recordCount} rows accepted · ${result.quarantinedRows?.length} in quarantine`}
+          detail={result.nextAction}
+        />
+        <p className="text-sm">Quarantined source lines {result.quarantinedRows?.join(", ")}</p>
+        <p className="break-all text-xs">Keep this review ID to resume later <code>{result.reviewId}</code></p>
+        <StatementImportOutcomes key={result.reviewId} result={result} />
+      </PanelSurface>
+    );
+  }
+
   if (viewModel.commitOutcome === "duplicate") {
     return (
       <PanelSurface role="status" className="flex flex-col gap-3 p-4">
@@ -578,6 +631,7 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
         <StatementImportOutcomes key={result.reviewId ?? result.runId} result={result} />
         <TrustedCloseHandoff result={result} />
         <CommitResultActions result={result} />
+        <MatchingPreview key={result.runId} runId={result.runId} />
       </PanelSurface>
     );
   }
@@ -616,7 +670,40 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
       <CommitCaseLinks result={result} />
       <TrustedCloseHandoff result={result} />
       <CommitResultActions result={result} />
+      <MatchingPreview key={result.runId} runId={result.runId} />
     </PanelSurface>
+  );
+}
+
+function MatchingPreview({ runId }: { runId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<ApiErrorDisplay | null>(null);
+  async function refresh() {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const { matchingPreview } = await reconcileStatementRun(runId);
+      setMessage(matchingPreview
+        ? `Preview returned ${matchingPreview.matchCount} matches and ${matchingPreview.breakCount} breaks. ${matchingPreview.agreesWithRetainedRun ? "Results agree with" : "Results differ from"} the retained run.`
+        : "The server returned the retained run without a fresh preview.");
+    } catch (cause) {
+      setError(describeApiError(cause, "Matching preview failed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button type="button" size="sm" variant="outline" busy={busy} busyLabel="Checking matches…" onClick={() => void refresh()}>
+        Re-run matching
+      </Button>
+      <p className="text-xs text-muted-foreground">Preview current matches without changing the retained run.</p>
+      {message ? <p role="status" className="text-sm">{message}</p> : null}
+      {error ? <ErrorBanner title="Matching preview failed" error={error} /> : null}
+    </div>
   );
 }
 

@@ -96,6 +96,96 @@ public sealed class StatementImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReviewedImport_quarantines_only_rejected_lines_then_matches_the_completed_statement_once()
+    {
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + string.Join('\n', Enumerable.Range(0, 200).Select(index =>
+                $"FUND-A,STK{index},1,10,0,position,{(index is 1 or 105 or 199 ? "30_06_2026" : "2026-06-30")},USD"));
+        var request = CommitRequest(new StatementSourceDocument("june.csv", Encoding.UTF8.GetBytes(csv))) with
+        {
+            TenantId = "tenant-review",
+            CompanyId = "company-review",
+            AccountingScope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 6, 30))
+        };
+        var preview = await _service.PreviewReviewAsync(request);
+        preview.RecordCount.Should().Be(197);
+        preview.QuarantinedRows.Should().Equal(3, 107, 201);
+        preview.QuarantineToken.Should().NotBeNullOrEmpty();
+        var partial = request with { ReviewId = preview.ReviewId, QuarantineToken = preview.QuarantineToken };
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(partial with { QuarantineToken = "stale" }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(partial with { QuarantineToken = null }));
+        var staged = await _service.CommitAsync(partial);
+        staged.RecordCount.Should().Be(197);
+        staged.Status.Should().Be("Quarantined");
+        staged.RowOutcomes.Should().OnlyContain(row => row.Status == "AcceptedPendingRepair");
+        (await _service.CommitAsync(partial)).Duplicate.Should().BeTrue();
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+        var corrected = StatementBuiltInProfiles.All.Single(profile =>
+            profile.ProfileId == StatementMappingProfileRegistry.CanonicalCsvV1ProfileId) with
+        {
+            ProfileId = "june-custodian-v1",
+            DisplayName = "June custodian",
+            DateFormats = ["yyyy-MM-dd", "dd_MM_yyyy"],
+            IsBuiltIn = false
+        };
+        await _catalog.UpsertAsync(corrected);
+        var retry = request with
+        {
+            RetryReviewId = staged.ReviewId,
+            Document = request.Document with { MappingProfileId = corrected.ProfileId }
+        };
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.PreviewReviewAsync(retry with { CompanyId = "other" }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.PreviewReviewAsync(retry with
+        {
+            Document = retry.Document with { Content = Encoding.UTF8.GetBytes(csv.Replace("STK2,", "STKX,", StringComparison.Ordinal)) }
+        }));
+        var changed = corrected with
+        {
+            ProfileId = "june-reclassified",
+            ActivityCodes = [new StatementProfileActivityCode("position", "trade")]
+        };
+        await _catalog.UpsertAsync(changed);
+        var reclassification = await Assert.ThrowsAsync<InvalidDataException>(() => _service.PreviewReviewAsync(retry with
+        {
+            Document = retry.Document with { MappingProfileId = changed.ProfileId }
+        }));
+        reclassification.Message.Should().Contain("previously accepted rows");
+        var repaired = await _service.PreviewReviewAsync(retry);
+        repaired.RecordCount.Should().Be(200);
+        repaired.Status.Should().Be("ReadyToImport");
+        var complete = retry with { ReviewId = repaired.ReviewId };
+        var imported = await _service.CommitAsync(complete);
+        imported.RecordCount.Should().Be(200);
+        imported.RetryReviewId.Should().Be(staged.ReviewId);
+        (await _service.CommitAsync(complete)).Duplicate.Should().BeTrue();
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("OTHER,XYZ,1,10,0,position,bad-date,USD")]
+    [InlineData("FUND-A,XYZ,1")]
+    [InlineData(",XYZ,1,10,0,position,2026-06-30,USD")]
+    public async Task ReviewedImport_cannot_quarantine_structural_or_account_errors(string rejectedLine)
+    {
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "FUND-A,STK,1,10,0,position,2026-06-30,USD\n" + rejectedLine;
+        var request = CommitRequest(new StatementSourceDocument("june.csv", Encoding.UTF8.GetBytes(csv))) with
+        {
+            TenantId = "tenant-review",
+            CompanyId = "company-review",
+            AccountingScope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 6, 30))
+        };
+        var preview = await _service.PreviewReviewAsync(request);
+        preview.QuarantineToken.Should().BeNull();
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request with
+        {
+            ReviewId = preview.ReviewId,
+            QuarantineToken = "force"
+        }));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ReviewedImport_retains_scoped_rows_exclusion_reasons_and_repeat_outcomes()
     {
         var request = CommitRequest(FixtureDocument("csv-mixed-kinds.csv")) with { TenantId = "tenant-review", CompanyId = "company-review" };

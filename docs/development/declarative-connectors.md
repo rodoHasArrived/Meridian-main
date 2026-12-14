@@ -649,3 +649,6 @@ Existing definitions, stored bars and receipt digests require no migration.
   policy per host yet.
 
 See `docs/architecture/universal-provider-connectivity-assessment.md` for the roadmap.
+
+
+For the candidate HTTP-level test harness and its relationship to the existing conformance suite and governed acquisition evidence, see [offline provider simulation and certification](provider-simulation-certification.md).
