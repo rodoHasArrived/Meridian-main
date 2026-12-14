@@ -1551,6 +1551,8 @@ describe("useWorkstationData", () => {
 
     vi.mocked(api.getWorkstationWorkflowSummary).mockRejectedValueOnce(new Error("Workflow summary failed."));
     vi.mocked(operatorApi.getCrossScreenCounts).mockRejectedValueOnce(new Error("Cross-screen counts failed."));
+    // Feature switches load on every workspace because they gate surfaces outside Settings.
+    vi.mocked(api.getFeatureCapabilities).mockRejectedValueOnce(new Error("Feature capabilities failed."));
     let failedRefresh!: Promise<void>;
     act(() => {
       failedRefresh = result.current.refreshWorkspace("trading");

@@ -191,6 +191,29 @@ public sealed class RetentionAssuranceViewModelTests
         codeBehind.Should().NotContain("ExecuteCleanup_Click");
     }
 
+    [Fact]
+    public void RetentionAssurancePageSource_ShouldBindHostLifecycleCardThroughSharedWorkspace()
+    {
+        var xaml = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\Views\RetentionAssurancePage.xaml"));
+        var codeBehind = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\Views\RetentionAssurancePage.xaml.cs"));
+
+        xaml.Should().Contain("x:Name=\"HostLifecycleCard\"");
+        xaml.Should().Contain("AutomationProperties.AutomationId=\"RetentionAssuranceHostLifecycleCard\"");
+        xaml.Should().Contain("Command=\"{Binding PreviewDispositionCommand}\"");
+        xaml.Should().Contain("ItemsSource=\"{Binding DispositionRows}\"");
+        xaml.Should().Contain("Command=\"{Binding CheckArchivesCommand}\"");
+        xaml.Should().Contain("SelectedItem=\"{Binding SelectedArchive, Mode=TwoWay}\"");
+        xaml.Should().Contain("Command=\"{Binding PreviewRetrievalCommand}\"");
+        xaml.Should().Contain("Text=\"{Binding RetrievalReason, UpdateSourceTrigger=PropertyChanged}\"");
+        xaml.Should().Contain("Command=\"{Binding RetrieveCommand}\"");
+        xaml.Should().Contain("Command=\"{Binding MeasureUsageCommand}\"");
+        xaml.Should().Contain("ItemsSource=\"{Binding UsageRows}\"");
+
+        codeBehind.Should().Contain("new MarketDataLifecycleWorkspace(new MarketDataLifecycleClient())");
+        codeBehind.Should().Contain("HostLifecycleCard.DataContext = _hostLifecycle");
+        codeBehind.Should().Contain("await _hostLifecycle.RefreshAsync()");
+    }
+
     private static RetentionDryRunResult CreateDryRun()
     {
         var dryRun = new RetentionDryRunResult

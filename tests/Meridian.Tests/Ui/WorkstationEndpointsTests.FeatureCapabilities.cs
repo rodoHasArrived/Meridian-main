@@ -99,10 +99,16 @@ public sealed partial class WorkstationEndpointsTests
         hours.GetProperty("stateSource").GetString().Should().Be("Override");
         hours.GetProperty("workspace").GetString().Should().Be("trading");
         hours.GetProperty("isOverrideIgnored").GetBoolean().Should().BeFalse();
-        hours.GetProperty("enforcedBy").GetArrayLength().Should().Be(0,
-            "no workstation surface reads the trading-hours switch yet");
-        hours.GetProperty("enforcementGap").GetString().Should().Contain("changes nothing",
-            "a toggle that hides nothing must say so instead of reading as a working control");
+        hours.GetProperty("enforcedBy").EnumerateArray().Select(static item => item.GetString())
+            .Should().Equal("WpfWorkstation");
+        hours.GetProperty("enforcementGap").GetString().Should().Contain("browser workstation ignores it");
+        hours.GetProperty("desktopPageTags").EnumerateArray().Select(static item => item.GetString())
+            .Should().Equal("TradingHours");
+
+        var securityMaster = capabilities[Meridian.Core.Config.FeatureCapabilityCatalog.SecurityMasterKey];
+        securityMaster.GetProperty("setupCapabilityId").GetString().Should().Be("security-master");
+        securityMaster.GetProperty("setupCapabilityLabel").GetString().Should().Be("Security Master",
+            "the switch names the Setup Assistant readiness the feature depends on");
 
         var inlineProviders = capabilities[Meridian.Core.Config.FeatureCapabilityCatalog.ProviderConnectionCenterInlineManagementKey];
         inlineProviders.GetProperty("enforcedBy").EnumerateArray().Select(static item => item.GetString())

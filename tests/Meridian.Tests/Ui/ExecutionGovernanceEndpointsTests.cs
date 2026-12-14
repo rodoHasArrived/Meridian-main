@@ -64,6 +64,113 @@ public sealed class ExecutionGovernanceEndpointsTests
     }
 
     [Fact]
+    public async Task ExecutionQuality_ChecksAccountBeforeBudgetAndRequiresTradeReadAccess()
+    {
+        const string path = "/api/execution/journal/execution-quality";
+        await using var scoped = await CreateAppAsync(services => RegisterFundAccountScope(services, LiveFundAccountId));
+        using var denied = await scoped.GetTestClient().GetAsync($"{path}?accountId={Guid.NewGuid():D}&budgetBasisPoints=invalid");
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        await using var restricted = await CreateAppAsync(services => RegisterFundAccountScope(services, LiveFundAccountId),
+            UserPermission.ViewStrategies);
+        using var unreadable = await restricted.GetTestClient().GetAsync($"{path}?accountId={LiveFundAccountId:D}&budgetBasisPoints=50");
+        unreadable.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ExecutionQuality_BudgetPricesOnlyTheSelectedAccountsScopedRunAndFilledQuantity()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var journal = new ExecutionJournal(root);
+            var at = new DateTimeOffset(2026, 4, 6, 14, 30, 0, TimeSpan.Zero);
+            async Task RecordSaleAsync(string id, string run, string scope, Guid account)
+            {
+                await journal.AppendAsync(new(1, $"dispatch:{id}", scope, account, id, "Dispatch", at, Request: new()
+                {
+                    ClientOrderId = id,
+                    FundAccountId = account,
+                    Symbol = "SPY",
+                    Type = OrderType.Market,
+                    Side = OrderSide.Sell,
+                    Quantity = 10m,
+                    Metadata = new Dictionary<string, string> { ["runId"] = run }
+                }, Reference: new(100m, at, "test quote"), ReportingAssetClass: "USD_US_EQUITY"));
+                await journal.AppendAsync(new(1, $"fill:{id}", scope, account, id, "PartialFill", at.AddSeconds(1), Report: new()
+                {
+                    OrderId = id,
+                    Symbol = "SPY",
+                    Side = OrderSide.Sell,
+                    FilledQuantity = 4m,
+                    FillPrice = 99.50m,
+                    Commission = 0.20m,
+                    Fees = 0.05m,
+                    SlippageCost = 0.15m,
+                    OrderStatus = Meridian.Execution.Sdk.OrderStatus.PartiallyFilled,
+                    ReportType = ExecutionReportType.PartialFill,
+                    Timestamp = at.AddSeconds(1)
+                }));
+            }
+
+            const string scope = "local-paper:fixture";
+            await RecordSaleAsync("covered", "Run-A", scope, LiveFundAccountId);
+            await RecordSaleAsync("different-case", "run-a", scope, LiveFundAccountId);
+            await RecordSaleAsync("other-scope", "Run-A", "local-paper:other", LiveFundAccountId);
+            await RecordSaleAsync("other-account", "Run-A", scope, Guid.NewGuid());
+            var retained = await journal.ReadAsync();
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterFundAccountScope(services, LiveFundAccountId);
+                var gateway = Substitute.For<IExecutionGateway>();
+                gateway.GatewayId.Returns("fixture");
+                services.AddSingleton(journal);
+                services.AddSingleton<ExecutionWorkflowWorker>(_ => new(journal, new ExecutionAlertService(journal),
+                    new LiveBrokeragePortfolioSyncService(() => null, () => null,
+                        new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance)),
+                    Substitute.For<IHttpClientFactory>(), NullLogger<ExecutionWorkflowWorker>.Instance, TimeProvider.System, gateway));
+            }, UserPermission.ViewTrades);
+            using var client = app.GetTestClient();
+            var path = $"/api/execution/journal/execution-quality?accountId={LiveFundAccountId:D}";
+            var window = "&from=2026-04-06T16:30:00%2B02:00&to=2026-04-06T14:30:00.500Z";
+            using var response = JsonDocument.Parse(await client.GetStringAsync($"{path}{window}&runId=Run-A&budgetBasisPoints=50"));
+            var quality = response.RootElement;
+            quality.GetProperty("accountId").GetGuid().Should().Be(LiveFundAccountId);
+            quality.GetProperty("runId").GetString().Should().Be("Run-A");
+            quality.GetProperty("budgetBasisPoints").GetDecimal().Should().Be(50m);
+            var order = quality.GetProperty("orders").EnumerateArray().Single();
+            order.GetProperty("orderId").GetString().Should().Be("covered");
+            order.GetProperty("costCoverage").GetString().Should().Be("measured");
+            order.GetProperty("unfilledQuantity").GetDecimal().Should().Be(6m);
+            order.GetProperty("netFillCashFlow").GetDecimal().Should().Be(397.60m);
+            // 4 sold 0.50 below the reference, plus 0.40 in charges. The 50 bp allowance covers 4 x 100.
+            order.GetProperty("cost").GetProperty("totalCost").GetDecimal().Should().Be(2.40m);
+            var total = quality.GetProperty("total").GetProperty("cost");
+            total.GetProperty("budgetAmount").GetDecimal().Should().Be(2m);
+            total.GetProperty("excessCost").GetDecimal().Should().Be(0.40m);
+
+            using var all = JsonDocument.Parse(await client.GetStringAsync(path));
+            all.RootElement.GetProperty("orders").GetArrayLength().Should().Be(2);
+            all.RootElement.GetProperty("total").GetProperty("cost").TryGetProperty("budgetAmount", out _).Should().BeFalse();
+            using var zero = JsonDocument.Parse(await client.GetStringAsync($"{path}&budgetBasisPoints=0&runId=Run-A"));
+            zero.RootElement.GetProperty("total").GetProperty("cost").GetProperty("excessCost").GetDecimal().Should().Be(2.40m);
+
+            foreach (var invalid in new[] { "budgetBasisPoints=-1", "budgetBasisPoints=10000.1", "budgetBasisPoints=1,2",
+                "budgetBasisPoints=", "budgetBasisPoints=5&budgetBasisPoints=6", "runId=%20", "runId=A&runId=B",
+                "from=unknown", "from=2026-04-06&to=2026-04-06", "from=2026-04-07&to=2026-04-06" })
+            {
+                using var rejected = await client.GetAsync($"{path}&{invalid}");
+                rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest, "invalid query {0} must not widen the result", invalid);
+            }
+            (await journal.ReadAsync()).Should().Equal(retained, "reading a budget cannot change retained execution evidence");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ControlsEndpoints_UpdateCircuitBreakerAndExposeAuditTrail()
     {
         var tempRoot = CreateTempRoot();

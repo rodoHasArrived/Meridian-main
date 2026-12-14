@@ -657,6 +657,31 @@ export interface StrategyBuilderSelectionEvidence {
   method?: string[] | null;
 }
 
+/**
+ * How often the run chosen on one half of the window ranked at or below the median on the other
+ * half (probability of backtest overfitting by combinatorially symmetric cross-validation).
+ * Evidence about this sample, not a forecast.
+ */
+export interface StrategyBuilderOverfittingEvidence {
+  status: StrategyBuilderSelectionStatus;
+  /** Runs whose returns were compared. */
+  trials: number;
+  /** Runs with a result whose returns could not be compared. */
+  runsLeftOut: number;
+  basis?: "Total" | "OverBaseline" | null;
+  partitions?: number | null;
+  splits?: number | null;
+  observations?: number | null;
+  observationsLeftOut?: number | null;
+  probabilityOfOverfitting?: number | null;
+  probabilityOfOutOfSampleLoss?: number | null;
+  medianLogit?: number | null;
+  meanInSampleAnnualizedSharpe?: number | null;
+  meanOutOfSampleAnnualizedSharpe?: number | null;
+  reason?: string | null;
+  method?: string[] | null;
+}
+
 /** A run one grid step from the best along one parameter, the others unchanged. */
 export interface StrategyBuilderNeighbour {
   parameter: string;
@@ -696,6 +721,8 @@ export interface StrategyBuilderSweepResponse {
   selection?: StrategyBuilderSelectionEvidence | null;
   /** Null when no parameter had a neighbouring value. */
   stability?: StrategyBuilderParameterStability | null;
+  /** Null when the study did not run, or from a server that does not measure it. */
+  overfitting?: StrategyBuilderOverfittingEvidence | null;
 }
 
 export interface StrategyBuilderWalkForwardRequest {
@@ -730,7 +757,41 @@ export interface StrategyBuilderWalkForwardWindow {
   error?: string | null;
 }
 
+/** Compact server observations for both the current study and its retained revision. */
+export interface StrategyBuilderWalkForwardObservation {
+  index: number;
+  trainFrom: string;
+  trainTo: string;
+  testFrom: string;
+  testTo: string;
+  selectedParameters: Record<string, number> | null;
+  trainRunsFailed: number;
+  trainObjective: number | null;
+  testObjective: number | null;
+  tradingDays: number | null;
+  netPnl: number | null;
+  ruleContribution: number | null;
+  status: "NoSelection" | "TestFailed" | "NoTradingDays" | "MissingBaseline" | "Measured";
+  result: number | null;
+  withoutWindow: number | null;
+}
+
+export interface StrategyBuilderWalkForwardDiagnostics {
+  basis: "RuleContribution" | "NetPnl";
+  datasetIdentity: string | null;
+  windows: StrategyBuilderWalkForwardObservation[];
+  measuredWindows: number;
+  positiveWindows: number;
+  pairedObjectives: number;
+  complete: boolean;
+  total: number | null;
+  strongestIndex: number | null;
+  withoutStrongest: number | null;
+  dependsOnStrongest: boolean;
+}
+
 export interface StrategyBuilderWalkForwardResponse {
+  diagnostics?: StrategyBuilderWalkForwardDiagnostics | null;
   validation: StrategyBuilderValidation;
   objective: StrategyBuilderObjective;
   windows?: StrategyBuilderWalkForwardWindow[] | null;
@@ -1287,6 +1348,7 @@ export interface StrategyBuilderBacktestEvidence {
 }
 
 export interface StrategyBuilderWalkForwardEvidence {
+  diagnostics?: StrategyBuilderWalkForwardDiagnostics | null;
   trainingDays: number;
   testDays: number;
   stepDays: number;

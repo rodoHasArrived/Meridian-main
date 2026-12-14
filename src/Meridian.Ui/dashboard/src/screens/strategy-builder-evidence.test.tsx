@@ -167,6 +167,55 @@ describe("Strategy Builder retained research", () => {
     expect(table.getByText("Not run again")).toBeInTheDocument();
   });
 
+  it("inspects the recorded revision and shows when omitting one period removes a gain", async () => {
+    const user = userEvent.setup();
+    const base = { ...backtestEntry.record, backtest: null };
+    const measured = {
+      trainFrom: "2024-01-01", trainTo: "2024-01-31", testFrom: "2024-02-01", testTo: "2024-02-29",
+      trainRunsFailed: 0, trainObjective: 12, selectedParameters: { window: 10 }, tradingDays: 20, status: "Measured" as const
+    };
+    const saved: StrategyBuilderEvidenceEntry = {
+      applicability: "Superseded",
+      record: {
+        ...base, warnings: ["BBB has missing days."], kind: "WalkForward", definitionRevision: "rev-0-abcdef", assumptions: { from: "2024-01-01", to: "2024-03-29" },
+        walkForward: {
+          trainingDays: 31, testDays: 29, stepDays: 0, anchoredTraining: true, objective: "NetPnl",
+          parameters: [{ name: "window", values: [10, 20] }], windows: 2, windowsScored: 2, outOfSampleClosedTrades: 4,
+          meanTrainObjective: 12, meanTestObjective: 6, outOfSampleNetPnl: 12, outOfSampleRuleContribution: 2,
+          diagnostics: {
+            basis: "RuleContribution", datasetIdentity: "source-v1", measuredWindows: 2, positiveWindows: 1, pairedObjectives: 2,
+            complete: true, total: 2, strongestIndex: 0, withoutStrongest: -8, dependsOnStrongest: true,
+            windows: [
+              { ...measured, index: 0, netPnl: 15, testObjective: 15, ruleContribution: 10, result: 10, withoutWindow: -8 },
+              { ...measured, index: 1, trainTo: "2024-02-29", testFrom: "2024-03-01", testTo: "2024-03-29",
+                selectedParameters: { window: 20 }, netPnl: -3, testObjective: -3, ruleContribution: -8, result: -8, withoutWindow: 10 }
+            ]
+          }
+        }
+      }
+    };
+    vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile({ evidence: [saved] }));
+    await openSaved(user, { dates: false });
+    expect(panel().getByText(/Rule contribution · 2 of 2 windows measured · Gain depends on one window/)).toBeInTheDocument();
+    const inspect = panel().getByRole("button", { name: /Inspect windows recorded/ });
+    inspect.focus();
+    await user.keyboard("{Enter}");
+    const detail = within(panel().getByRole("region", { name: "Recorded walk-forward study" }));
+    expect(detail.getByText(/Revision rev-0-ab · Earlier revision/)).toBeInTheDocument();
+    expect(detail.getByText("Sealed dataset source-v1")).toBeInTheDocument();
+    expect(detail.getByRole("list", { name: "Recorded study warnings" })).toHaveTextContent("BBB has missing days.");
+    const coverage = detail.getByRole("region", { name: "Test window coverage" });
+    expect(coverage).toHaveTextContent("Total +2.00. Without the strongest test period (2024-02-01 to 2024-02-29) the total is -8.00.");
+    expect(coverage).toHaveTextContent("The gain depends on that period.");
+    const table = within(detail.getByRole("table", { name: "Walk-forward windows" }));
+    expect(table.getByText("window = 20")).toBeInTheDocument();
+    expect(table.getByText("Total without this window")).toBeInTheDocument();
+    expect(detail.getByRole("img", { name: "Net P&L by walk-forward window, training against test" })).toBeInTheDocument();
+    await user.click(panel().getByRole("button", { name: /Hide windows recorded/ }));
+    expect(panel().queryByRole("region", { name: "Recorded walk-forward study" })).not.toBeInTheDocument();
+    expect(recordStrategyBuilderEvidence).not.toHaveBeenCalled();
+  });
+
   it("will not record while the editor holds unsaved edits", async () => {
     const user = userEvent.setup();
     await openSaved(user);

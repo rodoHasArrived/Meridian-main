@@ -1104,6 +1104,8 @@ export interface SettingsRuntimeCapabilityToggle {
   enforcedByLabel: string;
   /** Set when switching the capability off would not change every workstation surface. */
   enforcementGapNote: string | null;
+  /** Setup Assistant capability that decides whether the feature can work, for a chip. */
+  setupDependencyLabel: string | null;
 }
 
 export interface SettingsRuntimeCapabilityStaleOverride {

@@ -19,6 +19,15 @@ Report setup shows missing advisory evidence and requires a matching server pref
 generation. Data separates provider diagnostics from credential verification and distinguishes
 pending backfills from confirmed gap recovery. See the [dashboard workflows](dashboard/README.md).
 
+Trading → Orders uses the shared execution journal to reconcile retained fill cash to FIFO
+and inspect an exact run against an optional cost budget. The browser shows the covered
+population separately from all priced orders. See the
+[operator workflow](../../docs/engineering/execution-workflows.md#execution-quality).
+
+The [browser Strategy Builder](dashboard/README.md#strategy-builder) displays the same
+server-measured walk-forward evidence in current studies and saved revision details.
+The asset host does not calculate trading results or promotion eligibility.
+
 In Accounting → Margin Control, the browser can trace charged net and the latest daily
 borrow fee check to retained statement lines. Unknown currencies withhold sums. See the
 [dashboard workflow](dashboard/README.md) for scope, limits and recovery.

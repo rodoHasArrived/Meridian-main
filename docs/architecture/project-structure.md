@@ -17,6 +17,7 @@ tests, automation, docs, design-system assets, and generated artifacts.
 | `src/Meridian.Setup/` | Active source code | Consumer executable payload installation, repair, and uninstall |
 | `src/Meridian.Application/` | Active source code | Application workflows, commands, orchestration, configuration |
 | `src/Meridian.Contracts/` | Active source code | Shared DTOs, API routes, workstation payloads, accounting/private-capital records, Security Master typed schedules, open-lot factor-paydown instructions, report-pack/report-writer contracts, and identity-facing payloads |
+| `src/Meridian.Connectivity.Fix/` | Active source code | Read-only FIX 4.4 drop copy on QuickFIX/n: admits execution reports, journals them and serves fills to the brokerage activity seam |
 | `src/Meridian.Core/` | Active source code | Core config, exceptions, logging, serialization |
 | `src/Meridian.Domain/` | Active source code | Domain events, collectors, market abstractions |
 | `src/Meridian.Infrastructure*/` | Active source code | Provider and infrastructure adapters |
@@ -36,14 +37,15 @@ tests, automation, docs, design-system assets, and generated artifacts.
 | `src/Meridian.Reporting.ReadModels/` | Active source code | Leaf reporting read models shared by both workstations (income comparisons, report access evaluation, journal-backed tax projections, partners-capital reads, ledger-population replay); extracted from `Meridian.Ui.Shared` with type forwarding and no UI or host references |
 | `src/Meridian.FSharp*/` | Active source code | F# domain models, operations, direct-lending, trading, and functional workflow support |
 | `src/Meridian.QuantScript/` | Active source code | QuantScript parsing, compilation, and charting support |
-| `src/Meridian.Mcp*/` | Active source code | MCP hosts and tool surfaces |
+| `src/Meridian.Mcp/` | Active source code | MCP host and tool surfaces |
 | `src/Meridian.Audit/` | Active source code | Evidence packets, immutable audit hashes, compliance policy checks, access-review records, retained manifests, lineage, and export-verification ownership |
 | `src/Meridian.DataIntegration/` | Active source code | Scoped provider credential storage, rotation and verification, external GL provider wiring, and OAuth token ownership |
 | `src/Meridian.Documents/` | Active source code | Retained document evidence, manifests, report rendering, and Evidence Vault storage-quota policy and reservations |
 | `src/Meridian.Entities/` | Active source code | Organizations, funds, accounts, entities, assignments, and hierarchy ownership |
 | `src/Meridian.PortfolioRecords/` | Active source code | Portfolio records, positions, activity, holdings, fund-account balances, statement intake, reconciliation runs, sync history, and margin snapshots |
 | `src/Meridian.Workflow/` | Active source code | Workflow definitions, operator actions, presets, runbook execution, environment design, and continuity paths |
-| `src/Meridian.Platform/` | Active source code | Platform coordination such as per-execution lease acquisition, renewal, and guarded actions |
+| `src/Meridian.Optimization/` | Active source code | HiGHS solver wrapper (LP, MIP, convex QP) with explicit outcomes and independent verification |
+| `src/Meridian.Platform/` | Active source code | Platform coordination: per-execution lease acquisition, renewal, and guarded actions; result and error codes; runtime mode resolution; scheduling; tracing setup; diagnostics; fund-operations persistence seams |
 | `src/Meridian.ProcessIsolation/` | Active source code | Contained process trees with aggregate memory, CPU, and process-count ceilings (hard limits via Windows Job Objects) |
 | `src/Meridian.QuantScript.Worker/` | Active source code | Isolated QuantScript worker process and the sidecar targets that copy or publish it next to its hosts |
 | `src/Meridian.IbApi.SmokeStub/` | Active source code | Local Interactive Brokers API stub used by the IB adapter smoke build |
@@ -73,7 +75,7 @@ change already touches it and the merge keeps that change simple.
 
 | Project | Source projects that reference it | When touched |
 | --- | --- | --- |
-| `src/Meridian.ProcessIsolation/` | `Meridian.QuantScript` | Fold its one file into `Meridian.QuantScript`. |
+| `src/Meridian.ProcessIsolation/` | `Meridian.QuantScript`, `Meridian.Backtesting` | Keep. Two projects that do not reference each other share its one file, so folding it into either would add a dependency between them. |
 | `src/Meridian.Audit/` | `Meridian`, `Meridian.Ui.Shared` | Design module; see below. |
 | `src/Meridian.Entities/` | `Meridian.Application`, `Meridian.FinancialOperations`, `Meridian.Workflow`, `Meridian.Ui.Shared` | Design module; see below. |
 | `src/Meridian.ReferenceData/` | `Meridian.Application`, `Meridian.Ui.Shared` | Design module; see below. |

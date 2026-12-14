@@ -344,6 +344,8 @@ FIRST-TIME SETUP:
     --auto-config           Auto-configure from environment variables
     --setup-readiness       Which capabilities this installation can run and what to configure next
                             (--setup-profile <id>, --setup-capabilities <id,id>, --json); read-only
+    --feature-capabilities  Which workstation feature switches are on, which surfaces honour them, and
+                            the setup readiness each feature depends on (--json); read-only
     --provider-capabilities Provider capabilities by instrument type, with credential presence
                             Use --fixed-income-task <task> for adapter declarations by financial input.
     --detect-providers      Show available providers and their status
