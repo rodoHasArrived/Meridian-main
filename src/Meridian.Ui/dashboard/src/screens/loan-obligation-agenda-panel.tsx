@@ -73,7 +73,7 @@ export function LoanObligationAgendaPanel({
   initial
 }: {
   selectedLoanId?: string;
-  onSelectLoan: (loanId: string) => void;
+  onSelectLoan: (loanId: string, window: { asOf: string; horizonDays: number }) => void;
   initial?: LoanObligationAgenda | null;
 }) {
   const [asOf, setAsOf] = useState<string>(() => initial?.asOf ?? todayIso());
@@ -94,6 +94,7 @@ export function LoanObligationAgendaPanel({
       const next = await getLoanObligationAgenda({ asOf, horizonDays }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       if (!next || typeof next !== "object" || !Array.isArray(next.items) || !Array.isArray(next.loans)) throw new Error("The host returned no agenda.");
+      if (next.asOf !== asOf || next.horizonDays !== horizonDays) throw new Error("The host returned a different agenda window.");
       setLoaded(next);
     } catch (reason) {
       // A failed read is not "nothing due": drop the previous figures and say so.
@@ -112,7 +113,11 @@ export function LoanObligationAgendaPanel({
     return () => pending.current?.abort();
   }, [initial, refresh]);
 
-  const view = useMemo(() => buildLoanObligationAgendaViewModel(loaded, filter), [loaded, filter]);
+  const current = loaded?.asOf === asOf && loaded.horizonDays === horizonDays ? loaded : null;
+  const view = useMemo(() => buildLoanObligationAgendaViewModel(current, filter), [current, filter]);
+  const selectLoan = (loanId: string) => {
+    if (current) onSelectLoan(loanId, { asOf: current.asOf, horizonDays: current.horizonDays });
+  };
   const selectedRowId = view.rows.find((row) => row.loanId === selectedLoanId)?.id ?? null;
 
   return (
@@ -149,7 +154,7 @@ export function LoanObligationAgendaPanel({
       {error ? (
         <StatusBanner tone="danger" role="alert" title="Debt-service agenda could not be loaded" detail={`${error} Retry, or confirm the direct-lending service is reachable.`} />
       ) : null}
-      {loading && !loaded ? <p role="status" className="text-sm text-muted-foreground">Loading the debt-service agenda.</p> : null}
+      {loading && !current ? <p role="status" className="text-sm text-muted-foreground">Loading the debt-service agenda.</p> : null}
 
       {view.loaded ? (
         <>
@@ -191,7 +196,7 @@ export function LoanObligationAgendaPanel({
             emptyText={view.emptyText}
             ariaLabel="Debt-service agenda"
             selectedRowId={selectedRowId}
-            onRowSelect={(row) => onSelectLoan(row.loanId)}
+            onRowSelect={(row) => selectLoan(row.loanId)}
           />
           {view.loanNotices.length > 0 ? (
             <div className="grid gap-1">
@@ -199,7 +204,7 @@ export function LoanObligationAgendaPanel({
               <ul className="grid gap-1 text-xs" aria-label="Facilities whose obligations are incomplete on this agenda">
                 {view.loanNotices.map((notice) => (
                   <li key={notice.id} className={notice.tone === "danger" ? "text-danger" : "text-warning"}>
-                    <button type="button" className="underline underline-offset-2" onClick={() => onSelectLoan(notice.loanId)}>{notice.label}</button>
+                    <button type="button" className="underline underline-offset-2" onClick={() => selectLoan(notice.loanId)}>{notice.label}</button>
                     {notice.detail ? <span className="text-muted-foreground"> — {notice.detail}</span> : null}
                   </li>
                 ))}

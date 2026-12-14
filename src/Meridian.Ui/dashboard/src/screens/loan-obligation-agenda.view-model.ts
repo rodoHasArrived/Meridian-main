@@ -164,13 +164,15 @@ export function buildLoanObligationAgendaViewModel(
       tone: loan.viewStatus === "Partial" ? "warning" : "danger"
     }));
 
+  const partial = agenda.status === "Partial";
+  const scope = partial ? "in reviewed facilities" : "across the book";
   const filterLabel = filter === "attention" ? "needing attention" : filter === "outstanding" ? "with an amount outstanding" : "in the window";
   return {
     loaded: true,
     statusTone: unavailable ? "warning" : pastDue > 0 ? "danger" : agenda.status === "Partial" ? "warning" : "success",
     statusTitle: unavailable
       ? "Obligations unavailable"
-      : pastDue > 0 ? `${plural(pastDue, "past-due obligation")} outstanding across the book` : "No past-due amount outstanding across the book",
+      : pastDue > 0 ? `${plural(pastDue, "past-due obligation")} outstanding ${scope}` : `No past-due amount outstanding ${scope}`,
     statusDetail: agenda.statusDetail,
     methodLabel: `As of ${agenda.asOf}, ${agenda.horizonDays} days ahead; "due soon" means outstanding within ${plural(agenda.dueSoonDays, "day")}. Each row is the facility's own obligation view (${agenda.attributionMethod}): coverage for review, not a posting or a reconciliation result.`,
     counts,
@@ -189,7 +191,8 @@ export function buildLoanObligationAgendaViewModel(
     warnings: agenda.warnings,
     emptyText: unavailable
       ? "No facility's obligations could be established."
-      : agenda.items.length === 0 ? "No obligation falls in this window." : `No obligation ${filterLabel}.`,
-    announcement: unavailable ? "Debt-service agenda unavailable." : `${rows.length} obligations shown; ${pastDue} past due.`
+      : partial ? `No obligation ${filterLabel} in reviewed facilities. Coverage is incomplete.`
+        : agenda.items.length === 0 ? "No obligation falls in this window." : `No obligation ${filterLabel}.`,
+    announcement: unavailable ? "Debt-service agenda unavailable." : `${rows.length} obligations shown. ${pastDue} past due ${scope}.${partial ? " Coverage is incomplete." : ""}`
   };
 }

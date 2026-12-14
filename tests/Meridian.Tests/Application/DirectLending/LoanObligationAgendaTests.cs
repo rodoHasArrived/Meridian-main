@@ -18,6 +18,16 @@ public sealed class LoanObligationAgendaTests
     private static readonly Guid UnprojectedLoan = Guid.Parse("f3000000-0000-0000-0000-000000000004");
     private static readonly Guid FailedLoan = Guid.Parse("f3000000-0000-0000-0000-000000000005");
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3, 3)]
+    [InlineData(30, 7)]
+    public void DueSoonWindow_NeverExtendsBeyondReadHorizon(int horizon, int expected)
+    {
+        var agenda = LoanObligationAgendaReader.Compose(AsOf, horizon, 7, GeneratedAt, []);
+        agenda.DueSoonDays.Should().Be(expected);
+    }
+
     [Fact]
     public void PartialReceiptWithRepeatedIntake_StaysOutstandingAndPastDueOnTheAgenda()
     {

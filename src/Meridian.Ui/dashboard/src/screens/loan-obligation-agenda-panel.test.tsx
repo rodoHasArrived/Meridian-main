@@ -104,8 +104,16 @@ describe("buildLoanObligationAgendaViewModel", () => {
 });
 
 describe("LoanObligationAgendaPanel", () => {
+  it("limits an empty partial result to reviewed facilities", () => {
+    const view = buildLoanObligationAgendaViewModel(agenda({ items: [], totals: [] }));
+    expect(view.statusTone).toBe("warning");
+    expect(view.statusTitle).toBe("No past-due amount outstanding in reviewed facilities");
+    expect(view.emptyText).toContain("Coverage is incomplete");
+    expect(view.announcement).toContain("Coverage is incomplete");
+  });
+
   it("lists past-due and soon-due obligations across facilities and opens a facility from a row", async () => {
-    api.getLoanObligationAgenda.mockResolvedValue(agenda());
+    api.getLoanObligationAgenda.mockImplementation(async (query) => agenda({ asOf: query!.asOf! }));
     const onSelectLoan = vi.fn();
     const user = userEvent.setup();
 
@@ -119,19 +127,19 @@ describe("LoanObligationAgendaPanel", () => {
     expect(pastDue).toHaveTextContent("15 days past due");
     expect(within(table).getByRole("row", { name: /Beta facility, Interest due 2026-10-20/ })).toHaveTextContent("€60.00");
     expect(within(table).queryByRole("row", { name: /due 2026-12-31/ })).not.toBeInTheDocument();
-    expect(screen.getByText("1 past-due obligation outstanding across the book")).toBeInTheDocument();
+    expect(screen.getByText("1 past-due obligation outstanding in reviewed facilities")).toBeInTheDocument();
     expect(screen.getByText(/not a posting or a reconciliation result/)).toBeInTheDocument();
     expect(api.getLoanObligationAgenda).toHaveBeenCalledWith({ asOf: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), horizonDays: 90 }, expect.anything());
 
     await user.click(pastDue);
-    expect(onSelectLoan).toHaveBeenCalledWith(ALPHA);
+    expect(onSelectLoan).toHaveBeenCalledWith(ALPHA, api.getLoanObligationAgenda.mock.calls[0][0]);
 
     await user.click(screen.getByRole("button", { name: "All in window (3)" }));
     expect(within(table).getByRole("row", { name: /due 2026-12-31/ })).toHaveTextContent("Covered");
 
     const notices = screen.getByRole("list", { name: "Facilities whose obligations are incomplete on this agenda" });
     await user.click(within(notices).getByRole("button", { name: /Delta facility · no established obligations/ }));
-    expect(onSelectLoan).toHaveBeenCalledWith(DELTA);
+    expect(onSelectLoan).toHaveBeenCalledWith(DELTA, api.getLoanObligationAgenda.mock.calls[0][0]);
   });
 
   it("shows a failed read as an error, not as an empty agenda", async () => {

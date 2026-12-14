@@ -53,6 +53,7 @@ public static class LoanObligationAgendaReader
         if (dueSoonDays is < 0 or > MaxDueSoonDays)
             throw new ArgumentOutOfRangeException(nameof(dueSoonDays), $"The due-soon window must be between 0 and {MaxDueSoonDays} calendar days.");
 
+        dueSoonDays = Math.Min(dueSoonDays, horizonDays);
         var items = new List<LoanObligationAgendaItemDto>();
         var loans = new List<LoanObligationAgendaLoanDto>();
         var totalsSource = new List<(Guid LoanId, LoanObligationComponentTotalDto Total)>();

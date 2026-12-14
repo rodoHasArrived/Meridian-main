@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,10 +18,10 @@ vi.mock("@/lib/api/direct-lending.api", () => ({
 const api = vi.mocked(directLendingApi);
 
 beforeEach(() => {
-  api.getLoanObligationAgenda.mockResolvedValue({
-    asOf: "2026-10-15", horizonDays: 90, dueSoonDays: 7, status: "Current", statusDetail: "No loan is in the book.",
+  api.getLoanObligationAgenda.mockImplementation(async (query) => ({
+    asOf: query!.asOf!, horizonDays: query!.horizonDays!, dueSoonDays: 7, status: "Current", statusDetail: "No loan is in the book.",
     attributionMethod: "oldest-due-first-by-component-and-currency/v1", items: [], totals: [], loans: [], warnings: [], generatedAt: "2026-10-15T12:00:00Z"
-  });
+  }));
 });
 
 afterEach(() => {
@@ -74,6 +74,25 @@ function summary(overrides: Partial<LoanPortfolioSummary> = {}): LoanPortfolioSu
 }
 
 describe("LoanBookScreen", () => {
+  it("opens a facility notice with the selected agenda date and horizon", async () => {
+    const loan = summary().loans[0];
+    api.getLoanPortfolioSummary.mockResolvedValue(summary());
+    api.getLoanObligationAgenda.mockImplementation(async (query) => ({
+      asOf: query!.asOf!, horizonDays: query!.horizonDays!, dueSoonDays: 7, status: "Unavailable", statusDetail: "Review facility",
+      attributionMethod: "oldest-due-first-by-component-and-currency/v1", items: [], totals: [],
+      loans: [{ loanId: loan.loanId, facilityName: loan.facilityName, loanStatus: "Active", viewStatus: "ReadFailed", statusDetail: "Retry",
+        obligationCount: 0, pastDueCount: 0, unattributedReceiptCount: 0, possibleDuplicateReceiptCount: 0, retiredObligationCount: 0, warnings: [] }],
+      warnings: [], generatedAt: "2026-10-15T12:00:00Z"
+    }));
+    render(<LoanBookScreen />);
+    fireEvent.change(await screen.findByLabelText("Agenda as of"), { target: { value: "2025-01-03" } });
+    fireEvent.change(screen.getByLabelText("Agenda look-ahead"), { target: { value: "30" } });
+    await userEvent.click(await screen.findByRole("button", { name: /Senior Term Facility A .*could not be read/ }));
+    await waitFor(() => expect(api.getLoanObligations).toHaveBeenCalledWith(
+      loan.loanId, { asOf: "2025-01-03", horizonDays: 30 }, expect.anything()
+    ));
+  });
+
   it("filters the facility table by an exact server maturity bucket and preserves scope in the URL", async () => {
     const first = summary().loans[0];
     const second = { ...first, loanId: "33333333-3333-3333-3333-333333333333", facilityName: "Separate EUR facility", baseCurrency: "EUR" };
