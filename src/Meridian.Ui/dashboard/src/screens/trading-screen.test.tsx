@@ -598,10 +598,8 @@ describe("TradingScreen", () => {
     expect(screen.queryByRole("region", { name: "Workflow control strip" })).not.toBeInTheDocument();
   });
 
-  it("collapses brokerage recovery to one blocked row that reviews on the overview", async () => {
-    // A live brokerage with no account in scope stays blocked: only a known non-live
-    // environment turns the missing account into setup.
-    await renderTradingScreen({ ...data, brokerage: { ...data.brokerage, environment: "live" } }, "/trading/orders?symbol=MSFT");
+  it.each(["live", "unknown", "simulation"] as const)("keeps brokerage recovery blocked for %s without an account", async (environment) => {
+    await renderTradingScreen({ ...data, brokerage: { ...data.brokerage, environment } }, "/trading/orders?symbol=MSFT");
 
     const recovery = screen.getByRole("region", { name: "Brokerage recovery" });
     expect(within(recovery).getByRole("status")).toHaveTextContent("Live trading blocked — recovery required");

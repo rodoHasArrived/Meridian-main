@@ -769,8 +769,7 @@ public sealed partial class WorkstationEndpointsTests
         var risk = trading.RootElement.GetProperty("risk");
         risk.GetProperty("netExposure").GetString().Should().Be("20,000 · Currency unavailable");
         risk.GetProperty("grossExposure").GetString().Should().Be("20,000 · Currency unavailable");
-        // Buying power = Cash (100K, default) → 20,000 / 100,000 = 20% utilisation.
-        risk.GetProperty("buyingPowerUsed").GetString().Should().Be("+20.0%");
+        risk.GetProperty("buyingPowerUsed").GetString().Should().Be("—", "cash is not a buying power limit");
     }
 
     [Fact]
@@ -881,7 +880,6 @@ public sealed partial class WorkstationEndpointsTests
 
         var risk = portfolio.RootElement.GetProperty("risk");
         risk.GetProperty("grossExposure").GetString().Should().Be("21,000 · Currency unavailable");
-        // Buying power = Cash (100K, default) → 21,000 / 100,000 = 21% utilisation.
-        risk.GetProperty("buyingPowerUsed").GetString().Should().Be("+21.0%");
+        risk.GetProperty("buyingPowerUsed").GetString().Should().Be("—", "cash is not a buying power limit");
     }
 }

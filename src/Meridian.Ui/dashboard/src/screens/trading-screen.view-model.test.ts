@@ -1649,8 +1649,8 @@ describe("trading order ticket view model", () => {
     expect(submitting.submitButtonLabel).toBe("Submitting…");
     expect(submitting.submitBusy).toBe(true);
     expect(submitting.submitDisabledReason).toBe("Order submission is already running.");
-    expect(submitting.closeButtonLabel).toBe("Cancel");
-    expect(submitting.closeAriaLabel).toBe("Order submission is in progress.");
+    expect(submitting.closeButtonLabel).toBe("Close");
+    expect(submitting.closeAriaLabel).toBe("Close order ticket. Order submission is in progress.");
     expect(submitting.closeDisabledReason).toBe("Order submission is in progress.");
     expect(submitting.statusAnnouncement).toBe("Submitting order request.");
     expect(submitting.controls.limitPrice).toBeNull();
@@ -1679,6 +1679,7 @@ describe("trading order ticket view model", () => {
     expect(limitOrder.canSubmit).toBe(true);
     expect(limitOrder.submitDisabledReason).toBeNull();
     expect(limitOrder.closeAriaLabel).toBe("Close order ticket without submitting");
+    expect(limitOrder.closeAriaLabel).toContain(limitOrder.closeButtonLabel);
     expect(limitOrder.closeDisabledReason).toBeNull();
     expect(limitOrder.acknowledgement.checked).toBe(true);
     expect(limitOrder.controls.limitPrice).toMatchObject({

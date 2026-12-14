@@ -1,10 +1,12 @@
+import type { BrokerageWiringStatus } from "@/types";
+
 /**
  * Every position surface names where its rows come from, so a symbol that reads differently on two
  * screens is visibly two sources rather than one contradictory figure. Trading shows the brokerage
  * session for the selected account; Portfolio shows live holdings for its verified scope, or the
  * records retained by one run.
  */
-export type PositionSourceKind = "paper-session" | "live-session" | "live-holdings" | "retained-run" | "brokerage-household" | "execution-gateway";
+export type PositionSourceKind = "paper-session" | "live-session" | "simulation-session" | "unknown-session" | "live-holdings" | "retained-run" | "brokerage-household" | "execution-gateway";
 
 export interface PositionSource {
   kind: PositionSourceKind;
@@ -24,13 +26,16 @@ export function maskAccountRef(account: string | null | undefined): string | nul
 export function describeBrokerageSessionSource(brokerage: {
   provider?: string | null;
   account?: string | null;
-  environment?: "paper" | "live" | null;
+  environment?: BrokerageWiringStatus["environment"] | null;
 } | null | undefined): PositionSource {
-  const kind: PositionSourceKind = brokerage?.environment === "live" ? "live-session" : "paper-session";
+  const [kind, base]: [PositionSourceKind, string] =
+    brokerage?.environment === "live" ? ["live-session", "Live session"] :
+    brokerage?.environment === "paper" ? ["paper-session", "Paper session"] :
+    brokerage?.environment === "simulation" ? ["simulation-session", "Simulation session"] :
+    ["unknown-session", "Session mode unavailable"];
   const accountRef = maskAccountRef(brokerage?.account);
   const provider = brokerage?.provider?.trim();
   const qualifier = [provider, accountRef].filter(Boolean).join(" ");
-  const base = kind === "live-session" ? "Live session" : "Paper session";
   return { kind, accountRef, label: qualifier ? `${base} (${qualifier})` : base };
 }
 

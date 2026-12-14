@@ -586,7 +586,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
     ? "ready"
     : data.brokerage.connection === "Degraded"
       ? "review"
-      : "blocked";
+      : data.brokerage.connection === "Disconnected" ? "blocked" : "unknown";
   const completenessCount = blotterVm.positionRows.length + blotterVm.orderRows.length + blotterVm.fillRows.length;
   const readinessTone: OperationalTrustTone = readinessStatus === "Ready"
     ? "ready"
@@ -627,9 +627,9 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
           // "Scope" means the operating scope chosen in the header. Without one the page answers
           // for a brokerage account, and says so, instead of a second "scope" the header denies.
           label: fundAccountId ? "Scope" : "Account",
-          value: fundAccountId ?? data.brokerage.account ?? "All loaded accounts",
+          value: fundAccountId ?? (isUnavailableLabel(data.brokerage.account) ? "Account unavailable" : data.brokerage.account),
           detail: fundAccountId ? "Operating fund account" : "Brokerage account scope",
-          tone: fundAccountId || data.brokerage.account ? "ready" : "unknown"
+          tone: fundAccountId || !isUnavailableLabel(data.brokerage.account) ? "ready" : "unknown"
         }}
         freshness={{
           value: observedAt ?? "Freshness unknown",

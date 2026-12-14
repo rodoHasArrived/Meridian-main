@@ -1507,8 +1507,8 @@ export interface TradingRiskState {
 export interface BrokerageWiringStatus {
   provider: string;
   account: string;
-  environment: "paper" | "live";
-  connection: "Connected" | "Degraded" | "Disconnected";
+  environment: "paper" | "live" | "simulation" | "unknown";
+  connection: "Connected" | "Degraded" | "Disconnected" | "Unknown";
   lastHeartbeat: string;
   orderIngress: string;
   fillFeed: string;

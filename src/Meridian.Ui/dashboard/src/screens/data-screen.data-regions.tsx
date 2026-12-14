@@ -264,7 +264,7 @@ export function DataQualityRegion({
                 />
               ) : null}
               {panel.model.symbols.length > 0 && (
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-sm font-semibold">Collected symbols</h3>
                   <div className="mt-2 overflow-x-auto rounded-md border">
                     <ul className="min-w-[760px] divide-y" aria-label="Composite quality by symbol">

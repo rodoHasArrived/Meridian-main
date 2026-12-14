@@ -6,7 +6,7 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Ui/dashboard
@@ -21,8 +21,12 @@ from the repository root. In fixture mode open `/workstation/portfolio?scenario=
 for the unpriced holding. The other scenarios are `integrity.large`, `integrity.failed`,
 `integrity.denied`, `integrity.orders` and `integrity.quality-failed`. The test harness
 `installScenario` rejects undeclared requests by default. Its optional `expectedRequests`
-checks the method, path, query, order and count. Each `it.fails` assertion documents an
-outstanding defect and becomes a regular assertion when its numbered task lands.
+checks the method, path, query, order and count. The [integrated browser tests](../../../scripts/dev/phase0/README.md)
+exercise all 16 Phase 0 workflows against a production bundle and simulated services.
+
+Trading shows the connected gateway's routing mode and keeps unknown connectivity visible.
+It preserves sub-cent execution prices. Portfolio withholds a positive risk assessment when
+the underlying risk metrics are unavailable. A current loss alone cannot establish drawdown.
 
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
 and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal

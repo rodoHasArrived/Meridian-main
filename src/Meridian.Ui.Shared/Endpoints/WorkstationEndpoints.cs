@@ -1426,27 +1426,6 @@ public static partial class WorkstationEndpoints
         return output.ToString();
     }
 
-    private static string BuildTradingBrokerageNotes(
-        StrategyRunSummary? run,
-        bool hasLiveExecutionState,
-        BrokerageConfiguration? brokerageConfiguration)
-    {
-        if (hasLiveExecutionState)
-        {
-            return "Live execution state from PaperTradingPortfolio and OrderManagementSystem.";
-        }
-
-        if (run?.Mode == StrategyRunMode.Paper && run.Promotion?.SuggestedNextMode == StrategyRunMode.Live)
-        {
-            var brokerageValidation = BrokerageValidationEvaluator.Evaluate(brokerageConfiguration);
-            return brokerageValidation.HasBlockingGap
-                ? $"Paper promotion is complete. Live promotion remains blocked. {brokerageValidation.Summary}"
-                : $"Paper promotion is complete. {brokerageValidation.Summary}";
-        }
-
-        return "Paper gateway not active. Start a paper session to see live position and order data.";
-    }
-
     /// <summary>
     /// The provider rows the Data workspace lists. Shared with the cross-screen counts endpoint so
     /// its provider-health count is counted over exactly these rows.
@@ -1860,64 +1839,13 @@ public static partial class WorkstationEndpoints
         var metrics = BuildPortfolioMetrics(book, holdings, readService is null ? null : allRuns.Length);
         var positions = holdings.Select(static holding => holding.Row).ToArray();
 
-        // The risk panel uses the execution book's own P&L and carries unmarked
-        // positions at cost. These are not the marked-only portfolio metrics.
-        var totalPnl = book?.Realized + book?.Unrealized;
-        var riskState = "Unavailable";
-        var riskSummary = "Portfolio risk information is unavailable.";
-        IReadOnlyList<string> activeGuardrails = [];
-        IReadOnlyList<WorkstationRiskGuardrail> guardrails = [];
-
-        if (book is not null && totalPnl.HasValue)
-        {
-            riskState = "Healthy";
-            riskSummary = "Portfolio exposure is within configured paper thresholds.";
-            switch (ClassifyFilledBookRisk(totalPnl.Value, book.Value))
-            {
-                case FilledBookRiskBand.Constrained:
-                    riskState = "Constrained";
-                    riskSummary = "Portfolio has breached the 5% drawdown threshold.";
-                    break;
-                case FilledBookRiskBand.Observe:
-                    riskState = "Observe";
-                    riskSummary = "Exposure nearing guardrail limits.";
-                    break;
-            }
-        }
-
         var runtimeRisk = book is not null && !accountId.HasValue
             ? await ResolveRuntimeRiskDescriptorAsync(context).ConfigureAwait(false) : null;
-        if (runtimeRisk is not null)
-        {
-            riskState = runtimeRisk.State;
-            riskSummary = runtimeRisk.Summary;
-            activeGuardrails = runtimeRisk.ActiveGuardrails;
-            guardrails = runtimeRisk.Guardrails;
-        }
+        var risk = BuildBookRisk(book, grossExposure, netExposureValue,
+            holdings.Any(static holding => !holding.MarketValue.HasValue), runtimeRisk);
 
-        if (holdings.Any(static h => !h.MarketValue.HasValue))
-            riskSummary += " Risk exposure includes unmarked positions at cost.";
-        var risk = new WorkstationTradingRiskState(
-            State: riskState,
-            Summary: riskSummary,
-            NetExposure: book is not null ? FormatHoldingMoney(netExposureValue, book.Currency) : "—",
-            GrossExposure: book is not null ? FormatHoldingMoney(grossExposure, book.Currency) : "—",
-            Var95: "—",
-            MaxDrawdown: book is not null && totalPnl.HasValue ? FormatRatioOrDash(totalPnl.Value, book.Value) : "—",
-            BuyingPowerUsed: book is not null ? FormatRatioOrDash(grossExposure, book.BuyingPower) : "—",
-            ActiveGuardrails: activeGuardrails,
-            Guardrails: guardrails);
-
-        var brokerageValidation = BrokerageValidationEvaluator.Evaluate(brokerageConfiguration);
-        var brokerage = new WorkstationTradingBrokerageState(
-            Provider: brokerageValidation.GatewayDisplayName,
-            Account: book?.AccountId?.ToString("D") ?? "—",
-            Environment: book?.ReportedPrices is not null ? "live" : "paper",
-            Connection: book is not null ? "Connected" : "Disconnected",
-            LastHeartbeat: "—",
-            OrderIngress: "—",
-            FillFeed: "—",
-            Notes: [book is null ? "No portfolio is available for this scope." : "Portfolio balances are reported by the selected book."]);
+        var gateway = book is null ? null : context.RequestServices.GetService<IExecutionGateway>();
+        var (brokerage, _) = BuildBrokerageState(gateway, brokerageConfiguration, book);
 
         // --- Run-linked equity rows ---
         // Seeing linked identities under ViewTrades does not grant access to retained strategy performance.
