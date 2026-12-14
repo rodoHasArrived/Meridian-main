@@ -46,6 +46,7 @@ public sealed record SecurityCashFlowPeriodDiff(
 {
     public IReadOnlyList<SecurityAccrualWindow> BeforeAccruals { get; init; } = [];
     public IReadOnlyList<SecurityAccrualWindow> AfterAccruals { get; init; } = [];
+    public IReadOnlyList<SecurityInterestChange> InterestChanges { get; init; } = [];
     public decimal CumulativePrincipalDelta { get; init; }
 }
 
@@ -137,9 +138,10 @@ public static class SecurityCashFlowReceiptDiffCalculator
             var proposed = after.GetValueOrDefault(date);
             var interestDelta = (proposed?.Interest ?? 0m) - (old?.Interest ?? 0m);
             var principalDelta = (proposed?.Principal ?? 0m) - (old?.Principal ?? 0m);
+            var interestChanges = SecurityInterestComparison.Compare(old?.Rows, proposed?.Rows);
             var change = old is null ? SecurityCashFlowPeriodChange.Added
                 : proposed is null ? SecurityCashFlowPeriodChange.Removed
-                : interestDelta != 0m || principalDelta != 0m || !old.Accruals.SequenceEqual(proposed.Accruals)
+                : interestDelta != 0m || principalDelta != 0m || interestChanges.Length > 0
                     ? SecurityCashFlowPeriodChange.Changed
                     : SecurityCashFlowPeriodChange.Unchanged;
             cumulative += principalDelta;
@@ -161,6 +163,7 @@ public static class SecurityCashFlowReceiptDiffCalculator
                 change,
                 date <= economicDate)
             {
+                InterestChanges = interestChanges,
                 BeforeAccruals = old?.Accruals ?? [],
                 AfterAccruals = proposed?.Accruals ?? [],
                 CumulativePrincipalDelta = cumulative
@@ -246,6 +249,18 @@ public static class SecurityCashFlowReceiptDiffCalculator
         }
         if (projection.Schedule is not { Count: > 0 })
             return $"The {side} schedule is empty. No cash-flow delta can be stated.";
+        if (projection.Schedule.Any(row => row.RowVersion != projection.Schedule[0].RowVersion
+            || !SecurityCashFlowRowValidation.IsSupported(row)
+            || row.InterestAccrualStart is { } start && row.InterestAccrualEnd is { } end && end <= start))
+            return $"The {side} schedule contains an unsupported row version or inconsistent interest evidence.";
+        // FactorAccrual retains exact closing factors but rounds the schedule factor to four places.
+        if (projection.Schedule.Any(row => row.InterestSegments is { Count: > 0 } segments
+            && decimal.Round(segments[^1].FactorAfter!.Value, 4, MidpointRounding.AwayFromZero) != row.Factor))
+            return $"The {side} closing factor does not reconcile to the retained schedule.";
+        var face = projection.TermsUsed?.PrincipalFace;
+        if (projection.Schedule.SelectMany(row => row.InterestSegments ?? []).Any(segment =>
+            face is not > 0m || segment.ReferencePrincipal > face.Value || segment.ReferencePrincipal / face.Value != segment.Factor))
+            return $"The {side} interest basis cannot be reconciled to the retained original face.";
         if (calculation.FactorObservations?.GroupBy(f => f.AsOfDate).Any(group => group.Count() > 1) == true)
             return $"The {side} contains ambiguous factor observations for the same date.";
         return null;
@@ -266,9 +281,10 @@ public static class SecurityCashFlowReceiptDiffCalculator
                     group.Sum(entry => entry.PrincipalAmount),
                     group.Min(entry => entry.InterestAccrualStart),
                     group.Max(entry => entry.InterestAccrualEnd),
-                    group.Select(entry => new SecurityAccrualWindow(entry.InterestAccrualStart, entry.InterestAccrualEnd))
-                        .Distinct().OrderBy(window => window.Start).ThenBy(window => window.End).ToArray()));
+                    group.Select(SecurityInterestComparison.Window)
+                        .Distinct().OrderBy(window => window.Start).ThenBy(window => window.End).ToArray(),
+                    group.ToArray()));
 
     private sealed record DateFlows(decimal Interest, decimal Principal, DateOnly? AccrualStart, DateOnly? AccrualEnd,
-        SecurityAccrualWindow[] Accruals);
+        SecurityAccrualWindow[] Accruals, StructuredCashFlowScheduleEntry[] Rows);
 }

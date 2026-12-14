@@ -42,17 +42,20 @@ public sealed class ProviderConfigurationCredentialGuardTests : IDisposable
     }
 
     [Theory]
-    [InlineData("/api/config/alpaca")]
-    [InlineData("/api/config/datasources")]
-    [InlineData("/api/config/data-sources")]
-    public async Task DevelopmentEditors_RefuseNewPlaintextCredentialsWithoutChangingConfiguration(string route)
+    [InlineData("default", "/api/config/datasources", "alpaca-secret")]
+    [InlineData("development", "/api/config/alpaca", "alpaca-key")]
+    [InlineData("development", "/api/config/datasources", "alpaca-key")]
+    [InlineData("development", "/api/config/data-sources", "alpaca-key")]
+    [InlineData("development", "/api/config/data-sources", "polygon-key")]
+    public async Task DevelopmentEditors_RefuseNewPlaintextCredentialsWithoutChangingConfiguration(string posture, string route, string field)
     {
-        await using var app = await CreateAppAsync("development");
+        await using var app = await CreateAppAsync(posture);
         var before = await File.ReadAllBytesAsync(ConfigPath);
-        using var response = await app.GetTestClient().PostAsJsonAsync(route, Request(route, "alpaca-key"));
+        using var response = await app.GetTestClient().PostAsJsonAsync(route, Request(route, field));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).Should().NotContain("synthetic-submitted-key");
+        (await response.Content.ReadAsStringAsync()).Should().Contain("Manage owned credentials")
+            .And.NotContain("synthetic-submitted-key").And.NotContain("synthetic-submitted-secret");
         (await File.ReadAllBytesAsync(ConfigPath)).Should().Equal(before);
     }
 
@@ -111,6 +114,21 @@ public sealed class ProviderConfigurationCredentialGuardTests : IDisposable
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).Should().NotContain("synthetic-retained-secret");
+        (await File.ReadAllBytesAsync(ConfigPath)).Should().Equal(before);
+    }
+
+    [Theory]
+    [InlineData("default")]
+    [InlineData("development")]
+    public async Task SecretFreeEdit_RefusesToRewriteLegacyProviderCredentials(string posture)
+    {
+        await using var app = await CreateAppAsync(posture, WithLegacySecret("backfill-tiingo"));
+        var before = await File.ReadAllBytesAsync(ConfigPath);
+        using var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ConfigDataSource, new { dataSource = "Synthetic" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("OwnedProviderCredentialsRequired")
+            .And.NotContain("synthetic-retained-secret");
         (await File.ReadAllBytesAsync(ConfigPath)).Should().Equal(before);
     }
 
@@ -321,9 +339,14 @@ public sealed class ProviderConfigurationCredentialGuardTests : IDisposable
             ["MDC_PACKAGED_BUILD"] = posture == "packaged" ? "true" : "false"
         }).Build()));
         services.AddProviderCredentialOwnershipPolicy();
-        services.DeclareMeridianDeploymentPosture(posture == "production"
-            ? MeridianDeploymentPosture.ProductionApi : MeridianDeploymentPosture.LocalWorkstation);
-        services.AddSingleton(sp => new WorkstationConfigStore(ConfigPath, sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
+        if (posture == "default")
+            services.AddSingleton(new WorkstationConfigStore(ConfigPath));
+        else
+        {
+            services.DeclareMeridianDeploymentPosture(posture == "production"
+                ? MeridianDeploymentPosture.ProductionApi : MeridianDeploymentPosture.LocalWorkstation);
+            services.AddSingleton(sp => new WorkstationConfigStore(ConfigPath, sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
+        }
         services.AddRateLimiter(options => options.AddPolicy(Meridian.Ui.Shared.Endpoints.UiEndpoints.MutationRateLimitPolicy,
             _ => RateLimitPartition.GetNoLimiter("config-credential-fixture")));
         var app = builder.Build();
