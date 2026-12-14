@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Exceptions;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
@@ -54,7 +55,7 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
     public override TimeSpan RateLimitWindow => RuntimeOptions?.Window ?? TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// Finnhub supports intraday bars and corporate actions (raw prices, not adjusted).
+    /// Finnhub supplies split-adjusted daily candles and raw intraday candles.
     /// Wide market coverage: US, UK, DE, CA, AU, HK, JP, CN.
     /// </summary>
     public override HistoricalDataCapabilities Capabilities { get; } = new()
@@ -67,9 +68,11 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
 
 
     /// <summary>
-    /// Supported candle resolutions.
+    /// Vendor candle resolutions. Use SupportedIntradayResolutions for the intraday API.
     /// </summary>
     public static IReadOnlyList<string> SupportedResolutions => ["1", "5", "15", "30", "60", "D", "W", "M"];
+
+    public static IReadOnlyList<string> SupportedIntradayResolutions => ["1", "5", "15", "30", "60"];
 
     public FinnhubHistoricalDataProvider(string? apiKey = null, HttpClient? httpClient = null, ILogger? log = null, BackfillProviderRuntimeOptions? runtimeOptions = null)
         : base(httpClient, log, runtimeOptions: runtimeOptions)
@@ -120,191 +123,224 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
         return adjustedBars.Select(b => b.ToHistoricalBar()).ToList();
     }
 
-    public override async Task<IReadOnlyList<AdjustedHistoricalBar>> GetAdjustedDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    public override async Task<IReadOnlyList<AdjustedHistoricalBar>> GetAdjustedDailyBarsAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    {
+        symbol = ValidateCandleRequest(symbol);
+        var end = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var start = from ?? (end.Year == 1 ? DateOnly.MinValue : end.AddYears(-1));
+        if (start > end)
+            throw new ArgumentException("Finnhub daily start must precede or equal the end.");
+
+        var first = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var last = new DateTimeOffset(end.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+        var candles = await ReadCandlesAsync(symbol, "D", first.ToUnixTimeSeconds(), last.ToUnixTimeSeconds(), ct)
+            .ConfigureAwait(false);
+
+        var days = new SortedDictionary<DateOnly, AdjustedHistoricalBar>();
+        foreach (var candle in candles)
+        {
+            ct.ThrowIfCancellationRequested();
+            var date = DateOnly.FromDateTime(candle.Timestamp.UtcDateTime);
+            if (date < start || date > end)
+                continue;
+
+            var bar = new AdjustedHistoricalBar(symbol, date, candle.Open, candle.High, candle.Low,
+                candle.Close, candle.Volume, Name, date.DayNumber, PriceBasis: DeclaredDailyPriceBasis);
+            if (!days.TryAdd(date, bar) && days[date] != bar)
+                throw InvalidCandles(symbol, "conflicting daily candles for one session");
+        }
+        if (candles.Count > 0 && days.Count == 0)
+            throw InvalidCandles(symbol, "no returned candle belongs to the requested window");
+        return days.Values.ToArray();
+    }
+
+    /// <summary>Finnhub supplies unadjusted prices at minute resolutions.</summary>
+    public HistoricalPriceBasis DeclaredIntradayPriceBasis => HistoricalPriceBasis.Raw;
+
+    public async Task<IReadOnlyList<IntradayBar>> GetIntradayBarsAsync(
+        string symbol, string resolution, DateTimeOffset? from, DateTimeOffset? to,
+        CancellationToken ct = default)
+        => (await AcquireIntradayAsync(symbol, resolution, from, to, ct).ConfigureAwait(false)).Bars;
+
+    /// <summary>Fetch each intersecting UTC month and return evidence only after every window validates.</summary>
+    public async Task<FinnhubIntradayAcquisition> AcquireIntradayAsync(
+        string symbol, string resolution, DateTimeOffset? from, DateTimeOffset? to,
+        CancellationToken ct = default)
+    {
+        symbol = ValidateCandleRequest(symbol);
+        resolution = NormalizeResolution(resolution);
+        if (!SupportedIntradayResolutions.Contains(resolution))
+            throw new ArgumentException("Expected a Finnhub minute resolution.", nameof(resolution));
+
+        var end = (to ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var start = from?.ToUniversalTime() ?? end.AddDays(-30);
+        if (start > end || (end.Year - start.Year) * 12 + end.Month - start.Month >= 12)
+            throw new ArgumentOutOfRangeException(nameof(from), "Supply ordered bounds spanning at most 12 UTC calendar months.");
+
+        var interval = ResolutionToInterval(resolution);
+        var windows = new List<FinnhubCandleWindow>();
+        var bars = new List<IntradayBar>();
+        // Unix-second endpoints are inclusive. Round the lower bound up, including before the epoch.
+        var cursor = start.ToUnixTimeSeconds();
+        if (DateTimeOffset.FromUnixTimeSeconds(cursor) < start)
+            cursor++;
+        var last = end.ToUnixTimeSeconds();
+        while (cursor <= last)
+        {
+            ct.ThrowIfCancellationRequested();
+            var first = DateTimeOffset.FromUnixTimeSeconds(cursor);
+            var until = first.Year == end.Year && first.Month == end.Month
+                ? last
+                : new DateTimeOffset(first.Year, first.Month, 1, 0, 0, 0, TimeSpan.Zero).AddMonths(1).ToUnixTimeSeconds() - 1;
+            try
+            {
+                var candles = await ReadCandlesAsync(symbol, resolution, cursor, until, ct).ConfigureAwait(false);
+                var before = bars.Count;
+                foreach (var candle in candles)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (candle.Timestamp < start || candle.Timestamp > end)
+                        continue;
+                    if (candle.Timestamp < first || candle.Timestamp.ToUnixTimeSeconds() > until)
+                        throw InvalidCandles(symbol, "candle belongs to another requested window");
+
+                    bars.Add(new IntradayBar(symbol, candle.Timestamp, interval, candle.Open, candle.High,
+                        candle.Low, candle.Close, candle.Volume, Name));
+                }
+                if (candles.Count > 0 && bars.Count == before)
+                    throw InvalidCandles(symbol, "no returned candle belongs to the requested window");
+
+                windows.Add(new(first, DateTimeOffset.FromUnixTimeSeconds(until), candles.Count == 0, bars.Count - before));
+            }
+            catch (MeridianException ex)
+            {
+                ex.Data["FailedWindowStartUtc"] = first;
+                ex.Data["ValidatedWindows"] = windows.ToArray();
+                throw;
+            }
+            cursor = until + 1;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        return new(symbol, interval, start, end, DeclaredIntradayPriceBasis, windows.AsReadOnly(), bars.AsReadOnly());
+    }
+
+    private string ValidateCandleRequest(string symbol)
     {
         ThrowIfDisposed();
         ValidateSymbol(symbol);
+        if (string.IsNullOrWhiteSpace(_apiKey))
+            throw new InvalidOperationException("Finnhub API key is required.");
+        return NormalizeSymbol(symbol);
+    }
 
-        if (string.IsNullOrEmpty(_apiKey))
-            throw new InvalidOperationException("Finnhub API key is required. Set FINNHUB_API_KEY environment variable.");
-
-        var normalizedSymbol = NormalizeSymbol(symbol);
-
-        // Convert dates to Unix timestamps
-        var fromDate = from ?? DateOnly.FromDateTime(DateTime.UtcNow.AddYears(-1));
-        var toDate = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
-
-        var fromUnix = new DateTimeOffset(fromDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).ToUnixTimeSeconds();
-        var toUnix = new DateTimeOffset(toDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero).ToUnixTimeSeconds();
-
-        // Use stock/candle endpoint with D (daily) resolution
-        var url = $"{BaseUrl}/stock/candle?symbol={normalizedSymbol}&resolution=D&from={fromUnix}&to={toUnix}&token={_apiKey}";
-
-        Log.Information("Requesting Finnhub daily history for {Symbol} ({From} to {To})", symbol, fromDate, toDate);
-
+    private async Task<IReadOnlyList<Candle>> ReadCandlesAsync(
+        string symbol, string resolution, long from, long to, CancellationToken ct)
+    {
+        // Authentication is already carried by X-Finnhub-Token. Keep credentials out of request URLs.
+        var url = FormattableString.Invariant($"{BaseUrl}/stock/candle?symbol={Uri.EscapeDataString(symbol)}&resolution={resolution}&from={from}&to={to}");
         try
         {
-            using var response = await ExecuteGetAsync(url, symbol, "history", ct).ConfigureAwait(false);
-
+            using var response = await ExecuteGetAsync(url, symbol, "candles", ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-            {
                 await HandleHttpResponseOrThrowAsync(response, symbol, "candles", ct).ConfigureAwait(false);
-            }
+            if (response.StatusCode != System.Net.HttpStatusCode.OK)
+                throw InvalidCandles(symbol, "unexpected HTTP status");
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var data = DeserializeResponse<FinnhubCandleResponse>(json, symbol);
-
-            if (data?.Status == "no_data" || data?.Close is null || data.Close.Length == 0)
-            {
-                Log.Warning("No data returned from Finnhub for {Symbol}", symbol);
-                return Array.Empty<AdjustedHistoricalBar>();
-            }
-
-            var bars = new List<AdjustedHistoricalBar>();
-            var timestamps = data.Timestamp ?? [];
-
-            for (int i = 0; i < timestamps.Length; i++)
-            {
-                var date = DateTimeOffset.FromUnixTimeSeconds(timestamps[i]).Date;
-                var sessionDate = DateOnly.FromDateTime(date);
-
-                // Skip if outside requested range
-                if (from.HasValue && sessionDate < from.Value)
-                    continue;
-                if (to.HasValue && sessionDate > to.Value)
-                    continue;
-
-                var open = GetDecimalValue(data.Open, i);
-                var high = GetDecimalValue(data.High, i);
-                var low = GetDecimalValue(data.Low, i);
-                var close = GetDecimalValue(data.Close, i);
-                var volume = GetLongValue(data.Volume, i);
-
-                // Validate OHLC using base class helper
-                if (!ValidateOhlc(open, high, low, close, symbol, sessionDate))
-                    continue;
-
-                bars.Add(new AdjustedHistoricalBar(
-                    Symbol: symbol.ToUpperInvariant(),
-                    SessionDate: sessionDate,
-                    Open: open,
-                    High: high,
-                    Low: low,
-                    Close: close,
-                    Volume: volume,
-                    Source: Name,
-                    SequenceNumber: sessionDate.DayNumber,
-                    // Daily stock candles are split-adjusted; no separate raw set is provided.
-                    AdjustedOpen: null,
-                    AdjustedHigh: null,
-                    AdjustedLow: null,
-                    AdjustedClose: null,
-                    AdjustedVolume: null,
-                    SplitFactor: null,
-                    DividendAmount: null,
-                    PriceBasis: HistoricalPriceBasis.SplitAdjusted
-                ));
-            }
-
-            Log.Information("Fetched {Count} bars for {Symbol} from Finnhub", bars.Count, symbol);
-            return bars.OrderBy(b => b.SessionDate).ToList();
+            return DecodeCandles(json, symbol, ct);
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            Log.Error(ex, "Failed to parse Finnhub response for {Symbol}", symbol);
-            throw new InvalidOperationException($"Failed to parse Finnhub data for {symbol}", ex);
+            throw InvalidCandles(symbol, "malformed JSON");
+        }
+        catch (HttpRequestException)
+        {
+            throw new DataProviderException("Finnhub candle transport failure.", Name, symbol);
         }
     }
 
-    /// <summary>
-    /// Get intraday bars for a symbol.
-    /// </summary>
-    public async Task<IReadOnlyList<IntradayBar>> GetIntradayBarsAsync(
-        string symbol,
-        string resolution,
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        CancellationToken ct = default)
+    private DataProviderException InvalidCandles(string symbol, string reason) =>
+        new($"Invalid Finnhub candle response: {reason}.", Name, symbol);
+
+    private sealed record Candle(DateTimeOffset Timestamp, decimal Open, decimal High, decimal Low, decimal Close, long Volume);
+
+    private IReadOnlyList<Candle> DecodeCandles(string json, string symbol, CancellationToken ct)
     {
-        ThrowIfDisposed();
-        ValidateSymbol(symbol);
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("error", out _)
+            || !root.TryGetProperty("s", out var status) || status.ValueKind != JsonValueKind.String
+            || status.GetString() is not ("ok" or "no_data"))
+            throw InvalidCandles(symbol, "missing or unexpected status");
 
-        if (string.IsNullOrEmpty(_apiKey))
-            throw new InvalidOperationException("Finnhub API key is required.");
-
-        var normalizedSymbol = NormalizeSymbol(symbol);
-        var normalizedResolution = NormalizeResolution(resolution);
-
-        // Convert dates to Unix timestamps
-        var fromUnix = (from ?? DateTimeOffset.UtcNow.AddDays(-30)).ToUnixTimeSeconds();
-        var toUnix = (to ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
-
-        var url = $"{BaseUrl}/stock/candle?symbol={normalizedSymbol}&resolution={normalizedResolution}&from={fromUnix}&to={toUnix}&token={_apiKey}";
-
-        Log.Information("Requesting Finnhub {Resolution} bars for {Symbol}", normalizedResolution, symbol);
-
-        try
+        var noData = status.GetString() == "no_data";
+        JsonElement Column(string key)
         {
-            using var response = await ExecuteGetAsync(url, symbol, "history", ct).ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                await HandleHttpResponseOrThrowAsync(response, symbol, "candles", ct).ConfigureAwait(false);
-            }
-
-            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var data = DeserializeResponse<FinnhubCandleResponse>(json, symbol);
-
-            if (data?.Status == "no_data" || data?.Close is null || data.Close.Length == 0)
-            {
-                return Array.Empty<IntradayBar>();
-            }
-
-            var bars = new List<IntradayBar>();
-            var timestamps = data.Timestamp ?? [];
-
-            for (int i = 0; i < timestamps.Length; i++)
-            {
-                var timestamp = DateTimeOffset.FromUnixTimeSeconds(timestamps[i]);
-                var sessionDate = DateOnly.FromDateTime(timestamp.Date);
-
-                // Skip if outside requested range
-                if (from.HasValue && timestamp < from.Value)
-                    continue;
-                if (to.HasValue && timestamp > to.Value)
-                    continue;
-
-                var open = GetDecimalValue(data.Open, i);
-                var high = GetDecimalValue(data.High, i);
-                var low = GetDecimalValue(data.Low, i);
-                var close = GetDecimalValue(data.Close, i);
-                var volume = GetLongValue(data.Volume, i);
-
-                if (!ValidateOhlc(open, high, low, close, symbol, sessionDate))
-                    continue;
-
-                bars.Add(new IntradayBar(
-                    Symbol: symbol.ToUpperInvariant(),
-                    Timestamp: timestamp,
-                    Interval: ResolutionToInterval(normalizedResolution),
-                    Open: open,
-                    High: high,
-                    Low: low,
-                    Close: close,
-                    Volume: volume,
-                    Source: Name
-                ));
-            }
-
-            Log.Information("Fetched {Count} {Resolution} bars for {Symbol} from Finnhub",
-                bars.Count, normalizedResolution, symbol);
-            return bars.OrderBy(b => b.Timestamp).ToList();
+            if (!root.TryGetProperty(key, out var column) && noData)
+                return default;
+            if (column.ValueKind != JsonValueKind.Array || (noData && column.GetArrayLength() != 0))
+                throw InvalidCandles(symbol, $"missing or inconsistent {key} array");
+            return column;
         }
-        catch (JsonException ex)
+
+        var times = Column("t");
+        var opens = Column("o");
+        var highs = Column("h");
+        var lows = Column("l");
+        var closes = Column("c");
+        var volumes = Column("v");
+        if (noData)
+            return [];
+
+        var count = times.GetArrayLength();
+        if (count == 0 || opens.GetArrayLength() != count || highs.GetArrayLength() != count
+            || lows.GetArrayLength() != count || closes.GetArrayLength() != count || volumes.GetArrayLength() != count)
+            throw InvalidCandles(symbol, "empty or unequal arrays");
+
+        var rows = new SortedDictionary<long, Candle>();
+        for (var i = 0; i < count; i++)
         {
-            Log.Error(ex, "Failed to parse Finnhub intraday response for {Symbol}", symbol);
-            throw new InvalidOperationException($"Failed to parse Finnhub intraday data for {symbol}", ex);
+            ct.ThrowIfCancellationRequested();
+            if (times[i].ValueKind != JsonValueKind.Number || !times[i].TryGetInt64(out var seconds)
+                || seconds < DateTimeOffset.MinValue.ToUnixTimeSeconds() || seconds > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+                throw InvalidCandles(symbol, "invalid Unix timestamp");
+
+            if (!TryPrice(opens[i], out var open) || !TryPrice(highs[i], out var high)
+                || !TryPrice(lows[i], out var low) || !TryPrice(closes[i], out var close)
+                || !IsValidOhlc(open, high, low, close) || low > Math.Min(open, close) || high < Math.Max(open, close))
+                throw InvalidCandles(symbol, "invalid OHLC");
+
+            if (!TryVolume(volumes[i], out var volume))
+                throw InvalidCandles(symbol, "volume must be a nonnegative whole count");
+
+            var candle = new Candle(DateTimeOffset.FromUnixTimeSeconds(seconds), open, high, low, close, volume);
+            if (!rows.TryAdd(seconds, candle) && rows[seconds] != candle)
+                throw InvalidCandles(symbol, "conflicting observations at the same timestamp");
         }
+        return rows.Values.ToArray();
+    }
+
+    private static bool TryPrice(JsonElement value, out decimal price)
+    {
+        price = 0;
+        return value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out price);
+    }
+
+    private static bool TryVolume(JsonElement value, out long volume)
+    {
+        volume = 0;
+        if (value.ValueKind != JsonValueKind.Number)
+            return false;
+        if (value.TryGetInt64(out volume))
+            return volume >= 0;
+
+        // Accept whole counts written as 42.0, without decimal rounding of tiny fractional tails.
+        var text = value.GetRawText().AsSpan();
+        var point = text.IndexOf('.');
+        return point > 0 && !text[(point + 1)..].ContainsAnyExcept('0')
+            && long.TryParse(text[..point], NumberStyles.None, CultureInfo.InvariantCulture, out volume);
     }
 
     /// <summary>
@@ -388,6 +424,7 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
 
     private static string NormalizeResolution(string resolution)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(resolution);
         return resolution.ToUpperInvariant() switch
         {
             "1MIN" or "1M" or "1" => "1",
@@ -395,9 +432,6 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
             "15MIN" or "15M" or "15" => "15",
             "30MIN" or "30M" or "30" => "30",
             "60MIN" or "60M" or "1H" or "60" => "60",
-            "DAILY" or "1D" or "D" => "D",
-            "WEEKLY" or "1W" or "W" => "W",
-            "MONTHLY" or "1MO" or "M" => "M",
             _ => resolution
         };
     }
@@ -411,55 +445,16 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
             "15" => "15min",
             "30" => "30min",
             "60" => "1hour",
-            "D" => "1day",
-            "W" => "1week",
-            "M" => "1month",
             _ => resolution
         };
     }
-
-    private static decimal GetDecimalValue(decimal[]? array, int index)
-    {
-        if (array is null || index >= array.Length)
-            return 0m;
-        return array[index];
-    }
-
-    private static long GetLongValue(decimal[]? array, int index)
-    {
-        if (array is null || index >= array.Length)
-            return 0;
-        return (long)array[index];
-    }
-
-
-
-    private sealed class FinnhubCandleResponse
-    {
-        [JsonPropertyName("c")]
-        public decimal[]? Close { get; set; }
-
-        [JsonPropertyName("h")]
-        public decimal[]? High { get; set; }
-
-        [JsonPropertyName("l")]
-        public decimal[]? Low { get; set; }
-
-        [JsonPropertyName("o")]
-        public decimal[]? Open { get; set; }
-
-        [JsonPropertyName("s")]
-        public string? Status { get; set; }
-
-        [JsonPropertyName("t")]
-        public long[]? Timestamp { get; set; }
-
-        [JsonPropertyName("v")]
-        public decimal[]? Volume { get; set; }
-    }
-
 }
 
+public sealed record FinnhubCandleWindow(DateTimeOffset FromUtc, DateTimeOffset ToUtc, bool NoData, int Retained);
+
+public sealed record FinnhubIntradayAcquisition(
+    string Symbol, string Interval, DateTimeOffset FromUtc, DateTimeOffset ToUtc, HistoricalPriceBasis PriceBasis,
+    IReadOnlyList<FinnhubCandleWindow> Windows, IReadOnlyList<IntradayBar> Bars);
 
 /// <summary>
 /// Finnhub earnings data.

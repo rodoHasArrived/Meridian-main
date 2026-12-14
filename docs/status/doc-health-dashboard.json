@@ -1,11 +1,11 @@
 {
-  "total_files": 1174,
-  "orphaned_count": 346,
-  "no_heading_count": 231,
+  "total_files": 1179,
+  "orphaned_count": 347,
+  "no_heading_count": 233,
   "stale_count": 0,
-  "todo_count": 300,
+  "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:9181f28981d950a4ac6cbbb04036d38f95f550e2e35068aa61ab08dc28f1b3ae",
+  "signal_digest": "sha256:ecacf02b06547b16181dd41abc63ba87cced515bf77515689048a3d2f5bd4236",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -308,6 +308,7 @@
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
+    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -372,6 +373,8 @@
     "benchmarks/results/20260521_182313/results/Meridian.Benchmarks.JsonSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_182521/results/Meridian.Benchmarks.JsonParsingBenchmarks-report-github.md",
     "benchmarks/results/latest-manual/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
+    "benchmarks/results/reconciliation-run-projection-2026-12-14/after-report-github.md",
+    "benchmarks/results/reconciliation-run-projection-2026-12-14/before-report-github.md",
     "benchmarks/results/short-run-short/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
     "benchmarks/results/short-run-short2/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
     "docs/testing/evidence/wal-checksum-2026-10-07/runs/hosted-final-head-failure-37673101515/bdn/results/Meridian.Benchmarks.PipelineBudgetBenchmarks-report-github.md",
@@ -1088,6 +1091,27 @@
     },
     {
       "path": "benchmarks/results/portfolio-reconstruction-2026-12-11/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/reconciliation-run-projection-2026-12-14/after-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/reconciliation-run-projection-2026-12-14/before-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/reconciliation-run-projection-2026-12-14/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2755,7 +2779,7 @@
     {
       "path": "docs/engineering/dead-code-inventory.md",
       "has_heading": true,
-      "todo_count": 8,
+      "todo_count": 3,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2859,6 +2883,13 @@
     },
     {
       "path": "docs/engineering/live-trading-engine.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/market-data-retention-review.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3125,6 +3156,13 @@
     },
     {
       "path": "docs/engineering/plans/ui-shared-decomposition-plan.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

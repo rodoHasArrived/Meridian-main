@@ -19,11 +19,11 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 | Metric | Value |
 | -------- | ------- |
-| Total documentation files | 1174 |
-| Orphaned files | 346 |
-| Files without headings | 231 |
+| Total documentation files | 1179 |
+| Orphaned files | 347 |
+| Files without headings | 233 |
 | Stale files (>90 days) | 0 |
-| TODO/FIXME markers | 300 |
+| TODO/FIXME markers | 295 |
 | **Health score** | **84/100** |
 
 Line counts (total, average and per file) change on every Markdown edit, so they are not
@@ -61,7 +61,7 @@ These files lack a Markdown heading, making them harder to navigate:
 - `Meridian Design System/components/accounting/FxRevaluationTable.prompt.md`
 - `Meridian Design System/components/accounting/IncomeSchedule.prompt.md`
 - `Meridian Design System/components/accounting/JournalEntryForm.prompt.md`
-- ... and 216 more
+- ... and 218 more
 
 ### Orphaned Documentation
 
@@ -87,7 +87,7 @@ These files are not linked from any other Markdown file in the repository:
 - `.agents/skills/meridian-simulated-user-panel/SKILL.md`
 - `.agents/skills/meridian-simulated-user-panel/agents/grader.md`
 - `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-01-welcome-onboarding-design-partner.md`
-- ... and 326 more
+- ... and 327 more
 
 ## Trend
 
@@ -95,7 +95,7 @@ These files are not linked from any other Markdown file in the repository:
 
 | Date | Score | Files | Orphans | Stale |
 | ------ | ------- | ------- | --------- | ------- |
-| 1970-01-01 | 84 | 1174 | 346 | 0 |
+| 1970-01-01 | 84 | 1179 | 347 | 0 |
 
 ---
 

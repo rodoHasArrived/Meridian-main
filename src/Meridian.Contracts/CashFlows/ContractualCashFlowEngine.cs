@@ -289,6 +289,46 @@ public static partial class ContractualCashFlowEngine
         catch (CalculationRefused ex) { throw new ArgumentException(ex.Message, ex); }
     }
 
+    /// <summary>
+    /// The stream's accrual periods from the same kernel and calendar resolution the walk uses, with
+    /// the walk's period identifiers. Callers that explain per-period requirements (such as the
+    /// reference-rate observations a floating stream needs) read these instead of regenerating dates.
+    /// Refusals surface as <see cref="ArgumentException"/>.
+    /// </summary>
+    public static IReadOnlyList<ContractualSchedulePeriodView> AccrualPeriods(ContractualCashFlowContract contract,
+        ContractualCashFlowStream stream, IBusinessDayCalendarSource? calendars = null)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(stream);
+        try
+        {
+            return BuildSchedule(contract, stream, ResolveCalendar(stream, calendars)).Periods
+                .Select(p => new ContractualSchedulePeriodView(
+                    FormattableString.Invariant($"{stream.StreamId}:{p.UnadjustedStart:yyyy-MM-dd}/{p.UnadjustedEnd:yyyy-MM-dd}"),
+                    p.AccrualStart, p.AccrualEnd, p.PaymentDate))
+                .ToArray();
+        }
+        catch (CalculationRefused ex) { throw new ArgumentException(ex.Message, ex); }
+    }
+
+    /// <summary>
+    /// Whether the forward curve the walk would select for <paramref name="index"/> (the pin keyed by
+    /// the index, otherwise a curve keyed by it) is present and covers <paramref name="date"/> without
+    /// extrapolation, under the same rules as the walk.
+    /// </summary>
+    internal static bool ForwardCurveCovers(IReadOnlyList<CashFlowCurveSnapshot> curves,
+        IReadOnlyList<CashFlowCurvePin>? pins, string index, DateOnly date)
+    {
+        var request = new ContractualCashFlowRequest(date, DateTimeOffset.MaxValue, CurvePins: pins);
+        CashFlowCurveSnapshot? curve;
+        try
+        { curve = FindCurve(curves, request, index, SecurityCurveKind.Forward); }
+        catch (InvalidOperationException) { return false; }
+        if (curve is null || curve.Version.Points.Count == 0)
+            return false;
+        return date >= curve.Version.AsOf && date <= curve.Version.Points.Max(p => p.Date);
+    }
+
     private static ScheduleSpec BuildScheduleSpec(ContractualCashFlowContract contract,
         ContractualCashFlowStream stream, IBusinessDayCalendar? calendar, bool requireResolvedCalendar)
     {
