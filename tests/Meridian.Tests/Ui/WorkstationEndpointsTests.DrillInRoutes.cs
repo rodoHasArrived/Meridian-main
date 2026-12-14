@@ -965,7 +965,7 @@ public sealed partial class WorkstationEndpointsTests
             ReconciledRequests.Add((runId, request));
             return Task.FromResult<StatementRunDto?>(
                 string.Equals(runId, StatementRun.RunId, StringComparison.OrdinalIgnoreCase)
-                    ? BuildRunDto(runId, StatementRunStatus.ReviewRequired)
+                    ? BuildRunDto(runId, StatementRunStatus.ReviewRequired) with { MatchingPreview = new(2, 1, true) }
                     : null);
         }
 
