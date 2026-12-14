@@ -1,8 +1,8 @@
 // Shared workstation shell geometry: the budget the browser shell has to meet, the routine target
 // it aims for, the viewports and standard routes it is measured on, and pure helpers that turn a
-// measurement into issue lines. Plain ESM with no imports so Node scripts
-// (scripts/dev/capture-web-screenshots.mjs, scripts/smoke-workstation.mjs) and vitest
-// (src/test/shell-fixtures.ts) share one copy. Types are in shell-geometry.d.mts.
+// measurement into issue lines. Plain ESM with no imports so the Node scripts
+// (scripts/dev/capture-web-screenshots.mjs, scripts/smoke-workstation.mjs) share one copy.
+// Unit tests: scripts/shell-geometry.test.mjs (run by npm run test:tooling).
 
 /** The laptop viewport the routine shell target is calibrated for. */
 export const SHELL_GEOMETRY_TARGET_VIEWPORT = Object.freeze({ width: 1366, height: 768 });

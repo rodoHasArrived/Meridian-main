@@ -1063,8 +1063,8 @@ Rendering (UX Phase F):
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
 - The screenshot harness and `scripts/smoke-workstation.mjs` measure shell geometry (masthead
   height, `#workbench-content` top, workbench scroll-region top and document horizontal overflow)
-  against the shared budget in `scripts/shell-geometry.mjs` (re-exported for tests by
-  `src/test/shell-fixtures.ts`). The budget is report-only until it has been calibrated against a
+  against the shared budget in `scripts/shell-geometry.mjs` (unit tests in
+  `scripts/shell-geometry.test.mjs`). The budget is report-only until it has been calibrated against a
   browser run (`SHELL_GEOMETRY_BUDGET_ENFORCED`): breaches are recorded in the manifests as
   `budgetBreaches`. Once enforced, a breach is the `shell-geometry` capture issue kind and fails
   the smoke (the smoke can opt in early with `--enforce-shell-geometry`). Misses against the
