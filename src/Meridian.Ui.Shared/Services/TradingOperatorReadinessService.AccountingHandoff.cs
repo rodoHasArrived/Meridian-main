@@ -14,6 +14,7 @@ public sealed partial class TradingOperatorReadinessService
     /// </summary>
     private async Task<TradingAccountingHandoffReadinessDto?> ResolveAccountingHandoffAsync(
         ICollection<OperatorWorkItemDto> workItems,
+        bool workstationRead,
         CancellationToken ct)
     {
         var source = Resolve<ITradeFillAccountingHandoffStatusSource>();
@@ -21,6 +22,12 @@ public sealed partial class TradingOperatorReadinessService
             return null;
 
         var status = await source.GetStatusAsync(ct).ConfigureAwait(false);
+        // The host backlog carries no account identity. Both the detail and the issue list can
+        // identify a fill, so publish only the host status and counts to the workstation.
+        var detail = workstationRead
+            ? $"Host fill posting status: {status.State}. Account-specific details unavailable."
+            : status.Detail;
+        var postingScope = workstationRead ? null : status.PostingScope;
         var (label, tone) = status.State switch
         {
             TradeFillAccountingHandoffState.NotConnected => ("Accounting not connected", (OperatorWorkItemToneDto?)OperatorWorkItemToneDto.Info),
@@ -35,20 +42,20 @@ public sealed partial class TradingOperatorReadinessService
                 workItems,
                 OperatorWorkItemKindDto.ExecutionControl,
                 label,
-                status.Detail,
+                detail,
                 workItemTone,
                 workItemId: $"accounting-handoff-{status.State.ToString().ToLowerInvariant()}",
-                scope: status.PostingScope);
+                scope: postingScope);
         }
 
         return new TradingAccountingHandoffReadinessDto(
             status.State.ToString(),
-            status.Detail,
-            status.PostingScope,
+            detail,
+            postingScope,
             status.PendingPostingCount,
             status.FailedPostingCount,
             status.RetainedHandoffFailureCount,
-            status.Issues
+            workstationRead ? [] : status.Issues
                 .Take(MaximumAccountingHandoffIssues)
                 .Select(static issue => new TradingAccountingHandoffIssueDto(
                     issue.FillId,

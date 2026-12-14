@@ -93,18 +93,18 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
         var paperService = Resolve<PaperSessionPersistenceService>();
         if (paperService is not null)
-        {
             await paperService.InitialiseAsync(ct).ConfigureAwait(false);
-        }
 
         var auditEntries = await ResolveAuditEntriesAsync(ct).ConfigureAwait(false);
-        var latestRun = await ResolveLatestRunAsync(scope, ct).ConfigureAwait(false);
-        var promotionRecords = await ResolvePromotionRecordsAsync(scope, ct).ConfigureAwait(false);
-        var promotion = BuildPromotion(latestRun, promotionRecords);
-        var paperReadiness = BuildPaperSessionReadiness(paperService, authorizedPaperAccountId, latestRun, auditEntries, workItems);
+        var latestRun = await ResolveLatestRunAsync(scope, fundAccountId, ct).ConfigureAwait(false);
+        var promotion = scope is not null && latestRun is null ? null
+            : BuildPromotion(latestRun, await ResolvePromotionRecordsAsync(scope, ct).ConfigureAwait(false));
+        var paperReadiness = BuildPaperSessionReadiness(paperService, authorizedPaperAccountId, scope is not null, latestRun, auditEntries, workItems);
         var sessions = paperReadiness.Sessions;
         var activeSession = paperReadiness.ActiveSession;
         var replay = paperReadiness.Replay;
+        if (scope is not null)
+            auditEntries = ExecutionAuditPublicProjection.ForReadiness(auditEntries, replay?.VerificationAuditId);
 
         if (auditEntries.Count == 0)
         {
@@ -133,7 +133,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         AddBrokerageSyncWorkItem(workItems, brokerageStatus);
         AddExecutionReconciliationWorkItem(workItems, executionReconciliation);
         AddSecurityMasterCoverageWorkItem(workItems, latestRun);
-        var accountingHandoff = await ResolveAccountingHandoffAsync(workItems, ct).ConfigureAwait(false);
+        var accountingHandoff = await ResolveAccountingHandoffAsync(workItems, scope is not null, ct).ConfigureAwait(false);
 
         var acceptanceGates = BuildAcceptanceGates(
             activeSession,
@@ -612,17 +612,18 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
     private static PaperSessionReadiness BuildPaperSessionReadiness(
         PaperSessionPersistenceService? paperService,
         Guid? authorizedPaperAccountId,
+        bool workstationRead,
         StrategyRunDetail? latestRun,
         IReadOnlyList<ExecutionAuditEntry> auditEntries,
         ICollection<OperatorWorkItemDto> workItems)
     {
         var sessionSummaries = paperService?.GetSessions() ?? [];
         var sessions = sessionSummaries
-            .Where(summary => summary.FundAccountId is null || summary.FundAccountId == authorizedPaperAccountId)
+            .Where(summary => summary.FundAccountId == authorizedPaperAccountId || !workstationRead && summary.FundAccountId is null)
             .Select(summary => MapSession(summary, paperService?.GetSession(summary.SessionId)))
             .ToArray();
         var activeSession = SelectActiveSession(sessions, latestRun);
-        var replay = BuildReplay(activeSession?.SessionId, auditEntries);
+        var replay = workstationRead && activeSession is null ? null : BuildReplay(activeSession?.SessionId, auditEntries);
         if (activeSession is not null && replay is not null)
         {
             var drift = ReplayDriftDetector.Assess(
@@ -907,13 +908,12 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
     private async Task<StrategyRunDetail?> ResolveLatestRunAsync(
         StrategyRunReadScope? scope,
+        Guid? fundAccountId,
         CancellationToken ct)
     {
         var readService = Resolve<StrategyRunReadService>();
         if (readService is null)
-        {
             return null;
-        }
 
         var runs = scope is null
             ? await readService.GetRunsAsync(ct: ct).ConfigureAwait(false)
@@ -923,9 +923,10 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
                     scope: scope,
                     ct: ct)
                 .ConfigureAwait(false);
-        var latest = scope is null
-            ? runs.FirstOrDefault()
-            : FindScopedCoveredCallPaperTarget(runs) ?? runs.FirstOrDefault();
+        // The workstation never substitutes tenant-wide run history for the selected account.
+        if (scope is not null)
+            runs = runs.Where(run => run.FundAccountId == fundAccountId).ToArray();
+        var latest = scope is null ? runs.FirstOrDefault() : FindScopedCoveredCallPaperTarget(runs) ?? runs.FirstOrDefault();
         if (latest is null)
         {
             return null;

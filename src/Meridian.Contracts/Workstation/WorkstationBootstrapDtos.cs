@@ -476,6 +476,14 @@ public sealed record WorkstationTradingPayload(
     /// A missing flag on a legacy payload does not establish availability.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? PositionsAvailable { get; init; }
+
+    /// <summary>True only if the order manager supplied a readable order and fill population.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OrdersAvailable { get; init; }
+
+    /// <summary>Authorized account filter applied to each available population. Absent on unscoped reads.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? FundAccountId { get; init; }
 }
 
 // ---------------------------------------------------------------------------

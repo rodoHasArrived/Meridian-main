@@ -89,6 +89,14 @@ public sealed class TradingOperatorReadinessServiceTests
             .ContainSingle(item => item.WorkItemId == "accounting-handoff-degraded")
             .Which.Tone.Should().Be(OperatorWorkItemToneDto.Warning);
         readiness.Warnings.Should().Contain(status.Detail);
+
+        var scoped = await service.GetAsync(Guid.NewGuid(), new Meridian.Strategies.Services.StrategyRunReadScope("tenant", "company"));
+        scoped.AccountingHandoff!.Issues.Should().BeEmpty();
+        scoped.AccountingHandoff.FailedPostingCount.Should().Be(1);
+        scoped.AccountingHandoff.PostingScope.Should().BeNull();
+        scoped.Warnings.Should().NotContain(status.Detail);
+        scoped.WorkItems.Should().Contain(item => item.WorkItemId == "accounting-handoff-degraded" &&
+            item.Detail.Contains("Host fill posting status"));
     }
 
     [Fact]
