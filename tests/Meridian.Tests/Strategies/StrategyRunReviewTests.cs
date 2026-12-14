@@ -346,6 +346,29 @@ public sealed class StrategyRunReviewTests : IDisposable
         Directory.Exists(Path.Combine(_root, "strategies", "run-reviews")).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("\"runId\":\"paper-1\"", "\"runId\":\"paper-9\"")]
+    [InlineData("\"tenantId\":\"tenant-a\"", "\"tenantId\":\"tenant-z\"")]
+    [InlineData("\"companyId\":\"company-a\"", "\"companyId\":\"company-z\"")]
+    public async Task RecordWhoseRunOrScopeWasAltered_StillHolds_BecauseItCannotBeAssignedElsewhere(string from, string to)
+    {
+        // The record stays readable JSON and now names another run or tenant. Filtering on those
+        // fields first would drop it and lift the hold on the run it was recorded for.
+        var service = Service(WithinRangePaper(), Backtest());
+        await service.RecordAsync("paper-1",
+            new RecordStrategyRunReviewRequest(Tokens.ConclusionDoNotProceed, "No."), "reviewer-1", Scope);
+        var path = Path.Combine(_root, "strategies", "run-reviews", "run-reviews.jsonl");
+        var stored = File.ReadAllText(path);
+        stored.Should().Contain(from);
+        File.WriteAllText(path, stored.Replace(from, to));
+
+        (await service.GetLivePromotionHoldAsync(_runs["paper-1"], Scope)).Should().Contain("no longer match their identifier");
+        var history = await service.GetAsync("paper-1", Scope);
+        history!.HoldsLivePromotion.Should().BeTrue();
+        history.UnreadableRecordCount.Should().Be(1);
+        history.Reviews.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task KeepObserving_AfterAnAdverseReview_DoesNotLiftTheHold()
     {

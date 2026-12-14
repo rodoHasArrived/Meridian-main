@@ -217,8 +217,10 @@ public sealed class StrategyRunReviewService(
                     measure.Code, measure.Label, measure.Unit, measure.Research, measure.Observed, measure.Reading)).ToArray(),
                 acknowledged,
                 fingerprint);
-            return new StoredStrategyRunReview(Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.TenantId), Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.CompanyId),
-                review with { ReviewId = ComputeReviewId(review) });
+            var tenantId = Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.TenantId);
+            var companyId = Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.CompanyId);
+            return new StoredStrategyRunReview(tenantId, companyId,
+                review with { ReviewId = ComputeReviewId(review, tenantId, companyId) });
         }, ct).ConfigureAwait(false);
 
         if (stored is null)
@@ -240,7 +242,7 @@ public sealed class StrategyRunReviewService(
         var wanted = runIds.ToHashSet(StringComparer.Ordinal);
         // The store returns reviews in the order recorded, so the last of a group is the latest.
         return (await store.LoadAsync(ct).ConfigureAwait(false)).Reviews
-            .Where(stored => wanted.Contains(stored.Review.RunId) && InScope(stored, scope) && IsIntact(stored.Review))
+            .Where(stored => wanted.Contains(stored.Review.RunId) && InScope(stored, scope) && IsIntact(stored))
             .GroupBy(static stored => stored.Review.RunId, StringComparer.Ordinal)
             .Select(static group => group.Last().Review)
             .ToArray();
@@ -300,27 +302,38 @@ public sealed class StrategyRunReviewService(
     public static string BuildEvidenceReference(string reviewId) =>
         $"PAPER_VALIDATION_REVIEWED:{Tokens.EvidenceReferencePrefix}{reviewId}";
 
-    /// <summary>Whether a review's identifier still matches the content retained with it.</summary>
-    public static bool IsIntact(StrategyRunReviewDto review) =>
-        review is { Measures: not null, AcknowledgedMeasures: not null, Fingerprint: not null, Conclusion: not null } &&
+    /// <summary>
+    /// Whether a stored review's identifier still matches everything retained with it: its content,
+    /// the run it names, and the tenant and company it was recorded in.
+    /// </summary>
+    public static bool IsIntact(StoredStrategyRunReview stored) =>
+        stored?.Review is { Measures: not null, AcknowledgedMeasures: not null, Fingerprint: not null, Conclusion: not null } review &&
         review.Measures.All(static measure => measure is not null) &&
-        string.Equals(review.ReviewId, ComputeReviewId(review), StringComparison.Ordinal);
+        string.Equals(
+            review.ReviewId,
+            ComputeReviewId(review, Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(stored.TenantId), Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(stored.CompanyId)),
+            StringComparison.Ordinal);
 
-    /// <param name="Intact">Reviews of the run whose content matches their identifier, in the order recorded.</param>
-    /// <param name="Damaged">Stored records of the run whose content no longer matches their identifier.</param>
+    /// <param name="Intact">Reviews of the run whose record matches its identifier, in the order recorded.</param>
+    /// <param name="Damaged">
+    /// Stored records, of any run, that no longer match their identifier. The run, tenant and
+    /// company such a record names are part of what cannot be trusted, so it is not assigned to a
+    /// run: it might be a review of this one.
+    /// </param>
     /// <param name="UnreadableLines">Lines of the store that could not be read at all, for any run.</param>
     private sealed record RunReviews(IReadOnlyList<StrategyRunReviewDto> Intact, int Damaged, int UnreadableLines);
 
     private async Task<RunReviews> LoadRunAsync(string runId, StrategyRunReadScope? scope, CancellationToken ct)
     {
         var load = await store.LoadAsync(ct).ConfigureAwait(false);
-        var ofRun = load.Reviews
+        // Integrity is checked before a record's run or scope is read, never after filtering on them.
+        var intact = load.Reviews.Where(IsIntact).ToArray();
+        var ofRun = intact
             .Where(stored => string.Equals(stored.Review.RunId, runId, StringComparison.Ordinal) &&
                 (scope is null || InScope(stored, scope)))
             .Select(static stored => stored.Review)
             .ToArray();
-        var intact = ofRun.Where(IsIntact).ToArray();
-        return new RunReviews(intact, ofRun.Length - intact.Length, load.UnreadableLines);
+        return new RunReviews(ofRun, load.Reviews.Count - intact.Length, load.UnreadableLines);
     }
 
     /// <summary>
@@ -332,7 +345,7 @@ public sealed class StrategyRunReviewService(
         if (loaded.Damaged > 0)
         {
             return string.Create(CultureInfo.InvariantCulture,
-                $"{loaded.Damaged} retained review record(s) of run {run.RunId} no longer match their identifier. Restore the review store before promoting the run.");
+                $"{loaded.Damaged} retained review record(s) no longer match their identifier, so the run and tenant they name cannot be trusted and a review of run {run.RunId} cannot be ruled out. Restore the review store before promoting the run.");
         }
 
         return loaded.UnreadableLines > 0
@@ -470,9 +483,11 @@ public sealed class StrategyRunReviewService(
         return Hash(text);
     }
 
-    private static string ComputeReviewId(StrategyRunReviewDto review)
+    private static string ComputeReviewId(StrategyRunReviewDto review, string? tenantId, string? companyId)
     {
         var text = new StringBuilder("run-review/1\n");
+        Append(text, tenantId);
+        Append(text, companyId);
         Append(text, review.Fingerprint);
         Append(text, review.RunId);
         Append(text, review.Sequence.ToString(CultureInfo.InvariantCulture));
