@@ -16,6 +16,63 @@ namespace Meridian.Tests.Ui;
 
 public sealed class TradingOperatorReadinessServiceTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetAsync_ScopedReadinessRetainsBlockWithoutHostDrawdownFigures(bool selectAccount)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var portfolio = Substitute.For<Meridian.Execution.Models.IPortfolioState>();
+            portfolio.PortfolioValue.Returns(50000m);
+            portfolio.RealisedPnl.Returns(-50000m);
+            portfolio.Positions.Returns(new Dictionary<string, IPosition>());
+            using var provider = new ServiceCollection()
+                .AddSingleton(portfolio)
+                .AddSingleton(services => new RiskRuleRuntimeService(services,
+                    NullLogger<RiskRuleRuntimeService>.Instance,
+                    new RiskRuleRuntimeOptions(Path.Combine(directory.FullName, "rules.json"))))
+                .BuildServiceProvider();
+            var service = new TradingOperatorReadinessService(provider, NullLogger<TradingOperatorReadinessService>.Instance);
+            var host = await service.GetAsync();
+            host.AcceptanceGates.Single(g => g.GateId == "risk-rules").Detail.Should().Contain("Peak equity 100000.00");
+
+            var scoped = await service.GetAsync(selectAccount ? Guid.NewGuid() : null,
+                new Meridian.Strategies.Services.StrategyRunReadScope("tenant", "company"));
+            var gate = scoped.AcceptanceGates.Single(g => g.GateId == "risk-rules");
+            gate.Status.Should().Be(TradingAcceptanceGateStatusDto.Blocked);
+            gate.Detail.Should().Be("DrawdownCircuitBreaker: Host risk rule status: Constrained.");
+            scoped.WorkItems.Should().Contain(item => item.Detail == "Host risk rule status: Constrained.");
+            scoped.WorkItems.Should().NotContain(item => item.Detail.Contains("Peak equity"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GetAsync_HiddenUnexplainedOrderPreventsReadyWithoutDisclosingOrder()
+    {
+        await using var auditTrail = CreateAuditTrail(nameof(GetAsync_HiddenUnexplainedOrderPreventsReadyWithoutDisclosingOrder));
+        using var provider = new ServiceCollection().AddSingleton(auditTrail).BuildServiceProvider();
+        var service = new TradingOperatorReadinessService(provider, NullLogger<TradingOperatorReadinessService>.Instance);
+        var scope = new Meridian.Strategies.Services.StrategyRunReadScope("tenant", "company");
+        var account = Guid.NewGuid();
+        await auditTrail.RecordAsync("Control", "LimitChanged", "Accepted", actor: "ops", scope: "host", reason: "review");
+        var before = await service.GetAsync(account, scope);
+        before.AcceptanceGates.Single(g => g.GateId == "audit-controls").Status.Should().Be(TradingAcceptanceGateStatusDto.Ready);
+
+        var hidden = await auditTrail.RecordAsync("Order", "OrderRejected", "Rejected", orderId: "other-private-order");
+        var readiness = await service.GetAsync(account, scope);
+        var gate = readiness.AcceptanceGates.Single(g => g.GateId == "audit-controls");
+        gate.Status.Should().Be(TradingAcceptanceGateStatusDto.ReviewRequired);
+        gate.AuditReference.Should().BeNull();
+        readiness.Controls.RecentEvidence.Should().ContainSingle().Which.Action.Should().Be("LimitChanged");
+        readiness.WorkItems.Should().NotContain(item => item.AuditReference == hidden.AuditId);
+    }
+
     [Fact]
     public async Task GetAsync_WithoutHandoffStatusSource_LeavesAccountingHandoffUnset()
     {
@@ -89,6 +146,14 @@ public sealed class TradingOperatorReadinessServiceTests
             .ContainSingle(item => item.WorkItemId == "accounting-handoff-degraded")
             .Which.Tone.Should().Be(OperatorWorkItemToneDto.Warning);
         readiness.Warnings.Should().Contain(status.Detail);
+
+        var scoped = await service.GetAsync(Guid.NewGuid(), new Meridian.Strategies.Services.StrategyRunReadScope("tenant", "company"));
+        scoped.AccountingHandoff!.Issues.Should().BeEmpty();
+        scoped.AccountingHandoff.FailedPostingCount.Should().Be(1);
+        scoped.AccountingHandoff.PostingScope.Should().BeNull();
+        scoped.Warnings.Should().NotContain(status.Detail);
+        scoped.WorkItems.Should().Contain(item => item.WorkItemId == "accounting-handoff-degraded" &&
+            item.Detail.Contains("Host fill posting status"));
     }
 
     [Fact]
