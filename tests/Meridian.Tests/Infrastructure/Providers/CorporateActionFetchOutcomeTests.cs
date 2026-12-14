@@ -202,7 +202,7 @@ public sealed class CorporateActionFetchOutcomeTests
                 || request.RequestUri.AbsolutePath.EndsWith("splits", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
                 : Json(providerId == "finnhub"
-                    ? "[{\"date\":\"2024-01-03\",\"amount\":0.24,\"currency\":\"USD\"}]"
+                    ? "[{\"symbol\":\"AAPL\",\"date\":\"2024-01-03\",\"amount\":0.24,\"currency\":\"USD\"}]"
                     : "{\"dividends\":[{\"ex_date\":\"2024-01-03\",\"amount\":0.24}]}"));
 
         var result = await CreateProvider(providerId, handler).FetchWithOutcomeAsync("AAPL", Guid.NewGuid());
