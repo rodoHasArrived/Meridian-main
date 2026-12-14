@@ -80,3 +80,5 @@ and retained fund/book/period scope; names, symbols, and general navigation link
 - Are browser and WPF surfaces using shared identifiers, status definitions, read models, and endpoint contracts?
 - Are strategy versions, order intents, broker observations, and financial posting authority distinct and joined by exact evidence identities?
 - Does any model-generated suggestion remain a reviewed draft, while approved deterministic execution preserves its separate authority and control gates?
+
+For hypothetical comparisons see [offline economic scenarios](../../operators/economic-scenarios.md). Keep supplied evidence distinct from observed transactions and governed authority.
