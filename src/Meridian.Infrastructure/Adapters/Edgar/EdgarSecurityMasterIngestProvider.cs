@@ -138,6 +138,10 @@ public sealed class EdgarSecurityMasterIngestProvider : IDisposable
 
             return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "EDGAR HTTP request to {Url} failed", url);

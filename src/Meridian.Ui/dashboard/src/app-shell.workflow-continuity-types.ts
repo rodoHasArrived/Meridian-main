@@ -112,6 +112,9 @@ export interface AppShellWorkflowContinuityDisclosureState {
 
 export interface AppShellOperatorFocusItem {
   id: string;
+  /** Resolved against the complete scoped timeline, before limiting the recent-events list. */
+  proof?: AppShellEvidenceTimelineItem | null;
+  signoffStatus?: string | null;
   label: string;
   detail: string;
   route: string;

@@ -1,7 +1,8 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { postJsonDocument } from "@/lib/api/http-client";
 import type {
-  AssetLiabilityAnalysisRequest, AssetLiabilityAnalysisResult, AssetLiabilityRunComparison, AssetLiabilityRunSummary
+  AssetLiabilityAnalysisRequest, AssetLiabilityAnalysisResult, AssetLiabilityDedicationRequest, AssetLiabilityDedicationResult,
+  AssetLiabilityDedicationRunSummary, AssetLiabilityRunComparison, AssetLiabilityRunSummary
 } from "@/types/asset-liability.types";
 
 const almPath = (bookId: string, accountId: string) =>
@@ -35,4 +36,18 @@ export function loadAccountAssetLiabilityRun(bookId: string, accountId: string, 
 }
 export function compareAccountAssetLiabilityRuns(bookId: string, accountId: string, runId: string, otherRunId: string, options: ApiRequestOptions = {}) {
   return apiGetJson<AssetLiabilityRunComparison>(`${almPath(bookId, accountId)}/${encodeURIComponent(runId)}/compare/${encodeURIComponent(otherRunId)}`, { ...options, allowDevelopmentFallback: false });
+}
+
+const dedicationPath = (bookId: string, accountId: string) =>
+  `/api/ledger/books/${encodeURIComponent(bookId)}/accounts/${encodeURIComponent(accountId)}/asset-liability-dedication`;
+
+/** Solves and retains a dedicated funding proposal. The proposal is analytical and never becomes an order. */
+export function proposeAccountDedication(bookId: string, accountId: string, request: AssetLiabilityDedicationRequest, options: ApiRequestOptions = {}) {
+  return apiPostJson<AssetLiabilityDedicationResult>(dedicationPath(bookId, accountId), request, { ...options, allowDevelopmentFallback: false });
+}
+export function listAccountDedications(bookId: string, accountId: string, options: ApiRequestOptions = {}) {
+  return apiGetJson<AssetLiabilityDedicationRunSummary[]>(dedicationPath(bookId, accountId), { ...options, allowDevelopmentFallback: false });
+}
+export function loadAccountDedication(bookId: string, accountId: string, runId: string, options: ApiRequestOptions = {}) {
+  return apiGetJson<{ request: AssetLiabilityDedicationRequest; result: AssetLiabilityDedicationResult }>(`${dedicationPath(bookId, accountId)}/${encodeURIComponent(runId)}`, { ...options, allowDevelopmentFallback: false });
 }

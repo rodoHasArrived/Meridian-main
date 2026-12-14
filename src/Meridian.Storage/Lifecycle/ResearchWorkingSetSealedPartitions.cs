@@ -71,11 +71,15 @@ public sealed class ResearchWorkingSetSealedPartitions
 
     private string Fingerprint()
     {
-        if (!Directory.Exists(_directory))
+        // A cached empty listing must not hide invalid evidence that appeared since the last read.
+        if (!LifecycleEvidencePath.Exists(Path.GetDirectoryName(_directory)!, directory: true) ||
+            !LifecycleEvidencePath.Exists(_directory, directory: true))
             return string.Empty;
         return string.Join('\n', new DirectoryInfo(_directory)
-            .EnumerateFiles("*.json")
+            .EnumerateFileSystemInfos("*.json")
             .OrderBy(static file => file.Name, StringComparer.Ordinal)
-            .Select(static file => $"{file.Name}|{file.Length}|{file.LastWriteTimeUtc.Ticks}"));
+            .Select(static entry => entry is FileInfo file && (entry.Attributes & FileAttributes.ReparsePoint) == 0
+                ? $"{file.Name}|{file.Length}|{file.LastWriteTimeUtc.Ticks}"
+                : $"{entry.Name}|invalid"));
     }
 }

@@ -19,6 +19,12 @@ import {
   type OperatorTriageEachAction, type OperatorTriageInboxState
 } from "@/components/meridian/use-operator-triage-inbox";
 
+// The selected account scopes broker evidence. The shared host also contributes
+// independently authorized reconciliation, discovery and workflow items.
+export function inboxScopeLabel(fundAccountId?: string | null): string {
+  return fundAccountId ? "Selected account and shared items" : "All authorized accounts";
+}
+
 export function OperatorTriageQueue({ fundAccountId, fallback, refreshKey = false }: {
   fundAccountId?: string | null;
   /** Shown until the inbox loads, or when it fails. Omit when the host page already lists its own work. */
@@ -55,7 +61,7 @@ export function OperatorTriageQueue({ fundAccountId, fallback, refreshKey = fals
     {error ? <OperatorTriageInboxError triage={triage} unaffectedText="The finance queue on this page is unaffected" /> : null}
     {!inbox ? (fallback ?? null) : <>
       <div className="flex flex-wrap items-center justify-between gap-2" role="group" aria-label="Inbox filters">
-        <p className="text-xs text-muted-foreground">{rows.length} of {pluralizeCount(inbox.items.length, "inbox item")} · {fundAccountId ? "Account filter applied" : "All authorized accounts"}</p>
+        <p className="text-xs text-muted-foreground">{rows.length} of {pluralizeCount(inbox.items.length, "inbox item")} · {inboxScopeLabel(fundAccountId)}</p>
         <OperatorTriageInboxActions />
       </div>
       <OperatorTriageNotices triage={triage} />

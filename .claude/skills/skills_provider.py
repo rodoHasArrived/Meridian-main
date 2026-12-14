@@ -199,7 +199,7 @@ mdc_code_review_skill = Skill(
         SkillResource(
             name="architecture",
             description=(
-                "Deep project context: solution layout (all 10 projects), "
+                "Deep project context: pointers to the maintained solution layout, "
                 "expanded dependency graph, provider/backfill architecture, "
                 "F# interop rules, testing conventions, and ADR quick-reference. "
                 "Read when you need more detail than the SKILL.md summary."

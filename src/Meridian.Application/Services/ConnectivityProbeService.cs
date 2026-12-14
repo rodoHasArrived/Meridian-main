@@ -104,7 +104,7 @@ public sealed class ConnectivityProbeService : IConnectivityProbeService, IDispo
             using var client = _httpClientFactory.CreateClient(HttpClientNames.ConnectivityTest);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(HttpTimeoutSeconds));
-            var response = await client.GetAsync(ConnectivityCheckUrl, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+            using var response = await client.GetAsync(ConnectivityCheckUrl, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                 .ConfigureAwait(false);
 
             // Success = 2xx status or 204 No Content

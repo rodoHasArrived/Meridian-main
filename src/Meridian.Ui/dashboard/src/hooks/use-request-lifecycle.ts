@@ -76,6 +76,8 @@ export interface SettleRequestOptions {
 }
 
 export interface FailRequestOptions extends SettleRequestOptions {
+  /** Disable automatic retries on a permanent or unauthorized read failure. */
+  retry?: boolean;
   fallback?: string;
 }
 
@@ -326,7 +328,7 @@ export function useRequestLifecycle({
     const failedAttempt = Math.max(1, attemptRef.current);
     const retryCount = failedAttempt - 1;
     // Advertise a retry delay only when a retry is actually scheduled below.
-    const willRetry = typeof onRetryRef.current === "function" && retryCount < maxRetries;
+    const willRetry = options.retry !== false && typeof onRetryRef.current === "function" && retryCount < maxRetries;
     const nextRetryDelayMs = willRetry
       ? Math.round(baseBackoffMs * Math.pow(backoffMultiplier, retryCount))
       : null;
