@@ -27,6 +27,8 @@ export type MarketDataDependencyCoverageStatus = "Complete" | "Unavailable";
 
 export interface MarketDataRetentionPolicyBasis {
   retentionDays: number;
+  /** Capacity receipts carry this limit and use zero for the inapplicable day count. */
+  maxTotalBytes?: number | null;
   authority: MarketDataRetentionPolicyAuthority;
   explanation: string;
 }

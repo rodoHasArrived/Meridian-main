@@ -1146,6 +1146,9 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         CancellationToken ct)
     {
         var retentionDays = options.OverrideRetentionDays ?? _storageOptions.RetentionDays ?? 365;
+        if (_retentionSweep is not null)
+            return _retentionSweep.RunAgeAsync(retentionDays, options, execution, ct);
+
         var cutoffDate = DateTime.UtcNow.AddDays(-retentionDays);
         var deletedFiles = 0;
         long bytesRecovered = 0;
@@ -1158,11 +1161,6 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
             .Where(f => MarketDataRetentionScope.IsEligible(_storageOptions.RootPath, f))
             .Select(f => new FileInfo(f))
             .Where(f => f.LastWriteTimeUtc < cutoffDate);
-
-        // With an assessor wired, disposal is guarded by preservation holds and retained
-        // dependencies, revalidated per file, and evidenced by receipts.
-        if (_dispositionAssessor is not null)
-            return RunGuardedRetentionEnforcementAsync(allFiles.ToList(), retentionDays, options, execution, ct);
 
         foreach (var file in allFiles)
         {
