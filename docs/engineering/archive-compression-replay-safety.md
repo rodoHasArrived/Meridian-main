@@ -81,7 +81,7 @@ Run the focused tests and the full repository gate:
 ```sh
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -c Release \
   -p:EnableWindowsTargeting=true \
-  --filter 'FullyQualifiedName~ArchiveCompressionCrashTests|FullyQualifiedName~FileMaintenanceServiceTests|FullyQualifiedName~JsonlReplayerTests|FullyQualifiedName~JsonlMarketDataStoreTests|FullyQualifiedName~MemoryMappedJsonlReaderTests|FullyQualifiedName~ScheduledArchiveMaintenanceServiceTests'
+  --filter 'FullyQualifiedName~ArchiveCompressionCrashTests|FullyQualifiedName~FileMaintenanceServiceTests|FullyQualifiedName~JsonlReplayerTests|FullyQualifiedName~JsonlMarketDataStore|FullyQualifiedName~MemoryMappedJsonlReaderTests|FullyQualifiedName~ScheduledArchiveMaintenanceServiceTests'
 bash scripts/ci.sh
 ```
 
