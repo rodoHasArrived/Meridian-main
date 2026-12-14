@@ -302,6 +302,28 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Group-level RequirePermission"):
             reference.collect(self.root, APP_SURFACE)
 
+    def test_nonempty_group_prefix_resolves_literal_routes_relative_to_the_group(self):
+        self.use_app_fixture(APP_ENDPOINTS
+                             .replace('endpoints.MapGroup("")', 'endpoints.MapGroup("/api/ledger/things")')
+                             .replace('group.MapGet(UiApiRoutes.LedgerThing,', 'group.MapGet("/{thingId:guid}",'))
+        routes = {item.name: item for item in reference.collect(self.root, APP_SURFACE)}
+        self.assertEqual(routes["GetThing"].route, "/api/ledger/things/{thingId}")
+
+    def test_filters_chained_onto_map_group_are_inherited_or_refused(self):
+        standalone = ('var group = endpoints.MapGroup("").WithTags("Things");\n'
+                      '        group.RequireWorkstationTenantScope();')
+        self.assertIn(standalone, APP_ENDPOINTS)
+        self.use_app_fixture(APP_ENDPOINTS.replace(
+            standalone, 'var group = endpoints.MapGroup("").WithTags("Things").RequireWorkstationTenantScope();'))
+        routes = {item.name: item for item in reference.collect(self.root, APP_SURFACE)}
+        self.assertEqual(routes["GetThing"].scopes, ("tenant", "company"))
+
+        self.use_app_fixture(APP_ENDPOINTS.replace(
+            standalone,
+            'var group = endpoints.MapGroup("").RequirePermission(UserPermission.ManageUsers).RequireWorkstationTenantScope();'))
+        with self.assertRaisesRegex(ValueError, "Group-level RequirePermission"):
+            reference.collect(self.root, APP_SURFACE)
+
     def test_repository_surfaces_document_posting_close_and_provider_acquisition(self):
         surfaces = {surface.key: surface for surface in reference.SURFACES}
         self.assertEqual(set(surfaces), {"reconciliation", "posting-close", "provider-acquisition"})

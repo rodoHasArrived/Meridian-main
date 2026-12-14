@@ -43,7 +43,9 @@ methods (including extension calls and local `MapGroup` builders), resolves `UiA
 constants (including composed ones), and records declared permissions, the built-in roles that
 satisfy them (from `RolePermissions.cs`), scope filters, the rate-limit policy, declared responses
 and refusal codes visible in source. A `Surface` can keep only routes under declared path
-prefixes; a prefix that matches no route fails the run. Add a `Surface` entry to extend it to
+prefixes; a prefix that matches no route fails the run, and so does a documented route on a
+group that declares a permission or rate limit at group level (inline or chained onto `MapGroup`),
+which the table does not model. Add a `Surface` entry to extend it to
 another API family, and register its marker pair under `hybrid_files` in
 `build/scripts/maintained-generation-outputs.json`. Source API pages
 are generator-owned; the HTTP renderer may change only its marked block. Handwritten API guidance

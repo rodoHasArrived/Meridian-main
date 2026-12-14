@@ -440,19 +440,28 @@ def _declared_statuses(chain) -> tuple[str, ...]:
     return tuple(dict.fromkeys(declared))
 
 
-def _resolve_route(argument, constants: dict[str, str], group_prefix: str) -> str:
+def _resolve_route(argument, constants: dict[str, str], group_prefix: str, builder_prefix: str = "") -> str:
+    """Compose a route. On a ``MapGroup("/prefix")`` builder, ASP.NET Core joins the group path
+    with whatever the route names, constant or literal; otherwise a relative literal resolves
+    against the registration's default group (``/api/workstation``)."""
     route = ""
     for index, token in enumerate(argument):
         if token.text == "UiApiRoutes" and index + 2 < len(argument):
             name = argument[index + 2].text
             if name not in constants:
                 raise ValueError(f"Unknown UiApiRoutes constant: {name}")
-            route += constants[name]
+            value = constants[name]
+            route += _join_paths(builder_prefix, value) if not route and builder_prefix else value
         elif token.kind == "string":
             value = _string_literal_value(token.text)
             if value is None:
                 raise ValueError(f"Unsupported route literal: {token.text}")
-            route += value if route or value.startswith("/api/") else group_prefix.rstrip("/") + "/" + value.lstrip("/")
+            if route:
+                route += value
+            elif builder_prefix:
+                route = _join_paths(builder_prefix, value)
+            else:
+                route = value if value.startswith("/api/") else _join_paths(group_prefix, value)
     if not route:
         raise ValueError("Route argument has neither a UiApiRoutes constant nor a literal")
     return re.sub(r"\{(\w+):[^}]+\}", r"{\1}", route)
@@ -477,7 +486,9 @@ def collect(root: Path, surface: Surface, group_prefix: str = "/api/workstation"
         # Route builders in scope: the parameter, plus locals declared as
         # ``var group = <builder>.MapGroup("prefix")``. Each carries its path prefix and the
         # scope filters applied to the whole group (``group.RequireWorkstationTenantScope()``).
-        builders: dict[str, tuple[str, tuple[str, ...]]] = {method.group_parameter: ("", ())}
+        # The third value names a group-level declaration the table cannot model; a route kept
+        # from such a builder fails the run.
+        builders: dict[str, tuple[str, tuple[str, ...], str]] = {method.group_parameter: ("", (), "")}
         index = method.body_start
         while index < method.body_end:
             token = tokens[index]
@@ -485,21 +496,26 @@ def collect(root: Path, surface: Surface, group_prefix: str = "/api/workstation"
             if (token.text == "var" and index + 6 < method.body_end and tokens[index + 2].text == "="
                     and tokens[index + 3].text in builders and tokens[index + 4].text == "."
                     and tokens[index + 5].text == "MapGroup" and tokens[index + 6].text == "(" and index + 6 in pairs):
-                parent_prefix, parent_scopes = builders[tokens[index + 3].text]
+                parent_prefix, parent_scopes, parent_unsupported = builders[tokens[index + 3].text]
                 argument = tokens[index + 7:pairs[index + 6]]
-                prefix = parent_prefix + _group_prefix(argument, constants)
-                builders[tokens[index + 1].text] = (prefix, parent_scopes)
-                index = pairs[index + 6] + 1
+                prefix = _join_paths(parent_prefix, _group_prefix(argument, constants))
+                # Filters chained onto the initializer apply to the whole group, exactly as
+                # standalone ``group.Require...()`` statements do.
+                scopes, unsupported = parent_scopes, parent_unsupported
+                cursor = pairs[index + 6] + 1
+                while cursor < method.body_end and tokens[cursor].text != ";":
+                    if (tokens[cursor].text == "." and cursor + 2 < len(tokens)
+                            and tokens[cursor + 2].text == "("):
+                        scopes, unsupported = _group_filter(
+                            tokens[cursor + 1].text, tokens[index + 1].text, method, scopes, unsupported)
+                    cursor = pairs[cursor] + 1 if tokens[cursor].text in {"(", "[", "{"} and cursor in pairs else cursor + 1
+                builders[tokens[index + 1].text] = (prefix, scopes, unsupported)
+                index = cursor
                 continue
             if (token.text in builders and token.text != method.group_parameter and following == "."
                     and index + 3 < len(tokens) and tokens[index + 3].text == "("):
-                applied = tokens[index + 2].text
-                if applied in SCOPE_FILTERS:
-                    prefix, scopes = builders[token.text]
-                    builders[token.text] = (prefix, tuple(dict.fromkeys(scopes + (SCOPE_FILTERS[applied],))))
-                elif applied in PERMISSION_DECLARATIONS or applied == "RequireRateLimiting":
-                    # Not modeled per route; refuse rather than render an incomplete permission column.
-                    raise ValueError(f"Group-level {applied} on {token.text} in {method.source} is not supported")
+                prefix, scopes, unsupported = builders[token.text]
+                builders[token.text] = (prefix, *_group_filter(tokens[index + 2].text, token.text, method, scopes, unsupported))
             # Nested mapping method that receives the same group, as ``MapX(group, ...)`` or as
             # the extension call ``group.MapX(...)``.
             if (token.text in methods and following == "(" and index + 1 in pairs
@@ -515,15 +531,15 @@ def collect(root: Path, surface: Surface, group_prefix: str = "/api/workstation"
                     continue
             if (token.text in METHODS and following == "(" and index + 1 in pairs and index >= 2
                     and tokens[index - 1].text == "." and tokens[index - 2].text in builders):
-                builder_prefix, builder_scopes = builders[tokens[index - 2].text]
-                route = _route(method, index, constants, roles, methods, group_prefix)
-                if builder_prefix:
-                    route.route = builder_prefix.rstrip("/") + "/" + route.route.lstrip("/")
+                builder_prefix, builder_scopes, builder_unsupported = builders[tokens[index - 2].text]
+                route = _route(method, index, constants, roles, methods, group_prefix, builder_prefix)
                 if builder_scopes:
                     route.scopes = tuple(dict.fromkeys(builder_scopes + route.scopes))
                 if not surface.route_prefixes or any(
                         route.route == prefix or route.route.startswith(prefix.rstrip("/") + "/")
                         for prefix in surface.route_prefixes):
+                    if builder_unsupported:
+                        raise ValueError(f"{builder_unsupported}; cannot document {route.method} {route.route}")
                     result.append(route)
                 index = pairs[index + 1] + 1
                 continue
@@ -542,12 +558,12 @@ def collect(root: Path, surface: Surface, group_prefix: str = "/api/workstation"
     return result
 
 
-def _route(method: _Method, index: int, constants, roles, methods, group_prefix) -> RouteAuthorization:
+def _route(method: _Method, index: int, constants, roles, methods, group_prefix, builder_prefix: str = "") -> RouteAuthorization:
     tokens, pairs = method.tokens, method.pairs
     opening = index + 1
     closing = pairs[opening]
     arguments = _split_top_level(tokens[opening + 1:closing], ",")
-    route = _resolve_route(_unwrap_subroute(arguments[0]), constants, group_prefix)
+    route = _resolve_route(_unwrap_subroute(arguments[0]), constants, group_prefix, builder_prefix)
     handler = [token for argument in arguments[1:] for token in argument]
 
     end = closing + 1
@@ -612,6 +628,28 @@ def _route(method: _Method, index: int, constants, roles, methods, group_prefix)
         scopes=scopes,
         rate_limit=rate_limit,
     )
+
+
+def _join_paths(prefix: str, path: str) -> str:
+    if not prefix:
+        return path
+    if not path or path == "/":
+        return prefix
+    return prefix.rstrip("/") + "/" + path.lstrip("/")
+
+
+def _group_filter(applied: str, builder: str, method: _Method, scopes: tuple[str, ...],
+                  unsupported: str) -> tuple[tuple[str, ...], str]:
+    """Apply one group-level declaration to a builder's inherited scopes.
+
+    Group-level permissions and rate limits are not modeled per route. They are recorded, and a
+    documented route mapped on that builder then fails the run rather than rendering an
+    incomplete permission column. Routes outside every documented family are unaffected."""
+    if applied in SCOPE_FILTERS:
+        return tuple(dict.fromkeys(scopes + (SCOPE_FILTERS[applied],))), unsupported
+    if applied in PERMISSION_DECLARATIONS or applied == "RequireRateLimiting":
+        return scopes, unsupported or f"Group-level {applied} on {builder} in {method.source} is not supported"
+    return scopes, unsupported
 
 
 def _group_prefix(argument, constants: dict[str, str]) -> str:
