@@ -210,7 +210,8 @@ public sealed class FileMarketDataPreservationHoldStore : IMarketDataPreservatio
 
     private async Task<MarketDataPreservationHoldSnapshot> ReadCoreAsync(CancellationToken ct)
     {
-        if (!File.Exists(_path))
+        if (!LifecycleEvidencePath.Exists(Path.GetDirectoryName(_path)!, directory: true) ||
+            !LifecycleEvidencePath.Exists(_path, directory: false))
             return new MarketDataPreservationHoldSnapshot(0, []);
 
         MarketDataPreservationHoldRegister? register;

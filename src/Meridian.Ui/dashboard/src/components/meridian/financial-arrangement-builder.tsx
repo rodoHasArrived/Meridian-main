@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { FinancialArrangementContingencyPanel } from "@/components/meridian/financial-arrangement-contingency-panel";
 import { FinancialArrangementEvidencePanel } from "@/components/meridian/financial-arrangement-evidence-panel";
 import { FinancialArrangementObligationPanel } from "@/components/meridian/financial-arrangement-obligation-panel";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,8 @@ export interface ArrangementDraft {
   repayment: ArrangementRepaymentKind;
   interestOnlyPeriods: string;
   upfrontFee: string;
+  firstCallDate: string;
+  callPrice: string;
   chargeOpeningBalanceFee: boolean;
   openingBalanceFeeId: string;
   openingBalanceFeeRate: string;
@@ -56,7 +59,7 @@ export interface ArrangementDraft {
 const initialDraft: ArrangementDraft = {
   templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", principal: "",
   paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
-  fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "",
+  fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "", callPrice: "",
   chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "", perspective: "Lender"
 };
 
@@ -105,6 +108,9 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
       }
       : null,
     fees: fees.length ? fees : null,
+    calls: template?.allowsCalls && draft.firstCallDate && optional(draft.callPrice)
+      ? [{ firstCallDate: draft.firstCallDate, cleanPricePercentOfPar: draft.callPrice.trim() }]
+      : null,
     perspective: draft.perspective,
     schemaVersion: 1
   };
@@ -148,7 +154,7 @@ export function FinancialArrangementBuilder() {
 
   const template = useMemo(() => templates.find((t) => t.templateId === draft.templateId), [templates, draft.templateId]);
   const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setDraft((current) => ({ ...current, ...change })); };
-  const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.fixingRate, draft.upfrontFee,
+  const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.fixingRate, draft.upfrontFee, draft.callPrice,
     draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : ""]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
 
@@ -252,6 +258,12 @@ export function FinancialArrangementBuilder() {
         </label>
         {draft.repayment === "InterestOnlyThenEqualPrincipal" ? text("Interest-only periods", "interestOnlyPeriods") : null}
         {text("Upfront fee (rate unit, of principal)", "upfrontFee")}
+        {template?.allowsCalls ? (
+          <>
+            {text("First call date (optional)", "firstCallDate", { type: "date" })}
+            {text("Call price (% of par)", "callPrice", { placeholder: "100" })}
+          </>
+        ) : null}
         <label className="grid gap-1 font-medium text-muted-foreground">Perspective
           <Select aria-label="Perspective" value={draft.perspective} onChange={(e) => update({ perspective: e.target.value as ArrangementPerspective })}>
             <option value="Lender">Lender (receive)</option><option value="Borrower">Borrower (pay)</option>
@@ -329,6 +341,9 @@ export function FinancialArrangementBuilder() {
               <li key={c.capability}><span className={`font-mono ${levelTone[c.level] ?? ""}`}>{c.level}</span> {c.capability}: {c.reason}</li>
             ))}
           </ul>
+          {submitted && preview.isCalculated ? (
+            <FinancialArrangementContingencyPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} />
+          ) : null}
           <p className="break-all font-mono text-muted-foreground" aria-label="Arrangement evidence">
             Hypothetical · not postable · no transaction authority · definition {preview.definitionHash}
             {preview.engineResult ? ` · engine output (principal and interest) ${preview.engineResult.evidence.outputHash}` : ""}

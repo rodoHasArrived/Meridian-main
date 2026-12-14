@@ -16,6 +16,8 @@ public interface IFinancialArrangementWorkbenchService
     FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
     Task<FinancialArrangementPeriodComparison> ComparePeriodsAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
     Task<FinancialArrangementObligationLadder> BuildObligationLadderAsync(FinancialArrangementObligationLadderRequest request, CancellationToken ct = default);
+    FinancialArrangementCallScenarios CallScenarios(ArrangementCallScenarioRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementFixingInventory> FixingRequirementsAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -107,6 +109,33 @@ public sealed class FinancialArrangementWorkbenchService(
         var result = FinancialArrangementEvidence.Replay(packageJson);
         ct.ThrowIfCancellationRequested();
         return result;
+    }
+
+    /// <summary>
+    /// The to-maturity projection beside each hypothetical call, against installed calendars. Calls are
+    /// fixed-rate only, so no curve is resolved. Nothing is exercised, recorded or valued.
+    /// </summary>
+    public FinancialArrangementCallScenarios CallScenarios(ArrangementCallScenarioRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        return FinancialArrangementScenarios.CallScenarios(request, calendars);
+    }
+
+    /// <summary>
+    /// The reference-rate observations a floating arrangement needs, using the same curve resolution
+    /// (as-of, knowledge cutoff and currency rules) as the preview.
+    /// </summary>
+    public async Task<FinancialArrangementFixingInventory> FixingRequirementsAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Definition);
+        ct.ThrowIfCancellationRequested();
+        var asOf = request.AsOfDate ?? request.Definition.StartDate;
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Definition.Currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var inventory = FinancialArrangementScenarios.FixingRequirements(request, calendars, curves);
+        return issues.Count == 0 ? inventory : inventory with { Diagnostics = [.. issues, .. inventory.Diagnostics] };
     }
 
     private async Task<(IReadOnlyList<CashFlowCurveSnapshot> Curves, IReadOnlyList<ArrangementDiagnostic> Issues)> ResolveCurvesAsync(
