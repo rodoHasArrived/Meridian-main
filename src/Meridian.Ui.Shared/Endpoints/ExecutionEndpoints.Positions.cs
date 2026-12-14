@@ -174,7 +174,7 @@ public static partial class ExecutionEndpoints
         return new ExecutionBlotterSnapshotResponse(
             Positions: details,
             IsBrokerBacked: true,
-            IsLive: services.GetService<IOrderGateway>()?.Mode == Meridian.Execution.Models.ExecutionMode.Live || observation.IsConnected,
+            IsLive: services.GetService<IOrderGateway>()?.Mode == Meridian.Execution.Sdk.ExecutionMode.Live || observation.IsConnected,
             Source: source,
             StatusMessage: statusMessage,
             AsOf: snapshot.RetrievedAt);

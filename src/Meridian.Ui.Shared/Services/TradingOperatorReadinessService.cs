@@ -93,18 +93,20 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
         var paperService = Resolve<PaperSessionPersistenceService>();
         if (paperService is not null)
-        {
             await paperService.InitialiseAsync(ct).ConfigureAwait(false);
-        }
 
         var auditEntries = await ResolveAuditEntriesAsync(ct).ConfigureAwait(false);
-        var latestRun = await ResolveLatestRunAsync(scope, ct).ConfigureAwait(false);
-        var promotionRecords = await ResolvePromotionRecordsAsync(scope, ct).ConfigureAwait(false);
-        var promotion = BuildPromotion(latestRun, promotionRecords);
-        var paperReadiness = BuildPaperSessionReadiness(paperService, authorizedPaperAccountId, latestRun, auditEntries, workItems);
+        var latestRun = await ResolveLatestRunAsync(scope, fundAccountId, ct).ConfigureAwait(false);
+        var promotion = scope is not null && latestRun is null ? null
+            : BuildPromotion(latestRun, await ResolvePromotionRecordsAsync(scope, ct).ConfigureAwait(false));
+        var paperReadiness = BuildPaperSessionReadiness(paperService, authorizedPaperAccountId, scope is not null, latestRun, auditEntries, workItems);
         var sessions = paperReadiness.Sessions;
         var activeSession = paperReadiness.ActiveSession;
         var replay = paperReadiness.Replay;
+        // Redaction must never upgrade an unexplained host control to Ready.
+        var hostAuditNeedsReview = scope is not null && BuildControlEvidence(auditEntries).Any(static item => !item.IsExplained);
+        if (scope is not null)
+            auditEntries = ExecutionAuditPublicProjection.ForReadiness(auditEntries, replay?.VerificationAuditId);
 
         if (auditEntries.Count == 0)
         {
@@ -119,6 +121,15 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
         var controls = BuildControls(Resolve<ExecutionOperatorControlService>(), auditEntries);
         var riskRuleStatuses = await ResolveRiskRuleStatusesAsync(ct).ConfigureAwait(false);
+        if (scope is not null)
+        {
+            // Runtime rules describe the host portfolio. Keep the control state but never
+            // project its balances or P&L into account, tenant or inbox responses.
+            riskRuleStatuses = riskRuleStatuses.Select(static rule => rule with
+            {
+                Summary = $"Host risk rule status: {rule.State}."
+            }).ToArray();
+        }
         AddExecutionControlWorkItems(workItems, controls, riskRuleStatuses);
 
         var trustGate = await ResolveTrustGateReadinessAsync(ct).ConfigureAwait(false);
@@ -133,7 +144,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         AddBrokerageSyncWorkItem(workItems, brokerageStatus);
         AddExecutionReconciliationWorkItem(workItems, executionReconciliation);
         AddSecurityMasterCoverageWorkItem(workItems, latestRun);
-        var accountingHandoff = await ResolveAccountingHandoffAsync(workItems, ct).ConfigureAwait(false);
+        var accountingHandoff = await ResolveAccountingHandoffAsync(workItems, scope is not null, ct).ConfigureAwait(false);
 
         var acceptanceGates = BuildAcceptanceGates(
             activeSession,
@@ -148,7 +159,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
             brokerageStatus,
             executionReconciliation,
             riskRuleStatuses,
-            auditEntries).ToList();
+            auditEntries, hostAuditNeedsReview).ToList();
         if (Resolve<LiveBrokeragePortfolioSyncService>()?.IsActive == true)
         {
             acceptanceGates.Add(new TradingAcceptanceGateDto(
@@ -612,17 +623,18 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
     private static PaperSessionReadiness BuildPaperSessionReadiness(
         PaperSessionPersistenceService? paperService,
         Guid? authorizedPaperAccountId,
+        bool workstationRead,
         StrategyRunDetail? latestRun,
         IReadOnlyList<ExecutionAuditEntry> auditEntries,
         ICollection<OperatorWorkItemDto> workItems)
     {
         var sessionSummaries = paperService?.GetSessions() ?? [];
         var sessions = sessionSummaries
-            .Where(summary => summary.FundAccountId is null || summary.FundAccountId == authorizedPaperAccountId)
+            .Where(summary => summary.FundAccountId == authorizedPaperAccountId || !workstationRead && summary.FundAccountId is null)
             .Select(summary => MapSession(summary, paperService?.GetSession(summary.SessionId)))
             .ToArray();
         var activeSession = SelectActiveSession(sessions, latestRun);
-        var replay = BuildReplay(activeSession?.SessionId, auditEntries);
+        var replay = workstationRead && activeSession is null ? null : BuildReplay(activeSession?.SessionId, auditEntries);
         if (activeSession is not null && replay is not null)
         {
             var drift = ReplayDriftDetector.Assess(
@@ -907,13 +919,12 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
     private async Task<StrategyRunDetail?> ResolveLatestRunAsync(
         StrategyRunReadScope? scope,
+        Guid? fundAccountId,
         CancellationToken ct)
     {
         var readService = Resolve<StrategyRunReadService>();
         if (readService is null)
-        {
             return null;
-        }
 
         var runs = scope is null
             ? await readService.GetRunsAsync(ct: ct).ConfigureAwait(false)
@@ -923,9 +934,10 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
                     scope: scope,
                     ct: ct)
                 .ConfigureAwait(false);
-        var latest = scope is null
-            ? runs.FirstOrDefault()
-            : FindScopedCoveredCallPaperTarget(runs) ?? runs.FirstOrDefault();
+        // The workstation never substitutes tenant-wide run history for the selected account.
+        if (scope is not null)
+            runs = runs.Where(run => run.FundAccountId == fundAccountId).ToArray();
+        var latest = scope is null ? runs.FirstOrDefault() : FindScopedCoveredCallPaperTarget(runs) ?? runs.FirstOrDefault();
         if (latest is null)
         {
             return null;
@@ -1584,13 +1596,14 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         WorkstationBrokerageSyncStatusDto? brokerageStatus,
         TradingExecutionReconciliationReadinessDto? executionReconciliation,
         IReadOnlyList<RiskRuleStatusDto> riskRuleStatuses,
-        IReadOnlyList<ExecutionAuditEntry> auditEntries)
+        IReadOnlyList<ExecutionAuditEntry> auditEntries,
+        bool hostAuditNeedsReview)
     {
         var gates = new List<TradingAcceptanceGateDto>
         {
             BuildSessionGate(activeSession, sessions, latestRun),
             BuildReplayGate(activeSession, replay),
-            BuildAuditControlGate(controls, auditEntries)
+            BuildAuditControlGate(controls, auditEntries, hostAuditNeedsReview)
         };
 
         gates.Add(BuildRiskRuleGate(riskRuleStatuses));
@@ -1790,56 +1803,6 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
     }
 
     private sealed record ReplayFreshnessEvaluation(bool IsStale, string Detail, string RequiredNextAction);
-
-    private static TradingAcceptanceGateDto BuildAuditControlGate(
-        TradingControlReadinessDto controls,
-        IReadOnlyList<ExecutionAuditEntry> auditEntries)
-    {
-        if (controls.CircuitBreakerOpen)
-        {
-            return new TradingAcceptanceGateDto(
-                GateId: "audit-controls",
-                Label: "Risk state explainable",
-                Status: TradingAcceptanceGateStatusDto.Blocked,
-                Detail: controls.CircuitBreakerReason ?? "Execution is blocked by an open circuit breaker.");
-        }
-
-        if (auditEntries.Count == 0)
-        {
-            return new TradingAcceptanceGateDto(
-                GateId: "audit-controls",
-                Label: "Risk state explainable",
-                Status: TradingAcceptanceGateStatusDto.ReviewRequired,
-                Detail: "Execution actions need visible audit and control evidence before daily operation.");
-        }
-
-        if (controls.UnexplainedEvidenceCount > 0)
-        {
-            var firstUnexplained = controls.RecentEvidence.FirstOrDefault(static evidence => !evidence.IsExplained);
-            return new TradingAcceptanceGateDto(
-                GateId: "audit-controls",
-                Label: "Risk state explainable",
-                Status: TradingAcceptanceGateStatusDto.ReviewRequired,
-                Detail: $"{controls.UnexplainedEvidenceCount} risk/control audit entr{(controls.UnexplainedEvidenceCount == 1 ? "y is" : "ies are")} missing actor, scope, or rationale.",
-                RunId: firstUnexplained?.RunId,
-                AuditReference: firstUnexplained?.AuditId);
-        }
-
-        if (controls.ManualOverrideCount > 0)
-        {
-            return new TradingAcceptanceGateDto(
-                GateId: "audit-controls",
-                Label: "Risk state explainable",
-                Status: TradingAcceptanceGateStatusDto.ReviewRequired,
-                Detail: $"{controls.ManualOverrideCount} manual override(s) require operator review; {auditEntries.Count} audit entr{(auditEntries.Count == 1 ? "y is" : "ies are")} visible.");
-        }
-
-        return new TradingAcceptanceGateDto(
-            GateId: "audit-controls",
-            Label: "Risk state explainable",
-            Status: TradingAcceptanceGateStatusDto.Ready,
-            Detail: $"{auditEntries.Count} execution audit entr{(auditEntries.Count == 1 ? "y is" : "ies are")} visible and no blocking controls are active.");
-    }
 
     private static TradingAcceptanceGateDto BuildRiskRuleGate(IReadOnlyList<RiskRuleStatusDto> statuses)
     {
