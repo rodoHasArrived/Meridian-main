@@ -2,6 +2,7 @@
 // endpoints. Re-exported through @/lib/api.
 import type { ExtensibilityActivationReadiness, ExtensibilityCatalog, InvestmentAccountingTransactionLabPreview, InvestmentAccountingTransactionLabRequest, OperatorInbox, OperatorWorkflowHomeSummary, TenantTemplateActivationRequest, TenantTemplateActivationResult, TenantTemplateConfigurationBundle, StrategyBriefingResponse, StrategyWorkspaceResponse, SecurityAssetProfileApprovalRequest, SecurityAssetProfileDefinition, SecurityAssetProfileDraftRequest, SecurityAssetProfileGovernanceResult, SecurityAssetProfileLineage, SecurityAssetProfileRollbackRequest, SessionInfo, TradingOperatorReadiness, TradingWorkspaceResponse, WorkflowLibrary, WorkflowPreset, WorkflowPresetLibrary, WorkflowPresetSaveRequest, FeatureCapabilitySettingsResponse, LedgerMappingAssignmentRequest, LedgerMappingAssignmentResult, LedgerMappingWorkbench, RolePermissionCatalog, RolePermissionProfileUpsertRequest, RolePermissionProfileUpsertResult, UserAccount, UserAccountAuditEvent, UserAccountDisableRequest, UserAccountMutationResult, UserAccountUpsertRequest, UserAccessAssignment, UserAccessAssignmentCreateRequest, UserAccessAssignmentMutationResult, UserAccessAssignmentQuery, UserAccessAssignmentRevokeRequest, UserPasswordResetRequest, UserSessionRevokeRequest, UserSessionRevokeResult } from "@/types";
 import { AUTH_API_ENDPOINTS, FUND_STRUCTURE_API_ENDPOINTS, WORKSTATION_API_ENDPOINTS, securityMasterAssetProfileApproveEndpoint, securityMasterAssetProfileDraftsEndpoint, securityMasterAssetProfileLineageEndpoint, securityMasterAssetProfileRollbackEndpoint, securityMasterAssetProfilesEndpoint, workstationExtensibilityTenantTemplateActivateEndpoint, workstationExtensibilityTenantTemplateActivationsEndpoint, workstationExtensibilityTenantTemplateEndpoint, workstationExtensibilityTenantTemplateReadinessEndpoint, workstationOperatorInboxEndpoint, workstationTradingEndpoint, workstationTradingReadinessEndpoint, workstationWorkflowSummaryEndpoint, workstationWorkflowPresetEndpoint, workstationWorkflowPresetPinEndpoint, workstationWorkflowPresetUsedEndpoint } from "@/lib/workstation-endpoints";
+import { accountForRead, FundAccountScopeError, matchesReadAccount } from "@/lib/fund-account-scope";
 import { deleteJson, getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 
 export function getSession(options: ApiRequestOptions = {}) {
@@ -16,9 +17,17 @@ export function getStrategyBriefing(options: ApiRequestOptions = {}) {
   return getJson<StrategyBriefingResponse>(WORKSTATION_API_ENDPOINTS.strategyBriefing, options);
 }
 
-export function getTradingWorkspace(options: ApiRequestOptions & { fundAccountId?: string } = {}) {
+export async function getTradingWorkspace(options: ApiRequestOptions & { fundAccountId?: string } = {}) {
   const { fundAccountId, ...requestOptions } = options;
-  return getJson<TradingWorkspaceResponse>(workstationTradingEndpoint(fundAccountId), requestOptions);
+  const account = accountForRead(fundAccountId);
+  const result = await getJson<TradingWorkspaceResponse>(
+    workstationTradingEndpoint(account), account ? { ...requestOptions, allowDevelopmentFallback: false } : requestOptions
+  );
+  // A legacy host can serve the entire book when it does not recognize the query.
+  if (!result || !matchesReadAccount(result.fundAccountId, account)) {
+    throw new FundAccountScopeError("Trading data does not match the requested account scope.");
+  }
+  return result;
 }
 
 export function getTradingReadiness(options: ApiRequestOptions & { fundAccountId?: string } = {}) {
@@ -41,8 +50,10 @@ export function getWorkstationWorkflowSummary(options: ApiRequestOptions & {
   fundAccountId?: string;
   fundDisplayName?: string;
 } = {}) {
-  const { signal, ...queryOptions } = options;
-  return getJson<OperatorWorkflowHomeSummary>(workstationWorkflowSummaryEndpoint(queryOptions), { signal });
+  const { signal, allowDevelopmentFallback, ...queryOptions } = options;
+  return getJson<OperatorWorkflowHomeSummary>(workstationWorkflowSummaryEndpoint(queryOptions), {
+    signal, allowDevelopmentFallback: options.fundAccountId ? false : allowDevelopmentFallback
+  });
 }
 
 export function getWorkflowLibrary(options: ApiRequestOptions = {}) {

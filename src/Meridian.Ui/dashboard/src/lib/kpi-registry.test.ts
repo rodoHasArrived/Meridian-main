@@ -202,7 +202,7 @@ describe("KPI registry ownership and financial meaning", () => {
   it("uses shared cross-screen definitions for providers, open orders and open breaks", () => {
     const models = {
       crossScreenCounts: { asOf: "2026-11-14T12:00:00Z", providers: { healthy: 3, total: 4, definition: "Healthy status" }, openOrders: { count: 7, definition: "Open order manager rows" }, openBreaks: { count: 2, definition: "Unresolved breaks" } },
-      overview: { providersOnline: 9, providersTotal: 9 }, trading: { openOrders: [{}] }, data: { providers: [{ status: "Healthy" }] },
+      overview: { providersOnline: 9, providersTotal: 9 }, trading: { openOrders: [{ orderId: "order-1" }], fills: [] }, data: { providers: [{ status: "Healthy" }] },
       accounting: { workspace: { openBreaks: 10 }, breakQueue: [], metrics: [{ id: "breaks", value: "10", label: "Open breaks", tone: "warning", delta: "2 new since your last visit" }] }
     } as unknown as KpiReadModels;
     expect(resolveKpi("system.providers-online", models).value).toBe("3 of 4 providers");
@@ -213,6 +213,10 @@ describe("KPI registry ownership and financial meaning", () => {
     const withheld = { ...models, crossScreenCounts: { ...models.crossScreenCounts, providers: null } } as unknown as KpiReadModels;
     expect(resolveKpi("data.providers-healthy", withheld)).toMatchObject({ value: "1 of 1 provider", population: "Providers visible to you" });
     expect(resolveKpi("trading.open-orders", models).value).toBe("1");
+    const missingOrders = { ...models.trading!, ordersAvailable: false, openOrders: [] };
+    expect(resolveKpi("trading.open-orders", { trading: missingOrders }).status).toBe("unavailable");
+    expect(resolveKpi("trading.open-orders", { ...models, trading: missingOrders }).value).toBe("7");
+    expect(resolveKpi("trading.open-orders", { trading: { ...missingOrders, ordersAvailable: true } }).value).toBe("0");
     expect(resolveKpi("accounting.open-breaks", models)).toMatchObject({ value: "10", delta: "2 new since your last visit" });
   });
 

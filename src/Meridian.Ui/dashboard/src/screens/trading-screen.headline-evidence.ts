@@ -25,10 +25,8 @@ export interface TradingHeadlineEvidenceInput {
 /**
  * Stamps Trading's headline totals with the evidence of the payload that supplies them.
  *
- * - Scope is the account the payload on screen was loaded for. After the operator selects another
- *   account the previous account's payload stays on screen until the new one loads, and for as
- *   long as that load fails: those figures keep naming the account they belong to, and are stale
- *   because they are not the selected account's.
+ * - The screen quarantines a mismatched account before mounting the trading cockpit.
+ *   Other consumers of this projection keep the original source scope and stale verdict.
  * - As-of is that payload's load. A brokerage recovery can report a newer observation before the
  *   next Trading poll reloads the values; its time belongs to the confidence summary, not to
  *   figures it did not supply. Outside the shell the payload's heartbeat is the only time it has.

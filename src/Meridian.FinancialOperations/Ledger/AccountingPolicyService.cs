@@ -154,7 +154,7 @@ public sealed class AccountingPolicyService : IAccountingPolicyService
             EffectiveTo: request.EffectiveTo,
             IsDefault: request.IsDefault,
             RulesJson: string.IsNullOrWhiteSpace(request.RulesJson) ? "{}" : request.RulesJson.Trim(),
-            CreatedAt: DateTimeOffset.UtcNow,
+            CreatedAt: _timeProvider.GetUtcNow(),
             FundProfileId: NormalizeOptional(request.FundProfileId),
             FundStructureNodeId: request.FundStructureNodeId,
             InstrumentId: NormalizeOptional(request.InstrumentId),

@@ -5,6 +5,7 @@ import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { backToWorkList, expectNarrowWorkbenchViewport, inspectSelection, installViewportMatchMedia } from "@/test/narrow-workbench";
 import { PortfolioScreen } from "@/screens/portfolio-screen";
 import { integrityPortfolio } from "@/test/financial-integrity-fixtures";
+import { PageTrustProvider, usePageTrustRegistry } from "@/lib/page-trust-context";
 import { WorkspaceFigureContextProvider } from "@/lib/workspace-figure-context";
 import { FundScopeNarrowingProvider, type FundScopeNarrowingContextValue } from "@/lib/operating-scope/fund-scope-context";
 import { collectScopeStructureOptions, UNAVAILABLE_SCOPE_STRUCTURE } from "@/lib/operating-scope/structure-options";
@@ -479,6 +480,14 @@ describe("PortfolioScreen", () => {
       expect(within(accounts).getByText("Alpaca Roth IRA")).toBeInTheDocument();
       expect(within(accounts).getByText("Alpaca Brokerage")).toBeInTheDocument();
     });
+  });
+
+  it("does not compare holdings against a withheld Trading book", async () => {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
+      trading={{ ...trading, positionsAvailable: false }} strategy={strategy} accounting={accounting} />);
+    const comparison = screen.getByText("Compare position sources").closest("details")!;
+    expect(comparison).toHaveTextContent("Trading positions are unavailable for comparison.");
+    expect(screen.queryByTestId("position-source-differences")).toBeNull();
   });
 
   it("renders live positions and opens retained records only on request", async () => {
@@ -975,9 +984,17 @@ describe("PortfolioScreen", () => {
   });
 
   it("keeps fresh headline figures in their P&L tone", async () => {
+    // The confidence row is hidden when clear. Read the same freshness sent to the status bar.
+    function ObserveFreshness({ children }: { children: React.ReactNode }) {
+      const { registry, pageFreshness } = usePageTrustRegistry();
+      return <PageTrustProvider registry={registry}>
+        <output data-testid="portfolio-freshness">{pageFreshness?.value}</output>
+        {children}
+      </PageTrustProvider>;
+    }
     const now = new Date().toISOString();
     await renderPortfolioScreen(
-      <PortfolioScreen
+      <ObserveFreshness><PortfolioScreen
         portfolio={portfolioWithCurrentMarks}
         trading={trading}
         strategy={strategy}
@@ -995,12 +1012,15 @@ describe("PortfolioScreen", () => {
           staleDiscardCount: 0,
           backoff: { attempt: 1, retryCount: 0, nextRetryDelayMs: null, maxRetries: 0 }
         }}
-      />
+      /></ObserveFreshness>
     );
 
     const strip = screen.getByLabelText("Portfolio headline metrics");
     expect(within(strip).getByText("+$120.00")).toHaveClass("text-success");
     expect(strip.parentElement).not.toHaveTextContent("Stale figures");
+    const confidence = screen.getByTestId("portfolio-freshness");
+    expect(confidence).toHaveTextContent("Observed Jun 30, 2026, 12:15 UTC");
+    expect(confidence).not.toHaveTextContent("Last refresh");
   });
 
   it("explains why the header strip and the explorer report different figures", async () => {
