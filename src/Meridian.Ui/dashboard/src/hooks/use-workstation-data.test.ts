@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkstationData } from "@/hooks/use-workstation-data";
 import * as api from "@/lib/api";
 import * as operatorApi from "@/lib/api/operator-workstation.api";
+import { accountA, accountB, integrityTrading } from "@/test/financial-integrity-fixtures";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import type {
   BrokerageConnectionStatus,
@@ -784,6 +785,68 @@ describe("useWorkstationData", () => {
     expect(result.current.trading).toEqual({ marker: "account-a trading" });
     expect(result.current.figureSourceScope.trading).toBe(accountA);
     expect(result.current.figureSourcesStale).toContain("trading");
+  });
+
+  describe("0.08 · Switching active trading accounts", () => {
+    function openTrading() {
+      return renderHook((fundAccountId: string) => useWorkstationData({
+        activeWorkspace: "trading",
+        workflowSummaryScope: { hasOperatingContext: true, fundAccountId }
+      }), { initialProps: accountA });
+    }
+
+    it("keeps B on screen when A ignores cancellation and finishes last", async () => {
+      const delayedA = createDeferred<TradingWorkspaceResponse>();
+      const accountBData = { ...integrityTrading, openOrders: [] };
+      vi.mocked(api.getTradingWorkspace)
+        .mockReturnValueOnce(delayedA.promise)
+        .mockResolvedValueOnce(accountBData);
+      const { result, rerender } = openTrading();
+      rerender(accountB);
+      expect(vi.mocked(api.getTradingWorkspace).mock.calls.map(([options]) => options?.fundAccountId))
+        .toEqual([accountA, accountB]);
+      await act(() => resolveRefreshBatch(1, "B"));
+      expect(result.current.trading).toEqual(accountBData);
+
+      await act(async () => {
+        delayedA.resolve(integrityTrading);
+        await resolveRefreshBatch(0, "A");
+      });
+      expect(result.current.trading).toEqual(accountBData);
+      expect(result.current.figureSourceScope.trading).toBe(accountB);
+    });
+
+    describe("B denies access after A loaded", () => {
+      let duringLoad: TradingWorkspaceResponse | null;
+      let afterDenial: TradingWorkspaceResponse | null;
+      let error: string | undefined;
+      beforeEach(async () => {
+        const deniedB = createDeferred<TradingWorkspaceResponse>();
+        vi.mocked(api.getTradingWorkspace)
+          .mockResolvedValueOnce(integrityTrading)
+          .mockReturnValueOnce(deniedB.promise);
+        const { result, rerender } = openTrading();
+        await act(() => resolveRefreshBatch(0, "A"));
+        expect(result.current.trading?.openOrders).toHaveLength(1);
+        rerender(accountB);
+        duringLoad = result.current.trading;
+        await act(async () => {
+          deniedB.reject(createApiErrorFromResponseBody("/api/workstation/trading", 403, "Access denied"));
+          await resolveRefreshBatch(1, "B");
+        });
+        afterDenial = result.current.trading;
+        error = result.current.workspaceErrors.trading;
+      });
+
+      it("surfaces the failed B read", () => {
+        expect(error).toBeTruthy();
+      });
+
+      // Promote to a normal regression with the 0.08 scope invalidation fix.
+      it.fails("quarantines A's blotter both while loading and after the 403", () => {
+        expect([duringLoad, afterDenial]).toEqual([null, null]);
+      });
+    });
   });
 
   it("omits non-GUID operating account labels from trading workspace requests", async () => {

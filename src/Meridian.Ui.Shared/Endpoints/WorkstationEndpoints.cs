@@ -1827,7 +1827,34 @@ public static partial class WorkstationEndpoints
         return true;
     }
 
-    // PR-03: returns typed DTO instead of anonymous object
+    // The cross-account view nets positions and loses ownership. Only attach the
+    // additional financial evidence to an unscoped, unambiguous single book.
+    private static (decimal? Cash, IReadOnlyList<IPosition> Positions, bool IncludeExact) ReadPositionEvidence(
+        IPortfolioState? portfolio, HttpContext context)
+    {
+        if (portfolio is null)
+            return (null, [], false);
+
+        var scoped = context.Request.Query.ContainsKey("fundAccountId")
+            || context.Request.Query.ContainsKey("strategyId") || context.Request.Query.ContainsKey("entity");
+        // The aggregate view carries the economic multiplier used when the position was
+        // booked. A replayed legacy future may have a different physical contract size.
+        var book = portfolio.Positions;
+        var positions = book.Values.ToArray();
+        if (!scoped && portfolio is PaperTradingPortfolio paper
+            && paper.GetAllAccountSnapshots() is [{ AccountId: PaperTradingPortfolio.DefaultAccountId } account]
+            && account.Positions.Count == book.Count
+            && account.Positions.All(position => position.OwnerQuantities.Count == 0
+                && book.TryGetValue(position.Symbol, out var entry) && entry.ExactQuantity == position.ExactQuantity))
+        {
+            return (account.Cash, positions, true);
+        }
+
+        var includeExact = !scoped && portfolio is not (BrokeragePortfolioState or IMultiAccountPortfolioState)
+            && positions.All(static position => position.OwnerQuantities.Count == 0);
+        return (portfolio.Cash, positions, includeExact);
+    }
+
     private static async Task<WorkstationPortfolioPayload> BuildPortfolioPayloadAsync(HttpContext context)
     {
         var readService = context.RequestServices.GetService<StrategyRunReadService>();
@@ -1869,26 +1896,22 @@ public static partial class WorkstationEndpoints
         var totalPnl = realisedPnl + unrealisedPnl;
         var pnlTone = totalPnl >= 0m ? "success" : "warning";
 
+        var (cash, holdings, includeExact) = ReadPositionEvidence(portfolio, context);
         var metrics = new WorkstationMetricCard[]
         {
             new("portfolio-net-pnl", "Net P&L", FormatCurrency(totalPnl), totalPnl >= 0m ? "+session" : "-session", pnlTone),
-            new("portfolio-cash", "Cash", portfolio is not null ? FormatCurrency(portfolio.Cash) : "—", "0%", "default"),
+            new("portfolio-cash", "Cash", cash.HasValue ? FormatCurrency(cash.Value) : "—", "0%", "default",
+                FinancialValue: WorkstationFinancialValueDto.FromDecimal(includeExact ? cash : null, "Cash",
+                    unavailableReason: portfolio is null ? "Portfolio unavailable" : "Scoped balance unavailable")),
             new("portfolio-value", "Portfolio Value", portfolio is not null ? FormatCurrency(portfolio.PortfolioValue) : "—", "0%", "default"),
             new("portfolio-runs", "Linked Runs", allRuns.Length.ToString(CultureInfo.InvariantCulture), "0%", "default")
         };
 
         // --- Positions (live mark drives MarkPrice / UnrealizedPnl / Exposure) ---
-        WorkstationTradingPositionRow[] positions;
-        if (portfolio is not null && portfolio.Positions.Count > 0)
-        {
-            positions = portfolio.Positions.Values
-                .Select(pos => BuildTradingPositionRow(pos, ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector)))
-                .ToArray();
-        }
-        else
-        {
-            positions = [];
-        }
+        var positions = holdings
+            .Select(pos => BuildTradingPositionRow(
+                pos, ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector), includeExact))
+            .ToArray();
 
         // --- Risk state ---
         var grossExposure = 0m;
@@ -1901,7 +1924,7 @@ public static partial class WorkstationEndpoints
         if (portfolio is not null)
         {
             (grossExposure, netExposureValue) = ComputeFilledExposure(
-                portfolio.Positions.Values,
+                holdings,
                 symbol => ResolveLiveMark(symbol, quoteCollector, tradeCollector));
 
             switch (ClassifyFilledBookRisk(totalPnl, portfolio.PortfolioValue))

@@ -1082,6 +1082,32 @@ governance admin surface.
 | GET | `/api/environment-designer/runtime/versions/{versionId}` | Fetch the runtime projection for a specific published version. |
 
 
+### Workstation financial values
+
+These reads retain legacy display fields for existing clients. New consumers should use the
+optional `WorkstationFinancialValueDto` object when available. The absence of that object means
+no exact evidence was supplied. Never parse a formatted label to recover an amount.
+
+| Read | Exact evidence |
+| --- | --- |
+| `GET /api/workstation/portfolio` and `GET /api/workstation/portfolio/summary` | The cash `WorkstationMetricCard` can include `financialValue`. Unsupported scope yields an unavailable cash value. |
+| `GET /api/workstation/trading` and Portfolio | `WorkstationTradingPositionRow` can include signed `quantityValue` and `contractMultiplierValue` for an unscoped single paper account. |
+| `GET /api/portfolio/household` | Each authorized `BrokerageHouseholdAccountDto` can carry `cashValue`, `equityValue` and `buyingPowerValue`. Each `BrokerageHouseholdPositionDto` can carry `quantityValue`, `averageEntryPriceValue`, `marketPriceValue`, `marketValueAmount` and `unrealizedPnlValue`. |
+
+`exactValue` is signed invariant decimal text. Preserve all digits through JSON parsing and
+formatting. `currency` can be absent for a quantity or unknown for money. `basis` identifies
+the measure. `observedAtUtc` carries the source observation, when known.
+
+`FinancialAvailabilityConverter` writes `WorkstationFinancialAvailability` as a string.
+`Complete` describes coverage for this measure only. `Partial` carries a positive `coveredCount`
+below `totalCount`. `Stale` retains the last value. `Unavailable` carries no decimal and may
+include `unavailableReason`. Neither coverage nor a completed refresh establishes mark freshness.
+
+Household exact values require retained evidence of snapshot completeness. Per-currency
+`BrokerageHouseholdCurrencyTotalDto` totals can carry `cashValue` and `equityValue`.
+Buying power remains account-specific. A legacy Alpaca unrealized P&L of zero is ambiguous because the provider
+can omit that field. Use the availability state and keep currencies separate.
+
 ### Workstation Accounting Control Routes (v1 additive compatibility)
 
 The workstation accounting-control workflows use additive-compatible v1 contracts.

@@ -30,7 +30,8 @@ public sealed record WorkstationMetricCard(
     string? Source = null,
     NumberPassportReferenceDto? NumberPassport = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<WorkstationMetricHistoryPointDto>? History = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HistoryBasis = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HistoryBasis = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? FinancialValue = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AmountPassportReferenceDto? AmountPassport { get; init; }
@@ -364,7 +365,9 @@ public sealed record WorkstationTradingPositionRow(
     string? AveragePriceExact = null,
     string? MarkPriceExact = null,
     string? UnrealizedPnlExact = null,
-    string? ExposureExact = null);
+    string? ExposureExact = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? QuantityValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? ContractMultiplierValue = null);
 
 /// <summary>
 /// A single open-order row shown in the trading workstation orders table.

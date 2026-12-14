@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type { ClosePlanPreparationLineage } from "./close-preparation";
 import type {
   AccountingCashFlowSummary,
@@ -873,6 +874,9 @@ export interface AccountingSystemReconciliationSummary {
 }
 
 export interface BrokerageHouseholdAccount {
+  cashValue?: WorkstationFinancialValueDto | null;
+  equityValue?: WorkstationFinancialValueDto | null;
+  buyingPowerValue?: WorkstationFinancialValueDto | null;
   fundAccountId: string;
   providerId: string;
   externalAccountId: string;
@@ -891,6 +895,11 @@ export interface BrokerageHouseholdAccount {
 }
 
 export interface BrokerageHouseholdPosition {
+  quantityValue?: WorkstationFinancialValueDto | null;
+  averageEntryPriceValue?: WorkstationFinancialValueDto | null;
+  marketPriceValue?: WorkstationFinancialValueDto | null;
+  marketValueAmount?: WorkstationFinancialValueDto | null;
+  unrealizedPnlValue?: WorkstationFinancialValueDto | null;
   amountPassports?: Record<string, import("./amount-passport").AmountPassportReference> | null;
   markFreshness?: import("./mark-freshness").MarkFreshnessAssessmentDto | null;
   fundAccountId: string;
@@ -912,6 +921,8 @@ export interface BrokerageHouseholdPosition {
 
 /** Household cash and equity for the accounts in one currency; null when any account did not report it. */
 export interface BrokerageHouseholdCurrencyTotal {
+  cashValue?: WorkstationFinancialValueDto | null;
+  equityValue?: WorkstationFinancialValueDto | null;
   currency: string;
   cash: number | null;
   equity: number | null;
@@ -1406,6 +1417,8 @@ export type DataOperationsExportRecord = DataExportRecord;
 export type DataOperationsWorkspaceResponse = DataWorkspaceResponse;
 
 export interface TradingPosition {
+  quantityValue?: WorkstationFinancialValueDto | null;
+  contractMultiplierValue?: WorkstationFinancialValueDto | null;
   /** Authoritative source values only; exposure is not a substitute for signed market value. */
   marketValue?: string | null;
   currency?: string | null;

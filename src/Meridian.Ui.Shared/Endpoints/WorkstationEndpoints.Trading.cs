@@ -120,23 +120,14 @@ public static partial class WorkstationEndpoints
         // --- Positions (live execution layer when available) — PR-03: typed rows ---
         // A live mark (quote, then last trade, then the broker's reported price) drives MarkPrice,
         // UnrealizedPnl and Exposure. Without one the row keeps the position's own P&L and shows no price.
-        WorkstationTradingPositionRow[] positions;
-        if (portfolio is not null && portfolio.Positions.Count > 0)
-        {
-            positions = portfolio.Positions.Values
-                .Select(pos => BuildTradingPositionRow(
-                    pos,
-                    // The trading page falls back to the broker's own reported price.
-                    ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector)
-                        ?? brokerPortfolio?.GetPosition(pos.Symbol).MarketPrice))
-                .ToArray();
-        }
-        else
-        {
-            // Empty-state copy belongs to the client, not to the financial population.
-            // A placeholder row inflated position counts and could be exported as a holding.
-            positions = [];
-        }
+        var (_, holdings, includeExact) = ReadPositionEvidence(portfolio, context);
+        var positions = holdings
+            .Select(pos => BuildTradingPositionRow(
+                pos,
+                ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector)
+                    ?? brokerPortfolio?.GetPosition(pos.Symbol).MarketPrice,
+                includeExact))
+            .ToArray();
 
         // --- Open orders (live OMS when available) — PR-03: typed rows ---
         WorkstationTradingOrderRow[] openOrders;
@@ -171,7 +162,7 @@ public static partial class WorkstationEndpoints
         if (portfolio is not null)
         {
             (grossExposure, netExposureValue) = ComputeFilledExposure(
-                portfolio.Positions.Values,
+                holdings,
                 symbol => ResolveLiveMark(symbol, quoteCollector, tradeCollector));
 
             switch (ClassifyFilledBookRisk(totalPnl, portfolio.PortfolioValue))
