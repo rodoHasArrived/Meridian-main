@@ -29,7 +29,33 @@ public sealed record CashFlowMatchingRequest(
     decimal ReinvestmentRateAnnual = 0m,
     bool RequireWholeLots = false,
     decimal InitialCash = 0m,
-    decimal CoverageTolerance = 0.005m);
+    decimal CoverageTolerance = 0.005m)
+{
+    /// <summary>
+    /// Dated cash movements that are not decisions (for example receipts from holdings already owned,
+    /// negative for a short holding). They enter each date's balance as given and are never scaled.
+    /// </summary>
+    public IReadOnlyDictionary<DateOnly, decimal>? CommittedFlows { get; init; }
+
+    /// <summary>Cash that must remain after every timeline date (a minimum liquidity reserve).</summary>
+    public decimal MinimumSurplus { get; init; }
+
+    /// <summary>Optional ceiling on the total purchase cost of the proposal.</summary>
+    public decimal? MaxTotalCost { get; init; }
+
+    /// <summary>Optional limits on each group's share of total purchase cost (issuer or instrument concentration).</summary>
+    public IReadOnlyList<MatchingCostShareLimit>? CostShareLimits { get; init; }
+
+    /// <summary>
+    /// When set, purchases are paid on this date from <see cref="InitialCash"/> plus new money, and the
+    /// objective is the minimum new money (purchase cost breaks ties). When null, the classic formulation
+    /// applies: purchase cost is the objective and initial cash is held as cash.
+    /// </summary>
+    public DateOnly? PurchaseDate { get; init; }
+}
+
+/// <summary>The instruments in <see cref="GroupId"/> may make up at most <see cref="MaxShare"/> of total purchase cost.</summary>
+public sealed record MatchingCostShareLimit(string GroupId, IReadOnlyList<string> InstrumentIds, decimal MaxShare);
 
 public sealed record MatchingHolding(string InstrumentId, decimal Units, decimal Cost);
 
@@ -40,7 +66,17 @@ public sealed record MatchingCoverageRow(
     decimal InstrumentInflows,
     decimal CarriedIn,
     decimal SurplusOut,
-    decimal Shortfall);
+    decimal Shortfall)
+{
+    /// <summary>Committed (non-decision) movements on this date.</summary>
+    public decimal CommittedFlows { get; init; }
+
+    /// <summary>Purchase cost paid on this date (purchase-date formulation only).</summary>
+    public decimal PurchaseCost { get; init; }
+
+    /// <summary>New money contributed on this date (purchase-date formulation only).</summary>
+    public decimal NewMoney { get; init; }
+}
 
 public sealed record CashFlowMatchingResult(
     OptimizationStatus Status,
@@ -53,6 +89,9 @@ public sealed record CashFlowMatchingResult(
     IReadOnlyList<string> Assumptions)
 {
     public bool IsUsable => Status == OptimizationStatus.Optimal && Holdings is not null;
+
+    /// <summary>Minimum new money at the purchase date; null for the classic formulation.</summary>
+    public decimal? NewMoney { get; init; }
 }
 
 /// <summary>
@@ -79,6 +118,7 @@ public sealed class CashFlowMatchingOptimizer
     {
         ArgumentNullException.ThrowIfNull(request);
         tolerances ??= OptimizationTolerances.Default;
+        var purchaseMode = request.PurchaseDate is not null;
         var assumptions = new List<string>
         {
             $"All amounts are in {request.Currency}; instruments or liabilities in another currency are rejected, never converted.",
@@ -88,14 +128,27 @@ public sealed class CashFlowMatchingOptimizer
             request.RequireWholeLots ? "Quantities are whole multiples of each instrument's lot size (MIP)." : "Quantities are continuous (LP relaxation).",
             "The result is an analytical proposal; it carries no order authority and posts nothing to the ledger.",
         };
+        if (purchaseMode)
+            assumptions.Add($"Purchases are paid on {request.PurchaseDate:yyyy-MM-dd} from initial cash plus new money; the objective is the minimum new money, then the minimum purchase cost.");
+        if (request.MinimumSurplus > 0m)
+            assumptions.Add($"At least {request.MinimumSurplus} {request.Currency} must remain after every timeline date.");
+        if (request.CommittedFlows is { Count: > 0 })
+            assumptions.Add("Committed flows are fixed movements (for example holdings already owned) and are not decisions.");
+        if (request.MaxTotalCost is { } budget)
+            assumptions.Add($"Total purchase cost may not exceed {budget} {request.Currency}.");
+        foreach (var limit in request.CostShareLimits ?? [])
+            assumptions.Add($"Group {limit.GroupId} may make up at most {limit.MaxShare:P2} of total purchase cost.");
 
         var issues = ValidateRequest(request);
         if (issues.Count > 0)
             return Invalid(request, tolerances, issues, assumptions);
 
+        var committed = request.CommittedFlows ?? new Dictionary<DateOnly, decimal>();
         var lastLiability = request.Liabilities.Max(static l => l.Date);
         var timeline = request.Liabilities.Select(static l => l.Date)
             .Concat(request.Instruments.SelectMany(static i => i.CashFlowPerUnit.Keys))
+            .Concat(committed.Keys)
+            .Concat(request.PurchaseDate is { } purchaseDate ? [purchaseDate] : [])
             .Where(d => d <= lastLiability)
             .Distinct()
             .Order()
@@ -105,9 +158,11 @@ public sealed class CashFlowMatchingOptimizer
 
         var instrumentCount = request.Instruments.Count;
         var dateCount = timeline.Length;
-        var variableCount = instrumentCount + dateCount;
+        var newMoneyIndex = instrumentCount + dateCount;
+        var variableCount = newMoneyIndex + (purchaseMode ? 1 : 0);
         var variables = new List<DecisionVariable>(variableCount);
         var cost = new double[variableCount];
+        var unitCost = new double[instrumentCount];
         for (var j = 0; j < instrumentCount; j++)
         {
             var instrument = request.Instruments[j];
@@ -116,14 +171,22 @@ public sealed class CashFlowMatchingOptimizer
             if (request.RequireWholeLots && double.IsFinite(upper))
                 upper = Math.Floor(upper + 1e-12);
             variables.Add(new DecisionVariable(instrument.InstrumentId, 0.0, upper, request.RequireWholeLots));
-            cost[j] = (double)(instrument.PricePerUnit * scale);
+            unitCost[j] = (double)(instrument.PricePerUnit * scale);
+            // In the purchase-date formulation purchase cost only breaks ties between equal new money.
+            cost[j] = purchaseMode ? unitCost[j] * PurchaseCostTieBreak : unitCost[j];
         }
 
         for (var t = 0; t < dateCount; t++)
-            variables.Add(new DecisionVariable($"surplus:{timeline[t]:yyyy-MM-dd}", 0.0, double.PositiveInfinity));
+            variables.Add(new DecisionVariable($"surplus:{timeline[t]:yyyy-MM-dd}", (double)request.MinimumSurplus, double.PositiveInfinity));
+        if (purchaseMode)
+        {
+            variables.Add(new DecisionVariable("new-money", 0.0, double.PositiveInfinity));
+            cost[newMoneyIndex] = 1.0;
+        }
 
-        // Balance at each date t: Σ_j F_tj·x_j + g_t·s_{t-1} − s_t = L_t − (t == 0 ? initial cash : 0).
-        var constraints = new List<LinearConstraint>(dateCount);
+        // Balance at each date t: Σ_j F_tj·x_j + g_t·s_{t-1} − s_t [+ N − Σ_j c_j·x_j on the purchase date]
+        //   = L_t − C_t − (t == 0 ? initial cash : 0).
+        var constraints = new List<LinearConstraint>(dateCount + 2);
         for (var t = 0; t < dateCount; t++)
         {
             var row = new double[variableCount];
@@ -133,12 +196,34 @@ public sealed class CashFlowMatchingOptimizer
                 var scale = request.RequireWholeLots ? instrument.LotSize : 1m;
                 if (instrument.CashFlowPerUnit.TryGetValue(timeline[t], out var flow))
                     row[j] = (double)(flow * scale);
+                if (purchaseMode && timeline[t] == request.PurchaseDate)
+                    row[j] -= unitCost[j];
             }
             if (t > 0)
                 row[instrumentCount + t - 1] = (double)growth[t];
             row[instrumentCount + t] = -1.0;
-            var required = liabilityByDate.GetValueOrDefault(timeline[t]) - (t == 0 ? request.InitialCash : 0m);
+            if (purchaseMode && timeline[t] == request.PurchaseDate)
+                row[newMoneyIndex] = 1.0;
+            var required = liabilityByDate.GetValueOrDefault(timeline[t]) - committed.GetValueOrDefault(timeline[t])
+                - (t == 0 ? request.InitialCash : 0m);
             constraints.Add(LinearConstraint.Equal($"balance:{timeline[t]:yyyy-MM-dd}", row, (double)required));
+        }
+
+        if (request.MaxTotalCost is { } maxTotalCost)
+        {
+            var row = new double[variableCount];
+            Array.Copy(unitCost, row, instrumentCount);
+            constraints.Add(LinearConstraint.AtMost("budget", row, (double)maxTotalCost));
+        }
+
+        // Group share: Σ_{j∈G} c_j·x_j − share·Σ_k c_k·x_k ≤ 0.
+        foreach (var limit in request.CostShareLimits ?? [])
+        {
+            var row = new double[variableCount];
+            var members = limit.InstrumentIds.ToHashSet(StringComparer.Ordinal);
+            for (var j = 0; j < instrumentCount; j++)
+                row[j] = (members.Contains(request.Instruments[j].InstrumentId) ? unitCost[j] : 0.0) - (double)limit.MaxShare * unitCost[j];
+            constraints.Add(LinearConstraint.AtMost($"share:{limit.GroupId}", row, 0.0));
         }
 
         var problem = new OptimizationProblem("cash-flow-matching", variables, cost, constraints);
@@ -159,18 +244,31 @@ public sealed class CashFlowMatchingOptimizer
                 units = Math.Max(0m, (decimal)raw);
             holdings.Add(new MatchingHolding(instrument.InstrumentId, units, units * instrument.PricePerUnit));
         }
+        decimal? newMoney = purchaseMode ? Math.Max(0m, (decimal)result.Solution![newMoneyIndex]) : null;
 
-        var coverage = RecomputeCoverage(request, timeline, growth, liabilityByDate, holdings);
-        var shortfalls = coverage.Where(c => c.Shortfall > request.CoverageTolerance).ToList();
-        if (shortfalls.Count > 0)
+        var coverage = RecomputeCoverage(request, timeline, growth, liabilityByDate, holdings, newMoney ?? 0m);
+        var diagnostics = coverage.Where(c => c.Shortfall > request.CoverageTolerance)
+            .Select(s => $"Decimal re-verification found a {s.Shortfall} {request.Currency} shortfall on {s.Date:yyyy-MM-dd}.").ToList();
+        var totalCost = holdings.Sum(static h => h.Cost);
+        if (request.MaxTotalCost is { } ceiling && totalCost > ceiling + request.CoverageTolerance)
+            diagnostics.Add($"Decimal re-verification found total cost {totalCost} above the {ceiling} {request.Currency} ceiling.");
+        foreach (var limit in request.CostShareLimits ?? [])
         {
-            var diagnostics = shortfalls.Select(s => $"Decimal re-verification found a {s.Shortfall} {request.Currency} shortfall on {s.Date:yyyy-MM-dd}.").ToList();
-            return new CashFlowMatchingResult(OptimizationStatus.VerificationFailed, result, request.Currency, null, null, coverage, diagnostics, assumptions);
+            var members = limit.InstrumentIds.ToHashSet(StringComparer.Ordinal);
+            var groupCost = holdings.Where(h => members.Contains(h.InstrumentId)).Sum(static h => h.Cost);
+            if (groupCost > limit.MaxShare * totalCost + request.CoverageTolerance)
+                diagnostics.Add($"Decimal re-verification found group {limit.GroupId} at {groupCost} {request.Currency}, above {limit.MaxShare:P2} of total cost.");
         }
+        if (diagnostics.Count > 0)
+            return new CashFlowMatchingResult(OptimizationStatus.VerificationFailed, result, request.Currency, null, null, coverage, diagnostics, assumptions);
 
         return new CashFlowMatchingResult(OptimizationStatus.Optimal, result, request.Currency, holdings,
-            holdings.Sum(static h => h.Cost), coverage, [], assumptions);
+            totalCost, coverage, [], assumptions)
+        { NewMoney = newMoney };
     }
+
+    /// <summary>Weight of purchase cost relative to new money in the purchase-date objective.</summary>
+    internal const double PurchaseCostTieBreak = 1e-6;
 
     /// <summary>Re-runs the cash ledger in decimal from the published holdings, independent of the solver.</summary>
     internal static IReadOnlyList<MatchingCoverageRow> RecomputeCoverage(
@@ -178,10 +276,12 @@ public sealed class CashFlowMatchingOptimizer
         IReadOnlyList<DateOnly> timeline,
         IReadOnlyList<decimal> growth,
         IReadOnlyDictionary<DateOnly, decimal> liabilityByDate,
-        IReadOnlyList<MatchingHolding> holdings)
+        IReadOnlyList<MatchingHolding> holdings,
+        decimal newMoney = 0m)
     {
         var rows = new List<MatchingCoverageRow>(timeline.Count);
         var surplus = request.InitialCash;
+        var totalCost = holdings.Sum(static h => h.Cost);
         for (var t = 0; t < timeline.Count; t++)
         {
             var date = timeline[t];
@@ -191,12 +291,21 @@ public sealed class CashFlowMatchingOptimizer
                 if (request.Instruments[j].CashFlowPerUnit.TryGetValue(date, out var flow))
                     inflows += flow * holdings[j].Units;
             }
+            var committed = request.CommittedFlows?.GetValueOrDefault(date) ?? 0m;
+            var purchase = request.PurchaseDate == date;
+            var purchaseCost = purchase ? totalCost : 0m;
+            var contributed = purchase ? newMoney : 0m;
             var carriedIn = t == 0 ? surplus : surplus * growth[t];
             var liability = liabilityByDate.GetValueOrDefault(date);
-            var available = inflows + carriedIn - liability;
-            var shortfall = available < 0m ? -available : 0m;
+            var available = inflows + committed + contributed - purchaseCost + carriedIn - liability;
+            var shortfall = available < request.MinimumSurplus ? request.MinimumSurplus - available : 0m;
             surplus = Math.Max(0m, available);
-            rows.Add(new MatchingCoverageRow(date, liability, inflows, carriedIn, surplus, shortfall));
+            rows.Add(new MatchingCoverageRow(date, liability, inflows, carriedIn, surplus, shortfall)
+            {
+                CommittedFlows = committed,
+                PurchaseCost = purchaseCost,
+                NewMoney = contributed
+            });
         }
         return rows;
     }
@@ -233,6 +342,10 @@ public sealed class CashFlowMatchingOptimizer
             issues.Add("Initial cash must not be negative.");
         if (request.CoverageTolerance < 0m)
             issues.Add("Coverage tolerance must not be negative.");
+        if (request.MinimumSurplus < 0m)
+            issues.Add("Minimum surplus must not be negative.");
+        if (request.MaxTotalCost is < 0m)
+            issues.Add("The total cost ceiling must not be negative.");
 
         foreach (var duplicate in instruments.GroupBy(static i => i.InstrumentId, StringComparer.Ordinal).Where(static g => g.Count() > 1))
             issues.Add($"Instrument '{duplicate.Key}' is listed more than once.");
@@ -251,10 +364,32 @@ public sealed class CashFlowMatchingOptimizer
                 issues.Add($"Instrument '{instrument.InstrumentId}' has a negative unit limit.");
             if (instrument.LotSize <= 0m)
                 issues.Add($"Instrument '{instrument.InstrumentId}' must have a positive lot size.");
+            if (request.PurchaseDate is { } purchaseDate && instrument.CashFlowPerUnit.Keys.Any(d => d <= purchaseDate))
+                issues.Add($"Instrument '{instrument.InstrumentId}' has a cash flow on or before the purchase date; a purchase cannot receive it.");
         }
 
         foreach (var liability in liabilities.Where(static l => l.Amount < 0m))
             issues.Add($"Liability on {liability.Date:yyyy-MM-dd} is negative; supply inflows as instruments or initial cash.");
+
+        if (request.PurchaseDate is { } start)
+        {
+            if (liabilities.Any(l => l.Date < start) || request.CommittedFlows?.Keys.Any(d => d < start) == true)
+                issues.Add("Liabilities and committed flows must not precede the purchase date.");
+        }
+
+        var ids = instruments.Select(static i => i.InstrumentId).ToHashSet(StringComparer.Ordinal);
+        foreach (var limit in request.CostShareLimits ?? [])
+        {
+            if (limit is null || string.IsNullOrWhiteSpace(limit.GroupId) || limit.InstrumentIds is null)
+            {
+                issues.Add("Every cost-share limit needs a group id and instrument list.");
+                continue;
+            }
+            if (limit.MaxShare is <= 0m or > 1m)
+                issues.Add($"Cost-share limit {limit.GroupId} must be above 0 and at most 1.");
+            foreach (var unknown in limit.InstrumentIds.Where(id => !ids.Contains(id)))
+                issues.Add($"Cost-share limit {limit.GroupId} names unknown instrument '{unknown}'.");
+        }
 
         return issues;
     }
