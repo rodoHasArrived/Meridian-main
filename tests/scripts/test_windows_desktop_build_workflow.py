@@ -106,34 +106,54 @@ class WindowsDesktopBuildWorkflowTests(unittest.TestCase):
                 self.assertIn("src/Meridian.Launcher/**", workflow["on"][event]["paths"])
 
 
-    def test_every_wpf_project_dependency_triggers_windows_validation(self) -> None:
-        # This build owns the WPF suite (including Category=W4Acceptance, which Golden Path
-        # now runs only on manual dispatch), so a change to any project WPF compiles against
-        # must start it. Walk the ProjectReference graph rather than trusting a hand list.
-        def references(project: str) -> list[str]:
-            text = (REPO_ROOT / project).read_text(encoding="utf-8")
-            return [
-                posixpath.normpath(posixpath.join(posixpath.dirname(project), ref.replace("\\", "/")))
-                for ref in re.findall(r'ProjectReference\s+Include="([^"]+)"', text)
-            ]
-
-        seen: set[str] = set()
-        pending = ["src/Meridian.Wpf/Meridian.Wpf.csproj", "tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj"]
-        while pending:
-            project = pending.pop()
-            if project in seen or not (REPO_ROOT / project).is_file():
-                continue
-            seen.add(project)
-            pending.extend(references(project))
-        self.assertGreater(len(seen), 2)
-
+    def test_pull_requests_trigger_only_wpf_facing_and_windows_only_test_sources(self) -> None:
+        # PRs no longer start this ~20-minute Windows job for every library in WPF's graph.
+        # They run for the WPF-facing projects, the sources whose tests run only here, and the
+        # Windows test projects themselves. The remaining graph is validated nightly.
         workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
-        for event in ("pull_request",):
-            paths = set(workflow["on"][event]["paths"])
-            for directory in sorted({posixpath.dirname(project) for project in seen}):
-                with self.subTest(event=event, directory=directory):
+        project_paths = {
+            path for path in workflow["on"]["pull_request"]["paths"]
+            if path.startswith(("src/", "tests/"))
+        }
+        self.assertEqual(project_paths, {
+            "src/Meridian.Launcher/**",
+            "src/Meridian.LifecycleSupervisor/**",
+            "src/Meridian.Setup/**",
+            "src/Meridian.Ui.Services/**",
+            "src/Meridian.Ui.Shared/**",
+            "src/Meridian.Workstation.Abstractions/**",
+            "src/Meridian.Wpf/**",
+            "tests/Meridian.LifecycleSupervisor.Tests/**",
+            "tests/Meridian.Setup.Tests/**",
+            "tests/Meridian.TestSupport/**",
+            "tests/Meridian.Wpf.Tests/**",
+        })
+
+    def test_windows_only_test_projects_and_their_direct_sources_trigger_on_pull_requests(self) -> None:
+        # Supervisor and setup tests run on no other lane, so their own projects must stay on
+        # the PR trigger even though deeper shared libraries moved to nightly.
+        workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
+        paths = set(workflow["on"]["pull_request"]["paths"])
+        shared_graph = {"src/Meridian.Contracts", "src/Meridian.Reporting"}
+        for project in ("tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj",
+                        "tests/Meridian.LifecycleSupervisor.Tests/Meridian.LifecycleSupervisor.Tests.csproj",
+                        "tests/Meridian.Setup.Tests/Meridian.Setup.Tests.csproj"):
+            text = (REPO_ROOT / project).read_text(encoding="utf-8")
+            directories = {posixpath.dirname(project)} | {
+                posixpath.dirname(posixpath.normpath(posixpath.join(posixpath.dirname(project), ref.replace("\\", "/"))))
+                for ref in re.findall(r'ProjectReference\s+Include="([^"]+)"', text)
+            }
+            for directory in sorted(directories - shared_graph):
+                with self.subTest(project=project, directory=directory):
                     self.assertIn(f"{directory}/**", paths)
 
+    def test_every_wpf_graph_project_is_still_validated_nightly(self) -> None:
+        # Projects dropped from the PR trigger are covered by the scheduled main run, which
+        # builds the whole graph with no path filter.
+        workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
+        self.assertIn("schedule", workflow["on"])
+        self.assertNotIn("paths", workflow["on"]["schedule"][0])
+        self.assertIn("workflow_dispatch", workflow["on"])
 
 if __name__ == "__main__":
     unittest.main()
