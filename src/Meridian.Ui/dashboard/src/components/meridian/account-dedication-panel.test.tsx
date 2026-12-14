@@ -42,11 +42,12 @@ describe("AccountDedicationPanel", () => {
     render(<AccountDedicationPanel bookId="book" accountId="account" asOf="2026-01-01" propose={propose} />);
     fill();
     fireEvent.change(screen.getByLabelText("Maximum share per issuer"), { target: { value: "0.6" } });
+    fireEvent.change(screen.getByLabelText("New money available"), { target: { value: "1000" } });
     fireEvent.click(screen.getByRole("button", { name: "Find dedicated funding" }));
 
     await screen.findByText(/Proposal found/);
     expect(propose).toHaveBeenCalledWith("book", "account", expect.objectContaining({
-      currency: "USD", includeExistingHoldings: true, maxIssuerCostShare: "0.6", maxPurchaseCost: null,
+      currency: "USD", includeExistingHoldings: true, maxIssuerCostShare: "0.6", maxNewMoney: "1000", maxPurchaseCost: null,
       candidates: [{ securityId: "bond-a", cleanPricePer100: "100" }, { securityId: "callable", cleanPricePer100: "101" }]
     }), expect.anything());
     expect(screen.getByText(/first shortfall on 2027-01-01, largest 350/)).toBeTruthy();

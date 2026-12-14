@@ -57,7 +57,7 @@ export function AccountDedicationPanel({ bookId, accountId, asOf, propose = prop
   const id = useId();
   const [profile, setProfile] = useState(""); const [opening, setOpening] = useState(""); const [candidates, setCandidates] = useState("");
   const [currency, setCurrency] = useState("USD"); const [horizon, setHorizon] = useState(""); const [includeExisting, setIncludeExisting] = useState(true);
-  const [maxCost, setMaxCost] = useState(""); const [issuerShare, setIssuerShare] = useState(""); const [securityShare, setSecurityShare] = useState(""); const [lotFace, setLotFace] = useState("");
+  const [maxCost, setMaxCost] = useState(""); const [issuerShare, setIssuerShare] = useState(""); const [securityShare, setSecurityShare] = useState(""); const [lotFace, setLotFace] = useState(""); const [maxNewMoney, setMaxNewMoney] = useState("");
   const [runId, setRunId] = useState("");
   const [result, setResult] = useState<AssetLiabilityDedicationResult | null>(null); const [history, setHistory] = useState<AssetLiabilityDedicationRunSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null); const [pending, setPending] = useState(false);
@@ -88,7 +88,7 @@ export function AccountDedicationPanel({ bookId, accountId, asOf, propose = prop
       context: cutoffs, liabilities, currency: currency.trim(), openingLiquidity: liquidity, candidates: offered, horizonEnd: horizon,
       includeExistingHoldings: includeExisting, maxPurchaseCost: optionalDecimal("The purchase cost ceiling", maxCost),
       maxIssuerCostShare: optionalDecimal("The issuer limit", issuerShare), maxSecurityCostShare: optionalDecimal("The security limit", securityShare),
-      lotFace: optionalDecimal("The lot face", lotFace), runId: identity
+      lotFace: optionalDecimal("The lot face", lotFace), maxNewMoney: optionalDecimal("The new money limit", maxNewMoney), runId: identity
     }, { signal });
     if (signal.aborted) return;
     if (response.scope.accountId.toLowerCase() !== accountId.trim().toLowerCase()) throw new Error("The proposal returned a different account.");
@@ -114,6 +114,7 @@ export function AccountDedicationPanel({ bookId, accountId, asOf, propose = prop
     <FormGrid columns={2}>
       <FormRow label="Currency to fund" labelFor={`${id}-currency`}><Input id={`${id}-currency`} value={currency} onChange={(e) => edit(() => setCurrency(e.target.value.toUpperCase()))} /></FormRow>
       <FormRow label="Dedication horizon end" labelFor={`${id}-horizon`}><Input id={`${id}-horizon`} type="date" value={horizon} onChange={(e) => edit(() => setHorizon(e.target.value))} /></FormRow>
+      <FormRow label="New money available" labelFor={`${id}-new-money`} hint="Optional. Without it, uninvested new money held as cash can always fund the gap."><Input id={`${id}-new-money`} value={maxNewMoney} inputMode="decimal" onChange={(e) => edit(() => setMaxNewMoney(e.target.value))} /></FormRow>
       <FormRow label="Purchase cost ceiling" labelFor={`${id}-max-cost`} hint="Optional."><Input id={`${id}-max-cost`} value={maxCost} inputMode="decimal" onChange={(e) => edit(() => setMaxCost(e.target.value))} /></FormRow>
       <FormRow label="Maximum share per issuer" labelFor={`${id}-issuer`} hint="Optional fraction of purchase cost: 0.4 is 40%."><Input id={`${id}-issuer`} value={issuerShare} inputMode="decimal" onChange={(e) => edit(() => setIssuerShare(e.target.value))} /></FormRow>
       <FormRow label="Maximum share per security" labelFor={`${id}-security`} hint="Optional fraction of purchase cost."><Input id={`${id}-security`} value={securityShare} inputMode="decimal" onChange={(e) => edit(() => setSecurityShare(e.target.value))} /></FormRow>

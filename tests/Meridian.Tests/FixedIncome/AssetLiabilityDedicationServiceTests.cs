@@ -74,10 +74,13 @@ public sealed class AssetLiabilityDedicationServiceTests
     }
 
     [Fact]
-    public async Task FixtureG_IssuerLimitsThatCannotCoverThePortfolio_AreInfeasibleWithoutRelaxation()
+    public async Task FixtureG_IssuerLimitsAndAvailableFundingThatCannotBothHold_AreInfeasibleWithoutRelaxation()
     {
+        // Two issuers each capped at 40% of purchase cost allow no purchase at all, so the shortfall needs
+        // 800 of new money held as cash. Only 750 is available; unconstrained, bonds would need ≈ 732.73.
         var f = Fixture.Create();
-        var request = f.Request(liabilities: [("y1", Y1, 500m), ("y2", Y2, 1_500m)], openingCash: 100m) with { MaxIssuerCostShare = 0.4m };
+        var request = f.Request(liabilities: [("y1", Y1, 500m), ("y2", Y2, 1_500m)], openingCash: 100m) with
+        { MaxIssuerCostShare = 0.4m, MaxNewMoney = 750m };
 
         var result = await f.Service.ProposeAsync(f.Scope, request);
 
@@ -93,12 +96,29 @@ public sealed class AssetLiabilityDedicationServiceTests
     public async Task PurchaseCostCeilingBelowTheRequiredCost_IsInfeasibleAndNamesTheCeiling()
     {
         var f = Fixture.Create();
-        var request = f.Request(liabilities: [("y1", Y1, 500m), ("y2", Y2, 1_500m)], openingCash: 100m) with { MaxPurchaseCost = 500m };
+        // 100 of purchases saves at most 12 against cash (the 2-year bond pays 6 + 106 per 100), leaving
+        // about 788 of new money; only 750 is available.
+        var request = f.Request(liabilities: [("y1", Y1, 500m), ("y2", Y2, 1_500m)], openingCash: 100m) with
+        { MaxPurchaseCost = 100m, MaxNewMoney = 750m };
 
         var result = await f.Service.ProposeAsync(f.Scope, request);
 
         result.Status.Should().Be(AlmDedicationStatus.Infeasible);
-        result.Diagnostics.Should().Contain(d => d.Contains("cost ceiling of 500"));
+        result.Diagnostics.Should().Contain(d => d.Contains("cost ceiling of 100"));
+        result.Diagnostics.Should().Contain(d => d.Contains("Without any limit the minimum new money is 732.73"));
+    }
+
+    [Fact]
+    public async Task WithoutANewMoneyLimit_ConcentrationLimitsChangeTheMixButCashStillFunds()
+    {
+        var f = Fixture.Create();
+        var request = f.Request(liabilities: [("y1", Y1, 500m), ("y2", Y2, 1_500m)], openingCash: 100m) with { MaxIssuerCostShare = 0.4m };
+
+        var result = await f.Service.ProposeAsync(f.Scope, request);
+
+        result.Status.Should().Be(AlmDedicationStatus.Proposed);
+        result.Purchases.Should().BeEmpty("two issuers each capped at 40% admit no purchase");
+        result.NewMoney!.Value.Should().BeApproximately(800m, 0.01m, "the largest current shortfall must be held as cash");
     }
 
     [Fact]
@@ -127,9 +147,12 @@ public sealed class AssetLiabilityDedicationServiceTests
 
         var result = await f.Service.ProposeAsync(f.Scope, request);
 
-        result.Status.Should().Be(AlmDedicationStatus.Infeasible);
+        result.Status.Should().Be(AlmDedicationStatus.Proposed);
         result.OpeningCash.Should().Be(20_000m);
         result.CurrentLargestShortfall.Should().Be(15_000m, "dollar cash is not converted without an explicit assumption");
+        result.NewMoney.Should().Be(15_000m);
+        result.Purchases.Should().BeEmpty();
+        result.ProposedLedger.Should().OnlyContain(r => r.Shortfall == 0m);
     }
 
     [Fact]

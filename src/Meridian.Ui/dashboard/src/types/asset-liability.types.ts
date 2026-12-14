@@ -62,7 +62,7 @@ export interface AlmDedicationCandidate { securityId: string; cleanPricePer100?:
 export interface AssetLiabilityDedicationRequest {
   context: BondCalculationContext; liabilities: AlmLiabilityProfile; currency: string; openingLiquidity: AlmOpeningLiquidity[];
   candidates: AlmDedicationCandidate[]; horizonEnd: string; includeExistingHoldings: boolean; maxPurchaseCost?: BondDecimal | null;
-  maxIssuerCostShare?: BondDecimal | null; maxSecurityCostShare?: BondDecimal | null; lotFace?: BondDecimal | null; runId?: string;
+  maxIssuerCostShare?: BondDecimal | null; maxSecurityCostShare?: BondDecimal | null; lotFace?: BondDecimal | null; maxNewMoney?: BondDecimal | null; runId?: string;
 }
 export interface AlmDedicationLedgerRow { date: string; liabilityPayments: BondDecimal; existingReceipts: BondDecimal; proposedReceipts: BondDecimal; purchaseCost: BondDecimal; newMoney: BondDecimal; closingCash: BondDecimal; shortfall: BondDecimal }
 export interface AssetLiabilityDedicationResult {

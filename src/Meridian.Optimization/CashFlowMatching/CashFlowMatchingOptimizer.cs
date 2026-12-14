@@ -52,6 +52,12 @@ public sealed record CashFlowMatchingRequest(
     /// applies: purchase cost is the objective and initial cash is held as cash.
     /// </summary>
     public DateOnly? PurchaseDate { get; init; }
+
+    /// <summary>
+    /// Optional ceiling on new money in the purchase-date formulation. Without it, new money held as cash
+    /// can always fund every liability, so cost and concentration limits alone cannot make the problem infeasible.
+    /// </summary>
+    public decimal? MaxNewMoney { get; init; }
 }
 
 /// <summary>The instruments in <see cref="GroupId"/> may make up at most <see cref="MaxShare"/> of total purchase cost.</summary>
@@ -134,6 +140,8 @@ public sealed class CashFlowMatchingOptimizer
             assumptions.Add($"At least {request.MinimumSurplus} {request.Currency} must remain after every timeline date.");
         if (request.CommittedFlows is { Count: > 0 })
             assumptions.Add("Committed flows are fixed movements (for example holdings already owned) and are not decisions.");
+        if (request.MaxNewMoney is { } newMoneyCeiling)
+            assumptions.Add($"New money may not exceed {newMoneyCeiling} {request.Currency}; new money not invested is held as cash.");
         if (request.MaxTotalCost is { } budget)
             assumptions.Add($"Total purchase cost may not exceed {budget} {request.Currency}.");
         foreach (var limit in request.CostShareLimits ?? [])
@@ -180,7 +188,7 @@ public sealed class CashFlowMatchingOptimizer
             variables.Add(new DecisionVariable($"surplus:{timeline[t]:yyyy-MM-dd}", (double)request.MinimumSurplus, double.PositiveInfinity));
         if (purchaseMode)
         {
-            variables.Add(new DecisionVariable("new-money", 0.0, double.PositiveInfinity));
+            variables.Add(new DecisionVariable("new-money", 0.0, request.MaxNewMoney is { } maxNewMoney ? (double)maxNewMoney : double.PositiveInfinity));
             cost[newMoneyIndex] = 1.0;
         }
 
@@ -250,6 +258,8 @@ public sealed class CashFlowMatchingOptimizer
         var diagnostics = coverage.Where(c => c.Shortfall > request.CoverageTolerance)
             .Select(s => $"Decimal re-verification found a {s.Shortfall} {request.Currency} shortfall on {s.Date:yyyy-MM-dd}.").ToList();
         var totalCost = holdings.Sum(static h => h.Cost);
+        if (request.MaxNewMoney is { } newMoneyLimit && newMoney > newMoneyLimit + request.CoverageTolerance)
+            diagnostics.Add($"Decimal re-verification found new money {newMoney} above the {newMoneyLimit} {request.Currency} ceiling.");
         if (request.MaxTotalCost is { } ceiling && totalCost > ceiling + request.CoverageTolerance)
             diagnostics.Add($"Decimal re-verification found total cost {totalCost} above the {ceiling} {request.Currency} ceiling.");
         foreach (var limit in request.CostShareLimits ?? [])
@@ -346,6 +356,10 @@ public sealed class CashFlowMatchingOptimizer
             issues.Add("Minimum surplus must not be negative.");
         if (request.MaxTotalCost is < 0m)
             issues.Add("The total cost ceiling must not be negative.");
+        if (request.MaxNewMoney is < 0m)
+            issues.Add("The new money ceiling must not be negative.");
+        if (request.MaxNewMoney is not null && request.PurchaseDate is null)
+            issues.Add("A new money ceiling applies only with a purchase date.");
 
         foreach (var duplicate in instruments.GroupBy(static i => i.InstrumentId, StringComparer.Ordinal).Where(static g => g.Count() > 1))
             issues.Add($"Instrument '{duplicate.Key}' is listed more than once.");

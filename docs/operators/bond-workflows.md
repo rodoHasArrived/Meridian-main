@@ -526,8 +526,10 @@ and result.
   cash rows (one per currency, optional `minimumReserve`), up to 200 `candidates` (`securityId`, an
   optional stated `cleanPricePer100` and an optional `maxFace`), the horizon end, whether to count
   receipts from accepted holdings (`includeExistingHoldings`, default true), and optional hard limits:
-  `maxPurchaseCost`, `maxIssuerCostShare` and `maxSecurityCostShare` (fractions of total purchase cost)
-  and `lotFace` (whole lots).
+  `maxNewMoney` (the funding actually available), `maxPurchaseCost`, `maxIssuerCostShare` and
+  `maxSecurityCostShare` (fractions of total purchase cost) and `lotFace` (whole lots). New money that
+  is not invested is held as cash. Without `maxNewMoney`, every shortfall can therefore be funded, and
+  the other limits change the purchase mix rather than feasibility.
 - **Current ledger.** Opening cash plus existing receipts minus liability payments, end of day.
   Deficits are carried rather than floored, so a later receipt cannot hide an earlier shortfall. For
   example, 10,000 opening, January +20,000/−50,000 and February +80,000/−40,000 closes January at
@@ -545,8 +547,10 @@ and result.
   `AlreadyFunded` (nothing to buy), `Infeasible` and `Unavailable`. An unavailable liability amount, a
   missing opening-cash row, an incomplete holdings population or an unresolved existing schedule makes
   the proposal `Unavailable`; none is treated as zero. When limits conflict, the result is `Infeasible`
-  and nothing is proposed. Diagnostic re-solves name whether the cost ceiling or the concentration
-  limits block funding; their purchases are never reported.
+  and nothing is proposed. Diagnostic re-solves report the unconstrained minimum new money and name
+  whether the cost ceiling or the concentration limits block funding. Their purchases are never
+  reported. When no candidate is eligible, the proposal is the largest current shortfall in new money
+  held as cash.
 - **Not modeled.** Currency conversion, credit default or downgrade, market impact, bid-offer and
   liquidity of the proposed bonds, and reinvestment income.
 

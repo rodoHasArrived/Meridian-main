@@ -16,12 +16,14 @@ public sealed record AlmDedicationCandidateDto(Guid SecurityId, decimal? CleanPr
 /// currency's liabilities are met on every payment date with the minimum reserve kept, given the
 /// account's accepted holdings and settled opening cash. The mandate limits are hard constraints:
 /// when they cannot all hold the result is <see cref="AlmDedicationStatus.Infeasible"/> and nothing is
-/// proposed. The result is an analytical proposal with no order authority.
+/// proposed. New money not invested is held as cash, so without <c>MaxNewMoney</c> (the funding actually
+/// available) the liabilities can always be met; cost and concentration limits then change the mix, not
+/// feasibility. The result is an analytical proposal with no order authority.
 /// </summary>
 public sealed record AssetLiabilityDedicationRequest(BondCalculationContext Context, AlmLiabilityProfileDto Liabilities,
     string Currency, IReadOnlyList<AlmOpeningLiquidityDto> OpeningLiquidity, IReadOnlyList<AlmDedicationCandidateDto> Candidates,
     DateOnly HorizonEnd, bool IncludeExistingHoldings = true, decimal? MaxPurchaseCost = null,
-    decimal? MaxIssuerCostShare = null, decimal? MaxSecurityCostShare = null, decimal? LotFace = null)
+    decimal? MaxIssuerCostShare = null, decimal? MaxSecurityCostShare = null, decimal? LotFace = null, decimal? MaxNewMoney = null)
 {
     public string? RunId { get; init; }
 }

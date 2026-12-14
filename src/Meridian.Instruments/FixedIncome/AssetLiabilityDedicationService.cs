@@ -37,6 +37,7 @@ public sealed class AssetLiabilityDedicationService(IBondPortfolioRiskService ri
             "The proposal is a hypothetical analysis. It carries no order authority and changes no holdings, journals or mandates.",
             "Purchases are assumed to settle on the analysis start at the stated or model-selected price, in the face proposed, with no market impact.",
             "Surplus cash earns no reinvestment income; contractual receipts are not assumed to be reinvested.",
+            "New money not invested in bonds is held as cash from the start. Without a new money limit every shortfall can be funded, so cost and concentration limits change the mix rather than feasibility.",
             "Each liability must be met on its payment date from cash on hand that day; end-of-day netting applies and intraday order is unknown.",
             "Candidates with embedded exercise rights or projected floating receipts are excluded: their receipts are not contractual certainties.",
             "Receipts dated after the last liability in scope are not credited.",
@@ -171,8 +172,23 @@ public sealed class AssetLiabilityDedicationService(IBondPortfolioRiskService ri
             return Result(AlmDedicationStatus.AlreadyFunded, current, batchId, holdingsHash, evaluations,
                 ["Existing receipts and opening cash meet every payment with the reserve kept. No purchase is proposed."], 0m, 0m);
         if (instruments.Count == 0)
-            return Result(AlmDedicationStatus.Infeasible, current, batchId, holdingsHash, evaluations,
-                [.. StructuralDiagnostics(current, []), "No candidate is eligible, so the shortfall cannot be funded by purchases."]);
+        {
+            // Cash held from the start is the only funding route; it earns nothing, so the requirement is the
+            // largest reserve shortfall on the current ledger.
+            var cashOnly = current.Max(r => r.Shortfall);
+            var structural = StructuralDiagnostics(current, []).Append("No candidate is eligible; only new money held as cash can fund the shortfall.").ToArray();
+            if (request.MaxNewMoney is { } cap && cashOnly > cap)
+                return Result(AlmDedicationStatus.Infeasible, current, batchId, holdingsHash, evaluations,
+                    [.. structural, $"Holding cash needs {cashOnly:0.##} {currency} of new money, above the {cap} {currency} limit. No limit was relaxed."]);
+            var funded = current.Select(r => r with
+            {
+                NewMoney = r.Date == start ? cashOnly : 0m,
+                ClosingCash = r.ClosingCash + cashOnly,
+                Shortfall = r.ClosingCash + cashOnly < reserve ? reserve - r.ClosingCash - cashOnly : 0m
+            }).ToArray();
+            return Result(AlmDedicationStatus.Proposed, current, batchId, holdingsHash, evaluations,
+                [.. structural, $"Minimum new money {cashOnly:0.##} {currency} at {start:yyyy-MM-dd}, held as cash."], cashOnly, 0m, [], funded);
+        }
 
         var matching = new CashFlowMatchingRequest(currency, instruments.Select(i => i.Instrument).ToArray(),
             payments.Select(p => new MatchingLiability(p.Key, p.Value)).ToArray(), InitialCash: openingCash.Value,
@@ -182,6 +198,7 @@ public sealed class AssetLiabilityDedicationService(IBondPortfolioRiskService ri
             CommittedFlows = existing.Where(e => e.Key <= lastLiability).ToDictionary(e => e.Key, e => e.Value),
             MinimumSurplus = reserve,
             MaxTotalCost = request.MaxPurchaseCost,
+            MaxNewMoney = request.MaxNewMoney,
             CostShareLimits = ShareLimits(request, instruments)
         };
         var solved = new CashFlowMatchingOptimizer(engine).Optimize(matching, cancellationToken: ct);
@@ -269,21 +286,18 @@ public sealed class AssetLiabilityDedicationService(IBondPortfolioRiskService ri
     /// </summary>
     private IEnumerable<string> LimitDiagnostics(CashFlowMatchingRequest matching, CancellationToken ct)
     {
-        var hasBudget = matching.MaxTotalCost is not null;
-        var hasShares = matching.CostShareLimits is { Count: > 0 };
-        if (!hasBudget && !hasShares)
-        {
-            yield return "No eligible candidate set can meet every payment with the reserve kept; the candidates pay too little or too late.";
+        CashFlowMatchingResult Solve(CashFlowMatchingRequest variant) => new CashFlowMatchingOptimizer(engine).Optimize(variant, cancellationToken: ct);
+        var unlimited = Solve(matching with { MaxNewMoney = null, MaxTotalCost = null, CostShareLimits = null });
+        if (unlimited.IsUsable && matching.MaxNewMoney is { } cap)
+            yield return $"Without any limit the minimum new money is {unlimited.NewMoney:0.##} {matching.Currency}, against {cap} {matching.Currency} available.";
+        if (matching.MaxNewMoney is null)
             yield break;
-        }
-        bool Feasible(CashFlowMatchingRequest variant) =>
-            new CashFlowMatchingOptimizer(engine).Optimize(variant, cancellationToken: ct).Status == OptimizationStatus.Optimal;
-        if (hasBudget && Feasible(matching with { MaxTotalCost = null }))
+        if (matching.MaxTotalCost is not null && Solve(matching with { MaxTotalCost = null }).IsUsable)
             yield return $"The purchase cost ceiling of {matching.MaxTotalCost} {matching.Currency} blocks funding; the other limits could hold without it.";
-        if (hasShares && Feasible(matching with { CostShareLimits = null }))
+        if (matching.CostShareLimits is { Count: > 0 } && Solve(matching with { CostShareLimits = null }).IsUsable)
             yield return "The issuer or security concentration limits block funding; the other limits could hold without them.";
-        if (!Feasible(matching with { MaxTotalCost = null, CostShareLimits = null }))
-            yield return "Even without the cost ceiling and concentration limits, the eligible candidates cannot meet every payment with the reserve kept.";
+        if (!Solve(matching with { MaxTotalCost = null, CostShareLimits = null }).IsUsable)
+            yield return "Even without the cost ceiling and concentration limits, the available new money cannot meet every payment with the reserve kept.";
     }
 
     private static string RunId(AssetLiabilityDedicationRequest request) =>
@@ -309,7 +323,7 @@ public sealed class AssetLiabilityDedicationService(IBondPortfolioRiskService ri
                 || c.SecurityId == Guid.Empty || c.CleanPricePer100 is <= 0m || c.MaxFace is < 0m)
             || request.Candidates.GroupBy(c => c.SecurityId).Any(g => g.Count() > 1))
             throw new ArgumentException($"Up to {MaxCandidates} distinct candidates with positive prices and non-negative face limits are supported.", nameof(request));
-        if (request.MaxPurchaseCost is < 0m || request.MaxIssuerCostShare is <= 0m or > 1m || request.MaxSecurityCostShare is <= 0m or > 1m
+        if (request.MaxPurchaseCost is < 0m || request.MaxNewMoney is < 0m || request.MaxIssuerCostShare is <= 0m or > 1m || request.MaxSecurityCostShare is <= 0m or > 1m
             || request.LotFace is <= 0m)
             throw new ArgumentException("The cost ceiling must be non-negative, concentration limits above 0 and at most 1, and the lot face positive.", nameof(request));
     }

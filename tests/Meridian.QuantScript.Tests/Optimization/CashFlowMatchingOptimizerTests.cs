@@ -283,6 +283,17 @@ public sealed class CashFlowMatchingOptimizerTests
     }
 
     [Fact]
+    public void PurchaseDateFormulation_NewMoneyCeilingBelowTheMinimum_IsInfeasible()
+    {
+        // The minimum new money is 1,850 (see the purchase-date test); only 1,800 is available.
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m), Zero("ZCB-2", D2, 94m)],
+            [new MatchingLiability(D1, 1_000m), new MatchingLiability(D2, 2_000m)], InitialCash: 1_000m)
+        { PurchaseDate = new DateOnly(2027, 1, 1), MaxNewMoney = 1_800m };
+
+        Optimizer.Optimize(request).Status.Should().Be(OptimizationStatus.Infeasible);
+    }
+
+    [Fact]
     public void BudgetBelowTheCostOfFunding_IsInfeasible()
     {
         var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m)], [new MatchingLiability(D1, 1_000m)])
