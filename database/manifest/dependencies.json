@@ -16858,6 +16858,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionRestatementEvaluationStates"
     },
     {
@@ -24838,12 +24844,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RecurringJournalOccurrenceDto"
     },
     {
@@ -27292,37 +27292,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewTokens"
     },
     {
       "kind": "contract-set-member",
@@ -37481,6 +37451,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionProviderReleaseStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto"
     },
     {
       "kind": "contract-set-member",
@@ -58257,6 +58233,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionRetainedSourceEvidenceDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionScopeMismatchException",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionOperationException"
     },
@@ -69573,24 +69555,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "target": "contract:Meridian.Contracts.Workstation.OperatorWorkItemDto"
     },
@@ -69629,12 +69593,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationBrokerageSyncStatusDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
     },
     {
       "kind": "contract-reference",
@@ -82558,7 +82516,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "7a45c334f4617da49d5cc820a912487bf8073292c3e68301eda92ca4e49b6f81",
+  "fingerprint": "e675bf356dc6d1ae08d2358ab587812eac50637629ae45c1df671d7e60482764",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99466,6 +99424,12 @@
       "label": "Meridian.Contracts.SecurityMaster.CorporateActionProviderReleaseStatusDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionReportedTermsDto"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionRestatementEvaluationStates",
       "kind": "contract-type",
@@ -107446,12 +107410,6 @@
       "label": "Meridian.Contracts.Workstation.RecordPreparerAttestationRequestDto"
     },
     {
-      "classification": "request",
-      "id": "contract:Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest"
-    },
-    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.RecurringJournalOccurrenceDto",
       "kind": "contract-type",
@@ -109901,39 +109859,9 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.StrategyRunReviewDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunReviewPacketDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.StrategyRunReviewResultDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewTokens",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.StrategyRunReviewTokens"
     },
     {
       "classification": "enum",
@@ -121257,11 +121185,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5091,
-    "contract_set_memberships": 6779,
-    "edges": 13719,
+    "contract_references": 5088,
+    "contract_set_memberships": 6775,
+    "edges": 13712,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6712
+    "nodes": 6707
   }
 }
