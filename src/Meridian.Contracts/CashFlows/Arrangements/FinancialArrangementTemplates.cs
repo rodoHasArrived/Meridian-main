@@ -28,7 +28,7 @@ public static class FinancialArrangementTemplates
             [ArrangementRepaymentKind.Bullet],
             [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit],
             AllowsCalls: true,
-            [.. CommonLimitations, "A call provision is retained and its eligible dates reported; the projection runs to maturity and never assumes exercise. Option value is not calculated."]),
+            [.. CommonLimitations, "A call provision is retained and its eligible dates reported; the projection runs to maturity and never assumes exercise. Call scenarios project each eligible date separately as a hypothetical redemption. Option value is not calculated."]),
         new(FixedRateAmortizingLoan, "Fixed-rate amortizing loan",
             "Fixed interest on the opening balance of each period with equal-principal, level-payment or explicit principal repayments (any explicit residual is a balloon at maturity).",
             FloatingRate: false,

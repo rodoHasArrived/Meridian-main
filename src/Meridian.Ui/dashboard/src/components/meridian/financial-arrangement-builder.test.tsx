@@ -8,7 +8,9 @@ import type { FinancialArrangementPreview, FinancialArrangementTemplate } from "
 vi.mock("@/lib/api/financial-arrangement.api", () => ({
   listFinancialArrangementTemplates: vi.fn(),
   previewFinancialArrangement: vi.fn(),
-  compareFinancialArrangements: vi.fn()
+  compareFinancialArrangements: vi.fn(),
+  previewFinancialArrangementCallScenarios: vi.fn(),
+  listFinancialArrangementFixingRequirements: vi.fn()
 }));
 
 const api = vi.mocked(arrangementApi);
@@ -149,12 +151,24 @@ describe("FinancialArrangementBuilder", () => {
     const draft: ArrangementDraft = {
       templateId: "interest-only-then-amortizing-loan", name: " IO ", currency: "usd", startDate: "2026-01-01", maturityDate: "2030-01-01",
       principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
-      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: "2", upfrontFee: "1", chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", perspective: "Borrower"
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: "2", upfrontFee: "1", firstCallDate: "", callPrice: "", chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", perspective: "Borrower"
     };
     expect(toArrangementDefinition(draft, undefined)).toMatchObject({
       name: "IO", currency: "USD", repayment: { kind: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: 2 },
       fees: [{ feeId: "upfront", kind: "Upfront", basis: "PercentOfOriginalPrincipal", amount: "1" }], perspective: "Borrower", floating: null
     });
     expect(toArrangementDefinition({ ...draft, upfrontFee: "" }, undefined).fees).toBeNull();
+  });
+
+  it("includes a call provision only for a template that allows calls", () => {
+    const draft: ArrangementDraft = {
+      templateId: "fixed-rate-bullet", name: "Callable", currency: "USD", startDate: "2026-01-01", maturityDate: "2029-01-01",
+      principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "2027-01-01", callPrice: " 102 ",
+      chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", perspective: "Lender"
+    };
+    expect(toArrangementDefinition(draft, templates[0]).calls).toEqual([{ firstCallDate: "2027-01-01", cleanPricePercentOfPar: "102" }]);
+    expect(toArrangementDefinition(draft, templates[1]).calls).toBeNull();
+    expect(toArrangementDefinition({ ...draft, callPrice: "" }, templates[0]).calls).toBeNull();
   });
 });

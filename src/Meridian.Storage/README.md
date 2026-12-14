@@ -11,6 +11,11 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Storage
 
+[Guarded retention](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented)
+uses a shared sweep for the host writer and scheduled maintenance. A standalone JSONL sink
+without the assessor keeps data even under capacity pressure. The byte target is best effort.
+See `HostRetentionCoverageTests`, `MarketDataDispositionTests` and `JsonlAppendStreamTests`.
+
 Factor observations use the append-only table from migration 078. Every PostgreSQL writer must use
 the same schema and per-security transaction lock. Deploy all writers together. The recording stamp
 is the database clock or one microsecond after the previous stamp, whichever is later. Tied historical
@@ -627,7 +632,7 @@ each append takes the same append lease and the cross-process `ArchiveAppendLock
 sidecar before the bytes change and republishes it after. Health checks hold that lock while they
 read a `.gz` archive and its sidecar, and skip an archive that is being appended at that moment;
 compression holds the same lock from publishing an archive until its sidecar exists. Retention
-deletes a file only while holding the lock its writer takes (without creating one) and only when
+deletes a file only while holding the lock its writer takes and only when
 the file is unchanged since it was selected, so it never removes bytes a late append just committed.
 Before either archive append path retires a retained checksum, it verifies the existing bytes
 against that checksum under the append lock. A mismatch refuses the append and preserves the
@@ -2177,6 +2182,7 @@ ordinary lifecycle transitions cannot replace the preparation link or relax sour
 <!-- source-roadmap-traceability:begin module=SRC-STORAGE -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `W1-DATA-001` | Provider trust gate and data confidence baseline |

@@ -161,6 +161,11 @@ results into close are later steps.
 | `POST /api/ledger/fund-capital/allocation/preview` | `FundAmountAllocator` (`src/Meridian.Ledger/FundAmountAllocator.cs`) | `largest-remainder-v1`. Each participant's exact share is truncated to the currency's minor unit, and the leftover units go to the largest remainders, with ties broken by identifier, so input order never changes the split. The source is rounded once, and that difference is reported. The caller names the basis; the allocator does not decide which basis an agreement requires. |
 | `POST /api/fund-structure/sleeves/reservations/preview` | `SleeveCapitalReservationPlanner` (`src/Meridian.Contracts/FundStructure/SleeveCapitalReservationPlanner.cs`, in Contracts so backtests and execution can apply the same policy) | `no-over-reservation-all-or-nothing-v1`. Virtual budget transfers between sleeves conserve the total. Existing reservations count first. New requests are decided in (requested-at, id) order and are granted only if both the sleeve's unreserved budget and the parent's unreserved settled cash cover them. Unknown settled cash blocks every request. Budgets above cash are reported, not refused. Sleeves are analytical earmarks, not accounts or legal owners. |
 
+The sleeve rebalance plan, `POST /api/fund-structure/sleeves/rebalance/preview`
+(`SleeveTargetRebalancePlanner`), is a fourth stateless calculation in the same endpoint group. It
+nets sleeve target weights into proposed trades for the shared account; method and limits are in
+[Planning a rebalance across sleeves](../strategy-lifecycle-assessment.md#planning-a-rebalance-across-sleeves).
+
 Regression scenarios with hand-worked expected figures are in
 `tests/Meridian.Tests/Ledger/FundDealingStrikeTests.cs`, `FundAmountAllocatorTests.cs`,
 `tests/Meridian.Tests/FundStructure/SleeveCapitalReservationPlannerTests.cs` and

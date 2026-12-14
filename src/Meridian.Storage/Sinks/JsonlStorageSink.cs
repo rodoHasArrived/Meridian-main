@@ -9,6 +9,8 @@ using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Maintenance;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
@@ -121,9 +123,9 @@ public sealed class JsonlStorageSink : IStorageSink
     private readonly IStoragePolicy _policy;
     private readonly JsonlBatchOptions _batchOptions;
     private readonly ILogger<JsonlStorageSink> _logger;
-    private readonly RetentionManager? _retention;
+    private readonly MarketDataRetentionSweep? _retention;
     private readonly Timer? _flushTimer;
-    private readonly Timer? _retentionTimer;
+    private readonly Task? _retentionLoop;
     private readonly CancellationTokenSource _disposalCts = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     private int _disposed;
@@ -213,14 +215,25 @@ public sealed class JsonlStorageSink : IStorageSink
     /// Creates a JsonlStorageSink with configurable batch options.
     /// </summary>
     public JsonlStorageSink(StorageOptions options, IStoragePolicy policy, JsonlBatchOptions batchOptions, ILogger<JsonlStorageSink>? logger = null)
+        : this(options, policy, batchOptions, logger, dispositionAssessor: null)
+    {
+    }
+
+    /// <summary>Only a sink supplied with the host disposition assessor can enforce retention.</summary>
+    public JsonlStorageSink(StorageOptions options, IStoragePolicy policy, JsonlBatchOptions batchOptions,
+        ILogger<JsonlStorageSink>? logger, MarketDataDispositionAssessor? dispositionAssessor)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         _batchOptions = batchOptions ?? throw new ArgumentNullException(nameof(batchOptions));
         _logger = logger ?? NullLogger<JsonlStorageSink>.Instance;
-        _retention = options.RetentionDays is null && options.MaxTotalBytes is null
-            ? null
-            : new RetentionManager(options.RootPath, options.RetentionDays, options.MaxTotalBytes, _logger);
+        if (options.RetentionDays is not null || options.MaxTotalBytes is not null)
+        {
+            if (dispositionAssessor is null)
+                _logger.LogWarning("JSONL retention is inactive without the host disposition assessor. Files will be preserved");
+            else
+                _retention = new MarketDataRetentionSweep(options, dispositionAssessor, _logger);
+        }
 
         // Cache factory delegates once to avoid closure allocation on every GetOrAdd call.
         // The Lazy wrapper ensures WriterState.Create (which opens a FileStream) is called
@@ -250,14 +263,8 @@ public sealed class JsonlStorageSink : IStorageSink
                 _batchOptions.FlushInterval);
         }
 
-        if (_retention != null)
-        {
-            _retentionTimer = new Timer(
-                _ => RunRetentionCleanup(),
-                null,
-                TimeSpan.FromSeconds(15),
-                TimeSpan.FromSeconds(15));
-        }
+        if (_retention is not null)
+            _retentionLoop = RunRetentionLoopAsync(_disposalCts.Token);
     }
 
     public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
@@ -446,18 +453,37 @@ public sealed class JsonlStorageSink : IStorageSink
         }
     }
 
-    // Internal so tests can run one sweep without waiting for the 15-second timer.
-    internal void RunRetentionCleanup()
+    // Await each sweep and drain it on shutdown. An async timer callback could overlap the next
+    // sweep or delete files after the owning sink has been disposed.
+    private async Task RunRetentionLoopAsync(CancellationToken ct)
     {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
         try
         {
-            _retention?.MaybeCleanup();
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            {
+                try
+                {
+                    await RunRetentionCleanupAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Periodic retention cleanup failed");
+                }
+            }
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Periodic retention cleanup failed");
+            // Normal shutdown.
         }
     }
+
+    internal Task RunRetentionCleanupAsync(CancellationToken ct = default) =>
+        _retention?.RunWriterAsync(ct) ?? Task.CompletedTask;
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
@@ -490,9 +516,9 @@ public sealed class JsonlStorageSink : IStorageSink
             await _flushTimer.DisposeAsync().ConfigureAwait(false);
         }
 
-        if (_retentionTimer != null)
+        if (_retentionLoop != null)
         {
-            await _retentionTimer.DisposeAsync().ConfigureAwait(false);
+            await _retentionLoop.ConfigureAwait(false);
         }
 
         // 3. Final flush — guaranteed no concurrent timer flushes after timer disposal
@@ -533,7 +559,6 @@ public sealed class JsonlStorageSink : IStorageSink
         _buffers.Clear();
 
         // 5. Dispose remaining resources
-        _retention?.Dispose();
         _flushGate.Dispose();
         _disposalCts.Dispose();
     }
@@ -1091,199 +1116,6 @@ public sealed class JsonlStorageSink : IStorageSink
                 _gate.Release();
                 _gate.Dispose();
             }
-        }
-    }
-
-    private sealed class RetentionManager : IDisposable
-    {
-        private readonly string _root;
-        private readonly int? _retentionDays;
-        private readonly long? _maxBytes;
-        private readonly ILogger _logger;
-        // Using ReaderWriterLockSlim for better concurrency - reads (timestamp checks) are more frequent than writes
-        private readonly ReaderWriterLockSlim _lock = new(LockRecursionPolicy.NoRecursion);
-        private DateTime _lastSweep = DateTime.MinValue;
-        private bool _disposed;
-        private static readonly string[] _extensions = new[] { ".jsonl", ".jsonl.gz", ".jsonl.gzip" };
-
-        public RetentionManager(string root, int? retentionDays, long? maxBytes, ILogger logger)
-        {
-            _root = root;
-            _retentionDays = retentionDays;
-            _maxBytes = maxBytes;
-            _logger = logger;
-        }
-
-        public void MaybeCleanup()
-        {
-            if (_disposed || (_retentionDays is null && _maxBytes is null))
-                return;
-
-            // Fast path: check if cleanup is needed using read lock (allows concurrent reads)
-            _lock.EnterReadLock();
-            try
-            {
-                if ((DateTime.UtcNow - _lastSweep) < TimeSpan.FromSeconds(15))
-                    return;
-            }
-            finally
-            {
-                _lock.ExitReadLock();
-            }
-
-            // Slow path: need to update timestamp, acquire write lock
-            _lock.EnterWriteLock();
-            try
-            {
-                // Double-check after acquiring write lock (another thread may have updated)
-                if ((DateTime.UtcNow - _lastSweep) < TimeSpan.FromSeconds(15))
-                    return;
-
-                _lastSweep = DateTime.UtcNow;
-            }
-            finally
-            {
-                _lock.ExitWriteLock();
-            }
-
-            try
-            {
-                var files = Directory.Exists(_root)
-                    ? Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)
-                        .Where(f => _extensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
-                        // The data root also holds fills, ledgers and audit trails as .jsonl;
-                        // market-data retention never reaches into those stores.
-                        .Where(f => MarketDataRetentionScope.IsEligible(_root, f))
-                        .Select(path => new FileInfo(path))
-                        .ToList()
-                    : new List<FileInfo>();
-
-                var deletedFiles = 0;
-                long deletedBytes = 0;
-
-                if (_retentionDays is not null)
-                {
-                    var cutoff = DateTime.UtcNow.AddDays(-_retentionDays.Value);
-                    foreach (var f in files.Where(f => f.LastWriteTimeUtc < cutoff))
-                    {
-                        var bytes = RetainedBytes(f);
-                        if (TryDelete(f))
-                        {
-                            deletedFiles++;
-                            deletedBytes += bytes;
-                        }
-                    }
-
-                    // Files already removed by age must not count against the size budget below.
-                    files = files.Where(f => { f.Refresh(); return f.Exists; }).ToList();
-                }
-
-                if (_maxBytes is not null)
-                {
-                    var ordered = files
-                        .OrderBy(f => f.LastWriteTimeUtc)
-                        .ToList();
-                    long total = ordered.Sum(RetainedBytes);
-
-                    var idx = 0;
-                    while (total > _maxBytes && idx < ordered.Count)
-                    {
-                        // A file a writer holds stays, so only what was actually removed counts
-                        // toward the budget and the sweep moves on to newer candidates.
-                        var target = ordered[idx++];
-                        var bytes = RetainedBytes(target);
-                        if (TryDelete(target))
-                        {
-                            total -= bytes;
-                            deletedFiles++;
-                            deletedBytes += bytes;
-                        }
-                    }
-                }
-
-                // Without this an operator cannot tell data that retention removed from data that
-                // never arrived (data-pipeline-012).
-                if (deletedFiles > 0)
-                {
-                    _logger.LogInformation(
-                        "Retention removed {DeletedFiles} market-data files ({DeletedBytes} bytes) under {RootPath}. RetentionDays={RetentionDays}, MaxBytes={MaxBytes}",
-                        deletedFiles,
-                        deletedBytes,
-                        _root,
-                        _retentionDays,
-                        _maxBytes);
-                }
-            }
-            catch (Exception ex)
-            {
-                // Soft-fail; retention is best-effort and should not block writes.
-                _logger.LogWarning(
-                    ex,
-                    "Retention cleanup failed for storage root {RootPath}. RetentionDays={RetentionDays}, MaxBytes={MaxBytes}",
-                    _root,
-                    _retentionDays,
-                    _maxBytes);
-            }
-        }
-
-        // A data file and its checksum sidecar share one retention lifecycle.
-        private static long RetainedBytes(FileInfo file)
-        {
-            var sidecar = new FileInfo(file.FullName + ".sha256");
-            return (file.Exists ? file.Length : 0) + (sidecar.Exists ? sidecar.Length : 0);
-        }
-
-        // The file was selected from metadata read at enumeration. A writer may have changed it since:
-        // a late append replaces an archive, a sink extends a plain file. Deleting it then would drop
-        // bytes whose append already reported success, so the WAL would commit events no longer on
-        // disk. Hold the lock that writer takes, without creating one, and delete only a file that is
-        // still exactly as selected; anything else waits for a later sweep. Returns whether the file
-        // is gone.
-        private bool TryDelete(FileInfo file)
-        {
-            var selectedWriteUtc = file.LastWriteTimeUtc;
-            var selectedLength = file.Length;
-            FileStream? lease = null;
-            try
-            {
-                var free = file.Name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
-                    ? ArchiveAppendLock.TryAcquire(file.FullName, out lease, createIfMissing: false)
-                    : JsonlWriterLock.TryAcquireExclusive(file.FullName, out lease, createIfMissing: false);
-                if (!free)
-                    return false;
-                file.Refresh();
-                if (!file.Exists)
-                    return true;
-                if (file.LastWriteTimeUtc != selectedWriteUtc || file.Length != selectedLength)
-                    return false;
-                // Remove the sidecar first: an interruption then leaves a file without a
-                // checksum, never a stale checksum that a later recreated file would fail.
-                File.Delete(file.FullName + ".sha256");
-                file.Delete();
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(
-                    ex,
-                    "Failed to delete file during retention cleanup: {FilePath}, Size={FileSize} bytes",
-                    file.FullName,
-                    file.Exists ? file.Length : 0);
-                return false;
-            }
-            finally
-            {
-                lease?.Dispose();
-            }
-        }
-
-        public void Dispose()
-        {
-            if (_disposed)
-                return;
-
-            _disposed = true;
-            _lock.Dispose();
         }
     }
 }
