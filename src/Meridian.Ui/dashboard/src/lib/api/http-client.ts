@@ -78,16 +78,21 @@ export function markDevelopmentFixtureUsage() {
   developmentFixtureUsage = true;
 }
 
-export async function postJson<T>(path: string, body?: unknown, options: ApiRequestOptions = {}): Promise<T> {
+type PostOptions = ApiRequestOptions & { previewRevision?: string };
+
+export async function postJson<T>(path: string, body?: unknown, options: PostOptions = {}): Promise<T> {
   return postJsonDocument<T>(path, body !== undefined ? JSON.stringify(body) : undefined, options);
 }
 
 /** Preserves the source JSON so the server can detect duplicate fields. */
-export async function postJsonDocument<T>(path: string, body: string | undefined, options: ApiRequestOptions = {}): Promise<T> {
+export async function postJsonDocument<T>(path: string, body: string | undefined, options: PostOptions = {}): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
     signal: options.signal,
-    headers: buildMutationHeaders(),
+    headers: {
+      ...buildMutationHeaders(),
+      ...(options.previewRevision ? { "X-Meridian-Preview-Revision": options.previewRevision } : {})
+    },
     body
   });
 

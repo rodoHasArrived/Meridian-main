@@ -164,7 +164,7 @@ public static partial class ExecutionEndpoints
         .Produces(404)
         .Produces(503);
 
-        group.MapPost("/orders/submit", async (OrderRequest request, string? paperSessionId, HttpContext context) =>
+        group.MapPost("/orders/submit", async (JsonElement ticket, string? paperSessionId, HttpContext context) =>
         {
             if (!HasExecutionTradingPermission(context, UserPermission.ManageOrders))
             {
@@ -179,6 +179,9 @@ public static partial class ExecutionEndpoints
             var oms = context.RequestServices.GetService<IOrderManager>();
             if (oms is null)
                 return ExecutionPreDispatchUnavailable("Order management system is not active.");
+
+            if (!TryReadTicket(ticket, out var request))
+                return InvalidTicketBinding(jsonOptions);
 
             var activeGatewayId = context.RequestServices.GetService<IExecutionGateway>()?.GatewayId;
             var gateDecision = BrokerageOrderPlacementGate.Evaluate(
@@ -234,6 +237,9 @@ public static partial class ExecutionEndpoints
                 return accountScopeFailure;
             }
 
+            if (RejectInvalidTicket(request, context, jsonOptions) is { } invalidTicket)
+                return invalidTicket;
+
             string? approvedPaperSessionId = null;
             if (!string.IsNullOrWhiteSpace(paperSessionId))
             {
@@ -252,6 +258,9 @@ public static partial class ExecutionEndpoints
 
                 approvedPaperSessionId = selection;
             }
+
+            if (await RejectChangedPreviewAsync(request, context, jsonOptions).ConfigureAwait(false) is { } stalePreview)
+                return stalePreview;
 
             // The correlation id is minted here: it identifies the order in the authority, journal,
             // audit and any escalation, so a client must not choose it (for example one shaped like
@@ -303,6 +312,7 @@ public static partial class ExecutionEndpoints
             };
             return Results.Json(result, jsonOptions, statusCode: statusCode);
         })
+        .Accepts<OrderRequest>("application/json")
         .WithName("SubmitOrder").RequirePermission(UserPermission.ManageOrders)
         .Produces<OrderResult>(201)
         .Produces<OrderResult>(202)
@@ -393,48 +403,22 @@ public static partial class ExecutionEndpoints
             if (oms is null)
                 return Results.Problem("Order management system is not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
-            var logger = GetLogger(context.RequestServices);
-            var actionId = GenerateActionId();
-            var openCount = oms.GetOpenOrders().Count;
+            // This endpoint has no filter parameters. Refuse an apparent narrower command.
+            if (context.Request.Query.Count != 0)
+                return Results.BadRequest(new { error = "Cancel all applies to the configured order manager. Filters are unsupported." });
 
-            // The sweep runs under kill-switch authority, recorded on every cancellation it makes.
-            // A missing identity is recorded as such rather than refusing the kill switch.
-            var killSwitch = OrderSubmissionAuthority.ForKillSwitch(
-                TryResolveActor(context, out var sweepActor) ? sweepActor : UnidentifiedKillSwitchActor,
-                actionId);
-            var sweep = await oms.CancelAllAsync(new OrderCancelAllCommand(killSwitch), context.RequestAborted).ConfigureAwait(false)
-                ?? KillSwitchSweepResult.Unestablished(openCount);
+            // A preview grants no authority. Check the current principal and manager again
+            // even if the client has just displayed a snapshot for the same account.
+            if (!await CanSweepBookAsync(context, oms, oms.GetOpenOrders()).ConfigureAwait(false))
+                return EndpointHelpers.Forbidden();
 
-            logger.LogInformation(
-                "Trading action {ActionId}: cancel-all — cancelled {Cancelled} of {Requested} open order(s), {StillWorking} still working",
-                actionId,
-                sweep.Cancelled,
-                sweep.Requested,
-                sweep.StillWorking.Count);
-
-            // The operator is told what the sweep achieved, not that it was requested. A ticket
-            // reading "Completed" over a book that still has working orders is the specific
-            // failure this endpoint used to produce.
-            var actionResult = new TradingActionResult(
-                ActionId: actionId,
-                Status: sweep.Outcome.ToString(),
-                Message: sweep.Describe(),
-                OccurredAt: DateTimeOffset.UtcNow,
-                // Every surviving order, not the bounded prose. A caller driving recovery needs the
-                // ids to cancel by hand, and the rendered message names only the first ten.
-                StillWorking: sweep.StillWorking,
-                // Distinct from Status: a Completed sweep over an unenumerable broker book has
-                // emptied only the in-memory view, and the caller must be able to see that.
-                BrokerViewUnavailable: sweep.BrokerViewUnavailable ? true : null,
-                IncidentId: sweep.IncidentId,
-                EvidenceRetained: sweep.EvidenceRetained,
-                EvidenceError: sweep.EvidenceError);
-
-            return Results.Json(actionResult, jsonOptions);
+            var result = await CancelConfiguredBookAsync(context, oms).ConfigureAwait(false);
+            return Results.Json(result, jsonOptions);
         })
         .WithName("CancelAllOrders").RequirePermission(UserPermission.ManageOrders)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<TradingActionResult>(200)
+        .Produces(400)
         .Produces(403)
         .Produces(429)
         .Produces(503);
@@ -475,12 +459,10 @@ public static partial class ExecutionEndpoints
 
         group.MapGet("/order-terms", (HttpContext context) =>
         {
-            var gateway = context.RequestServices.GetService<IOrderGateway>();
-            if (gateway is null)
-                return Results.Problem("No execution gateway is configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
-
-            return Results.Json(
-                ExecutionOrderTermsDto.From(gateway, context.RequestServices.GetService<IExecutionGateway>()), jsonOptions);
+            var terms = GetTicketTerms(context);
+            return terms is null
+                ? Results.Problem("The execution gateway has no verified order terms.", statusCode: StatusCodes.Status503ServiceUnavailable)
+                : Results.Json(terms, jsonOptions);
         })
         .WithName("GetExecutionOrderTerms").RequirePermission(UserPermission.ViewTrades)
         .Produces<ExecutionOrderTermsDto>(200)
@@ -489,7 +471,7 @@ public static partial class ExecutionEndpoints
         MapExecutionAuditEndpoints(group, jsonOptions);
         MapExecutionCancelIncidentEndpoints(group, jsonOptions);
 
-        group.MapGet("/controls", (HttpContext context) =>
+        group.MapGet("/controls", async (HttpContext context) =>
         {
             var controls = context.RequestServices.GetService<ExecutionOperatorControlService>();
             if (controls is null)
@@ -497,10 +479,12 @@ public static partial class ExecutionEndpoints
                 return Results.Problem("Execution operator controls are not available.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
-            return Results.Json(controls.GetSnapshot(), jsonOptions);
+            var capability = await ReadCancelAllCapabilityAsync(context).ConfigureAwait(false);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Json(ExecutionControlsResponse.From(controls.GetSnapshot(), capability), jsonOptions);
         })
         .WithName("GetExecutionControls").RequirePermission(UserPermission.ViewTrades)
-        .Produces<ExecutionControlSnapshot>(200)
+        .Produces<ExecutionControlsResponse>(200)
         .Produces(503);
 
         group.MapPost("/controls/circuit-breaker", async (UpdateExecutionCircuitBreakerRequest request, HttpContext context) =>

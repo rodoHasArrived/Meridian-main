@@ -124,7 +124,8 @@ public sealed class ExecutionGovernanceEndpointsTests
         oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
         oms.CancelAllAsync(Arg.Do<OrderCancelAllCommand>(received => command = received), Arg.Any<CancellationToken>())
             .Returns(KillSwitchSweepResult.Empty);
-        await using var app = await CreateAppAsync(services => services.AddSingleton(oms));
+        await using var app = await CreateAppAsync(services => services.AddSingleton(oms),
+            UserPermission.ViewTrades | UserPermission.ManageOrders | UserPermission.AdminMaintenance);
 
         var response = await app.GetTestClient().PostAsync("/api/execution/orders/cancel-all", content: null);
 

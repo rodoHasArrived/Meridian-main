@@ -5,6 +5,7 @@ import {
   LoaderCircle
 } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { OrderRecoveryProvider } from "@/hooks/order-recovery";
 import { useWorkstationOperator } from "@/hooks/use-workstation-operator";
 import "@/styles/app-shell.css";
 import { meridianBrandAssets } from "@/design-system/assets";
@@ -389,7 +390,9 @@ function OperatorWorkspace(props: WorkspaceProps) {
   if (!operator.ready) return <WorkspaceRouteFallback title="Checking operator session" />;
   return (
     <ActivityLogProvider key={operator.generation} storage={operator.storage}>
-      <AppShell {...props} operator={operator} />
+      <OrderRecoveryProvider>
+        <AppShell {...props} operator={operator} />
+      </OrderRecoveryProvider>
     </ActivityLogProvider>
   );
 }

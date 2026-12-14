@@ -1,12 +1,13 @@
 import { PageHeading } from "@/components/ui/page-heading";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
-import { Activity, AlertTriangle, Cable, CandlestickChart, CheckCircle, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React, { type ReactNode } from "react";
 import { ServerOrderPreviewPanel } from "./trading-screen.server-preview";
 import { BrokerOrderTermsPanel } from "./trading-screen.broker-order-terms";
 import { ExecutionJournalSection } from "./trading-screen.execution-quality";
-import { StrategyInterventionPreviewPanel } from "./trading-screen.intervention-preview.view";
+import { ConfirmActionDialog } from "./trading-screen.confirm-dialog";
+import { cancelAllDisabledReason } from "./trading-screen.cancel-preview";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
@@ -15,7 +16,7 @@ import { describeBrokerageSessionSource, positionSourceAttributes } from "@/lib/
 import { StatusBadge } from "@/design-system/status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { FieldSupportText, joinDescribedByIds } from "@/components/ui/field-support";
+import { joinDescribedByIds } from "@/components/ui/field-support";
 import {
   Dialog,
   DialogContent,
@@ -449,6 +450,8 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
     ? { positionRef: blotterVm.selectedPositionReference, fundAccountId } : null, `#${blotterVm.positionDetailId}`);
   const tradingReadiness = useTradingReadinessViewModel({ initialReadiness: data?.readiness ?? null, fundAccountId });
   const executionEvidence = useExecutionEvidenceViewModel();
+  const cancellation = executionEvidence.controlsSnapshot?.cancelAll;
+  const cancellationBlock = cancelAllDisabledReason(cancellation);
 
   const governedApprovals = useGovernedApprovalsViewModel(LIVE_GOVERNED_APPROVAL_SERVICES);
   const orderTicket = useOrderTicketViewModel({
@@ -457,6 +460,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
     positions: blotterVm.positionsAvailable ? data.positions : null,
     positionsAvailable: blotterVm.positionsAvailable,
     ordersAvailable: blotterVm.ordersAvailable,
+    controls: executionEvidence.controlsSnapshot,
     risk: data?.risk ?? null,
     manualOrderEntry: data?.manualOrderEntry ?? null,
     onOrderAccepted: async () => {
@@ -470,6 +474,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
 
   const confirmVm = useTradingConfirmViewModel({
     fundAccountId,
+    cancellationBlock,
     positionsAvailable: blotterVm.positionsAvailable,
     blotter: blotterVm,
     onActionSettled: async () => {
@@ -805,10 +810,10 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   items={[{
                     id: "cancel-all",
                     label: "Cancel all open orders…",
-                    description: blotterVm.cancelAllDisabledReason ?? "Asks for confirmation before anything is cancelled.",
+                    description: cancellationBlock ?? cancellation?.scopeDescription,
                     icon: <Trash2 className="h-4 w-4" aria-hidden="true" />,
                     danger: true,
-                    disabled: blotterVm.cancelAllDisabled,
+                    disabled: cancellationBlock !== null,
                     onSelect: () => confirmVm.openConfirm({ kind: "cancel-all" })
                   }]}
                 />
@@ -820,7 +825,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               orderTicket={orderTicket}
               preview={<>
                 <OrderPreviewPanel preview={orderTicket.preview} />
-                <BrokerOrderTermsPanel orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
+                <BrokerOrderTermsPanel declaration={orderTicket.declaration} orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
                 <ServerOrderPreviewPanel
                   preview={orderTicket.serverPreview} error={orderTicket.serverPreviewError}
                   loading={orderTicket.serverPreviewLoading} expired={orderTicket.serverPreviewExpired}
@@ -846,7 +851,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
             {!blotterVm.ordersAvailable ? <p role="status">{blotterVm.orderEmptyText}</p> : (
             <TableWorkbench
               workbenchId="trading-orders" sourceKey={fundAccountId ?? `default:${data.brokerage.account}`}
-              sourceDescription="All open orders in the current authorized workspace snapshot; filters do not alter the scope of Cancel all."
+              sourceDescription="This table shows authorized open orders. Account, session and table filters do not limit the order manager’s cancel-all action."
               exportContext={{ "Price basis": TRADING_QUOTE_PRICE_BASIS }}
               completePopulation getSearchText={(row) => `${row.orderId} ${row.symbol} ${row.side} ${row.type} ${row.status}`}
               ariaLabel={blotterVm.ordersTableLabel}
@@ -2088,128 +2093,6 @@ function DataRow({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-function ConfirmActionDialog({ vm }: { vm: TradingConfirmViewModel }) {
-  const isSuccess = vm.resultPanel?.tone === "success";
-
-  return (
-    <Dialog open={vm.open} onOpenChange={(open) => { if (!open) vm.closeConfirm(); }}>
-      <DialogContent
-        className={vm.state.interventionPreview ? "sm:max-w-2xl" : "sm:max-w-md"}
-        aria-labelledby={vm.dialogTitleId}
-        aria-describedby={vm.dialogDescriptionId}
-      >
-        <DialogHeader>
-          <DialogTitle id={vm.dialogTitleId}>{vm.title}</DialogTitle>
-          <DialogDescription id={vm.dialogDescriptionId}>{vm.description}</DialogDescription>
-        </DialogHeader>
-        <span className="sr-only" aria-live="polite">{vm.statusAnnouncement}</span>
-
-        {vm.state.action?.kind === "cancel-all" && vm.state.cancelAllPreview ? (
-          <details className="border-y border-border py-2 text-sm">
-            <summary className="cursor-pointer">Review {vm.state.cancelAllPreview.orderIds.length} open order identities</summary>
-            <ul className="mt-2 max-h-48 overflow-auto" aria-label="OMS open orders at review">
-              {vm.state.cancelAllPreview.orderIds.map((orderId) => <li key={orderId} className="font-mono text-xs">{orderId}</li>)}
-            </ul>
-          </details>
-        ) : null}
-        {vm.state.interventionPreview && !vm.isCompleted ? <StrategyInterventionPreviewPanel load={vm.state.interventionPreview} /> : null}
-
-        {vm.errorPanel && (
-          <div role="alert" aria-label={vm.errorPanel.ariaLabel} className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger flex items-center gap-2">
-            <XCircle className="h-4 w-4 shrink-0" />
-            {vm.errorPanel.text}
-          </div>
-        )}
-
-        {vm.resultPanel && (
-          <div
-            role="status"
-            aria-label={vm.resultPanel.ariaLabel}
-            className={cn(
-              "rounded-lg border px-4 py-3 text-sm flex flex-col gap-1",
-              isSuccess
-                ? "border-success/30 bg-success/10 text-success"
-                : "border-warning/30 bg-warning/10 text-warning"
-            )}
-          >
-            <div className="flex items-center gap-2">
-              {isSuccess ? (
-                <CheckCircle className="h-4 w-4 shrink-0" />
-              ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-              )}
-              <span className="font-semibold">{vm.resultPanel.status}</span>
-            </div>
-            <p>{vm.resultPanel.message}</p>
-            {vm.state.result?.brokerViewUnavailable ? <p>The broker open book could not be verified. Review broker state before relying on the cancellation outcome.</p> : null}
-            {vm.state.result?.stillWorking?.length ? (
-              <ul aria-label="Orders still working after cancellation" className="max-h-48 overflow-auto text-xs">
-                {vm.state.result.stillWorking.map((order) => <li key={order.orderId} className="font-mono">{order.orderId}: {order.reason}</li>)}
-              </ul>
-            ) : null}
-            <p className="mt-1 font-mono text-xs opacity-70">Action ID: {vm.resultPanel.actionId}</p>
-          </div>
-        )}
-
-        {!vm.isCompleted && (
-          <div className="space-y-3 pt-2">
-            <label
-              htmlFor={vm.acknowledgement.id}
-              className="flex items-start gap-3 rounded-md border border-border/70 bg-secondary/20 px-3 py-2 text-sm"
-            >
-              <input
-                id={vm.acknowledgement.id}
-                type="checkbox"
-                checked={vm.acknowledgement.checked}
-                disabled={vm.acknowledgement.disabled}
-                onChange={(event) => vm.setReviewAcknowledged(event.target.checked)}
-                aria-describedby={joinDescribedByIds(
-                  `${vm.acknowledgement.id}-description`,
-                  `${vm.acknowledgement.id}-disabled-reason`
-                )}
-                className="mt-1 h-4 w-4 accent-primary"
-              />
-              <span>
-                <span className="block font-medium text-foreground">{vm.acknowledgement.label}</span>
-                <span id={`${vm.acknowledgement.id}-description`} className="mt-1 block text-xs leading-5 text-muted-foreground">
-                  {vm.acknowledgement.description}
-                </span>
-                <FieldSupportText
-                  disabledReason={vm.acknowledgement.disabledReason}
-                  disabledReasonId={`${vm.acknowledgement.id}-disabled-reason`}
-                  disabledReasonClassName="mt-1 block"
-                />
-              </span>
-            </label>
-            <div className="panel-action-zone">
-              <Button variant="outline" onClick={vm.closeConfirm} disabled={!vm.canClose}>
-                {vm.cancelButtonLabel}
-              </Button>
-              <Button
-                variant={vm.confirmButtonVariant}
-                onClick={() => { void vm.executeConfirm(); }}
-                disabled={!vm.canConfirm}
-                disabledReason={vm.confirmDisabledReason}
-                aria-label={vm.confirmAriaLabel}
-              >
-                {vm.confirmButtonLabel}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {vm.isCompleted && (
-          <div className="panel-action-zone pt-2">
-            <Button variant="outline" onClick={vm.closeConfirm} aria-label={vm.closeAriaLabel}>
-              {vm.closeButtonLabel}
-            </Button>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function SessionCloseConfirmationDialog({
   sessionId,
   acknowledged,
@@ -2370,8 +2253,8 @@ function WorkflowPanelButton({
 
 const orderPreviewWarningTone: Record<OrderPreviewLevel, string> = {
   info: "border-border/70 bg-secondary/30 text-muted-foreground",
-  warning: "border-warning/30 bg-warning/10 text-warning",
-  danger: "border-danger/30 bg-danger/10 text-danger"
+  warning: "border-warning/30 bg-warning/10 text-foreground",
+  danger: "border-danger/30 bg-danger/10 text-foreground"
 };
 
 const orderPreviewEffectTone: Record<OrderPreviewEffect, string> = {
@@ -2408,7 +2291,7 @@ function OrderPreviewPanel({ preview }: { preview: OrderPreview }) {
 
       <p className="sr-only">{preview.ariaSummary}</p>
 
-      <dl className="mt-2 grid gap-2 sm:grid-cols-3">
+      <dl className="mt-2 grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
         <PreviewStat label="Estimated notional" value={preview.notionalLabel} mono />
         <PreviewStat
           label={preview.priceSourceLabel}
@@ -2441,7 +2324,7 @@ function PreviewStat({ label, value, mono }: { label: string; value: string; mon
   return (
     <div>
       <dt className={cn("text-xs text-muted-foreground", usesTrackedCaps(label) && "type-label--caps")}>{label}</dt>
-      <dd className={cn("text-foreground", mono && "font-mono")}>{value}</dd>
+      <dd className={cn("text-foreground [overflow-wrap:anywhere]", mono && "font-mono")}>{value}</dd>
     </div>
   );
 }
@@ -2450,9 +2333,8 @@ function OrderPreviewWarningRow({ warning }: { warning: OrderPreviewWarning }) {
   return (
     <li
       className={cn("rounded-md border px-2 py-1.5 text-xs", orderPreviewWarningTone[warning.level])}
-      role={warning.level === "danger" ? "alert" : undefined}
     >
-      {warning.message}
+      <span role={warning.level === "danger" ? "alert" : undefined}>{warning.message}</span>
     </li>
   );
 }

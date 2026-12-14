@@ -1,6 +1,8 @@
 import type { OrderSubmitRequest } from "@/types";
-import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
-import { parsePositiveDecimal } from "@/lib/positive-decimal";
+import { accountForRead } from "@/lib/fund-account-scope";
+import { isPositiveOrderDecimal } from "@/lib/order-request";
+import { normalizeOrderSymbol, ticketTypes, usesLimitPrice, usesStopPrice, type TicketType } from "./trading-screen.order-rules";
+export { normalizeOrderSymbol } from "./trading-screen.order-rules";
 import {
   buildOrderRequirementText,
   buildOrderTicketAcknowledgementState,
@@ -10,7 +12,7 @@ import {
   getOrderTicketInvalidField
 } from "./trading-screen.order-ticket-text";
 
-export type OrderTicketField = "symbol" | "side" | "type" | "quantity" | "limitPrice";
+export type OrderTicketField = "symbol" | "side" | "type" | "quantity" | "limitPrice" | "stopPrice";
 export type OrderTicketPhase = "idle" | "submitting" | "submitted" | "parked" | "reconciliation" | "error";
 
 export interface OrderTicketFieldControl {
@@ -34,6 +36,7 @@ export interface OrderTicketControls {
   type: OrderTicketSelectControl;
   quantity: OrderTicketFieldControl;
   limitPrice: OrderTicketFieldControl | null;
+  stopPrice: OrderTicketFieldControl | null;
 }
 
 export interface OrderTicketAcknowledgementState {
@@ -62,6 +65,7 @@ export interface OrderTicketState {
   canSubmit: boolean;
   canClose: boolean;
   requiresLimitPrice: boolean;
+  requiresStopPrice: boolean;
   priceLabel: string;
   formId: string;
   requirementId: string;
@@ -90,6 +94,7 @@ export interface BuildOrderTicketStateOptions {
   escalationId?: string | null;
   riskWarnings?: string[];
   acknowledged?: boolean;
+  availableTypes?: TicketType[];
 }
 
 export const emptyOrderTicketForm: OrderSubmitRequest = {
@@ -108,10 +113,11 @@ export function buildOrderTicketState({
   errorText,
   escalationId = null,
   riskWarnings = [],
+  availableTypes = ticketTypes,
   acknowledged = false
 }: BuildOrderTicketStateOptions): OrderTicketState {
   const validationError = validateOrderTicketForm(form);
-  const requiresLimitPrice = orderTypeRequiresPrice(form.type);
+  const requiresLimitPrice = usesLimitPrice(form.type);
   const successText = phase === "submitted"
     ? `Order submitted${orderId ? ` - ${orderId}` : ""}.`
     : null;
@@ -139,10 +145,11 @@ export function buildOrderTicketState({
     canSubmit: submitDisabledReason === null,
     canClose: phase !== "submitting",
     requiresLimitPrice,
-    priceLabel: `${form.type} price`,
+    requiresStopPrice: usesStopPrice(form.type),
+    priceLabel: requiresLimitPrice ? "Limit price" : usesStopPrice(form.type) ? "Stop price" : "Market price",
     formId: "trading-order-ticket",
     requirementId,
-    controls: buildOrderTicketControls(form, invalidField, requirementId),
+    controls: buildOrderTicketControls(form, invalidField, requirementId, availableTypes),
     openButtonLabel: open ? "Close order ticket" : phase === "reconciliation" ? "Review pending order" : "New order",
     submitButtonLabel: phase === "submitting" ? "Submitting…" : phase === "reconciliation" ? "Check order outcome" : "Submit order",
     submitAriaLabel: phase === "submitting" ? "Submitting order request" : phase === "reconciliation" ? "Check order outcome" : "Submit order request",
@@ -166,70 +173,57 @@ export function updateOrderTicketForm(
   value: string
 ): OrderSubmitRequest {
   if (field === "symbol") {
-    return { ...current, symbol: value };
+    const sameInstrument = normalizeOrderSymbol(value) === normalizeOrderSymbol(current.symbol);
+    return { ...current, symbol: value, ...(sameInstrument ? {} : { securityId: undefined }) };
   }
 
   if (field === "side") {
-    return { ...current, side: value === "Sell" ? "Sell" : "Buy" };
+    return value === "Buy" || value === "Sell" ? { ...current, side: value } : current;
   }
 
   if (field === "type") {
-    const type = value === "Limit" || value === "Stop" ? value : "Market";
+    const type = ticketTypes.find(option => option === value);
+    if (!type) return current;
     return {
-      ...current,
-      type,
-      limitPrice: orderTypeRequiresPrice(type) ? current.limitPrice : null
+      ...current, type,
+      limitPrice: usesLimitPrice(type) && usesLimitPrice(current.type) ? current.limitPrice : null,
+      stopPrice: usesStopPrice(type) && usesStopPrice(current.type) ? current.stopPrice : null
     };
   }
 
-  if (field === "quantity") {
-    return { ...current, quantity: parsePositiveDecimal(value) ?? 0 };
-  }
-
-  return { ...current, limitPrice: parsePositiveDecimal(value) };
+  const text = value.trim();
+  const exact = isPositiveOrderDecimal(text) ? text : null;
+  if (field === "quantity") return { ...current, quantity: exact ?? 0 };
+  if (field === "stopPrice") return { ...current, stopPrice: usesStopPrice(current.type) ? exact : null };
+  return { ...current, limitPrice: usesLimitPrice(current.type) ? exact : null };
 }
 
 export function buildOrderSubmitRequest(form: OrderSubmitRequest, fundAccountId?: string | null): OrderSubmitRequest {
-  const request: OrderSubmitRequest = {
+  const problem = validateOrderTicketForm(form);
+  if (problem) throw new Error(problem);
+  const account = fundAccountId ?? form.fundAccountId;
+  const normalized = accountForRead(account);
+  if ((account != null && !normalized) || (form.fundAccountId != null && normalized !== accountForRead(form.fundAccountId))) {
+    throw new Error("Select the account for this order.");
+  }
+  return {
     symbol: normalizeOrderSymbol(form.symbol),
-    side: form.side,
-    type: form.type,
-    quantity: form.quantity
+    side: form.side, type: form.type, quantity: form.quantity,
+    ...(form.securityId ? { securityId: form.securityId } : {}),
+    ...(usesLimitPrice(form.type) ? { limitPrice: form.limitPrice } : {}),
+    ...(usesStopPrice(form.type) ? { stopPrice: form.stopPrice } : {}),
+    ...(normalized ? { fundAccountId: normalized } : {})
   };
-  const normalizedFundAccountId = normalizeFundAccountGuid(fundAccountId ?? form.fundAccountId);
-
-  if (orderTypeRequiresPrice(form.type)) {
-    request.limitPrice = form.limitPrice;
-  }
-
-  if (normalizedFundAccountId) {
-    request.fundAccountId = normalizedFundAccountId;
-  }
-
-  return request;
 }
 
 export function validateOrderTicketForm(form: OrderSubmitRequest): string | null {
-  if (!normalizeOrderSymbol(form.symbol)) {
-    return "Enter a symbol before submitting an order.";
+  switch (getOrderTicketInvalidField(form)) {
+    case "symbol": return "Enter a symbol before submitting an order.";
+    case "side": return "Choose Buy or Sell.";
+    case "type": return "Choose a supported order type.";
+    case "quantity": return "Enter an order quantity greater than zero.";
+    case "stopPrice": return "Enter a stop price greater than zero.";
+    case "limitPrice": return "Enter a limit price greater than zero.";
+    default: return null;
   }
-
-  if (!Number.isFinite(form.quantity) || form.quantity <= 0) {
-    return "Enter an order quantity greater than zero.";
-  }
-
-  if (orderTypeRequiresPrice(form.type) && (!Number.isFinite(form.limitPrice) || (form.limitPrice ?? 0) <= 0)) {
-    return `Enter a ${form.type.toLowerCase()} price greater than zero.`;
-  }
-
-  return null;
-}
-
-
-export function normalizeOrderSymbol(symbol: string): string {
-  return symbol.trim().toUpperCase();
-}
-
-function orderTypeRequiresPrice(type: OrderSubmitRequest["type"]): boolean {
-  return type === "Limit" || type === "Stop";
 }

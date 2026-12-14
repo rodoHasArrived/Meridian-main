@@ -10,7 +10,6 @@ import {
   buildStrategyLifecycleControlsState,
   buildTradingConfirmDialogState,
   buildTradingBlotterViewModel,
-  buildOrderPreview,
   buildOrderSubmitRequest,
   buildOrderTicketState,
   buildPromotionApprovalRequest,
@@ -46,7 +45,7 @@ import {
   type TradingConfirmServices,
   type TradingReadinessServices
 } from "@/screens/trading-screen.view-model";
-import type { ExecutionAuditEntry, ExecutionControlSnapshot, ExecutionPortfolioSnapshot, OperatorWorkItem, OperatorWorkItemKind, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, ReplayFileRecord, ReplayStatus, TradingActionResult, TradingOperatorReadiness, TradingPaperSessionReadiness, TradingPosition, TradingReplayReadiness, TradingRiskState, TradingTrustGateReadiness, TradingWorkspaceResponse, WorkstationBrokerageSyncStatus } from "@/types";
+import type { ExecutionAuditEntry, ExecutionControlSnapshot, ExecutionPortfolioSnapshot, OperatorWorkItem, OperatorWorkItemKind, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, ReplayFileRecord, ReplayStatus, TradingActionResult, TradingOperatorReadiness, TradingPaperSessionReadiness, TradingReplayReadiness, TradingTrustGateReadiness, TradingWorkspaceResponse, WorkstationBrokerageSyncStatus } from "@/types";
 
 const eligibleEvaluation: PromotionEvaluationResult = {
   runId: "run-1",
@@ -424,9 +423,8 @@ describe("trading blotter view model", () => {
     expect(state.hasPositions).toBe(true);
     expect(state.hasOpenOrders).toBe(true);
     expect(state.hasFills).toBe(true);
-    expect(state.cancelAllDisabled).toBe(false);
-    expect(state.cancelAllDisabledReason).toBeNull();
-    expect(state.cancelAllAriaLabel).toBe("Cancel all 1 open order");
+    expect(state.ordersAvailable).toBe(true);
+    expect(state.orderRows).toHaveLength(1);
     expect(state.positionRows[1]).toMatchObject({
       id: "tsla-short-1",
       isSelected: true,
@@ -533,7 +531,7 @@ describe("trading blotter view model", () => {
     ]) {
       expect(buildTradingLinkedContextItem(broken, "MSFT").statusLabel).toBe("Not available");
       expect(buildTradingBlotterViewModel({ data: broken })).toMatchObject({
-        ordersAvailable: false, cancelAllDisabled: true, orderRows: [], fillRows: [], selectedOrder: null
+        ordersAvailable: false, hasOpenOrders: false, orderRows: [], fillRows: [], selectedOrder: null
       });
     }
   });
@@ -547,11 +545,10 @@ describe("trading blotter view model", () => {
     expect(unavailable.selectedPosition).toBeNull();
     expect(unavailable.selectedOrder).toBeNull();
     expect(unavailable.selectedFill).toBeNull();
-    expect(unavailable.cancelAllDisabled).toBe(true);
+    expect(unavailable.ordersAvailable).toBe(false);
     expect(unavailable.positionEmptyText).toBe("Trading workspace data unavailable.");
     expect(unavailable.orderEmptyText).toBe("Trading workspace data unavailable.");
     expect(unavailable.fillEmptyText).toBe("Trading workspace data unavailable.");
-    expect(unavailable.cancelAllDisabledReason).toBe("Open orders unavailable.");
 
     const empty = buildTradingBlotterViewModel({
       data: { ...tradingWorkspace, positions: [], openOrders: [], fills: [] }
@@ -560,8 +557,8 @@ describe("trading blotter view model", () => {
     expect(empty.positionEmptyText).toBe("No open positions.");
     expect(empty.orderEmptyText).toBe("No open orders require operator action.");
     expect(empty.fillEmptyText).toBe("No recent fills have been reported for this session.");
-    expect(empty.cancelAllAriaLabel).toBe("No open orders to cancel");
-    expect(empty.cancelAllDisabledReason).toBe("No open orders require cancellation.");
+    expect(empty.ordersAvailable).toBe(true);
+    expect(empty.orderRows).toEqual([]);
   });
 });
 
@@ -1551,8 +1548,8 @@ describe("trading order ticket view model", () => {
       expect(validateOrderTicketForm(priceForm)).toBe("Enter a limit price greater than zero.");
     }
 
-    expect(updateOrderTicketForm(base, "quantity", " 250 ").quantity).toBe(250);
-    expect(updateOrderTicketForm(base, "limitPrice", "190.25").limitPrice).toBe(190.25);
+    expect(updateOrderTicketForm(base, "quantity", " 250 ").quantity).toBe("250");
+    expect(updateOrderTicketForm(base, "limitPrice", "190.25").limitPrice).toBe("190.25");
   });
 
   it("normalizes order input and clears price for market orders", () => {
@@ -1582,12 +1579,8 @@ describe("trading order ticket view model", () => {
       quantity: 10,
       fundAccountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749"
     });
-    expect(buildOrderSubmitRequest(form, "brokerage-account-label")).toEqual({
-      symbol: "AAPL",
-      side: "Buy",
-      type: "Market",
-      quantity: 10
-    });
+    expect(() => buildOrderSubmitRequest(form, "brokerage-account-label")).toThrow();
+    expect(() => buildOrderSubmitRequest(form, "00000000-0000-0000-0000-000000000000")).toThrow();
   });
 
   it("validates required symbol, quantity, and limit price fields", () => {
@@ -1597,7 +1590,7 @@ describe("trading order ticket view model", () => {
     expect(validateOrderTicketForm({
       ...emptyOrderTicketForm,
       symbol: "SPY",
-      type: "Stop",
+      type: "StopMarket",
       quantity: 5,
       limitPrice: null
     })).toBe("Enter a stop price greater than zero.");
@@ -1740,7 +1733,7 @@ describe("trading order ticket view model", () => {
       symbol: "MSFT",
       side: "Buy",
       type: "Market",
-      quantity: 2,
+      quantity: "2",
       fundAccountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749"
     });
     expect(result.current.successText).toBe("Order submitted - ord-42.");
@@ -1758,7 +1751,7 @@ describe("trading order ticket view model", () => {
       result.current.updateField("limitPrice", "188.0");
       result.current.setAcknowledged(true);
     });
-    expect(result.current.form).toMatchObject({ quantity: 25, limitPrice: 188 });
+    expect(result.current.form).toMatchObject({ quantity: "25.0", limitPrice: "188.0" });
     expect(result.current.controls.quantity.value).toBe("25.0");
     expect(result.current.controls.limitPrice?.value).toBe("188.0");
 
@@ -1775,15 +1768,13 @@ describe("trading order ticket view model", () => {
     expect(services.submitOrder).not.toHaveBeenCalled();
 
     act(() => result.current.updateField("limitPrice", "190.50"));
-    expect(result.current.form.limitPrice).toBe(190.5);
+    expect(result.current.form.limitPrice).toBe("190.50");
     expect(result.current.controls.limitPrice?.value).toBe("190.50");
     act(() => result.current.updateField("symbol", "MSFT"));
-    expect(result.current.controls.quantity.value).toBe("25");
-    expect(result.current.controls.limitPrice?.value).toBe("190.5");
+    expect(result.current.controls.quantity.value).toBe("25.0");
+    expect(result.current.controls.limitPrice?.value).toBe("190.50");
 
     act(() => result.current.updateField("limitPrice", "200.0"));
-    act(() => result.current.updateField("type", "Stop"));
-    expect(result.current.controls.limitPrice?.value).toBe("200");
     act(() => result.current.updateField("type", "Market"));
     expect(result.current.form.limitPrice).toBeNull();
     expect(result.current.controls.limitPrice).toBeNull();
@@ -1793,7 +1784,7 @@ describe("trading order ticket view model", () => {
     act(() => result.current.updateField("limitPrice", "205.0"));
     act(() => result.current.closeTicket());
     act(() => result.current.openTicket());
-    expect(result.current.controls.limitPrice?.value).toBe("205");
+    expect(result.current.controls.limitPrice?.value).toBe("205.0");
     expect(result.current.acknowledgement.checked).toBe(false);
   });
 
@@ -1840,16 +1831,23 @@ describe("trading order ticket view model", () => {
 
     const firstNewScopeRender = rendered.length;
     rerender({ fundAccountId: accountB });
-    expect(rendered[firstNewScopeRender]).toEqual({ scope: accountB, price: "188", acknowledged: false });
-    expect(rendered.slice(firstNewScopeRender).every((state) => state.price === "188" && !state.acknowledged)).toBe(true);
-    expect(result.current.form).toMatchObject({ quantity: 25, limitPrice: 188 });
-    expect(result.current.controls.quantity.value).toBe("25");
+    expect(rendered[firstNewScopeRender]).toEqual({ scope: accountB, price: undefined, acknowledged: false });
+    expect(rendered.slice(firstNewScopeRender).every((state) => !state.price && !state.acknowledged)).toBe(true);
+    expect(result.current.controls.quantity.value).toBe("");
+    expect(result.current.controls.symbol.value).toBe("");
     expect(result.current.canSubmit).toBe(false);
 
-    act(() => result.current.setAcknowledged(true));
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", "MSFT");
+      result.current.updateField("quantity", "2");
+      result.current.setAcknowledged(true);
+    });
     expect(result.current.canSubmit).toBe(true);
     rerender({ fundAccountId: accountA });
-    expect(result.current.controls.limitPrice?.value).toBe("188");
+    expect(result.current.controls.quantity.value).toBe("");
+    expect(result.current.controls.symbol.value).toBe("");
+    expect(result.current.controls.limitPrice).toBeNull();
     expect(result.current.acknowledgement.checked).toBe(false);
     expect(result.current.canSubmit).toBe(false);
   });
@@ -1873,7 +1871,7 @@ describe("trading order ticket view model", () => {
       result.current.setAcknowledged(true);
     });
     await act(async () => { await result.current.submitOrder(); });
-    expect(services.submitOrder).toHaveBeenCalledWith({ symbol: "AAPL", side: "Buy", type: "Limit", quantity: 25, limitPrice: 188.05 });
+    expect(services.submitOrder).toHaveBeenCalledWith({ symbol: "AAPL", side: "Buy", type: "Limit", quantity: "25.0", limitPrice: "188.05" });
     expect(result.current.controls.quantity.value).toBe("");
     act(() => result.current.openTicket());
     act(() => result.current.updateField("type", "Limit"));
@@ -2018,137 +2016,6 @@ describe("trading order ticket view model", () => {
     expect(result.current.phase).toBe("error");
     expect(result.current.parkedText).toBeNull();
     expect(result.current.errorText).toBe("Gross exposure limit exceeded.");
-  });
-});
-
-describe("buildOrderPreview", () => {
-  const longAaplPosition: TradingPosition = {
-    symbol: "AAPL",
-    side: "Long",
-    quantity: "100",
-    averagePrice: "188.10",
-    markPrice: "189.00",
-    dayPnl: "+$90",
-    unrealizedPnl: "+$90",
-    exposure: "$18,900"
-  };
-
-  const healthyRisk: TradingRiskState = {
-    state: "Healthy",
-    summary: "All clear.",
-    netExposure: "$0",
-    grossExposure: "$0",
-    var95: "$0",
-    maxDrawdown: "0%",
-    buyingPowerUsed: "12%",
-    activeGuardrails: []
-  };
-
-  it("returns an unavailable preview when symbol or quantity is missing", () => {
-    const preview = buildOrderPreview({
-      form: { ...emptyOrderTicketForm },
-      positions: [], positionsAvailable: true,
-      risk: null
-    });
-
-    expect(preview.available).toBe(false);
-    expect(preview.notional).toBeNull();
-    expect(preview.notionalLabel).toBe("Not available");
-    expect(preview.priceSource).toBe("none");
-    expect(preview.warnings).toEqual([]);
-    expect(preview.summaryLine).toMatch(/Order preview will appear/);
-  });
-
-  it("distinguishes an unavailable position book from a verified flat position", () => {
-    const form = { symbol: "AAPL", side: "Sell", type: "Limit", quantity: 10, limitPrice: 125 } as const;
-    for (const book of [{}, { positions: [] }, { positions: null }, { positions: [longAaplPosition], positionsAvailable: false }]) {
-      const preview = buildOrderPreview({ form, risk: healthyRisk, ...book });
-      expect(preview).toMatchObject({
-        available: false, existing: null, effect: null, notional: null, resultingSignedQuantity: null,
-        referencePrice: null, resultingPositionLabel: "Not available", riskNote: null
-      });
-      expect(preview.ariaSummary).toMatch(/impact is unavailable/i);
-      expect(preview.effectDetail).not.toMatch(/flat|short|long/i);
-    }
-    const empty = buildOrderPreview({ form, risk: healthyRisk, positions: [], positionsAvailable: true });
-    expect(empty).toMatchObject({ available: true, effect: "open-short", resultingSignedQuantity: -10 });
-  });
-
-  it("uses the limit price as the reference and computes notional for limit orders", () => {
-    const preview = buildOrderPreview({
-      form: { symbol: "MSFT", side: "Buy", type: "Limit", quantity: 10, limitPrice: 414.20 },
-      positions: [], positionsAvailable: true,
-      risk: healthyRisk
-    });
-
-    expect(preview.available).toBe(true);
-    expect(preview.priceSource).toBe("limit");
-    expect(preview.referencePrice).toBe(414.20);
-    expect(preview.notional).toBeCloseTo(4142, 2);
-    expect(preview.notionalLabel).toBe("$4,142.00");
-    expect(preview.effect).toBe("open-long");
-    expect(preview.effectLabel).toBe("Opens new long position");
-    expect(preview.resultingPositionLabel).toBe("Long 10 MSFT");
-    expect(preview.warnings).toEqual([]);
-    expect(preview.riskNote).toBe("Risk Healthy • Buying power used 12%");
-  });
-
-  it("derives reduce vs close vs flip effects against an existing long", () => {
-    const reduce = buildOrderPreview({
-      form: { symbol: "AAPL", side: "Sell", type: "Market", quantity: 25, limitPrice: null },
-      positions: [longAaplPosition],
-      risk: null
-    });
-    expect(reduce.effect).toBe("reduce-long");
-    expect(reduce.resultingPositionLabel).toBe("Long 75 AAPL");
-    expect(reduce.priceSource).toBe("mark");
-    expect(reduce.referencePrice).toBe(189);
-    expect(reduce.notionalLabel).toBe("$4,725.00");
-
-    const close = buildOrderPreview({
-      form: { symbol: "AAPL", side: "Sell", type: "Market", quantity: 100, limitPrice: null },
-      positions: [longAaplPosition],
-      risk: null
-    });
-    expect(close.effect).toBe("close-long");
-    expect(close.resultingPositionLabel).toBe("Flat AAPL");
-
-    const flip = buildOrderPreview({
-      form: { symbol: "AAPL", side: "Sell", type: "Market", quantity: 150, limitPrice: null },
-      positions: [longAaplPosition],
-      risk: null
-    });
-    expect(flip.effect).toBe("flip-to-short");
-    expect(flip.resultingPositionLabel).toBe("Short 50 AAPL");
-    expect(flip.warnings.find((w) => w.id === "position-flip")?.level).toBe("danger");
-  });
-
-  it("surfaces a warning when a market order has no reference price", () => {
-    const preview = buildOrderPreview({
-      form: { symbol: "ZZZ", side: "Buy", type: "Market", quantity: 5, limitPrice: null },
-      positions: [], positionsAvailable: true,
-      risk: null
-    });
-
-    expect(preview.priceSource).toBe("none");
-    expect(preview.notionalLabel).toBe("Not available");
-    expect(preview.warnings.find((w) => w.id === "no-reference-price")).toBeDefined();
-  });
-
-  it("emits a danger-level risk warning when the risk state is Constrained", () => {
-    const preview = buildOrderPreview({
-      form: { symbol: "AAPL", side: "Buy", type: "Limit", quantity: 5, limitPrice: 190 },
-      positions: [longAaplPosition],
-      risk: {
-        ...healthyRisk,
-        state: "Constrained",
-        summary: "Drawdown breach"
-      }
-    });
-
-    const warning = preview.warnings.find((w) => w.id === "risk-constrained");
-    expect(warning?.level).toBe("danger");
-    expect(warning?.message).toMatch(/Drawdown breach/);
   });
 });
 

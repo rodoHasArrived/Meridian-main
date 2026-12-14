@@ -121,7 +121,26 @@ The scope comes from the authenticated workstation tenant/company through
 `WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
 are stored under the workstation data directory, separated by scope.
 
+## Reviewed order submission
+
+The execution preview and submit handlers share a strict ticket reader. Existing numeric
+requests and exact decimal strings bind to the SDK's decimal fields. A stop needs an
+explicit gateway declaration and a separate trigger. Browser tickets attach the reviewed
+`impact.revision` as `X-Meridian-Preview-Revision` at submission. A mismatch, an expired
+quote or unavailable revalidation returns a conflict before a new order is dispatched.
+Existing intent replay still retrieves retained outcomes. The revision grants no authority.
+See [execution workflows](../../docs/engineering/execution-workflows.md).
+
 ## Cancel-all incident reads
+
+The `cancelAll` field on `GET /api/execution/controls` describes caller eligibility and
+the manager's tracked open orders at observation time. It cannot freeze the set of orders.
+`POST /api/execution/orders/cancel-all` checks authority again and has no account or session
+filter. Unbounded managers require global trading view and order management authority.
+An account grant applies only to an authorized paper book fixed to that account.
+Only a gateway that guarantees a complete listing can confirm an empty broker book.
+Current broker adapters require separate verification after a local sweep. Preserve the action ID,
+the incident ID when available and the full `stillWorking` list for recovery.
 
 `GET /api/execution/cancel-incidents?fundAccountId=...` lists recent retained incident summaries;
 `GET /api/execution/cancel-incidents/{incidentId}?fundAccountId=...` reopens every retained order

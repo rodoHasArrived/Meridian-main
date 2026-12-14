@@ -1022,7 +1022,19 @@ export interface ExecutionManualOverride {
   runId: string | null;
 }
 
+export interface CancelAllPreview {
+  scope: "ConfiguredOrderManager";
+  eligible: boolean;
+  scopeDescription: string;
+  verificationLimit: string;
+  unavailableReason?: string | null;
+  observedAt: string;
+  openOrderCount?: number | null;
+  orderIds?: string[] | null;
+}
+
 export interface ExecutionControlSnapshot {
+  cancelAll?: CancelAllPreview | null;
   circuitBreaker: ExecutionCircuitBreakerState;
   defaultMaxPositionSize: number | null;
   symbolPositionLimits: Record<string, number>;
@@ -1055,6 +1067,8 @@ export interface KillSwitchSweepResult {
   requested: number;
   cancelled: number;
   stillWorking: KillSwitchSweepFailure[];
+  brokerVerified?: boolean | null;
+  localBookOnly?: boolean | null;
   brokerViewUnavailable?: boolean | null;
   brokerViewError?: string | null;
 }

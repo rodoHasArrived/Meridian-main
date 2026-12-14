@@ -1,8 +1,32 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import type { OrderSubmitRequest } from "@/types";
+import { equalExactDecimals } from "@/lib/exact-financial-value";
+import { isPositiveOrderDecimal, orderRequestBody } from "@/lib/order-request";
+import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 
 export type SessionIntent = "RegularOnly" | "QueueNextSession" | "ExtendedHours";
+export interface OrderImpact {
+  fundAccountId: string | null;
+  symbol: string;
+  securityId?: string | null;
+  side: OrderSubmitRequest["side"];
+  orderType: OrderSubmitRequest["type"];
+  executionMode: string;
+  quantity: string;
+  currentQuantity?: string | null;
+  projectedQuantity?: string | null;
+  price?: string | null;
+  priceBasis?: string | null;
+  observedAt?: string | null;
+  currency?: string | null;
+  unit?: string | null;
+  contractMultiplier?: string | null;
+  estimatedNotional?: string | null;
+  unavailableReason?: string | null;
+  revision: string;
+}
 export interface ServerOrderPreview {
+  impact?: OrderImpact | null;
   fingerprint: string; evaluatedAt: string; expiresAt: string; canSubmit: boolean; requiresApproval: boolean;
   estimatedNotional?: number | null; estimatedFees?: number | null;
   reference?: { price: number; observedAt: string; source: string } | null;
@@ -57,11 +81,32 @@ export interface ExecutionAlertSettings {
   webhookEnabled: boolean; webhookUrl?: string | null; version: number;
 }
 
-export function previewExecutionOrder(request: OrderSubmitRequest, signal?: AbortSignal): Promise<ServerOrderPreview> {
-  return apiPostJson<ServerOrderPreview>("/api/execution/orders/preview", {
-    ...request, type: request.type === "Stop" ? "StopMarket" : request.type,
-    ...(request.type === "Stop" ? { stopPrice: request.limitPrice, limitPrice: null } : {})
-  }, { signal, allowDevelopmentFallback: false });
+/** Different decimal scales may still describe the same quantity. Never compare rounded numbers. */
+export function isOrderImpactForDraft(impact: OrderImpact, request: OrderSubmitRequest): boolean {
+  return typeof impact?.revision === "string" && /^[!-~]+$/.test(impact.revision)
+    && (impact.fundAccountId == null || typeof impact.fundAccountId === "string")
+    && (impact.securityId == null || typeof impact.securityId === "string")
+    && typeof impact.executionMode === "string" && !!impact.executionMode.trim()
+    && typeof impact.symbol === "string"
+    && (impact.fundAccountId?.toLowerCase() ?? null) === (request.fundAccountId?.toLowerCase() ?? null)
+    && (!request.securityId || impact.securityId?.toLowerCase() === request.securityId.toLowerCase())
+    && impact.symbol?.trim().toUpperCase() === request.symbol.trim().toUpperCase()
+    && impact.side === request.side && impact.orderType === request.type
+    && typeof impact.quantity === "string" && isPositiveOrderDecimal(impact.quantity)
+    && equalExactDecimals(impact.quantity, request.quantity);
+}
+
+export async function previewExecutionOrder(request: OrderSubmitRequest, signal?: AbortSignal): Promise<ServerOrderPreview> {
+  const result = await apiPostJson<ServerOrderPreview>("/api/execution/orders/preview", orderRequestBody(request), { signal });
+  if (typeof result?.canSubmit !== "boolean" || !Array.isArray(result.checks) || typeof result.requiresApproval !== "boolean"
+    || (result.canSubmit && result.checks.length === 0)
+    || result.checks.some(check => typeof check?.status !== "string" || typeof check.message !== "string"
+      || (result.canSubmit && !["passed", "warning", "approval"].includes(check.status.toLowerCase())))
+    || typeof result.fingerprint !== "string" || !result.fingerprint.trim() || !Number.isFinite(Date.parse(result.expiresAt))
+    || (result.impact ? !isOrderImpactForDraft(result.impact, request) : result.canSubmit)) {
+    throw new Error("The preview did not establish the current order and account. Run checks again.");
+  }
+  return result;
 }
 export function getJournal(accountId: string, filters: { symbol?: string; strategy?: string; tag?: string; from?: string; to?: string; status?: string } = {}, options: ApiRequestOptions = {}) {
   const query = new URLSearchParams({ accountId });
@@ -108,5 +153,5 @@ export interface ExecutionOrderTerms {
   assetClasses: string[]; markets: string[];
 }
 export function getExecutionOrderTerms(options: ApiRequestOptions = {}) {
-  return apiGetJson<ExecutionOrderTerms>("/api/execution/order-terms", { ...options, allowDevelopmentFallback: false });
+  return apiGetJson<ExecutionOrderTerms>(UI_API_ROUTES.ExecutionOrderTerms, { ...options, allowDevelopmentFallback: false });
 }

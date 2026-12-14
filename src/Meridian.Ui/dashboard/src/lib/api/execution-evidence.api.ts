@@ -15,7 +15,7 @@ import type {
   UpdateExecutionPositionLimitRequest
 } from "@/types";
 
-type GetJson = <T>(path: string) => Promise<T>;
+type GetJson = typeof import("./http-client").getJson;
 type PostJson = <T>(path: string, body?: unknown) => Promise<T>;
 
 export function createExecutionEvidenceApi(getJson: GetJson, postJson: PostJson) {
@@ -30,7 +30,7 @@ export function createExecutionEvidenceApi(getJson: GetJson, postJson: PostJson)
       return getJson<ExecutionAuditEntry[]>(executionAuditEndpoint(take));
     },
     getExecutionControls() {
-      return getJson<ExecutionControlSnapshot>(EXECUTION_API_ENDPOINTS.controls);
+      return getJson<ExecutionControlSnapshot>(EXECUTION_API_ENDPOINTS.controls, { allowDevelopmentFallback: false });
     },
     updateExecutionCircuitBreaker(request: UpdateExecutionCircuitBreakerRequest) {
       return postJson<ExecutionCircuitBreakerActivationResponse>(EXECUTION_API_ENDPOINTS.circuitBreaker, request);

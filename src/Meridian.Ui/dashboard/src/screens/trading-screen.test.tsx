@@ -5,6 +5,8 @@ import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import userEvent from "@testing-library/user-event";
 import { resolveTradingRouteView, TradingScreen } from "@/screens/trading-screen";
 import * as api from "@/lib/api";
+import { getExecutionOrderTerms, previewExecutionOrder } from "@/lib/api/execution-workflows.api";
+import { paperOrderTerms, ticketAccount, ticketPreview } from "@/test/order-ticket";
 import { renderWithRouter, TestMemoryRouter, waitForAsyncEffects } from "@/test/render";
 import { backToWorkList, expectNarrowWorkbenchViewport, inspectSelection, installViewportMatchMedia } from "@/test/narrow-workbench";
 import { WorkspaceFigureContextProvider } from "@/lib/workspace-figure-context";
@@ -31,8 +33,8 @@ const paperPromotionEvidenceReferences = [
 vi.mock("@/lib/api/execution-workflows.api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/execution-workflows.api")>("@/lib/api/execution-workflows.api");
   return { ...actual,
-    previewExecutionOrder: vi.fn().mockImplementation(async () => ({ fingerprint: "test", canSubmit: true, requiresApproval: false,
-      evaluatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 30_000).toISOString(), checks: [] })),
+    previewExecutionOrder: vi.fn(),
+    getExecutionOrderTerms: vi.fn(),
     getJournal: vi.fn().mockResolvedValue([]),
     getJournalSummary: vi.fn().mockResolvedValue({ orders: 0, fills: 0, coverage: "incomplete", method: "FIFO operational attribution" }),
     getJournalExecutionQuality: vi.fn().mockResolvedValue({ orders: [], byStrategy: [], bySymbol: [], method: "Dispatch quote",
@@ -123,6 +125,12 @@ vi.mock("@/lib/api", async () => {
       sweep: { outcome: "Partial", requested: 2, cancelled: 1, stillWorking: [{ orderId: "PO-9", symbol: "AAPL", reason: "Broker rejected the cancellation." }] }
     }),
     getExecutionControls: vi.fn().mockResolvedValue({
+      cancelAll: {
+        scope: "ConfiguredOrderManager", eligible: true,
+        scopeDescription: "All open orders across accounts, including other strategies.",
+        verificationLimit: "Broker-only orders may not appear in this list.",
+        observedAt: "2026-01-01T00:20:00Z", openOrderCount: 2, orderIds: ["PO-1", "OTHER-ACCOUNT"]
+      },
       circuitBreaker: { isOpen: false, reason: null, changedBy: "ops", changedAt: "2026-01-01T00:00:00Z" },
       defaultMaxPositionSize: 5000,
       symbolPositionLimits: { AAPL: 2500 },
@@ -349,6 +357,8 @@ const serverReadinessData: TradingWorkspaceResponse = {
 // detail pane, not both (see @/test/narrow-workbench).
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getExecutionOrderTerms).mockResolvedValue(paperOrderTerms());
+  vi.mocked(previewExecutionOrder).mockImplementation(async request => ticketPreview(request));
   vi.mocked(api.getTradingReadiness).mockResolvedValue(serverReadinessData.readiness!);
   expectNarrowWorkbenchViewport();
   installViewportMatchMedia();
@@ -1105,7 +1115,7 @@ describe("TradingScreen", () => {
 
     await user.click(screen.getByRole("button", { name: /new order/i }));
     await user.type(screen.getByPlaceholderText("AAPL"), "AAPL");
-    const quantityInput = screen.getAllByRole("spinbutton")[0];
+    const quantityInput = screen.getByLabelText("Order quantity");
     await user.clear(quantityInput);
     await user.type(quantityInput, "10");
     await waitFor(() => expect(screen.getByText("Checked; submission will revalidate.")).toBeVisible());
@@ -1162,7 +1172,7 @@ describe("TradingScreen", () => {
 
     await user.click(screen.getByRole("button", { name: /new order/i }));
     await user.type(screen.getByPlaceholderText("AAPL"), "AAPL");
-    const quantityInput = screen.getAllByRole("spinbutton")[0];
+    const quantityInput = screen.getByLabelText("Order quantity");
     await user.clear(quantityInput);
     await user.type(quantityInput, "10");
     await waitFor(() => expect(screen.getByText("Checked; submission will revalidate.")).toBeVisible());
@@ -1171,20 +1181,58 @@ describe("TradingScreen", () => {
 
     await waitFor(() => expect(api.submitOrder).toHaveBeenCalledWith(expect.objectContaining({
       symbol: "AAPL",
-      quantity: 10,
-      fundAccountId
+      quantity: "10",
+      fundAccountId,
+      previewRevision: "review-v1"
     })));
   });
 
-  it("renders VM-owned disabled reasons for blocked trading commands", async () => {
-    await renderTradingScreen({ ...data, openOrders: [] }, "/trading/orders");
+  it("shows the server cancellation restriction even with visible orders", async () => {
+    const controls = await api.getExecutionControls();
+    vi.mocked(api.getExecutionControls).mockResolvedValueOnce({
+      ...controls, cancelAll: {
+        ...controls.cancelAll!, eligible: false, orderIds: null, openOrderCount: null, unavailableReason: "Order management permission is required."
+      }
+    });
+    await renderTradingScreen(data, "/trading/orders");
 
     // Cancel all lives behind "More order actions"; its disabled reason is shown in the menu itself.
     expect(screen.queryByRole("button", { name: /cancel all/i })).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "More order actions" }));
     const cancelAll = screen.getByRole("menuitem", { name: /cancel all open orders/i });
     expect(cancelAll).toBeDisabled();
-    expect(cancelAll).toHaveTextContent("No open orders require cancellation.");
+    expect(cancelAll).toHaveTextContent("Order management permission is required.");
+    expect(api.cancelAllOrders).not.toHaveBeenCalled();
+  });
+
+  it("reviews the configured manager’s orders even when the selected blotter is empty, then exposes every recovery order", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.cancelAllOrders).mockResolvedValueOnce({
+      actionId: "sweep-12", status: "Partial", message: "Some orders remain open.", occurredAt: "2026-01-01T00:20:00Z",
+      brokerViewUnavailable: true, requested: 15, cancelled: 3,
+      stillWorking: Array.from({ length: 12 }, (_, i) => ({ orderId: `survivor-${i + 1}`, symbol: "MSFT", reason: `Reason ${i + 1}` }))
+    });
+    await renderTradingScreen({ ...data, openOrders: [] }, "/trading/orders");
+    await user.click(screen.getByRole("button", { name: "More order actions" }));
+    await user.click(screen.getByRole("menuitem", { name: /cancel all open orders/i }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Cancel all open orders" }));
+    expect(await dialog.findByText(/All open orders across accounts/)).toHaveTextContent("Broker-only orders may not appear");
+    expect(dialog.getByText(/All open orders across accounts/)).toHaveTextContent("circuit breaker unchanged");
+    await user.click(dialog.getByText("Review 2 open orders"));
+    expect(dialog.getByText("OTHER-ACCOUNT")).toBeVisible();
+    expect(api.cancelAllOrders).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole("checkbox", { name: "I reviewed this trading action" }));
+    await user.click(dialog.getByRole("button", { name: "Confirm cancel all open orders" }));
+    expect(await dialog.findByRole("status", { name: /Recovery required/ })).toHaveTextContent("Broker verification required");
+    const remaining = dialog.getByRole("list", { name: "Orders still working after cancellation" });
+    expect(remaining).toHaveAttribute("tabindex", "0");
+    expect(within(remaining).getAllByRole("listitem")).toHaveLength(12);
+    expect(remaining).toHaveTextContent("survivor-12 · MSFT — Reason 12");
+    expect(dialog.getByText("Action ID: sweep-12")).toBeVisible();
+    expect(dialog.getByText(/Verify current status and cancel working orders/)).toBeVisible();
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    expect(api.cancelAllOrders).toHaveBeenCalledTimes(1);
+    expect(api.updateExecutionCircuitBreaker).not.toHaveBeenCalled();
   });
 
   it("rejects direct order-ticket submits until the preview is acknowledged", async () => {
@@ -1193,7 +1241,7 @@ describe("TradingScreen", () => {
 
     await user.click(screen.getByRole("button", { name: /new order/i }));
     await user.type(screen.getByPlaceholderText("AAPL"), "AAPL");
-    const quantityInput = screen.getAllByRole("spinbutton")[0];
+    const quantityInput = screen.getByLabelText("Order quantity");
     await user.clear(quantityInput);
     await user.type(quantityInput, "10");
 
@@ -1225,27 +1273,72 @@ describe("TradingScreen", () => {
     expect(screen.getByLabelText("Limit order price")).toBeInTheDocument();
   });
 
-  it.each(["Limit", "Stop"] as const)("preserves decimal %s price typing and submits its reviewed numeric value", async (orderType) => {
+  it.each([
+    { type: "Market", prices: {} },
+    { type: "Limit", prices: { limitPrice: "188.05" } },
+    { type: "StopMarket", prices: { stopPrice: "187.0125" } },
+    { type: "StopLimit", prices: { stopPrice: "187.0125", limitPrice: "188.05" } }
+  ] as const)("previews and submits only the exact $type ticket fields", async ({ type, prices }) => {
     const user = userEvent.setup();
-    const fundAccountId = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
-    await renderTradingScreen(data, "/trading/orders", fundAccountId);
+    await renderTradingScreen(data, "/trading/orders", ticketAccount);
     await user.click(screen.getByRole("button", { name: "New order" }));
     await user.type(screen.getByLabelText("Order symbol"), "AAPL");
     await user.type(screen.getByLabelText("Order quantity"), "25");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Order type" }), orderType);
-    const price = screen.getByLabelText(`${orderType} order price`) as HTMLInputElement;
-    // Chromium also retains the intermediate "188.0"; jsdom normalizes that display.
-    await user.type(price, "188.05");
-    expect(price.value).toBe("188.05");
-    expect(price).toHaveValue(188.05);
+    const selector = screen.getByRole("combobox", { name: "Order type" });
+    expect(within(selector).queryByRole("option", { name: "Stop" })).not.toBeInTheDocument();
+    await user.selectOptions(selector, type);
+    const fields: Partial<Record<"stopPrice" | "limitPrice", string>> = prices;
+    for (const [label, key] of [["Stop order price", "stopPrice"], ["Limit order price", "limitPrice"]] as const) {
+      const value = fields[key];
+      if (!value) {
+        expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+        continue;
+      }
+      const field = screen.getByLabelText<HTMLInputElement>(label);
+      expect(field).toBeRequired();
+      await user.type(field, value);
+      expect(field.value).toBe(value);
+    }
     const submit = screen.getByRole("button", { name: "Submit order request" });
     expect(submit).toBeDisabled();
     expect(api.submitOrder).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByText("Checked; submission will revalidate.")).toBeVisible());
+    const previewed = vi.mocked(previewExecutionOrder).mock.lastCall?.[0];
+    expect(previewed).toEqual({
+      symbol: "AAPL", side: "Buy", type, quantity: "25", ...prices, fundAccountId: ticketAccount,
+      sessionIntent: "RegularOnly", clientOrderId: expect.stringMatching(/^meridian-/)
+    });
     await user.click(screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i }));
     expect(submit).toBeEnabled();
     await user.click(submit);
-    await waitFor(() => expect(api.submitOrder).toHaveBeenCalledWith({ symbol: "AAPL", side: "Buy", type: orderType, quantity: 25, limitPrice: 188.05, fundAccountId, sessionIntent: "RegularOnly", clientOrderId: expect.stringMatching(/^meridian-/) }));
+    await waitFor(() => expect(api.submitOrder).toHaveBeenCalledWith({ ...previewed, previewRevision: "review-v1" }));
+    expect(api.submitOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("limits stop choices to the types declared for this route", async () => {
+    vi.mocked(getExecutionOrderTerms).mockResolvedValue(paperOrderTerms({ orderTypes: ["Market", "Limit", "StopMarket"] }));
+    const user = userEvent.setup();
+    await renderTradingScreen(data, "/trading/orders", ticketAccount);
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    const options = within(screen.getByRole("combobox", { name: "Order type" }));
+    expect(await options.findByRole("option", { name: "Stop market" })).toBeEnabled();
+    expect(options.queryByRole("option", { name: "Stop limit" })).not.toBeInTheDocument();
+    expect(options.queryByRole("option", { name: "Stop" })).not.toBeInTheDocument();
+  });
+
+  it("blocks a direct submit when the gateway terms are unavailable", async () => {
+    vi.mocked(getExecutionOrderTerms).mockRejectedValue(new Error("Terms unavailable."));
+    const user = userEvent.setup();
+    await renderTradingScreen(data, "/trading/orders", ticketAccount);
+    await user.click(screen.getByRole("button", { name: "New order" }));
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Order quantity"), "1");
+    const submit = screen.getByRole("button", { name: "Submit order request" });
+    expect(submit).toBeDisabled();
+    expect(screen.queryByRole("option", { name: /stop/i })).not.toBeInTheDocument();
+    fireEvent.submit(submit.closest("form")!);
+    expect(api.submitOrder).not.toHaveBeenCalled();
+    expect(previewExecutionOrder).not.toHaveBeenCalled();
   });
 
   it("invalidates reviewed decimal inputs before allowing another submission", async () => {
@@ -1276,26 +1369,33 @@ describe("TradingScreen", () => {
     await user.clear(price);
     await user.type(price, "188.05");
     expect(price.value).toBe("188.05");
+    await screen.findByText("Checked; submission will revalidate.");
     expect(acknowledgement).toBeEnabled();
     expect(acknowledgement).not.toBeChecked();
     expect(submit).toBeDisabled();
   });
 
-  it("renders the order impact preview with notional, position effect, and warnings", async () => {
+  it("renders server-confirmed impact and warnings even when a same-symbol display row disagrees", async () => {
     const user = userEvent.setup();
-    await renderTradingScreen(data, "/trading/orders");
-
+    vi.mocked(previewExecutionOrder).mockImplementation(async request => ticketPreview(request, {
+      currentQuantity: "90", projectedQuantity: "-60", price: "188", priceBasis: "Bid",
+      observedAt: "2026-11-30T21:00:00Z", estimatedNotional: "28200.00"
+    }));
+    await renderTradingScreen(data, "/trading/orders", ticketAccount);
     await user.click(screen.getByRole("button", { name: /new order/i }));
     const preview = await screen.findByTestId("order-preview");
-
-    await user.type(within(preview.parentElement as HTMLElement).getByLabelText("Order symbol"), "AAPL");
-    await user.type(within(preview.parentElement as HTMLElement).getByLabelText("Order quantity"), "150");
-    await user.selectOptions(within(preview.parentElement as HTMLElement).getByRole("combobox", { name: "Order side" }), "Sell");
+    await user.type(screen.getByLabelText("Order symbol"), "AAPL");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Order side" }), "Sell");
+    await user.type(screen.getByLabelText("Order quantity"), "150");
+    await screen.findByText("Checked; submission will revalidate.");
 
     expect(within(preview).getByTestId("order-preview-effect")).toHaveTextContent(/Flips long position to short/i);
-    expect(within(preview).getByTestId("order-preview-detail")).toHaveTextContent(/100 AAPL long → 50 AAPL short/i);
-    expect(within(preview).getAllByText(/\$28,350\.00/).length).toBeGreaterThan(0);
-    expect(within(preview).getByTestId("order-preview-warnings")).toHaveTextContent(/exceeds open position/i);
+    expect(within(preview).getByTestId("order-preview-detail")).toHaveTextContent(/long 90 AAPL shares.*short 60 AAPL shares/i);
+    expect(preview).toHaveTextContent("$28,200.00");
+    expect(preview).not.toHaveTextContent("$28,350.00");
+    const warnings = within(preview).getByTestId("order-preview-warnings");
+    expect(within(warnings).getAllByRole("listitem").length).toBe(warnings.childElementCount);
+    expect(within(warnings).getByRole("alert")).toHaveTextContent(/reverse the current position/i);
   });
 
   it("shows error path when promotion evaluation fails", async () => {

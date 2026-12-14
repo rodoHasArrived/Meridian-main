@@ -5,20 +5,16 @@ import type {
   OrderTicketControls,
   OrderTicketField,
   OrderTicketPhase
-} from "./trading-screen.view-model";
+} from "./trading-screen.order-ticket-state";
 
-function normalizeOrderSymbol(symbol: string): string {
-  return symbol.trim().toUpperCase();
-}
-
-function orderTypeRequiresPrice(type: OrderSubmitRequest["type"]): boolean {
-  return type === "Limit" || type === "Stop";
-}
+import { isPositiveOrderDecimal } from "@/lib/order-request";
+import { normalizeOrderSymbol, ticketTypes, typeLabels, usesLimitPrice, usesStopPrice, type TicketType } from "./trading-screen.order-rules";
 
 export function buildOrderTicketControls(
   form: OrderSubmitRequest,
   invalidField: OrderTicketField | null,
-  requirementId: string
+  requirementId: string,
+  availableTypes: TicketType[] = ticketTypes
 ): OrderTicketControls {
   return {
     symbol: {
@@ -38,7 +34,7 @@ export function buildOrderTicketControls(
       value: form.side,
       describedBy: requirementId,
       ariaLabel: "Order side",
-      invalid: false,
+      invalid: invalidField === "side",
       required: true,
       options: [
         { value: "Buy", label: "Buy" },
@@ -52,13 +48,9 @@ export function buildOrderTicketControls(
       value: form.type,
       describedBy: requirementId,
       ariaLabel: "Order type",
-      invalid: false,
+      invalid: invalidField === "type" || !availableTypes.includes(form.type),
       required: true,
-      options: [
-        { value: "Market", label: "Market" },
-        { value: "Limit", label: "Limit" },
-        { value: "Stop", label: "Stop" }
-      ]
+      options: availableTypes.map(value => ({ value, label: typeLabels[value] }))
     },
     quantity: {
       field: "quantity",
@@ -70,14 +62,26 @@ export function buildOrderTicketControls(
       invalid: invalidField === "quantity",
       required: true
     },
-    limitPrice: orderTypeRequiresPrice(form.type)
+    stopPrice: usesStopPrice(form.type)
+      ? {
+          field: "stopPrice",
+          id: "order-ticket-stop-price",
+          label: "Stop price",
+          value: form.stopPrice ? String(form.stopPrice) : "",
+          describedBy: requirementId,
+          ariaLabel: "Stop order price",
+          invalid: invalidField === "stopPrice",
+          required: true
+        }
+      : null,
+    limitPrice: usesLimitPrice(form.type)
       ? {
           field: "limitPrice",
           id: "order-ticket-limit-price",
-          label: `${form.type} price`,
+          label: "Limit price",
           value: form.limitPrice ? String(form.limitPrice) : "",
           describedBy: requirementId,
-          ariaLabel: `${form.type} order price`,
+          ariaLabel: "Limit order price",
           invalid: invalidField === "limitPrice",
           required: true
         }
@@ -90,11 +94,14 @@ export function getOrderTicketInvalidField(form: OrderSubmitRequest): OrderTicke
     return "symbol";
   }
 
-  if (!Number.isFinite(form.quantity) || form.quantity <= 0) {
+  if (form.side !== "Buy" && form.side !== "Sell") return "side";
+  if (!ticketTypes.includes(form.type)) return "type";
+  if (!isPositiveOrderDecimal(form.quantity)) {
     return "quantity";
   }
 
-  if (orderTypeRequiresPrice(form.type) && (!Number.isFinite(form.limitPrice) || (form.limitPrice ?? 0) <= 0)) {
+  if (usesStopPrice(form.type) && !isPositiveOrderDecimal(form.stopPrice)) return "stopPrice";
+  if (usesLimitPrice(form.type) && !isPositiveOrderDecimal(form.limitPrice)) {
     return "limitPrice";
   }
 
@@ -120,10 +127,11 @@ export function buildOrderRequirementText(
   }
 
   const symbol = normalizeOrderSymbol(form.symbol);
-  const priceText = orderTypeRequiresPrice(form.type) && form.limitPrice
-    ? ` at ${form.limitPrice}`
+  const trigger = usesStopPrice(form.type) ? ` at a trigger of ${form.stopPrice}` : "";
+  const limit = usesLimitPrice(form.type)
+    ? form.type === "Limit" ? ` at ${form.limitPrice}` : ` with a limit of ${form.limitPrice}`
     : "";
-  return `${form.side} ${form.quantity} ${symbol} ${form.type.toLowerCase()}${priceText}.`;
+  return `${form.side} ${form.quantity} ${symbol} ${typeLabels[form.type].toLowerCase()}${trigger}${limit}.`;
 }
 
 export function buildOrderTicketAcknowledgementState(
