@@ -137,6 +137,32 @@ accounting-policy id and version, periods, close status and postings.
   book is the posting aggregate, so source-event and idempotency collisions are book-scoped: a replay
   in one book has no second effect and does not suppress the other book's posting. Trade-fill
   accounting stamps a book-scoped source event, so the execution fill is the identity both books share.
+- **Book-scoped source-event uniqueness is audited, not yet enforced.** Storage enforces source-event
+  uniqueness per posting aggregate (`ux_journal_entries_aggregate_source_event`). Governed paths use the
+  book as the aggregate; direct lending uses the loan, and today posts to one configured book. So one
+  book can hold two originating postings of the same source event under different aggregates — a
+  PostgreSQL fixture demonstrates it. Before any `(ledger_book_id, source_event_id)` index is added,
+  run the read-only audit (`ILedgerSourceEventDuplicateAudit`,
+  `GET /api/ledger/books/{ledgerBookId}/source-event-duplicates`) per book, or this query against a
+  **copy** of the database, and review every group:
+
+  ```sql
+  select p.ledger_book_id, je.source_event_id, count(*) as journals,
+         count(distinct je.aggregate_id) as aggregates,
+         count(*) filter (where je.posting_kind = 'Originating') as originating,
+         array_agg(je.journal_entry_id order by je.journal_entry_id) as journal_entry_ids
+  from ledger.journal_entries je
+  join ledger.accounting_periods p on p.period_id = je.period_id
+  where je.source_event_id is not null and p.ledger_book_id is not null
+  group by p.ledger_book_id, je.source_event_id
+  having count(*) > 1
+  order by originating desc, journals desc;
+  ```
+
+  Groups classify as `OneOriginatingWithFollowUps` (an index would need to exempt adjustments and
+  closing entries), `MultipleOriginatingAcrossAggregates` (what a book-scoped index would refuse),
+  `MultipleOriginatingOneAggregate` (should be impossible; investigate) or `NoOriginating`. The index
+  is deferred until direct lending posts to more than one book.
 - **Period isolation.** Periods are per book. Closing or reopening one book's period does not lock,
   version or otherwise change another book's period.
 - **Cross-basis reconciliation.** `LedgerBasisReconciliation` and `LedgerBasisReconciliationService` (both in
@@ -163,7 +189,15 @@ accounting-policy id and version, periods, close status and postings.
   any required book has not posted by the cutoff is `Incomplete`, so a posting set that committed in
   one book and failed in another stays visible instead of passing. Coverage compares which books
   posted, never amounts, so books in different functional currencies are covered without
-  translation. Period-close `ClosingEntry` postings finalize one book's own period, so they are counted
+  translation. Only an *effective* posting counts (methodology `ledger-economic-event-coverage-v2`):
+  a reversal (a journal tagged `reversal.of`/`reversalOfJournalEntryId` naming a journal in the same
+  book's population) and the posting it fully reversed by the cutoff leave no effect, so a book whose
+  postings for an event were all reversed is listed in `ReversedBookIds` and is missing when
+  required; a later rebook or adjustment for the event restores coverage. The reversal is grouped
+  with its original's event even when stamped with its own source event, and each posting carries
+  `ReversalOfJournalEntryId`/`ReversedByJournalEntryId` so the chain stays visible. A reversal of a
+  journal outside the population is unattributed; two reversals of one journal are a source defect.
+  Period-close `ClosingEntry` postings finalize one book's own period, so they are counted
   per book and never reported as an event another book missed. Dedicated consolidation books on the
   node (`consolidation-v1`…`v4`) are left out and named in `ExcludedConsolidationBookIds`; the endpoint
   authorizes every book of the entity before reading and refuses the whole entity if any is

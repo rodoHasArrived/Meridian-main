@@ -16,7 +16,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
-using GatewayExecutionMode = Meridian.Execution.Models.ExecutionMode;
+using GatewayExecutionMode = Meridian.Execution.Sdk.ExecutionMode;
 
 namespace Meridian.Tests.Ui;
 

@@ -549,6 +549,84 @@ public sealed class StrategyBuilderEvidenceReviewTests : IDisposable
     }
 
     [Fact]
+    public async Task Review_LegacyPositiveContribution_CannotProveAllBaselines()
+    {
+        var study = WalkForward(150m);
+        var legacy = study with { WalkForward = study.WalkForward! with { Diagnostics = null } };
+        var store = new StrategyBuilderEvidenceStore(_dataRoot);
+        await store.AppendEvidenceAsync("tenant", "company", legacy);
+        var records = await store.ReadAsync("tenant", "company", "pair");
+
+        records.Unreadable.Should().Be(0);
+        var line = Line(Reviewed(records.Evidence.Single()), "out-of-sample");
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        line.Detail.Should().Contain("baseline coverage");
+    }
+
+    [Theory]
+    [InlineData("missing-contribution")]
+    [InlineData("score")]
+    [InlineData("selection")]
+    [InlineData("window")]
+    public async Task Store_DamagedWalkForwardReceipt_CannotClaimCompleteEvidence(string damage)
+    {
+        var store = new StrategyBuilderEvidenceStore(_dataRoot);
+        var study = WalkForward(150m);
+        await store.AppendEvidenceAsync("tenant", "company", study);
+        var file = Directory.EnumerateFiles(_dataRoot, "evidence-*.json", SearchOption.AllDirectories).Single();
+        var document = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(file))!;
+        var row = document["walkForward"]!["diagnostics"]!["windows"]![1]!;
+        switch (damage)
+        {
+            case "missing-contribution":
+                row["ruleContribution"] = null;
+                break;
+            case "score":
+                row["testObjective"] = 999d;
+                break;
+            case "selection":
+                row["selectedParameters"]!["entry_z"] = 999d;
+                break;
+            case "window":
+                row["testTo"] = "2016-10-10";
+                break;
+        }
+        await File.WriteAllTextAsync(file, document.ToJsonString());
+
+        var records = await store.ReadAsync("tenant", "company", "pair");
+        records.Evidence.Should().BeEmpty();
+        records.Unreadable.Should().Be(1);
+    }
+
+    [Fact]
+    public void Review_SubCentGain_DoesNotDescribeAZeroResultAsPositive()
+    {
+        var line = Line(Reviewed(WalkForward(0.005m)), "out-of-sample");
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+        line.Detail.Should().Contain("0.005");
+    }
+
+    [Fact]
+    public void Review_AllTestPeriodsTradedButOneBaselineFailed_RequiresReviewDespitePositiveSubtotal()
+    {
+        var study = WalkForward(150m);
+        var data = study.WalkForward!.Diagnostics!;
+        var rows = data.Windows.Select(row => row with { WithoutWindow = null }).ToArray();
+        rows[0] = rows[0] with
+        {
+            Status = StrategyBuilderWindowStatus.MissingBaseline,
+            Result = null,
+            RuleContribution = null,
+            TestObjective = null
+        };
+        var incomplete = study with { WalkForward = study.WalkForward with { Diagnostics = data with { Windows = rows } } };
+
+        var line = Line(Reviewed(incomplete), "out-of-sample");
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        line.Detail.Should().Contain("2 windows measured rule contribution");
+    }
+
+    [Fact]
     public async Task Store_CountsAnAlteredRecordAsUnreadable_InsteadOfTrustingIt()
     {
         var store = new StrategyBuilderEvidenceStore(_dataRoot);
@@ -672,8 +750,20 @@ public sealed class StrategyBuilderEvidenceReviewTests : IDisposable
         {
             WalkForward = new StrategyBuilderWalkForwardEvidence(
                 120, 60, 0, false, StrategyBuilderObjective.RuleContribution, [new("entry_z", [2, 3])],
-                3, 3, outOfSample + 200m, outOfSample, 5, 0.6, 300d, 50d)
+                3, 3, outOfSample + 200m, outOfSample, 5, 0.6, 300d, (double)outOfSample / 3)
+            {
+                Diagnostics = new(StrategyBuilderObjective.RuleContribution, null,
+                    [Period(0, 0m, 100m, outOfSample), Period(1, outOfSample, 100m, 0m), Period(2, 0m, 0m, outOfSample)])
+            }
         };
+
+    private static StrategyBuilderWindowEvidence Period(int index, decimal contribution, decimal baseline, decimal rest)
+    {
+        var start = new DateOnly(2016, 1, 4).AddDays(index * 60);
+        return new(index, start, start.AddDays(119), start.AddDays(120), start.AddDays(179),
+            new Dictionary<string, double> { ["entry_z"] = 2 }, 0, 300d, (double)contribution, 40,
+            contribution + baseline, contribution, StrategyBuilderWindowStatus.Measured, contribution, rest);
+    }
 
     private static StrategyBuilderEvidenceRecord Sources(StrategyBuilderSourceEvidence study, int age = 2, StrategyDefinition? definition = null) =>
         Record(StrategyBuilderEvidenceKind.SourceAgreement, 5m, age, definition) with { SourceAgreement = study };
