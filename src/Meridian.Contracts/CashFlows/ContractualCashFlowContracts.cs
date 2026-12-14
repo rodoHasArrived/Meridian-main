@@ -225,3 +225,6 @@ public interface IContractualCashFlowPreviewService
     Task<ContractualCashFlowResult?> PreviewSecurityAsync(Guid securityId, ContractualCashFlowRequest request, CancellationToken ct = default);
     Task<ContractualCashFlowResult?> PreviewLoanAsync(Guid loanId, ContractualCashFlowRequest request, CancellationToken ct = default);
 }
+
+/// <summary>One accrual period of a stream's generated schedule, identified as the walk identifies it.</summary>
+public sealed record ContractualSchedulePeriodView(string PeriodId, DateOnly AccrualStart, DateOnly AccrualEnd, DateOnly PaymentDate);

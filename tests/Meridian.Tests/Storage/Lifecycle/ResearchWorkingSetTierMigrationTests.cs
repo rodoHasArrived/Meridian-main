@@ -163,6 +163,32 @@ public sealed class ResearchWorkingSetTierMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task InvalidEvidenceDirectoryAfterAnEmptyRead_RefusesTheMove()
+    {
+        var migration = new TierMigrationService(_options);
+        var options = new MigrationOptions(DeleteSource: true);
+        (await migration.MigrateAsync(Write("AAPL"), StorageTier.Warm, options)).Success.Should().BeTrue();
+        var source = Write("MSFT");
+        await File.WriteAllTextAsync(FileResearchWorkingSetStore.DirectoryFor(_root), "not a directory");
+
+        var result = await migration.MigrateAsync(source, StorageTier.Warm, options);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("working-set evidence");
+        File.Exists(source).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DirectoryWithManifestName_InvalidatesEmptySealCoverage()
+    {
+        var index = new ResearchWorkingSetSealedPartitions(_options);
+        (await index.ReadAsync()).IsComplete.Should().BeTrue();
+        Directory.CreateDirectory(Path.Combine(FileResearchWorkingSetStore.DirectoryFor(_root), "ws-invalid.json"));
+
+        (await index.ReadAsync()).IsComplete.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task SealedIndex_NoticesANewManifestWithoutBeingTold()
     {
         Write("AAPL");

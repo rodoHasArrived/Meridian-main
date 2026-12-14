@@ -43,12 +43,12 @@ public sealed class StorageOptions
     public string? FilePrefix { get; init; }
 
     /// <summary>
-    /// Optional retention window (in days). Older files are deleted eagerly when new data arrives.
+    /// Optional retention window (in days). The guarded host checks expired files for holds and retained dependencies.
     /// </summary>
     public int? RetentionDays { get; init; }
 
     /// <summary>
-    /// Optional maximum on-disk footprint in bytes. When exceeded, the oldest files are deleted first.
+    /// Best-effort host budget in bytes for market files and sidecars. Only eligible files may be removed.
     /// </summary>
     public long? MaxTotalBytes { get; init; }
 

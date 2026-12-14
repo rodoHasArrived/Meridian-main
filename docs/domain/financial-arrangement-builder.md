@@ -1,8 +1,8 @@
 # Financial Arrangement Builder
 
-**Status:** hypothetical calculations, account funding analysis and portable evidence. No posting authority.
+**Status:** hypothetical calculations, call scenarios, fixing requirements, account funding analysis and portable evidence. No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
-**Reviewed:** 2026-12-11
+**Reviewed:** 2026-12-14
 
 The builder lets an analyst describe a supported financial arrangement — a fixed-rate bullet bond or
 loan, an amortizing loan, an interest-only-then-amortizing loan, or a floating-rate loan — from a
@@ -27,6 +27,8 @@ authority.
 | Contract revision | `ArrangementRateRevision` (effective date, rate, reason) → engine rate steps. |
 | Projected cash flow | `ArrangementCashFlowLine` per component, signed for the perspective. |
 | Capability assessment | `ArrangementCapability` rows: what is supported, partial, or unsupported. |
+| Contingent scenario | `FinancialArrangementScenarios.CallScenarios`: the to-maturity case beside one hypothetical whole call per eligible date. |
+| Observation requirement | `FinancialArrangementScenarios.FixingRequirements`: each reference-rate reset the engine needs and its status at the as-of date. |
 | Portable calculation evidence | `FinancialArrangementEvidencePacket`: exact request, complete preview including fees, retained calendar/curve inputs, supported method versions and content digest. |
 
 ## Supported combinations
@@ -72,6 +74,61 @@ principal, and unknown templates.
   limited to bullet repayment. The original definition is returned unchanged; any change to cash
   dated before the effective date is refused as a history rewrite. `accountingImpact` is always
   `NotDetermined`.
+
+## Hypothetical call scenarios
+
+A call provision on the fixed-rate bullet template is retained and never assumed. `POST
+/api/financial-arrangements/call-scenarios` returns the contractual projection to maturity beside one
+scenario per eligible call date. Each scenario passes a hypothetical, whole-balance call selection to
+the shared engine's existing exercise path, which prices the call and redeems the balance. Nothing is
+recorded, noticed, approved or exercised.
+
+- **Eligible dates** come from the engine's Bermudan eligibility: coupon payment dates from the first
+  call date. Dates before the as-of date and the final payment date (which is maturity) are excluded.
+  At most 120 scenarios are returned; callers can select `exerciseDates`.
+- **Cash.** On the exercise date the coupon due is paid, the outstanding principal is redeemed
+  (`rateBasis` `HypotheticalCallRedemption`), and the call price above par is a separate
+  `RedemptionPremium` line. No later cash follows. A premium appears only in scenarios, and the totals
+  carry it in `redemptionPremium` and `totalPayments`. A zero premium is omitted from JSON, so existing
+  previews, comparisons and evidence packets serialize unchanged.
+- **Measures.** Each scenario reports interest and total-payment deltas against maturity, an optional
+  present value at one user-supplied annual-compounded rate (Act/365F) and, for a full-life view, the
+  effective annual rate equating start-date net proceeds with later payments. The response names the
+  scenario with the lowest effective rate. These are analytical comparisons, not option value, fair
+  value, exercise probability or an optimal-exercise rule.
+- **Fees.** Upfront fees stay on the start date. Periodic and exit fees have no stated treatment on
+  early redemption, so scenarios for definitions carrying them are refused
+  (`CallScenarioFeeTreatmentUndetermined`) rather than truncated or accelerated.
+
+For a USD 100,000 three-year 6% annual 30/360 bullet callable from year one at 102, the base case pays
+USD 118,000. Called at year one, the holder receives USD 6,000 interest, USD 100,000 principal and a USD
+2,000 premium: USD 108,000, an 8% effective annual rate. Called at year two, the holder receives USD
+114,000, about 6.966%. The base case's Act/365F rate is just below 6% because 2028 is a leap year, so it
+is the lowest of the three.
+
+In the browser, enter a first call date and call price on the fixed-rate bullet template, preview, then
+choose **Project hypothetical calls**.
+
+## Floating-rate fixing requirements
+
+`POST /api/financial-arrangements/fixing-requirements` takes the preview request and lists every
+reference-rate observation the engine needs. Periods come from the engine's own schedule
+(`ContractualCashFlowEngine.AccrualPeriods`), with the same period identifiers as the calculation. A
+period needs a rate from its accrual start and again from each supplied fixing dated inside it, which
+mirrors the engine's reset selection.
+
+| Status | Meaning |
+| --- | --- |
+| `Observed` | A supplied fixing with provenance dated on or before the as-of date. Shows the all-in rate after the all-in floor and cap and which bound applied. |
+| `MissingObservation` | The reset precedes the as-of date and no fixing exists. The preview is blocked (`HistoricalFixingMissing`). |
+| `ForwardCurveAvailable` | The reset is on or after the as-of date and the resolved pinned curve covers it without extrapolation. |
+| `ForwardCurveRequired` | No resolved curve covers the reset. The preview is blocked (`ForwardCurveMissing`). |
+
+Periods paid before the as-of date are still listed (`paymentInView: false`) because the engine
+reconstructs the schedule from origination. Fixings dated after the as-of date are returned as unused
+and flagged. Curve pins are resolved under the preview's as-of, knowledge-cutoff and currency rules.
+`complete` is true only when no requirement is missing; zero is never substituted. In the browser,
+preview a floating-rate loan and choose **List required fixings**.
 
 ## Annual fee on opening loan principal
 
@@ -203,6 +260,8 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/compare` — `{ "alternatives": [...], "discountRate", "discountRateUnit", ... }`
 - `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate" } }`
 - `POST /api/financial-arrangements/evidence/export` — the same request as preview; returns the complete package as JSON bytes after successful calculation and reproduction.
+- `POST /api/financial-arrangements/call-scenarios` — `{ "definition": {...}, "asOfDate", "exerciseDates", "discountRate", "discountRateUnit" }`
+- `POST /api/financial-arrangements/fixing-requirements` — the same request as preview.
 - `POST /api/financial-arrangements/evidence/replay` — `{ "packageJson": "<original file text>" }`; returns `verified`, `packet`, `replay` and diagnostics. Monetary operands in this response are exact strings.
 
 The base engine contract carries principal and coupon economics. Arrangement-level fees are
@@ -245,7 +304,7 @@ An explicitly selected zero-rate discount yields a USD 113,000 economic liabilit
 
 ## Not supported
 
-Fair value, option value or exercise optimization, risk and exposure, treasury cash-ladder
+Fair value, option value, exercise probability or optimization, call scenarios with periodic or exit fees, partial calls, puts, notice-period modeling, risk and exposure, treasury cash-ladder
 inclusion, accounting accrual or fee amortization, drawdowns and revolving balances, commitment
 fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
 drafts, document ingestion, and any
@@ -267,6 +326,12 @@ the workbench showed USD 9,000 interest, USD 1,500 fees and USD 110,500 total pa
 
 The [baseline capability matrix and scenario review](../status/financial-arrangement-economics-assessment.md)
 and [ranked opportunities](../status/financial-arrangement-opportunities.md) record the evidence behind this increment.
+`FinancialArrangementScenarioTests` (`Meridian.Contracts.UnitTests`) adds hand-worked call scenarios
+(base retention, year-one and year-two calls, borrower perspective, upfront fees, refused fees and
+dates, later as-of, unchanged definition) and fixing inventories (missing past fixing, observed
+provenance, pinned-curve completion agreeing with the engine, all-in floor and cap, unused future
+fixings). `FinancialArrangementEndpointTests` covers both routes, refusals and permissions, and the
+browser `financial-arrangement-contingency-panel.test.tsx` covers the two panels.
 `FinancialArrangementEvidenceTests` adds actual file round trips, fee-complete amortization,
 separate amendment files, retained calendar and forward-curve replay, exact decimals beyond
 JavaScript integer precision and malformed/tampered package refusal.

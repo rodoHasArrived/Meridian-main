@@ -98,6 +98,8 @@ interface AccountingScreenProps {
   data: AccountingWorkspaceResponse | null;
   multiAssetCoverage?: MultiAssetCoverageSummary | null;
   session?: SessionInfo | null;
+  /** False when the Security master feature switch is off; the review queues are then hidden. */
+  securityMasterReviewEnabled?: boolean;
 }
 
 export function AccountingScreen(props: AccountingScreenProps) {
@@ -109,7 +111,7 @@ export function AccountingScreen(props: AccountingScreenProps) {
   );
 }
 
-function AccountingScreenContent({ data, multiAssetCoverage, session = null }: AccountingScreenProps) {
+function AccountingScreenContent({ data, multiAssetCoverage, session = null, securityMasterReviewEnabled = true }: AccountingScreenProps) {
   const [curvesOpen, setCurvesOpen] = useState(false);
   const [bondDiscoveryOpen, setBondDiscoveryOpen] = useState(false);
   const { pathname, search, hash } = useLocation();
@@ -1886,15 +1888,23 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
                       view={securityMaster.referenceDataWorkbenchView}
                       onSelect={securityMaster.selectReferenceDataEndpoint}
                     />
-                    <SecurityMasterReviewInboxPanel
-                      onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
-                    />
-                    <SecurityMasterHeldAmendmentsPanel
-                      onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
-                    />
-                    <SecurityMasterExceptionQueuePanel
-                      onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
-                    />
+                    {securityMasterReviewEnabled ? (
+                      <>
+                        <SecurityMasterReviewInboxPanel
+                          onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
+                        />
+                        <SecurityMasterHeldAmendmentsPanel
+                          onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
+                        />
+                        <SecurityMasterExceptionQueuePanel
+                          onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
+                        />
+                      </>
+                    ) : (
+                      <p className="rounded-md border border-border p-3 text-xs leading-5 text-muted-foreground" role="note" data-testid="security-master-review-switched-off">
+                        Security Master review queues are switched off. Turn on the Security master feature capability in Settings to review them here.
+                      </p>
+                    )}
                   </div>
                 </TabPanel>
                 <TabPanel>
