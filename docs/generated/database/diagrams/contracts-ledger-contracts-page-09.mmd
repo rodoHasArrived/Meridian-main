@@ -1,5 +1,31 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto["PrivateCapitalPostingAuthorityDto"] {
+        +decimal Amount
+        +string? BankLineId
+        +string? BankTransactionHash
+        +string CallId
+        +string CommitmentId
+        +int CommitmentRevision
+        +DateOnly EffectiveDate
+        +string? FundingReceiptId
+        +string Kind
+        +string PlanHash
+        +PrivateCapitalScopeDto Scope
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto["PrivateCapitalPostingReceiptDto"] {
+        +decimal Amount
+        +string? BankLineId
+        +string CallId
+        +string CommitmentId
+        +DateOnly EffectiveDate
+        +string? FundingReceiptId
+        +string InstallmentId
+        +Guid JournalEntryId
+        +string Kind
+        +string PostingId
+        +PrivateCapitalScopeDto Scope
+    }
     class Meridian_Contracts_Ledger_PrivateCapitalReportOutputDto["PrivateCapitalReportOutputDto"] {
         +string? ApprovalRoute
         +ManualJournalEntryStatusDto ApprovalState
@@ -422,10 +448,13 @@ classDiagram
         +bool PeriodIsLocked
         +string? TenantId
     }
+    Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
+    Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterHoldingDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterMovementDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceMovementDto
+    Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactManifestDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto

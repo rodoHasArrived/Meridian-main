@@ -1,11 +1,11 @@
 {
-  "total_files": 1179,
-  "orphaned_count": 347,
+  "total_files": 1181,
+  "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:ecacf02b06547b16181dd41abc63ba87cced515bf77515689048a3d2f5bd4236",
+  "signal_digest": "sha256:615941d61bd81b77c89b3fdbc95a813c3230ab2f3a05cba71857ffe3bb30ceea",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -307,6 +307,7 @@
     "docs/docfx/api/index.md",
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
+    "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
@@ -3141,6 +3142,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/plans/security-master-review-2026-12-14.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/plans/security-master-review-remediation-plan.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3961,6 +3969,13 @@
     },
     {
       "path": "docs/operators/distributed-tracing.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/economic-scenarios.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

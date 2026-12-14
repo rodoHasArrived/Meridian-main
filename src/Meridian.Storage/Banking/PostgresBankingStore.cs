@@ -1,4 +1,5 @@
 using Meridian.Contracts.Banking;
+using Meridian.Core.ReferenceData;
 using Meridian.Ledger;
 using Npgsql;
 
