@@ -274,6 +274,22 @@ class Ownership:
         self.linked, self.removed, self.warnings = compile_overrides(root)
         self.root = root
         self.patterns: list[tuple[re.Pattern, str]] | None = None
+        self._declared: dict[str, set[str]] | None = None
+
+    def declared_by(self, directory: str) -> set[str]:
+        """Every type and F# module name the project in DIRECTORY compiles, linked inputs included (cached)."""
+        if self._declared is None:
+            self._declared = {}
+            first_ring = _first_ring()
+            for relative in source_files(self.root):
+                if PurePosixPath(relative).suffix not in SOURCE_SUFFIXES or \
+                        (relative in self.removed and relative not in self.linked):
+                    continue
+                owner = self.of(relative)
+                if owner is not None:
+                    keep, short = first_ring.declared_names(self.root, relative)
+                    self._declared.setdefault(owner["path"], set()).update(keep | short)
+        return self._declared.get(directory, set())
 
     def of(self, path: str) -> dict | None:
         if path in self.linked:
@@ -352,7 +368,7 @@ def parity_pairs(root: Path) -> dict[str, list[dict]]:
             record = item.get("csharp_record")
             if record:
                 pairs.setdefault(record, []).append({"status": status, "typescript": item.get("typescript_file"),
-                                                     "typescriptType": item.get("typescript_type")})
+                                                     "typescriptType": item.get("typescript_interface")})
     return pairs
 
 
@@ -387,25 +403,29 @@ def removed_types(root: Path, paths: list[str], base: str | None) -> dict[str, l
     for source in sources:
         diff = _git(root, "diff", "--no-color", "--no-ext-diff", "-U0", reference, "--", source)
         if diff.returncode == 0 and diff.stdout:
-            names = overlap.removed_names(diff.stdout)["types"]
+            names = set(overlap.removed_names(diff.stdout)["types"])
+            if source.endswith(".fs"):
+                # Function-only modules declare no type, yet callers name them (first_ring.declared_names).
+                module = _first_ring()._FS_SOURCE_MODULE
+                lines = [line for line in diff.stdout.splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---")]
+                gone_modules = {m for line in lines if line[0] == "-" for m in module.findall(line[1:])}
+                kept_modules = {m for line in lines if line[0] == "+" for m in module.findall(line[1:])}
+                names |= gone_modules - kept_modules
             if names:
-                removed[source] = names
+                removed[source] = sorted(names)
     return removed
 
 
-def still_declared_in(root: Path, names: list[str], directories: list[str]) -> set[str]:
-    """Names some file in DIRECTORIES still declares (a moved declaration or a partial type is not removed).
+def still_declared_in(root: Path, names: list[str], directories: list[str], ownership: "Ownership") -> set[str]:
+    """Names some compilation input of the projects in DIRECTORIES still declares.
 
-    Scoped to the projects that owned the change: a same-named type in an unrelated project does not
-    stand in for the removed one, so `pr-overlap`'s repository-wide check is too generous here."""
+    A moved declaration or a surviving partial is not a removal. Inputs are the files those projects
+    compile, linked files included (Meridian.Storage.Accounting compiles src/Meridian.Storage/Ledger/**).
+    A same-named type in an unrelated project does not stand in for the removed one, so `pr-overlap`'s
+    repository-wide check is too generous here."""
     if not names or not directories:
         return set()
-    alternatives = "|".join(re.escape(name) for name in names)
-    output = _git(root, "grep", "--untracked", "-h", "-o", "-E",
-                  rf"(class|record|interface|enum|struct|type)[[:space:]]+({alternatives})([^A-Za-z0-9_]|$)",
-                  "--", *[f"{directory}/*.cs" for directory in directories],
-                  *[f"{directory}/*.fs" for directory in directories]).stdout
-    return set(re.findall(r"(?:class|record|interface|enum|struct|type)\s+([A-Za-z0-9_]+)", output))
+    return set(names) & set().union(*(ownership.declared_by(directory) for directory in directories))
 
 
 def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files: int = DEFAULT_MAX_FILES,
@@ -450,7 +470,7 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
              if any(name in item["declares"] and item["projectPath"] in removed_from[name] for item in changed)}
     gone = sorted(name for name, owners in removed_from.items()
                   if name not in short and name not in moved
-                  and name not in still_declared_in(root, [name], sorted(owners)))
+                  and name not in still_declared_in(root, [name], sorted(owners), ownership))
 
     hits = find_consumers(root, names, set(changed_sources))
     declaring: dict[str, set[str]] = {}
@@ -477,7 +497,7 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
         removed_name = name in gone
         own = {p for p in declaring.get(name, set()) if p}
         # Same-project uses of a removed type break too; for a kept type they are the project's own business.
-        outside = files if removed_name else [f for f in files if not any(f.startswith(p + "/") for p in own)]
+        outside = files if removed_name else [f for f in files if (ownership.of(f) or {}).get("path") not in own]
         # A .NET project that cannot see the declaring project names a different type of the same name.
         seen_from = removed_from.get(name, set()) if removed_name else own
         reach = set().union(*(reach_by_owner.get(p, {p}) for p in seen_from)) if seen_from else set()

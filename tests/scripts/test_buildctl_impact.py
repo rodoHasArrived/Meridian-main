@@ -63,7 +63,7 @@ NAVIGATION = {
 
 PARITY = {"pairs": [{"csharp_record": "SettlementInstructionDto",
                      "typescript_file": "src/Meridian.Ui/dashboard/src/types/settlement.ts",
-                     "typescript_type": "SettlementInstructionDto"}]}
+                     "typescript_interface": "SettlementInstructionView"}]}
 
 FILES = {
     "docs/ai/generated/repo-navigation.json": json.dumps(NAVIGATION),
@@ -143,6 +143,8 @@ class ConsumerTests(SyntheticRepository):
         self.assertEqual(entry["wpf"], ["src/Meridian.Wpf/ViewModels/SettlementViewModel.cs"])
         self.assertEqual(entry["browser"], ["src/Meridian.Ui/dashboard/src/types/settlement.ts"])
         self.assertEqual(entry["parity"][0]["status"], "enforced")
+        self.assertEqual(entry["parity"][0]["typescriptType"], "SettlementInstructionView")
+        self.assertIn("settlement.ts SettlementInstructionView", "\n".join(impact.render(result)))
         every = [f for files in entry["consumers"].values() for f in files]
         self.assertFalse(any("node_modules" in f or "/obj/" in f for f in every))
         self.assertNotIn("src/Synth.Ledger/Views.cs", every)
@@ -166,6 +168,18 @@ class ConsumerTests(SyntheticRepository):
                                "AccrualJournalLine")
         self.assertEqual(line["consumers"], {"Synth.Storage.Accounting": ["src/Synth.Storage/Ledger/JournalStore.cs"]})
         self.assertEqual(line["nameOnly"], {})
+
+    def test_linked_consumer_under_the_declaring_directory_is_still_a_consumer(self) -> None:
+        self.write("src/Synth.Storage/Archive/AtomicArchiveWriter.cs",
+                   "namespace Synth.Storage;\npublic sealed class AtomicArchiveWriter { }\n")
+        self.write("src/Synth.Storage/Ledger/JournalStore.cs",
+                   "namespace Synth.Storage.Ledger;\npublic sealed class JournalStore { AtomicArchiveWriter? W; }\n")
+        self.write("src/Synth.Storage.Accounting/Synth.Storage.Accounting.csproj",
+                   FILES["src/Synth.Storage.Accounting/Synth.Storage.Accounting.csproj"].replace(
+                       "</ItemGroup>", '<ProjectReference Include="..\\Synth.Storage\\Synth.Storage.csproj" /></ItemGroup>'))
+        entry = self.type_entry(impact.analyse(self.root, ["src/Synth.Storage/Archive/AtomicArchiveWriter.cs"]),
+                                "AtomicArchiveWriter")
+        self.assertEqual(entry["consumers"], {"Synth.Storage.Accounting": ["src/Synth.Storage/Ledger/JournalStore.cs"]})
 
     def test_financial_lanes_and_review_hints_are_advisory(self) -> None:
         result = impact.analyse(self.root, [CONTRACT])
@@ -274,6 +288,31 @@ class GitChangeTests(SyntheticRepository):
         self.assertTrue(removed["removed"])
         self.assertIn("Synth.Ledger", removed["consumers"])
         self.assertIn("Meridian.Wpf", removed["consumers"])
+
+    def test_deleting_one_linked_partial_file_is_not_a_removal(self) -> None:
+        self.write("src/Synth.Storage/Ledger/JournalStore.cs",
+                   "namespace Synth.Storage.Ledger;\npublic sealed partial class JournalStore { }\n")
+        self.write("src/Synth.Storage/Ledger/JournalStore.More.cs",
+                   "namespace Synth.Storage.Ledger;\npublic sealed partial class JournalStore { AccrualJournalLine? L; }\n")
+        self.commit_all()
+        (self.root / "src/Synth.Storage/Ledger/JournalStore.cs").unlink()
+        result = impact.analyse(self.root, impact._plan().collect_changed_paths(self.root))
+        self.assertFalse(any(item["removed"] for item in result["types"]))
+        self.assertNotIn("Rule 13", "\n".join(result["reviewHints"]))
+
+    def test_renamed_fsharp_module_keeps_its_callers(self) -> None:
+        self.write("src/Synth.Ledger/Synth.Ledger.fsproj", "<Project />\n")
+        self.write("src/Synth.Ledger/JournalValidation.fs",
+                   "namespace Synth.Ledger\n\nmodule JournalValidation =\n    let validate x = x\n")
+        self.write("src/Meridian.Wpf/ViewModels/Validate.cs",
+                   "namespace Meridian.Wpf;\nclass Validate { object V = JournalValidation.validate(1); }\n")
+        self.commit_all()
+        self.write("src/Synth.Ledger/JournalValidation.fs",
+                   "namespace Synth.Ledger\n\nmodule RenamedValidation =\n    let validate x = x\n")
+        result = impact.analyse(self.root, impact._plan().collect_changed_paths(self.root))
+        removed = self.type_entry(result, "JournalValidation")
+        self.assertTrue(removed["removed"])
+        self.assertEqual(removed["consumers"], {"Meridian.Wpf": ["src/Meridian.Wpf/ViewModels/Validate.cs"]})
 
     def test_analysis_leaves_the_working_tree_unchanged(self) -> None:
         self.commit_all()
