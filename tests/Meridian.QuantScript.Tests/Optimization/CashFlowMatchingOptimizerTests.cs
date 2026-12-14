@@ -189,6 +189,131 @@ public sealed class CashFlowMatchingOptimizerTests
         coverage.Single().Shortfall.Should().Be(100m);
     }
 
+    [Fact]
+    public void CommittedReceiptsAndReserve_ReduceAndRaiseTheDedicatedAmount()
+    {
+        // Liability 1,000 at D1, 300 already committed from an existing holding, 50 reserve to keep:
+        // purchases must deliver 1,000 − 300 + 50 = 750, i.e. 7.5 ZCB-1 at 97 = 727.50.
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m)], [new MatchingLiability(D1, 1_000m)])
+        {
+            CommittedFlows = new Dictionary<DateOnly, decimal> { [D1] = 300m },
+            MinimumSurplus = 50m
+        };
+
+        var result = Optimizer.Optimize(request);
+
+        result.Status.Should().Be(OptimizationStatus.Optimal, string.Join("; ", result.Diagnostics));
+        Units(result, "ZCB-1").Should().BeApproximately(7.5m, 1e-6m);
+        result.TotalCost.Should().BeApproximately(727.50m, 0.0001m);
+        var row = result.Coverage!.Single();
+        row.CommittedFlows.Should().Be(300m);
+        row.SurplusOut.Should().BeApproximately(50m, 0.0001m);
+    }
+
+    [Fact]
+    public void PurchaseDateFormulation_SpendsInitialCashOnBondsAndReportsMinimumNewMoney()
+    {
+        // 1,000 initial cash on 2027-01-01. Holding it as cash covers D1 and leaves 20 ZCB-2 = 1,880 of
+        // new money; buying 10 ZCB-1 (970) and 20 ZCB-2 (1,880) with the cash needs only 2,850 − 1,000
+        // = 1,850. The minimum new money is therefore 1,850.
+        var purchaseDate = new DateOnly(2027, 1, 1);
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m), Zero("ZCB-2", D2, 94m)],
+            [new MatchingLiability(D1, 1_000m), new MatchingLiability(D2, 2_000m)], InitialCash: 1_000m)
+        { PurchaseDate = purchaseDate };
+
+        var result = Optimizer.Optimize(request);
+
+        result.Status.Should().Be(OptimizationStatus.Optimal, string.Join("; ", result.Diagnostics));
+        result.NewMoney.Should().BeApproximately(1_850m, 0.001m);
+        Units(result, "ZCB-1").Should().BeApproximately(10m, 1e-6m);
+        Units(result, "ZCB-2").Should().BeApproximately(20m, 1e-6m);
+        var first = result.Coverage!.First();
+        first.Date.Should().Be(purchaseDate);
+        first.PurchaseCost.Should().BeApproximately(2_850m, 0.001m);
+    }
+
+    [Fact]
+    public void PurchaseDateFormulation_WhenCashSuffices_NeedsNoNewMoneyAndBuysTheCheapestCover()
+    {
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m), Zero("ZCB-1-RICH", D1, 99m)],
+            [new MatchingLiability(D1, 1_000m)], InitialCash: 5_000m)
+        { PurchaseDate = new DateOnly(2027, 1, 1) };
+
+        var result = Optimizer.Optimize(request);
+
+        result.Status.Should().Be(OptimizationStatus.Optimal, string.Join("; ", result.Diagnostics));
+        result.NewMoney.Should().BeApproximately(0m, 0.001m);
+        // Cash alone covers D1, so the cost tie-break buys nothing rather than an arbitrary bond.
+        result.TotalCost.Should().BeApproximately(0m, 0.001m);
+    }
+
+    [Fact]
+    public void ConcentrationLimitsThatCannotSumToTheWholePortfolio_AreInfeasibleAndPublishNothing()
+    {
+        // Two issuers each limited to 40% of purchase cost cannot fund anything: 40% + 40% < 100%.
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m), Zero("ZCB-2", D1, 98m)],
+            [new MatchingLiability(D1, 1_000m)])
+        {
+            CostShareLimits = [new("issuer-a", ["ZCB-1"], 0.4m), new("issuer-b", ["ZCB-2"], 0.4m)]
+        };
+
+        var result = Optimizer.Optimize(request);
+
+        result.Status.Should().Be(OptimizationStatus.Infeasible);
+        result.Holdings.Should().BeNull();
+        result.IsUsable.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ConcentrationLimit_SpreadsPurchasesAcrossIssuersAtHandComputedCost()
+    {
+        // Issuer A (97) is cheaper but limited to 50% of cost: 97a = 98b and a + b = 10 units
+        // → a = 980/195 ≈ 5.0256, b ≈ 4.9744; cost = 2 × 97a = 975.0256…
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m), Zero("ZCB-2", D1, 98m)],
+            [new MatchingLiability(D1, 1_000m)])
+        {
+            CostShareLimits = [new("issuer-a", ["ZCB-1"], 0.5m)]
+        };
+
+        var result = Optimizer.Optimize(request);
+
+        result.Status.Should().Be(OptimizationStatus.Optimal, string.Join("; ", result.Diagnostics));
+        Units(result, "ZCB-1").Should().BeApproximately(980m / 195m, 1e-5m);
+        result.TotalCost.Should().BeApproximately(2m * 97m * 980m / 195m, 0.001m);
+    }
+
+    [Fact]
+    public void PurchaseDateFormulation_NewMoneyCeilingBelowTheMinimum_IsInfeasible()
+    {
+        // The minimum new money is 1,850 (see the purchase-date test); only 1,800 is available.
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m), Zero("ZCB-2", D2, 94m)],
+            [new MatchingLiability(D1, 1_000m), new MatchingLiability(D2, 2_000m)], InitialCash: 1_000m)
+        { PurchaseDate = new DateOnly(2027, 1, 1), MaxNewMoney = 1_800m };
+
+        Optimizer.Optimize(request).Status.Should().Be(OptimizationStatus.Infeasible);
+    }
+
+    [Fact]
+    public void BudgetBelowTheCostOfFunding_IsInfeasible()
+    {
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m)], [new MatchingLiability(D1, 1_000m)])
+        { MaxTotalCost = 900m };
+
+        Optimizer.Optimize(request).Status.Should().Be(OptimizationStatus.Infeasible);
+    }
+
+    [Fact]
+    public void PurchaseDate_RejectsInstrumentsThatPayOnOrBeforeIt()
+    {
+        var request = new CashFlowMatchingRequest("USD", [Zero("ZCB-1", D1, 97m)], [new MatchingLiability(D2, 1_000m)])
+        { PurchaseDate = D1 };
+
+        var result = Optimizer.Optimize(request);
+
+        result.Status.Should().Be(OptimizationStatus.InvalidProblem);
+        result.Diagnostics.Should().Contain(d => d.Contains("on or before the purchase date"));
+    }
+
     private static decimal Units(CashFlowMatchingResult result, string id) =>
         result.Holdings!.Single(h => h.InstrumentId == id).Units;
 }

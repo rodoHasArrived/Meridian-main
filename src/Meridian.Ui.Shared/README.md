@@ -17,6 +17,10 @@ apply before retrieving fills. The response separates quote coverage from comple
 coverage. The summary GET includes the FIFO cash reconciliation when supported.
 See [execution workflows](../../docs/engineering/execution-workflows.md#execution-quality).
 
+Retention diagnostics use the strategy-run store to enumerate retained backtests. A compatibility
+repository that cannot attest complete history can report known dependencies but cannot establish
+disposal eligibility. See [market-data disposal](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+
 The financing costs GET accepts `includeEvents=true` under the existing margin visibility
 and account ownership checks. Inclusive UTC event dates apply to the totals and their
 bounded evidence. Omit the option for the previous summary response.
@@ -4559,6 +4563,7 @@ version-5 evidence and the existing journal approval/posting path remain unchang
 <!-- source-roadmap-traceability:begin module=SRC-UI-SHARED -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W10-LOT-002` | Security-identified open-lot convergence |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |

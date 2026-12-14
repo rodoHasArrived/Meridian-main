@@ -173,9 +173,17 @@ export function getReplayStatus(sessionId: string) {
 
 // --- Strategy runs ---
 
-export function getStrategyRuns(strategyId: string, type?: "backtest" | "paper" | "live") {
+export function getStrategyRuns(
+  strategyId: string,
+  type?: "backtest" | "paper" | "live",
+  options: { signal?: AbortSignal } = {}
+) {
   const params = type ? `?type=${encodeURIComponent(type)}` : "";
-  return getJson<StrategyRunSummaryApiRecord[]>(`/api/strategies/${encodeURIComponent(strategyId)}/runs${params}`);
+  // Retained runs are financial evidence: a failed read must surface, never a development fixture.
+  return getJson<StrategyRunSummaryApiRecord[]>(
+    `/api/strategies/${encodeURIComponent(strategyId)}/runs${params}`,
+    { signal: options.signal, allowDevelopmentFallback: false }
+  );
 }
 
 // --- Multi-run comparison and diff ---

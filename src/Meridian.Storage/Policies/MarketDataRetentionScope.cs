@@ -39,6 +39,7 @@ public static class MarketDataRetentionScope
         "ledger",
         "ledgers",
         "logs",
+        "operations",
         "operator-triage",
         "portfolios",
         "postgresql",

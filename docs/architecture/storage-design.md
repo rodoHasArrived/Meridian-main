@@ -491,15 +491,20 @@ enum DataClassification
 
 ### 2a. Dependency-Aware Market-Data Disposal (Implemented)
 
-Retention age alone does not decide what market data the `RetentionEnforcement` maintenance task
-may delete. When the host wires a `MarketDataDispositionAssessor` (it does in
-`MaintenanceFeatureRegistration`), every expired `.jsonl`/`.jsonl.gz` file is assessed against:
+The host JSONL writer and the guarded `RetentionEnforcement` maintenance task use
+`MarketDataRetentionSweep`. The writer checks configured age and then capacity every 15 seconds,
+waiting for a sweep to finish before starting another. The schedule and the operator preview
+cover age only. No configuration period or byte limit changes. Only recognized `.jsonl` and
+`.jsonl.gz` partitions beneath the data root are in scope. Both paths exclude known financial
+directories, system folders, and links. The discovery scan can omit inaccessible directories.
+A mixed historical layout can require manual review. Treat an unknown extension as outside
+the measured population, including legacy `.jsonl.gzip`.
 
 | Check | Authority | Outcome when it applies |
 |---|---|---|
 | Preservation holds | `FileMarketDataPreservationHoldStore` at `{root}/_lifecycle/market-data-preservation-holds.json` (schema v1, content-hashed, revisioned) | `BlockedByPreservationHold` |
 | Hold register readable | Same register; an unknown schema version or failed content hash is refused, not reinterpreted | `BlockedByUnreadableHoldRegister` |
-| Dependency coverage | Every registered `IMarketDataDependencySource` must report `Complete`; none registered counts as incomplete | `BlockedByIncompleteCoverage` |
+| Dependency coverage | Host requires both working sets and strategy history. Each registered source must uniquely report its own complete scan | `BlockedByIncompleteCoverage` |
 | Partition identity | Symbol and observation period parsed by `JsonlStoragePolicy.TryParsePath` from the path inside the file's storage tier (`MarketDataStorageLocation`), so `warm/AAPL/Trade/...` is AAPL, not "WARM" (Daily/Hourly = one day, Monthly = the month, None = unknown) | `BlockedByUnidentifiedScope` |
 | Retained dependents | Dependencies reported by the sources (symbols x date range) | `BlockedByRetainedDependency` |
 
@@ -517,21 +522,49 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   workstation services) reports each retained backtest run from the strategy-run history: its
   requested symbols, or the universe it actually read when it requested none, over `From..To`. An
   unfinished backtest has no retained scope yet and is reported as depending on all stored data.
-  Hosts that do not register the workstation services have no source, so their sweep preserves
-  every candidate until one is registered.
-- **Time of check vs time of use.** The sweep hashes each eligible file, retains an `Intent`
-  receipt, then re-reads holds and dependency sources and re-checks the file's length and
-  last-write stamp immediately before each delete. A hold or dependent that appeared, or a file
-  that was rewritten, keeps the file.
+  `StrategyBuilderResearchMarketDataDependencySource` (registered by `AddMeridianStrategyBuilder`)
+  reports each retained Strategy Builder research record (backtest, walk-forward, cost, sweep and
+  source studies) under `strategies/builder-research/`, across every tenant and company: the
+  definition's instrument symbols over its assumptions' `From..To`. Those runs read the store
+  through the backtest engine but write no strategy-run history, so the retained-backtest source
+  does not see them. A record that cannot be read or fails its integrity check makes the source
+  unavailable. Governed report runs and reconciliation casework have no source because they do not
+  read stored market-data partitions: reports are built from the ledger, Security Master and
+  PostgreSQL, daily marks come from live provider APIs, and reconciliation compares custodian
+  statements with the ledger.
+  `MarketDataDependencyCoverage.ForHost` reports an absent strategy reader as unavailable even
+  when the manifest store is healthy. The repository interface's compatibility enumeration can
+  yield nothing. Only `StrategyRunStore` currently establishes complete run enumeration.
+  An unreadable manifest or active seal with a different naming convention or date partition
+  blocks disposal. Matching IDs from partial scans remain visible. A missing register with no
+  other evidence of its prior existence is indistinguishable from first use.
+- **Capacity.** `MaxTotalBytes` measures file lengths plus checksum sidecars. Held files count
+  toward the limit. The writer considers the oldest eligible, unlocked files first and plans
+  one batch. A busy file, changed plan or blocked dependency can leave storage over budget.
+  Provision headroom and investigate the coverage reports before retrying. Never release a
+  hold solely to meet a target. Standalone sinks, including temporary backfill writers, have
+  no assessor by default and cannot delete. Only the composed host applies automatic cleanup.
+- **Concurrency.** Guarded sweeps serialize on `.market-data-retention.lock` at the root.
+  The sweep retains the SHA-256 intent, confirms directory durability, takes the partition
+  writer lock, refreshes dependency and hold evidence, rehashes the bytes and checks eligibility
+  again. It removes the checksum before deleting the file under that lock. A failed delete
+  can leave a file without its sidecar. Investigate it against the recorded digest before repair.
+  Writers of holds, manifests and run history do not share an atomic commit with file deletion.
+  An external change after the final check can still race. Quiesce competing changes for
+  coordinated maintenance and never use a past preview as execution authority.
 - **Evidence.** `{root}/_lifecycle/market-data-disposition-receipts.jsonl` receives an `Intent`
   receipt (files, SHA-256 of their content, policy authority, basis fingerprint, hold revision,
   dependency coverage) before any delete and an `Outcome` receipt after (`Deleted`, `Skipped`,
   `Failed`, `NotAttempted` on cancellation). If the intent cannot be written nothing is deleted. An
   intent without an outcome marks an interrupted run. Receipts prove what was deleted; they do not
-  make it recoverable.
+  make it recoverable. For an unmatched intent check the actual files and independent backups
+  before a fresh assessment. Do not infer success or resume by replaying a deletion list.
 - **Policy authority.** Receipts and previews label the retention period as `HostConfiguration`,
   `MaintenanceScheduleOverride`, `ImplicitDefault` (the sweep's 365-day fallback when nothing is
   configured; not a regulatory period) or `OperatorWhatIf` (a period typed into a preview).
+  The additive optional `policy.maxTotalBytes` identifies a host capacity receipt. In that case
+  `retentionDays` is zero because no age test applies. Existing age receipts omit the field
+  or have a null value. This is a host configuration decision, never a provider entitlement.
 
 Read-only and operator endpoints (`StorageLifecycleEndpoints`):
 
@@ -560,11 +593,14 @@ links a file kept for a retained backtest to that run (`/strategy/runs?runId=`),
 with interrupted runs flagged. The WPF Admin Maintenance "Apply Retention" action calls the apply
 route above.
 
-A service constructed without an assessor (the legacy constructor) keeps the age-only behaviour.
+A scheduled maintenance service constructed without an assessor (the legacy constructor) keeps
+the age-only behaviour. The admin route refuses this service. The WPF local cleanup path has
+no equivalent proof of retained dependents. Use the guarded host for retention decisions.
+The [lifecycle review](../engineering/market-data-retention-review.md) covers remaining risks.
 
 `LifecyclePolicyEngine.ExecuteAsync` refuses `Delete` actions (counted as failed with
 `LifecyclePolicyEngine.DeleteRefusal`): it cannot see holds or retained dependents and keeps no
-receipts, so market-data disposal has one path, the guarded sweep above. Its tier-migration and
+receipts. Its tier-migration and
 archive actions still run through `TierMigrationService`.
 
 ### 2c. Tier-Stable Identity and Verified Archive Transitions (Implemented)

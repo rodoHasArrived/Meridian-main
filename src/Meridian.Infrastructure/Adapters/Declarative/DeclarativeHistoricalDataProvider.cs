@@ -221,6 +221,20 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
     /// <summary>Acquisitions whose receipt could not be retained. The acquisition itself is not failed for this.</summary>
     public int EvidenceRetentionFailures => _evidence?.Failures ?? 0;
 
+    /// <summary>
+    /// Health of this instance from its retained receipts, or null when the instance retains no
+    /// evidence. Reads retained evidence only; the provider is never contacted.
+    /// </summary>
+    public Task<DeclarativeInstanceHealthAssessment?> AssessHealthAsync(
+        DeclarativeInstanceHealthOptions? options = null, CancellationToken ct = default)
+        => _evidence is null
+            ? Task.FromResult<DeclarativeInstanceHealthAssessment?>(null)
+            : AssessRetainedHealthAsync(_evidence, options, ct);
+
+    private static async Task<DeclarativeInstanceHealthAssessment?> AssessRetainedHealthAsync(
+        DeclarativeEvidenceRecorder evidence, DeclarativeInstanceHealthOptions? options, CancellationToken ct)
+        => await evidence.AssessHealthAsync(options, ct).ConfigureAwait(false);
+
     /// <summary>Raised after every acquisition, admitted or rejected.</summary>
     public event Action<DeclarativeBarAcquisition>? AcquisitionCompleted;
 
@@ -286,6 +300,15 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
                     if (bytesReceived > MaxAcquisitionBytes)
                         throw Reject("The acquisition exceeded its aggregate response size limit.", symbol, providerSymbol,
                             from, to, pages, rows.Count, "acquisition-byte-limit");
+
+                    if (_spec.ResponseFormat == DeclarativeResponseFormat.Csv)
+                    {
+                        // CSV pages are presented as JSON rows keyed by field name, so admission is identical.
+                        if (!DeclarativeCsv.TryConvert(bodyBytes, _spec.CsvDelimiter, _spec.CsvColumns, MaxAcquisitionRows - rows.Count + 1,
+                                out var converted, out var csvError))
+                            throw Reject($"Response page {pages} from {Name}: {csvError}", symbol, providerSymbol, from, to, pages, rows.Count);
+                        bodyBytes = converted;
+                    }
 
                     JsonDocument document;
                     try
