@@ -219,7 +219,7 @@ public sealed partial class WorkstationEndpointsTests
         }, currentUserPermissions: UserPermission.ViewStrategies);
 
         var store = app.Services.GetRequiredService<IStrategyRepository>();
-        await store.RecordRunAsync(BuildReconciliationReadyRun("diff-base") with
+        await store.RecordRunAsync(WithUsdSnapshots(BuildReconciliationReadyRun("diff-base")) with
         {
             StrategyId = "diff-strategy",
             StrategyName = "Diff Base",
@@ -228,7 +228,7 @@ public sealed partial class WorkstationEndpointsTests
                 ["strategyVersion"] = "v1.0.0"
             }
         });
-        await store.RecordRunAsync(BuildActivePaperRun("diff-target", withBreaks: false) with
+        await store.RecordRunAsync(WithUsdSnapshots(BuildActivePaperRun("diff-target", withBreaks: false)) with
         {
             StrategyId = "diff-strategy",
             StrategyName = "Diff Target",
@@ -366,7 +366,7 @@ public sealed partial class WorkstationEndpointsTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
         var store = app.Services.GetRequiredService<IStrategyRepository>();
-        var baseline = BuildReconciliationReadyRun("initial-marks") with
+        var baseline = WithUsdSnapshots(BuildReconciliationReadyRun("initial-marks")) with
         {
             ParameterSet = new Dictionary<string, string> { ["strategyVersion"] = "v1" }
         };

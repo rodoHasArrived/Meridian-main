@@ -125,12 +125,11 @@ public sealed class StrategyRunComparisonService
         if (targetComparison?.LastUpdatedAt != targetSummary.LastUpdatedAt)
             targetComparison = null;
 
-        // Preserve historical comparisons in undisclosed run units only when neither
-        // side identifies a currency. Never subtract a declared amount from an
-        // unknown or a different denomination without an authoritative conversion.
+        // An absent denomination on both sides does not establish a common unit.
         var baseCurrency = baseDetail.Portfolio?.LedgerCurrency?.Trim();
         var targetCurrency = targetDetail.Portfolio?.LedgerCurrency?.Trim();
-        var comparableMoney = string.Equals(baseCurrency, targetCurrency, StringComparison.OrdinalIgnoreCase);
+        var comparableMoney = !string.IsNullOrWhiteSpace(baseCurrency)
+            && string.Equals(baseCurrency, targetCurrency, StringComparison.OrdinalIgnoreCase);
         var netPnlDelta = comparableMoney ? targetSummary.NetPnl - baseSummary.NetPnl : null;
         var totalReturnDelta = targetSummary.TotalReturn - baseSummary.TotalReturn;
         var metrics = new MetricsDiff(

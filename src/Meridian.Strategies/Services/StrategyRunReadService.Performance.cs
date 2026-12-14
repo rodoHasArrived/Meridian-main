@@ -21,6 +21,11 @@ public sealed partial class StrategyRunReadService
             return default;
 
         var live = run.RunType is RunType.Live or RunType.Paper && result.Request.DataRoot == "live-feed";
+        // Account-bound paper sessions use the entire account even if the session
+        // ends before its first snapshot or the adapter supplies no accounting rows.
+        if (live && run.RunType == RunType.Paper && run.FundAccountId.HasValue)
+            return default;
+
         var overlay = result.CoveredCallPerformance;
         if (overlay is { EquityCurve.Count: 0 })
             return default;

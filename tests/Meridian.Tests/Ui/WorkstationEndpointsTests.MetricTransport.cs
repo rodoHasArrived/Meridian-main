@@ -263,12 +263,70 @@ public sealed partial class WorkstationEndpointsTests
         export!.Csv.Should().Contain("partial,,0.05,1.2,,");
     }
 
+    private static StrategyRunEntry WithUsdSnapshots(StrategyRunEntry run)
+    {
+        var result = run.Metrics!;
+        return run with
+        {
+            Metrics = result with
+            {
+                Snapshots = result.Snapshots.Select(snapshot => snapshot with { FunctionalCurrency = "USD" }).ToArray()
+            }
+        };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PaperAccount_WithNoAllocationEvidence_WithholdsWholeAccountPnl(bool includeSnapshot)
+    {
+        var run = BuildWinningMetricTransportRun("account-paper");
+        var result = run.Metrics!;
+        var paper = run with
+        {
+            RunType = RunType.Paper,
+            FundAccountId = Guid.NewGuid(),
+            Metrics = result with
+            {
+                Request = result.Request with { DataRoot = "live-feed" },
+                EngineMetadata = new BacktestEngineMetadata("MeridianNative", ResultKind: BacktestResultKinds.SummaryOnly),
+                Snapshots = includeSnapshot ? [result.Snapshots.First() with { AccountingPositions = null }] : []
+            }
+        };
+        StrategyRunReadService.GetRetainedNetPnl(paper).Should().BeNull();
+        StrategyRunReadService.GetRetainedNetPnl(paper with { FundAccountId = null }).Should().Be(20m);
+    }
+
+    [Fact]
+    public async Task ImportedSummaries_UnknownCurrenciesDoNotEstablishComparableMoney()
+    {
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        using var report = JsonDocument.Parse("""{"Portfolio":{"StartingCapital":"100000"},"Statistics":{"Total Return":"5%"}}""");
+        foreach (var id in new[] { "first", "second" })
+        {
+            var result = CanonicalBacktestResultNormalizer.FromLeanResult(report.RootElement, id, "Synthetic");
+            await store.RecordRunAsync(StrategyRunEntry.Start("lean", "Synthetic", RunType.Backtest, id, engine: "Lean").Complete(result));
+        }
+
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new RunDiffRequest("first", "second"));
+        response.EnsureSuccessStatusCode();
+        var diff = await response.Content.ReadFromJsonAsync<StrategyRunDiff>(ServerJsonOptions);
+        diff!.Metrics.BaseNetPnl.Should().Be(5000m);
+        diff.Metrics.TargetNetPnl.Should().Be(5000m);
+        diff.Metrics.NetPnlDelta.Should().BeNull();
+        diff.Metrics.NetPnlDeltaValue!.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+        diff.Metrics.FinalEquityDelta.Should().BeNull();
+        diff.Metrics.TotalReturnDelta.Should().Be(0m);
+    }
+
     [Fact]
     public async Task CoveredCall_RetainsOverlayMetricsWithoutComparingDifferentSharpeMethods()
     {
         await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
         var store = app.Services.GetRequiredService<IStrategyRepository>();
-        var native = BuildWinningMetricTransportRun("native");
+        var native = WithUsdSnapshots(BuildWinningMetricTransportRun("native"));
         var result = native.Metrics!;
         var overlay = result with
         {
