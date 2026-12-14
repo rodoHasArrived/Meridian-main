@@ -20878,6 +20878,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ConcludeInvestmentThesisRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.CorporateActionDescriptorDto"
     },
     {
@@ -22432,6 +22438,84 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisConclusionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionReadingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisListDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.IssueParallelRunCertificateRequestDto"
     },
     {
@@ -22535,6 +22619,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.LedgerTrialBalanceLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.LinkInvestmentThesisCandidateRequest"
     },
     {
       "kind": "contract-set-member",
@@ -25360,6 +25450,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RevisePortfolioWatchConditionRequest"
     },
     {
@@ -26153,6 +26249,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StarterWorkspaceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StateInvestmentThesisRequest"
     },
     {
       "kind": "contract-set-member",
@@ -27058,6 +27160,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunThesesDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunThesisLinkDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunTimelineEntry"
     },
     {
@@ -27479,6 +27593,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.VersionedReportTemplateIdDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WithdrawInvestmentThesisCandidateRequest"
     },
     {
       "kind": "contract-set-member",
@@ -62979,6 +63099,66 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisConclusionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisRevisionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisListDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisRevisionDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionReadingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.LedgerAmountApprovalStateDto",
       "target": "contract:Meridian.Contracts.Workstation.GovernanceReportPackStatusDto"
     },
@@ -67005,6 +67185,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.RevisePortfolioWatchConditionRequest",
       "target": "contract:Meridian.Contracts.Workstation.PortfolioWatchConditionDefinitionDto"
     },
@@ -67883,6 +68069,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StartWorkflow",
       "target": "contract:Meridian.Contracts.Workstation.FundWorkflowCommandMetadata"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StateInvestmentThesisRequest",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest"
     },
     {
       "kind": "contract-reference",
@@ -69005,6 +69197,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunSummary",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunThesesDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunThesisLinkDto"
     },
     {
       "kind": "contract-reference",
@@ -81874,7 +82072,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "9efaab03a8964fa5955a9f9da63a6b05436d65d00cfb2ab1b2e33454cd0f866f",
+  "fingerprint": "cc45b570d95eede496d9b08746fb8afe5e499f6b69a0a31550e81fc5f2005a48",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -102802,6 +103000,12 @@
       "label": "Meridian.Contracts.Workstation.CompleteFirstRunRequestDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ConcludeInvestmentThesisRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ConcludeInvestmentThesisRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.CorporateActionDescriptorDto",
       "kind": "contract-type",
@@ -104357,6 +104561,84 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCandidateDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisConclusionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisConclusionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCriterionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionReadingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCriterionReadingDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisListDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisListDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisRevisionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisRevisionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisSummaryDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisTokens"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.IssueParallelRunCertificateRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.IssueParallelRunCertificateRequestDto"
@@ -104462,6 +104744,12 @@
       "id": "contract:Meridian.Contracts.Workstation.LedgerTrialBalanceLine",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.LedgerTrialBalanceLine"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.LinkInvestmentThesisCandidateRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.LinkInvestmentThesisCandidateRequest"
     },
     {
       "classification": "dto",
@@ -107285,6 +107573,12 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Workstation.RevisePortfolioWatchConditionRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.RevisePortfolioWatchConditionRequest"
@@ -108080,6 +108374,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StarterWorkspaceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StarterWorkspaceDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.StateInvestmentThesisRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StateInvestmentThesisRequest"
     },
     {
       "classification": "dto",
@@ -108982,6 +109282,18 @@
       "label": "Meridian.Contracts.Workstation.StrategyRunSummary"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunThesesDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunThesesDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunThesisLinkDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunThesisLinkDto"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunTimelineEntry",
       "kind": "contract-type",
@@ -109406,6 +109718,12 @@
       "id": "contract:Meridian.Contracts.Workstation.VersionedReportTemplateIdDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.VersionedReportTemplateIdDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.WithdrawInvestmentThesisCandidateRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WithdrawInvestmentThesisCandidateRequest"
     },
     {
       "classification": "dto",
@@ -120291,11 +120609,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5043,
-    "contract_set_memberships": 6713,
-    "edges": 13605,
+    "contract_references": 5056,
+    "contract_set_memberships": 6733,
+    "edges": 13638,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6665
+    "nodes": 6685
   }
 }
