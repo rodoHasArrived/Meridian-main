@@ -12,16 +12,6 @@ This matrix is Meridian's active Wave 1 evidence gate. Every row must point to e
 
 For current per-family implementation state, owner, risk and next action, use the [adapter readiness registry](../source/data/adapter-readiness.yml) and its [generated matrix](../source/generated/adapter-readiness-matrix.md). [`provider-integration-status.md`](provider-integration-status.md) is an archived per-broker board kept for history.
 
-## Finnhub stock candles
-
-`FinnhubHistoricalDataProviderTests` exercises [stock/candle](https://finnhub.io/docs/api/stock-candles) with synthetic responses. Live entitlements and venue coverage remain unverified. Candle authentication uses the existing `X-Finnhub-Token` header. The endpoint does not echo a native symbol, so the normalized request symbol is the only instrument identity available.
-
-- Daily requests retain the provider's split-adjusted prices and reported volume. No separate raw prices or adjusted volume are inferred. The daily methods use inclusive UTC dates and default to one year ending on the selected end date.
-- `GetIntradayBarsAsync` returns raw prices for 1, 5, 15, 30 or 60 minutes. Use the daily methods for daily observations. Weekly and monthly resolutions are unsupported by this intraday path. The default range is 30 days ending at the supplied end or now.
-- Request up to 12 UTC calendar months per call. Each intersecting month uses a separately paced request with inclusive Unix-second bounds. A fractional start rounds up and a fractional end rounds down. Adjacent requests have no overlapping seconds. `AcquireIntradayAsync` also returns the price basis, bounds, retained counts and explicit `no_data` windows. This in-memory evidence cannot prove every expected trade or bar was published.
-- An `ok` response requires nonempty, equal-length numeric timestamp, OHLC and volume arrays. Zero is a valid reported count. Missing, negative, fractional and overflowing volumes fail the acquisition. Whole counts written with trailing decimal zeros are accepted. Duplicate observations with matching values collapse, while conflicting timestamps or daily session values fail. A response containing only unrelated dates cannot establish no data.
-- Any failed month prevents release of earlier bars. Provider exceptions identify the failed window and previously validated windows. Cancellation stops traversal. The intraday results remain SDK bars. The daily storage and reconciliation path uses session dates and must not collapse raw intraday observations into that identity or compare them directly with split-adjusted prices.
-
 ## Legend
 
 - ✅ Closed with executable repo evidence
@@ -84,6 +74,16 @@ Artifacts and evidence anchors for this run date:
 
 - `tests/Meridian.Tests/Execution/TradierExecutionReconciliationTests.cs`
 - `docs/reference/provider-validation-matrix.md` (this update)
+
+## Finnhub stock candles
+
+`FinnhubHistoricalDataProviderTests` exercises [stock/candle](https://finnhub.io/docs/api/stock-candles) with synthetic responses. Live entitlements and venue coverage remain unverified. Candle authentication uses the existing `X-Finnhub-Token` header. The endpoint does not echo a native symbol, so the normalized request symbol is the only instrument identity available.
+
+- Daily requests retain the provider's split-adjusted prices and reported volume. No separate raw prices or adjusted volume are inferred. The daily methods use inclusive UTC dates and default to one year ending on the selected end date.
+- `GetIntradayBarsAsync` returns raw prices for 1, 5, 15, 30 or 60 minutes. Use the daily methods for daily observations. Weekly and monthly resolutions are unsupported by this intraday path. The default range is 30 days ending at the supplied end or now.
+- Request up to 12 UTC calendar months per call. Each intersecting month uses a separately paced request with inclusive Unix-second bounds. A fractional start rounds up and a fractional end rounds down. Adjacent requests have no overlapping seconds. `AcquireIntradayAsync` also returns the price basis, bounds, retained counts and explicit `no_data` windows. This in-memory evidence cannot prove every expected trade or bar was published.
+- An `ok` response requires nonempty, equal-length numeric timestamp, OHLC and volume arrays. Zero is a valid reported count. Missing, negative, fractional and overflowing volumes fail the acquisition. Whole counts written with trailing decimal zeros are accepted. Duplicate observations with matching values collapse, while conflicting timestamps or daily session values fail. A response containing only unrelated dates cannot establish no data.
+- Any failed month prevents release of earlier bars. Provider exceptions identify the failed window and previously validated windows. Cancellation stops traversal. The intraday results remain SDK bars. The daily storage and reconciliation path uses session dates and must not collapse raw intraday observations into that identity or compare them directly with split-adjusted prices.
 
 ## Primary Validation Command
 
