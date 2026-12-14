@@ -163,6 +163,8 @@ async function openStudies(user: ReturnType<typeof userEvent.setup>, options: { 
   render(<MemoryRouter><StrategyBuilderScreen /></MemoryRouter>);
   await user.click(await screen.findByRole("button", { name: "Load example: Pair rotation" }));
   await within(screen.getByTestId("strategy-builder-validation")).findByText("Runnable");
+  // The prior definition's badge can remain visible while the example's debounced check is pending.
+  await studies().findByText("Choose at least one parameter to vary.");
   if (options.dates !== false) {
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2024-01-01" } });
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2024-12-31" } });
@@ -317,6 +319,12 @@ describe("Strategy Builder studies: parameter sweep", () => {
           { parameter: "window", value: 20, run: 4, objective: null }
         ],
         worstNeighbourObjective: 800, worstRetention: 0.1905, unscoredNeighbours: 1
+      },
+      overfitting: {
+        status: "Computed", trials: 5, runsLeftOut: 0, basis: "OverBaseline", partitions: 16, splits: 12870, observations: 256,
+        observationsLeftOut: 4, probabilityOfOverfitting: 0.62, probabilityOfOutOfSampleLoss: 0.41, medianLogit: -0.3,
+        meanInSampleAnnualizedSharpe: 2.1, meanOutOfSampleAnnualizedSharpe: -0.25,
+        method: ["The weekday returns are cut into an even number of equal, consecutive blocks."]
       }
     });
     await openStudies(user);
@@ -348,6 +356,13 @@ describe("Strategy Builder studies: parameter sweep", () => {
     const neighbours = selection.getByRole("table", { name: "Runs one step from the best" });
     expect(within(neighbours).getAllByRole("row")).toHaveLength(4);
     expect(within(neighbours).getByRole("row", { name: /threshold 2 3 \+800\.00 19\.0%/ })).toBeInTheDocument();
+
+    const overfitting = within(selection.getByTestId("strategy-builder-sweep-overfitting"));
+    expect(overfitting.getByText("The choice did not hold up on the other half")).toBeInTheDocument();
+    expect(overfitting.getByRole("group", { name: "Half-and-half splits: 12,870 of 16 blocks" })).toBeInTheDocument();
+    expect(overfitting.getByRole("group", { name: "Chosen run at or below the median elsewhere: 62.0%" })).toBeInTheDocument();
+    expect(overfitting.getByRole("group", { name: "Same run's Sharpe on the other half: -0.25" })).toBeInTheDocument();
+    expect(overfitting.getByText("The weekday returns are cut into an even number of equal, consecutive blocks.")).toBeInTheDocument();
   });
 
   it("reuses the backtest settings: marks what is wrong with them, and sends the dividend choice", async () => {

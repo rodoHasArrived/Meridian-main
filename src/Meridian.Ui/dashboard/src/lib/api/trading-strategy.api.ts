@@ -173,9 +173,17 @@ export function getReplayStatus(sessionId: string) {
 
 // --- Strategy runs ---
 
-export function getStrategyRuns(strategyId: string, type?: "backtest" | "paper" | "live") {
+export function getStrategyRuns(
+  strategyId: string,
+  type?: "backtest" | "paper" | "live",
+  options: { signal?: AbortSignal } = {}
+) {
   const params = type ? `?type=${encodeURIComponent(type)}` : "";
-  return getJson<StrategyRunSummaryApiRecord[]>(`/api/strategies/${encodeURIComponent(strategyId)}/runs${params}`);
+  // Retained runs are financial evidence: a failed read must surface, never a development fixture.
+  return getJson<StrategyRunSummaryApiRecord[]>(
+    `/api/strategies/${encodeURIComponent(strategyId)}/runs${params}`,
+    { signal: options.signal, allowDevelopmentFallback: false }
+  );
 }
 
 // --- Multi-run comparison and diff ---
@@ -210,12 +218,12 @@ export function getRunLedger(runId: string) {
   return getJson<LedgerSummary>(workstationRunLedgerEndpoint(runId));
 }
 
-export function getRunTrialBalance(runId: string, accountTypeOrOptions?: string | LedgerTrialBalanceQueryOptions) {
-  return getJson<LedgerTrialBalanceLine[]>(workstationRunLedgerTrialBalanceEndpoint(runId, accountTypeOrOptions));
+export function getRunTrialBalance(runId: string, accountTypeOrOptions?: string | LedgerTrialBalanceQueryOptions, request?: ApiRequestOptions) {
+  return getJson<LedgerTrialBalanceLine[]>(workstationRunLedgerTrialBalanceEndpoint(runId, accountTypeOrOptions), request);
 }
 
-export function getRunLedgerJournal(runId: string, options: LedgerJournalQueryOptions = {}) {
-  return getJson<LedgerJournalLine[]>(workstationRunLedgerJournalEndpoint(runId, options));
+export function getRunLedgerJournal(runId: string, options: LedgerJournalQueryOptions = {}, request?: ApiRequestOptions) {
+  return getJson<LedgerJournalLine[]>(workstationRunLedgerJournalEndpoint(runId, options), request);
 }
 
 export function getRunContinuity(runId: string) {

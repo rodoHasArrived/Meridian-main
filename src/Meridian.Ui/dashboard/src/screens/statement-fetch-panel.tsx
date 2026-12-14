@@ -20,11 +20,12 @@ import {
   type StatementFetchPanelServices
 } from "@/screens/statement-fetch-panel.view-model";
 import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
-import type { StatementConnectorDescriptor, StatementMappingProfile } from "@/types";
+import type { StatementConnectorDescriptor, StatementImportAccount, StatementMappingProfile } from "@/types";
 import { formatTimestamp as formatDisplayTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { narrowRowsWithFundScopeContext, useFundScopeNarrowingContext } from "@/lib/operating-scope/fund-scope-context";
 
 export interface StatementFetchPanelProps {
+  accounts: StatementImportAccount[];
   connectors: StatementConnectorDescriptor[];
   profiles: StatementMappingProfile[];
   services?: Partial<StatementFetchPanelServices>;
@@ -43,7 +44,7 @@ function useKnownToleranceProfileIds(): string[] | null {
   return ids;
 }
 
-export function StatementFetchPanel({ connectors, profiles, services }: StatementFetchPanelProps) {
+export function StatementFetchPanel({ accounts, connectors, profiles, services }: StatementFetchPanelProps) {
   const viewModel = useStatementFetchPanelViewModel({ connectors, profiles, services });
   const knownToleranceProfiles = useKnownToleranceProfileIds();
   const toleranceProfileId = viewModel.draft.toleranceProfileId.trim().toLowerCase();
@@ -169,14 +170,23 @@ export function StatementFetchPanel({ connectors, profiles, services }: Statemen
                 />
               </FetchField>
               <FetchField label="Fund account" field="fundAccountId" error={viewModel.draftErrors.fundAccountId}>
-                <Input
+                <Select
                   id="statement-fetch-fund-account-id"
+                  disabled={accounts.length === 0}
                   value={viewModel.draft.fundAccountId}
                   aria-invalid={Boolean(viewModel.draftErrors.fundAccountId)}
                   aria-describedby={viewModel.draftErrors.fundAccountId ? "statement-fetch-fund-account-id-error" : undefined}
-                  onChange={(event) => viewModel.updateDraft("fundAccountId", event.target.value)}
-                  placeholder="FUND-ALPHA-BROKERAGE"
-                />
+                  onChange={(event) => {
+                    const account = accounts.find((entry) => entry.accountId === event.target.value);
+                    viewModel.updateDraft("fundAccountId", event.target.value);
+                    if (account) viewModel.updateDraft("sourceInstitution", account.institution);
+                  }}
+                >
+                  <option value="">{accounts.length ? "Select a fund account" : "No authorized accounts available"}</option>
+                  {accounts.map((account) => (
+                    <option key={account.accountId} value={account.accountId}>{account.accountCode} · {account.institution}</option>
+                  ))}
+                </Select>
               </FetchField>
               <FetchField label="Source institution" field="sourceInstitution" error={viewModel.draftErrors.sourceInstitution}>
                 <Input

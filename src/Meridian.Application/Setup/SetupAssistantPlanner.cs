@@ -86,6 +86,17 @@ public static class SetupAssistantPlanner
     /// </summary>
     public const string OfflineEvaluator = "offline-cli";
 
+    /// <summary>
+    /// The operator-facing label of a Setup Assistant capability, or null when no capability has
+    /// that id. Lets other surfaces (feature switches, the CLI) name the readiness a feature
+    /// depends on without evaluating it.
+    /// </summary>
+    public static string? GetCapabilityLabel(string? capabilityId) =>
+        string.IsNullOrWhiteSpace(capabilityId)
+            ? null
+            : CapabilityCatalog.FirstOrDefault(definition =>
+                string.Equals(definition.Id, capabilityId.Trim(), StringComparison.Ordinal))?.Label;
+
     private sealed record PrerequisiteDefinition(
         string Id,
         string Label,

@@ -31,6 +31,43 @@ function setup(readRecord: ReconciliationBreakQueueItem = record, options: { ope
 }
 
 describe("shared case inspector", () => {
+  it("routes to a company operator and team with a separate follow-up target in one versioned assignment", async () => {
+    const current = { ...record, assignmentOperators: ["ops", "trader"],
+      permittedCommands: [{ action: "Assign", enabled: true, disabledReason: null }] };
+    const updated = { ...current, assignedTo: "trader", team: "Trading Ops", followUpDueDate: "2027-01-20", version: 2 };
+    const { user, services } = setup(current);
+    services.commands.Assign.mockResolvedValue(result(updated));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Assignee" }), "trader");
+    await user.type(screen.getByLabelText("Team"), "Trading Ops");
+    await user.type(screen.getByLabelText("Follow-up due date (UTC)"), "2027-01-20");
+    await user.type(screen.getByLabelText("Handoff comment"), "Check the wire.");
+    await user.type(screen.getByLabelText("Assign rationale"), "Settlement discrepancy");
+    await user.click(screen.getByRole("button", { name: "Confirm assign" }));
+    await screen.findByRole("status", { name: "Decision receipt" });
+    expect(services.commands.Assign).toHaveBeenCalledWith(expect.objectContaining({
+      actor: "", action: "Assign", assignee: "trader", expectedVersion: 1,
+      handoff: { team: "Trading Ops", followUpDueDate: "2027-01-20", comment: "Check the wire." }
+    }));
+    expect(services.resolve).not.toHaveBeenCalled();
+  });
+
+  it("explains a signed cash comparison without governed statement evidence", async () => {
+    setup({ ...record, measures: [{ ...record.measures![0], comparisonBasis: "Statement minus ledger" }] });
+    expect(await screen.findByText("Basis: Statement minus ledger")).toBeVisible();
+    expect(screen.getByText("+500.00 USD")).toBeVisible();
+  });
+
+  it("prevents submitting one's own approval", async () => {
+    const { user } = setup({ ...record, permittedCommands: [{ action: "Waive", enabled: true, disabledReason: null }] }, { operatorId: "ana" });
+    await user.click(await screen.findByRole("button", { name: "Waive" }));
+    await user.type(screen.getByLabelText("Independent approver"), " ANA ");
+    await user.type(screen.getByLabelText("Waive rationale"), "Reviewed evidence");
+    expect(screen.getByText(/You cannot approve your own decision/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Confirm waive" })).toBeDisabled();
+  });
+
   it("keeps exact case and scope identifiers inspectable without placing them in the primary facts", async () => {
     const { user, services } = setup({ ...record, fundAccountId: "fund-account-42", accountingPeriodId: "period-2026-05" });
     const inspector = screen.getByRole("region", { name: "Case inspector" });

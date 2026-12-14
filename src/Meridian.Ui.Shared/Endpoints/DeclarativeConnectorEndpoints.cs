@@ -53,7 +53,7 @@ public static class DeclarativeConnectorEndpoints
         .Produces<DeclarativeConnectorValidationResponse>(200)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
-        group.MapGet(UiApiRoutes.DeclarativeConnectorResolve, (
+        group.MapGet(UiApiRoutes.DeclarativeConnectorResolve, async (
             string? symbol,
             string? from,
             string? to,
@@ -63,18 +63,21 @@ public static class DeclarativeConnectorEndpoints
             string? market,
             string? pin,
             CoreConfigStore store,
-            [FromServices] DeclarativeConnectorCatalogService? catalog) =>
+            [FromServices] DeclarativeConnectorCatalogService? catalog,
+            [FromServices] TimeProvider? clock,
+            CancellationToken ct) =>
         {
             var (requirement, error) = DeclarativeConnectorCatalogService.ParseRequirement(symbol, from, to, priceBasis, currency, use, market, pin);
             if (requirement is null)
                 return Results.BadRequest(new { error });
             var service = catalog ?? new DeclarativeConnectorCatalogService();
             var configured = store.Load().Backfill?.DeclarativeConnectors;
-            return Results.Json(service.Resolve(requirement, configured), jsonOptions);
+            var resolution = await service.ResolveAsync(requirement, configured, (clock ?? TimeProvider.System).GetUtcNow(), ct).ConfigureAwait(false);
+            return Results.Json(resolution, jsonOptions);
         })
         .WithName("ResolveDeclarativeConnectorSources")
         .RequireAnyPermission(UserPermission.ViewConfig, UserPermission.ManageProviders)
-        .WithDescription("Explains which declarative instances may serve a historical-bar requirement (price basis, currency, use, market, instrument identity, pinning) and why others are excluded. Contacts no provider and never returns a secret value.")
+        .WithDescription("Explains which declarative instances may serve a historical-bar requirement (price basis, currency, use, market, instrument identity, pinning) and why others are excluded, ordering eligible instances by health from retained receipts. Contacts no provider and never returns a secret value.")
         .Produces<DeclarativeSourceResolutionResponse>(200)
         .Produces(400);
 

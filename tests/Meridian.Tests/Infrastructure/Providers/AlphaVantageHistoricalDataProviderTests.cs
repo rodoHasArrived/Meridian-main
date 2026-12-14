@@ -11,7 +11,7 @@ using Meridian.Tests.TestHelpers;
 namespace Meridian.Tests.Infrastructure.Providers;
 
 /// <summary>
-/// Provider-specific Alpha Vantage tests for the intraday free-tier path and rate-limit failure mode.
+/// Provider-specific Alpha Vantage tests for the intraday acquisition path and rate-limit failure mode.
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class AlphaVantageHistoricalDataProviderTests
@@ -23,7 +23,9 @@ public sealed class AlphaVantageHistoricalDataProviderTests
           "Meta Data": {
             "1. Information": "Intraday (5min) open, high, low, close prices and volume",
             "2. Symbol": "AAPL",
-            "4. Interval": "5min"
+            "4. Interval": "5min",
+            "5. Output Size": "Full size",
+            "6. Time Zone": "US/Eastern"
           },
           "Time Series (5min)": {
             "2024-01-02 09:40:00": {
@@ -48,11 +50,11 @@ public sealed class AlphaVantageHistoricalDataProviderTests
               "5. volume": "2150000"
             },
             "2024-01-02 09:25:00": {
-              "1. open": "0.0000",
+              "1. open": "183.9000",
               "2. high": "184.0000",
               "3. low": "183.8000",
               "4. close": "183.9500",
-              "5. volume": "900000"
+              "5. volume": "0"
             }
           }
         }
@@ -63,7 +65,9 @@ public sealed class AlphaVantageHistoricalDataProviderTests
           "Meta Data": {
             "1. Information": "Intraday (5min) open, high, low, close prices and volume",
             "2. Symbol": "AAPL",
-            "4. Interval": "5min"
+            "4. Interval": "5min",
+            "5. Output Size": "Full size",
+            "6. Time Zone": "US/Eastern"
           }
         }
         """;
@@ -148,8 +152,8 @@ public sealed class AlphaVantageHistoricalDataProviderTests
         });
         using var httpClient = new HttpClient(handler);
         using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, httpClient, rateLimiterRegistry: AlphaVantageTestBudget.Create());
-        var from = ParseExchangeTimestamp("2024-01-02 09:35:00");
-        var to = ParseExchangeTimestamp("2024-01-02 09:40:00");
+        var from = new DateTimeOffset(2024, 1, 2, 14, 35, 0, TimeSpan.Zero);
+        var to = new DateTimeOffset(2024, 1, 2, 14, 40, 0, TimeSpan.Zero);
 
         var bars = await provider.GetIntradayBarsAsync("aapl", "5 minute", from, to, cts.Token);
 
@@ -179,16 +183,16 @@ public sealed class AlphaVantageHistoricalDataProviderTests
     }
 
     [Fact]
-    public async Task GetIntradayBarsAsync_WhenBodyOmitsIntervalSeries_ReturnsEmptyList()
+    public async Task GetIntradayBarsAsync_WhenBodyOmitsIntervalSeries_RejectsMalformedResponse()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var handler = new StubHttpMessageHandler(_ => JsonResponse(EmptyIntradayResponse));
         using var httpClient = new HttpClient(handler);
         using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, httpClient, rateLimiterRegistry: AlphaVantageTestBudget.Create());
 
-        var bars = await provider.GetIntradayBarsAsync("AAPL", "5min", null, null, cts.Token);
+        Func<Task> act = () => provider.GetIntradayBarsAsync("AAPL", "5min", null, null, cts.Token);
 
-        bars.Should().BeEmpty();
+        await act.Should().ThrowAsync<DataProviderException>().WithMessage("*interval series*");
     }
 
     [Fact]
@@ -259,8 +263,152 @@ public sealed class AlphaVantageHistoricalDataProviderTests
         available.Should().BeFalse();
     }
 
-    private static DateTimeOffset ParseExchangeTimestamp(string value)
-        => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture);
+    [Fact]
+    public async Task AcquireIntradayAsync_RequestsEachEasternMonthAndRetainsPolicyAndUtcEvidence()
+    {
+        var queries = new List<string>();
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            queries.Add(request.RequestUri!.Query);
+            return JsonResponse(IntradayResponse.Replace("09:25", "09:45").Replace("2024-01", $"2024-0{queries.Count}"));
+        });
+        using var client = new HttpClient(handler);
+        using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: AlphaVantageTestBudget.Create());
+        var policy = new AlphaVantageIntradayPolicy(HistoricalPriceBasis.Raw, ExtendedHours: false);
+
+        var result = await provider.AcquireIntradayAsync("aapl", "5m",
+            new DateTimeOffset(2024, 1, 2, 14, 30, 0, TimeSpan.Zero),
+            new DateTimeOffset(2024, 7, 1, 3, 59, 0, TimeSpan.Zero), policy);
+
+        result.Policy.Should().Be(policy);
+        result.Windows.Select(w => w.Month).Should().Equal("2024-01", "2024-02", "2024-03", "2024-04", "2024-05", "2024-06");
+        queries.Should().HaveCount(6);
+        for (var i = 0; i < queries.Count; i++)
+            queries[i].Should().Contain($"month=2024-0{i + 1}").And.Contain("adjusted=false").And.Contain("extended_hours=false");
+
+        result.Windows[0].Received.Should().Be(4);
+        result.Windows[0].InRange.Should().Be(4);
+        result.Windows[0].FirstUtc.Should().Be(new DateTimeOffset(2024, 1, 2, 14, 30, 0, TimeSpan.Zero));
+        result.Bars.Should().HaveCount(24).And.BeInAscendingOrder(b => b.Timestamp);
+        result.Bars[^4].Timestamp.Should().Be(new DateTimeOffset(2024, 6, 2, 13, 30, 0, TimeSpan.Zero));
+        result.Bars.Should().OnlyContain(b => b.Timestamp.Offset == TimeSpan.Zero);
+        result.Bars[^1].Volume.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("AAPL", "MSFT")]
+    [InlineData("Full size", "Compact")]
+    [InlineData("4. Interval", "absent")]
+    [InlineData("US/Eastern", "UTC")]
+    [InlineData("6. Time Zone", "absent")]
+    [InlineData("2024-01-02 09:30:00", "2024-03-10 02:30:00")]
+    [InlineData("2024-01-02 09:30:00", "2024-11-03 01:30:00")]
+    [InlineData("2024-01-02 09:30:00", "2024-01-02 09:35:00")]
+    [InlineData("184.5000", "0")]
+    [InlineData("184.5000", "999")]
+    [InlineData("2150000", "1.5")]
+    [InlineData("2150000", "-1")]
+    [InlineData("2150000", "9223372036854775808")]
+    [InlineData("5. volume", "absent")]
+    public async Task GetIntradayBarsAsync_RejectsUnreliableWindows(string before, string after)
+    {
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(IntradayResponse.Replace(before, after)));
+        using var client = new HttpClient(handler);
+        using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: AlphaVantageTestBudget.Create());
+
+        Func<Task> act = () => provider.GetIntradayBarsAsync("AAPL", "5min", null, null);
+
+        await act.Should().ThrowAsync<DataProviderException>();
+    }
+
+    [Fact]
+    public async Task AcquireIntradayAsync_RegularSessionRejectsPremarketData()
+    {
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(IntradayResponse));
+        using var client = new HttpClient(handler);
+        using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: AlphaVantageTestBudget.Create());
+
+        Func<Task> act = () => provider.AcquireIntradayAsync("AAPL", "5min", null, null, new(ExtendedHours: false));
+
+        await act.Should().ThrowAsync<DataProviderException>().WithMessage("*regular session*");
+    }
+
+    [Fact]
+    public async Task AcquireIntradayAsync_EmptyRollingSeriesIsExplicitNoData()
+    {
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            request.RequestUri!.Query.Should().NotContain("month=");
+            return JsonResponse(EmptyIntradayResponse.TrimEnd().TrimEnd('}') + ", \"Time Series (5min)\": {}}");
+        });
+        using var client = new HttpClient(handler);
+        using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: AlphaVantageTestBudget.Create());
+
+        var result = await provider.AcquireIntradayAsync("AAPL", "5min", null, null, new());
+
+        result.Bars.Should().BeEmpty();
+        result.Windows.Should().ContainSingle().Which.Received.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{")]
+    [InlineData("{\"Error Message\":\"test-alpha-vantage-key\"}")]
+    [InlineData("{\"Information\":\"premium endpoint\"}")]
+    public async Task GetIntradayBarsAsync_SecondMonthFailureRejectsWholeAcquisition(string? failure)
+    {
+        using var handler = new StubHttpMessageHandler(request =>
+            JsonResponse(request.RequestUri!.Query.Contains("month=2024-01") ? IntradayResponse : failure ?? IntradayResponse));
+        using var client = new HttpClient(handler);
+        using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: AlphaVantageTestBudget.Create());
+        var start = new DateTimeOffset(2024, 1, 1, 5, 0, 0, TimeSpan.Zero);
+
+        Func<Task> act = () => provider.GetIntradayBarsAsync("AAPL", "5min", start, start.AddMonths(2));
+
+        var error = (await act.Should().ThrowAsync<DataProviderException>()).Which;
+        error.ToString().Should().NotContain(ApiKey);
+        error.Data["FailedWindow"].Should().Be("2024-02");
+        error.Data["ValidatedWindows"].Should().BeOfType<AlphaVantageWindowEvidence[]>().Which.Should().ContainSingle();
+        handler.CallCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetIntradayBarsAsync_RejectsInvalidBoundsAndCancellationBeforeHttp()
+    {
+        using var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException());
+        using var client = new HttpClient(handler);
+        using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: AlphaVantageTestBudget.Create());
+        var start = new DateTimeOffset(2024, 1, 1, 5, 0, 0, TimeSpan.Zero);
+
+        foreach (var end in new DateTimeOffset?[] { null, start.AddSeconds(-1), start.AddYears(1) })
+        {
+            Func<Task> act = () => provider.GetIntradayBarsAsync("AAPL", "5min", start, end);
+            await act.Should().ThrowAsync<ArgumentException>();
+        }
+
+        Func<Task> cancel = () => provider.GetIntradayBarsAsync("AAPL", "5min", start, start, new CancellationToken(true));
+        await cancel.Should().ThrowAsync<OperationCanceledException>();
+        handler.CallCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.PartialContent)]
+    public async Task GetIntradayBarsAsync_RejectsHttpErrorsWithoutEchoingPayload(HttpStatusCode status)
+    {
+        using var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent(ApiKey)
+        });
+        using var client = new HttpClient(handler);
+        using var provider = new AlphaVantageHistoricalDataProvider(ApiKey, client, rateLimiterRegistry: AlphaVantageTestBudget.Create());
+
+        Func<Task> act = () => provider.GetIntradayBarsAsync("AAPL", "5min", null, null);
+
+        var error = (await act.Should().ThrowAsync<DataProviderException>()).Which;
+        error.ToString().Should().NotContain(ApiKey);
+    }
 
     private static HttpResponseMessage JsonResponse(string json)
     {

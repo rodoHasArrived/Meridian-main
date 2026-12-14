@@ -2,7 +2,7 @@ import { formatEnumLabel } from "@/lib/display-labels";
 import { buildOperatorFocusCandidate, type OperatorFocusCandidate } from "@/app-shell.operator-focus";
 import { pluralizeCount } from "@/lib/format";
 import {
-  normalizeLocalWorkstationRoute,
+  appendRouteQuery,
   WORKSTATION_ROUTE_CATALOG,
   workflowTargetPath
 } from "@/lib/workspace";
@@ -12,6 +12,8 @@ import type {
   ReconciliationBreakQueueItem,
   WorkspaceWorkflowSummary
 } from "@/types";
+import { reconciliationBreakHref, reconciliationBreakKey } from "@/lib/reconciliation-break-links";
+import { buildAccountingBreakEvidence } from "./accounting-screen.evidence-timeline";
 import { financeBreakLabel } from "@/screens/accounting-screen.reconciliation.view-model";
 
 export interface AccountingOperatorFocusInput {
@@ -25,20 +27,31 @@ export function buildAccountingOperatorFocusItems({
 }: AccountingOperatorFocusInput): OperatorFocusCandidate[] {
   const workflowSummaryItem = buildAccountingWorkflowSummaryFocusItem(workflowSummary);
   const reviewedAutomationItem = buildReviewedAutomationFocusItem(workflowSummary);
+  const openCases = (accounting?.breakQueue ?? []).filter((item) => item.status === "Open" || item.status === "InReview");
+  const caseIdsByRun = new Map<string, Set<string>>();
+  for (const item of openCases) {
+    const ids = caseIdsByRun.get(item.runId) ?? new Set<string>();
+    ids.add(item.breakId);
+    caseIdsByRun.set(item.runId, ids);
+  }
+  // A run summary adds no work when every outstanding case is already listed. Keep a
+  // separate signal for incomplete coverage or for an independent security blocker.
+  const coveredRuns = new Set((accounting?.reconciliationQueue ?? [])
+    .filter((row) => row.openBreakCount > 0 && row.openBreakCount === caseIdsByRun.get(row.runId)?.size
+      && row.reconciliationStatus !== "SecurityCoverageOpen")
+    .map((row) => row.runId));
 
   return [
     workflowSummaryItem,
     reviewedAutomationItem,
-    ...((accounting?.breakQueue ?? [])
-      .map((item, index) => buildOperatorFocusCandidateFromBreak(item, index))
-      .filter((item): item is OperatorFocusCandidate => Boolean(item))),
+    ...openCases.map((item, index) => buildOperatorFocusCandidateFromBreak(item, index, coveredRuns.has(item.runId))),
     ...((accounting?.reconciliationQueue ?? [])
-      .filter((row) => row.openBreakCount > 0)
+      .filter((row) => row.openBreakCount > 0 && !coveredRuns.has(row.runId))
       .map((row, index) => buildOperatorFocusCandidate({
         id: `reconciliation-run:${row.runId}`,
         label: `${row.strategyName} reconciliation open`,
         detail: `${formatAccountingFocusCount(row.openBreakCount, "open break")} across ${formatAccountingFocusCount(row.breakCount, "total break")}. Status: ${formatEnumLabel(row.reconciliationStatus).toLowerCase()}.`,
-        route: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+        route: appendRouteQuery(WORKSTATION_ROUTE_CATALOG.accountingReconciliation, { reconciliationRun: row.runId }),
         workspaceLabel: "Accounting",
         actionLabel: "Open reconciliation",
         tone: row.reconciliationStatus === "SecurityCoverageOpen" ? "blocked" : "review",
@@ -106,20 +119,24 @@ function buildReviewedAutomationFocusItem(workflowSummary: OperatorWorkflowHomeS
 
 function buildOperatorFocusCandidateFromBreak(
   item: ReconciliationBreakQueueItem,
-  index: number
-): OperatorFocusCandidate | null {
-  if (item.status !== "Open" && item.status !== "InReview") {
-    return null;
-  }
-
+  index: number,
+  hasRunSummary: boolean
+): OperatorFocusCandidate {
   return buildOperatorFocusCandidate({
-    id: `break:${item.breakId}`,
+    id: reconciliationBreakKey(item),
+    reconciliationBreak: {
+      fundAccountId: item.fundAccountId,
+      hasRunSummary,
+      // Keep the case timestamp even when it falls outside the shell's four recent events.
+      evidence: buildAccountingBreakEvidence(item, index)
+    },
+    signoffStatus: item.signoffStatus,
     label: financeBreakLabel(item.category),
     detail: item.recommendedAction ?? item.explainabilitySummary ?? item.reason,
-    route: normalizeLocalWorkstationRoute(item.routingTarget) ?? WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+    route: reconciliationBreakHref(item),
     workspaceLabel: "Accounting",
     actionLabel: "Open break queue",
-    tone: item.status === "Open" ? "blocked" : "review",
+    tone: item.severity === "Critical" ? "blocked" : "review",
     sourcePriority: 12,
     sourceIndex: index
   });

@@ -161,6 +161,11 @@ results into close are later steps.
 | `POST /api/ledger/fund-capital/allocation/preview` | `FundAmountAllocator` (`src/Meridian.Ledger/FundAmountAllocator.cs`) | `largest-remainder-v1`. Each participant's exact share is truncated to the currency's minor unit, and the leftover units go to the largest remainders, with ties broken by identifier, so input order never changes the split. The source is rounded once, and that difference is reported. The caller names the basis; the allocator does not decide which basis an agreement requires. |
 | `POST /api/fund-structure/sleeves/reservations/preview` | `SleeveCapitalReservationPlanner` (`src/Meridian.Contracts/FundStructure/SleeveCapitalReservationPlanner.cs`, in Contracts so backtests and execution can apply the same policy) | `no-over-reservation-all-or-nothing-v1`. Virtual budget transfers between sleeves conserve the total. Existing reservations count first. New requests are decided in (requested-at, id) order and are granted only if both the sleeve's unreserved budget and the parent's unreserved settled cash cover them. Unknown settled cash blocks every request. Budgets above cash are reported, not refused. Sleeves are analytical earmarks, not accounts or legal owners. |
 
+The sleeve rebalance plan, `POST /api/fund-structure/sleeves/rebalance/preview`
+(`SleeveTargetRebalancePlanner`), is a fourth stateless calculation in the same endpoint group. It
+nets sleeve target weights into proposed trades for the shared account; method and limits are in
+[Planning a rebalance across sleeves](../strategy-lifecycle-assessment.md#planning-a-rebalance-across-sleeves).
+
 Regression scenarios with hand-worked expected figures are in
 `tests/Meridian.Tests/Ledger/FundDealingStrikeTests.cs`, `FundAmountAllocatorTests.cs`,
 `tests/Meridian.Tests/FundStructure/SleeveCapitalReservationPlannerTests.cs` and
@@ -195,8 +200,32 @@ Regression scenarios: `tests/Meridian.Tests/Ledger/FundUnitDistributionTests.cs`
 `FundInvestorUnitStatementTests.cs`, the new cases in `tests/Meridian.Tests/Ui/FundCapitalEndpointsTests.cs`
 and `src/Meridian.Ui/dashboard/src/screens/accounting-screen.investor-unit-statement.test.tsx`.
 Out of scope: retaining statements or payables, posting distribution journals, reinvestment,
-multiple classes or currencies within one statement, fee or equalisation calculation, and a class
-time-weighted return.
+multiple classes or currencies within one statement, and fee or equalisation calculation. The class
+time-weighted return is now the separate route below.
+
+### Capital liquidity ladder and class return (2026-12-14)
+
+Two further previews answer treasury's "when do investor outflows outrun the cash that is there?"
+and the reviewer's "what did the class earn, as distinct from each investor?". Both are
+permission-gated (`ViewLedgerReports` or `ManageLedgerReports`), tenant-scoped and non-mutating.
+
+| Route | Calculation | Methodology and limits |
+| --- | --- | --- |
+| `POST /api/ledger/fund-capital/liquidity-ladder/preview` | `FundCapitalLiquidityLadderBuilder` (`src/Meridian.Ledger/FundCapitalLiquidityLadder.cs`) | `capital-activity-liquidity-ladder-v1`. One ladder per currency; nothing is converted. Settled cash is the bank-confirmed balance at the as-of close and already includes every confirmed call receipt, so receipts only reduce what a call still owes and are never added to cash twice; receipts dated after the as-of date are refused. Each commitment reports total, called, funded, uncalled, called-unpaid, overdue called-unpaid and unfunded (uncalled + called-unpaid); an over-funded call is reported and its excess is not netted against other calls or against unfunded. The currency's uncalled total floors each commitment at zero, so one investor's over-call never nets against another's capacity. A call due on the as-of date and unpaid at that close counts as overdue. Tiers: **contractual** — dealt redemption proceeds, declared distributions, called-unpaid capital not yet due, caller-supplied contractual flows; **anticipated** — unconfirmed subscriptions, undealt redemption requests (estimate or unknown) and any inflow already past due (owed, but collection not established); **contingent** — uncalled commitment, reported but in no balance. Overdue outflows stay contractual at the as-of date because they are still owed. Each row carries three balances from settled cash: confirmed-only (no inflows), contractual and anticipated. Every measure that goes negative inside the horizon is reported as a gap with its first and deepest date; the diagnostic names uncalled commitment as contingent capacity that needs a notice the ladder does not issue. Missing or unavailable settled cash blocks every balance for a currency that has flows (flows are still listed; a currency with only commitments has no rows to block); an unpriced redemption request inside the horizon leaves the anticipated balance unstated. Duplicate identifiers, receipts for unknown calls, calls on unknown commitments, dealt redemptions without proceeds and amounts beyond currency precision are refused. SHA-256 input digest. |
+| `POST /api/ledger/fund-capital/class-return/preview` | `FundClassTimeWeightedReturnCalculator` (`src/Meridian.Ledger/FundClassTimeWeightedReturn.cs`) | `nav-per-unit-chain-linked-twr-v1`. Sub-period return = (closing NAV per unit + distributions per unit ex in the sub-period) ÷ opening NAV per unit − 1, chain-linked. Under forward pricing dealings do not move the price, so the series excludes capital flows. A distribution going ex between marks is treated as reinvested at the next mark and flagged as an approximation. An unavailable mark blocks both adjacent sub-periods and the cumulative figure. NAV per unit is taken as approved and net; nothing is accrued. |
+
+The browser panel **Capital liquidity and class return**
+(`src/Meridian.Ui/dashboard/src/screens/accounting-screen.capital-liquidity.tsx`) sits under the
+investor unit statement. Operators paste settled cash (`currency,amount,source`; blank amount =
+unavailable) and capital activity (`kind,id,investorId,reference,currency,date,amount`, kinds
+`commitment`, `call`, `receipt`, `pending-subscription`, `redemption-dealt`,
+`redemption-requested`, `distribution`), and NAV marks (`date,navPerUnit,source`) with optional
+distributions per unit (`distributionId,exDate,amountPerUnit`). Regression scenarios:
+`tests/Meridian.Tests/Ledger/FundCapitalLiquidityLadderTests.cs`,
+`FundClassTimeWeightedReturnTests.cs`, the new cases in `FundCapitalEndpointsTests.cs` and
+`accounting-screen.capital-liquidity.test.tsx`. Out of scope: reading the inputs from the
+commitment register, dealing register or bank feeds (the panel takes pasted inputs), issuing calls,
+posting payables, FX translation, notice-period or gate modelling, and WPF parity.
 
 ## Later capability candidates
 

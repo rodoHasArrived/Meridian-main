@@ -39,8 +39,8 @@ internal sealed class MaintenanceFeatureRegistration : IServiceFeatureRegistrati
         });
 
         // Host-side preservation holds and dependency-aware disposal for market-data retention.
-        // Dependency sources are registered by the features that own the dependent records; with
-        // none registered, coverage is incomplete and retention preserves every candidate.
+        // The workstation owns run history. A host without that feature must report incomplete
+        // coverage even when its research working-set register can be read successfully.
         services.AddSingleton<IMarketDataPreservationHoldStore>(sp =>
             new FileMarketDataPreservationHoldStore(sp.GetRequiredService<StorageOptions>().RootPath));
         // Sealed research working sets: hash-identified local data for offline research. Active
@@ -51,7 +51,7 @@ internal sealed class MaintenanceFeatureRegistration : IServiceFeatureRegistrati
         services.AddSingleton(sp => new MarketDataDispositionAssessor(
             sp.GetRequiredService<StorageOptions>(),
             sp.GetRequiredService<IMarketDataPreservationHoldStore>(),
-            sp.GetServices<IMarketDataDependencySource>()));
+            MarketDataDependencyCoverage.ForHost(sp.GetServices<IMarketDataDependencySource>())));
 
         services.AddSingleton<ScheduledArchiveMaintenanceService>(sp =>
         {

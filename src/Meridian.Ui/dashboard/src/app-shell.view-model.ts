@@ -141,6 +141,7 @@ export interface BuildAppShellViewStateOptions {
   payload: AppShellWorkspacePayload;
   /** The shared operator inbox for the attention list, or null while loading or unavailable. */
   inboxItems?: readonly OperatorTriageItem[] | null;
+  inboxRead?: "loading" | "available" | "failed";
   /** The signed-in operator, for copy that names the person rather than the session's desk label. */
   signedInUsername?: string | null;
 }
@@ -159,6 +160,7 @@ export function buildAppShellViewState({
   usingDevelopmentFixtures = false,
   dataProvenance,
   payload,
+  inboxRead,
   inboxItems = null,
   signedInUsername = null
 }: BuildAppShellViewStateOptions): AppShellViewState {
@@ -224,7 +226,8 @@ export function buildAppShellViewState({
       trustStrip,
       workflowContinuity,
       degradedMode: payload.overview?.degradedMode ?? null,
-      inboxItems
+      inboxItems,
+      inboxRead
     }),
     workflowContinuity,
     commandPaletteTrigger: buildCommandPaletteTriggerState(commandPaletteOpen)

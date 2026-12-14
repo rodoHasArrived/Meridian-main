@@ -17,7 +17,7 @@ const inbox: OperatorInbox = {
       tone: "Warning",
       createdAt: "2026-04-29T12:00:00Z",
       runId: "run-1",
-      fundAccountId: "fund-1",
+      fundAccountId: "11111111-1111-1111-1111-111111111111",
       auditReference: "audit-promotion-1",
       workspace: "Trading",
       targetRoute: "/trading/readiness",
@@ -117,7 +117,7 @@ const scopedTrading: TradingWorkspaceResponse = {
       operatorSignoff: null
     },
     brokerageSync: {
-      fundAccountId: "fund-1",
+      fundAccountId: "11111111-1111-1111-1111-111111111111",
       providerId: "alpaca",
       externalAccountId: "PA-1",
       health: "Healthy",
@@ -294,7 +294,7 @@ describe("OperatorReadinessConsole", () => {
 
     await screen.findByRole("treegrid", { name: "Prioritized operator work items table" });
     await waitFor(() => expect(api.getOperatorInbox).toHaveBeenCalledWith(
-      "fund-1",
+      "11111111-1111-1111-1111-111111111111",
       expect.objectContaining({ signal: expect.any(Object) })
     ));
   });

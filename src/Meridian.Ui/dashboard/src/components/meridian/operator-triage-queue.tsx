@@ -19,6 +19,12 @@ import {
   type OperatorTriageEachAction, type OperatorTriageInboxState
 } from "@/components/meridian/use-operator-triage-inbox";
 
+// The selected account scopes broker evidence. The shared host also contributes
+// independently authorized reconciliation, discovery and workflow items.
+export function inboxScopeLabel(fundAccountId?: string | null): string {
+  return fundAccountId ? "Selected account and shared items" : "All authorized accounts";
+}
+
 export function OperatorTriageQueue({ fundAccountId, fallback, refreshKey = false }: {
   fundAccountId?: string | null;
   /** Shown until the inbox loads, or when it fails. Omit when the host page already lists its own work. */
@@ -55,7 +61,7 @@ export function OperatorTriageQueue({ fundAccountId, fallback, refreshKey = fals
     {error ? <OperatorTriageInboxError triage={triage} unaffectedText="The finance queue on this page is unaffected" /> : null}
     {!inbox ? (fallback ?? null) : <>
       <div className="flex flex-wrap items-center justify-between gap-2" role="group" aria-label="Inbox filters">
-        <p className="text-xs text-muted-foreground">{rows.length} of {pluralizeCount(inbox.items.length, "inbox item")} · {fundAccountId ? "Account filter applied" : "All authorized accounts"}</p>
+        <p className="text-xs text-muted-foreground">{rows.length} of {pluralizeCount(inbox.items.length, "inbox item")} · {inboxScopeLabel(fundAccountId)}</p>
         <OperatorTriageInboxActions />
       </div>
       <OperatorTriageNotices triage={triage} />
@@ -177,10 +183,12 @@ export function triageStateExportValue(item: OperatorTriageItem): string {
 }
 
 /** The selected inbox item: assign / acknowledge / snooze, its route, and retained activity. */
-export function OperatorTriageDetailRail({ id, triage, item }: { id: string; triage: OperatorTriageInboxState; item: OperatorTriageItem }) {
+export function OperatorTriageDetailRail({ id, triage, item, route = routeForTriageItem(item), title = item.label, caseEvidence }: {
+  id: string; triage: OperatorTriageInboxState; item: OperatorTriageItem; route?: string | null; title?: string; caseEvidence?: string;
+}) {
   const { capability, openAction } = triage;
-  const route = routeForTriageItem(item);
-  return <DetailRail id={id} ariaLabel={`${item.label} triage detail`} title={item.label} fields={[{ label: "Workspace", value: item.workspace ?? "Unspecified" }, { label: "Owner", value: item.ownerId ?? "Unassigned" }, { label: "Observed", value: triageDateLabel(item.createdAt) }]}>
+  return <DetailRail id={id} ariaLabel={`${title} triage detail`} title={title} fields={[{ label: "Workspace", value: item.workspace ?? "Unspecified" }, { label: "Owner", value: item.ownerId ?? "Unassigned" }, { label: "Observed", value: triageDateLabel(item.createdAt) }]}>
+    {caseEvidence ? <p className="mt-2 text-sm">Case updated {caseEvidence}</p> : null}
     <p className="my-3 text-sm">{item.detail}</p>
     <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="outline" disabled={!capability(item, "canAssign")} onClick={() => openAction("Assign", item)}>Assign</Button>

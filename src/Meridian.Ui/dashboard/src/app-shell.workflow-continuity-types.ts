@@ -111,7 +111,16 @@ export interface AppShellWorkflowContinuityDisclosureState {
 }
 
 export interface AppShellOperatorFocusItem {
+  /** Only queue-backed cases have this identity. Never correlate work on a run or title alone. */
+  reconciliationBreak?: {
+    fundAccountId?: string | null;
+    hasRunSummary: boolean;
+    evidence: AppShellEvidenceTimelineItem | null;
+  };
   id: string;
+  /** Resolved against the complete scoped timeline, before limiting the recent-events list. */
+  proof?: AppShellEvidenceTimelineItem | null;
+  signoffStatus?: string | null;
   label: string;
   detail: string;
   route: string;

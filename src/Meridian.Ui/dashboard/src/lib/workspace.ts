@@ -270,6 +270,14 @@ export function settingsProviderAdvancedRoute(providerId: string): string {
   return `/settings/providers/${encodeURIComponent(providerId.trim().toLowerCase())}/advanced`;
 }
 
+/**
+ * Opens the Strategy promotion view comparing these runs, e.g.
+ * `/strategy/promotions?compare=run-a,run-b`. The view compares them through the scoped compare read.
+ */
+export function strategyRunComparisonPath(runIds: readonly string[]) {
+  return workstationRouteWithQuery("strategyPromotions", { compare: runIds.join(",") });
+}
+
 export function evidenceWorkbenchPath(subjectKind: string, subjectId: string) {
   return workstationRouteWithQuery("reportingEvidence", {
     subjectKind,

@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.Core.ReferenceData;
 
 namespace Meridian.Ledger;
 
