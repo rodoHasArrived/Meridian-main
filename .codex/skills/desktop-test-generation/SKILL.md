@@ -95,7 +95,6 @@ Non-trigger examples:
 ## Validation
 
 - Run the narrowest WPF test filter for the added tests.
-- Run `pwsh ./tools/codex/test-gap-scan.ps1`.
 - Run `git diff --check -- <changed files>`.
 
 ## Output Standards

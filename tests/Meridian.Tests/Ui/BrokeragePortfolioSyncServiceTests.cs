@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Net;
+using System.Net.Http.Json;
 using FluentAssertions;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -6,9 +8,13 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
+using Meridian.Identity.Auth;
 using Meridian.Strategies.Services;
 using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Services;
+using Meridian.Ui.Shared.Endpoints;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,6 +29,276 @@ namespace Meridian.Tests.Ui;
 public sealed class BrokeragePortfolioSyncServiceTests
 {
     [Fact]
+    public async Task GetHouseholdAsync_PreservesInstrumentUnitsAndExactAmountsAcrossCurrencies()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = new DateTimeOffset(2026, 11, 30, 21, 0, 0, TimeSpan.Zero);
+            var adapter = Substitute.For<IBrokeragePortfolioSync>();
+            adapter.ProviderId.Returns("alpaca");
+            var (service, services) = CreateService(root, adapter, new ThrowingActivityAdapter("alpaca", "activity unavailable"),
+                includeSecurityLookup: false, timeProvider: new FixedTimeProvider(now));
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+
+            foreach (var currency in new[] { "USD", "EUR" })
+            {
+                var id = Guid.NewGuid();
+                var external = $"TEST-{currency}";
+                await accounts.CreateAccountAsync(new CreateAccountRequest(id, AccountTypeDto.Brokerage, external,
+                    "Synthetic brokerage", currency, now.AddDays(-1), "tests"));
+                var snapshot = new BrokeragePortfolioSnapshotDto(
+                    new BrokerageExternalAccountDto("alpaca", external, external, "active", currency, now),
+                    new BrokerageBalanceSnapshotDto(currency == "EUR" ? -12500.75m : 0m, 20000m, 0m, currency),
+                    currency == "USD" ?
+                    [
+                        new BrokeragePositionSnapshotDto("EQUITY", 10.125m, 2m, 2m, 20.25m, 0m, "us_equity", Currency: "USD"),
+                        new BrokeragePositionSnapshotDto("OPTION", 2m, 4m, 4.25m, 850m, 50m, "us_option", Currency: "USD")
+                        {
+                            ValuationBasis = BrokeragePositionValuationBasis.ProviderReported
+                        },
+                        new BrokeragePositionSnapshotDto("OTHER", 1m, 10m, 10m, 10m, 0m, "unknown")
+                    ] : [],
+                    now, IsComplete: true);
+                adapter.GetPortfolioSnapshotAsync(external, Arg.Any<CancellationToken>()).Returns(snapshot);
+                await service.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", external, "tests"));
+            }
+
+            var household = await service.GetHouseholdAsync("alpaca",
+                (ids, _) => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet()));
+            var equity = household.Positions.Single(p => p.Symbol == "EQUITY");
+            equity.QuantityUnit.Should().Be("shares");
+            equity.QuantityValue!.ExactValue.Should().Be("10.125");
+            var option = household.Positions.Single(p => p.Symbol == "OPTION");
+            option.QuantityUnit.Should().Be("contracts");
+            option.QuantityValue!.ExactValue.Should().Be("2");
+            option.MarketValueAmount!.ExactValue.Should().Be("850", "the provider already valued the contracts");
+            var unknown = household.Positions.Single(p => p.Symbol == "OTHER");
+            unknown.QuantityUnit.Should().BeNull();
+            unknown.AverageEntryPriceValue!.Currency.Should().BeNull();
+            unknown.MarketValueAmount!.ExactValue.Should().BeNull("an undeclared valuation basis establishes no market value");
+            household.CurrencyTotals.Select(t => t.Currency).Should().Equal("EUR", "USD");
+            household.CurrencyTotals[0].CashValue!.ExactValue.Should().Be("-12500.75");
+            household.CurrencyTotals[1].CashValue!.ExactValue.Should().Be("0");
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task AmountPassport_RetainsTheExactBrokerObservationAndItsSuccessor()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var time = new FixedTimeProvider(now);
+            var adapter = new PassportPortfolioAdapter(time);
+            var (service, services) = CreateService(root, adapter, new SequencedCashActivityAdapter("alpaca"),
+                includeSecurityLookup: false, timeProvider: time);
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+            var accountId = Guid.NewGuid();
+            await accounts.CreateAccountAsync(new CreateAccountRequest(accountId, AccountTypeDto.Brokerage,
+                "PASSPORT-ACCOUNT", "Test brokerage", "USD", now.AddDays(-1), "tests"));
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PASSPORT-ACCOUNT", "tests");
+            await service.RunSyncAsync(accountId, request, passportTenantId: "tenant", passportCompanyId: "company");
+            var original = await GetPositionAsync();
+            var valueAddress = original.AmountPassports!["market-value"].Identity;
+            original.AmountPassports["average-price"].Origin.Should().Be("unavailable", "the incomplete feed used a zero placeholder");
+            original.AmountPassports["average-price"].IsZero.Should().BeFalse();
+
+            time.UtcNow = now.AddHours(1);
+            adapter.MarketValue = 20_000m;
+            await service.RunSyncAsync(accountId, request, passportTenantId: "tenant", passportCompanyId: "company");
+            var current = await GetPositionAsync();
+
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Services.AddSingleton(service);
+            builder.Services.AddSingleton<IAccountQueryService>((IAccountQueryService)accounts);
+            await using var app = builder.Build();
+            app.Use(async (context, next) =>
+            {
+                context.Items[LoginSessionMiddleware.CurrentUserKey] = "controller";
+                context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = UserPermission.ViewTrades | UserPermission.AdminMaintenance;
+                context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant";
+                context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company";
+                await next();
+            });
+            app.MapEvidenceEndpoints(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            await app.StartAsync();
+            var client = app.GetTestClient();
+            var passport = (await client.GetFromJsonAsync<AmountPassportDto>(AmountPassportTestRoutes.PassportRoute(valueAddress)))!;
+            passport.ExactValue.Should().Be("18750.125", "the retained provider mark is read at full precision without recomputing quantity times price");
+            passport.Reference.Currency.Should().BeNull("the position currency was not retained");
+            passport.Status.Should().Be("stale");
+            passport.Freshness.AgeMinutes.Should().Be(60);
+            passport.History.Should().ContainSingle(item => item.Kind == "successor" &&
+                item.Passport == current.AmountPassports!["market-value"].Identity);
+            passport.Gaps.Should().Contain(gap => gap.Contains("underlying mark observation timestamp", StringComparison.Ordinal));
+            (await client.GetAsync(AmountPassportTestRoutes.PassportRoute(valueAddress with { Revision = new string('c', 64) })))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await client.GetAsync(AmountPassportTestRoutes.PassportRoute(valueAddress with
+            {
+                Scope = valueAddress.Scope with { TenantId = "other-tenant" }
+            }))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+            async Task<BrokerageHouseholdPositionDto> GetPositionAsync() =>
+                (await service.GetHouseholdAsync("alpaca", (ids, _) => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet()),
+                    passportTenantId: "tenant", passportCompanyId: "company")).Positions.Single();
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+    [Theory]
+    [InlineData(125, "brokerage-sync:alpaca")]
+    [InlineData(-125, "brokerage-sync:alpaca")]
+    [InlineData(0, "brokerage-sync:alpaca")]
+    [InlineData(125, "manual:disjoint-components-v2")]
+    [InlineData(-125, "manual:disjoint-components-v2")]
+    [InlineData(125, "brokerage-sync::disjoint-components-v2")]
+    public async Task RunSyncAsync_SeparatesNativeAccrualWithoutChangingProviderEquityOrPositionEvidence(int accrued, string legacySource)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var adapter = new AccruedPortfolioAdapter("alpaca", accrued, "USD");
+            var (service, services) = CreateService(root, adapter, new SequencedCashActivityAdapter("alpaca"),
+                includeSecurityLookup: true, timeProvider: new FixedTimeProvider(now));
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+            var accountId = Guid.NewGuid();
+            await accounts.CreateAccountAsync(new CreateAccountRequest(accountId, AccountTypeDto.Brokerage,
+                "AI-NATIVE", "Native accrued-interest account", "USD", now.AddDays(-10), "tests"));
+            var legacy = await accounts.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
+                accountId, DateOnly.FromDateTime(now.AddDays(-1).UtcDateTime), "USD", 50_000m,
+                legacySource, SecuritiesMarketValue: 75_000m, AccruedInterest: accrued));
+
+            await service.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "AI-NATIVE", "tests"));
+
+            var snapshot = await accounts.GetLatestBalanceSnapshotAsync(accountId);
+            snapshot.Should().NotBeNull();
+            snapshot!.CashBalance.Should().Be(50_000m);
+            snapshot.Source.Should().Be("brokerage-sync:alpaca:disjoint-components-v2");
+            snapshot.AccruedInterest.Should().Be(accrued);
+            snapshot.SecuritiesMarketValue.Should().Be(75_000m - accrued);
+            (snapshot.CashBalance + snapshot.SecuritiesMarketValue + snapshot.AccruedInterest + snapshot.PendingSettlement)
+                .Should().Be(125_000m, "native components must reproduce the provider equity exactly once for either accrual sign");
+            var positions = await service.GetPositionsAsync(accountId);
+            var retained = positions.Should().ContainSingle(position => position.Symbol == "AAPL").Subject;
+            retained.Quantity.Should().Be(100_000m);
+            retained.MarketPrice.Should().Be(101m);
+            retained.MarketValue.Should().Be(18_750m, "the provider mark is not reconstructed from quantity and price");
+            retained.AccruedInterest.Should().Be(accrued);
+            retained.ValuationBasis.Should().Be(nameof(BrokeragePositionValuationBasis.CostDerived));
+            var raw = await File.ReadAllTextAsync(Directory.GetFiles(Path.Combine(root, "raw", "alpaca", "AI-NATIVE"), "*.json").Single());
+            using (var document = JsonDocument.Parse(raw))
+            {
+                var position = document.RootElement.GetProperty("portfolio").GetProperty("positions")[0];
+                position.GetProperty("marketValue").GetDecimal().Should().Be(18_750m);
+                position.GetProperty("accruedInterest").GetDecimal().Should().Be(accrued);
+            }
+
+            var performance = await service.GetPerformanceAsync(accountId, null, null);
+            performance.BeginningEquity.Should().Be(125_000m, "existing source rows retain their prior cash-plus-securities performance arithmetic");
+            performance.EndingEquity.Should().Be(125_000m);
+            performance.CashAdjustedReturn.Should().Be(0m, "separating an existing accrual is not an economic return");
+            (await accounts.GetBalanceHistoryAsync(accountId)).Single(row => row.SnapshotId == legacy.SnapshotId)
+                .Should().Be(legacy, "legacy retained component and source bytes are not rewritten");
+            var reconciliation = new ProviderLedgerReconciliationService(service, accounts,
+                new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                NullLogger<ProviderLedgerReconciliationService>.Instance);
+            var detail = await reconciliation.RunAsync(accountId);
+            detail.Checks.Should().ContainSingle(check => check.CheckId == "total-equity"
+                && check.Status == ProviderLedgerReconciliationCheckStatusDto.Matched
+                && check.ExpectedAmount == 125_000m && check.ActualAmount == 125_000m && check.Variance == 0m);
+            detail.Breaks.Should().NotContain(row => row.Code == "TOTAL_EQUITY_MISMATCH");
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Theory]
+    [InlineData("missing-value")]
+    [InlineData("missing-currency")]
+    public async Task RunSyncAsync_UnknownAccrualAllocationKeepsTheFullProviderEquityRemainder(string missing)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var adapter = new AccruedPortfolioAdapter("alpaca", missing == "missing-value" ? null : 125m,
+                missing == "missing-currency" ? null : "USD");
+            var (service, services) = CreateService(root, adapter, new FixedActivityAdapter("alpaca"), includeSecurityLookup: true);
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+            var accountId = Guid.NewGuid();
+            await accounts.CreateAccountAsync(new CreateAccountRequest(accountId, AccountTypeDto.Brokerage,
+                "AI-UNKNOWN", "Unknown accrued-interest allocation", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+
+            await service.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "AI-UNKNOWN", "tests"));
+
+            var snapshot = await accounts.GetLatestBalanceSnapshotAsync(accountId);
+            snapshot.Should().NotBeNull();
+            snapshot!.AccruedInterest.Should().BeNull("neither a missing amount nor its currency can be inferred");
+            snapshot.SecuritiesMarketValue.Should().Be(75_000m);
+            (snapshot.CashBalance + snapshot.SecuritiesMarketValue).Should().Be(125_000m);
+            var positions = await service.GetPositionsAsync(accountId);
+            var position = positions.Should().ContainSingle(row => row.Symbol == "AAPL").Subject;
+            position.AccruedInterest.Should().Be(adapter.AccruedInterest);
+            position.Currency.Should().Be(adapter.PositionCurrency);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunSyncAsync_DuplicateDetectionRetainsKnownZeroVersusUnknownAccrualChanges(bool knownFirst)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var adapter = new AccruedPortfolioAdapter("alpaca", knownFirst ? 0m : null, "USD");
+            var (service, services) = CreateService(root, adapter, new FixedActivityAdapter("alpaca"), includeSecurityLookup: true);
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+            var accountId = Guid.NewGuid();
+            await accounts.CreateAccountAsync(new CreateAccountRequest(accountId, AccountTypeDto.Brokerage,
+                "AI-REFRESH", "Accrual evidence refresh", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+            await service.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "AI-REFRESH", "tests"));
+            adapter.AccruedInterest = knownFirst ? null : 0m;
+
+            await service.RunSyncAsync(accountId);
+            await service.RunSyncAsync(accountId);
+
+            var history = await accounts.GetBalanceHistoryAsync(accountId);
+            history.Should().HaveCount(2, "an evidence-state change is retained, while its exact repeated components are not appended again");
+            history.Should().ContainSingle(row => row.AccruedInterest == 0m);
+            history.Should().ContainSingle(row => row.AccruedInterest == null);
+            history.Should().OnlyContain(row => row.SecuritiesMarketValue == 75_000m && row.CashBalance == 50_000m
+                && row.Source == "brokerage-sync:alpaca:disjoint-components-v2");
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+    // Recreating an adapter changes receipt time, not the business facts of an existing source ID.
+    private static readonly DateTimeOffset ActivityEconomicTime = DateTimeOffset.UtcNow;
+
+    [Fact]
     public async Task RunSyncAsync_SuccessfulPortfolioCapturePublishesProductionAccountingSnapshot()
     {
         var root = CreateTempRoot();
@@ -36,7 +312,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 .Returns(Task.FromResult(1));
             var (service, serviceProvider) = CreateService(
                 root,
-                new FixedPortfolioAdapter("alpaca"),
+                new FixedPortfolioAdapter("alpaca", complete: true, unrealizedPnl: 0m),
                 new FixedActivityAdapter("alpaca"),
                 includeSecurityLookup: true,
                 accountingSnapshotCapture: capture);
@@ -53,9 +329,31 @@ public sealed class BrokeragePortfolioSyncServiceTests
 
             var status = await service.RunSyncAsync(
                 fundAccountId,
-                new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-SNAPSHOT", "ops-review"));
+                new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-SNAPSHOT", "ops-review"),
+                passportTenantId: "tenant", passportCompanyId: "company");
 
             status.Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+            var household = await service.GetHouseholdAsync("alpaca",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { fundAccountId }),
+                passportTenantId: "tenant", passportCompanyId: "company");
+            var position = household.Positions.Single();
+            position.MarketValueAmount!.ExactValue.Should().Be("18750");
+            position.MarketValueAmount.ObservedAtUtc.Should().BeNull("a sync time is not a mark observation");
+            foreach (var (tenant, company) in new[] { ("other", "company"), ("tenant", "other") })
+            {
+                var outsideScope = await service.GetHouseholdAsync("alpaca",
+                    (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { fundAccountId }),
+                    passportTenantId: tenant, passportCompanyId: company);
+                outsideScope.Accounts.Should().BeEmpty();
+                outsideScope.Positions.Should().BeEmpty();
+                outsideScope.CurrencyTotals.Should().BeEmpty();
+            }
+            position.UnrealizedPnlValue!.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+            position.UnrealizedPnlValue.ExactValue.Should().BeNull();
+            var pnlReference = position.AmountPassports!["unrealized-pnl"];
+            pnlReference.Origin.Should().Be("unavailable");
+            pnlReference.IsZero.Should().BeFalse();
+            (await service.GetPositionPassportAsync(pnlReference.Identity, CancellationToken.None))!.ExactValue.Should().BeNull();
             await capture.Received(1).CaptureBrokerageSyncAsync(
                 Arg.Is<FundAccountBrokerageSyncActivityDto>(projection =>
                     projection.FundAccountId == fundAccountId &&
@@ -99,6 +397,13 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-NO-SNAPSHOT", "ops-review"));
 
             status.Health.Should().Be(WorkstationBrokerageSyncHealth.Degraded);
+            var household = await service.GetHouseholdAsync("alpaca",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { fundAccountId }));
+            var cash = household.Accounts.Single().CashValue!;
+            cash.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+            cash.ExactValue.Should().BeNull();
+            cash.Currency.Should().BeNull();
+            household.CurrencyTotals.Should().BeEmpty();
             await capture.DidNotReceive().CaptureBrokerageSyncAsync(
                 Arg.Any<FundAccountBrokerageSyncActivityDto>(),
                 Arg.Any<DateTimeOffset>(),
@@ -382,6 +687,81 @@ public sealed class BrokeragePortfolioSyncServiceTests
             relinkedStatus.Health.Should().Be(WorkstationBrokerageSyncHealth.Stale,
                 "an explicit relink must not reuse the previous broker account's projection");
             relinkedStatus.LastSuccessfulSyncAt.Should().BeNull();
+            var household = await service.GetHouseholdAsync("alpaca",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { fundAccountId }), cts.Token);
+            household.Accounts.Should().BeEmpty();
+            household.Positions.Should().BeEmpty();
+            household.CurrencyTotals.Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task RunSyncAsync_RetainsDeduplicatedActivityHistoryAcrossSyncs()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var activity = new SequencedCashActivityAdapter("alpaca");
+            var (service, serviceProvider) = CreateService(
+                root,
+                new FixedPortfolioAdapter("alpaca"),
+                activity,
+                includeSecurityLookup: true);
+            var fundAccountId = Guid.NewGuid();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await serviceProvider.GetRequiredService<IFundAccountService>().CreateAccountAsync(
+                new CreateAccountRequest(
+                    fundAccountId,
+                    AccountTypeDto.Brokerage,
+                    "BRK-001",
+                    "Primary Brokerage",
+                    "USD",
+                    DateTimeOffset.UtcNow.AddDays(-10),
+                    "tests"),
+                cts.Token);
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-123", "ops-review");
+
+            // The provider's window moves on: the second sync repeats "cash-2" and no longer
+            // returns "cash-1".
+            activity.CashTransactionIds = ["cash-1", "cash-2"];
+            (await service.RunSyncAsync(fundAccountId, request, cts.Token)).Health
+                .Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+            activity.CashTransactionIds = ["cash-2", "cash-3"];
+            (await service.RunSyncAsync(fundAccountId, request, cts.Token)).Health
+                .Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+
+            (await service.GetActivityForActiveLinkAsync(fundAccountId, cts.Token)).Should().NotBeNull();
+            var history = await service.GetCashTransactionHistoryAsync(fundAccountId, cts.Token);
+            history.Select(static cash => cash.TransactionId).Should().BeEquivalentTo(["cash-1", "cash-2", "cash-3"]);
+            (await service.GetActivityAsync(fundAccountId, cts.Token))!.CashTransactions
+                .Select(static cash => cash.TransactionId)
+                .Should().BeEquivalentTo(["cash-2", "cash-3"], "the projection stays the latest provider snapshot");
+            (await service.GetCashTransactionHistoryAsync(Guid.NewGuid(), cts.Token)).Should().BeEmpty();
+
+            // Rebuild supplementary history from the accepted inbox after an interrupted or
+            // lost history projection, even when the provider's current window is empty.
+            File.Delete(Path.Combine(root, "activity-history", $"{fundAccountId:N}.json"));
+            activity.CashTransactionIds = [];
+            (await service.RunSyncAsync(fundAccountId, request, cts.Token)).Health
+                .Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+            (await service.GetActivityAsync(fundAccountId, cts.Token))!.CashTransactions.Should().BeEmpty();
+            (await service.GetCashTransactionHistoryAsync(fundAccountId, cts.Token))
+                .Select(static cash => cash.TransactionId)
+                .Should().BeEquivalentTo(["cash-1", "cash-2", "cash-3"]);
+
+            // After a relink the retained rows belong to the previous external account and must
+            // not be served as the new account's activity.
+            await service.LinkAccountAsync(fundAccountId,
+                new BrokerageAccountLinkRequestDto("alpaca", "PA-RELINKED", "Relinked account", "tests"), cts.Token);
+            (await service.GetCashTransactionHistoryAsync(fundAccountId, cts.Token)).Should().BeEmpty();
+            (await service.GetFillHistoryAsync(fundAccountId, cts.Token)).Should().BeEmpty();
+            // The projection still holds the previous account's snapshot until the next sync.
+            (await service.GetActivityAsync(fundAccountId, cts.Token)).Should().NotBeNull();
+            (await service.GetActivityForActiveLinkAsync(fundAccountId, cts.Token)).Should().BeNull();
         }
         finally
         {
@@ -976,6 +1356,59 @@ public sealed class BrokeragePortfolioSyncServiceTests
     }
 
     [Fact]
+    public async Task DiscoverAccountsAsync_LinkRetainedUnderAProviderAlias_StillMatchesItsCatalogEntry()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            const string providerId = "alpaca";
+            const string accountNumber = "PA3ALPACA01";
+            const string retainedUuid = "d23b8f95-7654-4c6e-8bf8-b0d4ed1796c2";
+            // The catalog names the account by its account number and declares the UUID an alias.
+            var catalog = new FixedAccountCatalog(providerId,
+            [
+                BuildExternalAccount(providerId, accountNumber) with
+                {
+                    Metadata = new Dictionary<string, string> { [BrokerageExternalAccountMetadata.AccountIdAliases] = retainedUuid }
+                },
+                BuildExternalAccount(providerId, "PA9SOMEONEELSE") with
+                {
+                    Metadata = new Dictionary<string, string> { [BrokerageExternalAccountMetadata.AccountIdAliases] = "another-uuid" }
+                }
+            ]);
+            var (service, serviceProvider) = CreateService(
+                root,
+                new FixedPortfolioAdapter(providerId),
+                new FixedActivityAdapter(providerId),
+                includeSecurityLookup: true,
+                catalogs: [catalog]);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var fundAccountId = Guid.NewGuid();
+            await serviceProvider.GetRequiredService<IFundAccountService>().CreateAccountAsync(
+                new CreateAccountRequest(fundAccountId, AccountTypeDto.Brokerage, "BRK-ALIAS", "BRK-ALIAS", "USD",
+                    DateTimeOffset.UtcNow.AddDays(-1), "tests"),
+                cts.Token);
+            await service.LinkAccountAsync(
+                fundAccountId,
+                new BrokerageAccountLinkRequestDto(providerId, retainedUuid, "Retained under the UUID", "tests"),
+                cts.Token);
+
+            var authorized = await service.DiscoverAccountsAsync(
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { fundAccountId }), ct: cts.Token);
+            var unauthorized = await service.DiscoverAccountsAsync(
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), ct: cts.Token);
+
+            authorized.Should().ContainSingle("only the account behind the caller's own link is visible")
+                .Which.AccountId.Should().Be(accountNumber);
+            unauthorized.Should().BeEmpty("an alias never widens the authorization filter");
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task DiscoverAccountsAsync_ReturnsOnlyAuthorizedLinkedAccountsInOneBatch()
     {
         var root = CreateTempRoot();
@@ -1070,15 +1503,17 @@ public sealed class BrokeragePortfolioSyncServiceTests
         }
     }
 
-    [Fact]
-    public async Task Scenario_RobinhoodThreeAccountLinks_BrokerageSyncPreservesAccountKindsAndHouseholdRollup()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Scenario_RobinhoodThreeAccountLinks_BrokerageSyncPreservesAccountKindsAndHouseholdRollup(bool complete)
     {
         var root = CreateTempRoot();
         try
         {
             var (service, serviceProvider) = CreateService(
                 root,
-                new FixedPortfolioAdapter("robinhood"),
+                new FixedPortfolioAdapter("robinhood", complete: complete),
                 new FixedActivityAdapter("robinhood"),
                 includeSecurityLookup: true);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -1142,9 +1577,35 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 BrokerageAccountKindDto.TraditionalIra,
                 BrokerageAccountKindDto.TaxableBrokerage
             ]);
-            household.TotalEquity.Should().Be(375000m);
-            household.TotalCash.Should().Be(150000m);
+            var total = household.CurrencyTotals.Should().ContainSingle().Which;
+            total.Currency.Should().Be("USD");
+            total.Cash.Should().Be(150000m);
+            total.Equity.Should().Be(375000m);
+            total.AccountCount.Should().Be(3);
             household.Positions.Should().HaveCount(3);
+            total.CashValue!.CoveredCount.Should().Be(complete ? 3 : 0);
+            total.CashValue.TotalCount.Should().Be(3);
+            if (complete)
+            {
+                household.Accounts.Should().OnlyContain(a => a.CashValue!.ExactValue == "50000"
+                    && a.CashValue.Currency == "USD" && a.EquityValue!.ExactValue == "125000"
+                    && a.BuyingPowerValue!.ExactValue == "95000");
+                total.CashValue.ExactValue.Should().Be("150000");
+                total.EquityValue!.ExactValue.Should().Be("375000");
+                household.Positions.Should().OnlyContain(p => p.QuantityValue!.ExactValue == "100"
+                    && p.MarketPriceValue!.ExactValue == "187.50" && p.AverageEntryPriceValue!.ExactValue == "180"
+                    && p.MarketValueAmount!.ExactValue == "18750" && p.MarketValueAmount.Currency == "USD"
+                    && p.UnrealizedPnlValue!.ExactValue == "750");
+            }
+            else
+            {
+                household.Accounts.Should().OnlyContain(a => a.CashValue!.Availability == WorkstationFinancialAvailability.Unavailable
+                    && a.EquityValue!.ExactValue == null && a.BuyingPowerValue!.ExactValue == null);
+                total.CashValue.ExactValue.Should().BeNull();
+                total.EquityValue!.ExactValue.Should().BeNull();
+                household.Positions.Should().OnlyContain(p => p.QuantityValue!.ExactValue == null
+                    && p.MarketPriceValue!.ExactValue == null && p.MarketValueAmount!.ExactValue == null);
+            }
 
             var allowedAccountId = accountSpecs[0].AccountId;
             var scopedHousehold = await service.GetHouseholdAsync(
@@ -1161,13 +1622,48 @@ public sealed class BrokeragePortfolioSyncServiceTests
             authorizationCandidates.Should().BeEquivalentTo(accountSpecs.Select(static spec => spec.AccountId));
             scopedHousehold.Accounts.Should().ContainSingle(account => account.FundAccountId == allowedAccountId);
             scopedHousehold.Positions.Should().OnlyContain(position => position.FundAccountId == allowedAccountId);
-            scopedHousehold.TotalEquity.Should().Be(125000m);
-            scopedHousehold.TotalCash.Should().Be(50000m);
+            var scoped = scopedHousehold.CurrencyTotals.Should().ContainSingle().Which;
+            scoped.Currency.Should().Be("USD");
+            scoped.Cash.Should().Be(50000m);
+            scoped.Equity.Should().Be(125000m);
+            scoped.AccountCount.Should().Be(1);
+            scoped.CashValue!.ExactValue.Should().Be(complete ? "50000" : null);
+            scoped.EquityValue!.ExactValue.Should().Be(complete ? "125000" : null);
+            scoped.CashValue.TotalCount.Should().Be(1);
         }
         finally
         {
             DeleteTempRoot(root);
         }
+    }
+
+    [Fact]
+    public void HouseholdCurrencyTotals_GroupByCurrencyAndNeverCountUnknownBalancesAsZero()
+    {
+        static BrokerageHouseholdAccountDto Account(string? currency, decimal? cash, decimal? equity, decimal? buyingPower)
+            => new(Guid.NewGuid(), "alpaca", "ext", "Account", BrokerageAccountKindDto.TaxableBrokerage,
+                WorkstationBrokerageSyncHealth.Healthy, cash, equity, buyingPower, currency,
+                DateTimeOffset.UtcNow, 0, 0, [],
+                CashValue: WorkstationFinancialValueDto.FromDecimal(cash, "Cash", currency),
+                EquityValue: WorkstationFinancialValueDto.FromDecimal(equity, "Equity", currency));
+
+        var totals = BrokeragePortfolioSyncService.BuildCurrencyTotals([
+            Account("USD", 100m, 1000m, 4000m),
+            Account("USD", 50m, 500m, 100m),
+            Account("EUR", 10m, null, 20m),
+            Account("EUR", 5m, 60m, null),
+            Account(null, 999m, 999m, 999m)
+        ]);
+
+        totals.Select(t => (t.Currency, t.Cash, t.Equity, t.AccountCount)).Should().Equal(
+            ("EUR", 15m, null, 2), ("USD", 150m, 1500m, 2));
+        totals[0].CashValue!.ExactValue.Should().Be("15");
+        totals[0].CashValue!.Currency.Should().Be("EUR");
+        totals[0].EquityValue!.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+        totals[0].EquityValue!.CoveredCount.Should().Be(1);
+        totals[0].EquityValue!.TotalCount.Should().Be(2);
+        totals[1].EquityValue!.ExactValue.Should().Be("1500");
+        totals[1].EquityValue!.Currency.Should().Be("USD");
     }
 
     [Fact]
@@ -1225,6 +1721,12 @@ public sealed class BrokeragePortfolioSyncServiceTests
             performance.EndingEquity.Should().Be(125000m);
             performance.NetCashFlow.Should().Be(42.50m);
             performance.CashAdjustedReturn.Should().Be(4957.50m);
+            var timeWeighted = performance.ReturnFigures.Should()
+                .ContainSingle(figure => figure.Convention == "TimeWeighted").Subject;
+            timeWeighted.Status.Should().Be("Reported");
+            // 125,000 / 120,000 − 1: the 42.50 dividend is income inside the return, not capital.
+            timeWeighted.Value.Should().Be(0.0416666667m);
+            timeWeighted.Source.Should().Be(PerformanceReturnFigures.BrokerageSource);
         }
         finally
         {
@@ -1368,6 +1870,324 @@ public sealed class BrokeragePortfolioSyncServiceTests
             DeleteTempRoot(root);
         }
     }
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RunSyncAsync_FailedOrPartialSyncKeepsLastGoodPositionsAndSuccessTimestamp(
+        bool portfolioFails, bool activityFails)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var fundAccountId = Guid.NewGuid();
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-KEEP", "ops-review");
+            var (goodService, goodProvider) = CreateService(
+                root,
+                new FixedPortfolioAdapter("alpaca"),
+                new FixedActivityAdapter("alpaca"),
+                includeSecurityLookup: true);
+            await goodProvider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
+                fundAccountId,
+                AccountTypeDto.Brokerage,
+                "BRK-KEEP",
+                "Keep last good brokerage",
+                "USD",
+                DateTimeOffset.UtcNow.AddDays(-10),
+                "tests"));
+            var good = await goodService.RunSyncAsync(fundAccountId, request);
+            var goodPositions = await goodService.GetPositionsAsync(fundAccountId);
+            goodPositions.Should().NotBeEmpty();
+            good.LastSuccessfulSyncAt.Should().NotBeNull();
+
+            var (failingService, _) = CreateService(
+                root,
+                portfolioFails ? new ThrowingPortfolioAdapter("alpaca", "portfolio unavailable") : new FixedPortfolioAdapter("alpaca"),
+                activityFails ? new ThrowingActivityAdapter("alpaca", "activity unavailable") : new FixedActivityAdapter("alpaca"),
+                includeSecurityLookup: true);
+            var status = await failingService.RunSyncAsync(fundAccountId, request);
+
+            status.Health.Should().Be(activityFails
+                ? WorkstationBrokerageSyncHealth.Failed
+                : WorkstationBrokerageSyncHealth.Degraded);
+            var view = await failingService.GetViewAsync(fundAccountId);
+            view!.Positions.Select(static position => position.Symbol)
+                .Should().Equal(goodPositions.Select(static position => position.Symbol),
+                    "a failed portfolio fetch is not evidence that the account holds nothing");
+            view.Balance.Should().NotBeNull();
+            status.PositionCount.Should().Be(goodPositions.Count);
+            status.Warnings.Should().Contain(warning => warning.Contains("carried forward", StringComparison.OrdinalIgnoreCase));
+            // Reconciliation judges provider freshness from the sync time and this flag alone,
+            // so carried-forward state must not look like a new observation.
+            good.IsStale.Should().BeFalse();
+            status.IsStale.Should().BeTrue("carried-forward balances and positions are not a fresh provider observation");
+            view.Status.IsStale.Should().BeTrue();
+            if (activityFails)
+            {
+                status.LastSuccessfulSyncAt.Should().Be(good.LastSuccessfulSyncAt,
+                    "a fully failed attempt must not erase when the account last synced");
+                view.Fills.Should().NotBeEmpty();
+            }
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    // The broker's statement about the account travels with the retained view, and is listed only for
+    // fund accounts the caller is authorized to see.
+    [Fact]
+    public async Task ReportedAccountState_IsRetainedWithTheView_AndListedOnlyForAuthorizedAccounts()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+            var time = new FixedTimeProvider(now);
+            var (service, services) = CreateService(root, new AccountStatePortfolioAdapter(now.AddMinutes(-1)),
+                new SequencedCashActivityAdapter("alpaca"), includeSecurityLookup: false, timeProvider: time);
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+            var visible = Guid.NewGuid();
+            var hidden = Guid.NewGuid();
+            foreach (var (id, external) in new[] { (visible, "PA-VISIBLE"), (hidden, "PA-HIDDEN") })
+            {
+                await accounts.CreateAccountAsync(new CreateAccountRequest(id, AccountTypeDto.Brokerage,
+                    external, "Test brokerage", "USD", now.AddDays(-1), "tests"));
+                await service.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", external, "tests"));
+            }
+
+            var view = await service.GetViewAsync(visible);
+            var listed = await service.GetReportedAccountStatesAsync(
+                (candidates, _) => Task.FromResult<IReadOnlySet<Guid>>(candidates.Where(id => id == visible).ToHashSet()));
+            var none = await service.GetReportedAccountStatesAsync(
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()));
+
+            var state = view!.AccountState!;
+            state.ExternalAccountId.Should().Be("PA-VISIBLE");
+            state.ReportedAt.Should().Be(now.AddMinutes(-1));
+            state.Status.Should().Be("active");
+            state.MarginRegime.Should().Be("RegulationT");
+            state.ShortingEnabled.Should().BeFalse("the broker said short selling is not enabled");
+            state.TradingBlocked.Should().BeFalse();
+            state.OptionsTradingLevel.Should().Be(1);
+            state.Restrictions.Should().Equal("pattern_day_trader");
+            state.Cash.Should().Be(-12_500m);
+            state.BuyingPower.Should().Be(400_000m);
+            state.MarginDebit.Should().Be(12_500m, "the debit cash balance is what is borrowed; buying power is not");
+            listed.Should().ContainSingle().Which.Should().BeEquivalentTo(state);
+            none.Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // A failed read keeps the last good balance; the broker's account statement stays with it, dated
+    // by when the broker was actually read, so the two never disagree.
+    [Fact]
+    public async Task ReportedAccountState_AfterAFailedPortfolioRead_IsCarriedWithTheBalanceItBelongsTo()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+            var time = new FixedTimeProvider(now);
+            var adapter = new AccountStatePortfolioAdapter(now.AddMinutes(-1));
+            var (service, services) = CreateService(root, adapter, new SequencedCashActivityAdapter("alpaca"),
+                includeSecurityLookup: false, timeProvider: time);
+            await using var provider = services;
+            var accountId = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
+                accountId, AccountTypeDto.Brokerage, "PA-1", "Test brokerage", "USD", now.AddDays(-1), "tests"));
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-1", "tests");
+            await service.RunSyncAsync(accountId, request);
+
+            time.UtcNow = now.AddHours(2);
+            adapter.Fail = true;
+            await service.RunSyncAsync(accountId, request);
+            var view = await service.GetViewAsync(accountId);
+            var state = await service.GetReportedAccountStateAsync(accountId);
+
+            view!.Balance!.Cash.Should().Be(-12_500m, "the last good balance is carried forward");
+            state.Should().NotBeNull();
+            state!.ReportedAt.Should().Be(now.AddMinutes(-1), "the broker was last read before the failure");
+            state.MarginDebit.Should().Be(12_500m);
+            state.Cash.Should().Be(view.Balance.Cash);
+
+            var household = await service.GetHouseholdAsync("alpaca",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { accountId }));
+            var cash = household.Accounts.Single().CashValue!;
+            cash.Availability.Should().Be(WorkstationFinancialAvailability.Stale);
+            cash.ExactValue.Should().Be("-12500");
+            cash.ObservedAtUtc.Should().Be(now.AddMinutes(-1));
+            household.CurrencyTotals.Single().CashValue!.Availability.Should().Be(WorkstationFinancialAvailability.Stale);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Household_RelinkSameProviderAccount_DropsPreviousConnectionEvenIfNextSyncFails()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+            var time = new FixedTimeProvider(now);
+            var adapter = new AccountStatePortfolioAdapter(now);
+            var (service, services) = CreateService(root, adapter, new SequencedCashActivityAdapter("alpaca"),
+                includeSecurityLookup: false, timeProvider: time);
+            await using var provider = services;
+            var id = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
+                id, AccountTypeDto.Brokerage, "PA-1", "Test brokerage", "USD", now.AddDays(-1), "tests"));
+            var link = new BrokerageAccountLinkRequestDto("alpaca", "PA-1", ConnectionId: "first");
+            await service.LinkAccountAsync(id, link);
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-1", "tests");
+            await service.RunSyncAsync(id, request);
+            (await service.GetReportedAccountStateAsync(id))!.ConnectionId.Should().Be("first");
+            (await Read()).Accounts.Single().CashValue!.ExactValue.Should().Be("-12500");
+
+            time.UtcNow = now.AddMinutes(1);
+            await service.LinkAccountAsync(id, link with { ConnectionId = "second" });
+            (await Read()).Accounts.Should().BeEmpty();
+            (await service.GetStatusAsync(id)).LastSuccessfulSyncAt.Should().BeNull();
+            (await service.GetActivityForActiveLinkAsync(id)).Should().BeNull();
+            (await service.GetReportedAccountStateAsync(id)).Should().BeNull();
+
+            adapter.Fail = true;
+            await service.RunSyncAsync(id, request);
+            var current = await Read();
+            current.Accounts.Single().Cash.Should().BeNull("a failed read must not inherit the old connection's cash");
+            current.Accounts.Single().CashValue!.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+            current.CurrencyTotals.Should().BeEmpty();
+
+            adapter.Fail = false;
+            await service.RunSyncAsync(id, request with { ExternalAccountId = "PA-DIFFERENT" });
+            (await service.GetViewAsync(id))!.Link.ConnectionId.Should().BeNull();
+            (await Read()).Accounts.Should().BeEmpty();
+
+            Task<BrokerageHouseholdPortfolioDto> Read() => service.GetHouseholdAsync("alpaca",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { id }));
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(-60, 0, WorkstationFinancialAvailability.Stale)]
+    [InlineData(0, -60, WorkstationFinancialAvailability.Stale)]
+    [InlineData(0, -60, WorkstationFinancialAvailability.Stale, false)]
+    [InlineData(10, 0, WorkstationFinancialAvailability.Unavailable)]
+    public async Task Household_RecentSyncDoesNotRefreshOldOrInvalidBalanceObservation(
+        int sourceOffsetMinutes, int snapshotOffsetMinutes, WorkstationFinancialAvailability expected, bool scoped = true)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+            var source = now.AddMinutes(sourceOffsetMinutes);
+            var (service, services) = CreateService(root, new AccountStatePortfolioAdapter(source, now.AddMinutes(snapshotOffsetMinutes)),
+                new SequencedCashActivityAdapter("alpaca"), includeSecurityLookup: false, timeProvider: new FixedTimeProvider(now));
+            await using var provider = services;
+            var id = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
+                id, AccountTypeDto.Brokerage, "PA-1", "Test brokerage", "USD", now.AddDays(-1), "tests"));
+            await service.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-1", "tests"),
+                passportTenantId: scoped ? "tenant" : null, passportCompanyId: scoped ? "company" : null);
+
+            var household = await service.GetHouseholdAsync("alpaca",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { id }),
+                passportTenantId: "tenant", passportCompanyId: "company");
+            var cash = household.Accounts.Single().CashValue!;
+            cash.Availability.Should().Be(expected);
+            cash.ExactValue.Should().Be(expected == WorkstationFinancialAvailability.Stale ? "-12500" : null);
+            household.CurrencyTotals.Single().CashValue!.Availability.Should().Be(expected);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task Household_RobinhoodRetainedZerosDoNotProvePositionFieldsWereReported()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var (service, services) = CreateService(root,
+                new FixedPortfolioAdapter("robinhood", complete: true, unrealizedPnl: 0m, averagePrice: 0m),
+                new SequencedCashActivityAdapter("robinhood"), includeSecurityLookup: false);
+            await using var provider = services;
+            var id = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
+                id, AccountTypeDto.Brokerage, "RH-1", "Test brokerage", "USD", DateTimeOffset.UtcNow.AddDays(-1), "tests"));
+            await service.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("robinhood", "RH-1", "tests"),
+                passportTenantId: "tenant", passportCompanyId: "company");
+            var household = await service.GetHouseholdAsync("robinhood",
+                (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { id }),
+                passportTenantId: "tenant", passportCompanyId: "company");
+            var position = household.Positions.Single();
+            position.QuantityValue!.ExactValue.Should().Be("100");
+            position.AverageEntryPriceValue!.ExactValue.Should().BeNull();
+            position.UnrealizedPnlValue!.ExactValue.Should().BeNull();
+            foreach (var field in new[] { "average-price", "unrealized-pnl" })
+            {
+                var reference = position.AmountPassports![field];
+                reference.Origin.Should().Be("unavailable");
+                reference.IsZero.Should().BeFalse();
+                (await service.GetPositionPassportAsync(reference.Identity, CancellationToken.None))!.ExactValue.Should().BeNull();
+            }
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task ReportedAccountState_ForAnAccountNeverSynced_IsNoObservation()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var (service, services) = CreateService(root, new AccountStatePortfolioAdapter(DateTimeOffset.UtcNow),
+                new SequencedCashActivityAdapter("alpaca"), includeSecurityLookup: false);
+            await using var provider = services;
+
+            (await service.GetReportedAccountStateAsync(Guid.NewGuid())).Should().BeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class AccountStatePortfolioAdapter(DateTimeOffset asOf, DateTimeOffset? retrievedAt = null) : IBrokeragePortfolioSync
+    {
+        public string ProviderId => "alpaca";
+        public bool Fail { get; set; }
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Fail ? Task.FromException<BrokeragePortfolioSnapshotDto>(new InvalidOperationException("Broker unavailable.")) : Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                BuildExternalAccount(ProviderId, externalAccountId),
+                new BrokerageBalanceSnapshotDto(-12_500m, 250_000m, 400_000m, "USD", MarginBalance: 12_500m),
+                [],
+                retrievedAt ?? asOf,
+                AccountSnapshot: new BrokerageAccountSnapshotDto(ProviderId, externalAccountId, asOf, "USD", "active",
+                    BrokerageMarginRegime.RegulationT, Cash: -12_500m, Equity: 250_000m, BuyingPower: 400_000m,
+                    MaintenanceMargin: 60_000m, MarginLoan: 12_500m, TradingBlocked: false, ShortingEnabled: false,
+                    OptionsApprovedLevel: 2, OptionsTradingLevel: 1, Restrictions: ["pattern_day_trader"]),
+                IsComplete: true));
+    }
+
     private static (BrokeragePortfolioSyncService Service, ServiceProvider Provider) CreateService(
         string root,
         IBrokeragePortfolioSync portfolioAdapter,
@@ -1447,7 +2267,36 @@ public sealed class BrokeragePortfolioSyncServiceTests
         }
     }
 
-    private sealed class FixedPortfolioAdapter(string providerId, DateTimeOffset? retrievedAt = null) : IBrokeragePortfolioSync
+    private sealed class AccruedPortfolioAdapter(string providerId, decimal? accruedInterest, string? positionCurrency) : IBrokeragePortfolioSync
+    {
+        public string ProviderId { get; } = providerId;
+        public decimal? AccruedInterest { get; set; } = accruedInterest;
+        public string? PositionCurrency { get; } = positionCurrency;
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                BuildExternalAccount(ProviderId, externalAccountId),
+                new BrokerageBalanceSnapshotDto(50_000m, 125_000m, 95_000m, "USD"),
+                [
+                    new BrokeragePositionSnapshotDto("AAPL", 100_000m, 99m, 101m, 18_750m, 750m, "bond", Currency: PositionCurrency)
+                    {
+                        AccruedInterest = AccruedInterest,
+                        ValuationBasis = BrokeragePositionValuationBasis.CostDerived
+                    },
+                    new BrokeragePositionSnapshotDto("MSFT", -100m, 105m, 100m, -10_000m, 500m, "equity", Currency: "USD")
+                    {
+                        AccruedInterest = 0m,
+                        ValuationBasis = BrokeragePositionValuationBasis.ProviderReported
+                    }
+                ],
+                DateTimeOffset.UtcNow));
+        }
+    }
+
+    private sealed class FixedPortfolioAdapter(
+        string providerId, DateTimeOffset? retrievedAt = null, bool complete = false, decimal unrealizedPnl = 750m, decimal averagePrice = 180m) : IBrokeragePortfolioSync
     {
         public string ProviderId { get; } = providerId;
 
@@ -1469,22 +2318,43 @@ public sealed class BrokeragePortfolioSyncServiceTests
                     new BrokeragePositionSnapshotDto(
                         "AAPL",
                         100m,
-                        180m,
+                        averagePrice,
                         187.50m,
                         18750m,
-                        750m,
+                        unrealizedPnl,
                         "equity",
                         Description: "Apple Inc.",
                         PositionId: "pos-aapl",
                         Currency: "USD")
+                    {
+                        ValuationBasis = BrokeragePositionValuationBasis.ProviderReported
+                    }
                 ],
-                retrievedAt ?? DateTimeOffset.UtcNow));
+                retrievedAt ?? DateTimeOffset.UtcNow, IsComplete: complete));
         }
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => utcNow;
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
+        public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
+
+    private sealed class PassportPortfolioAdapter(TimeProvider time) : IBrokeragePortfolioSync
+    {
+        public string ProviderId => "alpaca";
+        public decimal MarketValue { get; set; } = 18750.125m;
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                BuildExternalAccount(ProviderId, externalAccountId),
+                new BrokerageBalanceSnapshotDto(50_000m, 125_000m, 95_000m, "USD"),
+                [new BrokeragePositionSnapshotDto("AAPL", 100m, 0m, 190m, MarketValue, 0m,
+                    "equity", PositionId: "pos-aapl")
+                {
+                    ValuationBasis = BrokeragePositionValuationBasis.ProviderReported
+                }],
+                time.GetUtcNow(), IsComplete: false, CompletenessIssues: ["Average entry price is unavailable."]));
     }
 
     private sealed class MismatchedPortfolioAdapter(string providerId, string mismatch) : IBrokeragePortfolioSync
@@ -1521,8 +2391,39 @@ public sealed class BrokeragePortfolioSyncServiceTests
         }
     }
 
+    private sealed class SequencedCashActivityAdapter(string providerId) : IBrokerageActivitySync
+    {
+        public string ProviderId { get; } = providerId;
+
+        public IReadOnlyList<string> CashTransactionIds { get; set; } = [];
+
+        public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
+            string externalAccountId,
+            DateTimeOffset? since = null,
+            CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(new BrokerageActivitySnapshotDto(
+                ProviderId,
+                externalAccountId,
+                DateTimeOffset.UtcNow,
+                [],
+                [],
+                CashTransactionIds
+                    .Select(static id => new BrokerageCashTransactionDto(
+                        id,
+                        "DIV",
+                        12m,
+                        "USD",
+                        ActivityEconomicTime.AddHours(-1),
+                        "AAPL"))
+                    .ToArray()));
+        }
+    }
+
     private sealed class FixedActivityAdapter(string providerId) : IBrokerageActivitySync
     {
+        private readonly DateTimeOffset _sourceTime = ActivityEconomicTime;
         public string ProviderId { get; } = providerId;
 
         public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
@@ -1547,7 +2448,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
                         0m,
                         185m,
                         null,
-                        DateTimeOffset.UtcNow.AddMinutes(-8))
+                        _sourceTime.AddMinutes(-8))
                 ],
                 [
                     new BrokerageFillSnapshotDto(
@@ -1557,7 +2458,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
                         OrderSide.Buy,
                         10m,
                         184.25m,
-                        DateTimeOffset.UtcNow.AddMinutes(-12),
+                        _sourceTime.AddMinutes(-12),
                         "XNAS",
                         0m,
                         125m)
@@ -1568,7 +2469,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
                         "DIV",
                         42.50m,
                         "USD",
-                        DateTimeOffset.UtcNow.AddDays(-1),
+                        _sourceTime.AddDays(-1),
                         "AAPL",
                         "Dividend")
                 ],
@@ -1578,8 +2479,8 @@ public sealed class BrokeragePortfolioSyncServiceTests
                         "corp-div-aapl",
                         "Dividend",
                         "AAPL",
-                        DateOnly.FromDateTime(DateTime.UtcNow.Date),
-                        DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-2)),
+                        DateOnly.FromDateTime(_sourceTime.UtcDateTime.Date),
+                        DateOnly.FromDateTime(_sourceTime.UtcDateTime.Date.AddDays(-2)),
                         Amount: 0.24m,
                         Currency: "USD",
                         Description: "AAPL dividend")

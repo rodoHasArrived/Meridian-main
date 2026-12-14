@@ -1,4 +1,5 @@
 <Page x:Class="Meridian.Wpf.Views.DataQualityPage"
+        FontFamily="{DynamicResource MeridianBodyFontFamily}"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -51,13 +52,11 @@
                     </Border>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Data Quality"
+                        <!-- The shell header already names the page; this strip says what it covers. -->
+                        <TextBlock Text="Scores, alerts, and trend posture"
                                    FontSize="13"
                                    FontWeight="SemiBold"
-                                   Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                        <TextBlock Text="Scores, alerts, and trend posture"
-                                   FontSize="11"
-                                   Foreground="{StaticResource ConsoleTextMutedBrush}"
+                                   Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
 
@@ -208,7 +207,7 @@
                         <TextBlock Text="Last Analysis" Style="{StaticResource CardHeaderStyle}" />
                         <StackPanel Margin="0,12,0,0">
                             <TextBlock x:Name="LastCheckTimeText" Text="{Binding LastCheckTimeText}" FontWeight="Bold" FontSize="16" />
-                            <TextBlock Text="Last quality check completed" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                            <TextBlock Text="Last quality check completed" Foreground="{StaticResource ConsoleTextSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Margin="0,12,0,0">
                             <TextBlock Text="Next scheduled check:" Foreground="{StaticResource ConsoleTextMutedBrush}" />
@@ -565,7 +564,7 @@
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock x:Name="DrilldownScoreText" Text="{Binding DrilldownScoreText}" FontSize="26" FontWeight="Bold"
                                            Foreground="{Binding DrilldownScoreBrush}" HorizontalAlignment="Center"
-                                           FontFamily="Consolas" />
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" />
                                 <TextBlock Text="QUALITY SCORE" Foreground="{StaticResource ConsoleTextMutedBrush}"
                                            FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
@@ -577,7 +576,7 @@
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock x:Name="DrilldownCompletenessText" Text="{Binding DrilldownCompletenessText}" FontSize="26" FontWeight="Bold"
                                            Foreground="{StaticResource InfoColorBrush}" HorizontalAlignment="Center"
-                                           FontFamily="Consolas" />
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" />
                                 <TextBlock Text="STORED COMPLETENESS" Foreground="{StaticResource ConsoleTextMutedBrush}"
                                            FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
@@ -589,7 +588,7 @@
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock x:Name="DrilldownGapsText" Text="{Binding DrilldownGapsText}" FontSize="26" FontWeight="Bold"
                                            Foreground="{StaticResource WarningColorBrush}" HorizontalAlignment="Center"
-                                           FontFamily="Consolas" />
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" />
                                 <TextBlock Text="GAPS" Foreground="{StaticResource ConsoleTextMutedBrush}"
                                            FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
@@ -601,7 +600,7 @@
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock x:Name="DrilldownErrorsText" Text="{Binding DrilldownErrorsText}" FontSize="26" FontWeight="Bold"
                                            Foreground="{StaticResource ErrorColorBrush}" HorizontalAlignment="Center"
-                                           FontFamily="Consolas" />
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" />
                                 <TextBlock Text="ANOMALIES" Foreground="{StaticResource ConsoleTextMutedBrush}"
                                            FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
@@ -613,7 +612,7 @@
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock x:Name="DrilldownLatencyText" Text="{Binding DrilldownLatencyText}" FontSize="26" FontWeight="Bold"
                                            Foreground="{StaticResource InfoColorBrush}" HorizontalAlignment="Center"
-                                           FontFamily="Consolas" />
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" />
                                 <TextBlock Text="STREAMING SCORE" Foreground="{StaticResource ConsoleTextMutedBrush}"
                                            FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
@@ -744,7 +743,7 @@
                                         </Grid.ColumnDefinitions>
 
                                         <TextBlock Grid.Column="0" Text="{Binding Symbol}" FontWeight="SemiBold"
-                                                   FontFamily="Consolas"
+                                                   FontFamily="{DynamicResource MeridianDataFontFamily}"
                                                    Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                                    VerticalAlignment="Center"/>
 

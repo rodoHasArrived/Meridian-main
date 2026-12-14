@@ -18,7 +18,7 @@ class PrepareDk1OperatorSignoffTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             output_path = Path(temp_dir) / "dk1-operator-signoff.json"
 
             subprocess.run(
@@ -57,7 +57,7 @@ class PrepareDk1OperatorSignoffTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             signoff_path = Path(temp_dir) / "dk1-operator-signoff.json"
             signoff_path.write_text(json.dumps(_build_signed_signoff()), encoding="utf-8")
 
@@ -93,7 +93,7 @@ class PrepareDk1OperatorSignoffTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             signoff_path = Path(temp_dir) / "dk1-operator-signoff.json"
             payload = _build_signed_signoff()
             payload["approvals"] = payload["approvals"][:2]
@@ -127,11 +127,14 @@ class PrepareDk1OperatorSignoffTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             temp_path = Path(temp_dir)
             output_path = temp_path / "dk1-operator-signoff.json"
             packet_path = temp_path / "dk1-pilot-parity-packet.json"
-            packet_path.write_text(json.dumps(_build_ready_packet()), encoding="utf-8")
+            packet = _build_ready_packet()
+            generated_at = "2026-04-26T17:00:00.1234567+00:00"
+            packet["generatedAtUtc"] = generated_at
+            packet_path.write_text(json.dumps(packet), encoding="utf-8")
 
             subprocess.run(
                 [
@@ -152,6 +155,7 @@ class PrepareDk1OperatorSignoffTests(unittest.TestCase):
             )
 
             payload = json.loads(output_path.read_text(encoding="utf-8-sig"))
+            self.assertEqual(generated_at, payload["packetReview"]["generatedAtUtc"])
             self.assertEqual("ready-for-operator-review", payload["packetReview"]["status"])
             self.assertTrue(payload["packetReview"]["validForOperatorReview"])
             self.assertEqual(4, payload["packetReview"]["readySampleCount"])
@@ -192,7 +196,7 @@ class PrepareDk1OperatorSignoffTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             temp_path = Path(temp_dir)
             output_path = temp_path / "dk1-operator-signoff.json"
             reviewed_packet_path = temp_path / "reviewed-packet.json"
@@ -256,7 +260,7 @@ class PrepareDk1OperatorSignoffTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             temp_path = Path(temp_dir)
             output_path = temp_path / "dk1-operator-signoff.json"
             packet_path = temp_path / "dk1-pilot-parity-packet.json"

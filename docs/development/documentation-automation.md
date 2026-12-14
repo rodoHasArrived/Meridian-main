@@ -66,27 +66,14 @@ Run the relevant documentation script locally and review the diff before committ
 `documentation.yml` workflow verifies the same tracked refresh path in CI, but local runs are still
 the best place to inspect generated changes before they reach a pull request.
 
-## README Tree Sync
+## Repository Tree
 
-The repository uses the GitHub Marketplace action [`RavelloH/readme-tree`](https://github.com/RavelloH/readme-tree) to keep embedded repository trees current in contributor-facing and AI-facing markdown files.
-
-### Managed Markdown Files
-
-- `README.md`
-- `docs/ai/README.md`
-- `docs/ai/claude/CLAUDE.structure.md`
-
-### Marker Format
-
-Add the following markers anywhere a generated tree should appear:
-
-```md
-<!-- readme-tree start -->
-<!-- readme-tree end -->
-```
-
-When the tree sync tool is run, it refreshes the content between those markers. Review generated
-changes before committing them.
+The full repository tree is generated into `docs/generated/repository-structure.md` by the maintained
+documentation generation (`make gen-structure` or `run-maintained-generation.py --docs-only`). It is a
+CI-built output listed in `delivery.ci_files`, not a committed file: every pull request that added or
+removed a file used to change it, so it conflicted with every other open pull request. No
+workflow runs the retired `RavelloH/readme-tree` action; the `<!-- readme-tree -->` markers left in
+`README.md` only wrap a pointer to the generated tree and must not be used to embed a second copy.
 
 ## Manual Dispatch Options
 
@@ -176,8 +163,16 @@ Generates a documentation health score and metrics dashboard.
 ```bash
 python3 build/scripts/docs/generate-health-dashboard.py \
   --output docs/status/doc-health-dashboard.md \
-  --json-output docs-health.json
+  --json-output docs-health.json \
+  --volatile-json-output artifacts/docs/doc-health-line-metrics.json
 ```
+
+The tracked JSON and Markdown omit line counts, which change on every Markdown edit. This keeps
+unrelated Markdown PRs from conflicting on the dashboard. The tracked JSON adds a
+`signal_digest`, so concurrent changes to the tracked signals still conflict. The untracked
+`--volatile-json-output` payload keeps `total_lines`, `average_lines` and per-file `line_count`.
+The core profile writes it under `artifacts/docs/`, which the Documentation Automation workflow
+uploads as evidence.
 
 #### `repair-links.py`
 
@@ -240,6 +235,85 @@ Measures documentation coverage of public APIs, providers, and configuration.
 ```bash
 python3 build/scripts/docs/generate-coverage.py --output docs/status/coverage-report.md
 ```
+
+Its "API Endpoints" figure counts literal routes only. Routes mapped through `UiApiRoutes`
+constants are not in that denominator, so a 100% grade does not mean every route is documented;
+`check-api-reference-routes.py` below reports the wider count.
+
+#### `check-api-reference-routes.py`
+
+Ratchet for `docs/reference/api-reference.md`. It resolves routes mapped through `UiApiRoutes`
+constants and literal `/api/...` routes, and fails when a route recorded in
+`build/scripts/docs/api-reference-route-baseline.json` is still mapped in source but no longer
+named in the reference. That is how a merge that drops another change's hand-written section shows
+up. New undocumented routes are reported, not failed. After documenting routes, record them:
+
+```bash
+python3 build/scripts/docs/check-api-reference-routes.py
+python3 build/scripts/docs/check-api-reference-routes.py --update-baseline
+```
+
+#### `check-migration-doc-references.py`
+
+Fails when authored Markdown names a `V_<set>_NNN__slug.sql` migration that is neither on disk
+nor pending in `database/migration-reservations.json`, which catches blueprints whose planned
+ordinal has since shipped as a different script. Use a placeholder such as
+`V_ledger_<next>__slug.sql` in designs, or mark a deliberate historical mention with
+`<!-- migration-ref: historical -->` on the same line.
+
+```bash
+python3 build/scripts/docs/check-migration-doc-references.py
+```
+
+#### `check-doc-path-references.py`
+
+Ratchet for backticked repository paths (`src/...`, `tests/...`, `build/...`, `docs/...` and the
+other top-level folders) in the canonical lanes: the root and docs READMEs, `HELP.md`, the
+Engineering README, and `docs/reference`, `docs/operators`, `docs/architecture`, `docs/start`,
+`docs/development`, `docs/testing`, `docs/security` and `docs/domain`. Evidence folders, dated plans,
+reviews and blueprints are out of scope because they describe the tree at their date or files that
+do not exist yet. A path passes when it exists, when Git ignores it (build output, local
+configuration), or when `build/scripts/maintained-generation-outputs.json` delivers it as a CI file
+or tree. Tokens with `*`, `{` or `<` are treated as placeholders and skipped. Intentional absences,
+such as the legacy-path routing tables in the Operators and Reference indexes, are recorded in
+`build/scripts/docs/doc-path-reference-baseline.json`; any other missing path fails. It checks that
+a path exists, not that the text around it is still true. `check-guide-references.py` performs the same existence
+check, without a baseline, for two guides only and also checks their host options.
+
+```bash
+python3 build/scripts/docs/check-doc-path-references.py
+python3 build/scripts/docs/check-doc-path-references.py --update-baseline
+```
+
+#### `check-doc-route-citations.py`
+
+Ratchet for HTTP routes (`/api/...`) cited in the same canonical lanes plus `docs/ai/claude`. A
+citation passes when it matches a route mapped in `src/`, resolved from literal `Map*` calls,
+`MapGroup` prefixes (through `render-endpoint-reference.py`), `UiApiRoutes` constants and local
+route constants, including `+ "/suffix"` concatenations. A `{name}` segment on either side matches
+any segment, so a concrete example such as `/api/providers/alpaca/verify` resolves. A literal
+leading run of a mapped route, such as the `/api/workstation/reporting` family, also passes.
+Tokens with `*`, `<`, `...` or `…` are skipped. Intentional misses, such as a dated changelog entry
+naming a renamed route, are recorded in `build/scripts/docs/doc-route-citation-baseline.json`.
+
+A citation that names its method is also method-checked. Two forms are read: inline
+`POST /api/...` and a table row whose only method cell sits beside exactly one route. The method
+must be one that `src/` maps for that path. The check compares methods only where every mapping
+of the path has a resolvable verb: literal `Map<Verb>` calls, `Map<Verb>(UiApiRoutes.X)` calls and
+`MapGroup` declarations. A path that is also reached through a local route constant, a constant
+used outside a `Map<Verb>` call, or a non-verb helper such as `MapContractualCashFlowRuns` is not
+method-checked. A cited `{parameter}` matches only a mapped parameter, so a method mapped on a
+literal sibling path cannot vouch for it. Intentional method mismatches go under
+`intentionalMethodCitations` in the same baseline file. The check proves that a mapping exists for
+the path and the named method. It does not prove the permission or the described behavior.
+
+```bash
+python3 build/scripts/docs/check-doc-route-citations.py
+python3 build/scripts/docs/check-doc-route-citations.py --update-baseline
+```
+
+These checks, and `check-cli-flag-docs.py`, run in the `quick`, `core` and `full` profiles of
+`run-docs-automation.py`.
 
 #### `generate-changelog.py`
 
@@ -374,17 +448,17 @@ The dashboard generators (`generate-health-dashboard.py` and `generate-metrics-d
 
 ## Status Dashboard Evidence Surfaces
 
-Use the dashboards below as the canonical generated status surfaces for readiness evidence triage. Each dashboard includes both a Markdown operator view (`.md`) and machine-readable sidecar (`.json`) path so automation and human review stay aligned.
+Use the surfaces below for readiness evidence triage. Generated dashboards write a Markdown view (`.md`) rendered from a machine-readable sidecar (`.json`). Three former dashboards (provider validation, kernel readiness, contract compatibility) are now compatibility redirects under `docs/status/` that point to hand-maintained references; they have no JSON sidecar. Most `docs/status/*` outputs are CI-delivered (listed under `delivery.ci_files` in `build/scripts/maintained-generation-outputs.json`) or Git-ignored, so they exist only after a local run.
 
 ### Dashboard Catalog
 
 | Dashboard | Purpose | Required evidence inputs | Outputs |
 | --- | --- | --- | --- |
 | **Docs automation run summary** | Consolidated pass/fail view across all selected docs scripts, plus per-script duration and failure details. | `run-docs-automation.py` execution metadata for selected profile/scripts; downstream script result files produced during the run. | `docs/status/docs-automation-summary.md` and `docs/status/docs-automation-summary.json` |
-| **Wave 1 provider validation status** | Tracks provider gate posture (Alpaca/Robinhood/Yahoo), checkpoint reliability, and DK1 packet readiness handoff. | `artifacts/provider-validation/_automation/<yyyy-mm-dd>/wave1-validation-summary.json`; `artifacts/provider-validation/_automation/<yyyy-mm-dd>/dk1-pilot-parity-packet.json`; optional signed `dk1-operator-signoff.json` packet binding. | `docs/status/provider-validation-matrix.md` and `docs/status/provider-validation-matrix.json` |
-| **Replay verification readiness** | Confirms active paper-session replay verification freshness used by trading readiness claims. | Execution replay verification outputs (for example `GET /api/execution/sessions/{sessionId}/replay` evidence captures and execution-audit artifacts referenced by readiness workflows). | `docs/status/kernel-readiness-dashboard.md` and `docs/status/kernel-readiness-dashboard.json` |
+| **Wave 1 provider validation status** | Tracks provider gate posture (Alpaca/Robinhood/Yahoo), checkpoint reliability, and DK1 packet readiness handoff. | `artifacts/provider-validation/_automation/<yyyy-mm-dd>/wave1-validation-summary.json`; `artifacts/provider-validation/_automation/<yyyy-mm-dd>/dk1-pilot-parity-packet.json`; optional signed `dk1-operator-signoff.json` packet binding. | [Provider validation matrix](../reference/provider-validation-matrix.md) (hand-maintained reference). The pilot and governance readiness dashboards read the reference matrix. Review dated packets separately for operator sign-off. |
+| **Replay verification readiness** | Confirms active paper-session replay verification freshness used by trading readiness claims. | Execution replay verification outputs (for example `GET /api/execution/sessions/{sessionId}/replay` evidence captures and execution-audit artifacts referenced by readiness workflows). | `docs/status/program-state-summary.md` and `.json` (CI-delivered; `scripts/generate_program_state_summary.py`). `docs/status/kernel-readiness-dashboard.md` is a compatibility redirect with no JSON sidecar. |
 | **Reconciliation and operator inbox state** | Summarizes unresolved/open/in-review reconciliation cases and account-scoped operator work-item routing. | Reconciliation case state exports plus workstation operator inbox/readiness evidence (`/api/workstation/operator/inbox`, `/api/workstation/trading/readiness`). | `docs/status/program-state-summary.md` and `docs/status/program-state-summary.json` |
-| **Report-pack and contract compatibility posture** | Governs report-pack and contract drift risk before releases, including compatibility/deprecation checks. | Report-pack generation/validation outputs; contract checks (for example `scripts/check_contract_compatibility_gate.py` outputs and generated contract review packet artifacts). | `docs/status/contract-compatibility-matrix.md` and `docs/status/contract-compatibility-matrix.json` |
+| **Report-pack and contract compatibility posture** | Governs report-pack and contract drift risk before releases, including compatibility/deprecation checks. | Report-pack generation/validation outputs; contract checks (for example `scripts/check_contract_compatibility_gate.py` outputs and generated contract review packet artifacts). | [Contract compatibility matrix](../reference/contract-compatibility-matrix.md) (hand-maintained reference) plus `scripts/check_contract_compatibility_gate.py` output. The gate and packet generator use the reference matrix by default. Pass the same `--matrix-doc` override to both when reviewing a custom tracked matrix. |
 
 ### Required Evidence References Per Dashboard
 
@@ -415,7 +489,7 @@ Use the dashboards below as the canonical generated status surfaces for readines
 - Treat dated evidence as **stale** when it predates the latest related workflow run, packet, or replay audit.
 - For stale evidence, rerun the narrowest supporting workflow first (provider validation, replay verification, reconciliation export, or contract check) and then regenerate docs automation summaries.
 - Do not claim readiness from a dashboard whose `.md` and `.json` sidecars disagree; rerun automation and resolve drift before sign-off.
-- The CI dashboard-delta gate only fails on new severe blocker or contract-drift counts when the previous dashboard baseline is readable; if the push baseline is unavailable, the run records that gap and skips the severe-regression failure instead of comparing against an all-zero baseline.
+- The CI dashboard-delta gate in `documentation.yml` fails when the documentation `health_score` in `docs/status/doc-health-dashboard.json` drops by more than 10 points from the `HEAD~1` dashboard. It also fails when the regenerated dashboard has no numeric `health_score`, so a renamed key cannot silently disable it. If the baseline is missing or has no readable score, the run records that gap in `artifacts/docs/dashboard-delta.json` and skips the severe-regression failure instead of comparing against an all-zero baseline.
 - When a dashboard remains blocked after rerun, escalate with the failing command, artifact path, and owning lane in the summary report.
 
 ### Artifact Generation Commands (Full + Targeted)
@@ -457,15 +531,15 @@ Documentation rules are defined in `build/rules/doc-rules.yaml`. See [Adding Cus
 | `docs/generated/project-context.md` | DocGenerator (C#) | Key interfaces and services |
 | `docs/status/TODO.md` | scan-todos.py | TODO tracking |
 | `docs/status/todo-scan-results.json` | scan-todos.py | Machine-readable TODO scan results used for auto issue creation |
-| `docs/status/todo-issue-creation-summary.json` | create-todo-issues.py | Machine-readable issue creation summary with status counts and issue numbers |
+| `docs/status/todo-issue-creation-summary.json` | create-todo-issues.py | Machine-readable issue creation summary with status counts and issue numbers. Written only by `--auto-create-todos` runs; not committed |
 | `docs/status/doc-health-dashboard.md` | generate-health-dashboard.py | Health metrics rendered from canonical JSON |
-| `docs/status/doc-health-dashboard.json` | generate-health-dashboard.py | Canonical health dashboard payload |
+| `docs/status/doc-health-dashboard.json` | generate-health-dashboard.py | Canonical, merge-stable health dashboard payload (no line counts; see `--volatile-json-output`) |
 | `docs/status/wpf-screen-development-tracker.md` | npm run generate-wpf-screen-tracker | WPF screen Gantt chart and automated per-screen TODO checklist |
 | `docs/status/wpf-screen-development-tracker.json` | npm run generate-wpf-screen-tracker | Machine-readable WPF screen tracker payload |
 | `docs/status/link-repair-report.md` | repair-links.py | Broken link report |
 | `docs/status/example-validation.md` | validate-examples.py | Code example validation |
-| `docs/status/metrics-dashboard.md` | generate-metrics-dashboard.py | Build/test metrics rendered from canonical JSON |
-| `docs/status/metrics-dashboard.json` | generate-metrics-dashboard.py | Canonical metrics dashboard payload |
+| `docs/status/metrics-dashboard.md` | generate-metrics-dashboard.py | Build/test metrics rendered from canonical JSON. `full` profile only; fails without a local `TestResults/` directory; not committed |
+| `docs/status/metrics-dashboard.json` | generate-metrics-dashboard.py | Canonical metrics dashboard payload (same conditions as the Markdown view) |
 | `docs/status/ai-inventory-report.md` | check-ai-inventory.py | AI assistant asset catalog drift report |
 | `docs/status/ai-inventory-report.json` | check-ai-inventory.py | Machine-readable AI inventory and drift findings |
 | `docs/status/ai-handoff-checklist-report.json` | check-ai-handoff.py / `check-ai-handoff-strict` | Machine-readable handoff discoverability and schema checks |
@@ -482,7 +556,7 @@ All generated files include an "auto-generated" notice and should not be edited 
 
 ## Canonical Workflow Inventory Source Of Truth
 
-Use `docs/generated/workflows-overview.md` as the authoritative GitHub Actions inventory. It is generated from `.github/workflows/*.yml` and `.github/workflows/*.yaml` files on disk. Do not hard-code explicit numeric workflow totals in docs under `README.md`, `archive/docs/developer/`, or `docs/development/`.
+Use `docs/generated/workflows-overview.md` as the authoritative GitHub Actions inventory. It is generated from `.github/workflows/*.yml` and `.github/workflows/*.yaml` files on disk. Do not hard-code explicit numeric workflow totals in docs under `README.md` or `docs/development/`.
 
 Workflow command governance uses separate generated artifacts:
 

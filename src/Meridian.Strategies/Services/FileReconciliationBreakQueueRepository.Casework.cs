@@ -159,8 +159,65 @@ public static class StatementCaseworkHandoffObligation
     }
 }
 
-public sealed partial class FileReconciliationBreakQueueRepository
+public partial class ReconciliationBreakQueueRepository
 {
+    /// <summary>
+    /// Availability to open a decision form. Required form inputs are validated on submission;
+    /// lifecycle, human-origin and immutable-state restrictions use the mutation validator.
+    /// </summary>
+    public static IReadOnlyList<ReconciliationPermittedCommandDto> GetPermittedCommands(
+        ReconciliationBreakQueueItem item,
+        string actor,
+        bool canMutate,
+        bool humanOperator,
+        bool privileged)
+    {
+        return new[]
+        {
+            ("Assign", ReconciliationCaseworkAction.Assign),
+            ("TransitionStatus", ReconciliationCaseworkAction.TransitionStatus),
+            ("Resolve", ReconciliationCaseworkAction.Resolve),
+            ("Dismiss", ReconciliationCaseworkAction.Resolve),
+            ("Waive", ReconciliationCaseworkAction.Waive),
+            ("Supersede", ReconciliationCaseworkAction.Supersede),
+            ("SignOff", ReconciliationCaseworkAction.SignOff),
+            ("Reopen", ReconciliationCaseworkAction.Reopen),
+            ("SetRootCause", ReconciliationCaseworkAction.SetRootCause),
+            ("SetResolution", ReconciliationCaseworkAction.SetResolution)
+        }.Select(entry =>
+        {
+            string? reason = null;
+            if (!canMutate)
+            {
+                reason = "Requires ManageDirectLending, ModifySecurityMaster, or AdminMaintenance permission.";
+            }
+            else if (entry.Item2 == ReconciliationCaseworkAction.Reopen && !privileged)
+            {
+                reason = "Requires privileged workflow reopen permission.";
+            }
+            else
+            {
+                var candidate = new ReconciliationCaseworkCommand(
+                    item.BreakId, entry.Item2, actor, "availability", "availability", "availability",
+                    item.Version, Reason: "Decision reason supplied in the form.", Assignee: actor,
+                    Status: entry.Item2 == ReconciliationCaseworkAction.TransitionStatus ? ReconciliationCaseLifecycleState.Investigating : null,
+                    ActionOrigin: humanOperator ? OperationsActionOriginDto.HumanOperator : OperationsActionOriginDto.AutomationSuggestion,
+                    Privileged: privileged);
+                var validation = ValidateCaseworkCommand(item, candidate);
+                if (validation is not null && (
+                    validation.ErrorCode is ReconciliationBreakQueueTransitionErrorCode.IllegalTransition
+                        or ReconciliationBreakQueueTransitionErrorCode.MaterialActionRequiresHumanOperator
+                        or ReconciliationBreakQueueTransitionErrorCode.ReopenNotAllowed
+                        or ReconciliationBreakQueueTransitionErrorCode.ResolverSignerConflict
+                    || StatementCaseworkHandoffObligation.HasPending(item)))
+                {
+                    reason = validation.Error;
+                }
+            }
+            return new ReconciliationPermittedCommandDto(entry.Item1, reason is null, reason);
+        }).ToArray();
+    }
+
     private async Task AppendMaterialActionDeniedAuditAsync(
         ReconciliationBreakQueueItem item,
         string actor,
@@ -237,7 +294,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
 
     private long NextAuditSequence() => _auditEvents.Count == 0 ? 1 : _auditEvents.Max(static item => item.Sequence) + 1;
 
-    private static string? HashPayload(string? payload)
+    internal static string? HashPayload(string? payload)
     {
         if (string.IsNullOrEmpty(payload))
         {
@@ -260,7 +317,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
             $"legacy-start-review:{inputHash}",
             $"legacy-start-review:{inputHash}",
             "legacy-reconciliation-start-review",
-            ExpectedVersion: 0,
+            ExpectedVersion: request.ExpectedVersion ?? 0,
             Reason: request.ReviewNote ?? "Review started.",
             Assignee: request.AssignedTo,
             Status: ReconciliationCaseLifecycleState.Investigating,
@@ -277,13 +334,14 @@ public sealed partial class FileReconciliationBreakQueueRepository
             $"legacy-resolve:{inputHash}",
             $"legacy-resolve:{inputHash}",
             "legacy-reconciliation-resolve",
-            ExpectedVersion: 0,
+            ExpectedVersion: request.ExpectedVersion ?? 0,
             Reason: request.OperatorRationale,
             Status: ReconciliationCaseLifecycleState.Resolved,
             Note: request.ResolutionNote,
+            RootCauseCode: request.Status == ReconciliationBreakQueueStatus.Dismissed ? "DismissedFalsePositive" : request.RootCauseCode,
             ResolutionCode: request.Status == ReconciliationBreakQueueStatus.Dismissed
                 ? "DismissedFalsePositive"
-                : "LegacyResolved",
+                : request.ResolutionCode ?? "LegacyResolved",
             StatusTransition: ReconciliationCaseLifecycleState.Resolved,
             ActionOrigin: request.ActionOrigin,
             ApprovalActor: request.ResolvedBy);
@@ -316,7 +374,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
         {
             await PersistSnapshotAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
         {
             _auditEvents.RemoveRange(auditCount, _auditEvents.Count - auditCount);
             return CreatePersistenceFailure(command, inputHash, startedAt, receipt.Result, ex);
@@ -346,6 +404,80 @@ public sealed partial class FileReconciliationBreakQueueRepository
     private string ComputeBulkInputHash(ReconciliationBulkCaseworkRequest request)
         => HashPayload($"meridian.reconciliation-bulk-casework-request.v1\n{JsonSerializer.Serialize(request, _jsonOptions)}")!;
 
+    private sealed record ReviewedBulkVersions(IReadOnlyDictionary<string, long> Cases, long? SuccessorVersion);
+
+    private ReviewedBulkVersions? ReadReviewedBulkVersions(
+        ReconciliationBulkCaseworkRequest request, ReconciliationBreakQueueScope? scope, string inputHash)
+    {
+        if (string.IsNullOrWhiteSpace(request.PreviewBulkActionId)
+            || !_bulkReceipts.TryGetValue(request.PreviewBulkActionId, out var preview)
+            || (scope is null ? preview.AccessScope is not null : !AccessScopeEquals(preview.AccessScope, scope))
+            || preview.LegacyUnverified
+            || !preview.Result.DryRun || preview.Result.ReviewProtocol != 1
+            || preview.Result.Outcome.State is not (OperationTerminalState.Succeeded or OperationTerminalState.CompletedWithWarnings)
+            || _bulkReceipts.Values.Any(receipt =>
+                string.Equals(receipt.PreviewBulkActionId, preview.BulkActionId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        var audit = _auditEvents.LastOrDefault(item => item.EventType == "BulkActionRequested"
+            && string.Equals(item.BreakId, preview.BulkActionId, StringComparison.OrdinalIgnoreCase));
+        var reviewed = ReadAuditedBulkRequest(preview, audit);
+        if (reviewed is null || !reviewed.DryRun)
+            return null;
+
+        var eligible = preview.Result.Results.Where(static item => item.WouldSucceed && item.Error is null && item.Item is not null).ToArray();
+        if (eligible.Length == 0 || eligible.Any(static item => item.Item!.Version <= 0))
+            return null;
+        var expected = reviewed with
+        {
+            BreakIds = eligible.Select(static item => item.BreakId).ToArray(),
+            CommandId = request.CommandId,
+            IdempotencyKey = request.IdempotencyKey,
+            DryRun = false,
+            AllowPartialSuccess = false,
+            PreviewBulkActionId = request.PreviewBulkActionId
+        };
+        if (ComputeBulkInputHash(expected) != inputHash)
+            return null;
+
+        // The audit chain binds each reviewed row to its exact observed state. Do not accept an
+        // independent snapshot result whose row versions differ from those immutable events.
+        var validatedRows = _auditEvents.Where(item => item.EventType == "BulkActionCaseValidated"
+                && item.Actor == reviewed.Actor && item.CorrelationId == reviewed.CorrelationId && item.Source == reviewed.Source
+                && item.CommandId == $"{preview.BulkActionId}:{item.BreakId}")
+            .ToLookup(static item => item.BreakId, StringComparer.OrdinalIgnoreCase);
+        if (validatedRows.Count != eligible.Length || !eligible.All(entry => validatedRows[entry.BreakId].Any(row =>
+                row.AfterPayload == JsonSerializer.Serialize(entry.Item, _jsonOptions))))
+            return null;
+
+        var successor = preview.Result.ReviewedSuccessor;
+        if (reviewed.Action == ReconciliationCaseworkAction.Supersede)
+        {
+            if (successor is null || successor.Version <= 0
+                || !string.Equals(successor.BreakId, reviewed.SupersedingBreakId?.Trim(), StringComparison.OrdinalIgnoreCase))
+                return null;
+            var successorAudit = _auditEvents.LastOrDefault(item => item.EventType == "BulkActionSuccessorReviewed"
+                && item.CommandId == preview.BulkActionId && item.BreakId == successor.BreakId);
+            var reviewedCase = TryReadQueueItem(successorAudit?.AfterPayload);
+            if (reviewedCase?.BreakId != successor.BreakId || reviewedCase.Version != successor.Version)
+                return null;
+        }
+        return new ReviewedBulkVersions(eligible.ToDictionary(static item => item.BreakId, static item => item.Item!.Version,
+            StringComparer.OrdinalIgnoreCase), successor?.Version);
+    }
+
+    private ReconciliationBulkCaseworkRequest? ReadAuditedBulkRequest(BulkCaseworkReceipt receipt, ReconciliationBreakQueueAuditEvent? audit)
+    {
+        if (audit?.BeforePayload is not { } payload || audit.CommandId != receipt.CommandId
+            || !string.Equals(audit.TenantId, receipt.AccessScope?.TenantId, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(audit.CompanyId, receipt.AccessScope?.CompanyId, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var request = JsonSerializer.Deserialize<ReconciliationBulkCaseworkRequest>(payload, _jsonOptions);
+        return request is not null && ComputeBulkInputHash(request) == receipt.InputHashSha256 ? request : null;
+    }
+
     private string ComputeCreateInputHash(ReconciliationBreakQueueItem item)
     {
         var materialInput = new
@@ -371,15 +503,32 @@ public sealed partial class FileReconciliationBreakQueueRepository
             item.AsOfDate,
             item.ToleranceProfileId,
             item.ToleranceBand,
+            // Pin the v1 canonical input to material measure fields. Additive workstation-only
+            // getters (such as exact decimal display strings) must not change retained migration hashes.
             Measures = (item.Measures ?? [])
                 .OrderBy(static measure => measure.Kind)
                 .ThenBy(static measure => measure.Unit, StringComparer.Ordinal)
+                .Select(static measure => new
+                {
+                    measure.Kind,
+                    measure.Expected,
+                    measure.Actual,
+                    measure.Variance,
+                    measure.Tolerance,
+                    measure.Unit,
+                    measure.UnavailableReason
+                })
                 .ToArray(),
             BlockedOutputs = (item.BlockedOutputs ?? [])
                 .OrderBy(static output => output, StringComparer.Ordinal)
                 .ToArray()
         };
-        return HashPayload($"meridian.reconciliation-break-create.v1\n{JsonSerializer.Serialize(materialInput, _jsonOptions)}")!;
+        var payload = $"meridian.reconciliation-break-create.v1\n{JsonSerializer.Serialize(materialInput, _jsonOptions)}";
+        if (item.StatementEvidence is { } statementEvidence)
+            payload += $"\n{JsonSerializer.Serialize(statementEvidence, _jsonOptions)}";
+        if (item.InstrumentId is { } instrumentId)
+            payload += $"\ninstrument:{instrumentId:D}";
+        return HashPayload(payload)!;
     }
 
     private string ComputeRetainedCreateInputHash(
@@ -439,6 +588,8 @@ public sealed partial class FileReconciliationBreakQueueRepository
             return new BulkRequestProblem("Break ids cannot be empty.", ReconciliationBreakQueueTransitionErrorCode.InvalidRequest);
         if (request.BreakIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != request.BreakIds.Count)
             return new BulkRequestProblem("Break ids must be unique within a bulk request.", ReconciliationBreakQueueTransitionErrorCode.InvalidRequest);
+        if (request.DryRun && request.PreviewBulkActionId is not null)
+            return new BulkRequestProblem("A bulk preview cannot reference another preview.", ReconciliationBreakQueueTransitionErrorCode.InvalidRequest);
         if (request.MaxCaseCount <= 0 || request.MaxCaseCount > MaximumBulkCaseCount)
             return new BulkRequestProblem($"MaxCaseCount must be between 1 and {MaximumBulkCaseCount}.", ReconciliationBreakQueueTransitionErrorCode.InvalidRequest);
         if (request.BreakIds.Count > request.MaxCaseCount || request.BreakIds.Count > MaximumBulkCaseCount)
@@ -571,6 +722,11 @@ public sealed partial class FileReconciliationBreakQueueRepository
         };
     }
 
+    /// <summary>Evidence description for a retained audit event; shared so a store that assigns the
+    /// final audit sequence at commit can restate it with identical wording.</summary>
+    internal static string DescribeRetainedAuditEvidence(string eventId, long sequence)
+        => $"Retained reconciliation audit event {eventId} at sequence {sequence}.";
+
     private static VerifiedOperationOutcome CreateTransitionOutcome(
         ReconciliationCaseworkCommand command,
         string inputHash,
@@ -601,7 +757,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
             evidence.Add(new OperationEvidenceReference(
                 auditEvidenceId,
                 "reconciliation-audit-event",
-                $"Retained reconciliation audit event {auditEvent.EventId} at sequence {auditEvent.Sequence}.",
+                DescribeRetainedAuditEvidence(auditEvent.EventId, auditEvent.Sequence),
                 Uri: $"urn:meridian:reconciliation-audit:{auditEvent.EventId}",
                 ContentHashSha256: auditEvent.AfterPayloadHash ?? auditEvent.BeforePayloadHash ?? inputHash,
                 CapturedAtUtc: auditEvent.OccurredAt));
@@ -926,7 +1082,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
         {
             await PersistSnapshotAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
         {
             _auditEvents.RemoveRange(auditCount, _auditEvents.Count - auditCount);
             return CreatePersistenceFailedBulkResult(request, inputHash, startedAt, _items!, ex);
@@ -1071,6 +1227,9 @@ public sealed partial class FileReconciliationBreakQueueRepository
 
         return command.Action switch
         {
+            _ when PreparerAttestationApprovalBoundary.IsReservedReference(command.ApprovalReference)
+                || PreparerAttestationApprovalBoundary.IsReservedReference(command.ApprovalActor)
+                => PreparerApprovalRefusal(item),
             _ when RequiresHumanOrigin(command) && !OperationsOriginGuard.IsHumanOperator(command.ActionOrigin)
                 => Invalid(item, OperationsOriginGuard.RefusalMessage("resolve, sign off, or reopen reconciliation cases"), ReconciliationBreakQueueTransitionErrorCode.MaterialActionRequiresHumanOperator, ["actionOrigin"], RequestedLifecycle(command)),
             ReconciliationCaseworkAction.Assign when string.IsNullOrWhiteSpace(command.Assignee)
@@ -1231,7 +1390,23 @@ public sealed partial class FileReconciliationBreakQueueRepository
         "LedgerClassification",
         "AccrualTiming",
         "CorporateActionTiming",
-        "DismissedFalsePositive"
+        "DismissedFalsePositive",
+        // reconciliation-005: taxonomy version 2.
+        "DuplicateSourceRecord",
+        "FxRateSource",
+        "TradeBookingError",
+        "PricingSource",
+        "CounterpartyError"
+    };
+
+    // Root causes added in taxonomy version 2; every other code dates from version 1.
+    private static readonly HashSet<string> RootCauseCodesAddedInVersion2 = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DuplicateSourceRecord",
+        "FxRateSource",
+        "TradeBookingError",
+        "PricingSource",
+        "CounterpartyError"
     };
 
     private static readonly HashSet<string> ResolutionCodes = new(StringComparer.OrdinalIgnoreCase)
@@ -1255,8 +1430,9 @@ public sealed partial class FileReconciliationBreakQueueRepository
     };
 
     public static ReconciliationTaxonomySnapshot Taxonomy { get; } = new(
-        Version: 1,
-        RootCauses: RootCauseCodes.Select(code => new ReconciliationTaxonomyValue(code, code, 1, true)).ToArray(),
+        Version: 2,
+        RootCauses: RootCauseCodes.Select(code => new ReconciliationTaxonomyValue(
+            code, code, RootCauseCodesAddedInVersion2.Contains(code) ? 2 : 1, true)).ToArray(),
         ResolutionCodes: ResolutionCodes.Select(code => new ReconciliationTaxonomyValue(
             code,
             code,
@@ -1617,6 +1793,36 @@ public sealed partial class FileReconciliationBreakQueueRepository
     }
 
 
+    // reconciliation-003: SLA state and age band were stamped only when a case was written, so a quiet
+    // case kept the posture of its last write and never showed a breach. Reads of an active case
+    // project the discrete SLA fields to the read time. Nothing is persisted and the version is
+    // unchanged, so this cannot conflict with a guarded command; the next mutation still stamps and
+    // audits the transition. Two reads agree unless a threshold was crossed between them: the breach
+    // time is the retained one or else the due time, and the continuous BusinessAgeHours and Score
+    // keep their last-written values.
+    private ReconciliationBreakQueueItem ProjectCurrentSla(ReconciliationBreakQueueItem item, DateTimeOffset now)
+    {
+        if (item.Status is not (ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview))
+            return item;
+
+        var policy = _slaPolicyProvider?.ResolvePolicy(item) ?? ReconciliationSlaCalculator.DefaultPolicyFor(item);
+        var sla = ReconciliationSlaCalculator.Compute(item, policy, now, _slaCalendarResolver);
+        if (sla.State == ReconciliationCaseSlaState.Stopped)
+            return item;
+
+        var breached = sla.State == ReconciliationCaseSlaState.Breached;
+        return item with
+        {
+            SlaPolicyId = sla.PolicyId,
+            SlaDueAt = sla.DueAt,
+            SlaWarningAt = sla.WarningAt,
+            SlaBreachedAt = breached ? item.SlaBreachedAt ?? sla.DueAt : item.SlaBreachedAt,
+            SlaBreached = breached,
+            SlaState = sla.State,
+            AgeBand = sla.AgeBand
+        };
+    }
+
     private static bool HasSlaChanged(ReconciliationBreakQueueItem before, ReconciliationBreakQueueItem after)
         => before.SlaState != after.SlaState ||
            before.SlaBreached != after.SlaBreached ||
@@ -1703,7 +1909,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
         return new ReconciliationBreakScore(severityScore, priorityScore, materiality, ageHours, counterparty, recurring, priorityScore >= 70, sla.DueAt, sla.BreachedAt);
     }
 
-    private sealed record CaseworkCommandReceipt(
+    internal sealed record CaseworkCommandReceipt(
         string CommandId,
         string BreakId,
         ReconciliationCaseworkAction Action,
@@ -1713,14 +1919,18 @@ public sealed partial class FileReconciliationBreakQueueRepository
         bool LegacyUnverified = false,
         ReconciliationBreakQueueScope? AccessScope = null);
 
-    private sealed record BulkCaseworkReceipt(
+    internal sealed record BulkCaseworkReceipt(
         string BulkActionId,
         string CommandId,
         string IdempotencyKey,
         string InputHashSha256,
         ReconciliationBulkCaseworkResult Result,
         bool LegacyUnverified = false,
-        ReconciliationBreakQueueScope? AccessScope = null);
+        ReconciliationBreakQueueScope? AccessScope = null)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? PreviewBulkActionId { get; init; }
+    }
 
     private sealed record PreparedBulkCasework(
         string BreakId,
@@ -1732,7 +1942,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
         string Message,
         ReconciliationBreakQueueTransitionErrorCode Code);
 
-    private sealed record BreakQueueSnapshot(
+    internal sealed record BreakQueueSnapshot(
         IReadOnlyList<ReconciliationBreakQueueItem> Items,
         IReadOnlyList<ReconciliationBreakQueueAuditEvent>? AuditEvents = null,
         IReadOnlyList<ReconciliationBulkCaseworkResult>? BulkResults = null,
@@ -1745,7 +1955,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
         public string? ContentHashSha256 { get; init; }
     }
 
-    private sealed record RepositoryState(
+    internal sealed record RepositoryState(
         Dictionary<string, ReconciliationBreakQueueItem> Items,
         List<ReconciliationBreakQueueAuditEvent> AuditEvents,
         Dictionary<string, ReconciliationBulkCaseworkResult> BulkResults,
@@ -1753,7 +1963,5 @@ public sealed partial class FileReconciliationBreakQueueRepository
         Dictionary<string, BulkCaseworkReceipt> BulkReceipts,
         Dictionary<string, CaseworkCommandReceipt> CommandReceipts,
         Dictionary<string, CloseScopeLockRecord> CloseScopeLocks,
-        SnapshotStamp? LoadedSnapshotStamp);
-
-    private sealed record SnapshotStamp(long Length, long LastWriteUtcTicks);
+        object? LoadedSnapshotStamp);
 }

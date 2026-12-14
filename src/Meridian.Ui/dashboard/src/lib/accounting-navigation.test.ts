@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
   ACCOUNTING_NAVIGATION_GROUPS,
@@ -18,15 +19,15 @@ describe("Accounting navigation", () => {
     expect(ACCOUNTING_NAVIGATION_GROUPS.map((group) => (
       [group.label, group.items.map((item) => item.label)]
     ))).toEqual([
-      ["Close", ["Today", "Operations continuity", "Close calendar"]],
-      ["Records", ["Ledger explorer", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
+      ["Close", ["Close cockpit", "Close", "Close calendar"]],
+      ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
       ["Reconciliation", ["Import statement", "Casework", "External GL"]],
       ["Review", ["Exceptions", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
 
     const routes = ACCOUNTING_NAVIGATION_ITEMS.map((item) => item.route);
-    expect(routes).toHaveLength(15);
+    expect(routes).toHaveLength(17);
     expect(new Set(routes).size).toBe(routes.length);
     expect(routes).not.toContain("/accounting/reporting");
     expect(routes).not.toContain("/reporting/evidence");

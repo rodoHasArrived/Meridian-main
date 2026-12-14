@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using System.Collections.Concurrent;
 using FluentAssertions;
 using Meridian.Application.Pipeline;
@@ -437,6 +438,9 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
 
             sink.AppendedEvents.Should().ContainSingle();
             pipeline.DeduplicatedCount.Should().Be(1);
+            // data-pipeline-009: the suppression is attributed to its source and event type.
+            pipeline.GetDeduplicatedBySourceAndType().Should().ContainSingle()
+                .Which.Should().Be(new KeyValuePair<(string Source, MarketEventType Type), long>((evt.Source, evt.Type), 1));
         }
 
         await ledger.DisposeAsync();
@@ -452,8 +456,9 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
 
         await using var ledger = await CreateLedgerAsync("ledger_reject");
         var sink = new FaultSink();
-        // The validator keys rejection on the event sequence, which is NOT part of the trade's
-        // dedup identity: both events below share one identity but only the first is invalid.
+        // The validator keys rejection on the envelope sequence, which is NOT part of the trade's
+        // dedup identity: both events below carry one print (provider sequence 666), so they share
+        // one identity, but only the first envelope is invalid.
         var validator = new SequenceRejectingValidator(rejectedSequence: 666);
 
         await using (var pipeline = new EventPipeline(
@@ -461,8 +466,8 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
             wal: wal, validator: validator, dedupLedger: ledger))
         {
             var timestamp = DateTimeOffset.UtcNow;
-            pipeline.TryPublish(CreateTradeEvent("VAL", 666, timestamp));
-            pipeline.TryPublish(CreateTradeEvent("VAL", 667, timestamp));
+            pipeline.TryPublish(CreateTradeEvent("VAL", 666, timestamp, tradeSequence: 666));
+            pipeline.TryPublish(CreateTradeEvent("VAL", 667, timestamp, tradeSequence: 666));
 
             await pipeline.FlushAsync(CancellationToken.None);
 
@@ -635,18 +640,20 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
         wal2.CorruptionDetected += count => Interlocked.Add(ref corruptionSignals, count);
 
         var sink = new FaultSink();
-        await using var pipeline = new EventPipeline(sink, capacity: 100, enablePeriodicFlush: false, wal: wal2);
+        await using (var pipeline = new EventPipeline(sink, capacity: 100, enablePeriodicFlush: false, wal: wal2))
+        {
+            await pipeline.RecoverAsync();
 
-        await pipeline.RecoverAsync();
-
-        sink.AppendedEvents.Should().ContainSingle("the healthy record must still be replayed");
-        Interlocked.Read(ref corruptionSignals).Should().BeGreaterThanOrEqualTo(1,
-            "Alert mode must raise the corruption signal for an undeserializable payload");
-        wal2.CorruptedRecordCount.Should().BeGreaterThanOrEqualTo(1,
-            "the semantic payload failure must be counted as corruption, never dropped silently");
+            sink.AppendedEvents.Should().ContainSingle("the healthy record must still be replayed");
+            Interlocked.Read(ref corruptionSignals).Should().BeGreaterThanOrEqualTo(1,
+                "Alert mode must raise the corruption signal for an undeserializable payload");
+            wal2.CorruptedRecordCount.Should().BeGreaterThanOrEqualTo(1,
+                "the semantic payload failure must be counted as corruption, never dropped silently");
+        }
 
         // The trailing poison record is committed past after its one signal: a fresh
-        // recovery finds nothing to replay or re-alert on.
+        // recovery (after the first pipeline stopped and released the WAL directory) finds
+        // nothing to replay or re-alert on.
         var wal3 = new WriteAheadLog(walDir, new WalOptions
         {
             SyncMode = WalSyncMode.NoSync,
@@ -695,7 +702,8 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
         Directory.CreateDirectory(ledgerDir);
         var evt = CreateTradeEvent("TTLRESET", 800);
 
-        await using var ledger = new PersistentDedupLedger(ledgerDir, entryTtl: TimeSpan.FromMilliseconds(500));
+        var time = new FakeTimeProvider();
+        await using var ledger = new PersistentDedupLedger(ledgerDir, entryTtl: TimeSpan.FromMilliseconds(500), timeProvider: time);
         await ledger.InitializeAsync();
 
         var reserved = await ledger.TryReserveAsync(evt, DedupLookupScope.LiveIngress, CancellationToken.None);
@@ -712,7 +720,7 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
         // Past the TTL the same key may describe a different logical occurrence. A legacy
         // re-admission must reset trust to version 1: the old sink write proves nothing about
         // the new occurrence, so a refreshed timestamp must not revive the confirmation.
-        await Task.Delay(700);
+        time.Advance(TimeSpan.FromMilliseconds(700));
         (await ledger.IsDuplicateAsync(evt, CancellationToken.None)).Should().BeFalse(
             "the expired entry no longer suppresses live ingress");
 
@@ -872,8 +880,9 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
 
         // Two WAL copies of one identity plus a distinct second identity, all uncommitted.
         var timestamp = DateTimeOffset.UtcNow;
-        var duplicated = CreateTradeEvent("EXT", 300, timestamp);
-        var duplicatedCopy = CreateTradeEvent("EXT", 301, timestamp);
+        // Both copies carry the same print (provider sequence 300), so they share one identity.
+        var duplicated = CreateTradeEvent("EXT", 300, timestamp, tradeSequence: 300);
+        var duplicatedCopy = CreateTradeEvent("EXT", 301, timestamp, tradeSequence: 300);
         var other = CreateTradeEvent("OTH", 302);
         var wal1 = new WriteAheadLog(walDir, new WalOptions { SyncMode = WalSyncMode.NoSync });
         await wal1.InitializeAsync();
@@ -1475,7 +1484,8 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
         condition().Should().BeTrue($"the awaited condition should hold within {timeoutMs}ms");
     }
 
-    private static MarketEvent CreateTradeEvent(string symbol, long sequence, DateTimeOffset? timestamp = null)
+    private static MarketEvent CreateTradeEvent(
+        string symbol, long sequence, DateTimeOffset? timestamp = null, long? tradeSequence = null)
     {
         var ts = timestamp ?? DateTimeOffset.UtcNow;
         var trade = new Trade(
@@ -1484,7 +1494,7 @@ public sealed class DedupWalOrderingTests : IAsyncLifetime
             Price: 101.25m,
             Size: 50,
             Aggressor: AggressorSide.Buy,
-            SequenceNumber: sequence,
+            SequenceNumber: tradeSequence ?? sequence,
             StreamId: "TEST",
             Venue: "XNAS");
 

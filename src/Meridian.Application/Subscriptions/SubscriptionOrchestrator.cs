@@ -81,9 +81,6 @@ public sealed class SubscriptionOrchestrator
         string.Equals(sc.SecurityType, "OPT", StringComparison.OrdinalIgnoreCase)
         || sc.InstrumentType is InstrumentType.EquityOption or InstrumentType.IndexOption;
 
-    public void Apply(AppConfig cfg)
-        => ApplyAsync(cfg).GetAwaiter().GetResult();
-
     public async Task ApplyAsync(AppConfig cfg, CancellationToken ct = default)
     {
         if (cfg is null)
@@ -92,9 +89,18 @@ public sealed class SubscriptionOrchestrator
         await _applyGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var desired = (cfg.Symbols ?? Array.Empty<SymbolConfig>())
-                .Where(s => !string.IsNullOrWhiteSpace(s.Symbol))
-                .ToDictionary(s => s.Symbol.Trim(), s => s, StringComparer.OrdinalIgnoreCase);
+            var desired = new Dictionary<string, SymbolConfig>(StringComparer.OrdinalIgnoreCase);
+            foreach (var configuredSymbol in cfg.Symbols ?? Array.Empty<SymbolConfig>())
+            {
+                if (string.IsNullOrWhiteSpace(configuredSymbol.Symbol))
+                    continue;
+
+                var symbol = configuredSymbol.Symbol.Trim();
+                // Keep the first declaration, including its collection and contract settings.
+                // Normalize the provider payload as well as the dictionary key.
+                if (!desired.TryAdd(symbol, configuredSymbol with { Symbol = symbol }))
+                    _log.Warning("Ignoring duplicate subscription configuration for {Symbol}; the first declaration is used", symbol);
+            }
 
             // Unsubscribe removed symbols
             var allKeys = desired.Keys
@@ -291,17 +297,89 @@ public sealed class SubscriptionOrchestrator
             // Scope freshness to subscriptions owned or attempted by this process. Failed
             // attempts, including nonpositive IDs, must still age into violations; another
             // owner's subscriptions and deliberately disabled symbols must not page here.
-            _freshness?.SynchronizeSymbols(desired.Values
-                .Where(s => (s.SubscribeTrades || s.SubscribeDepth) &&
-                    (locallyAttemptedSymbols.Contains(s.Symbol.Trim()) || _tradeSubs.ContainsKey(s.Symbol.Trim()) ||
-                        _depthSubs.ContainsKey(s.Symbol.Trim()) || _optionSubs.ContainsKey(s.Symbol.Trim())))
-                .Select(s => s.Symbol.Trim()));
+            // A configured liquidity profile sets the symbol's freshness threshold, so a thinly
+            // traded instrument such as a preferred series is not paged on the liquid default.
+            _freshness?.SynchronizeSymbols(
+                desired.Values
+                    .Where(s => (s.SubscribeTrades || s.SubscribeDepth) &&
+                        (locallyAttemptedSymbols.Contains(s.Symbol.Trim()) || _tradeSubs.ContainsKey(s.Symbol.Trim()) ||
+                            _depthSubs.ContainsKey(s.Symbol.Trim()) || _optionSubs.ContainsKey(s.Symbol.Trim())))
+                    .Select(s => s.Symbol.Trim()),
+                desired.Values
+                    .Where(s => s.LiquidityProfile.HasValue)
+                    .ToDictionary(s => s.Symbol.Trim(), s => s.LiquidityProfile!.Value, StringComparer.OrdinalIgnoreCase));
 
             _lastConfig.Clear();
             foreach (var kvp in desired)
             {
                 _lastConfig[kvp.Key] = kvp.Value;
             }
+        }
+        finally
+        {
+            _applyGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Re-requests market depth for one symbol whose book went stale: cancels the current provider
+    /// depth request, clears the collector's book and stale flag, and subscribes again with the
+    /// symbol's last applied configuration, so the provider replays a full book from empty.
+    /// <see cref="ApplyAsync"/> cannot do this: with an unchanged configuration it keeps the
+    /// existing request and never resets the book.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when depth was re-requested; <see langword="false"/> when this
+    /// process holds no depth request for the symbol (not configured for depth, an option, or
+    /// owned by another instance), in which case nothing is changed.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">The provider refused the new depth request.</exception>
+    public async Task<bool> ResubscribeDepthAsync(string symbol, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(symbol))
+            return false;
+
+        symbol = symbol.Trim();
+        await _applyGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_lastConfig.TryGetValue(symbol, out var sc)
+                || !sc.SubscribeDepth
+                || IsOptionSymbol(sc)
+                || !_depthSubs.TryGetValue(symbol, out var currentId))
+            {
+                return false;
+            }
+
+            if (currentId > 0)
+            {
+                try
+                { _ib.UnsubscribeMarketDepth(currentId); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                { _log.Debug(ex, "Error cancelling stale market depth for {Symbol}", symbol); }
+            }
+
+            // Reset after the cancel so the replayed book starts from empty and the stale flag clears.
+            _depthCollector.ResetSymbolStream(symbol);
+
+            int newId;
+            try
+            {
+                newId = _ib.SubscribeMarketDepth(sc);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Keep the symbol owned with a failed marker so the next attempt retries it.
+                _depthSubs[symbol] = -1;
+                throw new InvalidOperationException($"Market depth resubscription for '{symbol}' failed.", ex);
+            }
+
+            _depthSubs[symbol] = newId > 0 ? newId : -1;
+            if (newId <= 0)
+                throw new InvalidOperationException($"Provider returned no market depth subscription for '{symbol}'.");
+
+            _log.Information("Re-requested market depth for {Symbol} after a depth integrity failure", symbol);
+            return true;
         }
         finally
         {

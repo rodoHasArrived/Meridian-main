@@ -52,12 +52,15 @@ public sealed class ExportProfile
 
     /// <summary>
     /// Fields to include in export (null = all fields).
+    /// Historical OHLC exports retain PriceBasis and IsAdjusted companions when prices are selected;
+    /// optional adjusted price fields retain their independent AdjustedPriceBasis.
     /// </summary>
     [JsonPropertyName("includeFields")]
     public string[]? IncludeFields { get; set; }
 
     /// <summary>
     /// Fields to exclude from export.
+    /// Historical price-basis companions cannot be removed while retaining the prices they describe.
     /// </summary>
     [JsonPropertyName("excludeFields")]
     public string[]? ExcludeFields { get; set; }
@@ -190,7 +193,7 @@ public sealed class ExportProfile
     {
         Id = "arrow-feather",
         Name = "Apache Arrow (Feather)",
-        Description = "Arrow IPC format for zero-copy interop with Python (PyArrow), R, Julia, and Spark",
+        Description = "Exact integer and decimal Arrow IPC interchange with Python (PyArrow), R, Julia, and Spark",
         TargetTool = "PyArrow",
         Format = ExportFormat.Arrow,
         Compression = new() { Type = CompressionType.None },

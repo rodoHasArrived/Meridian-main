@@ -104,7 +104,7 @@ public sealed class NullSecurityMasterQueryService
 /// <summary>
 /// Rejects security mutations when the Security Master service is unavailable.
 /// </summary>
-public sealed class NullSecurityMasterService : Meridian.Contracts.SecurityMaster.ISecurityMasterService, Meridian.Contracts.SecurityMaster.ISecurityMasterAmender
+public sealed class NullSecurityMasterService : Meridian.Contracts.SecurityMaster.ISecurityMasterService, Meridian.Contracts.SecurityMaster.ISecurityMasterAmender, IGovernedPublicationAmender
 {
     private static Task<T> NotConfigured<T>() =>
         Task.FromException<T>(new InvalidOperationException(
@@ -115,6 +115,12 @@ public sealed class NullSecurityMasterService : Meridian.Contracts.SecurityMaste
         => NotConfigured<SecurityDetailDto>();
 
     public Task<SecurityDetailDto> AmendTermsAsync(AmendSecurityTermsRequest request, CancellationToken ct = default)
+        => NotConfigured<SecurityDetailDto>();
+
+    public Task<SecurityDetailDto> AmendApprovedRevisionAsync(AmendSecurityTermsRequest request, CancellationToken ct = default)
+        => NotConfigured<SecurityDetailDto>();
+
+    public Task<SecurityDetailDto> CreateApprovedRevisionAsync(CreateSecurityRequest request, CancellationToken ct = default)
         => NotConfigured<SecurityDetailDto>();
 
     public Task<SecurityDetailDto> AmendPreferredEquityTermsAsync(Guid securityId, AmendPreferredEquityTermsRequest request, CancellationToken ct = default)
@@ -280,8 +286,10 @@ internal sealed class NullSecurityMasterConflictService : ISecurityMasterConflic
 /// </summary>
 public sealed class NullSecurityMasterImportService : ISecurityMasterImportService, ISecurityMasterIngestStatusService
 {
+    private SecurityMasterCompletedImportStatus? _lastCompleted;
+
     public SecurityMasterIngestStatusSnapshot GetSnapshot()
-        => new(null, null);
+        => new(null, Volatile.Read(ref _lastCompleted));
 
     public Task<SecurityMasterImportResult> ImportAsync(
         string fileContent,
@@ -289,12 +297,15 @@ public sealed class NullSecurityMasterImportService : ISecurityMasterImportServi
         string actor,
         IProgress<SecurityMasterImportProgress>? progress = null,
         CancellationToken ct = default)
-        => Task.FromResult(new SecurityMasterImportResult(
-            Imported: 0,
-            Skipped: 0,
-            Failed: 1,
-            ConflictsDetected: 0,
-            Errors: ["Security Master is not configured. Set MERIDIAN_SECURITY_MASTER_CONNECTION_STRING to enable."]));
+    {
+        ct.ThrowIfCancellationRequested();
+        var result = SecurityMasterImportResult.RefusedFile(
+            "Security Master is not configured. Set MERIDIAN_SECURITY_MASTER_CONNECTION_STRING to enable.");
+        var status = SecurityMasterCompletedImportStatus.FromResult(
+            SecurityMasterImportService.NormalizeFileExtension(fileExtension), DateTimeOffset.UtcNow, result);
+        Volatile.Write(ref _lastCompleted, status);
+        return Task.FromResult(result);
+    }
 }
 
 /// <summary>

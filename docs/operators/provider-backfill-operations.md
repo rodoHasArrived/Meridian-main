@@ -37,22 +37,201 @@ Use this sequence for controlled backfill execution:
 4. Monitor status/progress APIs until completion or bounded retries.
 5. Run quality check and gap report before archival or downstream promotion.
 
+### Workstation quota and receipts
+
+In **Data → Backfills → Trigger backfill**, enter the provider, symbols, and date range, then
+select **Preview**. Blank daily dates use a one-year lookback ending today when no end date is
+entered. The preview shows the effective range that a queued or scheduled job will use.
+
+The quota panel reports the historical adapter's known limit and window, the expected requests
+and duration, and the observed remaining budget when available. It also displays daily limits
+and distinguishes provider credits from HTTP requests. Local observations
+can miss usage from other clients sharing the same account. Pagination, retries, and provider
+latency can change usage and timing. The duration excludes time spent waiting in the job queue
+or waiting for a scheduled start. Providers without usable quota diagnostics show **Limit unavailable**.
+When resuming from retained coverage, the estimate counts requests for each uncovered date range.
+Coverage can change before a queued job starts.
+
+For an over-budget plan, narrow the dates or symbols and preview again, schedule the job, choose
+an administrator-approved equivalent and preview it, or **Queue with throttling**. Enter the
+earliest eligible start in UTC. Queued and scheduled jobs both follow the provider budget.
+The workstation keeps an execution receipt with the submission estimate, observed providers,
+throttling events, and request and duration variance where measured. Expand the job under
+**Workstation backfill receipts**. Live waits appear as **Throttled**.
+In the Data operations workspace (also reachable through the existing backfills link),
+expand **Retained batch receipts** and choose **Inspect sessions** for the instrument and
+provider in question. The inspector keeps the batch interval, serving provider, calendar,
+revision and content hash beside its dates. **Missing** lists expected dates absent from this
+batch. **Additional** lists observations outside the retained schedule. **Observed** lists all
+received dates. Equal counts can still contain different dates. When the expected schedule is
+unavailable, use the observed dates alone. A missing date in one batch can be present in another
+batch or provider. Check archive coverage before deciding whether to submit a new backfill.
+
+Opening historical evidence reads the exact revision referenced by that execution. If storage
+cannot verify it, the summary remains available. Files above the interactive verification
+limit require inspection on the host. Reading a receipt consumes no provider quota.
+
+The workstation queue is retained on the single host that owns the data root. Pending jobs survive
+a restart. Jobs interrupted during execution are marked failed so operators can inspect partial
+coverage before submitting again. Provider request counts cover observed adapter attempts.
+Receipts show unavailable counts when an adapter cannot expose its individual requests.
+
+### Provider administrator budgets
+
+Provider administrators can set `Backfill.OperationalBudgets` in the host's `appsettings.json`.
+Policies apply across workstation jobs. The dialog displays the policy and researchers submit
+jobs within it. Keys are runtime historical provider IDs.
+
+```json
+{
+  "Backfill": {
+    "OperationalBudgets": {
+      "provider-id": {
+        "ReserveHeadroomPercent": 20,
+        "MaxConcurrentRequests": 2,
+        "ApprovedEquivalentProviders": ["alternative-provider-id"],
+        "EnforceDailyAllowance": false
+      }
+    }
+  }
+}
+```
+
+`ReserveHeadroomPercent` accepts 0–99. The host rounds the backfill allowance down to whole
+units with a minimum of one historical request per window. Headroom applies to both the short
+window and the daily limit when reported by the adapter.
+`MaxConcurrentRequests` is an optional positive cap on the provider's parallel backfill work.
+Approve equivalent providers only after checking instrument coverage, entitlements, intervals,
+and price adjustment conventions. The host checks approval and runtime compatibility again when
+the job is dispatched. In-progress runs keep the policy loaded when they started.
+
+#### Daily allowance committed to queued jobs
+
+The preview and every workstation submission count the daily allowance already committed to
+outstanding jobs (pending or running) for the same provider and workspace in the same UTC day.
+The committed amount is the request or credit estimate each job kept at submission. It is a
+planning figure, not usage confirmed by the provider. The quota panel shows **Committed to queued
+jobs**, **Outstanding jobs** and **Daily remaining after queued jobs**. The remaining allowance is:
+
+```text
+daily backfill allowance − today's host-observed usage (only when the plan runs today)
+                         − estimates of outstanding jobs in the same UTC day
+```
+
+- Running jobs count at their full estimate because their progress is not metered here. This can
+  understate the remaining allowance. It cannot overstate it.
+- A job with no comparable estimate (none kept, or kept in another unit) makes the commitment a
+  lower bound. The panel shows "At least".
+- Completed, failed and cancelled jobs release their commitment.
+- Jobs from other workspaces, scheduled runs, other installations and other clients of the same
+  provider account are not counted. The provider can still refuse requests that a local plan
+  admits.
+
+By default the figure is advisory: a plan over the allowance is queued and the shared rate
+limiter paces it. Set `EnforceDailyAllowance` to `true` for a provider to refuse such submissions
+with HTTP 409. Admission is serialized, so if two concurrent submissions together exceed the
+allowance, only one is admitted. When enforcement is on, a submission is also refused if any
+outstanding job for that provider has no comparable estimate. Enforcement applies only when the
+adapter reports a daily limit. Synthetic example: the daily allowance is 1,000 requests and a
+queued job has committed 700. A 500-request plan is refused because only 300 remain. A
+300-request plan is admitted.
+
+### Modeled acquisition cost
+
+Operators can declare each provider account's commercial terms in `Backfill.PricingPlans`, keyed by
+runtime historical provider ID. The backfill preview, the estimate retained at submission, and the
+completion receipt then show a modeled cost for the planned and observed requests. Meridian never
+buys, changes, or enforces a subscription from these values, and planning dispatches no requests.
+
+```json
+{
+  "Backfill": {
+    "PricingPlans": {
+      "provider-id": [
+        {
+          "PlanName": "Example monthly tier",
+          "Currency": "USD",
+          "BillingPeriod": "monthly",
+          "UsageUnit": "requests",
+          "FixedFeePerPeriod": 100.00,
+          "IncludedUnitsPerPeriod": 10000,
+          "OverageUnitPrice": 0.01,
+          "OverageAllowed": true,
+          "UnitsUsedThisPeriod": 8000,
+          "UsageAsOf": "2026-12-06T17:00:00Z",
+          "Verification": "user-configured",
+          "SourceUrl": "contract or pricing page reference",
+          "EffectiveFrom": "2026-07-01"
+        }
+      ]
+    }
+  }
+}
+```
+
+The values above are a synthetic example, not any vendor's price list.
+
+- Methodology: proposed units = requests × `UnitsPerHistoricalRequest` (credits per call; a
+  `requests` plan is always 1). Only units beyond the remaining included allowance are priced. The
+  fixed fee appears in the period total and is never part of the incremental charge. With the
+  example, 5,000 requests leave 3,000 beyond the 2,000 remaining: $30 incremental, $130 period total.
+- Unknown is not zero. A null allowance, usage, overage price, or fee widens the result into a
+  range, counts unpriced units, and marks the estimate incomplete.
+- `OverageAllowed: false` declares a hard plan cap: excess units are flagged as expected to be
+  refused, not billed.
+- `UnitsUsedThisPeriod` is ignored without `UsageAsOf`, or when it was read in an earlier billing
+  period (UTC calendar month, UTC day, or UTC year). For a `daily` plan in the adapter's unit, the
+  host's own daily count is used when no current entry exists and the adapter resets at UTC midnight;
+  other clients sharing the account are not included.
+- Every dispatched request is assumed billable, including retries and failures. Receipts reprice the
+  observed request count with the terms retained at submission, and only when every observed request
+  came from the priced provider. Later plan edits never recalculate a retained estimate.
+- Add a new array entry with `EffectiveFrom`/`EffectiveTo` when terms change. Overlapping entries
+  disable the modeled cost until corrected.
+- `Verification` records how the terms are known: `verified`, `user-configured`,
+  `vendor-documented` (public terms not confirmed for this account), `estimated`, or `unverified`.
+  It is shown beside every modeled amount. Modeled cost is an estimate, not an invoice or a
+  statement of contractual rights.
+
 ## Key endpoints
 
 - `GET /api/backfill/providers`
+- `GET /api/backfill/providers/effective-order`
+- `GET /api/backfill/schedules`
+- `POST /api/backfill/schedules`
+- `PUT /api/backfill/schedules/{id}/preferred-providers`
+- `GET /api/backfill/schedules/{id}/history`
 - `GET /api/backfill/status`
 - `GET /api/backfill/progress`
 - `POST /api/backfill/run/preview`
 - `POST /api/backfill/cost-estimate`
 - `POST /api/backfill/run`
 - `GET /api/backfill/executions`
+- `GET /api/backfill/executions/{executionId}/receipts/{revisionId}`
 - `GET /api/backfill/statistics`
 
 Use [preflight authentication](preflight-checklist.md#authenticated-evidence-collection) for API
 reads. Workstation submissions use the signed-in operator session and its mutation protections.
-`/api/backfill/progress` describes the host's coordinator activity; it does not monitor a separate
-CLI process. `/api/backfill/status` reads the most recent completed result from the configured data
-root and returns `404` when none exists.
+`/api/backfill/progress` describes the host's coordinator activity. `/api/backfill/status` reads
+the last retained immediate or CLI result from the configured data root and returns `404` when
+none exists. `/api/backfill/executions` includes queued and scheduled workstation receipts for
+the authenticated tenant.
+
+## Inspect and reproduce a result
+
+Open **Data → Backfill queue** and select a completed result. Expand **Provider provenance** to see
+which providers supplied data, whether fallback occurred, the requested scope, and the effective
+validation profile. Use **Load older backfill results** to page through retained runs. Research run
+details and completed Quant Lab and Covered Call results use the same receipt panel.
+
+**Export JSON sidecar** downloads the versioned receipt. **Export report** downloads its plain-text
+form. A scoped connection has an opaque receipt ID. The receipt records the feed and entitlement
+labels reported by the runtime and marks unavailable provenance explicitly.
+
+**Clone this run** restores the saved request and checks the provider route before presenting a run
+confirmation. Confirm again if provider availability changes during review. A missing or changed
+historical route, an unretained checkpoint, or an unversioned research dataset leaves reproduction
+unavailable and the original receipt inspectable.
 
 ## Provider configuration posture
 
@@ -62,9 +241,34 @@ Use explicit provider priority and fallback policy matching current run intent:
 - Enable fallback only where temporary provider failures are acceptable.
 - Validate credentials for key-backed providers before production backfill.
 
+In **Data → Providers**, open **Edit provider priorities and limits**. The effective order shows
+the providers built for new jobs. The save receipt tells you which routing changes apply to the
+next job and which pacing or tier changes require a restart. Running jobs retain their routing
+snapshot through retries. A failed runtime apply leaves the previous routing order available.
+
+In **Data → Backfills → Manage schedules**, set **Preferred providers** in the order they should
+be tried. An empty list uses the global order. Choices are restricted to available providers that
+can serve daily bars. When fallback is enabled, the job may use other eligible providers after
+trying its preferences. When fallback is disabled, an unavailable first choice produces a failed
+job with a reason. The schedule history shows the retained bars and provider attempts for each
+execution. Automatic execution requires `Backfill.Jobs.Scheduling.Enabled` in the host configuration.
+
 Keep provider lookup details in Reference lane files:
 - [provider-capability-matrix.md](../reference/provider-capability-matrix.md)
 - [provider-validation-matrix.md](../reference/provider-validation-matrix.md)
+
+## Data quality rules
+
+Open **Data → Providers**, select a provider, and open **Data quality rules**. The panel shows
+effective and default values, the saved profile source, and the recorded before/after audit.
+Workstation backfills and gap repair read daily staleness tolerance at job start, including jobs
+waiting in the workstation queue. Daily provider fallback uses the saved threshold for each candidate.
+Deployment-scheduled backfills and live ingestion use their startup profiles.
+
+Operators with `ManageProviders` and `ModifyConfig` can edit the profile or remove its override
+with **Reset to deployment default**. A relaxation requires a reason and confirmation of the
+affected future jobs. The panel shows saved streaming values alongside effective ones while a
+host restart is pending. Saving and auditing a change use the same configuration write.
 
 ## Multi-symbol ordering and resume semantics
 
@@ -81,10 +285,26 @@ mode:
   provider calls or validation rows.
 - When concurrency is greater than `1`, completion order is not a stable ordering contract. Use
   per-symbol validation signals and checkpoints rather than task completion order as evidence.
-- `ResumeFromCheckpoint=true` skips fully covered symbols, advances partial symbols to the day after
-  the recorded checkpoint, and emits warning signals when checkpoint bar-count evidence is missing.
-- Fresh runs without the resume flag clear matching-granularity checkpoints before writing new
-  checkpoint evidence; they do not clear checkpoints recorded for another granularity.
+- `ResumeFromCheckpoint=true` skips only dates recorded as durably written by the same provider and
+  feed (`_status/backfill-symbol-coverage.json`, written after the pipeline flush succeeds). It
+  fetches every uncovered part of the requested range: dates before the recorded coverage, gaps
+  inside it, and dates after it. A symbol is skipped only when the whole requested range is
+  covered; a warning signal is emitted when that coverage has no bar-count evidence.
+- Coverage is recorded per symbol, granularity, provider and feed (for Alpaca, the feed and price
+  adjustment). Changing the provider or feed fetches the range again. Coverage ends at the newest
+  bar written, so later sessions are still requested.
+- Intraday resume requires coverage of every expected interval in a closed regular session.
+  The batch receipt retains observed dates and interval coverage separately. A missing interval
+  keeps its session eligible for repair. Without known session hours or a feed that declares its
+  interval alignment, Meridian retains the bars with unknown interval coverage. Older date-based
+  intraday receipts remain readable and their checkpoints cannot satisfy interval-based resume.
+  The same serving provider must supply all intervals in one retained acquisition. A set of partial
+  acquisitions keeps the date eligible for another run.
+- Date-only checkpoints (`_status/backfill-symbol-checkpoints.json`) are still written for status
+  surfaces, but they are never used to skip or advance. After upgrading, the first resume of a
+  range that only has such a checkpoint fetches the range again once.
+- Fresh runs without the resume flag clear matching-granularity checkpoints and coverage before
+  writing new evidence; they do not clear another granularity's.
 - Automatic gap-analyzer remediation batches same-provider, same-window scan gaps into one
   deterministic request with symbols normalized to uppercase and sorted lexically before execution
   history is retained. Data-quality and quality-alert triggers remain single-symbol remediation
@@ -121,6 +341,9 @@ exact symbols and dates, and `--help backfill` for supported CLI options.
 - The result's provider, symbols, dates, and timestamps match the approved request. Inspect
   `Success`, `BarsWritten`, `SkippedSymbols`, `SymbolValidationSignals`, and `Error`; successful
   process completion alone does not establish complete or correct historical coverage.
+- The **Served by** table counts rows in unique retained batch revisions by symbol and provider.
+  It can include bars already present in storage. Inspect **Provider attempts** for rate limits,
+  stale data, empty responses, or other reasons the run tried an alternate provider.
 - Retain the result before a later run replaces the last-run file, then complete the quality
   checks below and the [mandatory evidence](#mandatory-evidence) packet.
 

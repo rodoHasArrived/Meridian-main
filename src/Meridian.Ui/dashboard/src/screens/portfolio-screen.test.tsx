@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
+import { backToWorkList, expectNarrowWorkbenchViewport, inspectSelection, installViewportMatchMedia } from "@/test/narrow-workbench";
 import { PortfolioScreen } from "@/screens/portfolio-screen";
+import { integrityPortfolio } from "@/test/financial-integrity-fixtures";
+import { PageTrustProvider, usePageTrustRegistry } from "@/lib/page-trust-context";
+import { WorkspaceFigureContextProvider } from "@/lib/workspace-figure-context";
+import { FundScopeNarrowingProvider, type FundScopeNarrowingContextValue } from "@/lib/operating-scope/fund-scope-context";
+import { collectScopeStructureOptions, UNAVAILABLE_SCOPE_STRUCTURE } from "@/lib/operating-scope/structure-options";
 import * as api from "@/lib/api";
 import type {
   BrokerageConnectionStatus,
@@ -117,10 +123,7 @@ const brokerageConnection: BrokerageConnectionStatus = {
 const brokeragePortfolio: BrokerageHouseholdPortfolio = {
   providerId: "alpaca",
   asOf: "2026-05-07T12:00:00Z",
-  totalCash: 150000,
-  totalEquity: 375000,
-  totalBuyingPower: 150000,
-  currency: "USD",
+  currencyTotals: [{ currency: "USD", cash: 150000, equity: 375000, accountCount: 2 }],
   warnings: [],
   accounts: [
     {
@@ -205,8 +208,18 @@ const multiAssetCoverage: MultiAssetCoverageSummary = {
   }
 };
 
+const observedAtUtc = "2026-06-30T12:15:00Z";
 const portfolio: PortfolioWorkspaceResponse = {
-  metrics: [],
+  metrics: [{
+    id: "portfolio-total-exposure", label: "Total exposure", value: "$10.2K", delta: "", tone: "default",
+    financialValue: { exactValue: "10200.00", currency: "USD", basis: "GrossExposure", availability: "Complete", observedAtUtc }
+  }, {
+    id: "portfolio-unrealized-pnl", label: "Unrealized P&L", value: "+$120", delta: "", tone: "success",
+    financialValue: { exactValue: "120.00", currency: "USD", basis: "UnrealizedPnl", availability: "Complete", observedAtUtc }
+  }, {
+    id: "portfolio-cash", label: "Cash", value: "$0", delta: "", tone: "default",
+    financialValue: { exactValue: "0.00", currency: "USD", basis: "Cash", availability: "Complete", observedAtUtc }
+  }],
   positions: [
     {
       symbol: "NVDA",
@@ -248,6 +261,16 @@ const portfolio: PortfolioWorkspaceResponse = {
     ...accounting.cashFlow,
     summary: "Portfolio endpoint cash posture."
   }
+};
+
+// The same payload with a mark the shared valuation policy accepts as current, for tests about
+// when the payload loaded rather than about its marks.
+const portfolioWithCurrentMarks: PortfolioWorkspaceResponse = {
+  ...portfolio,
+  positions: portfolio.positions.map((position) => ({
+    ...position,
+    markFreshness: { symbol: position.symbol, valuationDate: "2026-06-30", observedOn: "2026-06-30", ageDays: 0, policyVersion: "v1", status: "Current" }
+  }))
 };
 
 function createPortfolioFinancialRecordExplorer(): FinancialRecordExplorerDto {
@@ -358,7 +381,11 @@ async function renderPortfolioScreen(...args: Parameters<typeof renderWithRouter
 }
 
 describe("PortfolioScreen", () => {
+  // The test viewport is the constrained layout: the holdings workbench shows its queue or the
+  // selected holding's detail, not both (see @/test/narrow-workbench).
   beforeEach(() => {
+    expectNarrowWorkbenchViewport();
+    installViewportMatchMedia();
     vi.spyOn(api, "getFinancialRecordExplorer").mockResolvedValue(createPortfolioFinancialRecordExplorer());
     vi.spyOn(api, "saveFinancialRecordExplorerView").mockImplementation((_explorerId, request) =>
       Promise.resolve({
@@ -375,55 +402,244 @@ describe("PortfolioScreen", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it("navigates between portfolio route views from the tab strip", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />, {
-      initialEntries: ["/portfolio"]
+  it.each([
+    ["/portfolio", "Holdings"],
+    ["/portfolio/attribution", "Run attribution evidence"]
+  ])("opens %s on its own view with the sidebar as the only sub-route navigation", async (route, heading) => {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
+      initialEntries: [route]
     });
 
-    const tablist = screen.getByRole("tablist", { name: "Portfolio routes" });
-    expect(within(tablist).getByRole("tab", { name: "Overview", selected: true })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Execution-linked holdings" })).toBeInTheDocument();
-    expect(screen.getByRole("treegrid", { name: /open positions/i })).toBeDefined();
-    expect(screen.queryByText(/live brokerage portfolio/i)).toBeNull();
-    expect(screen.queryByRole("treegrid", { name: /run-linked equity/i })).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Portfolio routes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
+    if (route === "/portfolio") {
+      expect(screen.getByRole("treegrid", { name: /open positions/i })).toBeDefined();
+      expect(screen.queryByText(/live brokerage portfolio/i)).toBeNull();
+      expect(screen.queryByRole("treegrid", { name: /run-linked equity/i })).toBeNull();
+    } else {
+      expect(screen.getByRole("treegrid", { name: /run-linked equity/i })).toBeDefined();
+      expect(screen.queryByRole("treegrid", { name: /open positions/i })).toBeNull();
+    }
+  });
 
-    const user = userEvent.setup();
-    await user.click(within(tablist).getByRole("tab", { name: "Attribution" }));
-    expect(screen.getByRole("heading", { name: "Attribution" })).toBeInTheDocument();
-    expect(screen.getByRole("treegrid", { name: /run-linked equity/i })).toBeDefined();
-    expect(screen.queryByRole("treegrid", { name: /open positions/i })).toBeNull();
+  it("opens /portfolio/brokerage-sync on the live brokerage portfolio", async () => {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
+      initialEntries: ["/portfolio/brokerage-sync"]
+    });
 
-    await user.click(within(tablist).getByRole("tab", { name: "Brokerage sync" }));
     expect(screen.getAllByText(/live brokerage portfolio/i).length).toBeGreaterThan(0);
     expect(screen.queryByRole("treegrid", { name: /run-linked equity/i })).toBeNull();
   });
 
-  it("renders position table with trading data", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />);
+  describe("brokerage household fund narrowing", () => {
+    // fund-roth sits in F-1, fund-taxable in F-2 (both under E-A).
+    const structure = collectScopeStructureOptions({
+      entities: [{ entityId: "E-A", name: "Entity A" }],
+      funds: [{ fundId: "F-1", name: "Retirement Fund", entityIds: ["E-A"] }, { fundId: "F-2", name: "Taxable Fund", entityIds: ["E-A"] }],
+      accounts: [
+        { accountId: "fund-roth", displayName: "Roth", fundId: "F-1", entityId: "E-A" },
+        { accountId: "fund-taxable", displayName: "Taxable", fundId: "F-2", entityId: "E-A" }
+      ]
+    });
+    const renderNarrowed = (value: FundScopeNarrowingContextValue, route = "/portfolio/brokerage-sync") =>
+      renderPortfolioScreen(
+        <FundScopeNarrowingProvider value={value}>
+          <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
+            trading={trading}
+            strategy={strategy}
+            accounting={accounting}
+            brokerageConnection={brokerageConnection}
+            brokeragePortfolio={brokeragePortfolio}
+          />
+        </FundScopeNarrowingProvider>,
+        { initialEntries: [route] }
+      );
+
+    it("shows only the chosen fund's brokerage accounts and positions", async () => {
+      await renderNarrowed({ structure, loading: false, entityId: null, fundId: "F-1", names: { fundId: "Retirement Fund" } });
+
+      expect(screen.getByRole("status", { name: "Brokerage fund scope" })).toHaveTextContent(
+        "Narrowed to fund Retirement Fund: showing 1 of 2 brokerage accounts."
+      );
+      const accounts = screen.getByRole("treegrid", { name: /alpaca paper brokerage accounts/i });
+      expect(within(accounts).getByText("Alpaca Roth IRA")).toBeInTheDocument();
+      expect(within(accounts).queryByText("Alpaca Brokerage")).toBeNull();
+      const positions = screen.getByRole("treegrid", { name: /alpaca paper current positions/i });
+      expect(within(positions).getByText("AAPL")).toBeInTheDocument();
+      expect(within(positions).queryByText("MSFT")).toBeNull();
+    });
+
+    it("shows the whole household, with an honest note, when the organization graph is unavailable", async () => {
+      await renderNarrowed({ structure: UNAVAILABLE_SCOPE_STRUCTURE, loading: false, entityId: null, fundId: "F-1", names: { fundId: "F-1" } });
+
+      expect(screen.getByRole("status", { name: "Brokerage fund scope" })).toHaveTextContent(/^Not narrowed by entity or fund/);
+      const accounts = screen.getByRole("treegrid", { name: /alpaca paper brokerage accounts/i });
+      expect(within(accounts).getByText("Alpaca Roth IRA")).toBeInTheDocument();
+      expect(within(accounts).getByText("Alpaca Brokerage")).toBeInTheDocument();
+    });
+  });
+
+  it("does not compare holdings against a withheld Trading book", async () => {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
+      trading={{ ...trading, positionsAvailable: false }} strategy={strategy} accounting={accounting} />);
+    const comparison = screen.getByText("Compare position sources").closest("details")!;
+    expect(comparison).toHaveTextContent("Trading positions are unavailable for comparison.");
+    expect(screen.queryByTestId("position-source-differences")).toBeNull();
+  });
+
+  it("renders live positions and opens retained records only on request", async () => {
+    const user = userEvent.setup();
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />);
     expect(screen.getByRole("region", { name: /portfolio workbench context/i })).toBeDefined();
-    expect(screen.getByRole("heading", { name: "Portfolio Explorer" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Explorer scope")).toHaveTextContent("Portfolio");
-    expect(screen.getByLabelText("Explorer scope")).toHaveTextContent("Trading workspace");
-    expect(screen.getByLabelText("Saved explorer views")).toHaveTextContent("Open positions + run evidence");
-    expect(screen.getByLabelText("Applied explorer filters")).toHaveTextContent("AAPL");
-    expect(screen.getByLabelText("Portfolio Explorer proof actions")).toHaveTextContent("Open evidence packet");
+    expect(screen.queryByRole("heading", { name: "Portfolio Explorer" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Position source" })).toHaveValue("live");
     expect(screen.getByRole("treegrid", { name: /open positions/i })).toBeDefined();
-    expect(screen.getByRole("row", { name: /inspect aapl long holding/i })).toHaveAttribute("aria-expanded", "true");
+    const aaplRow = screen.getByRole("row", { name: /inspect aapl long holding/i });
+    expect(aaplRow).toHaveAttribute("aria-expanded", "true");
+    await inspectSelection(user, aaplRow);
     expect(screen.getByRole("region", { name: /aapl holding detail/i })).toBeDefined();
     expect(screen.getByText(/\$18,900 exposure with \+\$90 unrealized p&l/i)).toBeDefined();
+    await backToWorkList(user, aaplRow);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Position source" }), "retained");
+    expect(screen.getByRole("heading", { name: "Portfolio Explorer" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Explorer scope")).toHaveTextContent("Trading workspace");
+    expect(screen.getByLabelText("Portfolio Explorer proof actions")).toHaveTextContent("Open evidence packet");
+    expect(screen.queryByRole("treegrid", { name: /open positions/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /aapl holding detail/i })).not.toBeInTheDocument();
+  });
+
+  it("switches the primary figure and holding source together while comparison stays optional", async () => {
+    const retained = createPortfolioFinancialRecordExplorer();
+    retained.scopeItems.push({ label: "Run", value: "42", tone: "Info" });
+    retained.summaryItems.push({ label: "Market value", value: "$25,587", detail: "Retained source total", tone: "Default" });
+    vi.mocked(api.getFinancialRecordExplorer).mockResolvedValue(retained);
+    const live: PortfolioWorkspaceResponse = {
+      ...portfolioFromTrading(trading, strategy),
+      metrics: [{
+        id: "portfolio-total-exposure", label: "Total exposure", value: "$37.7K", delta: "", tone: "default",
+        financialValue: { exactValue: "37699.00", currency: "USD", basis: "GrossExposure", availability: "Complete", observedAtUtc }
+      }],
+      positions: [
+        { ...trading.positions[0], exposure: "$7,159" },
+        { ...trading.positions[0], symbol: "MSFT", exposure: "$30,540" }
+      ]
+    };
+    const { container } = await renderPortfolioScreen(<PortfolioScreen portfolio={live} trading={trading} strategy={strategy} accounting={accounting} />);
+    const primary = screen.getByLabelText("Portfolio headline metrics");
+    expect(primary.querySelector('[data-kpi-id="portfolio.total-exposure"]')).toHaveAttribute("data-kpi-display", "$37,699.00");
+    expect(primary.querySelector('[data-kpi-id="portfolio.open-positions"]')).toHaveAttribute("data-kpi-display", "2");
+    const comparison = screen.getByText("Compare position sources").closest("details")!;
+    expect(comparison).not.toHaveAttribute("open");
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Position source" }), "retained");
+    expect(screen.getByRole("combobox", { name: "Position source" })).toHaveDisplayValue("Run 42 records");
+    const retainedPrimary = screen.getByLabelText("Portfolio headline metrics");
+    expect(retainedPrimary.querySelector('[data-kpi-id="portfolio.retained-market-value"]')).toHaveAttribute("data-kpi-display", "$25,587");
+    expect(retainedPrimary.querySelector('[data-kpi-id="portfolio.total-exposure"]')).toBeNull();
+    expect(screen.queryByRole("region", { name: "AAPL holding detail" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Explorer scope")).toHaveTextContent("Run 42");
+    await user.click(comparison.querySelector("summary")!);
+    expect(comparison).toHaveAttribute("open");
+    expect(screen.getByLabelText("Live holdings comparison")).toHaveTextContent("$37,699.00");
+    expect(screen.getByLabelText("Retained records comparison")).toHaveTextContent("$25,587");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Position source" }), "live");
+    const openPositions = screen.getByRole("treegrid", { name: "Open positions" });
+    expect(within(openPositions).getByRole("columnheader", { name: "Exposure" })).toBeInTheDocument();
+    await inspectSelection(user, openPositions);
+    expect(screen.getByRole("region", { name: "AAPL holding detail" })).toHaveTextContent("$7,159");
+    expect(container.querySelector('[data-kpi-id="portfolio.total-exposure"]')).toHaveAttribute("data-kpi-display", "$37,699.00");
+  });
+
+  it("keeps missing Portfolio holdings unavailable even when Trading has positions", async () => {
+    const session = { ...trading, metrics: portfolio.metrics };
+    await renderPortfolioScreen(<PortfolioScreen portfolio={null} trading={session} strategy={strategy} accounting={accounting} />);
+    const headline = screen.getByLabelText("Portfolio headline metrics");
+    expect(headline).toHaveTextContent("Portfolio figures unavailable");
+    expect(headline).toHaveAttribute("role", "status");
+    expect(headline.querySelector("[data-kpi-id]")).toBeNull();
+    expect(headline).not.toHaveTextContent(/Trading workspace|1s ago|\$10,200/);
+    expect(screen.getByText("Holdings unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("No open holdings")).not.toBeInTheDocument();
+    expect(screen.queryByText("Showing 0 of 0 loaded positions")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import a statement" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("treegrid", { name: "Open positions" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Portfolio workspace data unavailable.").length).toBeGreaterThan(0);
+  });
+
+  it("keeps an inaccessible position population distinct from a verified empty list", async () => {
+    const denied: PortfolioWorkspaceResponse = {
+      ...portfolio,
+      positions: [],
+      metrics: [{
+        id: "portfolio-open-positions", label: "Open positions", value: "0", tone: "warning", delta: "",
+        financialValue: { availability: "Unavailable", basis: "PositionCount", unavailableReason: "Read denied" }
+      }]
+    };
+    await renderPortfolioScreen(<PortfolioScreen portfolio={denied} trading={trading} strategy={strategy} accounting={accounting} />);
+    expect(screen.getByText("Holdings unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("No open holdings")).not.toBeInTheDocument();
+    expect(screen.queryByText("Showing 0 of 0 loaded positions")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import a statement" })).not.toBeInTheDocument();
+  });
+
+  it("distinguishes a failed first read from a stale valuation retained after a reload", async () => {
+    await renderPortfolioScreen(
+      <WorkspaceFigureContextProvider value={{ freshness: "fresh", dataLabel: null, staleSources: ["portfolio"], sourceLoadedAt: {} }}>
+        <PortfolioScreen portfolio={null} trading={trading} strategy={strategy} accounting={accounting} />
+      </WorkspaceFigureContextProvider>
+    );
+    expect(screen.getByLabelText("Portfolio headline metrics")).toHaveTextContent("Portfolio figures unavailable");
+    const confidence = screen.getByLabelText("Portfolio data confidence");
+    expect(confidence).toHaveTextContent("Freshness unknown");
+    expect(confidence).not.toHaveTextContent(/Data stale|last loaded figures|evidence loaded/i);
+  });
+
+  it("uses the masked account supplied by Portfolio across the live view", async () => {
+    await renderPortfolioScreen(
+      <PortfolioScreen portfolio={{ ...portfolio, fundAccountId: "paper-account-6421" }} trading={trading} strategy={strategy} accounting={accounting} />
+    );
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    expect(strip.parentElement).toHaveTextContent("Scope: Account …6421");
+    expect(strip.parentElement).not.toHaveTextContent(/All workspace positions|paper-account-6421/);
+    expect(screen.getByRole("combobox", { name: "Position source" })).toHaveDisplayValue("Live holdings · account …6421");
+    expect(screen.getByLabelText("Portfolio data confidence")).toHaveTextContent("Live holdings · account …6421");
+    expect(screen.getByText("Compare position sources").closest("details")).not.toHaveTextContent("every account");
+  });
+
+  it("names the selected holding in one heading line and lists what its row does not show", async () => {
+    const user = userEvent.setup();
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />);
+
+    await inspectSelection(user, screen.getByRole("treegrid", { name: /open positions/i }));
+    const pane = screen.getByRole("region", { name: /aapl holding detail/i });
+    expect(within(pane).getByRole("heading", { level: 3, name: "Holding AAPL" })).toBeInTheDocument();
+    expect(pane).toHaveAttribute("data-detail-pane", "true");
+    // No separate "Detail" chip; the next action sits with the selection.
+    expect(within(pane).queryByText("Detail")).not.toBeInTheDocument();
+    expect(within(pane).getByRole("link", { name: "Open asset detail for AAPL" })).toBeInTheDocument();
+    const facts = within(pane).getByLabelText("Holding details");
+    expect(facts).toHaveTextContent("Quantity100");
+    // Side and mark readiness are always-visible columns of the selected row.
+    expect(within(facts).queryByText("Side")).not.toBeInTheDocument();
+    expect(within(facts).queryByText("Mark readiness")).not.toBeInTheDocument();
+    for (const value of within(facts).getAllByRole("definition")) {
+      expect(value).toHaveClass("text-left");
+    }
   });
 
   it("puts holdings before supporting records and lets the operator expand readiness", async () => {
     const user = userEvent.setup();
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />, {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
       initialEntries: ["/portfolio"]
     });
     const holdings = screen.getByRole("treegrid", { name: /open positions/i });
-    const explorer = screen.getByRole("region", { name: "Portfolio Explorer" });
-    const handoff = screen.getByRole("region", { name: "Portfolio readiness handoff" });
-    expect(holdings.compareDocumentPosition(explorer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Portfolio Explorer" })).not.toBeInTheDocument();
+    const comparison = screen.getByText("Compare position sources").closest("details")!;
+    expect(comparison).not.toHaveAttribute("open");
+    const handoff = screen.getByRole("region", { name: "Portfolio readiness review" });
     expect(holdings.compareDocumentPosition(handoff) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const disclosure = handoff.querySelector("details")!;
     expect(disclosure).not.toHaveAttribute("open");
@@ -438,14 +654,14 @@ describe("PortfolioScreen", () => {
     // this table before anything else. It used to be a bare statement of fact.
     const emptyTrading = { ...trading, positions: [] };
     await renderPortfolioScreen(
-      <PortfolioScreen trading={emptyTrading} strategy={strategy} accounting={accounting} />
+      <PortfolioScreen portfolio={portfolioFromTrading(emptyTrading, strategy)} trading={emptyTrading} strategy={strategy} accounting={accounting} />
     );
 
     expect(screen.getByText("No open holdings")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open the trading desk" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import a statement" })).toBeInTheDocument();
   });
 
-  it("presents raw explorer fixture metadata as operator-facing portfolio labels", async () => {
+  it("preserves retained run identity while presenting fixture source metadata", async () => {
     const explorer = createPortfolioFinancialRecordExplorer();
     explorer.description = "Explore retained portfolio records from no-host development fixtures.";
     explorer.sourceState = "Development fixture portfolio projection from run portfolio-run-dev-1.";
@@ -468,25 +684,48 @@ describe("PortfolioScreen", () => {
     });
     vi.mocked(api.getFinancialRecordExplorer).mockResolvedValue(explorer);
 
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />);
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />);
 
+    await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Position source" }), "retained");
     const scope = screen.getByLabelText("Explorer scope");
     expect(scope).toHaveTextContent("Demo portfolio data");
-    expect(scope).toHaveTextContent("Mean Reversion");
-    expect(scope).toHaveTextContent("Apr 28, 18:14 UTC");
+    expect(scope).toHaveTextContent("Retained run");
+    expect(scope).not.toHaveTextContent("portfolio-run-dev-1");
+    expect(scope).toHaveTextContent("Apr 28, 2026, 18:14 UTC");
     const filters = screen.getByLabelText("Applied explorer filters");
     expect(filters).toHaveTextContent("Demo portfolio data");
-    expect(filters).toHaveTextContent("Mean Reversion");
-    expect(screen.getByLabelText("Record graph")).toHaveTextContent("Mean Reversion");
+    expect(filters).toHaveTextContent("Retained run");
+    expect(filters).not.toHaveTextContent("portfolio-run-dev-1");
+    expect(screen.getByLabelText("Record graph")).toHaveTextContent("Retained run");
+    expect(screen.getByLabelText("Record graph")).not.toHaveTextContent("portfolio-run-dev-1");
+    const identity = screen.getByText("Retained source identity").closest("details")!;
+    expect(identity).not.toHaveAttribute("open");
+    expect(identity).toHaveTextContent("portfolio-run-dev-1");
+    expect(screen.getByLabelText("Portfolio headline metrics").querySelector('[data-kpi-id="portfolio.retained-records"]')?.getAttribute("data-kpi-scope")).toContain('"run":"portfolio-run-dev-1"');
+    expect(explorer.filters.find((filter) => filter.filterId === "run")?.value).toBe("portfolio-run-dev-1");
     expect(screen.queryByText(/development fixture/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("portfolio-run-dev-1")).not.toBeInTheDocument();
     expect(screen.queryByText("2026-04-28T18:14:30Z")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open evidence packet" })).toHaveAttribute("href", "/reporting/evidence");
   });
 
+  it("retains blocked record provenance when the live portfolio is unavailable", async () => {
+    const retained = createPortfolioFinancialRecordExplorer();
+    retained.isBlocked = true;
+    retained.blockedReason = "Retained source incomplete";
+    retained.sourceState = "Retained run 42 requires currency evidence";
+    retained.scopeItems = [{ label: "Source", value: "Retained account snapshot", tone: "Warning" }, { label: "Run", value: "42", tone: "Info" }];
+    vi.mocked(api.getFinancialRecordExplorer).mockResolvedValue(retained);
+    await renderPortfolioScreen(<PortfolioScreen portfolio={null} trading={trading} strategy={strategy} accounting={accounting} />);
+    await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Position source" }), "retained");
+    expect(screen.getByLabelText("Explorer scope")).toHaveTextContent("Retained account snapshot");
+    expect(screen.getByLabelText("Portfolio data confidence")).toHaveTextContent("Retained source incomplete");
+    expect(screen.getByRole("region", { name: "Portfolio Explorer" })).toHaveTextContent("Retained run 42 requires currency evidence");
+    expect(screen.getByRole("region", { name: "Portfolio Explorer" })).not.toHaveTextContent("evidence are ready for review");
+  });
+
   it("shows source, scope, freshness, and completeness in one operational summary", async () => {
     await renderPortfolioScreen(
-      <PortfolioScreen
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
         trading={trading}
         strategy={strategy}
         accounting={accounting}
@@ -507,14 +746,331 @@ describe("PortfolioScreen", () => {
     );
 
     const summary = screen.getByLabelText("Portfolio data confidence");
-    expect(summary).toHaveTextContent("Trading workspace");
+    expect(summary).toHaveTextContent("Portfolio workspace");
     expect(summary).toHaveTextContent("Freshness");
     expect(summary).toHaveTextContent("Holdings and run evidence loaded");
   });
 
-  it("uses loaded snapshot evidence when the refresh lifecycle has no success timestamp", async () => {
+  it("marks headline figures stale and states their source when the last refresh is past its budget", async () => {
     await renderPortfolioScreen(
       <PortfolioScreen
+        portfolio={portfolio}
+        trading={trading}
+        strategy={strategy}
+        accounting={accounting}
+        refreshStatus={{
+          operation: "portfolio refresh",
+          phase: "succeeded",
+          inFlight: false,
+          version: 1,
+          message: "Refresh complete.",
+          error: null,
+          startedAt: "2026-01-02T14:00:00Z",
+          settledAt: "2026-01-02T14:00:00Z",
+          lastSucceededAt: "2026-01-02T14:00:00Z",
+          staleDiscardCount: 0,
+          backoff: { attempt: 1, retryCount: 0, nextRetryDelayMs: null, maxRetries: 0 }
+        }}
+      />
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    expect(within(strip).getByText("$10,200.00")).toHaveClass("text-muted-foreground");
+    expect(within(strip).getByText("+$120.00")).not.toHaveClass("text-success");
+    // The totals cover every workspace position, so that is the scope they state.
+    expect(strip.parentElement).toHaveTextContent("Stale figures · Covers: Live holdings · all accounts");
+    expect(strip.querySelector('[data-kpi-id="portfolio.total-exposure"]')).toHaveAttribute("title",
+      expect.stringContaining("Source: Portfolio workspace · As of Jun 30, 2026, 12:15 UTC · Scope: All workspace positions"));
+    expect(strip.parentElement).not.toHaveTextContent("Jan 2, 2026, 14:00 UTC");
+  });
+
+  it("keeps the original observation visible after a partial refresh", async () => {
+    const now = new Date();
+    const lastComplete = new Date(now.getTime() - 60_000).toISOString();
+    await renderPortfolioScreen(
+      <PortfolioScreen
+        portfolio={portfolio}
+        trading={trading}
+        strategy={strategy}
+        accounting={accounting}
+        refreshStatus={{
+          operation: "portfolio refresh",
+          phase: "partial",
+          inFlight: false,
+          version: 2,
+          message: "Portfolio workspace refresh failed",
+          error: "Portfolio workspace refresh failed",
+          startedAt: now.toISOString(),
+          settledAt: now.toISOString(),
+          lastSucceededAt: lastComplete,
+          staleDiscardCount: 0,
+          backoff: { attempt: 1, retryCount: 0, nextRetryDelayMs: null, maxRetries: 0 }
+        }}
+      />
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    expect(within(strip).getByText("+$120.00")).not.toHaveClass("text-success");
+    expect(strip.parentElement).toHaveTextContent("Stale figures · Covers: Live holdings · all accounts");
+    expect(strip.querySelector('[data-kpi-id="portfolio.total-exposure"]')).toHaveTextContent(`Observed ${observedAtUtc}`);
+    expect(screen.getByLabelText("Portfolio data confidence")).toHaveTextContent(
+      "The latest refresh did not complete. Last loaded figures are shown."
+    );
+  });
+
+  it("keeps valuations stale when the shell reports a failed Portfolio reload", async () => {
+    const now = new Date().toISOString();
+    await renderPortfolioScreen(
+      <WorkspaceFigureContextProvider
+        value={{ freshness: "fresh", dataLabel: null, staleSources: ["portfolio"], sourceLoadedAt: { portfolio: "2026-01-02T14:00:00Z" } }}
+      >
+        <PortfolioScreen
+          portfolio={portfolio}
+          trading={trading}
+          strategy={strategy}
+          accounting={accounting}
+          refreshStatus={{
+            operation: "portfolio refresh",
+            phase: "succeeded",
+            inFlight: false,
+            version: 1,
+            message: "Refresh complete.",
+            error: null,
+            startedAt: now,
+            settledAt: now,
+            lastSucceededAt: now,
+            staleDiscardCount: 0,
+            backoff: { attempt: 1, retryCount: 0, nextRetryDelayMs: null, maxRetries: 0 }
+          }}
+        />
+      </WorkspaceFigureContextProvider>
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    expect(within(strip).getByText("+$120.00")).not.toHaveClass("text-success");
+    expect(strip.parentElement).toHaveTextContent("Stale figures · Covers: Live holdings · all accounts");
+    expect(strip.querySelector('[data-kpi-id="portfolio.total-exposure"]')).toHaveAttribute("title",
+      expect.stringContaining("Source: Portfolio workspace · As of Jun 30, 2026, 12:15 UTC · Scope: All workspace positions"));
+    expect(strip.parentElement).not.toHaveTextContent("Jan 2, 2026, 14:00 UTC");
+  });
+
+  it("keeps the valuation date independent of the payload load and brokerage snapshot", async () => {
+    const loadedAt = new Date().toISOString();
+    await renderPortfolioScreen(
+      <WorkspaceFigureContextProvider
+        value={{ freshness: "fresh", dataLabel: null, staleSources: [], sourceLoadedAt: { portfolio: loadedAt } }}
+      >
+        <PortfolioScreen
+          portfolio={portfolioWithCurrentMarks}
+          trading={trading}
+          strategy={strategy}
+          accounting={accounting}
+          brokeragePortfolio={{ ...brokeragePortfolio, asOf: "2026-01-02T14:00:00Z" }}
+        />
+      </WorkspaceFigureContextProvider>
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    expect(within(strip).getByText("+$120.00")).toHaveClass("text-success");
+    expect(strip.querySelector('[data-kpi-id="portfolio.unrealized-pnl"]')).toHaveAttribute("title",
+      expect.stringContaining("Source: Portfolio workspace · As of Jun 30, 2026, 12:15 UTC · Scope: All workspace positions"));
+    expect(strip.parentElement).not.toHaveTextContent("Jan 2, 2026, 14:00 UTC");
+    expect(strip.parentElement).not.toHaveTextContent("Stale figures");
+  });
+
+  it("does not keep the totals stale for an earlier failed poll once the payload has reloaded", async () => {
+    // The Portfolio poll failed and its lifecycle is still `partial`; a shell refresh has since
+    // reloaded the Portfolio payload, which is the authoritative evidence.
+    const now = new Date();
+    const reloadedAt = now.toISOString();
+    await renderPortfolioScreen(
+      <WorkspaceFigureContextProvider
+        value={{ freshness: "fresh", dataLabel: null, staleSources: [], sourceLoadedAt: { portfolio: reloadedAt } }}
+      >
+        <PortfolioScreen
+          portfolio={portfolioWithCurrentMarks}
+          trading={trading}
+          strategy={strategy}
+          accounting={accounting}
+          refreshStatus={{
+            operation: "portfolio refresh",
+            phase: "partial",
+            inFlight: false,
+            version: 2,
+            message: "Portfolio workspace refresh failed.",
+            error: "Portfolio workspace refresh failed.",
+            startedAt: new Date(now.getTime() - 30_000).toISOString(),
+            settledAt: new Date(now.getTime() - 30_000).toISOString(),
+            lastSucceededAt: new Date(now.getTime() - 90_000).toISOString(),
+            staleDiscardCount: 0,
+            backoff: { attempt: 1, retryCount: 0, nextRetryDelayMs: null, maxRetries: 0 }
+          }}
+        />
+      </WorkspaceFigureContextProvider>
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    expect(within(strip).getByText("+$120.00")).toHaveClass("text-success");
+    expect(strip.parentElement).toHaveTextContent("As of Jun 30, 2026, 12:15 UTC");
+    expect(strip.parentElement).not.toHaveTextContent("Stale figures");
+  });
+
+  it("shows valuation totals as unverified when a position's mark needs review, even on a fresh load", async () => {
+    // The payload loaded just now, but its only position has no accepted mark assessment: the
+    // holdings table warns about it, so the totals built from it must not look current.
+    const loadedAt = new Date().toISOString();
+    await renderPortfolioScreen(
+      <WorkspaceFigureContextProvider
+        value={{ freshness: "fresh", dataLabel: null, staleSources: [], sourceLoadedAt: { portfolio: loadedAt } }}
+      >
+        <PortfolioScreen portfolio={portfolio} trading={trading} strategy={strategy} accounting={accounting} />
+      </WorkspaceFigureContextProvider>
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    expect(within(strip).getByText("$10,200.00")).toHaveClass("text-muted-foreground");
+    expect(within(strip).getByText("+$120.00")).not.toHaveClass("text-success");
+    expect(within(strip).getAllByText("1 of 1 mark needs review")).toHaveLength(2);
+    expect(strip.parentElement).toHaveTextContent("Unverified figures");
+  });
+
+  it("preserves stale partial coverage and each amount's observation after a successful refresh", async () => {
+    const partial = integrityPortfolio(true);
+    const exposure = partial.metrics[0].financialValue!;
+    exposure.availability = "Stale";
+    exposure.observedAtUtc = "2026-11-27T14:00:00Z";
+    await renderPortfolioScreen(
+      <WorkspaceFigureContextProvider value={{
+        freshness: "fresh", dataLabel: "simulated data", staleSources: [], sourceLoadedAt: { portfolio: new Date().toISOString() }
+      }}>
+        <PortfolioScreen portfolio={partial} trading={trading} strategy={strategy} accounting={accounting} />
+      </WorkspaceFigureContextProvider>
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    const total = strip.querySelector('[data-kpi-id="portfolio.total-exposure"]');
+    expect(total).toHaveAttribute("data-kpi-display", "$1,275,000.00");
+    expect(total).toHaveAttribute("data-freshness", "stale");
+    expect(total).toHaveAttribute("title", expect.stringContaining("Portfolio workspace (simulated data) · As of Nov 27, 2026, 14:00 UTC"));
+    expect(total).toHaveTextContent("2 of 3 holdings valued · Stale · observed 2026-11-27T14:00:00Z");
+    expect(total).toHaveTextContent("1 of 3 marks needs review");
+    const caption = within(strip).getByText(/2 of 3 holdings valued · Stale/);
+    expect(caption).toBeVisible();
+    expect(caption).toHaveClass("whitespace-normal", "break-words");
+    const pnl = strip.querySelector('[data-kpi-id="portfolio.unrealized-pnl"]');
+    expect(pnl).toHaveAttribute("data-kpi-display", "-$12,500.75");
+    expect(pnl).toHaveAttribute("title", expect.stringContaining("As of Nov 30, 2026, 21:00 UTC"));
+    expect(pnl).not.toHaveTextContent("2 of 3 holdings valued");
+    expect(strip.querySelector('[data-kpi-id="portfolio.cash"]')).toHaveAttribute("data-kpi-display", "$0.00");
+    expect(screen.getByLabelText("Portfolio data confidence")).toHaveTextContent("Data stale");
+  });
+
+  it("does not fill a missing valuation time with a refresh, snapshot or heartbeat", async () => {
+    const missing = integrityPortfolio();
+    missing.metrics[0].financialValue!.observedAtUtc = null;
+    await renderPortfolioScreen(
+      <WorkspaceFigureContextProvider value={{
+        freshness: "fresh", dataLabel: null, staleSources: [], sourceLoadedAt: { portfolio: new Date().toISOString() }
+      }}>
+        <PortfolioScreen portfolio={missing} trading={trading} strategy={strategy} accounting={accounting} brokeragePortfolio={brokeragePortfolio} />
+      </WorkspaceFigureContextProvider>
+    );
+
+    const total = screen.getByLabelText("Portfolio headline metrics").querySelector('[data-kpi-id="portfolio.total-exposure"]');
+    expect(total).toHaveAttribute("data-freshness", "unverified");
+    expect(total).not.toHaveAttribute("title", expect.stringMatching(/As of|1s ago/));
+    expect(screen.getByLabelText("Portfolio data confidence")).toHaveTextContent("Freshness unknown");
+    expect(screen.getByLabelText("Portfolio data confidence")).not.toHaveTextContent(/brokerage portfolio snapshot|heartbeat/i);
+  });
+
+  it("keeps fresh headline figures in their P&L tone", async () => {
+    // The confidence row is hidden when clear. Read the same freshness sent to the status bar.
+    function ObserveFreshness({ children }: { children: React.ReactNode }) {
+      const { registry, pageFreshness } = usePageTrustRegistry();
+      return <PageTrustProvider registry={registry}>
+        <output data-testid="portfolio-freshness">{pageFreshness?.value}</output>
+        {children}
+      </PageTrustProvider>;
+    }
+    const now = new Date().toISOString();
+    await renderPortfolioScreen(
+      <ObserveFreshness><PortfolioScreen
+        portfolio={portfolioWithCurrentMarks}
+        trading={trading}
+        strategy={strategy}
+        accounting={accounting}
+        refreshStatus={{
+          operation: "portfolio refresh",
+          phase: "succeeded",
+          inFlight: false,
+          version: 1,
+          message: "Refresh complete.",
+          error: null,
+          startedAt: now,
+          settledAt: now,
+          lastSucceededAt: now,
+          staleDiscardCount: 0,
+          backoff: { attempt: 1, retryCount: 0, nextRetryDelayMs: null, maxRetries: 0 }
+        }}
+      /></ObserveFreshness>
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    expect(within(strip).getByText("+$120.00")).toHaveClass("text-success");
+    expect(strip.parentElement).not.toHaveTextContent("Stale figures");
+    const confidence = screen.getByTestId("portfolio-freshness");
+    expect(confidence).toHaveTextContent("Observed Jun 30, 2026, 12:15 UTC");
+    expect(confidence).not.toHaveTextContent("Last refresh");
+  });
+
+  it("explains why the header strip and the explorer report different figures", async () => {
+    const explorer = createPortfolioFinancialRecordExplorer();
+    explorer.scopeItems = [
+      { label: "Source", value: "Portfolio workspace", tone: "Default" },
+      { label: "Run", value: "run-1", tone: "Info" },
+      { label: "As of", value: "2026-04-28T18:14:30Z", tone: "Default" }
+    ];
+    explorer.summaryItems = [
+      { label: "Positions", value: "2", detail: "Retained position rows.", tone: "Success" },
+      { label: "Market value", value: "$25,587", detail: "Aggregate market value.", tone: "Default" },
+      { label: "Unrealized PnL", value: "+$1,239", detail: "Retained unrealized gain.", tone: "Success" }
+    ];
+    vi.spyOn(api, "getFinancialRecordExplorer").mockResolvedValue(explorer);
+
+    await renderPortfolioScreen(
+      <PortfolioScreen portfolio={portfolio} trading={trading} strategy={strategy} accounting={accounting} />,
+      { initialEntries: ["/portfolio/attribution"] }
+    );
+
+    const comparison = screen.getByText("Compare position sources").closest("details")!;
+    expect(comparison).not.toHaveAttribute("open");
+    await userEvent.setup().click(screen.getByText("Compare position sources"));
+    expect(comparison).toHaveAttribute("open");
+    const note = within(comparison).getByRole("note", { name: "Why these differ" });
+    expect(note).toHaveTextContent("Live holdings and Retained run records read different records, so their figures are not expected to match.");
+    const figures = within(note).getByRole("table", { name: "Figures that differ" });
+    expect(note).toHaveTextContent("Live holdings report gross exposure. Retained run records report market value.");
+    expect(within(figures).queryByRole("row", { name: /Total exposure|Unrealized P&L/ })).not.toBeInTheDocument();
+    expect(figures).not.toHaveTextContent("$");
+    expect(within(figures).getByRole("row", { name: "Open positions 1 2" })).toBeInTheDocument();
+    expect(note).toHaveTextContent("Source: Portfolio workspace");
+    expect(note).toHaveTextContent("Source: Retained run records · As of Apr 28, 2026, 18:14 UTC · Scope:");
+    // The explorer's own summary uses the one P&L spelling too.
+    expect(within(screen.getByLabelText("Explorer summary")).getByText("Unrealized P&L")).toBeInTheDocument();
+  });
+
+  it("shows no difference note when the explorer agrees with the header strip", async () => {
+    await renderPortfolioScreen(
+      <PortfolioScreen portfolio={portfolio} trading={trading} strategy={strategy} accounting={accounting} />,
+      { initialEntries: ["/portfolio/attribution"] }
+    );
+
+    expect(screen.queryByRole("note", { name: "Why these differ" })).not.toBeInTheDocument();
+  });
+
+  it("identifies the brokerage snapshot separately on the brokerage route while Portfolio freshness is unknown", async () => {
+    await renderPortfolioScreen(
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
         trading={trading}
         strategy={strategy}
         accounting={accounting}
@@ -532,10 +1088,12 @@ describe("PortfolioScreen", () => {
           staleDiscardCount: 0,
           backoff: { attempt: 0, retryCount: 0, nextRetryDelayMs: null, maxRetries: 0 }
         }}
-      />
+      />,
+      { initialEntries: ["/portfolio/brokerage-sync"] }
     );
 
     const summary = screen.getByLabelText("Portfolio data confidence");
+    expect(summary).toHaveTextContent("Freshness unknown");
     expect(summary).toHaveTextContent("Latest brokerage portfolio snapshot");
     expect(summary).not.toHaveTextContent("No data");
   });
@@ -560,12 +1118,12 @@ describe("PortfolioScreen", () => {
   });
 
   it("renders a broad Portfolio readiness handoff with direct next routes", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />, {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
       initialEntries: ["/portfolio"]
     });
 
-    const handoff = screen.getByRole("region", { name: "Portfolio readiness handoff" });
-    expect(within(handoff).getByText("Portfolio acceptance handoff")).toBeInTheDocument();
+    const handoff = screen.getByRole("region", { name: "Portfolio readiness review" });
+    expect(within(handoff).getByText("Portfolio acceptance review")).toBeInTheDocument();
     const actions = within(handoff).getByLabelText("Portfolio readiness next actions");
     const brokerageSyncLink = within(actions).getByRole("link", { name: "Open brokerage sync review from Portfolio readiness" });
     expect(brokerageSyncLink).toHaveAttribute("href", "/portfolio/brokerage-sync");
@@ -581,7 +1139,7 @@ describe("PortfolioScreen", () => {
   });
 
   it("renders run-linked equity table with strategy data", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />, {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
       initialEntries: ["/portfolio/attribution"]
     });
     expect(screen.getByRole("treegrid", { name: /run-linked equity/i })).toBeDefined();
@@ -591,27 +1149,89 @@ describe("PortfolioScreen", () => {
   });
 
   it("shows empty text when trading is null", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={null} strategy={strategy} accounting={accounting} />);
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(null, strategy)} trading={null} strategy={strategy} accounting={accounting} />);
     expect(screen.getAllByText(/portfolio workspace data unavailable/i)).toHaveLength(2);
     expect(screen.getAllByText(/no holding selected/i).length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows empty text when strategy is null", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={null} accounting={accounting} />, {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, null)} trading={trading} strategy={null} accounting={accounting} />, {
       initialEntries: ["/portfolio/attribution"]
     });
-    expect(screen.getByText(/strategy workspace data unavailable/i)).toBeDefined();
+    expect(screen.getByText(/No runs available in the Portfolio workspace/i)).toBeDefined();
   });
 
   it("shows cash-flow posture when accounting data is available", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />);
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />);
     expect(screen.getByText(/1 run needs variance review/i)).toBeDefined();
+  });
+
+  it("keeps the headline totals scoped to the workspace when one brokerage account is selected", async () => {
+    const user = userEvent.setup();
+    await renderPortfolioScreen(
+      <PortfolioScreen
+        portfolio={portfolio}
+        trading={trading}
+        strategy={strategy}
+        accounting={accounting}
+        brokerageConnection={brokerageConnection}
+        brokeragePortfolio={brokeragePortfolio}
+      />,
+      { initialEntries: ["/portfolio/brokerage-sync"] }
+    );
+
+    const strip = screen.getByLabelText("Portfolio headline metrics");
+    const exposureBefore = within(strip).getByText("$10,200.00");
+    expect(strip.parentElement).toHaveTextContent("Scope: All workspace positions");
+
+    // Selecting an account filters the brokerage table only; the totals and their scope stay put.
+    await user.click(screen.getByRole("button", { name: /show alpaca paper roth ira account/i }));
+
+    expect(within(strip).getByText("$10,200.00")).toBe(exposureBefore);
+    expect(strip.parentElement).toHaveTextContent("Scope: All workspace positions");
+    expect(strip.parentElement).not.toHaveTextContent(/Scope: .*Roth IRA/i);
+  });
+
+  it("preserves exact brokerage amounts and units in the table, accessible names, titles and inspector", async () => {
+    const snapshot: BrokerageHouseholdPortfolio = {
+      ...brokeragePortfolio,
+      accounts: [{
+        ...brokeragePortfolio.accounts[0], currency: "EUR", cashValue: { availability: "Complete", exactValue: "-12500.75", currency: "EUR" }
+      }],
+      currencyTotals: [{ currency: "EUR", accountCount: 1, equity: 125000, cash: -12500.75,
+        cashValue: { availability: "Complete", exactValue: "-12500.75", currency: "EUR" } }],
+      positions: [{
+        ...brokeragePortfolio.positions[0], quantityUnit: "shares",
+        quantityValue: { availability: "Complete", exactValue: "10.125000000001" }
+      }, {
+        ...brokeragePortfolio.positions[0], symbol: "CALL", positionId: "option-1", assetClass: "Option", currency: "EUR",
+        quantityUnit: "contracts", quantityValue: { availability: "Complete", exactValue: "2" },
+        marketValueAmount: { availability: "Complete", exactValue: "9007199254740993.01", currency: "EUR" },
+        unrealizedPnlValue: { availability: "Complete", exactValue: "-0.000125", currency: "EUR" }
+      }]
+    };
+    await renderPortfolioScreen(
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy}
+        accounting={accounting} brokerageConnection={brokerageConnection} brokeragePortfolio={snapshot} />,
+      { initialEntries: ["/portfolio/brokerage-sync"] }
+    );
+
+    const account = screen.getByRole("row", { name: /filter brokerage positions.*-12,500\.75 EUR/i });
+    expect(within(account).getByTitle("-12,500.75 EUR")).toHaveTextContent("-12,500.75 EUR");
+    expect(screen.getByRole("row", { name: /inspect aapl.*10\.125000000001 shares/i })).toBeInTheDocument();
+    const option = screen.getByRole("row", { name: /inspect call.*2 contracts.*9,007,199,254,740,993\.01 EUR/i });
+    expect(within(option).getByTitle("2 contracts")).toHaveTextContent("2 contracts");
+    expect(within(option).getByRole("button", { name: /unrealized P&L -0\.000125 EUR/ })).toBeInTheDocument();
+    await userEvent.click(option);
+    const detail = screen.getByRole("region", { name: /call brokerage position detail/i });
+    expect(detail).toHaveTextContent("2 contracts");
+    expect(detail).toHaveTextContent("-0.000125 EUR");
   });
 
   it("renders Alpaca account and selectable current positions when brokerage sync data is available", async () => {
     const user = userEvent.setup();
     await renderPortfolioScreen(
-      <PortfolioScreen
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
         trading={trading}
         strategy={strategy}
         accounting={accounting}
@@ -624,7 +1244,7 @@ describe("PortfolioScreen", () => {
     expect(screen.getAllByText(/live brokerage portfolio/i).length).toBeGreaterThan(0);
     const trustSnapshot = screen.getByRole("region", { name: /alpaca paper brokerage sync snapshot/i });
     expect(within(trustSnapshot).getByText(/household synced/i)).toBeInTheDocument();
-    expect(within(trustSnapshot).getAllByText("May 7, 12:00 UTC").length).toBeGreaterThan(0);
+    expect(within(trustSnapshot).getAllByText("May 7, 2026, 12:00 UTC").length).toBeGreaterThan(0);
     expect(within(trustSnapshot).getAllByText("$375,000").length).toBeGreaterThan(0);
     expect(within(trustSnapshot).getByText("2 accounts")).toBeInTheDocument();
     expect(within(trustSnapshot).getByText("2 positions")).toBeInTheDocument();
@@ -635,35 +1255,58 @@ describe("PortfolioScreen", () => {
     expect(screen.getAllByText(/alpaca roth ira/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText("AAPL").length).toBeGreaterThan(0);
 
+    await user.click(screen.getByRole("row", { name: /inspect aapl roth ira live position/i }));
     const defaultDetail = screen.getByRole("region", { name: /aapl brokerage position detail/i });
-    expect(within(defaultDetail).getByText(/brokerage position inspector/i)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /all brokerage accounts detail/i })).not.toBeInTheDocument();
     expect(within(defaultDetail).getAllByText(/security master missing/i).length).toBeGreaterThan(0);
-    const positionIdentity = within(defaultDetail).getByText("Technical position identity").closest("details");
+    const positionIdentity = within(defaultDetail).getByText("Technical details").closest("details");
     expect(positionIdentity).not.toBeNull();
     const positionId = within(positionIdentity!).getByText("pos-aapl");
     expect(positionIdentity).not.toHaveAttribute("open");
     expect(positionId).not.toBeVisible();
-    await user.click(within(positionIdentity!).getByText("Technical position identity"));
+    await user.click(within(positionIdentity!).getByText("Technical details"));
     expect(positionIdentity).toHaveAttribute("open");
     expect(positionId).toBeVisible();
 
     const msftRow = screen.getByRole("row", { name: /inspect msft brokerage live position/i });
-    expect(msftRow).toHaveAttribute("aria-controls", "portfolio-brokerage-position-detail");
+    expect(msftRow).toHaveAttribute("aria-controls", "portfolio-brokerage-active-detail");
     expect(msftRow).toHaveAttribute("aria-expanded", "false");
     expect(msftRow).toHaveClass("bg-warning/5");
     await user.click(msftRow);
 
     const updatedDetail = screen.getByRole("region", { name: /msft brokerage position detail/i });
     expect(within(updatedDetail).getByText(/alpaca paper \/ alpaca brokerage \/ equity/i)).toBeInTheDocument();
-    expect(within(updatedDetail).getByText("$1,750")).toBeInTheDocument();
+    // The pane lists what the selected row does not show: no repeated market value or P&L.
+    const updatedFacts = within(updatedDetail).getByLabelText("Brokerage position details");
+    expect(updatedFacts).toHaveTextContent("Average entry");
+    expect(updatedFacts).not.toHaveTextContent("Market value");
+    expect(updatedFacts).not.toHaveTextContent("Unrealized P&L");
     expect(msftRow).toHaveAttribute("aria-selected", "true");
     expect(msftRow).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("loads the linked brokerage account and opens the requested position", async () => {
+    const loadPortfolio = vi.spyOn(api, "getBrokerageHouseholdPortfolio").mockResolvedValue({
+      ...brokeragePortfolio,
+      accounts: brokeragePortfolio.accounts.filter((account) => account.fundAccountId === "fund-taxable"),
+      positions: brokeragePortfolio.positions.filter((position) => position.fundAccountId === "fund-taxable")
+    });
+    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting}
+      brokerageConnection={brokerageConnection} brokeragePortfolio={brokeragePortfolio} />, {
+      initialEntries: ["/portfolio/brokerage-sync?positionProvider=alpaca&fundAccountId=fund-taxable&brokeragePosition=fund-taxable-MSFT-pos-msft"]
+    });
+
+    expect(await screen.findByRole("region", { name: /msft brokerage position detail/i })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /aapl brokerage position detail/i })).not.toBeInTheDocument();
+    expect(loadPortfolio).toHaveBeenCalledWith("alpaca", {
+      fundAccountId: "fund-taxable", signal: expect.any(AbortSignal), allowDevelopmentFallback: false
+    });
   });
 
   it("keeps the raw multi-asset coverage endpoint behind technical disclosure", async () => {
     const user = userEvent.setup();
     await renderPortfolioScreen(
-      <PortfolioScreen
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
         trading={trading}
         strategy={strategy}
         accounting={accounting}
@@ -687,7 +1330,7 @@ describe("PortfolioScreen", () => {
   it("selects live brokerage positions from the row with keyboard activation", async () => {
     const user = userEvent.setup();
     await renderPortfolioScreen(
-      <PortfolioScreen
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
         trading={trading}
         strategy={strategy}
         accounting={accounting}
@@ -709,7 +1352,7 @@ describe("PortfolioScreen", () => {
   });
 
   it("offers a provider setup handoff when brokerage portfolio sync is unavailable", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />, {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
       initialEntries: ["/portfolio/brokerage-sync"]
     });
 
@@ -735,7 +1378,7 @@ describe("PortfolioScreen", () => {
     };
 
     await renderPortfolioScreen(
-      <PortfolioScreen
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
         trading={trading}
         strategy={strategy}
         accounting={accounting}
@@ -760,7 +1403,7 @@ describe("PortfolioScreen", () => {
   it("renders the brokerage account filter as a keyboard-operable button group", async () => {
     const user = userEvent.setup();
     await renderPortfolioScreen(
-      <PortfolioScreen
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
         trading={trading}
         strategy={strategy}
         accounting={accounting}
@@ -809,7 +1452,7 @@ describe("PortfolioScreen", () => {
   it("filters brokerage positions from the account table row with keyboard activation", async () => {
     const user = userEvent.setup();
     await renderPortfolioScreen(
-      <PortfolioScreen
+      <PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)}
         trading={trading}
         strategy={strategy}
         accounting={accounting}
@@ -826,7 +1469,7 @@ describe("PortfolioScreen", () => {
     await user.keyboard(" ");
 
     expect(taxableRow).toHaveAttribute("aria-selected", "true");
-    expect(taxableRow).toHaveAttribute("aria-controls", "portfolio-brokerage-account-detail");
+    expect(taxableRow).toHaveAttribute("aria-controls", "portfolio-brokerage-active-detail");
     expect(taxableRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: /show alpaca paper brokerage account/i })).toHaveAttribute("aria-pressed", "true");
     const accountDetail = screen.getByRole("region", { name: /brokerage brokerage account detail/i });
@@ -837,7 +1480,7 @@ describe("PortfolioScreen", () => {
   });
 
   it("renders a dedicated brokerage-sync workflow panel on the route", async () => {
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />, {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
       initialEntries: ["/portfolio/brokerage-sync"]
     });
 
@@ -876,7 +1519,7 @@ describe("PortfolioScreen", () => {
       ]
     };
 
-    await renderPortfolioScreen(<PortfolioScreen trading={tradingWithTwoPositions} strategy={strategy} accounting={accounting} />);
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(tradingWithTwoPositions, strategy)} trading={tradingWithTwoPositions} strategy={strategy} accounting={accounting} />);
 
     const msftRow = screen.getByRole("row", { name: /inspect msft short holding/i });
     expect(msftRow).toHaveAttribute("aria-controls", "portfolio-position-detail");
@@ -885,12 +1528,35 @@ describe("PortfolioScreen", () => {
 
     expect(msftRow).toHaveAttribute("aria-selected", "true");
     expect(msftRow).toHaveAttribute("aria-expanded", "true");
+    await inspectSelection(user, msftRow);
     expect(screen.getByRole("region", { name: /msft holding detail/i })).toBeDefined();
     expect(screen.getByText(/\$10,250 exposure with \+\$52.50 unrealized p&l/i)).toBeDefined();
     expect(screen.getByRole("link", { name: "Open asset detail for MSFT" })).toHaveAttribute(
       "href",
       "/portfolio/asset-detail?symbol=MSFT&source=portfolio"
     );
+    await user.click(screen.getByText("Fixed-income actions"));
+    expect(screen.getByRole("link", { name: "Open bond analytics for MSFT" })).toHaveAttribute(
+      "href", "/portfolio/asset-detail?symbol=MSFT&source=portfolio&bondAction=analytics"
+    );
+    expect(screen.getByRole("link", { name: "Open convention migration for MSFT" })).toHaveAttribute(
+      "href", "/portfolio/asset-detail?symbol=MSFT&source=portfolio&bondAction=migration"
+    );
+  });
+
+  it("opens bond workflows from the selected brokerage holding's retained Security Master identity", async () => {
+    const user = userEvent.setup();
+    const bondPortfolio: BrokerageHouseholdPortfolio = {
+      ...brokeragePortfolio,
+      positions: [{ ...brokeragePortfolio.positions[0], symbol: "US-SYNTHETIC", assetClass: "bond", security: {
+        securityId: "bond-held", displayName: "Synthetic Treasury", assetClass: "Bond", currency: "USD", status: "Active", primaryIdentifier: "US-SYNTHETIC", subType: "Treasury"
+      } }]
+    };
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} brokeragePortfolio={bondPortfolio} />, { initialEntries: ["/portfolio/brokerage-sync"] });
+    await user.click(screen.getByRole("row", { name: /inspect US-SYNTHETIC roth ira live position/i }));
+
+    expect(screen.getByRole("link", { name: "Bond analytics" })).toHaveAttribute("href", "/accounting/security-master?securityId=bond-held&tab=evidence&bondAction=analytics");
+    expect(screen.getByRole("link", { name: "Convention migration" })).toHaveAttribute("href", "/accounting/security-master?securityId=bond-held&tab=evidence&bondAction=migration");
   });
 
   it("updates the run evidence detail panel from the selectable row", async () => {
@@ -916,16 +1582,17 @@ describe("PortfolioScreen", () => {
       ]
     };
 
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={researchWithTwoRuns} accounting={accounting} />, {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, researchWithTwoRuns)} trading={trading} strategy={researchWithTwoRuns} accounting={accounting} />, {
       initialEntries: ["/portfolio/attribution"]
     });
 
     const comparison = screen.getByLabelText("Portfolio run comparison summary");
     expect(comparison).toHaveTextContent("2 strategy runs compared across 2 modes and 2 engines.");
     expect(comparison).toHaveTextContent("Best P&L");
-    expect(comparison).toHaveTextContent("+4.2%");
     expect(comparison).toHaveTextContent("Weakest P&L");
-    expect(comparison).toHaveTextContent("-1.2%");
+    expect(comparison).toHaveTextContent("No comparable P&L values.");
+    expect(comparison).toHaveTextContent("Ranking requires comparable monetary results.");
+    expect(comparison).not.toHaveTextContent(/\+4\.2%|-1\.2%/);
     expect(comparison).toHaveTextContent("backtest, paper; Native, QuantConnect.");
 
     const volatilityRow = screen.getByRole("row", { name: /inspect volatility carry run evidence/i });
@@ -939,7 +1606,17 @@ describe("PortfolioScreen", () => {
     expect(detail).toBeDefined();
     expect(screen.getByText(/drawdown review required/i)).toBeDefined();
     expect(within(detail).getAllByText("Needs Review").length).toBeGreaterThan(0);
-    expect(screen.getByText("run-2")).toBeDefined();
+    expect(within(detail).getByRole("heading", { name: "Strategy run Volatility Carry" })).toBeInTheDocument();
+    const runReference = within(detail).getByText("run-2");
+    expect(runReference).not.toBeVisible();
+    const technicalDetails = within(detail).getByText("Technical details").closest("details");
+    expect(technicalDetails).not.toHaveAttribute("open");
+    await user.click(within(detail).getByText("Technical details"));
+    expect(technicalDetails).toHaveAttribute("open");
+    expect(runReference).toBeVisible();
+    expect(within(detail).getByRole("button", { name: "Copy Run ID" })).toBeInTheDocument();
+    expect(within(detail).getByRole("link", { name: "Open Volatility Carry evidence packet" }))
+      .toHaveAttribute("href", "/reporting/evidence?subjectKind=strategy-run&subjectId=run-2");
   });
 
   it("loads shared selected-run portfolio drill-in evidence on demand", async () => {
@@ -988,11 +1665,13 @@ describe("PortfolioScreen", () => {
       mode: "Paper",
       totalFills: 2,
       totalCommissions: 5,
-      fills: []
+      fills: [],
+      fillRowsRetained: true,
+      retainedFillCount: 2
     });
     const user = userEvent.setup();
 
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />, {
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
       initialEntries: ["/portfolio/attribution"]
     });
 
@@ -1000,13 +1679,78 @@ describe("PortfolioScreen", () => {
 
     const drillIn = await screen.findByLabelText("Selected run portfolio drill-in evidence");
     expect(drillIn).toHaveTextContent("4/4 drill-in evidence slices loaded for Mean Reversion.");
-    expect(drillIn).toHaveTextContent("Realized +$120; unrealized +$80");
+    expect(screen.queryByLabelText("Figure comparison note")).not.toBeInTheDocument();
+    expect(drillIn).toHaveTextContent("Realized +120; unrealized +80");
     expect(drillIn).toHaveTextContent("1.25%");
-    expect(drillIn).toHaveTextContent("+$1,200");
+    expect(drillIn).toHaveTextContent("+1,200");
     expect(api.getRunAttribution).toHaveBeenCalledWith("run-1");
     expect(api.getRunEquityCurve).toHaveBeenCalledWith("run-1");
     expect(api.getRunCashFlows).toHaveBeenCalledWith("run-1");
     expect(api.getRunFills).toHaveBeenCalledWith("run-1");
+  });
+
+  it("tells the operator a research run's fill rows were not retained", async () => {
+    vi.spyOn(api, "getRunAttribution").mockResolvedValue({
+      runId: "run-1",
+      mode: "Paper",
+      totalRealizedPnl: 120,
+      totalUnrealizedPnl: 80,
+      totalCommissions: 5,
+      bySymbol: []
+    });
+    vi.spyOn(api, "getRunEquityCurve").mockResolvedValue({
+      runId: "run-1",
+      initialEquity: 100000,
+      finalEquity: 101250,
+      maxDrawdown: 1250,
+      maxDrawdownPercent: 0.0125,
+      maxDrawdownRecoveryDays: 3,
+      sharpeRatio: 1.41,
+      sortinoRatio: 1.8,
+      points: [
+        { date: "2026-05-01", totalEquity: 100000, cash: 50000, dailyReturn: 0, drawdownFromPeak: 0, drawdownFromPeakPercent: 0 }
+      ]
+    });
+    vi.spyOn(api, "getRunCashFlows").mockResolvedValue({
+      runId: "run-1",
+      asOf: "2026-05-07T12:00:00Z",
+      currency: "USD",
+      totalEntries: 2,
+      totalInflows: 1500,
+      totalOutflows: 300,
+      netCashFlow: 1200,
+      entries: [],
+      ladder: {
+        asOf: "2026-05-07T12:00:00Z",
+        currency: "USD",
+        bucketDays: 7,
+        totalProjectedInflows: 1500,
+        totalProjectedOutflows: 300,
+        netPosition: 1200,
+        buckets: []
+      }
+    });
+    vi.spyOn(api, "getRunFills").mockResolvedValue({
+      runId: "run-1",
+      mode: "Backtest",
+      totalFills: 1200,
+      totalCommissions: 480,
+      fills: [],
+      fillRowsRetained: false,
+      retainedFillCount: 1200
+    });
+    const user = userEvent.setup();
+
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
+      initialEntries: ["/portfolio/attribution"]
+    });
+
+    await user.click(screen.getByRole("button", { name: "Load portfolio drill-in evidence for Mean Reversion" }));
+
+    const drillIn = await screen.findByLabelText("Selected run portfolio drill-in evidence");
+    const tradeEvidence = await within(drillIn).findByLabelText("Recent trade evidence");
+    expect(tradeEvidence).toHaveTextContent("Fill rows not retained for this research run (1200 fills).");
+    expect(drillIn).toHaveTextContent("Run-level commissions 480.");
   });
 
   it("charts the daily-return distribution from a multi-point drill-in equity curve", async () => {
@@ -1059,28 +1803,50 @@ describe("PortfolioScreen", () => {
       mode: "Paper",
       totalFills: 0,
       totalCommissions: 0,
-      fills: []
+      fills: [],
+      fillRowsRetained: true,
+      retainedFillCount: 0
     });
     const user = userEvent.setup();
 
-    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting} />, {
+    const live = { ...portfolioWithCurrentMarks, runs: portfolioFromTrading(trading, strategy).runs };
+    await renderPortfolioScreen(<PortfolioScreen portfolio={live} trading={trading} strategy={strategy} accounting={accounting} />, {
       initialEntries: ["/portfolio/attribution"]
     });
 
     await user.click(screen.getByRole("button", { name: "Load portfolio drill-in evidence for Mean Reversion" }));
 
     // Equity/drawdown curve renders for a multi-point profile.
-    expect(await screen.findByRole("img", { name: "Equity performance curve" })).toBeDefined();
+    const equityChart = await screen.findByRole("img", { name: "Equity and drawdown curve for Mean Reversion" });
+    const comparison = screen.getByLabelText("Figure comparison note");
+    expect(comparison).toHaveTextContent("10200.00 USD");
+    expect(comparison).toHaveTextContent(observedAtUtc);
+    expect(comparison).toHaveTextContent("comparison context is incomplete");
+    expect(equityChart).toHaveAccessibleDescription(/5 points from 2026-05-01 to 2026-05-05\. Final equity 101,900, maximum drawdown -0\.80%\./);
+    // The same points are available to assistive technology as a hidden table, and the
+    // crosshair slider is exposed beside (not inside) the image.
+    const equityTable = screen.getByRole("table", { name: "Equity and drawdown by date for Mean Reversion" });
+    expect(within(equityTable).getByRole("row", { name: "2026-05-03 100,390 -0.80%" })).toBeDefined();
+    expect(equityChart.contains(within(screen.getByRole("region", { name: "Run equity and drawdown inspector" })).getByRole("slider"))).toBe(false);
 
     // The daily-return distribution reuses the same fetched points — no extra request — and
     // surfaces the signed histogram with mean, best, worst, and positive-day readouts. Scope the
     // readout assertions to the distribution card so a matching value elsewhere (e.g. the equity
     // card's max-drawdown readout) cannot satisfy them.
-    const distribution = await screen.findByRole("img", { name: "Distribution histogram" });
-    const distributionCard = distribution.closest("div")!.parentElement!;
+    const distribution = await screen.findByRole("img", { name: "Daily return distribution for Mean Reversion" });
+    expect(distribution).toHaveAccessibleDescription(/daily returns\. Mean \+0\.38%, best \+2\.00%, worst -0\.80%/);
+    // The card is the nearest ancestor that carries the card title; chart markup depth may change.
+    let distributionCard = distribution.parentElement!;
+    while (!within(distributionCard).queryByText("Daily return distribution")) distributionCard = distributionCard.parentElement!;
     expect(within(distributionCard).getByText("Daily return distribution")).toBeDefined();
     expect(within(distributionCard).getByText("+0.38%")).toBeDefined();
     expect(within(distributionCard).getByText("+2.00%")).toBeDefined();
     expect(within(distributionCard).getByText("-0.80%")).toBeDefined();
   });
 });
+
+function portfolioFromTrading(value: TradingWorkspaceResponse, strategyWorkspace: StrategyWorkspaceResponse | null): PortfolioWorkspaceResponse;
+function portfolioFromTrading(value: null, strategyWorkspace: StrategyWorkspaceResponse | null): null;
+function portfolioFromTrading(value: TradingWorkspaceResponse | null, strategyWorkspace: StrategyWorkspaceResponse | null): PortfolioWorkspaceResponse | null {
+  return value ? { metrics: [], positions: value.positions, risk: value.risk, brokerage: value.brokerage, runs: (strategyWorkspace?.runs ?? []).map(({ id, ...run }) => ({ ...run, runId: id, promotionState: run.promotionState ?? null })), cashFlow: null } : null;
+}

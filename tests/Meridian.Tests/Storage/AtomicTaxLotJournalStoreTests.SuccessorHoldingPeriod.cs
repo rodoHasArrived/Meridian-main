@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.AssetOperations;
@@ -12,9 +13,10 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_SeparateDeferralRegardlessOfCarryOrSaleDate_RefusesWithoutAnyWrite()
     {
-        foreach (var (carryOffset, saleOffset) in new[] { (-1, -1), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 1) })
+        await IndependentLedgerScenarios.RunAsync(new[] { (-1, -1), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 1) }, async values =>
         {
-            await using var fixture = await AmortFixture.CreateAsync(premium: true);
+            var (carryOffset, saleOffset) = values;
+            await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
             var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
             var carry = SuccessorCarry(fixture, fixture.Lot,
                 command.CorporateAction!.ExpectedLot.Acquisition.HoldingPeriodStartDate.AddDays(carryOffset),
@@ -26,7 +28,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             await AssertSuccessorUnchangedAsync(fixture, command);
             (await fixture.Store.ListWashSaleDeferralsAsync(fixture.BookId, DateOnly.MinValue, DateOnly.MaxValue))
                 .Should().ContainSingle().Which.Should().BeEquivalentTo(carry);
-        }
+        });
     }
 
     [LedgerDatabaseFact]
@@ -35,7 +37,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = timeout.Token;
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var inherited = command.CorporateAction!.ExpectedLot.Acquisition.HoldingPeriodStartDate;
         var carry = SuccessorCarry(fixture, fixture.Lot, inherited, OpenLotSuccessorTestData.EffectiveDate);
@@ -57,7 +59,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_LateCarryRefusesAndLegacyAncestorCarryDoesNotBlockExactReplay()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var source = await AcquireSplitAncestryUnitsAsync(fixture, holdingPeriodStart: AmortAsOf.AddYears(-1));
         var date = OpenLotSuccessorTestData.EffectiveDate;
         var command = await SplitAncestryCommandAsync(fixture, source, Guid.NewGuid(), date, 2m, legacyProjection: false);

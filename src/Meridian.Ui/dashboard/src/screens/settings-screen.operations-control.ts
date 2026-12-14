@@ -5,7 +5,7 @@ import {
 } from "@/lib/workstation-endpoints";
 import {
   formatSettingsDateOnly,
-  formatSettingsUtcMinute
+  formatSettingsMinute
 } from "@/screens/settings-screen.date-format";
 import type { SettingsScreenPayload } from "@/screens/settings-screen.view-model";
 import type {
@@ -16,6 +16,7 @@ import type {
   SecurityAssetProfileDefinition,
   SessionInfo
 } from "@/types";
+import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 
 export interface SettingsOperationsControlMetric {
   label: string;
@@ -86,7 +87,7 @@ export function buildAssetProfileGovernancePanel(
       summary: loading
         ? "Asset profiles are loading from Security Master."
         : "Asset profile catalog has not loaded.",
-      statusLabel: loading ? "Checking" : "Unavailable",
+      statusLabel: loading ? "Checking" : VALUE_STATE_LABELS.unavailable,
       statusVariant: loading ? "warning" : "outline",
       approvedCountLabel: "0",
       projectedFieldCountLabel: "0",
@@ -115,7 +116,7 @@ export function buildAssetProfileGovernancePanel(
   return {
     title: "Asset Profile accounting",
     summary: approvedProfiles.length > 0
-      ? `${approvedProfiles.length} approved alternative-asset profile${approvedProfiles.length === 1 ? "" : "s"} are available for governed Security Master creation.`
+      ? `${approvedProfiles.length} approved alternative-asset profile${approvedProfiles.length === 1 ? "" : "s"} are available for Security Master creation.`
       : "No approved asset profiles are available for Security Master creation.",
     statusLabel: approvedProfiles.length > 0 ? `${approvedProfiles.length} approved` : "Approval needed",
     statusVariant,
@@ -174,7 +175,7 @@ export function buildOperationsControlCenter(payload: SettingsScreenPayload): Se
       ? `${checkingCount} configuration surface${checkingCount === 1 ? "" : "s"} still loading; ${loadedCount} loaded.`
       : reviewCount > 0
         ? `${reviewCount} configuration surface${reviewCount === 1 ? "" : "s"} need operator review before close accounting is clean.`
-        : "Ledger mappings, role authority, approval rules, and close posture are loaded for operator review.",
+        : "Ledger mappings, role authority, approval rules, and close status are loaded for operator review.",
     statusLabel: checkingCount > 0
       ? `${checkingCount} checking`
       : reviewCount > 0
@@ -241,7 +242,7 @@ function buildLedgerMappingControlCard(
     ],
     detail: firstUnmapped
       ? `${firstUnmapped.accountCode} needs mapping. ${firstUnmapped.recommendedAction}`
-      : `Mapping view generated ${formatSettingsUtcMinute(workbench.asOf)}.`
+      : `Mapping view generated ${formatSettingsMinute(workbench.asOf)}.`
   };
 }
 
@@ -270,7 +271,7 @@ function buildRolePermissionControlCard(
     id: "role-permissions",
     title: "Role and Permission Studio",
     description: "Shows built-in roles, permission groups, and the active operator authority profile.",
-    statusLabel: activeRole ? `${activeRole.displayName} active` : `${catalog.roles.length} roles`,
+    statusLabel: activeRole ? `${activeRole.displayName} active` : pluralizeCount(catalog.roles.length, "role"),
     statusVariant,
     endpointHref: AUTH_API_ENDPOINTS.roles,
     routeHref: AUTH_API_ENDPOINTS.roles,
@@ -279,7 +280,7 @@ function buildRolePermissionControlCard(
     metrics: [
       { label: "Roles", value: String(catalog.roles.length), tone: "default" },
       { label: "Permissions", value: String(catalog.permissions.length), tone: "default" },
-      { label: "Current grants", value: activeRole ? String(permissionCount) : "—", tone: activeRole ? "success" : "warning" },
+      { label: "Current grants", value: activeRole ? String(permissionCount) : VALUE_STATE_LABELS.unavailable, tone: activeRole ? "success" : "warning" },
       { label: "Built-in", value: String(catalog.roles.filter((role) => role.isBuiltIn).length), tone: "muted" }
     ],
     detail: activeRole
@@ -310,7 +311,7 @@ function buildApprovalPolicyControlCard(
     id: "approval-policy",
     title: "Approval Policy Matrix",
     description: "Shows required permissions, reviewer separation, report-pack, and checklist-control approval rules.",
-    statusLabel: `${matrix.rows.length} rules`,
+    statusLabel: pluralizeCount(matrix.rows.length, "rule"),
     statusVariant: "success",
     endpointHref: WORKSTATION_API_ENDPOINTS.operationsContinuityApprovalPolicyMatrix,
     routeHref: WORKSTATION_API_ENDPOINTS.operationsContinuityApprovalPolicyMatrix,
@@ -324,7 +325,7 @@ function buildApprovalPolicyControlCard(
     ],
     detail: checklistRules > 0
       ? `${checklistRules} rule${checklistRules === 1 ? "" : "s"} require checklist-control approvals before close.`
-      : `Policy generated ${formatSettingsUtcMinute(matrix.generatedAtUtc)}.`
+      : `Policy generated ${formatSettingsMinute(matrix.generatedAtUtc)}.`
   };
 }
 
@@ -373,7 +374,7 @@ function buildCloseCalendarControlCard(
     ],
     detail: nextDue
       ? `${nextDue.periodId}: ${nextDue.nextDueLabel ?? "Next close task"} due ${formatSettingsDateOnly(nextDue.nextDueDate)} for ${nextDue.nextDueOwner ?? "unassigned"}.`
-      : `Close calendar generated ${formatSettingsUtcMinute(calendar.generatedAtUtc)}.`
+      : `Close calendar generated ${formatSettingsMinute(calendar.generatedAtUtc)}.`
   };
 }
 
@@ -389,7 +390,7 @@ function buildUnavailableOperationsControlCard(
     id,
     title,
     description,
-    statusLabel: loading ? "Checking" : "Unavailable",
+    statusLabel: loading ? "Checking" : VALUE_STATE_LABELS.unavailable,
     statusVariant: "outline",
     endpointHref,
     routeHref,

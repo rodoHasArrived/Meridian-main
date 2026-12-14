@@ -154,7 +154,14 @@ public sealed record CrossProviderComparison(
     IReadOnlyList<ProviderDiscrepancy> Discrepancies,
     string RecommendedProvider,
     DateTimeOffset ComparedAt
-);
+)
+{
+    /// <summary>
+    /// Pairs of provider observations actually compared on <see cref="Date"/>. Zero means values
+    /// were never compared, whatever the provider summaries show.
+    /// </summary>
+    public int ComparisonCount { get; init; }
+}
 
 /// <summary>
 /// Summary of data from a single provider.
@@ -184,7 +191,23 @@ public sealed record ProviderDiscrepancy(
     string Value2,
     double Difference,
     DiscrepancySeverity Severity
-);
+)
+{
+    /// <summary>
+    /// True when the tolerance policy reports this kind of difference for information only
+    /// (for example volume in <c>Informational</c> mode). Informational discrepancies are not alerts.
+    /// </summary>
+    public bool IsInformational { get; init; }
+
+    /// <summary>Thresholds and asset class in use when the discrepancy was detected.</summary>
+    public CrossProviderToleranceResolution? PolicyResolution { get; init; }
+
+    /// <summary>
+    /// Absolute difference divided by the larger of the two compared values, in percent, as
+    /// measured when the discrepancy was detected. Null for discrepancies created without it.
+    /// </summary>
+    public decimal? RelativeDifferencePercent { get; init; }
+}
 
 /// <summary>
 /// Discrepancy severity.

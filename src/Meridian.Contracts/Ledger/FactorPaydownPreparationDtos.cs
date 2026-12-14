@@ -25,7 +25,12 @@ public sealed record PrepareFactorPaydownRequestDto(
     string CarryingAccountPath,
     string RealizedGainAccountPath,
     string RealizedLossAccountPath,
-    Guid? CorrelationId = null);
+    Guid? CorrelationId = null)
+{
+    /// <summary>Opt-in governed US GAAP contractual repayment; legacy disposal treatment remains the default.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ScheduledPrincipal { get; init; }
+}
 
 /// <summary>Read-only preview. Decimal component strings preserve exact workstation display.</summary>
 public sealed record FactorPaydownPreparationDto(
@@ -76,4 +81,9 @@ public sealed record AssetAccountingDraftCapabilitiesDto(
     bool HasPendingPost,
     JournalEntryLifecycleActionRequestDto? PendingPostCommand,
     PostedLedgerJournalEntryResultDto? PostedJournal,
-    string? AuthenticatedActor = null);
+    string? AuthenticatedActor = null)
+{
+    /// <summary>Fingerprint of the retained reviewed result when it includes resolved ledger accounts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CandidateResultFingerprint { get; init; }
+}

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Meridian.Core.Logging;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Services;
 using Serilog;
 
 namespace Meridian.DataIntegration.Monitoring.DataQuality;
@@ -37,12 +38,13 @@ public sealed record SlaConfig
     public bool SkipOutsideMarketHours { get; init; } = true;
 
     /// <summary>
-    /// Market open time (UTC).
+    /// Market open time (UTC). Used only when the monitor has no trading calendar; a fixed UTC
+    /// time cannot follow daylight saving or exchange holidays.
     /// </summary>
     public TimeOnly MarketOpenUtc { get; init; } = new(13, 30); // 9:30 AM ET
 
     /// <summary>
-    /// Market close time (UTC).
+    /// Market close time (UTC). Used only when the monitor has no trading calendar.
     /// </summary>
     public TimeOnly MarketCloseUtc { get; init; } = new(20, 0); // 4:00 PM ET
 
@@ -52,6 +54,21 @@ public sealed record SlaConfig
     public int AlertCooldownSeconds { get; init; } = 300;
 
     public static SlaConfig Default => new();
+
+    /// <summary>
+    /// Gets the freshness threshold for a symbol with a configured liquidity profile. An explicit
+    /// <see cref="SymbolThresholds"/> entry wins; otherwise the profile's threshold applies, and
+    /// a symbol without a profile keeps the default.
+    /// </summary>
+    public int GetThresholdForSymbol(string symbol, LiquidityProfile? profile)
+    {
+        if (SymbolThresholds.TryGetValue(symbol, out var explicitThreshold))
+            return explicitThreshold;
+
+        return profile is { } configured
+            ? LiquidityProfileProvider.GetThresholds(configured).FreshnessThresholdSeconds
+            : DefaultFreshnessThresholdSeconds;
+    }
 
     /// <summary>
     /// Gets the freshness threshold for a specific symbol.
@@ -148,6 +165,7 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
     private readonly SlaConfig _config;
     private readonly ITimer _checkTimer;
     private readonly TimeProvider _timeProvider;
+    private readonly IOperationalTradingCalendar? _calendar;
     private volatile bool _isDisposed;
 
     // Metrics (ADQ-4.5)
@@ -170,10 +188,18 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
     /// </summary>
     public event Action<SlaStatusSnapshot>? OnSnapshot;
 
-    public DataFreshnessSlaMonitor(SlaConfig? config = null, TimeProvider? timeProvider = null)
+    /// <param name="config">Thresholds and market-hours policy.</param>
+    /// <param name="timeProvider">Clock; the system clock when null.</param>
+    /// <param name="calendar">
+    /// Trading calendar for the regular session. When supplied, market hours follow daylight
+    /// saving, exchange holidays and early closes; otherwise the fixed
+    /// <see cref="SlaConfig.MarketOpenUtc"/>/<see cref="SlaConfig.MarketCloseUtc"/> window is used.
+    /// </param>
+    public DataFreshnessSlaMonitor(SlaConfig? config = null, TimeProvider? timeProvider = null, IOperationalTradingCalendar? calendar = null)
     {
         _config = config ?? SlaConfig.Default;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _calendar = calendar;
 
         _checkTimer = _timeProvider.CreateTimer(
             CheckSlaCompliance,
@@ -241,6 +267,15 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
     /// Once a scope is supplied, events for other symbols cannot implicitly register themselves.
     /// </summary>
     public void SynchronizeSymbols(IEnumerable<string> symbols)
+        => SynchronizeSymbols(symbols, liquidityProfiles: null);
+
+    /// <summary>
+    /// Replaces the managed subscription scope as <see cref="SynchronizeSymbols(IEnumerable{string})"/>
+    /// does, applying each symbol's configured <see cref="LiquidityProfile"/> threshold so a thinly
+    /// traded instrument is not reported stale on the liquid default. A retained symbol keeps its
+    /// receipt history and takes the threshold its current profile implies.
+    /// </summary>
+    public void SynchronizeSymbols(IEnumerable<string> symbols, IReadOnlyDictionary<string, LiquidityProfile>? liquidityProfiles)
     {
         ArgumentNullException.ThrowIfNull(symbols);
         lock (_scopeLock)
@@ -249,9 +284,20 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
             var next = new ConcurrentDictionary<string, SymbolFreshnessState>(StringComparer.OrdinalIgnoreCase);
             foreach (var symbol in symbols.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                next[symbol] = current.TryGetValue(symbol, out var state)
-                    ? state
-                    : new SymbolFreshnessState(symbol, _config.GetThresholdForSymbol(symbol), _timeProvider);
+                LiquidityProfile? profile = liquidityProfiles is not null && liquidityProfiles.TryGetValue(symbol, out var configured)
+                    ? configured
+                    : null;
+                var threshold = _config.GetThresholdForSymbol(symbol, profile);
+                if (current.TryGetValue(symbol, out var state))
+                {
+                    lock (state)
+                        state.ThresholdSeconds = threshold;
+                    next[symbol] = state;
+                }
+                else
+                {
+                    next[symbol] = new SymbolFreshnessState(symbol, threshold, _timeProvider);
+                }
             }
             // In-flight events can finish against the retired dictionary, but cannot resurrect
             // removed symbols in the new scope or contribute to its snapshots.
@@ -313,6 +359,7 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
     public SlaStatusSnapshot GetSnapshot()
     {
         var isMarketOpen = IsMarketOpen();
+        var sessionStart = GetCurrentSessionStart();
         var statuses = new List<SymbolSlaStatus>();
 
         int healthy = 0, warning = 0, violation = 0, noData = 0;
@@ -321,7 +368,7 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
 
         foreach (var kvp in SymbolStates)
         {
-            var status = kvp.Value.GetStatus(isMarketOpen, GetCurrentSessionStart());
+            var status = kvp.Value.GetStatus(isMarketOpen, sessionStart);
             statuses.Add(status);
 
             switch (status.State)
@@ -393,6 +440,9 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
         if (!_config.SkipOutsideMarketHours)
             return true;
 
+        if (_calendar is not null)
+            return CurrentRegularSession() is not null;
+
         var utcNow = _timeProvider.GetUtcNow();
         var now = TimeOnly.FromDateTime(utcNow.UtcDateTime);
         var dayOfWeek = utcNow.DayOfWeek;
@@ -408,8 +458,36 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
     {
         if (!_config.SkipOutsideMarketHours)
             return null;
+        if (_calendar is not null)
+            return CurrentRegularSession()?.OpenTime;
         var date = _timeProvider.GetUtcNow().UtcDateTime.Date;
         return new DateTimeOffset(date + _config.MarketOpenUtc.ToTimeSpan(), TimeSpan.Zero);
+    }
+
+    /// <summary>
+    /// The calendar's regular session containing now, if any. The UTC date and its neighbours
+    /// are checked because an exchange-local trading date can differ from the UTC date.
+    /// </summary>
+    private TradingSession? CurrentRegularSession()
+    {
+        var now = _timeProvider.GetUtcNow();
+        var utcDate = DateOnly.FromDateTime(now.UtcDateTime);
+        foreach (var date in new[] { utcDate.AddDays(-1), utcDate, utcDate.AddDays(1) })
+        {
+            if (!_calendar!.IsTradingDay(date))
+                continue;
+
+            foreach (var session in _calendar.GetTradingSessions(date))
+            {
+                if (string.Equals(session.SessionType, "regular", StringComparison.OrdinalIgnoreCase) &&
+                    now >= session.OpenTime && now <= session.CloseTime)
+                {
+                    return session;
+                }
+            }
+        }
+
+        return null;
     }
 
     private void CheckSlaCompliance(object? state)
@@ -421,6 +499,7 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
         {
             var now = _timeProvider.GetUtcNow();
             var isMarketOpen = IsMarketOpen();
+            var sessionStart = GetCurrentSessionStart();
 
             foreach (var kvp in SymbolStates)
             {
@@ -435,7 +514,7 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
                 SlaViolationEvent? violation = null;
                 lock (symbolState)
                 {
-                    var status = symbolState.GetStatus(isMarketOpen, GetCurrentSessionStart());
+                    var status = symbolState.GetStatus(isMarketOpen, sessionStart);
                     if (status.State == SlaState.Violation && symbolState.CurrentState != SlaState.Violation)
                     {
                         if (symbolState.LastAlertTime.HasValue &&
@@ -494,7 +573,9 @@ public sealed class DataFreshnessSlaMonitor : IDisposable
     private sealed class SymbolFreshnessState
     {
         public string Symbol { get; }
-        public int ThresholdSeconds { get; }
+
+        /// <summary>Freshness threshold; changed only under this state's lock.</summary>
+        public int ThresholdSeconds { get; set; }
 
         private readonly TimeProvider _timeProvider;
         private readonly DateTimeOffset _registeredAt;

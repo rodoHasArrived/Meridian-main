@@ -15,7 +15,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// Maps loan queries and governed direct-lending mutations with permission and rate-limit checks.
 /// </summary>
-public static class DirectLendingEndpoints
+public static partial class DirectLendingEndpoints
 {
     public static void MapDirectLendingEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
@@ -40,6 +40,9 @@ public static class DirectLendingEndpoints
         mutationGroup.RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending);
         group.MapContractualCashFlowRuns("/{subjectId:guid}/projections/contractual-runs", ContractualCashFlowSubjectKinds.Loan,
             UserPermission.ViewDirectLending, UserPermission.ManageDirectLending, jsonOptions);
+        group.MapGet("/{subjectId:guid}/projections/contractual-runs", (Guid subjectId, HttpContext context)
+                => ContractualCashFlowRunEndpoints.ListRunsAsync(context, ContractualCashFlowSubjectKinds.Loan, subjectId, jsonOptions))
+            .WithContractualCashFlowRunListMetadata(ContractualCashFlowSubjectKinds.Loan, UserPermission.ViewDirectLending, UserPermission.ManageDirectLending);
 
         group.MapPost("/{loanId:guid}/projections/preview", async (Guid loanId, ContractualCashFlowRequest? request, HttpContext context) =>
         {
@@ -524,23 +527,9 @@ public static class DirectLendingEndpoints
         .WithName("GetDirectLendingOperations")
         .Produces<DirectLendingOperationsReadModelDto>(StatusCodes.Status200OK);
 
-        mutationGroup.MapPost("/servicer-statements/preview", async (JsonElement body, HttpContext context) =>
-        {
-            var service = ResolveServicerStatementService(context);
-            if (service is null)
-            {
-                return ServiceUnavailable();
-            }
-
-            var request = JsonSerializer.Deserialize<ServicerStatementImportRequestDto>(body.GetRawText(), jsonOptions);
-            if (request is null)
-            {
-                return Results.Problem("Servicer statement import request body is required.", statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            var preview = await service.PreviewAsync(request, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(preview, jsonOptions);
-        })
+        mutationGroup.MapPost("/servicer-statements/preview", (JsonElement body, HttpContext context) =>
+            SubmitStatementAsync(body, jsonOptions, context, previewOnly: true))
+        .Produces(StatusCodes.Status403Forbidden)
         .WithName("PreviewServicerStatement")
         .Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
@@ -548,7 +537,28 @@ public static class DirectLendingEndpoints
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
 
-        mutationGroup.MapPost("/servicer-statements/import", async (JsonElement body, HttpContext context) =>
+        mutationGroup.MapPost("/servicer-statements/import", (JsonElement body, HttpContext context) =>
+            SubmitStatementAsync(body, jsonOptions, context, previewOnly: false))
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces<ServicerStatementImportResultDto>(StatusCodes.Status409Conflict)
+        .WithName("ImportServicerStatement")
+        .Produces<ServicerStatementImportResultDto>(StatusCodes.Status201Created)
+        .Produces(StatusCodes.Status400BadRequest)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
+        group.MapGet("/servicer-statements/loan-numbers", async (HttpContext context) =>
+        {
+            var service = ResolveServicerStatementService(context);
+            return service is null
+                ? ServiceUnavailable()
+                : Results.Json(await service.ListServicerLoanNumbersAsync(context.RequestAborted).ConfigureAwait(false), jsonOptions);
+        })
+        .WithName("GetServicerLoanNumbers")
+        .Produces<IReadOnlyList<ServicerLoanNumberDto>>(StatusCodes.Status200OK);
+
+        mutationGroup.MapDelete("/servicer-statements/loan-numbers", async (string? servicer, string? number, HttpContext context) =>
         {
             var service = ResolveServicerStatementService(context);
             if (service is null)
@@ -556,18 +566,28 @@ public static class DirectLendingEndpoints
                 return ServiceUnavailable();
             }
 
-            if (!TryBindCommand<ServicerStatementImportRequestDto>(body, jsonOptions, context, out var request, out var metadata, out var error))
+            if (string.IsNullOrWhiteSpace(servicer) || string.IsNullOrWhiteSpace(number))
             {
-                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+                return Results.Problem("Both the servicer name and the servicer loan number are required.", statusCode: StatusCodes.Status400BadRequest);
             }
 
-            var result = await service.ImportAsync(request!, metadata, context.RequestAborted).ConfigureAwait(false);
-            var statusCode = result.BatchId == Guid.Empty ? StatusCodes.Status400BadRequest : StatusCodes.Status201Created;
-            return Results.Json(result, jsonOptions, statusCode: statusCode);
+            if (EndpointAuthorization.IsNonSessionPrincipal(context) || !EndpointAuthorization.TryResolveActor(context, out _))
+                return ForbiddenStatement();
+
+            try
+            {
+                var removed = await service.RemoveServicerLoanNumberAsync(servicer, number, context.RequestAborted).ConfigureAwait(false);
+                return removed ? Results.NoContent() : Results.NotFound();
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
         })
-        .WithName("ImportServicerStatement")
-        .Produces<ServicerStatementImportResultDto>(StatusCodes.Status201Created)
+        .WithName("RemoveServicerLoanNumber")
+        .Produces(StatusCodes.Status204NoContent)
         .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status404NotFound)
         .AddEndpointFilter(requireManageDirectLending)
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
@@ -592,27 +612,113 @@ public static class DirectLendingEndpoints
         .WithName("GetServicerStatementRows")
         .Produces<IReadOnlyList<ServicerStatementRowDto>>(StatusCodes.Status200OK);
 
-        mutationGroup.MapPost("/servicer-statements/{batchId:guid}/apply", async (Guid batchId, JsonElement body, HttpContext context) =>
-        {
-            var service = ResolveServicerStatementService(context);
-            if (service is null)
+        mutationGroup.MapPost("/servicer-statements/{batchId:guid}/apply", (Guid batchId, JsonElement body, HttpContext context) =>
+            RunServicerCommandAsync<ServicerStatementApplyRequestDto>(body, jsonOptions, context, async (request, metadata, actor) =>
             {
-                return ServiceUnavailable();
-            }
+                var service = ResolveServicerStatementService(context);
+                if (service is null)
+                    return ServiceUnavailable();
+                if (!CanDispatchServicerPayment(context))
+                    return Results.Problem("Durable loan servicing is required to apply remittances on this host.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                if (request.RowIds is null || request.RowIds.Any(string.IsNullOrWhiteSpace) ||
+                    request.DefaultMode is { } mode && !Enum.IsDefined(mode))
+                    return Results.BadRequest("Select valid row IDs and a supported application mode.");
 
-            if (!TryBindCommand<ServicerStatementApplyRequestDto>(body, jsonOptions, context, out var request, out var metadata, out var error))
-            {
-                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            var result = await service.ApplyAsync(batchId, request!, metadata, context.RequestAborted).ConfigureAwait(false);
-            return result.Status == "NotFound" ? Results.NotFound() : Results.Json(result, jsonOptions);
-        })
+                var result = await service.ApplyAsync(batchId, request with { AppliedBy = actor }, metadata, context.RequestAborted)
+                    .ConfigureAwait(false);
+                return result.Status switch
+                {
+                    "NotFound" => Results.NotFound(),
+                    "Forbidden" => ForbiddenStatement(),
+                    "Conflict" or "ReviewRequired" => Results.Json(result, jsonOptions, statusCode: StatusCodes.Status409Conflict),
+                    _ => Results.Json(result, jsonOptions)
+                };
+            }))
         .WithName("ApplyServicerStatementRows")
+        .Produces(StatusCodes.Status503ServiceUnavailable)
         .Produces<ServicerStatementApplyResultDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status404NotFound)
         .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status409Conflict)
         .AddEndpointFilter(requireManageDirectLending)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
+        mutationGroup.MapPost("/servicer-statements/{batchId:guid}/rows/{rowId}/apply-outcome", (
+            Guid batchId, string rowId, JsonElement body, HttpContext context) =>
+            RunServicerCommandAsync<ServicerStatementApplyOutcomeRequestDto>(body, jsonOptions, context, async (request, _, actor) =>
+            {
+                var service = ResolveServicerStatementService(context);
+                if (service is null)
+                    return ServiceUnavailable();
+                if (string.IsNullOrWhiteSpace(request.Note))
+                    return Results.BadRequest("Say what the loan's servicing history showed.");
+
+                var batch = await service.ResolveApplyOutcomeAsync(
+                    batchId, rowId, request.WasApplied, actor, request.Note, context.RequestAborted,
+                    request.AttemptId, request.ExpectedVersion, request.Evidence).ConfigureAwait(false);
+                return batch is null ? Results.NotFound() : Results.Json(batch, jsonOptions);
+            }))
+        .WithName("ResolveServicerStatementApplyOutcome")
+        .Accepts<ServicerStatementApplyOutcomeRequestDto>("application/json")
+        .Produces<ServicerStatementPreviewDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status409Conflict)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
+        group.MapGet("/servicer-statements/reviews", async (HttpContext context) =>
+        {
+            var service = ResolveServicerStatementService(context);
+            return service is null
+                ? ServiceUnavailable()
+                : Results.Json(await service.ListReviewsAsync(context.RequestAborted).ConfigureAwait(false), jsonOptions);
+        })
+        .WithName("ListOpenServicerRemittanceReviews")
+        .Produces<IReadOnlyList<ServicerRemittanceReviewDto>>()
+        .RequireWorkstationTenantCompanyScope();
+
+        group.MapGet("/servicer-statements/reviews/{reviewId:guid}", async (Guid reviewId, HttpContext context) =>
+        {
+            var service = ResolveServicerStatementService(context);
+            if (service is null)
+                return ServiceUnavailable();
+            var review = await service.GetReviewAsync(reviewId, context.RequestAborted).ConfigureAwait(false);
+            return review is null ? Results.NotFound() : Results.Json(review, jsonOptions);
+        })
+        .WithName("GetServicerRemittanceReview")
+        .Produces<ServicerRemittanceReviewDto>()
+        .Produces(StatusCodes.Status404NotFound)
+        .RequireWorkstationTenantCompanyScope();
+
+        mutationGroup.MapPost("/servicer-statements/reviews/{reviewId:guid}", (Guid reviewId, JsonElement body, HttpContext context) =>
+            RunServicerCommandAsync<ServicerRemittanceReviewRequestDto>(body, jsonOptions, context, async (request, _, actor) =>
+            {
+                var service = ResolveServicerStatementService(context);
+                if (service is null)
+                    return ServiceUnavailable();
+                if (string.IsNullOrWhiteSpace(request.Decision) || string.IsNullOrWhiteSpace(request.Evidence) ||
+                    string.IsNullOrWhiteSpace(request.Note) || request.ExpectedVersion <= 0)
+                    return Results.BadRequest("Provide a decision, current version, evidence and rationale.");
+
+                var result = await service.ReviewAsync(reviewId, request, actor, context.RequestAborted).ConfigureAwait(false);
+                return StatementResult(result, jsonOptions, StatusCodes.Status200OK);
+            }))
+        .WithName("ReviewServicerRemittance")
+        .Accepts<ServicerRemittanceReviewRequestDto>("application/json")
+        .Produces<ServicerStatementImportResultDto>()
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status409Conflict)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireWorkstationTenantCompanyScope()
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
 
@@ -776,6 +882,137 @@ public static class DirectLendingEndpoints
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
 
+        // PIK capitalization and floating-rate reset scheduling
+        // (docs/engineering/blueprints/direct-lending-pik-capitalization-and-rate-resets.md).
+        mutationGroup.MapPost("/index-fixings", async (JsonElement body, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            if (!TryBindCommand<RecordIndexFixingRequest>(body, jsonOptions, context, out var request, out _, out var error))
+            {
+                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            try
+            {
+                var fixing = await service.RecordIndexFixingAsync(request!, context.RequestAborted).ConfigureAwait(false);
+                return fixing is null ? Results.NotFound() : Results.Json(fixing, jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
+        })
+        .WithName("RecordDirectLendingIndexFixing")
+        .Produces<DirectLendingIndexFixingDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
+        group.MapGet("/index-fixings", async (string? index, DateOnly? from, DateOnly? to, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            var fixings = await service.GetIndexFixingsAsync(index, from, to, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(fixings, jsonOptions);
+        })
+        .WithName("GetDirectLendingIndexFixings")
+        .Produces<IReadOnlyList<DirectLendingIndexFixingDto>>(StatusCodes.Status200OK);
+
+        mutationGroup.MapPost("/{loanId:guid}/rate-resets/scheduled", async (Guid loanId, JsonElement body, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            if (!TryBindCommand<ApplyScheduledRateResetRequest>(body, jsonOptions, context, out var request, out var metadata, out var error))
+            {
+                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            try
+            {
+                var servicing = await service.ApplyScheduledRateResetAsync(loanId, request!, metadata, context.RequestAborted).ConfigureAwait(false);
+                return servicing is null ? Results.NotFound() : Results.Json(servicing, jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
+        })
+        .WithName("ApplyScheduledLoanRateReset")
+        .Produces<LoanServicingStateDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status422UnprocessableEntity)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
+        mutationGroup.MapPost("/{loanId:guid}/pik/capitalizations", async (Guid loanId, JsonElement body, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            if (!TryBindCommand<CapitalizePikRequest>(body, jsonOptions, context, out var request, out var metadata, out var error))
+            {
+                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            try
+            {
+                var servicing = await service.CapitalizePikAsync(loanId, request!, metadata, context.RequestAborted).ConfigureAwait(false);
+                return servicing is null ? Results.NotFound() : Results.Json(servicing, jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
+        })
+        .WithName("CapitalizeLoanPik")
+        .Produces<LoanServicingStateDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
+        group.MapGet("/{loanId:guid}/schedules/servicing", async (Guid loanId, DateOnly? from, DateOnly? to, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            var start = from ?? DateOnly.FromDateTime(DateTime.UtcNow);
+            var end = to ?? start.AddYears(1);
+            try
+            {
+                var preview = await service.GetServicingSchedulePreviewAsync(loanId, start, end, context.RequestAborted).ConfigureAwait(false);
+                return preview is null ? Results.NotFound() : Results.Json(preview, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["window"] = [ex.Message] });
+            }
+        })
+        .WithName("GetLoanServicingSchedulePreview")
+        .Produces<LoanServicingSchedulePreviewDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound);
+
         mutationGroup.MapPost("/{loanId:guid}/restructures", async (Guid loanId, JsonElement body, HttpContext context) =>
         {
             var service = ResolveService(context);
@@ -859,6 +1096,70 @@ public static class DirectLendingEndpoints
                 return ToProblem(ex);
             }
         })
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
+        // PRD-115 increment 7: governed like the other direct-lending mutations (permission, rate
+        // limit, fund-scoped tenancy, command-id idempotency).
+        mutationGroup.MapPost("/{loanId:guid}/unapplied-cash/apply", async (Guid loanId, JsonElement body, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            if (!TryBindCommand<ApplyUnappliedCashRequest>(body, jsonOptions, context, out var request, out var metadata, out var error))
+            {
+                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            try
+            {
+                var servicing = await service.ApplyUnappliedCashAsync(loanId, request!, metadata, context.RequestAborted).ConfigureAwait(false);
+                return servicing is null ? Results.NotFound() : Results.Json(servicing, jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
+        })
+        .WithName("ApplyLoanUnappliedCash")
+        .Produces<LoanServicingStateDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound)
+        .AddEndpointFilter(requireManageDirectLending)
+        .RequireFundScopedWriteTenant()
+        .RequirePermission(UserPermission.ManageDirectLending);
+
+        // PRD-115 increment 7: governed like the other direct-lending mutations (permission, rate
+        // limit, fund-scoped tenancy, command-id idempotency).
+        mutationGroup.MapPost("/{loanId:guid}/unapplied-cash/refund", async (Guid loanId, JsonElement body, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+            {
+                return ServiceUnavailable();
+            }
+
+            if (!TryBindCommand<RefundUnappliedCashRequest>(body, jsonOptions, context, out var request, out var metadata, out var error))
+            {
+                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            try
+            {
+                var servicing = await service.RefundUnappliedCashAsync(loanId, request!, metadata, context.RequestAborted).ConfigureAwait(false);
+                return servicing is null ? Results.NotFound() : Results.Json(servicing, jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
+        })
+        .WithName("RefundLoanUnappliedCash")
+        .Produces<LoanServicingStateDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status404NotFound)
         .AddEndpointFilter(requireManageDirectLending)
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
@@ -998,7 +1299,7 @@ public static class DirectLendingEndpoints
         .RequireRateLimiting(UiEndpoints.DirectLendingMutationRateLimitPolicy)
         .RequirePermission(UserPermission.ManageDirectLending);
 
-        mutationGroup.MapPost("/{loanId:guid}/reconcile", async (Guid loanId, HttpContext context) =>
+        mutationGroup.MapPost("/{loanId:guid}/reconcile", async (Guid loanId, ReconcileLoanRequest? request, HttpContext context) =>
         {
             var service = ResolveService(context);
             if (service is null)
@@ -1012,7 +1313,9 @@ public static class DirectLendingEndpoints
 
             try
             {
-                var run = await service.ReconcileAsync(loanId, context.RequestAborted, metadata).ConfigureAwait(false);
+                var run = request is null
+                    ? await service.ReconcileAsync(loanId, context.RequestAborted, metadata).ConfigureAwait(false)
+                    : await service.ReconcileAsync(loanId, request, context.RequestAborted, metadata).ConfigureAwait(false);
                 return run is null ? Results.NotFound() : Results.Json(run, jsonOptions);
             }
             catch (DirectLendingCommandException ex)
@@ -1023,6 +1326,56 @@ public static class DirectLendingEndpoints
         .AddEndpointFilter(requireManageDirectLending)
         .RequireFundScopedWriteTenant()
         .RequirePermission(UserPermission.ManageDirectLending);
+
+        // Read-only: composes retained projection runs, receipts and the latest reconciliation run. It never
+        // requests a projection, reconciles, opens a case or posts, so it needs only the view permission.
+        app.MapGet(UiApiRoutes.DirectLendingObligations, async (Guid loanId, DateOnly? asOf, int? horizonDays, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+                return ServiceUnavailable();
+            var horizon = horizonDays ?? LoanObligationFulfillmentReader.DefaultHorizonDays;
+            if (horizon is < 0 or > DirectLendingServicingScheduleSupport.MaxPreviewDays)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["horizonDays"] = ["The horizon must be between 0 and 3660 calendar days."] });
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var now = clock.GetUtcNow();
+            var view = await LoanObligationFulfillmentReader.ReadAsync(service, loanId,
+                asOf ?? DateOnly.FromDateTime(now.UtcDateTime), horizon, now, context.RequestAborted).ConfigureAwait(false);
+            return view is null ? Results.NotFound() : Results.Json(view, jsonOptions);
+        })
+        .WithName("GetDirectLendingObligations")
+        .WithTags("Direct Lending")
+        .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending)
+        .AddEndpointFilter(requireViewDirectLending)
+        .Produces<LoanObligationFulfillmentDto>().Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
+
+        // Read-only: the same per-loan obligation views placed on one dated list across the book. A loan that
+        // cannot be read is listed as such rather than counted as zero.
+        app.MapGet(UiApiRoutes.DirectLendingObligationAgenda, async (DateOnly? asOf, int? horizonDays, int? dueSoonDays, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+                return ServiceUnavailable();
+            var horizon = horizonDays ?? LoanObligationFulfillmentReader.DefaultHorizonDays;
+            var dueSoon = dueSoonDays ?? LoanObligationAgendaReader.DefaultDueSoonDays;
+            var errors = new Dictionary<string, string[]>();
+            if (horizon is < 0 or > DirectLendingServicingScheduleSupport.MaxPreviewDays)
+                errors["horizonDays"] = ["The horizon must be between 0 and 3660 calendar days."];
+            if (dueSoon is < 0 or > LoanObligationAgendaReader.MaxDueSoonDays)
+                errors["dueSoonDays"] = [$"The due-soon window must be between 0 and {LoanObligationAgendaReader.MaxDueSoonDays} calendar days."];
+            if (errors.Count > 0)
+                return Results.ValidationProblem(errors);
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var now = clock.GetUtcNow();
+            var agenda = await LoanObligationAgendaReader.ReadAsync(service,
+                asOf ?? DateOnly.FromDateTime(now.UtcDateTime), horizon, dueSoon, now, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(agenda, jsonOptions);
+        })
+        .WithName("GetDirectLendingObligationAgenda")
+        .WithTags("Direct Lending")
+        .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending)
+        .AddEndpointFilter(requireViewDirectLending)
+        .Produces<LoanObligationAgendaDto>().Produces(StatusCodes.Status400BadRequest);
 
         group.MapGet("/{loanId:guid}/reconciliation-runs", async (Guid loanId, HttpContext context) =>
         {
@@ -1073,29 +1426,23 @@ public static class DirectLendingEndpoints
         .RequireRateLimiting(UiEndpoints.DirectLendingMutationRateLimitPolicy)
         .RequirePermission(UserPermission.ManageDirectLending);
 
-        app.MapPost("/api/servicer-reports", async (JsonElement body, HttpContext context) =>
-        {
-            var service = ResolveService(context);
-            if (service is null)
+        app.MapPost("/api/servicer-reports", (JsonElement body, HttpContext context) =>
+            RunServicerCommandAsync<CreateServicerReportBatchRequest>(body, jsonOptions, context, async (request, metadata, _) =>
             {
-                return ServiceUnavailable();
-            }
+                var service = ResolveService(context);
+                if (service is null)
+                    return ServiceUnavailable();
+                if (request.TransactionLines is { Count: > 0 } || request.PositionLines is not { Count: > 0 } ||
+                    request.PositionLines.Any(line => line is null || line.LoanId == Guid.Empty) ||
+                    string.Equals(request.ReportType?.Trim(), "Mixed", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(request.ReportType?.Trim(), "Remittance", StringComparison.OrdinalIgnoreCase))
+                    return Results.BadRequest("Submit remittances separately through the servicer statement import route.");
+                if (!CanAccessPositions(context, request.PositionLines.Select(line => line.LoanId)))
+                    return ForbiddenStatement();
 
-            if (!TryBindCommand<CreateServicerReportBatchRequest>(body, jsonOptions, context, out var request, out var metadata, out var error))
-            {
-                return Results.Problem(error, statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            try
-            {
-                var batch = await service.CreateServicerReportBatchAsync(request!, metadata, context.RequestAborted).ConfigureAwait(false);
+                var batch = await service.CreateServicerReportBatchAsync(request, metadata, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(batch, jsonOptions, statusCode: StatusCodes.Status201Created);
-            }
-            catch (DirectLendingCommandException ex)
-            {
-                return ToProblem(ex);
-            }
-        })
+            }))
         .AddEndpointFilter(requireManageDirectLending)
         .RequireFundScopedWriteTenant()
         .RequireRateLimiting(UiEndpoints.DirectLendingMutationRateLimitPolicy)
@@ -1104,7 +1451,9 @@ public static class DirectLendingEndpoints
         app.MapGet("/api/servicer-reports/{batchId:guid}", async (Guid batchId, HttpContext context) =>
         {
             var service = ResolveService(context);
-            var batch = service is null ? null : await service.GetServicerReportBatchAsync(batchId, context.RequestAborted).ConfigureAwait(false);
+            if (service is null || !await CanReadReportAsync(context, service, batchId).ConfigureAwait(false))
+                return Results.NotFound();
+            var batch = await service.GetServicerReportBatchAsync(batchId, context.RequestAborted).ConfigureAwait(false);
             return batch is null ? Results.NotFound() : Results.Json(batch, jsonOptions);
         })
         .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending);
@@ -1112,18 +1461,18 @@ public static class DirectLendingEndpoints
         app.MapGet("/api/servicer-reports/{batchId:guid}/position-lines", async (Guid batchId, HttpContext context) =>
         {
             var service = ResolveService(context);
-            return service is null
-                ? ServiceUnavailable()
-                : Results.Json(await service.GetServicerPositionLinesAsync(batchId, context.RequestAborted).ConfigureAwait(false), jsonOptions);
+            if (service is null || !await CanReadReportAsync(context, service, batchId).ConfigureAwait(false))
+                return Results.NotFound();
+            return Results.Json(await service.GetServicerPositionLinesAsync(batchId, context.RequestAborted).ConfigureAwait(false), jsonOptions);
         })
         .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending);
 
         app.MapGet("/api/servicer-reports/{batchId:guid}/transaction-lines", async (Guid batchId, HttpContext context) =>
         {
             var service = ResolveService(context);
-            return service is null
-                ? ServiceUnavailable()
-                : Results.Json(await service.GetServicerTransactionLinesAsync(batchId, context.RequestAborted).ConfigureAwait(false), jsonOptions);
+            if (service is null || !await CanReadReportAsync(context, service, batchId).ConfigureAwait(false))
+                return Results.NotFound();
+            return Results.Json(await service.GetServicerTransactionLinesAsync(batchId, context.RequestAborted).ConfigureAwait(false), jsonOptions);
         })
         .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending);
 
@@ -1185,6 +1534,7 @@ public static class DirectLendingEndpoints
         {
             DirectLendingErrorCode.NotFound => StatusCodes.Status404NotFound,
             DirectLendingErrorCode.ConcurrencyConflict or DirectLendingErrorCode.Conflict => StatusCodes.Status409Conflict,
+            DirectLendingErrorCode.FixingMissing or DirectLendingErrorCode.NegativeInterestUnsupported => StatusCodes.Status422UnprocessableEntity,
             _ => StatusCodes.Status400BadRequest
         });
 

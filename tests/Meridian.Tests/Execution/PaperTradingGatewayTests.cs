@@ -1,14 +1,17 @@
 using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Execution.Adapters;
-using Meridian.Execution.Exceptions;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
+using PaperTradingGateway = Meridian.Execution.PaperTradingGateway;
 
 namespace Meridian.Tests.Execution;
 
+/// <summary>
+/// Order validation and acceptance rules of the paper <see cref="IExecutionGateway"/>, the only
+/// paper matcher a host composes. Pre-flight (<c>ValidateOrderAsync</c>) and submission must agree.
+/// </summary>
 public sealed class PaperTradingGatewayTests
 {
     [Fact]
@@ -24,14 +27,14 @@ public sealed class PaperTradingGatewayTests
             StopPrice = 401m
         };
 
-        var result = await gateway.ValidateOrderAsync(request);
+        var result = await gateway.ValidateOrderAsync(request, CancellationToken.None);
 
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("limit price");
     }
 
     [Fact]
-    public async Task SubmitAsync_UsesValidationAndThrowsForUnsupportedRequests()
+    public async Task SubmitOrderAsync_RefusesWhatValidationRefuses()
     {
         await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
         var request = new OrderRequest
@@ -42,13 +45,15 @@ public sealed class PaperTradingGatewayTests
             Quantity = 10
         };
 
-        Func<Task> submit = async () => await gateway.SubmitAsync(request);
+        var validation = await gateway.ValidateOrderAsync(request, CancellationToken.None);
+        Func<Task> submit = async () => await gateway.SubmitOrderAsync(request);
 
-        await submit.Should().ThrowAsync<UnsupportedOrderRequestException>();
+        validation.IsValid.Should().BeFalse();
+        await submit.Should().ThrowAsync<InvalidOperationException>().WithMessage(validation.Reason!);
     }
 
     [Fact]
-    public async Task SubmitAsync_AcceptsStopLimitOrders_WhenFullySpecified()
+    public async Task SubmitOrderAsync_AcceptsStopLimitOrders_WhenFullySpecified()
     {
         await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
         var request = new OrderRequest
@@ -62,38 +67,12 @@ public sealed class PaperTradingGatewayTests
             TimeInForce = TimeInForce.GoodTilCancelled
         };
 
-        var acknowledgement = await gateway.SubmitAsync(request);
+        var report = await gateway.SubmitOrderAsync(request);
 
-        acknowledgement.Status.Should().Be(Meridian.Execution.Models.OrderStatus.Accepted);
-        gateway.Capabilities.SupportedOrderTypes.Should().Contain(Meridian.Execution.Sdk.OrderType.StopLimit);
+        report.OrderStatus.Should().Be(OrderStatus.Accepted, "with no observed market data the order rests");
+        report.FilledQuantity.Should().Be(0m);
+        gateway.Capabilities.SupportedOrderTypes.Should().Contain(OrderType.StopLimit);
         gateway.Capabilities.SupportedTimeInForce.Should().Contain(TimeInForce.GoodTilCancelled);
-    }
-
-    [Fact]
-    public async Task SubmitAsync_WhenDisposedAfterAcknowledgement_DrainsTerminalFillUpdate()
-    {
-        var gateway = new PaperTradingGateway(
-            NullLogger<PaperTradingGateway>.Instance,
-            options: new PaperTradingGatewayOptions
-            {
-                AllowScaffoldMarketFills = true,
-                ScaffoldMarketFillPrice = 123.45m
-            });
-
-        var acknowledgement = await gateway.SubmitAsync(MarketBuy("SPY", 10));
-
-        await gateway.DisposeAsync();
-
-        var updates = new List<Meridian.Execution.Models.OrderStatusUpdate>();
-        await foreach (var update in gateway.StreamOrderUpdatesAsync())
-        {
-            updates.Add(update);
-        }
-
-        updates.Should().ContainSingle(update =>
-            update.OrderId == acknowledgement.OrderId &&
-            update.Status == Meridian.Execution.Models.OrderStatus.Filled &&
-            update.AverageFillPrice == 123.45m);
     }
 
     [Fact]
@@ -108,7 +87,7 @@ public sealed class PaperTradingGatewayTests
             Quantity = 10
         };
 
-        var result = await gateway.ValidateOrderAsync(request);
+        var result = await gateway.ValidateOrderAsync(request, CancellationToken.None);
 
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("MarketOnClose");
@@ -126,7 +105,7 @@ public sealed class PaperTradingGatewayTests
             Quantity = 10
         };
 
-        var result = await gateway.ValidateOrderAsync(request);
+        var result = await gateway.ValidateOrderAsync(request, CancellationToken.None);
 
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("LimitOnOpen");
@@ -141,7 +120,7 @@ public sealed class PaperTradingGatewayTests
         var sm = new StubSecurityMaster(securityId: Guid.NewGuid(), lotSize: null);
         await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, sm);
 
-        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 7));
+        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 7), CancellationToken.None);
 
         result.IsValid.Should().BeTrue();
     }
@@ -152,7 +131,7 @@ public sealed class PaperTradingGatewayTests
         var sm = new StubSecurityMaster(securityId: Guid.NewGuid(), lotSize: 100m);
         await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, sm);
 
-        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 300));
+        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 300), CancellationToken.None);
 
         result.IsValid.Should().BeTrue();
     }
@@ -163,7 +142,7 @@ public sealed class PaperTradingGatewayTests
         var sm = new StubSecurityMaster(securityId: Guid.NewGuid(), lotSize: 100m);
         await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, sm);
 
-        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 150));
+        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 150), CancellationToken.None);
 
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("lot-size");
@@ -184,7 +163,7 @@ public sealed class PaperTradingGatewayTests
         await using var gateway = new PaperTradingGateway(
             NullLogger<PaperTradingGateway>.Instance, trading, securityIdentity: identity);
 
-        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 150));
+        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 150), CancellationToken.None);
 
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("lot-size");
@@ -197,21 +176,26 @@ public sealed class PaperTradingGatewayTests
     [Fact]
     public async Task ValidateOrderAsync_WithSecurityMaster_SellOrderSubLot_Rejects()
     {
-        // Sell orders (negative qty) should also be validated by absolute value.
         var sm = new StubSecurityMaster(securityId: Guid.NewGuid(), lotSize: 100m);
         await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, sm);
 
-        var result = await gateway.ValidateOrderAsync(new OrderRequest
-        {
-            Symbol = "XYZ",
-            Side = OrderSide.Sell,
-            Type = OrderType.Market,
-            Quantity = -50,
-            TimeInForce = TimeInForce.Day
-        });
+        var result = await gateway.ValidateOrderAsync(SellMarket("XYZ", 50), CancellationToken.None);
 
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("lot-size");
+    }
+
+    [Fact]
+    public async Task ValidateOrderAsync_RejectsNonPositiveQuantity_BeforeLotSize()
+    {
+        // Direction is carried by Side; a signed quantity is not a sell.
+        var sm = new StubSecurityMaster(securityId: Guid.NewGuid(), lotSize: 100m);
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, sm);
+
+        var result = await gateway.ValidateOrderAsync(SellMarket("XYZ", -100), CancellationToken.None);
+
+        result.IsValid.Should().BeFalse();
+        result.Reason.Should().Contain("positive");
     }
 
     [Fact]
@@ -221,7 +205,7 @@ public sealed class PaperTradingGatewayTests
         var sm = new StubSecurityMaster(securityId: null, lotSize: null);
         await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, sm);
 
-        var result = await gateway.ValidateOrderAsync(MarketBuy("UNKNOWN", 7));
+        var result = await gateway.ValidateOrderAsync(MarketBuy("UNKNOWN", 7), CancellationToken.None);
 
         result.IsValid.Should().BeTrue();
     }
@@ -232,12 +216,14 @@ public sealed class PaperTradingGatewayTests
         // Without Security Master injection, no lot-size constraint is applied.
         await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
 
-        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 7));
+        var result = await gateway.ValidateOrderAsync(MarketBuy("XYZ", 7), CancellationToken.None);
 
         result.IsValid.Should().BeTrue();
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    private static OrderRequest SellMarket(string symbol, decimal qty) => MarketBuy(symbol, qty) with { Side = OrderSide.Sell };
 
     private static OrderRequest MarketBuy(string symbol, decimal qty) => new()
     {

@@ -14,7 +14,7 @@ namespace Meridian.Execution;
 
 /// <summary>
 /// DI registration helpers for the brokerage execution layer.
-/// Registers brokerage gateways, the OMS, and the <see cref="IOrderGateway"/>
+/// Registers brokerage gateways, the OMS, and the read-only <see cref="IOrderGateway"/>
 /// adapter that bridges <see cref="IBrokerageGateway"/> into the existing
 /// execution framework.
 /// </summary>
@@ -40,83 +40,41 @@ public static class BrokerageServiceRegistration
         services.TryAddSingleton<IExecutionGateway>(sp =>
         {
             var brokerageConfig = sp.GetRequiredService<BrokerageConfiguration>();
-            if (!brokerageConfig.LiveExecutionEnabled || brokerageConfig.Gateway == "paper")
+            if (!brokerageConfig.LiveExecutionEnabled
+                || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfig) == ExecutionMode.Paper)
             {
-                var paperLogger = sp.GetRequiredService<ILogger<PaperTradingGateway>>();
+                var securityMaster = sp.GetService<ISecurityMasterQueryService>();
                 return new PaperTradingGateway(
-                    paperLogger,
+                    sp.GetRequiredService<ILogger<PaperTradingGateway>>(),
+                    securityMaster: sp.GetService<ISecurityTradingParametersQueryService>() ?? securityMaster,
                     options: sp.GetService<Adapters.PaperTradingGatewayOptions>(),
                     liveFeed: sp.GetService<Interfaces.ILiveFeedAdapter>(),
-                    costOptions: sp.GetService<PaperMatching.PaperTradingCostOptions>());
+                    costOptions: sp.GetService<PaperMatching.PaperTradingCostOptions>(),
+                    securityIdentity: sp.GetService<ISecurityIdentityQueryService>() ?? securityMaster,
+                    bondAnalytics: sp.GetService<Meridian.Contracts.FixedIncome.IBondAnalyticsService>());
             }
             return ResolveBrokerageGateway(sp, brokerageConfig.Gateway);
         });
 
-        // Register the DI-resolvable IOrderGateway. In paper mode this is the fully functional
-        // PaperTradingGateway (paper sessions have no live broker and no gate stack to bypass).
-        // In live mode the raw BrokerageGatewayAdapter is an internal detail owned by the OMS;
-        // the resolvable gateway is a read-only view whose submit/cancel members are blocked, so
-        // live order placement cannot bypass the OMS pre-trade gate stack via IOrderGateway.
+        // Register the DI-resolvable IOrderGateway: a read-only view in both modes. The contract
+        // has no submit or cancel member, so order placement cannot bypass the OMS pre-trade gate
+        // stack. In paper mode the view sits over the OMS's own paper IExecutionGateway.
         services.TryAddSingleton<IOrderGateway>(sp =>
         {
             var brokerageConfig = sp.GetRequiredService<BrokerageConfiguration>();
 
-            // If live execution is not enabled, always use the adapter-layer PaperTradingGateway
-            if (!brokerageConfig.LiveExecutionEnabled || brokerageConfig.Gateway == "paper")
-            {
-                var paperLogger = sp.GetRequiredService<ILogger<Adapters.PaperTradingGateway>>();
-                var secMaster = sp.GetService<ISecurityTradingParametersQueryService>()
-                    ?? sp.GetService<ISecurityMasterQueryService>();
-                return new Adapters.PaperTradingGateway(
-                    paperLogger,
-                    secMaster,
-                    sp.GetService<Adapters.PaperTradingGatewayOptions>(),
-                    liveFeed: sp.GetService<Interfaces.ILiveFeedAdapter>(),
-                    costOptions: sp.GetService<PaperMatching.PaperTradingCostOptions>(),
-                    securityIdentity: sp.GetService<ISecurityIdentityQueryService>()
-                        ?? sp.GetService<ISecurityMasterQueryService>());
-            }
+            if (!brokerageConfig.LiveExecutionEnabled
+                || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfig) == ExecutionMode.Paper)
+                return new OmsGovernedExecutionOrderGateway(sp.GetRequiredService<IExecutionGateway>());
 
-            // Resolve the named brokerage gateway via keyed registration, then expose it as an
-            // OMS-governed read-only view rather than a directly submittable gateway.
-            var gateway = ResolveBrokerageGateway(sp, brokerageConfig.Gateway);
-            var adapterLogger = sp.GetRequiredService<ILogger<BrokerageGatewayAdapter>>();
-            var adapter = new BrokerageGatewayAdapter(gateway, adapterLogger, brokerageConfig);
-            return new OmsGovernedBrokerageOrderGateway(adapter);
+            // Resolve the named brokerage gateway via keyed registration.
+            return new BrokerageGatewayAdapter(
+                ResolveBrokerageGateway(sp, brokerageConfig.Gateway), brokerageConfig);
         });
 
-        // Register the OMS with the resolved gateway
+        // Register the OMS with the resolved gateway. Both hosts compose it through the factory.
         services.TryAddSingleton<IOrderManager>(sp =>
-        {
-            var gateway = sp.GetRequiredService<IExecutionGateway>();
-            var logger = sp.GetRequiredService<ILogger<OrderManagementSystem>>();
-            var riskValidator = sp.GetService<IRiskValidator>();
-            var securityMasterGate = sp.GetService<ISecurityMasterGate>();
-            var operatorControls = sp.GetService<ExecutionOperatorControlService>();
-            var auditTrail = sp.GetService<ExecutionAuditTrailService>();
-            var portfolioState = sp.GetService<Meridian.Execution.Models.IPortfolioState>();
-            var brokerageConfiguration = sp.GetRequiredService<BrokerageConfiguration>();
-            var liveOrderReadinessGate = sp.GetService<ILiveOrderReadinessGate>();
-            var orderManagementOptions = sp.GetService<OrderManagementSystemOptions>();
-
-            return new OrderManagementSystem(
-                gateway,
-                logger,
-                riskValidator,
-                securityMasterGate,
-                operatorControls,
-                auditTrail,
-                portfolioState,
-                brokerageConfiguration: brokerageConfiguration,
-                liveOrderReadinessGate: liveOrderReadinessGate,
-                options: orderManagementOptions,
-                tradeEventPublisher: sp.GetService<ITradeEventPublisher>(),
-                tradeFillHandoffFailureStore: sp.GetService<ITradeFillHandoffFailureStore>(),
-                escalationQueue: sp.GetService<RiskEscalationQueueService>(),
-                // Every brokerage-backed OMS must retain dispatch identities before routing,
-                // including a broker's sandbox. In-process paper execution needs no broker recovery file.
-                recoveryStore: gateway is IBrokerageGateway ? sp.GetRequiredService<FileBrokerageOrderRecoveryStore>() : null);
-        });
+            OrderManagementSystemFactory.Create(sp, OrderManagementSystemComposition.BrokerageExecution));
 
         services.TryAddSingleton<BrokerageExecutionReconciliationService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OrderManagementHostedService>());
@@ -225,20 +183,29 @@ public static class BrokerageServiceRegistration
         {
             var securityGate = sp.GetRequiredService<ISecurityValidationGateService>();
 
-            return new LedgerPostingConsumer(
+            return LedgerPostingConsumer.CreateWithAccountingAdapter(
                 sp.GetRequiredService<ITradeFillLedgerPostingTarget>(),
                 sp.GetRequiredService<ILogger<LedgerPostingConsumer>>(),
                 sp.GetRequiredService<ITradeFillPostingStore>(),
                 postingContext,
+                requireCurrentAccountingEvidence: true,
                 projectionLedger: projectionLedgerFactory?.Invoke(sp),
                 channelCapacity: options.ChannelCapacity,
                 securityValidationGate: securityGate,
                 requireSecurityMasterPostingGate: true,
                 drainTimeout: options.DrainTimeout,
-                cancellationTimeout: options.CancellationTimeout);
+                cancellationTimeout: options.CancellationTimeout,
+                failedPostingRetryInterval: options.FailedPostingRetryInterval,
+                automatedAccounting: postingContext.AccountingProtocolVersion == 2
+                    ? sp.GetRequiredService<IAutomatedTradeFillAccountingService>() : null);
         });
         services.AddSingleton<ITradeEventPublisher>(sp =>
             sp.GetRequiredService<LedgerPostingConsumer>());
+        services.AddSingleton<ITradeFillAccountingHandoffStatusSource>(sp =>
+            new TradeFillAccountingHandoffStatusSource(
+                sp.GetRequiredService<LedgerPostingConsumer>(),
+                sp.GetRequiredService<ITradeFillPostingStore>(),
+                sp.GetRequiredService<ITradeFillHandoffFailureStore>()));
 
         return services;
     }
@@ -311,6 +278,24 @@ public sealed class TradeFillLedgerPostingOptions
     public TimeSpan? DrainTimeout { get; set; }
 
     public TimeSpan? CancellationTimeout { get; set; }
+
+    /// <summary>
+    /// First delay before a failed fill posting is retried in-process; it doubles up to fifteen
+    /// minutes while the same fills keep failing. Null uses
+    /// <see cref="LedgerPostingConsumer.DefaultFailedPostingRetryInterval"/>;
+    /// <see cref="TimeSpan.Zero"/> restores restart-only replay.
+    /// </summary>
+    public TimeSpan? FailedPostingRetryInterval { get; set; }
+}
+
+/// <summary>Authoritative journal store for execution trade-fill postings.</summary>
+public enum TradeFillLedgerStoreKind
+{
+    /// <summary>Governed Postgres ledger journal store.</summary>
+    Postgres,
+
+    /// <summary>File-backed, hash-chained journal under the data root; no database required.</summary>
+    File
 }
 
 /// <summary>
@@ -322,6 +307,14 @@ public sealed class TradeFillLedgerPostingHostOptions
     public const string SectionKey = "Execution:TradeFillLedgerPosting";
 
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Where accepted fills are journaled. <see cref="TradeFillLedgerStoreKind.Postgres"/> (the
+    /// default) posts to the governed Postgres ledger. <see cref="TradeFillLedgerStoreKind.File"/>
+    /// posts to a hash-chained, append-only journal under the data root and needs no database; it
+    /// supports only the legacy journal-only protocol (no <see cref="CanonicalAccounting"/>).
+    /// </summary>
+    public TradeFillLedgerStoreKind Store { get; set; } = TradeFillLedgerStoreKind.Postgres;
 
     public Guid AggregateId { get; set; }
 
@@ -335,11 +328,17 @@ public sealed class TradeFillLedgerPostingHostOptions
 
     public long? ExpectedPeriodVersion { get; set; }
 
+    /// <summary>Null retains the legacy journal-only scope. Set only after reviewed canonical opening-state cutover.</summary>
+    public AutomatedTradeFillAccountingOptions? CanonicalAccounting { get; set; }
+
     public int ChannelCapacity { get; set; } = 10_000;
 
     public TimeSpan? DrainTimeout { get; set; }
 
     public TimeSpan? CancellationTimeout { get; set; }
+
+    /// <inheritdoc cref="TradeFillLedgerPostingOptions.FailedPostingRetryInterval"/>
+    public TimeSpan? FailedPostingRetryInterval { get; set; }
 
     public TradeFillLedgerPostingContext BuildContext()
     {
@@ -354,14 +353,18 @@ public sealed class TradeFillLedgerPostingHostOptions
         if (!ExpectedPeriodVersion.HasValue || ExpectedPeriodVersion.Value < 0)
             throw new InvalidOperationException(
                 "Execution trade-fill posting requires the authoritative ExpectedPeriodVersion.");
+        if (Store == TradeFillLedgerStoreKind.File && CanonicalAccounting is not null)
+            throw new InvalidOperationException(
+                $"{SectionKey}:Store=File supports only journal-only posting; CanonicalAccounting requires the Postgres ledger store.");
 
         return new TradeFillLedgerPostingContext(
-            $"ledger-book/{LedgerBookId:D}/period/{PeriodId:D}/aggregate/{AggregateId:D}",
+            $"ledger-book/{LedgerBookId:D}/period/{PeriodId:D}/aggregate/{AggregateId:D}" + (CanonicalAccounting is null ? "" : "/v2"),
             AggregateId,
             PeriodId,
             LedgerBookId,
             AccountingPolicyId,
             AccountingPolicyVersion,
-            ExpectedPeriodVersion).Validate();
+            ExpectedPeriodVersion,
+            CanonicalAccounting is null ? 1 : 2).Validate();
     }
 }

@@ -24,7 +24,6 @@ import {
 } from "@/lib/api";
 import {
   formatCount,
-  formatCurrency,
   formatDateOnly,
   formatDateTimeLabel,
 } from "./accounting-screen.formatting";
@@ -93,6 +92,9 @@ import type {
   RuleDryRunResult,
   GeneratedPostingLine,
 } from "@/types";
+import { formatBoundPostingAccount, formatLedgerDimensionSet } from "./accounting-screen.posting-account-format";
+import { formatCount as formatCountValue, formatCurrencyAmount, sharedCurrency, VALUE_STATE_LABELS } from "@/lib/format";
+import { buildRulePromotionReceipt, rulePromotionSeparationReason, validateRulePromotionNotes } from "./accounting-screen.rule-promotion-review";
 
 const PRODUCTION_CERTIFICATION_RETAINED_EVIDENCE_REQUIRED = "Retained evidence is required before saving production certification controls.";
 interface AccountingTenantAdministrationProfileDraft {
@@ -176,6 +178,7 @@ interface AccountingChartAccountDraft {
   path: string;
   accountName: string;
   accountType: string;
+  accountCode: string;
   parentPath: string;
   financialAccountId: string;
   evidenceText: string;
@@ -1008,6 +1011,11 @@ export function useAccountingConfigurationViewModel(
     if (!workspace || !rule || dryRunBusy) {
       return;
     }
+    const dryRunCurrency = resolveDryRunCurrency(workspace, rule);
+    if (!dryRunCurrency) {
+      setDryRunError(describeApiError(new Error(MISSING_DRY_RUN_CURRENCY), MISSING_DRY_RUN_CURRENCY));
+      return;
+    }
 
     setDryRunBusy(true);
     setDryRunError(null);
@@ -1017,7 +1025,7 @@ export function useAccountingConfigurationViewModel(
         ledgerBookId: workspace.ledgerBookId ?? null,
         sourceEventType: rule.sourceEventType,
         eventAmount: resolveDryRunEventAmount(rule),
-        currency: resolveDryRunCurrency(rule),
+        currency: dryRunCurrency,
         effectiveDate: resolveDryRunEffectiveDate(rule),
         actor: "browser-accounting-operator",
         dimensions: rule.scope ?? null,
@@ -1087,6 +1095,8 @@ export function useAccountingConfigurationViewModel(
     const path = chartAccountDraft.path.trim();
     const accountName = chartAccountDraft.accountName.trim();
     const accountType = chartAccountDraft.accountType.trim();
+    const retainedCode = workspace.chartOfAccounts.find(node => node.nodeId.toLowerCase() === nodeId.toLowerCase())?.accountCode;
+    const accountCode = retainedCode ?? chartAccountDraft.accountCode.trim();
     if (!nodeId || !path || !accountName || !accountType) {
       setChartAccountSaveError({
         summary: "Chart account is missing required fields.",
@@ -1112,6 +1122,7 @@ export function useAccountingConfigurationViewModel(
           path,
           accountName,
           accountType,
+          ...(accountCode ? { accountCode } : {}),
           parentPath: chartAccountDraft.parentPath.trim() || null,
           financialAccountId: chartAccountDraft.financialAccountId.trim() || null,
           isArchived: false
@@ -1138,6 +1149,15 @@ export function useAccountingConfigurationViewModel(
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
     const savedTestCases = workspace?.ruleTestCases ?? [];
     if (!workspace || (activeRules.length === 0 && savedTestCases.length === 0) || ruleTestBusy) {
+      return;
+    }
+
+    const ruleWithoutCurrency = savedTestCases.length > 0
+      ? null
+      : activeRules.find((rule) => !resolveDryRunCurrency(workspace, rule)) ?? null;
+    if (ruleWithoutCurrency) {
+      const message = `${ruleWithoutCurrency.displayName}: ${MISSING_DRY_RUN_CURRENCY}`;
+      setRuleTestError(describeApiError(new Error(message), message));
       return;
     }
 
@@ -1883,29 +1903,31 @@ export function useAccountingConfigurationViewModel(
     }
   }, [archiveRuleBusy, selectedRuleId, services, workspace]);
 
-  const approveRulePromotion = useCallback(async () => {
+  const approveRulePromotion = useCallback(async (notes: string): Promise<boolean> => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
     const rule = activeRules.find((item) => item.ruleId === selectedRuleId) ?? activeRules[0] ?? null;
     if (approveRulePromotionBusy) {
-      return;
+      return false;
     }
 
     if (!workspace) {
       setApproveRulePromotionError({ summary: "Load accounting configuration before approving rule promotion.", details: [] });
-      return;
+      return false;
     }
 
     if (!rule) {
       setApproveRulePromotionError({ summary: "Select an active posting rule before approving promotion.", details: [] });
-      return;
+      return false;
     }
 
     const studioRule = workspace.rulesStudio?.rules.find((item) => item.ruleId === rule.ruleId) ?? null;
     if (studioRule?.isPromotionApproved === true || isApprovedRulePromotion(rule.promotionApproval)) {
       setApproveRulePromotionError({ summary: "Selected posting rule already has an approved promotion.", details: [] });
-      return;
+      return false;
     }
 
+    const notesProblem = validateRulePromotionNotes(notes);
+    if (notesProblem) { setApproveRulePromotionError({ summary: notesProblem, details: [] }); return false; }
     const evidenceLink = `browser://accounting/rules-studio/promotion-review/${rule.ruleId}/${rule.ruleVersion}`;
     setApproveRulePromotionBusy(true);
     setApproveRulePromotionError(null);
@@ -1917,17 +1939,17 @@ export function useAccountingConfigurationViewModel(
         ruleVersion: rule.ruleVersion,
         actor: "browser-accounting-operator",
         approvalId: `browser-approval-${rule.ruleId}-${rule.ruleVersion}`,
-        notes: `Approved ${rule.displayName} ${rule.ruleVersion} from Accounting Rules Studio.`,
+        notes: notes.trim(),
         evidenceLinks: [evidenceLink],
-        requestedBy: rule.promotionApproval?.requestedBy ?? "browser-accounting-operator",
-        requestedAtUtc: rule.promotionApproval?.requestedAtUtc ?? new Date().toISOString(),
         correlationId: `browser-accounting-rule-promotion-${Date.now()}`
       });
       setWorkspace(next);
       setSelectedRuleId(rule.ruleId);
       setApprovedRulePromotionId(rule.ruleId);
+      return true;
     } catch (err) {
       setApproveRulePromotionError(describeApiError(err, "Posting rule promotion approval failed."));
+      return false;
     } finally {
       setApproveRulePromotionBusy(false);
     }
@@ -2005,6 +2027,8 @@ export function useAccountingConfigurationViewModel(
         : !workspace.ledgerBookSetupCandidate
           ? "No server-provided ledger-book setup candidate is available for this configuration scope."
           : null;
+    const retainedChartAccountCode = workspace?.chartOfAccounts.find(node =>
+      node.nodeId.toLowerCase() === chartAccountDraft.nodeId.trim().toLowerCase())?.accountCode;
     const chartAccountSaveDisabledReason = loading
       ? "Accounting configuration is still loading."
       : !workspace
@@ -2176,7 +2200,7 @@ export function useAccountingConfigurationViewModel(
           ? "Select an active posting rule before approving promotion."
           : selectedStudioRule?.isPromotionApproved === true || isApprovedRulePromotion(selectedPostingRule.promotionApproval)
             ? "Selected posting rule already has an approved promotion."
-            : null;
+            : rulePromotionSeparationReason(selectedStudioRule);
     const previewDisabledReason = loading
       ? "Accounting configuration is still loading."
       : !workspace
@@ -2274,7 +2298,7 @@ export function useAccountingConfigurationViewModel(
         };
       });
     const ledgerBookSummaryLabel = workspace
-      ? `${ledgerBookRows.length.toLocaleString()} ledger book${ledgerBookRows.length === 1 ? "" : "s"} registered${selectedLedgerBook ? ` | selected ${selectedLedgerBook.displayName}` : workspace.ledgerBookId ? " | selected book missing from catalog" : " | fund-level scope"}.`
+      ? `${formatCountValue(ledgerBookRows.length)} ledger book${ledgerBookRows.length === 1 ? "" : "s"} registered${selectedLedgerBook ? ` | selected ${selectedLedgerBook.displayName}` : workspace.ledgerBookId ? " | selected book missing from catalog" : " | fund-level scope"}.`
       : "Ledger-book catalog is not loaded.";
     const ledgerBookEmptyText = workspace && ledgerBookRows.length === 0
       ? "No registered ledger books are available in this configuration workspace."
@@ -2342,7 +2366,7 @@ export function useAccountingConfigurationViewModel(
         : productionReadinessLoading
           ? "Assessing"
           : !productionReadiness || productionReadinessError
-            ? "Unavailable"
+            ? VALUE_STATE_LABELS.unavailable
             : formatProductionReadinessStatus(productionReadiness.status);
     const activationReadinessDetail = currentVersionIsActive
       ? pendingDraftEditorCount > 0
@@ -2397,12 +2421,13 @@ export function useAccountingConfigurationViewModel(
     const templates = (workspace?.journalTemplates ?? []).map<AccountingConfigurationTemplateViewModel>((template) => {
       const debitTotal = template.lines.filter((line) => line.side === "Debit").reduce((sum, line) => sum + line.amount, 0);
       const creditTotal = template.lines.filter((line) => line.side === "Credit").reduce((sum, line) => sum + line.amount, 0);
+      const templateCurrency = sharedCurrency(template.lines.map((line) => line.currency));
       return {
         id: template.templateId,
         title: template.displayName,
         subtitle: `${template.version} | ${template.description || "No description supplied."}`,
         lineCountLabel: `${template.lines.length} line${template.lines.length === 1 ? "" : "s"}`,
-        balanceLabel: `${formatCurrency(debitTotal)} debit / ${formatCurrency(creditTotal)} credit`,
+        balanceLabel: `${formatCurrencyAmount(debitTotal, templateCurrency, { showCode: true })} debit / ${formatCurrencyAmount(creditTotal, templateCurrency, { showCode: true })} credit`,
         statusLabel: template.isArchived ? "Archived" : debitTotal === creditTotal ? "Balanced" : "Unbalanced"
       };
     });
@@ -2440,13 +2465,13 @@ export function useAccountingConfigurationViewModel(
     const previewView = preview
       ? {
           title: preview.displayName,
-          balanceLabel: `${formatCurrency(preview.totalDebits)} debit / ${formatCurrency(preview.totalCredits)} credit`,
+          balanceLabel: `${formatCurrencyAmount(preview.totalDebits, sharedCurrency(preview.lines.map((line) => line.currency)), { showCode: true })} debit / ${formatCurrencyAmount(preview.totalCredits, sharedCurrency(preview.lines.map((line) => line.currency)), { showCode: true })} credit`,
           statusLabel: preview.isBalanced ? "Balanced non-posting preview" : "Unbalanced preview",
           lineRows: preview.lines.map((line, index) => ({
             id: `${line.accountPath}-${line.side}-${index}`,
             account: `${line.accountPath} | ${line.accountName}`,
             side: line.side,
-            amount: `${formatCurrency(line.amount)} ${line.currency}`,
+            amount: formatCurrencyAmount(line.amount, line.currency, { showCode: true }),
             description: line.description ?? "Template line"
           }))
         }
@@ -2473,6 +2498,8 @@ export function useAccountingConfigurationViewModel(
         pathValue: chartAccountDraft.path,
         accountNameValue: chartAccountDraft.accountName,
         accountTypeValue: chartAccountDraft.accountType,
+        accountCodeValue: retainedChartAccountCode ?? chartAccountDraft.accountCode,
+        accountCodeReadOnly: Boolean(retainedChartAccountCode),
         parentPathValue: chartAccountDraft.parentPath,
         financialAccountIdValue: chartAccountDraft.financialAccountId,
         evidenceValue: chartAccountDraft.evidenceText,
@@ -2594,6 +2621,8 @@ export function useAccountingConfigurationViewModel(
         ? `Approved promotion for ${selectedPostingRule.displayName}.`
         : null),
       approveRulePromotionBusy,
+      approveRulePromotionRequestedBy: selectedStudioRule?.promotionRequestedBy ?? null,
+      approveRulePromotionReceipt: approvedRulePromotionId && selectedPostingRule?.ruleId === approvedRulePromotionId ? buildRulePromotionReceipt(selectedPostingRule) : null,
       canApproveRulePromotion: approveRulePromotionDisabledReason === null && !approveRulePromotionBusy,
       approveRulePromotion,
       ruleTestCases,
@@ -2801,6 +2830,7 @@ function buildDefaultAccountingChartAccountDraft(): AccountingChartAccountDraft 
     path: "Assets:Cash:Operating",
     accountName: "Operating Cash",
     accountType: "Asset",
+    accountCode: "",
     parentPath: "Assets:Cash",
     financialAccountId: "",
     evidenceText: "browser://accounting/configure/chart-account/setup"
@@ -2814,6 +2844,7 @@ function buildNextAccountingChartAccountDraft(workspace: AccountingConfiguration
     path: `Assets:Configured Account ${nextIndex}`,
     accountName: `Configured Account ${nextIndex}`,
     accountType: "Asset",
+    accountCode: "",
     parentPath: "Assets",
     financialAccountId: "",
     evidenceText: `browser://accounting/configure/chart-account/${nextIndex}`
@@ -2987,7 +3018,7 @@ function parseExternalGlAccountMappings(value: string): Record<string, string> {
   return mappings;
 }
 
-type LedgerDimensionScalarKey = Exclude<keyof LedgerDimensionSet, "externalGlDimensions">;
+type LedgerDimensionScalarKey = Exclude<keyof LedgerDimensionSet, "externalGlDimensions" | "intercompanyAgreementVersion">;
 
 const LEDGER_DIMENSION_KEYS = new Map<string, LedgerDimensionScalarKey>([
   ["fundid", "fundId"],
@@ -3127,7 +3158,7 @@ function buildAccountingProductionReadinessViewModel(
   if (!readiness) {
     return {
       title: "Accounting production readiness",
-      statusLabel: loading ? "Assessing" : "Unavailable",
+      statusLabel: loading ? "Assessing" : VALUE_STATE_LABELS.unavailable,
       scoreLabel: loading ? "..." : "No score",
       generatedAtLabel: loading ? "Refreshing assessment" : "No readiness assessment loaded.",
       scopeLabel: workspace?.ledgerBookId
@@ -3136,7 +3167,7 @@ function buildAccountingProductionReadinessViewModel(
           ? `Fund ${workspace.fundProfileId}`
           : "Accounting scope not loaded",
       issueSummaryLabel: error?.summary ?? "Load accounting configuration to assess rollout readiness.",
-      externalGlLabel: "External GL posture unavailable",
+      externalGlLabel: "External GL status unavailable",
       ledgerBookRolloutLabel: "Ledger-book rollout unavailable",
       dimensionalReportingLabel: "Dimensional reporting unavailable",
       dimensionalReportingEvidenceLabel: "No dimensional reporting evidence loaded",
@@ -3212,7 +3243,7 @@ function buildAccountingProductionReadinessViewModel(
       ? gap.blockingIssueCodes.join(", ")
       : "No blocking issue codes",
     issueDetailLabel: (gap.issues ?? []).length > 0
-      ? (gap.issues ?? []).map((issue) => `${issue.code}: ${issue.message} -> ${issue.suggestedAction}`).join(" | ")
+      ? (gap.issues ?? []).map((issue) => `${issue.code}: ${issue.message} → ${issue.suggestedAction}`).join(" | ")
       : "No blocking issue details",
     routeLabel: gap.routes.length > 0
       ? gap.routes.join(", ")
@@ -3359,7 +3390,7 @@ function buildAccountingProductionCertificationProfileControls(
     {
       id: "direct-lending-book",
       label: "Direct lending by book",
-      description: "Loan-account and borrower projections retain the selected ledger book.",
+      description: "Loan-account and borrower views retain the selected ledger book.",
       checked: draft?.directLendingLedgerBookNativeCertified ?? false
     },
     {
@@ -3571,7 +3602,7 @@ function buildAccountingTenantAdministrationProfileControls(
     {
       id: "admin-roles",
       label: "Admin roles",
-      description: "Accounting admin role profiles are configured for governed setup.",
+      description: "Accounting admin role profiles are configured for controlled setup.",
       checked: draft?.adminRoleProfileConfigured ?? false
     },
     {
@@ -3589,7 +3620,7 @@ function buildAccountingTenantAdministrationProfileControls(
     {
       id: "operator-surface",
       label: "Operator surface",
-      description: "Accounting setup controls are exposed through the governed operator surface.",
+      description: "Accounting setup controls are exposed through the controlled operator surface.",
       checked: draft?.accountingAdminSurfaceConfigured ?? false
     },
     {
@@ -4034,7 +4065,7 @@ function buildAccountingMigrationWorkerPlanRows(plans: AccountingMigrationRunWor
         title: plan.summary?.trim() || plan.planId,
         detail: dimensionScope ? `Dimensions ${dimensionScope}` : "No retained dimension envelope",
         kindLabel: formatMigrationRunKind(plan.kind),
-        countLabel: `${formatCount(plan.sourceRecordCount, "source record")} -> ${formatCount(plan.migratedRecordCount, "migrated record")}`,
+        countLabel: `${formatCount(plan.sourceRecordCount, "source record")} → ${formatCount(plan.migratedRecordCount, "migrated record")}`,
         evidenceLabel: `${plan.evidenceReferences.length} evidence reference${plan.evidenceReferences.length === 1 ? "" : "s"}`,
         scopeLabel: `Tenant ${plan.tenantId?.trim() || "context"} | company ${plan.companyId?.trim() || "context"} | fund ${plan.fundProfileId || "default-fund"} | book ${plan.ledgerBookId || "missing"}`,
         tone: reconciled ? "success" : "danger"
@@ -4066,7 +4097,7 @@ function buildAccountingMigrationRolloutPlanRows(plan: AccountingMigrationRollou
   });
 }
 
-type LedgerScopeScalarKey = Exclude<keyof NonNullable<PostingRule["scope"]>, "externalGlDimensions">;
+type LedgerScopeScalarKey = Exclude<keyof NonNullable<PostingRule["scope"]>, "externalGlDimensions" | "intercompanyAgreementVersion">;
 
 const LEDGER_SCOPE_SCALAR_KEYS: LedgerScopeScalarKey[] = [
   "fundId",
@@ -4248,6 +4279,7 @@ function buildAccountingRulesStudioRuleViewModel(
 
   return {
     id: rule.ruleId,
+    ruleVersion: rule.ruleVersion,
     title: rule.displayName,
     subtitle: `${rule.ruleVersion} | ${rule.description || "No description supplied."}`,
     eventLabel: rule.sourceEventType,
@@ -4440,12 +4472,12 @@ function buildAccountingRulesStudioDryRunViewModel(result: RuleDryRunResult): Ac
   return {
     title: `${result.sourceEventType} dry run`,
     balanceLabel: result.isPostingBalanced
-      ? `Balanced ${formatCurrency(result.eventAmount)} ${result.currency}`
-      : `Unbalanced ${formatCurrency(result.eventAmount)} ${result.currency}`,
+      ? `Balanced ${formatCurrencyAmount(result.eventAmount, result.currency, { showCode: true })}`
+      : `Unbalanced ${formatCurrencyAmount(result.eventAmount, result.currency, { showCode: true })}`,
     selectedRuleLabel: result.selectedRuleId ? `Selected rule ${result.selectedRuleId}` : "No rule selected",
     matchRows: result.ruleMatches.map(formatRuleDryRunMatch),
     generatedLineRows: result.generatedLines.map((line, index) =>
-      `${index + 1}. ${line.side} ${line.accountPath} ${formatCurrency(line.amount)} ${line.currency} - ${line.description ?? line.accountName}`
+      `${index + 1}. ${line.side} ${line.accountPath} ${formatCurrencyAmount(line.amount, line.currency, { showCode: true })} - ${line.description ?? line.accountName}`
     ),
     generatedPostingRows: generatedPostingLines.length > 0
       ? generatedPostingLines.map(formatGeneratedPostingLine)
@@ -4464,6 +4496,7 @@ function buildAccountingRulesStudioJournalCandidateViewModel(
   result: PostingRuleJournalCandidateResult
 ): AccountingRulesStudioJournalCandidateViewModel {
   const command = result.postingCommand;
+  const candidateCurrency = sharedCurrency(result.generatedPostingLines.map((line) => line.currency));
   const commandLabel = command
     ? `Draft command ${command.commandId} is ${command.approvalState.toLowerCase()} and remains lifecycle-gated.`
     : "No posting command was produced.";
@@ -4472,13 +4505,14 @@ function buildAccountingRulesStudioJournalCandidateViewModel(
     : "Approval state unavailable.";
 
   return {
-    title: "Governed journal draft candidate",
+    title: "Journal draft candidate",
+    resolvedAccountRows: (result.resolvedAccounts ?? []).map(formatBoundPostingAccount),
     selectedRuleLabel: result.selectedRuleId
       ? `Selected rule ${result.selectedRuleId}${result.selectedRuleVersion ? ` version ${result.selectedRuleVersion}` : ""}`
       : "No selected posting rule",
     balanceLabel: result.isBalanced
-      ? `Balanced ${formatCurrency(result.totalDebits)} / ${formatCurrency(result.totalCredits)}`
-      : `Unbalanced by ${formatCurrency(result.imbalance)}`,
+      ? `Balanced ${formatCurrencyAmount(result.totalDebits, candidateCurrency, { showCode: true })} / ${formatCurrencyAmount(result.totalCredits, candidateCurrency, { showCode: true })}`
+      : `Unbalanced by ${formatCurrencyAmount(result.imbalance, candidateCurrency, { showCode: true })}`,
     commandLabel,
     approvalLabel,
     evidenceLabel: `${result.evidenceLinks.length} evidence link${result.evidenceLinks.length === 1 ? "" : "s"}`,
@@ -4511,7 +4545,7 @@ function buildAccountingRulesStudioTestCaseViewModel(testCase: AccountingRuleTes
   return {
     id: testCase.testCaseId,
     title: testCase.displayName,
-    subtitle: `${request.sourceEventType} | ${request.effectiveDate} | ${formatCurrency(request.eventAmount)} ${request.currency}`,
+    subtitle: `${request.sourceEventType} | ${request.effectiveDate} | ${formatCurrencyAmount(request.eventAmount, request.currency, { showCode: true })}`,
     assertionLabel: `Expect ${expectedRule}${expectedVersion}, ${testCase.expectBalancedPosting ? "balanced" : "unbalanced"}, ${expectedIssues}, ${expectedPostings}.`,
     evidenceLabel: evidenceCount > 0
       ? `${evidenceCount} evidence link${evidenceCount === 1 ? "" : "s"}`
@@ -4570,7 +4604,8 @@ function buildAccountingRuleTestCase(
       ledgerBookId: workspace.ledgerBookId ?? null,
       sourceEventType: rule.sourceEventType,
       eventAmount: resolveDryRunEventAmount(rule),
-      currency: resolveDryRunCurrency(rule),
+      // Callers check first: a rule with no resolvable currency never reaches a test case.
+      currency: resolveDryRunCurrency(workspace, rule) ?? "",
       effectiveDate: resolveDryRunEffectiveDate(rule),
       actor: "browser-accounting-operator",
       dimensions: rule.scope ?? null,
@@ -4605,7 +4640,7 @@ function resolveRulePolicyId(workspace: AccountingConfigurationWorkspace): strin
 
 function formatAccountingRuleCondition(condition: NonNullable<PostingRule["conditions"]>[number]): string {
   const value = condition.secondValue
-    ? `${condition.value ?? "missing"} -> ${condition.secondValue}`
+    ? `${condition.value ?? "missing"} → ${condition.secondValue}`
     : condition.value ?? "present";
   const required = condition.isRequired ? "required" : "optional";
   return `${condition.field} ${condition.operator} ${value} (${required})${condition.description ? ` - ${condition.description}` : ""}`;
@@ -4616,21 +4651,21 @@ function formatAccountingRuleConditionGroup(group: NonNullable<PostingRule["cond
   const conditions = group.conditions.length > 0
     ? group.conditions.map(formatAccountingRuleCondition).join("; ")
     : "no child predicates";
-  return `${group.groupId}: ${group.operator} (${required}) -> ${conditions}${group.description ? ` - ${group.description}` : ""}`;
+  return `${group.groupId}: ${group.operator} (${required}) → ${conditions}${group.description ? ` - ${group.description}` : ""}`;
 }
 
 function formatAccountingRuleFormula(formula: NonNullable<PostingRule["formulas"]>[number]): string {
-  return `${formula.formulaId}: ${formula.kind} ${formatCurrency(formula.value)} ${formula.currency}${formula.description ? ` - ${formula.description}` : ""}`;
+  return `${formula.formulaId}: ${formula.kind} ${formatCurrencyAmount(formula.value, formula.currency, { showCode: true })}${formula.description ? ` - ${formula.description}` : ""}`;
 }
 
 function formatAllocationRule(allocation: AllocationRule): string {
   const scope = formatLedgerDimensionSet(allocation.targetDimensions).join(", ");
-  return `${allocation.allocationRuleId}: ${allocation.basis} weight ${allocation.weight}${allocation.formulaId ? ` via ${allocation.formulaId}` : ""}${scope ? ` -> ${scope}` : ""}`;
+  return `${allocation.allocationRuleId}: ${allocation.basis} weight ${allocation.weight}${allocation.formulaId ? ` via ${allocation.formulaId}` : ""}${scope ? ` → ${scope}` : ""}`;
 }
 
 function formatGeneratedPostingLine(line: GeneratedPostingLine): string {
   const scope = formatLedgerDimensionSet(line.dimensions).join(", ");
-  return `${line.side} ${line.accountPath} ${formatCurrency(line.amount)} ${line.currency} via ${line.amountFormulaId}${scope ? ` | ${scope}` : ""}${line.description ? ` - ${line.description}` : ""}`;
+  return `${line.side} ${line.accountPath} ${formatCurrencyAmount(line.amount, line.currency, { showCode: true })} via ${line.amountFormulaId}${scope ? ` | ${scope}` : ""}${line.description ? ` - ${line.description}` : ""}`;
 }
 
 function formatRuleDryRunMatch(match: AccountingRuleDryRunMatch): string {
@@ -4638,44 +4673,6 @@ function formatRuleDryRunMatch(match: AccountingRuleDryRunMatch): string {
   const reasons = match.explanations.length > 0 ? match.explanations.join("; ") : "No explanation returned.";
   const issues = match.validationIssues.length > 0 ? ` Issues: ${match.validationIssues.map((issue) => issue.code).join(", ")}.` : "";
   return `${match.displayName} ${state} at priority ${match.priority}. ${reasons}${issues}`;
-}
-
-function formatLedgerDimensionSet(dimensions?: PostingRule["scope"]): string[] {
-  if (!dimensions) {
-    return [];
-  }
-
-  const rows: string[] = [];
-  const scalarEntries: Array<[string, string | null | undefined]> = [
-    ["Fund", dimensions.fundId],
-    ["Entity", dimensions.entityId],
-    ["Sleeve", dimensions.sleeveId],
-    ["Strategy", dimensions.strategyId],
-    ["Investor", dimensions.investorId],
-    ["Capital account", dimensions.capitalAccountId],
-    ["Instrument", dimensions.instrumentId],
-    ["Tax lot", dimensions.taxLotId],
-    ["Cost center", dimensions.costCenterId],
-    ["Counterparty", dimensions.counterpartyId],
-    ["Organization", dimensions.organizationId],
-    ["Portfolio", dimensions.portfolioId],
-    ["Book", dimensions.bookId],
-    ["Account", dimensions.accountId],
-    ["Customer", dimensions.customerId],
-    ["Vendor", dimensions.vendorId],
-    ["Project", dimensions.projectId]
-  ];
-  for (const [label, value] of scalarEntries) {
-    if (value) {
-      rows.push(`${label}: ${value}`);
-    }
-  }
-
-  for (const [key, value] of Object.entries(dimensions.externalGlDimensions ?? {})) {
-    rows.push(`External ${key}: ${value}`);
-  }
-
-  return rows;
 }
 
 function promotionTone(
@@ -4707,10 +4704,18 @@ function resolveDryRunEventAmount(rule: PostingRule): number {
   return generatedAmount && generatedAmount > 0 ? generatedAmount : 1000;
 }
 
-function resolveDryRunCurrency(rule: PostingRule): string {
+const MISSING_DRY_RUN_CURRENCY =
+  "No currency is available for this dry run: the rule's postings and formulas name none and the selected ledger book has no base currency. Add a currency before previewing; Meridian does not assume USD.";
+
+/** The rule's own currency, else the selected ledger book's base currency; never an assumed USD. */
+function resolveDryRunCurrency(workspace: AccountingConfigurationWorkspace, rule: PostingRule): string | null {
+  const bookCurrency = workspace.ledgerBookId
+    ? workspace.ledgerBooks.find((book) => book.ledgerBookId === workspace.ledgerBookId)?.baseCurrency
+    : null;
   return rule.generatedPostings?.find((line) => line.currency)?.currency
-    ?? rule.formulas?.find((formula) => formula.currency)?.currency
-    ?? "USD";
+    || rule.formulas?.find((formula) => formula.currency)?.currency
+    || bookCurrency?.trim()
+    || null;
 }
 
 function resolveDryRunEffectiveDate(rule: PostingRule): string {

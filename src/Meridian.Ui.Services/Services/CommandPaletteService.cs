@@ -318,7 +318,6 @@ public sealed class CommandPaletteService
         RegisterActionCommand("action-run-backfill", "Run Backfill", "RunBackfill", "run backfill start historical", "\uE896", "Ctrl+R");
         RegisterActionCommand("action-refresh", "Refresh Status", "RefreshStatus", "refresh reload update", "\uE72C", "F5");
         RegisterActionCommand("action-add-symbol", "Add Symbol", "AddSymbol", "add symbol new ticker", "\uE710", "Ctrl+N");
-        RegisterActionCommand("action-toggle-theme", "Toggle Dark/Light Theme", "ToggleTheme", "theme dark light mode toggle", "\uE771", "Ctrl+Shift+T");
         RegisterActionCommand("action-save", "Save Current", "Save", "save persist write", "\uE74E", "Ctrl+S");
         RegisterActionCommand("action-search", "Search Symbols", "SearchSymbols", "search find filter symbol", "\uE721", "Ctrl+F");
     }

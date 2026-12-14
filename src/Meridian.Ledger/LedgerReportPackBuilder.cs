@@ -19,31 +19,62 @@ public static class LedgerReportPackBuilder
         ChartOfAccounts? chart = null,
         string? financialAccountId = null,
         IReadOnlyList<LedgerTaxLotReliefProjection>? taxLotReliefProjections = null,
-        IReadOnlyList<CanonicalCorporateActionLotReport>? corporateActionLotReports = null)
+        IReadOnlyList<CanonicalCorporateActionLotReport>? corporateActionLotReports = null,
+        LedgerStatementControlPack? priorStatementControl = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(request);
 
-        var statements = LedgerFinancialStatementBuilder.BuildForPeriod(
+        var (statements, periodEntries) = LedgerFinancialStatementBuilder.BuildPeriodStatements(
             ledger,
             request.PeriodStart,
             request.AsOf,
             chart,
             financialAccountId,
-            request.LineDimensions);
+            request.LineDimensions,
+            request.StatementControl);
+        var asOfEntries = ledger.GetJournalEntries(to: request.AsOf);
+        var statementControl = request.StatementControl is null ? null
+            : LedgerStatementControlPackBuilder.Build(asOfEntries, request, statements, financialAccountId, priorStatementControl);
+        var preparerAttestations = asOfEntries
+            .Where(entry => entry.Lines.Any(line => (string.IsNullOrWhiteSpace(financialAccountId)
+                || string.Equals(line.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
+                && MatchesLineDimensions(line.Dimensions, request.LineDimensions)))
+            .Select(entry => LedgerReportPreparerAttestation.Read(entry, request)).Where(item => item is not null)
+            .Select(item => item!).OrderBy(item => item.JournalEntryId).ToArray();
 
         var artifacts = new List<LedgerReportPackArtifact>
         {
             CreateCsvArtifact("trial-balance.csv", statements.TrialBalanceRows),
-            CreateCsvArtifact("income-statement.csv", statements.IncomeStatementRows),
+            CreateCsvArtifact("income-statement.csv", statements.PeriodIncome?.Rows ?? statements.IncomeStatementRows),
             CreateCsvArtifact("balance-sheet.csv", statements.BalanceSheetRows),
             CreateCashFlowArtifact("cash-flow-statement.csv", statements.CashFlow),
             CreatePartnersCapitalArtifact("partners-capital-statement.csv", statements.PartnersCapital),
-            CreateFinancialStatementsJsonArtifact(request, statements),
+            CreateFinancialStatementsJsonArtifact(request, statements, preparerAttestations),
             CreateTaxLotRealizedGainsArtifact(taxLotReliefProjections ?? []),
         };
-        var provenance = BuildLineProvenance(ledger, request, statements, financialAccountId);
+        var generalLedgerLines = SelectGeneralLedgerLines(periodEntries, request, financialAccountId);
+        // Classify a transfer once per journal for both P&L attribution and income evidence.
+        // Detail and the manifest still include every scoped posting, including the close.
+        var transfers = periodEntries.Where(entry => LedgerFinancialStatementBuilder.IsClosingTransfer(
+            entry, financialAccountId, request.LineDimensions)).ToHashSet<JournalEntry>(ReferenceEqualityComparer.Instance);
+        var activityLines = transfers.Count == 0 ? generalLedgerLines
+            : generalLedgerLines.Where(item => !transfers.Contains(item.Entry)).ToArray();
+        var provenance = BuildLineProvenance(ledger, request, statements, financialAccountId, activityLines);
         artifacts.Add(CreateLineProvenanceArtifact(provenance));
+        if (statementControl is not null)
+        {
+            var content = statementControl.Serialize();
+            artifacts.Add(new(LedgerStatementControlPack.ArtifactName, "application/json", content, Sha256Digest.ComputeUtf8(content)));
+        }
+
+        if (preparerAttestations.Length > 0)
+        {
+            var content = JsonSerializer.Serialize(preparerAttestations, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            artifacts.Add(new("accounting-preparer-attestations.json", "application/json", content, Sha256Digest.ComputeUtf8(content)));
+        }
+        artifacts.Add(CreateGeneralLedgerDetailArtifact(generalLedgerLines));
+        artifacts.Add(CreateProfitAndLossAttributionArtifact(activityLines));
 
         var canonicalEvidence = (taxLotReliefProjections ?? [])
             .Where(static projection => projection.CanonicalOpenLots.Count > 0)
@@ -73,7 +104,7 @@ public static class LedgerReportPackBuilder
                 content, Sha256Digest.ComputeUtf8(content)));
         }
 
-        artifacts.Add(CreateManifestArtifact(request, statements, artifacts));
+        artifacts.Add(CreateManifestArtifact(request, statements, artifacts, generalLedgerLines));
 
         var payload = string.Join(
             "\n",
@@ -89,7 +120,9 @@ public static class LedgerReportPackBuilder
 
         return new LedgerFinancialReportPack(request, statements, artifacts, signature)
         {
-            LineProvenance = provenance
+            LineProvenance = provenance,
+            StatementControl = statementControl,
+            PreparerAttestations = preparerAttestations.Length == 0 ? null : preparerAttestations
         };
     }
 
@@ -242,6 +275,8 @@ public static class LedgerReportPackBuilder
             AppendCashFlowTotal(builder, "Financing cash flow", cashFlow.FinancingCashFlow);
             AppendCashFlowTotal(builder, "Net change in cash", cashFlow.NetCashFlow);
             AppendCashFlowTotal(builder, "Beginning cash", cashFlow.BeginningCash);
+            if (cashFlow.ExchangeRateEffects != 0m)
+                AppendCashFlowTotal(builder, "Exchange-rate effects", cashFlow.ExchangeRateEffects);
             AppendCashFlowTotal(builder, "Ending cash", cashFlow.EndingCash);
         }
 
@@ -317,7 +352,8 @@ public static class LedgerReportPackBuilder
 
     private static LedgerReportPackArtifact CreateFinancialStatementsJsonArtifact(
         LedgerReportPackRequest request,
-        LedgerFinancialStatements statements)
+        LedgerFinancialStatements statements,
+        IReadOnlyList<LedgerReportPreparerAttestation> preparerAttestations)
     {
         var builder = new StringBuilder();
         builder.AppendLine("{");
@@ -335,15 +371,19 @@ public static class LedgerReportPackBuilder
         builder.AppendLine(CultureInfo.InvariantCulture, $"    \"assets\": {FormatDecimal(statements.TotalAssets)},");
         builder.AppendLine(CultureInfo.InvariantCulture, $"    \"liabilities\": {FormatDecimal(statements.TotalLiabilities)},");
         builder.AppendLine(CultureInfo.InvariantCulture, $"    \"equity\": {FormatDecimal(statements.TotalEquity)},");
-        builder.AppendLine(CultureInfo.InvariantCulture, $"    \"revenue\": {FormatDecimal(statements.TotalRevenue)},");
-        builder.AppendLine(CultureInfo.InvariantCulture, $"    \"expenses\": {FormatDecimal(statements.TotalExpenses)},");
-        builder.AppendLine(CultureInfo.InvariantCulture, $"    \"netIncome\": {FormatDecimal(statements.NetIncome)},");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"    \"revenue\": {FormatDecimal(statements.PeriodIncome?.TotalRevenue ?? statements.TotalRevenue)},");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"    \"expenses\": {FormatDecimal(statements.PeriodIncome?.TotalExpenses ?? statements.TotalExpenses)},");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"    \"netIncome\": {FormatDecimal(statements.PeriodIncome?.NetIncome ?? statements.NetIncome)},");
+        if (statements.PeriodIncome is not null)
+            builder.AppendLine(CultureInfo.InvariantCulture, $"    \"undistributedIncome\": {FormatDecimal(statements.NetIncome)},");
         builder.AppendLine(CultureInfo.InvariantCulture, $"    \"endingEquity\": {FormatDecimal(statements.EndingEquity)},");
         builder.AppendLine(CultureInfo.InvariantCulture, $"    \"accountingEquationVariance\": {FormatDecimal(statements.AccountingEquationVariance)}");
         builder.AppendLine("  },");
         AppendRows(builder, "trialBalanceRows", statements.TrialBalanceRows, trailingComma: true);
-        AppendRows(builder, "incomeStatementRows", statements.IncomeStatementRows, trailingComma: true);
-        AppendRows(builder, "balanceSheetRows", statements.BalanceSheetRows, trailingComma: false);
+        AppendRows(builder, "incomeStatementRows", statements.PeriodIncome?.Rows ?? statements.IncomeStatementRows, trailingComma: true);
+        AppendRows(builder, "balanceSheetRows", statements.BalanceSheetRows, trailingComma: preparerAttestations.Count > 0);
+        if (preparerAttestations.Count > 0)
+            builder.AppendLine($"  \"preparerAttestations\": {JsonSerializer.Serialize(preparerAttestations, new JsonSerializerOptions(JsonSerializerDefaults.Web))}");
         builder.AppendLine("}");
 
         var content = builder.ToString();
@@ -381,7 +421,8 @@ public static class LedgerReportPackBuilder
     private static LedgerReportPackArtifact CreateManifestArtifact(
         LedgerReportPackRequest request,
         LedgerFinancialStatements statements,
-        IReadOnlyList<LedgerReportPackArtifact> artifacts)
+        IReadOnlyList<LedgerReportPackArtifact> artifacts,
+        IReadOnlyList<GeneralLedgerLine> generalLedgerLines)
     {
         var builder = new StringBuilder();
         builder.AppendLine("ledger-report-pack-manifest-v1");
@@ -415,6 +456,15 @@ public static class LedgerReportPackBuilder
         builder.AppendLine(CultureInfo.InvariantCulture, $"total-expenses,{FormatDecimal(statements.TotalExpenses)}");
         builder.AppendLine(CultureInfo.InvariantCulture, $"net-income,{FormatDecimal(statements.NetIncome)}");
         builder.AppendLine(CultureInfo.InvariantCulture, $"accounting-equation-variance,{FormatDecimal(statements.AccountingEquationVariance)}");
+        // Control totals over gl-detail.csv: a reader can tie the detail back to the source journal
+        // (entry and line counts) and confirm the period's activity is in balance.
+        var controlDebits = generalLedgerLines.Sum(static line => line.Line.Debit);
+        var controlCredits = generalLedgerLines.Sum(static line => line.Line.Credit);
+        builder.AppendLine(CultureInfo.InvariantCulture, $"gl-detail-journal-entry-count,{generalLedgerLines.Select(static line => line.Entry.JournalEntryId).Distinct().Count()}");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"gl-detail-line-count,{generalLedgerLines.Count}");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"gl-detail-total-debits,{FormatDecimal(controlDebits)}");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"gl-detail-total-credits,{FormatDecimal(controlCredits)}");
+        builder.AppendLine(CultureInfo.InvariantCulture, $"gl-detail-debit-credit-variance,{FormatDecimal(controlDebits - controlCredits)}");
         builder.AppendLine("artifact,content-type,sha256");
 
         foreach (var artifact in artifacts.OrderBy(static artifact => artifact.Name, StringComparer.Ordinal))
@@ -426,58 +476,117 @@ public static class LedgerReportPackBuilder
         return new LedgerReportPackArtifact("manifest.csv", "text/csv", content, Sha256Digest.ComputeUtf8(content));
     }
 
+    private readonly record struct GeneralLedgerLine(JournalEntry Entry, LedgerEntry Line);
+
+    /// <summary>
+    /// The journal lines of the report period (after period start, through as-of) inside the pack's
+    /// financial-account and dimension scope, in a deterministic order.
+    /// </summary>
+    private static IReadOnlyList<GeneralLedgerLine> SelectGeneralLedgerLines(
+        JournalEntry[] periodEntries,
+        LedgerReportPackRequest request,
+        string? financialAccountId)
+    {
+        return periodEntries
+            .SelectMany(static entry => entry.Lines.Select(line => new GeneralLedgerLine(entry, line)))
+            .Where(item => string.IsNullOrWhiteSpace(financialAccountId)
+                || string.Equals(item.Line.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Where(item => MatchesLineDimensions(item.Line.Dimensions, request.LineDimensions))
+            .OrderBy(static item => item.Entry.Timestamp)
+            .ThenBy(static item => item.Entry.JournalEntryId)
+            .ThenBy(static item => item.Line.EntryId)
+            .ToArray();
+    }
+
+    private static LedgerReportPackArtifact CreateGeneralLedgerDetailArtifact(IReadOnlyList<GeneralLedgerLine> lines)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine(
+            "Timestamp,JournalEntryId,LedgerEntryId,Description,ActivityType,StrategyId," +
+            "AccountName,AccountType,Symbol,FinancialAccountId,Debit,Credit");
+        foreach (var (entry, line) in lines)
+        {
+            builder.Append(entry.Timestamp.ToString("O", CultureInfo.InvariantCulture)).Append(',');
+            builder.Append(entry.JournalEntryId.ToString("D")).Append(',');
+            builder.Append(line.EntryId.ToString("D")).Append(',');
+            builder.Append(EscapeCsv(entry.Description)).Append(',');
+            builder.Append(EscapeCsv(entry.Metadata?.ActivityType ?? string.Empty)).Append(',');
+            builder.Append(EscapeCsv(entry.Metadata?.StrategyId ?? string.Empty)).Append(',');
+            builder.Append(EscapeCsv(line.Account.Name)).Append(',');
+            builder.Append(line.Account.AccountType).Append(',');
+            builder.Append(EscapeCsv(line.Account.Symbol ?? string.Empty)).Append(',');
+            builder.Append(EscapeCsv(line.Account.FinancialAccountId ?? string.Empty)).Append(',');
+            builder.Append(FormatDecimal(line.Debit)).Append(',');
+            builder.AppendLine(FormatDecimal(line.Credit));
+        }
+
+        var content = builder.ToString();
+        return new LedgerReportPackArtifact("gl-detail.csv", "text/csv", content, Sha256Digest.ComputeUtf8(content));
+    }
+
+    /// <summary>
+    /// Period revenue and expense attributed to the posting strategy and symbol. Lines posted
+    /// without a strategy or symbol are reported under an empty key rather than dropped. Closing
+    /// journals that only transfer revenue and expense to retained earnings are excluded (as the
+    /// partners-capital statement does), so the rows sum to the period's result from activity
+    /// rather than netting to zero once the period is closed; those journals stay in GL detail.
+    /// </summary>
+    private static LedgerReportPackArtifact CreateProfitAndLossAttributionArtifact(IReadOnlyList<GeneralLedgerLine> lines)
+    {
+        var rows = lines
+            .Where(static item => item.Line.Account.AccountType is LedgerAccountType.Revenue or LedgerAccountType.Expense)
+            .GroupBy(static item => (
+                StrategyId: item.Entry.Metadata?.StrategyId ?? string.Empty,
+                Symbol: item.Line.Account.Symbol ?? item.Entry.Metadata?.Symbol ?? string.Empty))
+            .Select(static group =>
+            {
+                var revenue = group
+                    .Where(static item => item.Line.Account.AccountType == LedgerAccountType.Revenue)
+                    .Sum(static item => item.Line.Credit - item.Line.Debit);
+                var expenses = group
+                    .Where(static item => item.Line.Account.AccountType == LedgerAccountType.Expense)
+                    .Sum(static item => item.Line.Debit - item.Line.Credit);
+                return (group.Key.StrategyId, group.Key.Symbol, Revenue: revenue, Expenses: expenses);
+            })
+            .OrderBy(static row => row.StrategyId, StringComparer.Ordinal)
+            .ThenBy(static row => row.Symbol, StringComparer.Ordinal);
+
+        var builder = new StringBuilder();
+        builder.AppendLine("StrategyId,Symbol,Revenue,Expenses,NetIncome");
+        foreach (var row in rows)
+        {
+            builder.Append(EscapeCsv(row.StrategyId)).Append(',');
+            builder.Append(EscapeCsv(row.Symbol)).Append(',');
+            builder.Append(FormatDecimal(row.Revenue)).Append(',');
+            builder.Append(FormatDecimal(row.Expenses)).Append(',');
+            builder.AppendLine(FormatDecimal(row.Revenue - row.Expenses));
+        }
+
+        var content = builder.ToString();
+        return new LedgerReportPackArtifact("pnl-by-strategy-symbol.csv", "text/csv", content, Sha256Digest.ComputeUtf8(content));
+    }
+
     private static IReadOnlyList<LedgerReportLineProvenance> BuildLineProvenance(
         IReadOnlyLedger ledger,
         LedgerReportPackRequest request,
         LedgerFinancialStatements statements,
-        string? financialAccountId)
+        string? financialAccountId,
+        IReadOnlyList<GeneralLedgerLine> activityLines)
     {
-        var allRows = statements.TrialBalanceRows
-            .Concat(statements.IncomeStatementRows)
-            .Concat(statements.BalanceSheetRows)
-            .DistinctBy(static row => row.Path, StringComparer.Ordinal)
+        var incomeJournals = statements.PeriodIncome is null ? null
+            : activityLines.Select(static item => item.Entry.JournalEntryId).ToHashSet();
+        var support = new LineProvenanceSupport(ledger, request, statements, financialAccountId, incomeJournals);
+        return BuildProvenanceForArtifact("trial-balance.csv", statements.TrialBalanceRows, income: false)
+            .Concat(BuildProvenanceForArtifact("income-statement.csv", statements.PeriodIncome?.Rows ?? statements.IncomeStatementRows, income: true))
+            .Concat(BuildProvenanceForArtifact("balance-sheet.csv", statements.BalanceSheetRows, income: false))
             .ToArray();
 
-        return BuildProvenanceForArtifact("trial-balance.csv", statements.TrialBalanceRows)
-            .Concat(BuildProvenanceForArtifact("income-statement.csv", statements.IncomeStatementRows))
-            .Concat(BuildProvenanceForArtifact("balance-sheet.csv", statements.BalanceSheetRows))
-            .ToArray();
-
-        IEnumerable<LedgerReportLineProvenance> BuildProvenanceForArtifact(string artifactName, IReadOnlyList<LedgerChartBalance> rows)
+        IEnumerable<LedgerReportLineProvenance> BuildProvenanceForArtifact(
+            string artifactName, IReadOnlyList<LedgerChartBalance> rows, bool income)
         {
             foreach (var row in rows.OrderBy(static item => item.Path, StringComparer.Ordinal))
             {
-                var descendants = allRows
-                    .Where(candidate => string.Equals(candidate.Path, row.Path, StringComparison.Ordinal)
-                        || candidate.Path.StartsWith($"{row.Path}:", StringComparison.Ordinal))
-                    .Select(static candidate => candidate.Account)
-                    .Distinct()
-                    .ToArray();
-                var entries = descendants
-                    // The three tables are point-in-time balances. Restricting their support to
-                    // current activity silently omitted prior-period balances from retained proof.
-                    .SelectMany(account => ledger.GetEntries(account, null, request.AsOf))
-                    .Where(entry => string.IsNullOrWhiteSpace(financialAccountId)
-                        || string.Equals(entry.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
-                    .Where(entry => MatchesLineDimensions(entry.Dimensions, request.LineDimensions))
-                    .DistinctBy(static entry => entry.EntryId)
-                    .OrderBy(static entry => entry.Timestamp)
-                    .ThenBy(static entry => entry.EntryId)
-                    .ToArray();
-                var journalEntryIds = entries
-                    .Select(static entry => entry.JournalEntryId)
-                    .Distinct()
-                    .ToArray();
-                var ledgerEntryIds = entries
-                    .Select(static entry => entry.EntryId)
-                    .Distinct()
-                    .ToArray();
-                var evidenceLinks = request.ReconciliationEvidenceLinks
-                    .Concat(request.ApprovalEvidenceLinks)
-                    .Concat(ledgerEntryIds.Select(static id => $"ledger-entry:{id:D}"))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-
+                var rowSupport = support.ForRow(row, income);
                 yield return new LedgerReportLineProvenance(
                     artifactName,
                     row.Path,
@@ -485,12 +594,184 @@ public static class LedgerReportPackBuilder
                     row.AggregateBalance,
                     request.SourceRunId,
                     request.SourceSessionId,
-                    journalEntryIds,
-                    ledgerEntryIds,
-                    evidenceLinks);
+                    rowSupport.JournalEntryIds,
+                    rowSupport.LedgerEntryIds,
+                    rowSupport.EvidenceLinks);
             }
         }
     }
+
+    /// <summary>
+    /// The ledger lines behind each statement row. A row's support is every line, up to the as-of
+    /// date, posted to an account at or below its chart path that passes the pack's financial
+    /// account and line-dimension scope, ordered by timestamp then line identifier. An ancestor row
+    /// repeats its descendants' lines, and the trial balance and balance sheet share most rows, so
+    /// each account's scoped lines are read once, each distinct row once, and each line's
+    /// <c>ledger-entry:</c> link formatted once. Line identifiers are unique within a ledger (posting
+    /// rejects a repeat), so lines gathered from different accounts never duplicate one another.
+    /// </summary>
+    private sealed class LineProvenanceSupport
+    {
+        private const string LedgerEntryLinkPrefix = "ledger-entry:";
+
+        private static readonly Comparison<LedgerEntry> TimestampThenEntryId = static (left, right) =>
+        {
+            var byTimestamp = left.Timestamp.CompareTo(right.Timestamp);
+            return byTimestamp != 0 ? byTimestamp : left.EntryId.CompareTo(right.EntryId);
+        };
+
+        private readonly IReadOnlyLedger _ledger;
+        private readonly DateTimeOffset _asOf;
+        private readonly string? _financialAccountId;
+        private readonly LedgerLineDimensionSet? _lineDimensions;
+        private readonly IReadOnlySet<Guid>? _incomeJournals;
+        private readonly Dictionary<string, List<LedgerAccount>> _accountsByPath = new(StringComparer.OrdinalIgnoreCase);
+        private readonly string[] _requestLinks;
+        private readonly HashSet<string> _requestLinkSet;
+        private readonly Dictionary<LedgerAccount, LedgerEntry[]> _accountLines = [];
+        private readonly Dictionary<LedgerAccount, LedgerEntry[]> _incomeAccountLines = [];
+        private readonly Dictionary<(LedgerAccountType AccountType, string Path, bool Income), RowSupport> _rows = [];
+        private readonly Dictionary<Guid, string> _entryLinks = [];
+
+        public LineProvenanceSupport(
+            IReadOnlyLedger ledger,
+            LedgerReportPackRequest request,
+            LedgerFinancialStatements statements,
+            string? financialAccountId,
+            IReadOnlySet<Guid>? incomeJournals)
+        {
+            _ledger = ledger;
+            _asOf = request.AsOf;
+            _financialAccountId = string.IsNullOrWhiteSpace(financialAccountId) ? null : financialAccountId.Trim();
+            _lineDimensions = request.LineDimensions;
+            _incomeJournals = incomeJournals;
+            // Statement rows roll together accounts sharing a chart path, including different
+            // investors and symbols. Their summary account is not an actual posting identity.
+            foreach (var row in statements.TrialBalanceRows.Concat(statements.PeriodIncome?.Rows ?? []))
+                _accountsByPath.TryAdd(row.Path, []);
+            foreach (var account in ledger.Accounts)
+            {
+                var path = ChartOfAccounts.NormalizePostingPath(account.Name);
+                if (_accountsByPath.TryGetValue(path, out var direct))
+                    direct.Add(account);
+                foreach (var parent in ChartOfAccounts.RegisteredAncestors(path, _accountsByPath))
+                    _accountsByPath[parent].Add(account);
+            }
+            _requestLinks = request.ReconciliationEvidenceLinks
+                .Concat(request.ApprovalEvidenceLinks)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            _requestLinkSet = new HashSet<string>(_requestLinks, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public RowSupport ForRow(LedgerChartBalance row, bool income)
+        {
+            // Only the income statement is restricted to the period's non-closing journals.
+            var restrictToIncome = income && _incomeJournals is not null;
+            var key = (row.Account.AccountType, row.Path, restrictToIncome);
+            if (!_rows.TryGetValue(key, out var support))
+            {
+                support = BuildRow(row, restrictToIncome);
+                _rows.Add(key, support);
+            }
+
+            return support;
+        }
+
+        private RowSupport BuildRow(LedgerChartBalance row, bool restrictToIncome)
+        {
+            LedgerEntry[]? single = null;
+            List<LedgerEntry>? merged = null;
+            foreach (var account in _accountsByPath[row.Path])
+            {
+                if (account.AccountType != row.Account.AccountType)
+                    continue;
+
+                var lines = LinesFor(account, restrictToIncome);
+                if (lines.Length == 0)
+                    continue;
+
+                if (single is null && merged is null)
+                {
+                    single = lines;
+                    continue;
+                }
+
+                merged ??= [.. single!];
+                merged.AddRange(lines);
+            }
+
+            LedgerEntry[] entries;
+            if (merged is not null)
+            {
+                entries = merged.ToArray();
+                Array.Sort(entries, TimestampThenEntryId);
+            }
+            else
+            {
+                entries = single ?? [];
+            }
+
+            var journalEntryIds = new List<Guid>();
+            var seenJournals = new HashSet<Guid>();
+            var ledgerEntryIds = new Guid[entries.Length];
+            var evidenceLinks = new List<string>(_requestLinks.Length + entries.Length);
+            evidenceLinks.AddRange(_requestLinks);
+            for (var index = 0; index < entries.Length; index++)
+            {
+                var entry = entries[index];
+                if (seenJournals.Add(entry.JournalEntryId))
+                    journalEntryIds.Add(entry.JournalEntryId);
+                ledgerEntryIds[index] = entry.EntryId;
+
+                // Distinct line identifiers format to distinct lower-case links, so a link is only
+                // dropped when the request already supplied it (case-insensitively), as before.
+                var link = EntryLink(entry.EntryId);
+                if (_requestLinkSet.Count == 0 || !_requestLinkSet.Contains(link))
+                    evidenceLinks.Add(link);
+            }
+
+            return new RowSupport(journalEntryIds.ToArray(), ledgerEntryIds, evidenceLinks.ToArray());
+        }
+
+        private LedgerEntry[] LinesFor(LedgerAccount account, bool restrictToIncome)
+        {
+            var cache = restrictToIncome ? _incomeAccountLines : _accountLines;
+            if (cache.TryGetValue(account, out var lines))
+                return lines;
+
+            if (restrictToIncome)
+            {
+                // A controlled income row is an ordered subset of the same scoped as-of lines.
+                lines = LinesFor(account, restrictToIncome: false)
+                    .Where(entry => _incomeJournals!.Contains(entry.JournalEntryId)).ToArray();
+            }
+            else
+            {
+                lines = _ledger.GetEntries(account, null, _asOf)
+                    .Where(entry => _financialAccountId is null
+                        || string.Equals(entry.Account.FinancialAccountId, _financialAccountId, StringComparison.OrdinalIgnoreCase))
+                    .Where(entry => MatchesLineDimensions(entry.Dimensions, _lineDimensions))
+                    .ToArray();
+                Array.Sort(lines, TimestampThenEntryId);
+            }
+            cache.Add(account, lines);
+            return lines;
+        }
+
+        private string EntryLink(Guid entryId)
+        {
+            if (!_entryLinks.TryGetValue(entryId, out var link))
+            {
+                link = string.Concat(LedgerEntryLinkPrefix, entryId.ToString("D"));
+                _entryLinks.Add(entryId, link);
+            }
+
+            return link;
+        }
+    }
+
+    private sealed record RowSupport(Guid[] JournalEntryIds, Guid[] LedgerEntryIds, string[] EvidenceLinks);
 
     private static LedgerReportPackArtifact CreateLineProvenanceArtifact(IReadOnlyList<LedgerReportLineProvenance> provenance)
     {
@@ -510,16 +791,77 @@ public static class LedgerReportPackBuilder
             builder.Append(',');
             builder.Append(EscapeCsv(row.SourceSessionId ?? string.Empty));
             builder.Append(',');
-            builder.Append(EscapeCsv(string.Join('|', row.LedgerJournalEntryIds.Select(static id => id.ToString("D")))));
+            AppendGuidListCell(builder, row.LedgerJournalEntryIds);
             builder.Append(',');
-            builder.Append(EscapeCsv(string.Join('|', row.LedgerEntryIds.Select(static id => id.ToString("D")))));
+            AppendGuidListCell(builder, row.LedgerEntryIds);
             builder.Append(',');
-            builder.AppendLine(EscapeCsv(string.Join('|', row.EvidenceLinks)));
+            AppendJoinedCell(builder, row.EvidenceLinks);
+            builder.AppendLine();
         }
 
         var content = builder.ToString();
         return new LedgerReportPackArtifact("line-provenance.csv", "text/csv", content, Sha256Digest.ComputeUtf8(content));
     }
+
+    /// <summary>
+    /// Appends <c>EscapeCsv(string.Join('|', ids))</c> without building the joined text. Identifiers
+    /// in <c>D</c> form are lower-case hex digits and hyphens and never start with one, so the joined
+    /// cell is never a formula lead and never quoted: escaping would return it unchanged.
+    /// </summary>
+    private static void AppendGuidListCell(StringBuilder builder, IReadOnlyList<Guid> ids)
+    {
+        Span<char> buffer = stackalloc char[36];
+        for (var index = 0; index < ids.Count; index++)
+        {
+            if (index > 0)
+                builder.Append('|');
+            ids[index].TryFormat(buffer, out var written, "D");
+            builder.Append(buffer[..written]);
+        }
+    }
+
+    /// <summary>
+    /// Appends <c>EscapeCsv(string.Join('|', values))</c>. When the joined cell could not be a
+    /// formula lead (its first character is not a space, <c>=</c>, <c>+</c>, <c>@</c>, <c>-</c>, tab
+    /// or line break) and no value holds a comma, quote or line break, escaping returns the joined
+    /// text unchanged, so the values are appended directly. Anything else takes the escaping path.
+    /// </summary>
+    private static void AppendJoinedCell(StringBuilder builder, IReadOnlyList<string> values)
+    {
+        if (!CanAppendJoinedVerbatim(values))
+        {
+            builder.Append(EscapeCsv(string.Join('|', values)));
+            return;
+        }
+
+        for (var index = 0; index < values.Count; index++)
+        {
+            if (index > 0)
+                builder.Append('|');
+            builder.Append(values[index]);
+        }
+    }
+
+    private static bool CanAppendJoinedVerbatim(IReadOnlyList<string> values)
+    {
+        if (values.Count == 0)
+            return true;
+
+        var first = values[0];
+        if (first.Length == 0 || first[0] is ' ' or '=' or '+' or '@' or '-' or '\t' or '\r' or '\n')
+            return false;
+
+        for (var index = 0; index < values.Count; index++)
+        {
+            if (values[index].AsSpan().IndexOfAny(CsvSpecialCharacters) >= 0)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static readonly System.Buffers.SearchValues<char> CsvSpecialCharacters =
+        System.Buffers.SearchValues.Create(",\"\r\n");
 
     private static string BuildCsv(IReadOnlyList<LedgerChartBalance> rows)
     {
@@ -594,10 +936,5 @@ public static class LedgerReportPackBuilder
         => JsonSerializer.Serialize(value);
 
     private static string EscapeCsv(string value)
-    {
-        if (!value.Contains(',') && !value.Contains('"') && !value.Contains('\n') && !value.Contains('\r'))
-            return value;
-
-        return $"\"{value.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
-    }
+        => LedgerCsvCell.Escape(value);
 }

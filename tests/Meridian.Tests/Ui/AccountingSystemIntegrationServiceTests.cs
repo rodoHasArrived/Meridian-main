@@ -767,7 +767,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
                                           issue.Code != "external-gl.ledger-book-native-evidence-missing"));
     }
 
-    [Fact(Skip = "Quarantined pending re-adjudication (a3a01eff): asserts the removed string-token dimensional model (CompletedControlCount==2 and dimensions.reporting-* rollout-scope-mismatch derived from string links); under the structured-artifact contract a bound dimensional artifact yields >=3 and those string-derived issues no longer fire. Needs a rewrite around subset dimensional artifacts.")]
+    [Fact]
     public async Task ProductionReadinessService_RequiresDimensionalReportQueryCertification()
     {
         var services = new ServiceCollection();
@@ -1072,7 +1072,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             component.Issues.All(issue => issue.Code != "close-reporting.dimension-controls-incomplete"));
     }
 
-    [Fact(Skip = "Quarantined pending re-adjudication (a3a01eff): asserts IAccountingReportPackageService.ListCalls==1, but auto-provenance-from-report-package was removed; dimension-scope provenance now derives from a dimensional certification artifact's ReportPackageProvenance lane. Needs a rewrite around the artifact contract.")]
+    [Fact]
     public async Task ProductionReadinessService_UsesCertifiedReportPackageDimensionScopeAsProvenanceEvidence()
     {
         // a3a01eff replaced report-package *listing* provenance with a dimensional certification
@@ -1471,7 +1471,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             component.Status == AccountingProductionReadinessStatusDto.Blocked);
     }
 
-    [Fact(Skip = "Quarantined pending the asset-accounting tenant-admin migration (a3a01eff): asserts TenantAdministration.CompletedControlCount==23, but AccountingTenantAdministrationProfileDto carries no certification-artifact/retained-evidence fields and HasLedgerBookScopedTenantAdministrationEvidence is a no-op stub, so book-scoped tenant-admin evidence no longer credits controls. Re-enable once the tenant-admin DTO+merge carry artifacts+retained evidence.")]
+    [Fact]
     public async Task ProductionReadinessService_RequiresLedgerBookScopedTenantAdministrationEvidence()
     {
         var services = new ServiceCollection();
@@ -1644,7 +1644,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             component.Summary.Contains("live posting enabled", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact(Skip = "Quarantined pending the asset-accounting tenant-admin migration (a3a01eff): a store-persisted tenant-admin profile caps at CompletedControlCount==2 because AccountingTenantAdministrationProfileDto has no artifact/retained-evidence fields and MergeTenantAdministrationProfile carries none. Re-enable once the tenant-admin DTO+merge carry artifacts+retained evidence (mirroring MergeProductionCertificationProfile).")]
+    [Fact]
     public async Task ProductionReadinessService_LoadsRetainedTenantAdministrationProfileFromStore()
     {
         var services = new ServiceCollection();
@@ -2394,7 +2394,39 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         summary.PostingDisabledReason.Should().Contain("disabled");
         summary.Rows.Should().NotBeEmpty();
         summary.Rows.Should().OnlyContain(row => row.Status == AccountingSystemReconciliationStatusDto.MissingMeridian);
+        summary.Rows.Should().OnlyContain(row => row.ExternalCurrency == "USD" && row.MeridianCurrency == null);
         summary.BreakCount.Should().Be(summary.Rows.Count);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task ReconcileLatestAsync_MissingSourceCurrencies_ExposesNullWithoutPromotingLegacyUsd(string? currency)
+    {
+        var fixture = CreateMatchedQuickBooksFixtureLedgerStore();
+        var book = (await fixture.GetLedgerBookAsync(ExternalGlLedgerBookId))! with { BaseCurrency = currency! };
+        var period = (await fixture.ListPeriodsAsync(ExternalGlLedgerBookId, fundProfileId: "default-fund")).Single();
+        var records = await fixture.GetByPeriodAsync(period.PeriodId);
+        var ledger = new StaticLedgerJournalStore(book, period, records);
+        var provider = new TransformingQuickBooksAccountingProvider(detail => detail with
+        {
+            ChartAccounts = detail.ChartAccounts.Select(account => account with { Currency = currency! }).ToArray(),
+            TrialBalance = detail.TrialBalance.Select(row => row with { Currency = currency! }).ToArray()
+        });
+        var service = new AccountingSystemIntegrationService([provider], ledger);
+        await service.ImportAsync(new AccountingSystemImportRequestDto(
+            "quickbooks-fixture", "default-fund", ExternalGlLedgerBookId,
+            PeriodStart: new DateOnly(2026, 1, 1), PeriodEnd: new DateOnly(2026, 1, 31)));
+
+        var summary = await service.ReconcileLatestAsync("quickbooks-fixture", "default-fund", ExternalGlLedgerBookId);
+
+        summary.Rows.Should().NotBeEmpty();
+        summary.Rows.Should().OnlyContain(row => row.ExternalCurrency == null && row.MeridianCurrency == null);
+        var cash = summary.Rows.Single(row => row.AccountCode == "Assets:Cash:Operating");
+        cash.ExternalDebitExact.Should().Be("248750");
+        cash.MeridianDebitExact.Should().Be("248750");
+        cash.Currency.Should().Be(currency ?? "USD");
+        summary.PostingEnabled.Should().BeFalse();
     }
 
     [Fact]
@@ -2592,7 +2624,10 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         summary.Rows.Should().ContainSingle(row =>
             row.AccountCode == "Assets:Receivable:Subscription" &&
             row.Status == AccountingSystemReconciliationStatusDto.MissingExternal &&
+            row.ExternalCurrency == null && row.MeridianCurrency == "USD" &&
             row.MeridianEvidenceReferences.Contains($"ledger-entry:{receivableLineId:D}"));
+        summary.Rows.Where(row => row.Status == AccountingSystemReconciliationStatusDto.MissingMeridian)
+            .Should().OnlyContain(row => row.ExternalCurrency == "USD" && row.MeridianCurrency == null);
         summary.Rows.Count(row => row.Status == AccountingSystemReconciliationStatusDto.MissingMeridian).Should().Be(2);
         summary.Rows.Count(row => row.Status == AccountingSystemReconciliationStatusDto.Variance).Should().Be(2);
 
@@ -5458,7 +5493,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         body.Should().Contain("project");
     }
 
-    [Fact(Skip = "Quarantined pending the asset-accounting tenant-admin migration (a3a01eff): the tenant-admin store accepts string per-control evidence and returns OK, but readiness cannot credit it (no artifact/retained-evidence path), so CompletedControlCount caps at 2 vs the expected 23. Re-enable once the tenant-admin DTO+merge carry artifacts+retained evidence.")]
+    [Fact]
     public async Task AccountingSystemTenantAdministrationProfileEndpoint_PersistsAndFeedsReadiness()
     {
         await using var app = await CreateAppAsync(UserPermission.AdminMaintenance);
@@ -6348,7 +6383,8 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             new QuickBooksFixtureAccountingProvider(),
             new XeroFixtureAccountingProvider(),
             new NetSuiteFixtureAccountingProvider()
-        }.Concat(additionalProviders), ledgerJournalStore);
+        }.Concat(additionalProviders), ledgerJournalStore,
+            ledgerJournalStore is null ? null : new ActualLedgerFixtureSchedule(ledgerJournalStore));
 
     private static LedgerDimensionSetDto FullProductionDimensions(Guid ledgerBookId)
         => new(
@@ -6712,6 +6748,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         builder.Services.AddSingleton<IAccountingSystemProvider, QuickBooksFixtureAccountingProvider>();
         builder.Services.AddSingleton<IAccountingSystemProvider, XeroFixtureAccountingProvider>();
         builder.Services.AddSingleton<IAccountingSystemProvider, NetSuiteFixtureAccountingProvider>();
+        builder.Services.AddSingleton<IAccountingSystemProvider, Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange.TrialBalanceFileAccountingProvider>();
         builder.Services.AddSingleton<ILedgerJournalStore>(_ => CreateMatchedQuickBooksFixtureLedgerStore(ExternalGlLedgerBookId));
         builder.Services.AddSingleton<ILedgerBookService>(sp => new PostgresLedgerBookService(sp.GetRequiredService<ILedgerJournalStore>()));
         builder.Services.AddSingleton<AccountingSystemIntegrationService>();
@@ -7125,6 +7162,16 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         LedgerAccountingPeriod period,
         IReadOnlyList<LedgerJournalEntryRecord> records) : ILedgerJournalStore
     {
+        public Task<IReadOnlyList<LedgerJournalEntryRecord>> QueryAsync(LedgerJournalEntryQuery query, CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+                query.LedgerBookId is { } id && id != book.LedgerBookId ? [] : records
+                    .Where(record => query.JournalEntryId is null || record.Entry.JournalEntryId == query.JournalEntryId)
+                    .Where(record => query.EffectiveTo is null || DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime) <= query.EffectiveTo)
+                    .ToArray());
+        }
+
         public Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default)
             => throw new NotSupportedException("Static ledger journal store is read-only.");
 
@@ -7253,6 +7300,22 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             SavedRefreshToken = refreshToken;
             return Task.CompletedTask;
         }
+
+        public async Task<string> SaveRefreshTokenAsync(string? refreshToken, QuickBooksOnlineConnection expectedConnection, CancellationToken ct = default)
+        {
+            if (!string.IsNullOrWhiteSpace(refreshToken))
+                await SaveRefreshTokenAsync(refreshToken, ct);
+            return "fake-qbo-generation";
+        }
+
+        public Task RecordConnectionAsync(
+            bool success,
+            string? externalCompanyId,
+            string? error,
+            string? expectedCredentialGeneration,
+            DateTimeOffset? occurredAtUtc = null,
+            CancellationToken ct = default)
+            => RecordConnectionAsync(success, externalCompanyId, error, occurredAtUtc, ct);
 
         public Task RecordConnectionAsync(
             bool success,

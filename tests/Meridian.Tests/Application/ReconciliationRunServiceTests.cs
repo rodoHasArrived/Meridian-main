@@ -41,8 +41,12 @@ public sealed class ReconciliationRunServiceTests
 
         detail.Should().NotBeNull();
         detail!.Summary.RunId.Should().Be("run-1");
-        detail.Summary.BreakCount.Should().Be(0);
+        detail.Breaks.Should().NotBeEmpty("legacy journals do not retain native accounting evidence");
+        detail.Breaks.Should().OnlyContain(item => item.Category == ReconciliationBreakCategory.ClassificationGap
+            && item.Measures != null && item.Measures.All(measure => measure.UnavailableReason != null));
         detail.Matches.Should().Contain(match => match.CheckId == "cash-balance");
+        detail.Summary.LedgerAsOf.Should().Be(detail.Summary.PortfolioAsOf,
+            "run completion clocks do not change the economic comparison cutoff");
 
         var latest = await repository.GetLatestForRunAsync("run-1");
         latest.Should().NotBeNull();
@@ -194,7 +198,7 @@ public sealed class ReconciliationRunServiceTests
                         DayCountConvention: "ACT/365",
                         PaymentFrequencyPerYear: 2,
                         NextCouponDate: new DateOnly(2026, 1, 31),
-                        AccrualStartDate: new DateOnly(2026, 1, 1)),
+                        AccrualStartDate: new DateOnly(2026, 1, 1)) { CouponRateUnit = RateUnit.Fraction },
                     new SecurityAccountingRule("AvailableForSale", "GAAP"))
             ],
             Positions:
@@ -252,7 +256,7 @@ public sealed class ReconciliationRunServiceTests
             // Period end is EXCLUSIVE (the adapter supplies the next month's first day), so the
             // 2026-01-31 coupon below is IN this period.
             PeriodEnd: new DateOnly(2026, 2, 1),
-            Securities: [new SecurityMasterAccountingSecurity(securityId, "BOND2", "Bond", "USD", new SecurityFixedIncomeTerms(0.06m, "Fixed", "ACT/365", 2, NextCouponDate: new DateOnly(2026, 1, 31), AccrualStartDate: new DateOnly(2026, 1, 1)), new SecurityAccountingRule("AvailableForSale", "GAAP"))],
+            Securities: [new SecurityMasterAccountingSecurity(securityId, "BOND2", "Bond", "USD", new SecurityFixedIncomeTerms(0.06m, "Fixed", "ACT/365", 2, NextCouponDate: new DateOnly(2026, 1, 31), AccrualStartDate: new DateOnly(2026, 1, 1)) { CouponRateUnit = RateUnit.Fraction }, new SecurityAccountingRule("AvailableForSale", "GAAP"))],
             Positions: [new SecurityMasterAccountingPosition("BOND2", securityId, "acct-1", 100_000m)]);
 
         var service = CreateService(
@@ -281,7 +285,7 @@ public sealed class ReconciliationRunServiceTests
             RunId: "run-sm-factor-par",
             PeriodStart: new DateOnly(2026, 1, 1),
             PeriodEnd: new DateOnly(2026, 1, 31),
-            Securities: [new SecurityMasterAccountingSecurity(securityId, "MBS1", "MortgageBacked", "USD", new SecurityFixedIncomeTerms(0.03m, "Fixed", "30/360", 12, CurrentFactor: 1.00m, RequiresFactorSchedule: true), new SecurityAccountingRule("AvailableForSale", "GAAP"))],
+            Securities: [new SecurityMasterAccountingSecurity(securityId, "MBS1", "MortgageBacked", "USD", new SecurityFixedIncomeTerms(0.03m, "Fixed", "30/360", 12, CurrentFactor: 1.00m, RequiresFactorSchedule: true) { CouponRateUnit = RateUnit.Fraction }, new SecurityAccountingRule("AvailableForSale", "GAAP"))],
             Positions: [new SecurityMasterAccountingPosition("MBS1", securityId, "acct-1", 100_000m, PositionId: Guid.Parse("55555555-3333-4333-8333-333333333334"))],
             FactorSchedule: [new SecurityFactorObservation(
                 securityId,
@@ -321,7 +325,7 @@ public sealed class ReconciliationRunServiceTests
             // Period end is EXCLUSIVE (the adapter supplies the next month's first day), so the
             // 2026-01-31 coupon below is IN this period.
             PeriodEnd: new DateOnly(2026, 2, 1),
-            Securities: [new SecurityMasterAccountingSecurity(securityId, "BOND3", "Bond", "USD", new SecurityFixedIncomeTerms(0.06m, "Fixed", "ACT/365", 2, NextCouponDate: new DateOnly(2026, 1, 31), AccrualStartDate: new DateOnly(2026, 1, 1)), new SecurityAccountingRule("AvailableForSale", "GAAP"))],
+            Securities: [new SecurityMasterAccountingSecurity(securityId, "BOND3", "Bond", "USD", new SecurityFixedIncomeTerms(0.06m, "Fixed", "ACT/365", 2, NextCouponDate: new DateOnly(2026, 1, 31), AccrualStartDate: new DateOnly(2026, 1, 1)) { CouponRateUnit = RateUnit.Fraction }, new SecurityAccountingRule("AvailableForSale", "GAAP"))],
             Positions: [new SecurityMasterAccountingPosition("BOND3", securityId, "acct-1", 100_000m)],
             ActualActivity: [new SecurityActualCashActivity("custodian", "coupon-row-mismatch", "acct-1", securityId, "BOND3", 1m, 0m, 1m, new DateOnly(2026, 1, 31), "Income")]);
 
@@ -363,6 +367,8 @@ public sealed class ReconciliationRunServiceTests
 
         // No economic definition is registered: every lookup for the held security misses.
         var securityMasterQuery = new StubSecurityMasterQueryService();
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-sm-missing-definition", securityId);
 
         var service = CreateService(
             store,
@@ -408,6 +414,8 @@ public sealed class ReconciliationRunServiceTests
             "AAPL",
             accountingClassification: "AvailableForSale",
             currentFactor: 0.97m));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-accounting", securityId);
 
         var service = CreateService(
             store,
@@ -465,6 +473,8 @@ public sealed class ReconciliationRunServiceTests
                     Source: "custodian-factor-file",
                     EvidenceLink: "factor-evidence-2026-03")
             ]));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-factor-schedule", securityId);
 
         var service = CreateService(
             store,
@@ -533,6 +543,8 @@ public sealed class ReconciliationRunServiceTests
                     EvidenceLink: "factor-evidence-2026-03")
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-legacy-factor-provenance", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -591,6 +603,8 @@ public sealed class ReconciliationRunServiceTests
                     Source: "custodian-factor-file",
                     EvidenceLink: "factor-evidence-2026-03")
             ]));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-sm-closed-owner", securityId);
 
         var service = CreateService(
             store,
@@ -665,6 +679,8 @@ public sealed class ReconciliationRunServiceTests
                     EvidenceLink: "factor-evidence-2026-02")
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-sm-stale-factor", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -725,6 +741,8 @@ public sealed class ReconciliationRunServiceTests
                 (new DateOnly(2026, 2, 21), 1.00m),
                 (new DateOnly(2026, 3, 21), 0.97m)
             ]));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-typed-factor-entries", securityId);
 
         var service = CreateService(
             store,
@@ -788,6 +806,8 @@ public sealed class ReconciliationRunServiceTests
                     EvidenceLink: "factor-evidence-2026-03")
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-period-final-day", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -850,6 +870,8 @@ public sealed class ReconciliationRunServiceTests
                     Source: "custodian-factor-file",
                     EvidenceLink: "factor-evidence-2026-03")
             ]));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-observation-ownership", securityId);
 
         var service = CreateService(
             store,
@@ -924,6 +946,8 @@ public sealed class ReconciliationRunServiceTests
                     EvidenceLink: "factor-evidence-2026-03b")
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-split-ownership", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -993,6 +1017,8 @@ public sealed class ReconciliationRunServiceTests
             subType: "StructuredCredit",
             typeName: "StructuredCredit"));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-canonical-structured-credit", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -1049,6 +1075,8 @@ public sealed class ReconciliationRunServiceTests
                 (new DateOnly(2026, 3, 21), 0.97m)
             ],
             nestedFactorScheduleEvidence: "governed-trustee-report-2026-03"));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-governed-evidence", securityId);
 
         var service = CreateService(
             store,
@@ -1110,6 +1138,8 @@ public sealed class ReconciliationRunServiceTests
                     EvidenceLink: "factor-evidence-2026-03")
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-ownership-outage", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -1169,6 +1199,8 @@ public sealed class ReconciliationRunServiceTests
                     Source: "custodian-factor-file",
                     EvidenceLink: "factor-evidence-2026-03")
             ]));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-original-face", securityId);
 
         var service = CreateService(
             store,
@@ -1235,6 +1267,8 @@ public sealed class ReconciliationRunServiceTests
                 (new DateOnly(2026, 3, 21), 1.00m)
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-unchanged-opening", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -1291,6 +1325,8 @@ public sealed class ReconciliationRunServiceTests
             [
                 (new DateOnly(2026, 3, 21), 0.97m)
             ]));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-first-typed-factor", securityId);
 
         var service = CreateService(
             store,
@@ -1352,6 +1388,8 @@ public sealed class ReconciliationRunServiceTests
                 (new DateOnly(2026, 1, 15), 0.97m)
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-typed-presence-coverage", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -1412,6 +1450,8 @@ public sealed class ReconciliationRunServiceTests
                 (new DateOnly(2026, 4, 1), 0.97m)
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-boundary-exclusive", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -1469,6 +1509,8 @@ public sealed class ReconciliationRunServiceTests
                 (new DateOnly(2026, 2, 21), 1.00m),
                 (new DateOnly(2026, 3, 21), 0.97m)
             ]));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-governed-factor-entries", securityId);
 
         var service = CreateService(
             store,
@@ -1531,6 +1573,8 @@ public sealed class ReconciliationRunServiceTests
                 (new DateOnly(2026, 3, 21), 0.97m)
             ]));
 
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-outer-rows-ignored", securityId);
+
         var service = CreateService(
             store,
             new InMemoryReconciliationRunRepository(),
@@ -1591,6 +1635,8 @@ public sealed class ReconciliationRunServiceTests
             assetFamily: "SecuritizedProduct",
             subType: "Mbs",
             typeName: "AgencyMortgageBackedSecurity"));
+
+        await DeclareNativeFixedIncomePositionAsync(store, "run-real-sm-mbs-factor", securityId);
 
         var service = CreateService(
             store,
@@ -1694,7 +1740,9 @@ public sealed class ReconciliationRunServiceTests
             portfolioAsOfOffsetMinutes: 30,
             portfolioCashOverride: 950m));
 
-        var service = CreateService(store, new InMemoryReconciliationRunRepository());
+        var service = CreateService(store, new InMemoryReconciliationRunRepository(),
+            securityReferenceLookup: null, bankTransactionSource: null,
+            ledgerAdapter: new IndependentCutoffLedgerAdapter(TimeSpan.FromMinutes(-30)));
 
         var detail = await service.RunAsync(new ReconciliationRunRequest("run-break-severity", AmountTolerance: 0.01m, MaxAsOfDriftMinutes: 5));
 
@@ -1745,7 +1793,9 @@ public sealed class ReconciliationRunServiceTests
             "run-partial-status",
             portfolioAsOfOffsetMinutes: 5760));
 
-        var service = CreateService(store, new InMemoryReconciliationRunRepository());
+        var service = CreateService(store, new InMemoryReconciliationRunRepository(),
+            securityReferenceLookup: null, bankTransactionSource: null,
+            ledgerAdapter: new IndependentCutoffLedgerAdapter(TimeSpan.FromMinutes(-5760)));
 
         var detail = await service.RunAsync(new ReconciliationRunRequest(
             "run-partial-status",
@@ -2129,7 +2179,8 @@ public sealed class ReconciliationRunServiceTests
         ISecurityMasterAccountingEventService? securityMasterAccountingEventService = null,
         ISecurityMasterAccountingEventSourceAdapter? securityMasterAccountingEventSourceAdapter = null,
         IExternalStatementReconciliationSourceAdapter? externalStatementAdapter = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IStrategyLedgerReconciliationSourceAdapter? ledgerAdapter = null)
     {
         IStrategyRepository strategyRepository = store;
         var portfolioReadService = securityReferenceLookup is null
@@ -2146,6 +2197,7 @@ public sealed class ReconciliationRunServiceTests
                 projectionService: new ReconciliationProjectionService(),
                 repository: repository,
                 bankTransactionSource: bankTransactionSource,
+                ledgerAdapter: ledgerAdapter,
                 externalStatementAdapter: externalStatementAdapter,
                 securityValidationGate: securityValidationGate,
                 securityMasterAccountingEventService: securityMasterAccountingEventService,
@@ -2157,7 +2209,7 @@ public sealed class ReconciliationRunServiceTests
             projectionService: new ReconciliationProjectionService(),
             repository: repository,
             bankTransactionSource: bankTransactionSource,
-            ledgerAdapter: null,
+            ledgerAdapter: ledgerAdapter,
             portfolioAdapter: null,
             internalCashAdapter: null,
             externalStatementAdapter: externalStatementAdapter,
@@ -2165,6 +2217,17 @@ public sealed class ReconciliationRunServiceTests
             securityMasterAccountingEventService: securityMasterAccountingEventService,
             securityMasterAccountingEventSourceAdapter: securityMasterAccountingEventSourceAdapter,
             timeProvider: timeProvider);
+    }
+
+    // Models an independently retained source population cut. A run's EndedAt no longer
+    // fabricates source timing drift because the production reader uses the economic cut.
+    private sealed class IndependentCutoffLedgerAdapter(TimeSpan offset) : IStrategyLedgerReconciliationSourceAdapter
+    {
+        public ReconciliationLedgerInput? Adapt(StrategyRunDetail detail)
+        {
+            var source = new StrategyLedgerReconciliationSourceAdapter().Adapt(detail);
+            return source is null ? null : source with { AsOf = source.AsOf + offset };
+        }
     }
 
     private sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider
@@ -2331,6 +2394,8 @@ public sealed class ReconciliationRunServiceTests
                 factorScheduleEntries = new[] { new { asOfDate = "2026-03-21", factor = 0.1m } }
             })
         });
+        await DeclareNativeFixedIncomePositionAsync(store, "run-typed-factor-authority", securityId);
+
         var service = CreateService(store, new InMemoryReconciliationRunRepository(), lookup,
             bankTransactionSource: null, securityValidationGate: null,
             securityMasterAccountingEventService: new SecurityMasterAccountingEventService(),
@@ -2342,6 +2407,21 @@ public sealed class ReconciliationRunServiceTests
             && item.Provenance.Contains("factor-evidence:trustee-report-2026-03", StringComparison.Ordinal));
         detail.ExpectedAccountingEvents.Should().NotContain(item => item.SecurityId == securityId
             && item.Provenance.Contains("forged-legacy-evidence", StringComparison.Ordinal));
+    }
+
+    private static JsonElement? DeclaredFractionCouponTerms(string typeName)
+    {
+        if (!SecurityAssetClassCatalog.TryGet(typeName, out var descriptor)
+            || SecurityAssetTermsSchema.Field(descriptor.AssetClass, SecurityVersionedTerms.ScheduleConventionsKey) is not { } field)
+        {
+            return null;
+        }
+
+        return JsonSerializer.SerializeToElement(new
+        {
+            assetClassTermsVersion = field.SinceTermsVersion,
+            scheduleConventions = new { couponRateUnit = "Fraction" }
+        });
     }
 
     private static SecurityEconomicDefinitionRecord CreateEconomicDefinition(
@@ -2440,10 +2520,14 @@ public sealed class ReconciliationRunServiceTests
                     new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero))
             ],
             LegacyAssetClass: null,
+            // Review D10, slice 4: the 0.06 economic coupon posts only under a declared unit, so the
+            // retained flat terms declare couponRateUnit "Fraction" in their scheduleConventions block.
             LegacyAssetSpecificTerms: typedFactorEntries is null && profileFieldsFactorEntries is null
-                ? null
+                ? DeclaredFractionCouponTerms(typeName)
                 : JsonSerializer.SerializeToElement(new
                 {
+                    assetClassTermsVersion = 3,
+                    scheduleConventions = new { couponRateUnit = "Fraction" },
                     factorSchedule = "trustee-report-2026-03",
                     factorScheduleEntries = typedFactorEntries?.Select(static entry => new
                     {
@@ -2898,13 +2982,13 @@ public sealed class ReconciliationRunServiceTests
             ]);
             PostBalancedEntry(ledger, asOf.AddMinutes(-20), "Buy AAPL",
             [
-                (LedgerAccounts.Securities("AAPL"), 400m, 0m),
+                (LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL")), 400m, 0m),
                 (LedgerAccounts.Cash, 0m, 400m)
             ]);
             PostBalancedEntry(ledger, asOf.AddMinutes(-10), "Open TSLA short",
             [
                 (LedgerAccounts.Cash, 150m, 0m),
-                (LedgerAccounts.ShortSecuritiesPayable("TSLA"), 0m, 150m)
+                (LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("TSLA")), 0m, 150m)
             ]);
             return ledger;
         }
@@ -2928,6 +3012,23 @@ public sealed class ReconciliationRunServiceTests
                 .ToArray();
             ledger.Post(new JournalEntry(journalId, timestamp, description, ledgerLines));
         }
+    }
+
+    // These rate/factor fixtures explicitly declare retained native face and identity. A
+    // legacy display match alone cannot establish par; monetary basis remains unassessed.
+    private static async Task DeclareNativeFixedIncomePositionAsync(StrategyRunStore store, string runId, Guid securityId)
+    {
+        var run = (await store.GetRunByIdAsync(runId))!;
+        var metrics = run.Metrics!;
+        var snapshot = metrics.Snapshots.Single();
+        var position = snapshot.Positions["AAPL"];
+        var native = new StrategyPositionAccountingEvidence("AAPL", "unscoped-account", securityId, false,
+            position.ExactQuantity, null, "FaceValue", 1m, "USD")
+        { StrategyRunId = runId };
+        await store.RecordRunAsync(run with
+        {
+            Metrics = metrics with { Snapshots = [snapshot with { AccountingPositions = [native] }] }
+        });
     }
 
     private sealed class StubSecurityReferenceLookup : ISecurityReferenceLookup

@@ -2,8 +2,12 @@ using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
+using Meridian.Instruments.AssetOperations;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
+using Meridian.Storage.Ledger;
 using Meridian.Storage.Services;
+using Meridian.Strategies.Artifacts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -40,20 +44,142 @@ public static class BacktestingServiceCollectionExtensions
             {
                 var storageOptions = new StorageOptions { RootPath = request.DataRoot };
                 var catalogService = new StorageCatalogService(request.DataRoot, storageOptions);
+                var aggregate = sp.GetService<ISecurityMasterQueryService>();
+                var identity = sp.GetService<ISecurityIdentityQueryService>() ?? aggregate;
+                var actions = sp.GetService<ISecurityCorporateActionsQueryService>() ?? aggregate;
                 return new BacktestEngine(
                     sp.GetRequiredService<ILogger<BacktestEngine>>(),
                     catalogService,
                     sp.GetService<ISecurityTradingParametersQueryService>()
                         ?? sp.GetService<ISecurityMasterQueryService>(),
-                    sp.GetService<ICorporateActionAdjustmentService>(),
+                    sp.GetService<ICorporateActionAdjustmentService>() ?? CreateSecurityMasterAdjustment(sp),
                     sp.GetService<IBacktestPreflightService>(),
-                    sp.GetService<ISecurityIdentityQueryService>()
-                        ?? sp.GetService<ISecurityMasterQueryService>());
+                    identity,
+                    sp.GetService<IBacktestAssetEventSource>() ?? CreateSecurityMasterAssetEventSource(sp))
+                {
+                    CanonicalCorporateActionQueries = actions,
+                    LedgerJournals = sp.GetService<ILedgerJournalLogFactory>(),
+                    AssetEventSource = sp.GetService<IBacktestAssetEventSource>() ??
+                        (identity is not null && actions is not null
+                            ? new SecurityMasterBacktestAssetEventSource(identity, actions, aggregate)
+                            : null)
+                };
             }
 
             return CreateEngine;
         });
 
+        return services;
+    }
+
+    internal static IBacktestAssetEventSource? CreateSecurityMasterAssetEventSource(IServiceProvider sp)
+    {
+        var corporateActions = sp.GetService<ISecurityCorporateActionsQueryService>()
+            ?? sp.GetService<ISecurityMasterQueryService>();
+        var resolver = sp.GetService<ISecurityResolver>();
+        return corporateActions is null || resolver is null
+            ? null
+            : new SecurityMasterAssetEventSource(
+                corporateActions,
+                resolver,
+                sp.GetRequiredService<ILogger<SecurityMasterAssetEventSource>>());
+    }
+
+    /// <summary>
+    /// Builds the Security Master backed adjustment service for hosts that register the Security
+    /// Master but no <see cref="ICorporateActionAdjustmentService"/> of their own. Without this a
+    /// request with <c>AdjustForCorporateActions</c> ran unadjusted on those hosts. Returns
+    /// <c>null</c> when the Security Master is not configured, which keeps the engine's existing
+    /// "corporate actions not applied" reporting.
+    /// </summary>
+    internal static ICorporateActionAdjustmentService? CreateSecurityMasterAdjustment(IServiceProvider sp)
+    {
+        var corporateActions = sp.GetService<ISecurityCorporateActionsQueryService>()
+            ?? sp.GetService<ISecurityMasterQueryService>();
+        var resolver = sp.GetService<ISecurityResolver>();
+        if (corporateActions is null || resolver is null)
+        {
+            return null;
+        }
+
+        return new CorporateActionAdjustmentService(
+            corporateActions,
+            resolver,
+            sp.GetRequiredService<ILogger<CorporateActionAdjustmentService>>(),
+            sp.GetService<IFactorPaydownProjectionService>());
+    }
+
+    /// <summary>
+    /// Registers the Strategy Builder: saved definitions, imported dividends, Security Master
+    /// reference data, the research backtest and studies, discovery screens and research populations,
+    /// and retained research evidence.
+    /// </summary>
+    /// <param name="services">The container to add to.</param>
+    /// <param name="resolveDataRoot">Resolves the data root the builder stores under and reads bars from.</param>
+    /// <remarks>
+    /// Uses <c>TryAdd</c> throughout. Requires the engine factory from
+    /// <see cref="AddMeridianBacktesting"/>. The Security Master and a <see cref="TimeProvider"/>
+    /// are used when the host registers them and left out otherwise.
+    /// </remarks>
+    public static IServiceCollection AddMeridianStrategyBuilder(
+        this IServiceCollection services, Func<IServiceProvider, string> resolveDataRoot,
+        Func<IServiceProvider, (string TenantId, string CompanyId)?>? resolveEconomicScope = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(resolveDataRoot);
+
+        services.TryAddSingleton(sp => new FileFredEconomicDatasetStore(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyDefinitionStore(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDividendStore(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderReferenceService(sp.GetService<ISecurityMasterQueryService>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderBacktestService(
+            sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
+            resolveDataRoot(sp),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderReferenceService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDividendStore>(),
+            sp.GetRequiredService<FileFredEconomicDatasetStore>(),
+            resolveEconomicScope is null ? null : () => resolveEconomicScope(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderResearchService(
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSavedScanStore(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderScanService(
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
+            resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryService(
+            resolveDataRoot(sp),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderReferenceService>(),
+            sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryStore(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryMonitorService(
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryStore>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<StrategyBuilder.StrategyBuilderDiscoveryMonitorService>>()));
+        services.TryAddSingleton(sp => new StrategyArtifactRegistry(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceStore(resolveDataRoot(sp)));
+        // Retained Strategy Builder research re-runs against stored market data: retention preserves it.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Storage.Lifecycle.IMarketDataDependencySource,
+            StrategyBuilder.StrategyBuilderResearchMarketDataDependencySource>());
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
+            sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetRequiredService<StrategyArtifactRegistry>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Runs monitored discovery screens daily on the host's clock (see
+    /// <see cref="StrategyBuilder.StrategyBuilderDiscoveryMonitorHostedService"/>). Only the
+    /// workstation host calls this; it needs <c>AddMeridianStrategyBuilder</c> first.
+    /// </summary>
+    public static IServiceCollection AddMeridianStrategyBuilderDiscoveryMonitor(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddHostedService<StrategyBuilder.StrategyBuilderDiscoveryMonitorHostedService>();
         return services;
     }
 }

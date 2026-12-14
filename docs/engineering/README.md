@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-31
+**Reviewed:** 2026-11-23
 
 This is the canonical developer and agent entrypoint for Meridian engineering and contribution work.
 
@@ -17,16 +17,27 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Source ownership:** [Source registry](../source/README.md)
 - **Roadmap truth:** [Roadmap registry](../roadmap/README.md)
 - **Generated output rules:** [Documentation ownership](../documentation-ownership.md)
+- **CI-produced files and reviewed snapshots:** [Generated output delivery](generated-output-delivery.md)
 - **Detailed implementation and tooling guides:** [Development](../development/README.md)
 - **Writing or moving docs:** [Documentation Contribution Guide](../development/documentation-contribution-guide.md)
+- **Repository maintainability reviews:** [2026-12-07 cancellation reported as a result, SHA-256 and helper consolidation, and documentation corrections](repository-quality-review-2026-12-07.md), [2026-12-06 cancellation fixes, dead tooling removal and open decisions](repository-quality-review-2026-12-06.md), and [2026-12-05 evidence, selected tooling fixes and remaining opportunities](repository-quality-review-2026-12-05.md) *(dated reviews; roadmap registries remain authoritative)*
 - **Dead-code cleanup inventory:** [Dead-Code Inventory](dead-code-inventory.md)
 - **Production readiness and test debt:** [Production Readiness Audit 2026-07-27](production-readiness-audit-2026-07-27.md)
-- **Security Master architecture review:** [Rolling review and October dispositions](../architecture/security-master-extensibility-review.md#consolidated-october-review-and-dispositions--2026-10-28), with the [remediation working plan](plans/security-master-review-remediation-plan.md). The [2026-08-13 audit](security-master-architecture-audit-2026-08-13.md) remains historical evidence.
+- **Security Master architecture review:** [Archived review and October dispositions](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#consolidated-october-review-and-dispositions--2026-10-28), with the [remediation working plan](plans/security-master-review-remediation-plan.md). The [2026-08-13 audit](security-master-architecture-audit-2026-08-13.md) remains historical evidence.
+- **Adding a Security Master asset class:** [the file-by-file checklist](security-master-adding-an-asset-class.md) for a new first-class kind or a CustomAsset promotion target.
 - **WPF performance and UI/UX audit:** [WPF Performance & UI/UX Refinement Audit 2026-06-14](wpf-perf-uiux-audit-2026-06-14.md) *(dated; its changes were not compiled or run when written)*
 - **Release-evidence working ledger:** [Production-Certification Evidence Chain](production-certification-evidence-chain.md)
 - **CI/CD ownership and rollout:** [CI/CD validation ownership](ci-cd-optimization.md)
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
+- [Partners’ capital binding and retained verification measurements (2026-12-13)](capital-binding-performance-2026-12-13.md)
+- **Runtime workload review (2026-12-10):** [Tax-lot basis adjustment measurements, financial regressions and 23 optimization opportunities](runtime-performance-tax-lot-review-2026-12-10.md)
+- **Runtime performance review.** [Native backtest finalization and the opportunity portfolio](runtime-performance-review-2026-12-10.md).
+- **Open-source financial technology acquisition (2026-12-07):** [Candidate register, ranked opportunities, and the governed HiGHS optimization batch](open-source-fintech-acquisition-assessment-2026-12-07.md) *(dated assessment; roadmap registries remain authoritative)*
+- **Open-source acquisition and numerical integrity (2026-12-10):** [77 scoped candidates, 53 ranked opportunities, independent passes and the Math.NET admission batch](open-source-acquisition-2026-12-10/README.md) *(dated source assessment; validation evidence and limitations are recorded separately)*
+- **Open-source acquisition and exact financial interchange (2026-12-11):** [75 components, 56 ranked opportunities, passes A–T and the Apache Arrow decimal batch](open-source-acquisition-2026-12-11/README.md) *(refreshed source evidence; implementation, measured costs and outstanding acceptance are distinguished)*
+- **Seeded synthetic financial test scenarios:** [Generator, independent oracle and reproduction](synthetic-financial-scenarios.md)
+- **Open-source financial technology acquisition:** [2026-12-07 assessment, candidate register and QLNet verification batch](open-source-financial-technology-assessment-2026-12-07.md), [2026-12-08 addendum: licence evidence and the opt-in runtime pricing check](open-source-financial-technology-assessment-2026-12-08.md), [2026-12-08 schedule-level addendum: QLNet rebuilds bonds from declared terms](open-source-financial-technology-assessment-2026-12-08-schedule-check.md) *(dated; third-party provenance in [Third-Party Component Records](../reference/third-party-components.md))*
 - **Docs regeneration automation constraints:** [Docs Regeneration Automation — Design Constraints](docs-regeneration-automation-design.md)
 - **Browser/docs regeneration and generated merge conflicts:** [Prepare an isolated repair and reviewed-hash merge](generated-merge-recovery.md)
 - **Free development tools:** [Free Development Tools](free-development-tools.md)
@@ -41,8 +52,13 @@ Use the source-module registry and source README workflow before changing code:
 - [Architecture](../architecture/README.md) *(canonical system design and rationale)*
 - [Module map](../architecture/module-map.md) *(maintained boundary reference; module ownership is registered in `source/data/source-modules.yml`)*
 - [Project structure](../architecture/project-structure.md) *(maintained repository overview)*
+- [Execution workflows](execution-workflows.md) *(preview, operational journal, alerts, controlled strategy comparison and opt-in paper probe)*
+- [Investment strategy lifecycle assessment](strategy-lifecycle-assessment.md) (run evidence, authority boundaries and transition gaps)
 - [Live trading engine](live-trading-engine.md) *(promotion → execution loop: feed tap, strategy sessions, OMS routing)*
+- [Strategy builder research evidence](strategy-builder-research-evidence.md) *(thesis, revision-bound retained research, re-runs and the readiness review)*
+- [Strategy builder discovery](strategy-builder-discovery.md) *(point-in-time screens, explained rankings, saved screens and frozen research populations)*
 - [ETL execution ownership](etl-execution-ownership.md) *(single-run admission, guarded publication, takeover, and commit ordering)*
+- [Open-source acquisition: FIX drop copy](open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md) *(QuickFIX/n read-only drop copy, carried-forward 78-row register and 52 ranked opportunities)*
 
 Canonical ownership rule:
 
@@ -53,18 +69,20 @@ Canonical ownership rule:
 
 ## Plans and Blueprints
 
-Every planning document has one home and one register entry. The
-[Plans and Blueprints Register](blueprints/README.md) is the **single index of every plan and
-blueprint in the repository**. It names the home folder for each kind:
-code-ready designs in [`blueprints/`](blueprints/README.md), engineering working plans in
-[`plans/`](plans/README.md), and product delivery plans in
-[`../product/plans/`](../product/plans/README.md). It also records the shared conventions (ledger
+The [Plans and Blueprints Register](blueprints/README.md) indexes
+[engineering plans](blueprints/README.md#working-plans) and [technical designs](blueprints/README.md#blueprints).
+Use [plan sets](plans/README.md#plan-sets) to identify the starting point for overlapping plans.
+[Product Plans](../product/plans/README.md) owns delivery slates and dated prioritization inputs.
+The register also records the shared conventions (ledger
 migration ordinals, DDL precision, API route prefixes, enum extension, terminology) and the
 cross-blueprint contracts that stop two independently written designs from colliding.
 
 ## Build/Test/Run
 
 Prefer the narrowest proof lane for the files you change.
+
+- [Runtime audit performance review, 2026-12-10](runtime-audit-performance-review-2026-12-10.md): finite archive verification, synthetic measurements, financial/evidence invariants and validation limits.
+- [Runtime performance opportunity portfolio, 2026-12-10](runtime-performance-opportunities-2026-12-10.md): 25 source-backed opportunities, independent investigative passes and ranked follow-up work.
 
 For a short edit/test loop, use the read-only recommendations and launcher diagnostics:
 
@@ -156,13 +174,24 @@ Focused checks and environment diagnostics do not replace the required hosted ch
 GitHub Actions `Meridian CI / quality-gate` is the authoritative merge result. Local work may
 happen on `main` when the user explicitly requests it or the checkout is intentionally operating
 there. Do not bypass GitHub branch protections; for PR-ready publishing, use a
-`codex/<short-task-name>` branch and a pull request targeting `main`.
+`codex/<short-task-name>` or `claude/<short-task-name>` branch (either agent prefix is accepted)
+and a pull request targeting `main`.
 
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
-Production Certification, including pull requests and merge groups.
+Production Certification, including pull requests and merge groups. Rehearse its suites locally
+against an isolated loopback PostgreSQL with `python3 build/python/cli/buildctl.py integration-env
+run` ([guide](../development/local-integration-gate.md)); the hosted gate stays authoritative.
 
-For tracked-output drift or conflicts after updating from main, prepare a candidate without
+Eligible PRs use the [hosted repair bot](generated-merge-recovery.md#hosted-pr-repair) for routine
+workstation, contract-manifest, and documentation regeneration in one commit. Commit authored
+inputs and let the bot repair generated output; required same-commit freshness checks still apply.
+The bot must first be [configured by the owner](ci-cd-optimization.md#generated-repair-and-maintenance-activation).
+Generator, dependency, and policy changes remain on the contributor review path.
+
+For local tracked-output drift or conflicts after updating from main, prepare a candidate without
 changing your branch or index:
 
 ```powershell
@@ -194,7 +223,9 @@ the sequential test default; set
 `MERIDIAN_CI_TEST_MAX_PARALLEL=2` only when local capacity permits. Each shard uses isolated
 temporary files and retains its logs, TRX results, and duration under
 `artifacts/test-results/dotnet/`; temporary fixture files are removed after the shard exits.
-The project roster, catch-all shard, filters, and failure aggregation remain the same.
+The project roster, catch-all shard, and failure aggregation remain the same. The serial
+`WorkstationEndpointsTests` class runs as three disjoint process shards selected by method-name
+prefix; the base shard keeps every method the other two do not name.
 Golden Path runs browser, WPF, and pilot harness validation concurrently, then requires
 all three successes in the stable `Pilot Acceptance Evidence` gate. See the
 [workflow guide](../../.github/workflows/README.md) for the execution and evidence details.
@@ -317,6 +348,11 @@ npm --prefix src/Meridian.Ui/dashboard run test
 npm --prefix src/Meridian.Ui/dashboard run build
 ```
 
+Tests that call real external market-data providers (`Category=LiveProvider`, such as the Yahoo
+Finance integration tests) are excluded from deterministic runs by their `Category` filters
+(`Category!=Integration`, `Category!=LiveProvider`). When a run invokes them, an unreachable
+provider fails the test instead of passing silently.
+
 ### Python automation environment
 
 Create a virtual environment before installing automation requirements, especially on Linux
@@ -394,7 +430,8 @@ for evidence paths and local working-tree details.
 The [machine-readable migration reservation register](../../database/migration-reservations.json)
 owns pending ordinal claims; the [blueprint table](blueprints/README.md#ledger-migration-ordinals)
 is generated from it and existing SQL filenames. `new-migration` advances past the highest on-disk
-ordinal and skips reservations. An explicit `--ordinal N` also refuses occupied or reserved numbers.
+ordinal and skips reservations and retired ordinals. An explicit `--ordinal N` also refuses occupied,
+reserved, or retired numbers (Security Master `061` and `063` are retired and never reused).
 Release a pending claim before scaffolding its implementation, and run
 `python build/scripts/schema-control.py generate-migration-docs` after editing reservations.
 Preserve applied filenames and ordinals, including the two historical Ledger `008` scripts.
@@ -455,8 +492,9 @@ pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Development
 For browser development, `npm run dev` coordinates the seeded host, backend watch mode, and
 Vite; `npm run dev:fixtures` selects fixture-only API responses. See the
 [browser development launcher](web-development.md) for prerequisites, port/data options,
-readiness, process ownership, and hot-reload/restart/shutdown acceptance checks. To serve the
-tracked browser bundle directly with a configured host, use
+readiness, process ownership, and hot-reload/restart/shutdown acceptance checks. The browser
+bundle is a build output, not a tracked file: after `npm --prefix src/Meridian.Ui/dashboard run build`,
+serve it directly with a configured host using
 `dotnet run --project src/Meridian/Meridian.csproj -- --mode workstation --http-port 8080`.
 
 Use `pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Production -BuildOnly` for a Release
@@ -555,6 +593,15 @@ python3 build/scripts/docs/mark-stale-docs.py --write --summary
 ```
 
 ## Supporting Detail and Historical Sources
+
+Focused engineering references:
+
+- [C#/TypeScript Contract Parity](contract-type-parity.md) *(registry-driven structural parity gate and exemption ratchet)*
+- [Financial Values and Amount Passports](financial-value-pattern.md) *(browser `FinancialValue` entry point and scoped Amount passports)*
+- [Financial Numerical Contracts](financial-numerical-contracts.md) *(currency minor-unit rounding, percent-of-par cost factor, cross-currency reconciliation refusal, imported return parsing)*
+- [Archive Compression and Replay Safety](archive-compression-replay-safety.md) *(recoverable `.jsonl` → `.jsonl.gz` publication protocol)*
+
+Supporting and historical sources:
 
 - [Development Guides](../development/README.md) *(active supporting implementation detail)*
 - [Desktop Testing Guide](../development/desktop-testing-guide.md) *(active supporting WPF detail)*

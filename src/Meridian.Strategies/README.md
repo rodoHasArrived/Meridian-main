@@ -6,7 +6,7 @@ module_id: SRC-STRATEGIES
 path: src/Meridian.Strategies
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-08-03
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Strategies
@@ -14,6 +14,106 @@ last_reviewed: 2026-08-03
 [DecisionStudyCalculator](DecisionAnalysis/DecisionStudy.cs) evaluates standalone or combined
 data, portfolio, carry, loan and institutional scenarios. The [example](../../docs/examples/decision-studies/README.md)
 describes caller-supplied inputs and the limits of the advisory results.
+
+The portfolio projection carries the snapshot’s exact position quantity and declared ledger
+currency when retained. The position observation time comes from the snapshot. A fill time,
+mark date or instrument quote currency requires its own evidence.
+
+Book receipt observations reuse `IReconciliationBreakQueueRepository` for assignment and disposition.
+Its dedicated reversal command reopens only a closed `BookReceipt` exception in the exact scope and
+book, with retained source identities, version/idempotency checks and audit evidence. Backdated
+observations and retained close freezes cannot bypass governed casework; ordinary operator-only
+approval, resolution and sign-off rules remain unchanged. See
+[book receipt operations](../../docs/operators/book-receipt-queue.md).
+
+Scoped paper/live run ledger reads use an optional `IStrategyRunLedgerSource` to rebuild from
+posted journals with the exact retained run identity. The source authorizes the financial account
+and book independently; terminal metrics are not required. Backtests retain their recorded books.
+Scoped reconciliation creation and retained-result reads use that same request-scope reader,
+including the portfolio's economic cutoff. Unsupported legacy scoped implementations fail closed.
+An empty private paper/live context ledger does not establish an empty accounting book. Retained
+canonical trade-role and chart-reference evidence can register a custom carrying account for native
+comparisons without renaming posted lines or inferring roles from account codes.
+The attributed journal source establishes run-owned position activity, not complete account opening
+balances and every sibling cash flow. Cash and NAV comparisons therefore retain an explicit
+population-unavailable reason while exact run quantity and basis can match. Full account stock
+reconciliation stays with the existing three-way lane. A retained empty run-position receipt is
+distinct from legacy absence, so sibling account holdings never replace a proven empty population.
+Security validation, classification and expected corporate-action inputs use the same retained
+population and known identity. Unknown native identities cannot borrow the current ticker's identity;
+native event quantities never come from monetary ledger balances.
+Run ownership requires the server-retained execution attribution marker as well as the matching
+legacy run label. Old labels and private metrics journals remain inspectable audit history, but
+cannot certify scoped paper balances or native position measurements. Missing native event inputs
+produce explicit accounting coverage issues without querying or calculating from money as units.
+Duplicate account/security/direction rows produce unavailable quantity and basis checks; an empty
+expected population suppresses a closed actual row only when that actual row is unique.
+
+Run ledger read models support inclusive economic-time cuts without mutating retained journals.
+Scoped result reads reuse the tenant/company run-visibility guard for downstream accounting
+exports. Historical journal rows, account balances and posting counts are rebuilt from the same
+validated posting population.
+
+Retained sweep reads expose each point's parameters and separate comparison groups by experiment fingerprint, strategy, mode, engine, dataset, feed and objective. Rankings honor supported named objectives and leave unsupported objectives unranked. Legacy comparability and bounded-history/expected-grid gaps remain explicit; sensitivity thresholds do not grant promotion authority.
+
+Reconciliation casework rejects reserved preparer-attestation references as ordinary approval.
+The optional scoped receipt classifier also recognizes retained legacy receipt IDs; client command
+and assertion IDs never become approval denials. Single and bulk commands validate this boundary
+before mutation, retain existing maker-checker rules, and fail closed if configured receipt history
+cannot be read. No attestation grants waiver, supersession, material-break suppression or sign-off.
+
+`LiveRunMetricsTracker` uses the `BacktestMetricsEngine` formulas (geometric annualisation over the session's start-to-end interval, sample-deviation Sharpe, losing-day Sortino); a run with no losing day reports Sortino 0 so persisted metrics stay finite, and annualised return is capped at 1e12.
+Its daily snapshots take long and short market value (and margin balance) from the run's account snapshots, as the backtest engine does, so a long $100k / short $60k book reports $100k and -$60k rather than the $40k net that equity minus cash gave; the net figure is only a fallback when no account snapshot is supplied. The live account snapshot sorts positions by exact quantity, so a fractional short counts as short.
+
+A paper run with a fund account observes that scoped account: a Designer paper run reads its own
+durable paper session, and other scoped paper runs read their account partition. Its strategy and
+metrics see that account's cash, accounting equity and positions, with native position evidence.
+Any other live or paper run values itself from its own `LiveRunBook`, not from the portfolio it
+trades against, which the host shares with other runs, manual orders and holdings that predate the
+run. The book starts with the shared portfolio's value at launch, then moves only with the run's
+fills (contract multiplier and percent-of-par sizing included), commissions and financing charges,
+and marks the run's positions at the feed price (the last fill price when the feed has none). Daily
+snapshots, positions, final equity and P&L come from the book. On its first activation, the run's
+strategy trades against the same book: `Cash`, `PortfolioValue`, `Positions`, `Accounts` and
+`IExecutionContext.Portfolio` report the run's own capital and holdings, so percent-of-capital
+sizing uses the run's capital and a holding that is not the run's is not visible to it. The run
+book's buying power is its cash; it has no margin model. A run that has been active before (an
+open run recovered after a host restart, or a paused run restored) keeps the shared-portfolio view:
+its earlier fills are not retained, so a new book would show it holding nothing it bought and it
+could buy again. Its metrics book starts at that activation. Order routing, pre-trade risk and the
+OMS still use the shared portfolio.
+
+Live/paper finalization records financing as `Unavailable` until an explicit complete allocation
+ties account charges to the run. The context's private ledger and an account's expense balance do
+not establish that allocation. `BacktestEngineMetadata.FinancingCoverageStatus` and nullable
+`RunAttributedMarginInterest` survive durable history and the execution, portfolio and comparison
+read models; `Available` with `0` differs from `Unavailable` with `null`. The stored
+`BacktestMetrics.TotalMarginInterest` decimal remains a compatibility placeholder when coverage is
+unavailable, and gross P&L financing decomposition is provisional, but the read models no longer
+pass that placeholder on: the run summaries' `TotalMarginInterest`, `PortfolioSummary.Financing`,
+and the fund and accounting financing totals built from them are `null` when coverage is
+unavailable (a total is `null` if any contributing run is), and the WPF and browser workstations
+show "Unavailable" rather than $0. A Designer paper run is measured: every charge retained on its
+own paper session is the run's: the session's cash pays it (so the observed equity includes it),
+and it is recorded as a `MarginInterestCashFlow`, and the total is reported as `Available` (zero when the session has none).
+The session is read at each day end and again when the run finishes; if it cannot be read then,
+coverage stays `Unavailable`. Runs without their own session (live broker runs, paper runs on the
+shared account) stay `Unavailable`. Continuity and comparison reads expose a financing review
+warning/incomplete cash-flow coverage for them. No shared account charge is assigned to every run.
+Legacy and backtest results with no coverage declaration retain an unassessed null status.
+
+A live session books a strategy fill only at the price the execution report states. A fill report
+with no price books nothing, matching the paper ledger; a non-positive price fails the run closed.
+The session never substitutes the last market price, the limit price, or zero.
+
+Live strategy-run cash flows scale the quoted fill price by the report's `LotMultiplier` (stamped by the
+OMS), so a run's retained cash-flow history reconciles with the paper portfolio for multiplied contracts;
+face-value fills keep their par scaling.
+
+Three-way accounting observations reuse the existing durable reconciliation case queue. Stable
+source-subject identities retain case age across comparison runs in the same exact owner/account/
+book/period scope. Observation updates preserve prior evidence and governed case disposition;
+source agreement never substitutes for an operator's resolution or approval.
 
 SLA calculation anchors to OccurrenceFirstObservedAt, resolves named business and holiday calendars, retains fractional hours and resolves timezone boundaries separately for each date. Unknown names, missing coverage and ambiguous/nonexistent shift boundaries are refused. Source clearing leaves casework SLA and approval obligations intact.
 
@@ -34,6 +134,25 @@ an Application dependency through Execution.
 
 Portfolio position read models carry shared mark-freshness assessments. A position snapshot timestamp is not a mark observation date: when historical mark provenance is absent, the projection reports review required rather than treating the snapshot as current valuation evidence.
 
+## Security Master accounting rate units and disposition
+
+`SecurityMasterAccountingEventService` reads a fixed coupon through the shared
+`RateUnitNormalizer` (review D10, slice 4, 2026-11-04): the record's declared
+`scheduleConventions.couponRateUnit`, carried on `SecurityFixedIncomeTerms.CouponRateUnit` by
+`SecurityMasterAccountingEventSourceAdapter`, then the coupon field's default for
+`SecurityFixedIncomeTerms.TermsAssetClass`. An undeclared rate raises a High
+`SM_COUPON_RATE_UNIT_UNDECLARED` issue (`SM_COUPON_RATE_OUT_OF_RANGE` outside the declared range or
+sign policy) and no accrual or coupon receipt is generated; the retired `> 1 means percent` guess is
+gone. Accounting-slice membership comes from the catalog's explicit disposition, so StructuredNote,
+which is outside the slice, cannot reach bond posting through its `FixedIncome` taxonomy.
+
+The declared coupon type dispatches through `SecurityEconomicDispositions` (Contracts) under its
+accounting-accrual consumer (review A3, 2026-11-25). A structure the table blocks, such as floating
+without reset terms, step, inflation-linked, or a type the table does not list, raises that row's
+typed High issue (`SM_COUPON_STRUCTURE_UNSUPPORTED` for step, inflation-linked and unlisted
+types), and no accrual or receipt is generated. Previously only floating coupons were refused, and other unsupported types could pass
+coverage and then accrue zero.
+
 ## Reconciliation source lineage
 
 The durable break queue retains successful complete statement comparisons separately from governed
@@ -45,6 +164,16 @@ Comparisons require immutable evidence of available internal populations and ide
 Run receipts and observation metadata commit in the queue's integrity-checked atomic snapshot and
 survive restart. Failed, partial, older, ambiguous or differently scoped comparisons cannot clear
 prior observations. Source clearing leaves casework disposition, approval and close blockers intact.
+Split and merge classifications require a confirmed transaction group from the newer completed run
+and unique business subjects from the immediately preceding comparable run. A split links one
+statement subject to multiple ledger records. A merge links all proven prior subjects to the same
+ledger record. The audit retains the group, compared run, exact amounts, and affected case IDs.
+
+Reviewed bulk execution checks the durable dry-run receipt, authenticated scope and action,
+all eligible rows, and their exact versions under the queue mutation lease. Supersession also binds
+the successor's version. The lease admits one execution per preview and returns an exact prior
+execution receipt on replay. A stale row blocks the entire reviewed batch.
+
 Create, save, and legacy rekey intake enforce the same simulation-provenance gate. Saves cannot
 remove a retained non-real mark by changing source labels, and rekeys preserve the strongest
 explicit provenance from both records. Create retries compare normalized provenance with the
@@ -53,6 +182,12 @@ New rekeys bind the original admitted request hash in their audit event, preserv
 after restart even when the retained record contributes a stronger provenance mark.
 
 ## Purpose
+
+Browser casework uses reviewed versions for single decisions and per-case bulk previews/execution.
+The repository checks supplied versions while holding its mutation lease and returns the current
+case on conflict. Existing unversioned legacy review/resolve/bulk adapters retain their historical
+behavior; they do not provide stale-review protection. Queue/detail API projections expose command
+form availability from shared lifecycle validation, while every submitted command is revalidated.
 
 Strategies owns strategy lifecycle, run storage, promotion records, strategy read services, and
 strategy-facing reconciliation governance.
@@ -70,8 +205,47 @@ policy outcome names and legacy cell kinds remain compatibility inputs.
 - `Promotions/` - promotion evidence and review records.
 - `Services/` and `Storage/` - strategy read, persistence, reconciliation governance, and
   promotion support services.
+- `Live/` - `LiveTradingEngine`, `LiveStrategyCatalog`, `LiveStrategyRunSession`, the backtest and
+  Designer live adapters, and the built-in live strategies.
+- `Artifacts/` - `StrategyArtifactRegistry` and `StrategyArtifactDiff`, which back the strategy
+  artifacts and version diffs described below.
 
 ## Important workflows
+
+### Strategy-run order authority
+
+`LiveStrategyRunSession` submits each order under typed strategy-run authority: the run id and the
+run's retained fund account. A run without a fund account (paper only) keeps the untyped path.
+`StrategyRunAuthoritySource` gives the OMS read-only access to the run record and its approved live
+promotion, so a live order routes only for an active run that an approved live promotion targets.
+The OMS asks at preflight and again at dispatch, inside its pre-trade gate. The run record is read
+every time; an approved live promotion found for a run is remembered, because promotion history is
+append-only, so the promotion file is not re-read for every order. The active live grant also
+binds the exact executable artifact, account, expiry, and exposure limits. Dispatch checks the
+grant and its withdrawal state. Scoped Designer paper review retains the saved version and
+backtest input hashes with a dedicated paper session.
+
+Reviewed Designer paper runs observe that prepared session's defensive native portfolio, not
+the host's aggregate paper book. Each metrics observation retains one atomic account receipt;
+accepted trade or quote marks apply only to its local replay copy. Missing or closed sessions
+fail observation rather than falling back to another book. Final metrics are captured after
+fill draining and before session closure, and successful completion still requires durable
+replay verification. Retained simulated fill handoffs remain distinct from canonical postings.
+
+New scoped Designer backtests retain a `sa1-` strategy artifact before their first run record.
+The artifact binds the tenant/company-scoped strategy identity, executable design and execution
+realism; the v6 run hash additionally retains the saved draft revision, data snapshot, historical
+window, evidence and account. Activation checks the artifact against the current exact scoped
+draft and the retained Designer version without dropping the dedicated paper-session controls.
+Paper review, the child run and each claimed order carry the same artifact. Missing, altered,
+foreign or conflicting identities defer execution. Earlier runs and null-artifact intent hashes
+retain their original representation. Simulated Designer evidence remains refused by ordinary
+promotion, and paper fills do not gain canonical posting authority. Focused proof:
+`ScopedDesignerArtifactTests` and `DesignerPaperRehearsalTests`.
+
+### Shared SMA reference and retained comparison
+
+The existing `moving-average-crossover` catalog factory wraps the SDK's shared SMA decision implementation. Explicit `inputMode=bars` and `strategyVersion=sma-crossover-v1` support controlled replay/paper comparisons; omitted mode retains legacy trade input and existing 10/30/10 defaults. Partial and terminal order outcomes maintain one pending intent per symbol. The strategy registry advertises the reference parameters. See [execution workflows](../../docs/engineering/execution-workflows.md).
 
 Use this module for strategy run evidence, promotion lineage, and research-to-paper continuity.
 Live-engine shutdown calls `IOrderManagementLifecycle.StopAsync` while its fill subscriptions
@@ -113,6 +287,23 @@ parameterless store remains an explicit in-memory compatibility seam for
 isolated tests; browser and WPF production composition and the desktop fallback use the same
 data-root-backed durable history store.
 
+Completed native backtests expose replayed bar counts, verified backfill revisions, and a source-bound
+completion fingerprint in Strategy run detail. Research completion records bind the mix in their input
+hash. Runs admitted before replay keep their lifecycle input hash and derive the completion fingerprint
+from retained results. Run comparison discloses different mixes and unavailable evidence.
+
+Completed run journals now use the content-addressed `JsonlStrategyRunLedgerArchive` under
+`DataRoot/strategies/run-ledgers`. The lifecycle snapshot retains the exact SHA-256 and journal
+count; an exact run-detail read verifies the archive and replays the ledger invariants before
+hydrating it. The final portfolio/account snapshot, including open and disposed lot evidence,
+travels with the journal. Research summaries retain counts rather than unbounded journal/lot
+collections; full retained histories keep their existing snapshot coverage. Invalid lifecycle
+candidates can leave unreferenced immutable files but cannot reserve a run identity or replace
+its selected content. Missing or altered selected evidence fails the detail read. The archive
+grants no governed-book posting authority and does not replace PostgreSQL journals, period locks,
+or reversal/rebook. Focused proof: `StrategyRunLedgerArchiveTests` (restart, retry, tamper,
+concurrent writers, rejected candidates and research lot retention).
+
 `LiveStrategyBase` applies the shared F# lifecycle policy and serializes complete asynchronous
 operations. Queued commands are evaluated after the prior operation finishes. Warmup must complete
 before running, paused starts resume without replacing the retained execution context, and cleanup
@@ -132,9 +323,21 @@ See `src/Meridian.FSharp.Trading/README.md` for transition semantics.
 The live engine and lifecycle manager enforce one active instance per strategy, including launches
 with different parameters or execution modes. Controls bind to that instance's exact run ID;
 a newer deferred run cannot replace its history. Engine-owned operator stop uses the session's
-shutdown path: close outbound order admission, drain admitted execution reports, wake an idle feed,
-finish callbacks and cleanup, build metrics, and retain a verified completion receipt. The session
+shutdown path: close outbound order admission, wait (bounded by
+`LiveTradingEngineOptions.StopFillDrainTimeout`) until every fill the OMS already accepted for the
+run's orders has been admitted to the run's delivery path, drain admitted execution reports, wake
+an idle feed, finish callbacks and cleanup, build metrics, and retain a verified completion receipt. The session
 records `StopRequested` as `live-trading-engine` after fills drain; the manager delegates to it.
+A session that finishes on its own (its live feed ends or the run fails) uses the same bounded
+drain before it closes report admission. The session counts fills the engine has admitted for it,
+rather than fills it has processed, so the drain works after its event loop exits: an admitted report
+is always delivered before the session's inbox completes. Host shutdown suspends runs and does not
+drain. A report the engine's report pump cannot admit fails the run with one of three reasons: the run
+`closed report admission before the report reached its session` (it arrived after the stop or
+self-finish drain), `reached its bounded delivery capacity`, or `retired before the report reached
+its session`.
+When the engine has already retained `Failed` for an undeliverable fill, the session adopts that
+single terminal instead of appending another `Failed` or a recovery warning over it.
 Concurrent stop callers share that work; cancellation ends a caller's wait while shutdown continues.
 Paused engine sessions resume the same run. New runs launch through the engine after the prior session ends.
 The engine records `Activated` after promotion, `Suspended` on host shutdown, and `Recovered`
@@ -178,7 +381,10 @@ on read. The exact legacy XIRR string `"NaN"` remains readable; infinite XIRR va
 Profit factor and Sortino preserve their defined positive-infinity outcomes through their scoped
 SDK attributes, while unrelated nonfinite metrics remain invalid. General SDK and comparison API
 JSON serialization retain the named XIRR marker contract; the null override applies only to durable
-strategy snapshots.
+strategy snapshots. Durable append APIs report a caller snapshot rejected by a JSON converter as
+an invalid `entry` argument before retaining history; the original converter exception is preserved.
+Live summary fills remain in `BacktestResult.Fills`; they do not establish completed outcomes for
+`TotalTrades`, win rate, or profit factor.
 
 `StrategyRunEntry` retains the W6 Backtest Studio evidence loop: operator acceptance criteria,
 retained evidence links, accounting-record references, approval references, paper-validation
@@ -205,6 +411,18 @@ allowing paper-to-live promotion to evaluate the newly retained out-of-sample ev
 organization, customer, vendor, project, and `externalGl.*` run-parameter filters so workstation
 ledger drill-throughs stay aligned with accounting dimensions instead of a strategy-only scope
 vocabulary.
+`StrategyRunReadService.GetLedgerSnapshotAsync` applies that run's tenant/company visibility before
+replaying an isolated journal snapshot, optionally bounded by an as-of timestamp. The full journal,
+account and running-balance endpoints consume that same retained accounting source; a missing
+ledger remains unavailable instead of becoming an empty success.
+`StrategyRunReadService.GetAttributionPeriodComparisonAsync` compares a run's per-symbol P&L for
+one calendar month with the month before (`PeriodComparisonDto`), as the change in cumulative
+realized plus unrealized P&L between month ends from the run's daily snapshots. A run without
+snapshots, or one that starts after the prior month, is reported as unavailable. Snapshot P&L is
+before commissions. A symbol closed mid-month counts its closed lots' realized result, not its last
+mark. Commissions (from fills, dated UTC), margin interest, short rebates and cash interest (from the
+daily cash flows) are their own lines. The total, Net P&L, is the change in run equity over the
+month; what the lines do not explain (dividends, corporate-action cash, rounding) is shown as Other.
 Promotion requires an explicitly successful completed lifecycle; an end timestamp and qualifying
 metrics on a failed or cancelled attempt never establish eligibility. `PromotionReadiness.isTerminal`
 continues to classify terminal lifecycle states independently of eligibility.
@@ -266,6 +484,11 @@ snapshot, audit-chain, and close-scope integrity checks. A failed probe clears t
 again, so repeated checks remain fail-closed until the durable snapshot is actually repaired; it
 does not silently accept the last in-memory state.
 
+`SecurityMasterAccountingEventSourceAdapter` accepts an optional
+`ISecurityActualCashActivitySource`. When one is supplied, its rows become the request's
+`ActualActivity`, so expected coupons and paydowns are compared with reported cash; without one
+the request carries no actual activity and every expected cash event reads as missing, as before.
+
 ## Diagrams
 
 See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
@@ -275,6 +498,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-STRATEGIES -->
 | Roadmap item | Title |
 | --- | --- |
+| `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
 | `W3-CONT-001` | Research to paper continuity |
 | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |
@@ -300,6 +524,12 @@ dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "Category!=Integ
 
 Preserve evidence lineage and avoid breaking promotion compatibility across browser and desktop workstation consumers.
 
+Promotion evidence references (`CHECKLIST_ITEM:retained-evidence`) are read only through
+`Promotions/PromotionEvidenceReference`, by the promotion gate here and by the operator readiness
+view in `Meridian.Ui.Shared`. Do not add another parser. The format is shared; the rules are not:
+the gate also requires the paper matching and cost model versions and evidence retained on the
+source run, which the readiness view does not report.
+
 ## Related docs
 
 - [`archive/docs/plans/waves-2-4-operator-readiness-addendum.md`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/waves-2-4-operator-readiness-addendum.md)
@@ -312,3 +542,48 @@ legacy passthrough cannot supply classification, factors, or missing evidence. S
 without usable typed history remain subject to factor-coverage gates. Historical profile documents
 that never produced a structural economic module require governed recovery before factor-dependent
 accounting can proceed.
+
+## Run input-quality warnings
+
+The existing replay-provenance projection groups source evidence by exact fill identity, deduplicating trade/cost journals and retaining unknown coverage for an expected fill with missing journal attribution. It reports repaired, gap-filled, low-quality and unassessed dependencies, including paper or legacy runs without source-mix receipts. An assessed empty warning list differs from absent assessment. These warnings identify dependencies and do not invent a monetary P&L allocation.
+
+## Native accounting comparisons
+
+Strategy reconciliation compares the posted ledger at the portfolio snapshot's economic timestamp,
+using the existing retained-ledger reader. Account-level position evidence carries decimal native
+quantities, retained unit/multiplier, canonical security identity, functional currency and exact
+monetary lot basis. Symbols netted across different accounts do not erase long/short coverage.
+Current-ticker lookups enrich display references without relabeling retained accounting identity.
+
+`AmountTolerance` preserves its existing relative-fraction meaning (`0.01` means one percent).
+`QuantityTolerance` is an absolute native-unit tolerance (default zero); `BasisAmountTolerance` is
+absolute functional money (default `0.01`). Existing match/break `Measures` carry typed units,
+variance, tolerance and unavailable reasons. Portfolio unrealized P&L is removed from comparisons
+with historical-cost net assets. Valued journals without canonical historical cost support are
+reported as unavailable rather than compared directly with portfolio acquisition cost; the existing
+three-way reconciliation lane supplies atomic canonical lot evidence for its supported books.
+An absent account scope, differing identities, currency, native convention or economic cutoff
+suppresses both operands and the variance in the single-unit measure. Per-source evidence retains
+its original dimensions. Missing coverage cannot appear as a successful native comparison.
+
+Paper metrics capture the optional native accounting source once per observation, retain its
+economic cutoff and exact quantities/basis, and limit the receipt to the run's authorized financial
+account. The same capture supplies account cash, accounting equity, signed carrying market values
+and display positions. Scoped strategy callbacks also receive this account instead of the aggregate
+portfolio; a missing requested partition never falls back to another account. Existing broker-live
+contexts continue through their established account-validation path.
+Only retained same-run acquisition/relief history supplies strategy quantities and basis;
+mixed or missing run history stays unavailable. Clearly attributed sibling-run holdings are not
+relabeled as this run. Legacy snapshots keep their missing receipt, and no ticker lookup repairs
+missing accounting identity. A variation-margin future without a journal position footprint keeps
+its ledger-side native measurement unavailable; these reads never invent memo or money journals.
+
+## Period-correct accrual (PR #3757)
+
+`SecurityMasterAccountingEventSourceAdapter` takes an optional `ISecurityTermsValidTimeReader` and
+reads the terms valid on the period's last day (`PeriodEnd` is exclusive). When those economics equal
+the latest recorded economics, it reads the projection row as before and only attaches
+`SecurityAccountingTermsValidity`. If different economics took effect inside the period,
+`SecurityMasterAccountingEventService` raises `SM_TERMS_CHANGED_IN_PERIOD` (Medium); the period is not
+split. `CrossStrategyExposureReport.IssuerConcentration` carries ADR-033 issuer concentration when the
+host composes it.

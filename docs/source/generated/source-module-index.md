@@ -22,6 +22,7 @@ do_not_edit: true
 | `SRC-APP` | Meridian application layer | `src/Meridian.Application` | Application | active | Runtime Host | `src/Meridian.Application/README.md` |
 | `SRC-BACKTESTING` | Meridian backtesting | `src/Meridian.Backtesting` | Backtesting | active | Strategy Analytics | `src/Meridian.Backtesting/README.md` |
 | `SRC-BACKTESTING-SDK` | Backtesting SDK | `src/Meridian.Backtesting.Sdk` | Backtesting SDK | active | Strategy Analytics | `src/Meridian.Backtesting.Sdk/README.md` |
+| `SRC-CONNECTIVITY-FIX` | FIX drop-copy connectivity | `src/Meridian.Connectivity.Fix` | Execution | active | Execution and Fund Accounts | `src/Meridian.Connectivity.Fix/README.md` |
 | `SRC-CONTRACTS` | Meridian contracts | `src/Meridian.Contracts` | Contracts | active | Contract Compatibility | `src/Meridian.Contracts/README.md` |
 | `SRC-CORE` | Meridian core | `src/Meridian.Core` | Core | active | Runtime Host | `src/Meridian.Core/README.md` |
 | `SRC-DESIGN-AUDIT` | Meridian Audit design module | `src/Meridian.Audit` | Design Module | active | Accounting and Ledger | `src/Meridian.Audit/README.md` |
@@ -50,10 +51,13 @@ do_not_edit: true
 | `SRC-LEDGER` | Meridian ledger | `src/Meridian.Ledger` | Ledger | active | Accounting and Ledger | `src/Meridian.Ledger/README.md` |
 | `SRC-LIFECYCLE-SUPERVISOR` | Meridian lifecycle supervisor | `src/Meridian.LifecycleSupervisor` | Host | active | Runtime Host | `src/Meridian.LifecycleSupervisor/README.md` |
 | `SRC-MCP` | Meridian MCP host | `src/Meridian.Mcp` | MCP | active | Docs and Automation | `src/Meridian.Mcp/README.md` |
+| `SRC-OPTIMIZATION` | Optimization | `src/Meridian.Optimization` | Strategy Analytics | active | Strategy Analytics | `src/Meridian.Optimization/README.md` |
 | `SRC-PROVIDER-SDK` | Provider SDK | `src/Meridian.ProviderSdk` | Provider SDK | active | Data Confidence and Validation | `src/Meridian.ProviderSdk/README.md` |
 | `SRC-QUANTSCRIPT` | QuantScript | `src/Meridian.QuantScript` | Strategy Analytics | active | Strategy Analytics | `src/Meridian.QuantScript/README.md` |
+| `SRC-REPORTING-READMODELS` | Reporting and journal-backed read models | `src/Meridian.Reporting.ReadModels` | Read Model Adapter | active | Workstation Shell and UX | `src/Meridian.Reporting.ReadModels/README.md` |
 | `SRC-RISK` | Meridian risk | `src/Meridian.Risk` | Risk | active | Execution and Fund Accounts | `src/Meridian.Risk/README.md` |
-| `SRC-STORAGE` | Meridian storage | `src/Meridian.Storage` | Storage | active | Accounting and Ledger | `src/Meridian.Storage/README.md` |
+| `SRC-STORAGE` | Meridian storage primitives | `src/Meridian.Storage` | Storage | active | Accounting and Ledger | `src/Meridian.Storage/README.md` |
+| `SRC-STORAGE-ACCOUNTING` | Meridian accounting persistence adapters | `src/Meridian.Storage.Accounting` | Storage Adapter | active | Accounting and Ledger | `src/Meridian.Storage.Accounting/README.md` |
 | `SRC-STRATEGIES` | Meridian strategies | `src/Meridian.Strategies` | Strategies | active | Strategy Analytics | `src/Meridian.Strategies/README.md` |
 | `SRC-UI` | Meridian UI asset host | `src/Meridian.Ui` | UI Host Assets | active | Workstation Shell and UX | `src/Meridian.Ui/README.md` |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `src/Meridian.Ui/dashboard` | UI Surface | active | Workstation Shell and UX | `src/Meridian.Ui/dashboard/README.md` |

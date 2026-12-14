@@ -63,6 +63,70 @@
         }
       },
       "prompt": "Use $meridian-provider-builder to validate provider wire format against official docs, recorded fixtures, and source-generated JSON."
+    },
+    {
+      "id": 4,
+      "description": "Guidance states acquisition or financial-oracle boundaries without claiming implementation proof.",
+      "deterministic_command": [
+        "{python}",
+        "{skill_dir}/scripts/provider_builder_check.py",
+        "--scenario",
+        "observation-admission",
+        "--json"
+      ],
+      "expect": {
+        "exit_code": 0,
+        "json_equals": {
+          "status": "pass",
+          "scenario.status": "pass"
+        },
+        "json_min": {
+          "scenario.required_terms": 5
+        }
+      },
+      "prompt": "Use $meridian-provider-builder to repair a chain whose first page succeeds and second page fails while source timestamps and underlying prices can be missing."
+    },
+    {
+      "id": 5,
+      "description": "Provider and test instructions contain no known obsolete or unsafe executable examples.",
+      "deterministic_command": [
+        "{python}",
+        "{repo_root}/.codex/skills/meridian-provider-builder/scripts/provider_example_check.py",
+        "--json"
+      ],
+      "expect": {
+        "exit_code": 0,
+        "json_equals": {
+          "status": "pass",
+          "checked_files": 8,
+          "findings": []
+        }
+      },
+      "prompt": "Audit provider and test skill examples against current module signatures, mocking conventions, acquisition outcomes, and bounded resource cleanup."
+    },
+    {
+      "id": 6,
+      "description": "Example checker rejects unsafe snippets across supported Markdown fences and preserves valid syntax/prose exclusions.",
+      "deterministic_command": [
+        "{python}",
+        "{skill_dir}/scripts/provider_example_check.py",
+        "--self-test",
+        "--json"
+      ],
+      "expect": {
+        "exit_code": 0,
+        "json_equals": {
+          "status": "pass",
+          "negative_controls": 6,
+          "positive_controls": 8,
+          "failures": [],
+          "fence_negative_controls": 10,
+          "fence_positive_controls": 7
+        }
+      },
+      "prompt": "Exercise the provider example checker with valid and invalid module, cleanup, logging, and test snippets."
     }
-  ]
+  ],
+  "skill_name": "meridian-provider-builder",
+  "last_updated": "2026-12-09"
 }

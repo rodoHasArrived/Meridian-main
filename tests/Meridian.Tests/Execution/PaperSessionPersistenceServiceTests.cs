@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.AccountingSystem;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
@@ -10,8 +11,10 @@ using Meridian.Identity;
 using Meridian.Identity.Auth;
 using Meridian.Ledger;
 using Meridian.Storage;
+using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Execution;
 
@@ -164,6 +167,70 @@ public sealed class PaperSessionPersistenceServiceTests
     }
 
     // ---- CloseSessionAsync ----
+
+    [Fact]
+    public async Task CloseSessionAsync_SanitizesLogsWithoutChangingRetainedSessionIdentity()
+    {
+        const string sessionId = "PAPER-retained\r\nFORGED";
+        var record = new PersistedSessionRecord(sessionId, "strategy", "Retained session", 100_000m,
+            DateTimeOffset.UtcNow.AddMinutes(-1), null, true, []);
+        var store = Substitute.For<IPaperSessionStore>();
+        store.LoadAllSessionsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<PersistedSessionRecord>>([record]));
+        store.LoadFillRecordsAsync(sessionId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<PaperSessionFillRecord>>([]));
+        store.LoadSettlementsAsync(sessionId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<PaperSessionSettlementRecord>>([]));
+        store.LoadLedgerJournalAsync(sessionId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<PersistedJournalEntryDto>>([]));
+        store.LoadOrderHistoryAsync(sessionId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<OrderState>>([]));
+        var logger = new RecordingLogger<PaperSessionPersistenceService>();
+        await using var service = new PaperSessionPersistenceService(logger, store);
+        await service.InitialiseAsync();
+
+        (await service.CloseSessionAsync(sessionId)).Should().BeTrue();
+
+        service.GetSession(sessionId)!.Summary.SessionId.Should().Be(sessionId);
+        await store.Received(1).SaveSessionMetadataAsync(
+            Arg.Is<PersistedSessionRecord>(saved => saved.SessionId == sessionId && !saved.IsActive), Arg.Any<CancellationToken>());
+        logger.Entries.Should().Contain(entry => entry.Message.Contains(Sha256Digest.ComputeUtf8(sessionId), StringComparison.Ordinal));
+        logger.Entries.Should().OnlyContain(entry => !entry.Message.Contains("PAPER-retained", StringComparison.Ordinal)
+            && !entry.Message.Contains('\r') && !entry.Message.Contains('\n'));
+    }
+
+    [Fact]
+    public async Task CorruptOrderHistory_LogsSafeDiagnosticsAndPreservesValidRowsAndRetainedBytes()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-jsonl-log-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var logger = new RecordingLogger<JsonlFilePaperSessionStore>();
+            var store = new JsonlFilePaperSessionStore(root, logger);
+            const string sessionId = "PAPER-logging";
+            var order = new OrderState
+            {
+                OrderId = "client-order\r\nretained",
+                Symbol = "AAPL",
+                Side = OrderSide.Buy,
+                Type = OrderType.Limit,
+                Quantity = 1m,
+                Status = OrderStatus.Accepted,
+                CreatedAt = DateTimeOffset.UtcNow,
+                LastUpdatedAt = DateTimeOffset.UtcNow
+            };
+            await store.AppendOrderUpdateAsync(sessionId, order);
+            var path = Path.Combine(root, sessionId, "orders.jsonl");
+            await File.AppendAllTextAsync(path, "{ invalid-private-record }\n");
+            var retained = await File.ReadAllBytesAsync(path);
+
+            var loaded = await store.LoadOrderHistoryAsync(sessionId);
+
+            loaded.Should().ContainSingle().Which.OrderId.Should().Be(order.OrderId);
+            (await File.ReadAllBytesAsync(path)).Should().Equal(retained);
+            logger.Entries.Should().NotBeEmpty();
+            logger.Entries.Should().OnlyContain(entry => entry.Exception == null
+                && !entry.Message.Contains(root, StringComparison.Ordinal)
+                && !entry.Message.Contains("invalid-private-record", StringComparison.Ordinal)
+                && !entry.Message.Contains('\r') && !entry.Message.Contains('\n'));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
 
     [Fact]
     public async Task CloseSessionAsync_WhenSessionExists_ReturnsTrue()
@@ -654,6 +721,43 @@ public sealed class PaperSessionDurablePersistenceTests : IDisposable
 
         var sessions = svc2.GetSessions();
         sessions.Should().ContainSingle(s => s.SessionId == summary.SessionId);
+    }
+
+    [Fact]
+    public async Task InitialiseAsync_AfterRestart_RetainsBondPrincipalAndFillLimitForSessionTca()
+    {
+        var at = new DateTimeOffset(2026, 6, 1, 14, 30, 0, TimeSpan.Zero);
+        string sessionId;
+        await using (var writer = Build(BuildStore()))
+        {
+            var session = await writer.CreateSessionAsync(new CreatePaperSessionDto("bond-research", null, 50_000m));
+            sessionId = session.SessionId;
+            var fill = BuildFill("BOND", OrderSide.Buy, 10_000m, 99m) with
+            {
+                OrderId = "bond-limit",
+                Timestamp = at,
+                Commission = 9.90m,
+                UsesFaceValuePercentageOfPar = true,
+                HasOrderTerms = true,
+                OrderLimitPrice = 100m
+            };
+            await writer.RecordFillAsync(sessionId, fill);
+        }
+
+        await using var reader = Build(BuildStore());
+        await reader.InitialiseAsync();
+        var sessionDetail = reader.GetSession(sessionId);
+        sessionDetail.Should().NotBeNull();
+        var report = SessionTcaReporter.Generate(sessionId, sessionDetail!.Summary.StrategyId,
+            sessionDetail.FillHistory!, sessionDetail.OrderHistory);
+
+        // USD 10,000 face at 99% of par costs USD 9,900. A 9.90 commission is 10 bp,
+        // and buying at 99 against a limit of 100 improves on the fill-time limit by 100 bp.
+        report.CostSummary.TotalBuyNotional.Should().Be(9_900m);
+        report.CostSummary.CommissionRateBps.Should().Be(10);
+        report.ExecutionQuality.OrdersWithLimitPrice.Should().Be(1);
+        report.ExecutionQuality.AvgLimitPriceImprovementBps.Should().Be(100);
+        report.ExecutionQuality.TimedFillCount.Should().Be(0);
     }
 
     [Fact]
@@ -1421,14 +1525,14 @@ public sealed class PaperTradingAccountingScenarioTests : IDisposable
         ledger.Should().NotBeNull();
         var liveLedger = ledger!;
         liveLedger.GetBalance(LedgerAccounts.Cash).Should().Be(98_916.25m);
-        liveLedger.GetBalance(LedgerAccounts.Securities("AAPL")).Should().Be(1_200m);
+        liveLedger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"))).Should().Be(1_200m);
         liveLedger.GetBalance(LedgerAccounts.RealizedGain).Should().Be(120m);
         liveLedger.GetBalance(LedgerAccounts.CommissionExpense).Should().Be(3.75m);
         liveLedger.GetBalance(LedgerAccounts.CapitalAccount)
             .Should()
             .Be(InitialCash, "opening capital should be retained as equity for the paper account");
 
-        var endingAssets = liveLedger.GetBalance(LedgerAccounts.Cash) + liveLedger.GetBalance(LedgerAccounts.Securities("AAPL"));
+        var endingAssets = liveLedger.GetBalance(LedgerAccounts.Cash) + liveLedger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL")));
         var endingEquity =
             liveLedger.GetBalance(LedgerAccounts.CapitalAccount) +
             liveLedger.GetBalance(LedgerAccounts.RealizedGain) -
@@ -1510,6 +1614,14 @@ public sealed class PaperTradingAccountingScenarioTests : IDisposable
 
         candidate.HasBlockingIssues.Should().BeFalse(string.Join("; ", candidate.Issues.Select(issue => issue.Message)));
         candidate.SelectedRuleId.Should().Be("posting.paper-trade-sale");
+        candidate.ResolvedAccounts!.ToDictionary(line => line.LineId, line => line.ChartAccountNodeId)
+            .Should().BeEquivalentTo(new Dictionary<string, string>
+            {
+                ["cash-net-proceeds"] = "cash",
+                ["cost-relief"] = "aapl-investment",
+                ["realized-gain"] = "realized-gains",
+                ["commission-expense"] = "commissions"
+            });
         candidate.IsBalanced.Should().BeTrue();
         candidate.TotalDebits.Should().Be(920m);
         candidate.TotalCredits.Should().Be(920m);
@@ -1560,7 +1672,8 @@ public sealed class PaperTradingAccountingScenarioTests : IDisposable
                 CorrelationId: SetupCorrelationId,
                 ActionOrigin: OperationsActionOriginDto.HumanOperator,
                 TenantId: operatorProfile.TenantId,
-                CompanyId: operatorProfile.CompanyId),
+                CompanyId: operatorProfile.CompanyId)
+            { ExpectedResolvedAccounts = candidate.ResolvedAccounts },
             ct);
 
         await automatedPost.Should().ThrowAsync<InvalidOperationException>()

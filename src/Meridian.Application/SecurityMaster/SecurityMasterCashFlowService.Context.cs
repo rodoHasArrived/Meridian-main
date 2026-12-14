@@ -7,7 +7,11 @@ namespace Meridian.Application.SecurityMaster;
 
 public sealed partial class SecurityMasterCashFlowService
 {
-    public const string ContextCalculationVersion = "bond-cash-flow-context-v2";
+    public const string ContextCalculationVersion = "bond-cash-flow-context-v5";
+    public const string ReviewedAccrualContextCalculationVersion = SecurityRecurringAccrualPolicies.FixedBulletReceiptModelVersion;
+    public const string PreviousContextCalculationVersion = "bond-cash-flow-context-v4";
+    public const string NegativeInterestContextCalculationVersion = "bond-cash-flow-context-v3";
+    public const string UnifiedEconomicsContextCalculationVersion = "bond-cash-flow-context-v2";
     public const string LegacyContextCalculationVersion = "bond-cash-flow-context-v1";
 
     public async Task<StructuredCashFlowProjectionDto?> GetProjectionAsync(
@@ -25,16 +29,48 @@ public sealed partial class SecurityMasterCashFlowService
     {
         ArgumentNullException.ThrowIfNull(security);
         ArgumentNullException.ThrowIfNull(context);
+        EnsureDefinedScenario(scenario);
         var source = await _store.GetSourceAsync(security.SecurityId, ct).ConfigureAwait(false);
         if (source is null)
             return null;
         return ExportProjection(await CaptureResolvedProjectionAsync(security, source, scenario, context, ct).ConfigureAwait(false), _receiptStore is not null);
     }
 
+    public async Task<SecurityCashFlowBlockerDto?> GetProjectionBlockerAsync(
+        SecurityDetailDto security, BondCalculationContext context, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(security);
+        ArgumentNullException.ThrowIfNull(context);
+        ct.ThrowIfCancellationRequested();
+        var source = await _store.GetSourceAsync(security.SecurityId, ct).ConfigureAwait(false);
+        if (source is null)
+            return null;
+        var calculation = await CaptureResolvedProjectionAsync(security, source, StructuredCashFlowScenario.Base,
+            context, ct, retainReceipt: false).ConfigureAwait(false);
+        if (calculation.Projection.BlockedReason is { } legReason
+            && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CashFlowBehavior == SecurityCashFlowBehavior.SwapLegs
+            && SecurityVersionedTerms.ReadDeclaredLegScheduleConventions(security.AssetClass, security.AssetSpecificTerms).Status
+                == SecurityDeclaredConventionsStatus.Declared)
+            return new("LegConventionsNotFollowed", legReason
+                + $" Use /api/security-master/{security.SecurityId:D}/cashflow-projections/preview with calculationProfile='{SecurityVanillaSwapProfile.Id}' for supported vanilla IRS analytics; this route never posts.");
+        return calculation.Projection.Blocker ?? (calculation.Projection.BlockedReason is { } reason
+            ? new SecurityCashFlowBlockerDto("CashFlowProjectionBlocked", reason)
+            : null);
+    }
+
+    public Task<SecurityCashFlowCalculationReceipt> EvaluateProjectionAsync(SecurityDetailDto security,
+        SecurityCashFlowSourceDto source, StructuredCashFlowScenario scenario, BondCalculationContext context,
+        CancellationToken ct = default)
+    {
+        EnsureDefinedScenario(scenario);
+        return CaptureResolvedProjectionAsync(security, source, scenario, context, ct, retainReceipt: false);
+    }
+
     public async Task<SecurityCashFlowCalculationReceipt?> CaptureProjectionAsync(
         Guid securityId, StructuredCashFlowScenario scenario, BondCalculationContext context, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        EnsureDefinedScenario(scenario);
         var source = await _store.GetSourceAsync(securityId, ct).ConfigureAwait(false);
         if (source is null)
             return null;
@@ -50,16 +86,34 @@ public sealed partial class SecurityMasterCashFlowService
 
     private async Task<SecurityCashFlowCalculationReceipt> CaptureResolvedProjectionAsync(
         SecurityDetailDto security, SecurityCashFlowSourceDto source, StructuredCashFlowScenario scenario,
-        BondCalculationContext context, CancellationToken ct)
+        BondCalculationContext context, CancellationToken ct, bool retainReceipt = true)
     {
-        var terms = StructuredCashFlowTermsResolver.Resolve(security);
+        // Live inputs must declare their family before any tolerant legacy term reader runs.
+        // Refusals remain retainable audit receipts; only verified frozen replay may classify old inputs.
+        SecurityCashFlowBlockerDto? formatBlocker = null;
+        try
+        {
+            _ = SecurityTermsEnvelope.ResolveFormat(security.AssetSpecificTerms);
+            SecurityTermsEnvelope.EnsureReadableAsAssetSpecificTerms(security.AssetClass, security.AssetSpecificTerms);
+        }
+        catch (SecurityTermsFormatUndeclaredException exception)
+        {
+            formatBlocker = new("TermsFormatUndeclared", exception.Message);
+        }
+        catch (InvalidOperationException exception)
+        {
+            formatBlocker = new("SecurityTermsUnreadable", exception.Message);
+        }
+        var terms = formatBlocker is null ? StructuredCashFlowTermsResolver.Resolve(security) : StructuredCashFlowTerms.Empty;
         var curves = new Dictionary<string, SecurityForwardCurve>(StringComparer.OrdinalIgnoreCase);
         StructuredCashFlowProjectionDto Blocked(string reason) => new(security.SecurityId, source.SourceKind,
             scenario, context.AsOf, [], SourceLastUpdatedUtc: source.LastUpdatedUtc, TermsUsed: terms, BlockedReason: reason);
         StructuredCashFlowProjectionDto? refused = null;
-        if (_bondPolicy is not null && await _bondPolicy.GetBlockerAsync(security, ct).ConfigureAwait(false) is { } policyReason)
+        if (formatBlocker is null && _bondPolicy is not null && await _bondPolicy.GetBlockerAsync(security, ct).ConfigureAwait(false) is { } policyReason)
             refused = Blocked(policyReason);
-        if (context.AsOf == default || context.AsOf.Offset != TimeSpan.Zero || context.KnownAt?.Offset != TimeSpan.Zero && context.KnownAt is not null)
+        if (formatBlocker is not null)
+            refused = Blocked(formatBlocker.Reason) with { Blocker = formatBlocker };
+        else if (context.AsOf == default || context.AsOf.Offset != TimeSpan.Zero || context.KnownAt?.Offset != TimeSpan.Zero && context.KnownAt is not null)
             refused = Blocked("Calculation cutoffs must be explicit UTC timestamps.");
         else if (source.SecurityId != security.SecurityId || context.SecurityVersion is { } pinnedVersion && security.Version != pinnedVersion)
             refused = Blocked("The selected Security Master version does not match the calculation context.");
@@ -84,15 +138,36 @@ public sealed partial class SecurityMasterCashFlowService
             }
         }
 
-        var projection = refused ?? CalculateCaptured(security, source, scenario, context, terms, curves);
-        var manifest = BuildInputManifest(security, source, projection, curves.Values);
+        // Review Priority 5 (B1): recorded factor observations known at the knowledge cutoff (or at
+        // capture) apply over the contractual factor schedule; the receipt retains the ones applied.
+        IReadOnlyList<StructuredFactorScheduleEntry>? factorObservations = null;
+        if (refused is null && _factorObservations is not null)
+        {
+            var observed = await _factorObservations.ListEffectiveAsync(
+                security.SecurityId, context.KnownAt ?? _clock.GetUtcNow(), ct).ConfigureAwait(false);
+            if (observed.Count > 0)
+            {
+                factorObservations = observed
+                    .Select(static observation => new StructuredFactorScheduleEntry(observation.EffectiveDate, observation.Factor))
+                    .ToArray();
+                terms = StructuredCashFlowTermsFactorObservations.Apply(terms, factorObservations);
+            }
+        }
+
+        var modelVersion = SecurityRecurringAccrualPolicies.IsProfileDeclared(security,
+            SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).RecurringAccrualPolicy)
+            ? ReviewedAccrualContextCalculationVersion : ContextCalculationVersion;
+        var projection = refused ?? CalculateCaptured(security, source, scenario, context, terms, curves,
+            reviewedAccrualProfiles: modelVersion == ReviewedAccrualContextCalculationVersion);
+        var manifest = BuildInputManifest(security, source, projection, curves.Values, modelVersion, factorObservations);
         projection = projection with { InputManifest = manifest };
-        var receipt = new SecurityCashFlowCalculationReceipt(ContextCalculationVersion, security, source,
-            scenario, context with { SecurityVersion = security.Version }, curves.Values.OrderBy(curve => curve.IndexName, StringComparer.Ordinal).ToArray(), projection, string.Empty);
+        var receipt = new SecurityCashFlowCalculationReceipt(modelVersion, security, source,
+            scenario, context with { SecurityVersion = security.Version }, curves.Values.OrderBy(curve => curve.IndexName, StringComparer.Ordinal).ToArray(), projection, string.Empty)
+        { FactorObservations = factorObservations };
         // Freeze caller-owned lists and JSON documents before exposing a replay receipt.
         receipt = JsonSerializer.Deserialize(JsonSerializer.Serialize(receipt, SecurityCashFlowReceiptJsonContext.Default.SecurityCashFlowCalculationReceipt), SecurityCashFlowReceiptJsonContext.Default.SecurityCashFlowCalculationReceipt)!;
         receipt = receipt with { ContentSha256 = ReceiptHash(receipt) };
-        if (_receiptStore is not null)
+        if (retainReceipt && _receiptStore is not null)
             await _receiptStore.RetainAsync(receipt, ct).ConfigureAwait(false);
         return receipt;
     }
@@ -118,8 +193,11 @@ public sealed partial class SecurityMasterCashFlowService
     {
         ct.ThrowIfCancellationRequested();
         StructuredCashFlowProjectionDto Refused(string reason) => receipt.Projection with { Schedule = [], LegSchedules = null, BlockedReason = reason };
-        if (receipt.ModelVersion is not (ContextCalculationVersion or LegacyContextCalculationVersion) || !string.Equals(receipt.ContentSha256, ReceiptHash(receipt), StringComparison.Ordinal))
+        var rowVersion = RowVersionForModel(receipt.ModelVersion);
+        if (rowVersion < 0 || !string.Equals(receipt.ContentSha256, ReceiptHash(receipt), StringComparison.Ordinal))
             return Refused("The retained calculation receipt has an unsupported model or its content digest does not match.");
+        if (!SecurityCashFlowScheduleRowCodec.HasSupportedRows(receipt.Projection, rowVersion))
+            return Refused("The retained calculation receipt has an unsupported schedule row contract.");
         if (receipt.Projection.BlockedReason is not null)
             return receipt.Projection;
         foreach (var calendar in receipt.Projection.ScheduleEvidence?.Calendars ?? [])
@@ -130,14 +208,34 @@ public sealed partial class SecurityMasterCashFlowService
                 return Refused($"Retained calendar '{calendar.CalendarId}' is unavailable or its content changed; replay is blocked.");
         }
         var curves = receipt.ForwardCurves.ToDictionary(curve => curve.IndexName, StringComparer.OrdinalIgnoreCase);
-        var terms = StructuredCashFlowTermsResolver.Resolve(receipt.Security);
+        // The original immutable packet was verified above. Historical receipts can predate
+        // explicit family tags; decode just this retained view through the frozen classifier,
+        // leaving the receipt, hash, projection and manifest bytes untouched. Live capture stays strict.
+        SecurityDetailDto replaySecurity;
+        try
+        {
+            replaySecurity = receipt.Security with
+            {
+                AssetSpecificTerms = RetainedSecurityTermsReadBoundary.ReadTerms(
+                    receipt.Security.AssetClass, receipt.Security.AssetSpecificTerms)
+            };
+        }
+        catch (InvalidDataException exception) { return Refused(exception.Message); }
+        var terms = StructuredCashFlowTermsFactorObservations.Apply(
+            StructuredCashFlowTermsResolver.Resolve(replaySecurity), receipt.FactorObservations);
         if (receipt.ModelVersion == LegacyContextCalculationVersion && terms.Legs is not null)
             terms = terms with
             {
                 Legs = terms.Legs.Select(leg => leg with
                 { CurrentIndexResetDate = null, CurrentIndexRateSource = null }).ToArray()
             };
-        var replay = CalculateCaptured(receipt.Security, receipt.Source, receipt.Scenario, receipt.Context, terms, curves, receipt.Projection.Staleness, receipt.ModelVersion == ContextCalculationVersion)
+        var replay = CalculateCaptured(replaySecurity, receipt.Source, receipt.Scenario, receipt.Context, terms, curves, receipt.Projection.Staleness, receipt.ModelVersion != LegacyContextCalculationVersion,
+            receipt.ModelVersion is ReviewedAccrualContextCalculationVersion or ContextCalculationVersion or PreviousContextCalculationVersion or NegativeInterestContextCalculationVersion,
+            rowVersion, factorAwareEconomics: receipt.ModelVersion is ReviewedAccrualContextCalculationVersion or ContextCalculationVersion,
+            reviewedAccrualProfiles: receipt.ModelVersion == ReviewedAccrualContextCalculationVersion,
+            // A receipt retained before mixed-currency legs were refused replays the calculation it
+            // captured; one retained since carries the refusal, which replays as the refusal.
+            refuseMixedCurrencyLegs: receipt.Projection.Blocker?.Code == SecurityLegCurrencySupport.MixedCurrencyLegs)
             with
         { InputManifest = receipt.Projection.InputManifest };
         if (JsonSerializer.Serialize(replay, SecurityCashFlowReceiptJsonContext.Default.StructuredCashFlowProjectionDto) != JsonSerializer.Serialize(receipt.Projection, SecurityCashFlowReceiptJsonContext.Default.StructuredCashFlowProjectionDto))
@@ -147,13 +245,18 @@ public sealed partial class SecurityMasterCashFlowService
 
     private StructuredCashFlowProjectionDto CalculateCaptured(SecurityDetailDto security, SecurityCashFlowSourceDto source,
         StructuredCashFlowScenario scenario, BondCalculationContext context, StructuredCashFlowTerms terms,
-        IReadOnlyDictionary<string, SecurityForwardCurve> curves, StructuredCashFlowStaleness? retainedFreshness = null, bool unifiedEconomics = true)
+        IReadOnlyDictionary<string, SecurityForwardCurve> curves, StructuredCashFlowStaleness? retainedFreshness = null,
+        bool unifiedEconomics = true, bool rejectNegativeInterest = true,
+        int rowVersion = SecurityCashFlowScheduleRowCodec.CurrentVersion, bool factorAwareEconomics = true,
+        bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true)
     {
         var assessmentTime = context.KnownAt ?? _clock.GetUtcNow();
         var freshness = retainedFreshness ?? (source.LastUpdatedUtc is not { } updated ? StructuredCashFlowStaleness.Unknown
             : assessmentTime - updated > StalenessThreshold ? StructuredCashFlowStaleness.Stale : StructuredCashFlowStaleness.Fresh);
         var projection = BuildCalculatedProjectionCore(security, source.SourceKind, scenario, freshness,
-            source.LastUpdatedUtc, context.AsOf, _calendars, curves, terms, unifiedEconomics);
+            source.LastUpdatedUtc, context.AsOf, _calendars, curves, terms, unifiedEconomics, rejectNegativeInterest,
+            factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs);
+        projection = SecurityCashFlowScheduleRowCodec.ForVersion(projection, rowVersion);
         var normalized = terms.PrincipalFace is not > 0m && (!terms.HasLegs || terms.Legs!.Any(leg => leg.Notional is not > 0m));
         return normalized ? projection with
         {
@@ -162,18 +265,33 @@ public sealed partial class SecurityMasterCashFlowService
         } : projection;
     }
 
+    private static int RowVersionForModel(string modelVersion) => modelVersion switch
+    {
+        ReviewedAccrualContextCalculationVersion or ContextCalculationVersion => SecurityCashFlowScheduleRowCodec.CurrentVersion,
+        PreviousContextCalculationVersion => 1,
+        NegativeInterestContextCalculationVersion or UnifiedEconomicsContextCalculationVersion or LegacyContextCalculationVersion => 0,
+        _ => -1
+    };
+
     private static IReadOnlyList<BondCalculationInput> BuildInputManifest(SecurityDetailDto security,
-        SecurityCashFlowSourceDto source, StructuredCashFlowProjectionDto projection, IEnumerable<SecurityForwardCurve> curves)
+        SecurityCashFlowSourceDto source, StructuredCashFlowProjectionDto projection, IEnumerable<SecurityForwardCurve> curves,
+        string modelVersion, IReadOnlyList<StructuredFactorScheduleEntry>? factorObservations = null)
     {
         var inputs = new List<BondCalculationInput>
         {
             new("SecurityTerms", security.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), security.Version,
                 Hash(JsonSerializer.SerializeToUtf8Bytes(security, SecurityCashFlowReceiptJsonContext.Default.SecurityDetailDto)), security.SecurityId),
             new("CashFlowSource", source.SourceKind.ToString(), ContentSha256: Hash(JsonSerializer.SerializeToUtf8Bytes(source, SecurityCashFlowReceiptJsonContext.Default.SecurityCashFlowSourceDto)), RecordedAt: source.LastUpdatedUtc),
-            new("CalculationModel", ContextCalculationVersion)
+            new("CalculationModel", modelVersion)
         };
         if (projection.Schedule.Any(entry => entry.RateEvidence is not null))
             inputs.Add(new("FloatingCouponModel", BondFloatingRateEvidence.ModelVersion));
+        if (factorObservations is { Count: > 0 })
+            inputs.Add(new("FactorObservations", factorObservations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ContentSha256: Hash(JsonSerializer.SerializeToUtf8Bytes(factorObservations.ToArray(), SecurityCashFlowReceiptJsonContext.Default.StructuredFactorScheduleEntryArray))));
+        if (modelVersion == ReviewedAccrualContextCalculationVersion
+            && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).RecurringAccrualPolicy is { } policy)
+            inputs.Add(new("AccrualPolicy", policy.Id));
         if (SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure && projection.ScheduleEvidence is not null)
             inputs.Add(new("ContractualEconomics", BondContractualEconomics.ModelVersion));
         foreach (var curve in curves.OrderBy(curve => curve.IndexName, StringComparer.Ordinal))

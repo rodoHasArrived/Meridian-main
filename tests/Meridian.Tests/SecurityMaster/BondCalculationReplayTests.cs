@@ -16,6 +16,52 @@ public sealed class BondCalculationReplayTests
 {
     private static readonly DateTimeOffset AsOf = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(-0.5, true)]
+    public async Task PassiveCapabilityReads_DoNotRetainReceipts_WhileExplicitCaptureStillRetains(double coupon, bool blocked)
+    {
+        // Fixed Bond coupons forbid negatives. Swap fixed-leg rates permit them as retained facts,
+        // so this case reaches the unsigned-interest capability refusal rather than rate validation.
+        var selected = blocked ? SignedFixedSwap((decimal)coupon / 100m) : Bond((decimal)coupon);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(selected.SecurityId, Arg.Any<CancellationToken>()).Returns(Bond(9m) with { Version = 2 });
+        var receipts = Substitute.For<ISecurityCashFlowReceiptStore>();
+        var service = Service(query, receipts: receipts);
+        var context = new BondCalculationContext(AsOf, SecurityVersion: selected.Version);
+
+        var first = await service.GetProjectionBlockerAsync(selected, context);
+        var second = await service.GetProjectionBlockerAsync(selected, context with { AsOf = AsOf.AddHours(1) });
+
+        first.Should().Be(blocked ? SecurityInterestSupport.NegativeInterestBlocker : null);
+        second.Should().Be(first);
+        await receipts.DidNotReceive().RetainAsync(Arg.Any<SecurityCashFlowCalculationReceipt>(), Arg.Any<CancellationToken>());
+        await query.DidNotReceive().GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+
+        query.GetByIdAsync(selected.SecurityId, Arg.Any<CancellationToken>()).Returns(selected);
+        var captured = await service.CaptureProjectionAsync(selected.SecurityId, StructuredCashFlowScenario.Base, context);
+
+        captured.Should().NotBeNull();
+        captured!.ModelVersion.Should().Be(SecurityMasterCashFlowService.ContextCalculationVersion);
+        captured.ContentSha256.Should().HaveLength(64);
+        captured.Projection.Blocker.Should().Be(first);
+        await receipts.Received(1).RetainAsync(Arg.Is<SecurityCashFlowCalculationReceipt>(receipt =>
+            receipt.ContentSha256 == captured.ContentSha256 && receipt.Security.Version == selected.Version), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PassiveCapabilityRead_PreservesCutoffRefusals_WithoutRetainingReceipt()
+    {
+        var selected = Bond(5m);
+        var receipts = Substitute.For<ISecurityCashFlowReceiptStore>();
+        var blocker = await Service(Substitute.For<ISecurityMasterQueryService>(), receipts: receipts)
+            .GetProjectionBlockerAsync(selected, new BondCalculationContext(AsOf, SecurityVersion: selected.Version + 1));
+
+        blocker!.Code.Should().Be("CashFlowProjectionBlocked");
+        blocker.Reason.Should().Contain("does not match");
+        await receipts.DidNotReceive().RetainAsync(Arg.Any<SecurityCashFlowCalculationReceipt>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task RecordedCutoffUsesRetainedTermsAndNeverReloadsCurrentTerms()
     {
@@ -127,8 +173,11 @@ public sealed class BondCalculationReplayTests
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
     }
 
-    [Fact]
-    public async Task CanonicalDeclaredFloatingBondUsesObservedResetAndForecastWithCapAndFloor()
+    [Theory]
+    [InlineData(StructuredCashFlowScenario.Base, 625)]
+    [InlineData(StructuredCashFlowScenario.Up100, 750)]
+    public async Task CanonicalDeclaredFloatingBondUsesObservedResetAndForecastWithCapAndFloor(
+        StructuredCashFlowScenario scenario, int forecastInterestThousandths)
     {
         var security = Bond(5m);
         var payload = JsonNode.Parse(security.AssetSpecificTerms.GetRawText())!;
@@ -150,16 +199,99 @@ public sealed class BondCalculationReplayTests
         var source = Substitute.For<ISecurityMasterCashFlowStore>();
         source.GetSourceAsync(security.SecurityId, Arg.Any<CancellationToken>()).Returns(new SecurityCashFlowSourceDto(
             security.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet, AsOf, false, null, null));
-        var service = new SecurityMasterCashFlowService(new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]),
-            source, [], Substitute.For<ISecurityMasterQueryService>(), NullLogger<SecurityMasterCashFlowService>.Instance, forwardCurves: forwards);
+        var directory = Directory.CreateTempSubdirectory("floating-scenario-");
+        try
+        {
+            var receipts = new FileSecurityCashFlowReceiptStore(directory.FullName);
+            var query = Substitute.For<ISecurityMasterQueryService>();
+            query.GetByIdAsync(security.SecurityId, Arg.Any<CancellationToken>()).Returns(security);
+            var service = new SecurityMasterCashFlowService(new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]),
+                source, [], query, NullLogger<SecurityMasterCashFlowService>.Instance, forwardCurves: forwards, receiptStore: receipts);
+            var context = new BondCalculationContext(AsOf);
+            var assignment = await source.GetSourceAsync(security.SecurityId);
+            var preview = await service.EvaluateProjectionAsync(security, assignment!, scenario, context);
+            preview.Projection.BlockedReason.Should().BeNull();
+            preview.Projection.Scenario.Should().Be(scenario);
+            preview.Projection.Schedule.Should().HaveCount(8);
+            preview.Projection.Schedule[0].InterestAmount.Should().Be(0.875m, "the observed first reset is capped at 3.5%");
+            // Par 100, quarterly 30/360. Base uses the 2.5% floor. Up100 uses 1% forward + 1% spread + 1% shift.
+            preview.Projection.Schedule.Skip(1).Should().OnlyContain(row => row.InterestAmount == forecastInterestThousandths / 1000m);
+            preview.Projection.Schedule.Sum(row => row.PrincipalAmount).Should().Be(100m);
+            preview.Projection.Schedule.Should().OnlyContain(row => row.UnadjustedStart != null && row.AccrualEnd != null);
+            directory.GetFiles().Should().BeEmpty();
 
-        var projection = await service.GetProjectionAsync(security, StructuredCashFlowScenario.Base, new BondCalculationContext(AsOf));
+            var receipt = await service.CaptureProjectionAsync(security.SecurityId, scenario, context);
+            receipt!.Scenario.Should().Be(scenario);
+            receipt.ContentSha256.Should().Be(preview.ContentSha256);
+            var restarted = Service(Substitute.For<ISecurityMasterQueryService>(), receipts: new FileSecurityCashFlowReceiptStore(directory.FullName));
+            var replay = await restarted.ReplayProjectionAsync(receipt.ContentSha256);
+            replay!.BlockedReason.Should().BeNull();
+            replay.Scenario.Should().Be(scenario);
+            replay.Schedule.Should().BeEquivalentTo(preview.Projection.Schedule, options => options.WithStrictOrdering());
+        }
+        finally { directory.Delete(recursive: true); }
+    }
 
-        projection!.BlockedReason.Should().BeNull();
-        projection.Schedule[0].InterestAmount.Should().Be(0.875m, "the observed first reset is capped at 3.5%");
-        projection.Schedule.Skip(1).Should().OnlyContain(row => row.InterestAmount == 0.625m, "forecast resets are floored at 2.5%");
-        projection.Schedule.Sum(row => row.PrincipalAmount).Should().Be(100m);
-        projection.Schedule.Should().OnlyContain(row => row.UnadjustedStart != null && row.AccrualEnd != null);
+    [Fact]
+    public async Task UndefinedTypedScenarioCannotReadInputsOrRetainEvidence()
+    {
+        var security = Bond(5m);
+        var store = Substitute.For<ISecurityMasterCashFlowStore>();
+        var receipts = Substitute.For<ISecurityCashFlowReceiptStore>();
+        var service = new SecurityMasterCashFlowService(store, [], Substitute.For<ISecurityMasterQueryService>(),
+            NullLogger<SecurityMasterCashFlowService>.Instance, receiptStore: receipts);
+        var source = new SecurityCashFlowSourceDto(security.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet, AsOf, false, null, null);
+        const StructuredCashFlowScenario invalid = (StructuredCashFlowScenario)999;
+        var context = new BondCalculationContext(AsOf);
+
+        Func<Task>[] calls =
+        [
+            () => service.GetProjectionAsOfAsync(security.SecurityId, invalid, AsOf),
+            () => service.GetProjectionAsync(security, invalid, context),
+            () => service.EvaluateProjectionAsync(security, source, invalid, context),
+            () => service.CaptureProjectionAsync(security.SecurityId, invalid, context)
+        ];
+        foreach (var call in calls)
+            (await call.Should().ThrowAsync<ArgumentOutOfRangeException>()).Which.ParamName.Should().Be("scenario");
+        await store.DidNotReceive().GetSourceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await receipts.DidNotReceive().RetainAsync(Arg.Any<SecurityCashFlowCalculationReceipt>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(StructuredCashFlowScenario.Base, true)]
+    [InlineData(StructuredCashFlowScenario.Down100, false)]
+    public async Task ProviderMustReturnRequestedScenarioBeforeCashFlowsAreExposed(
+        StructuredCashFlowScenario returned, bool mismatch)
+    {
+        var security = Bond(5m);
+        const StructuredCashFlowScenario requested = StructuredCashFlowScenario.Down100;
+        var store = Substitute.For<ISecurityMasterCashFlowStore>();
+        store.GetSourceAsync(security.SecurityId, Arg.Any<CancellationToken>()).Returns(
+            new SecurityCashFlowSourceDto(security.SecurityId, StructuredCashFlowSourceKind.MIAC, AsOf, false, null, null));
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(security.SecurityId, Arg.Any<CancellationToken>()).Returns(security);
+        var provider = Substitute.For<IStructuredCashFlowProvider>();
+        provider.ProviderId.Returns("miac");
+        provider.GetProjectedCashFlowsAsync(security.SecurityId, null, AsOf, requested, Arg.Any<CancellationToken>()).Returns(
+            new StructuredCashFlowProjectionDto(security.SecurityId, StructuredCashFlowSourceKind.MIAC, returned,
+                AsOf, [new StructuredCashFlowScheduleEntry(AsOf.AddYears(1), 100m, 5m, 0m)]));
+        var service = new SecurityMasterCashFlowService(store, [provider], query, NullLogger<SecurityMasterCashFlowService>.Instance);
+
+        var projection = await service.GetProjectionAsOfAsync(security.SecurityId, requested, AsOf);
+
+        projection!.Scenario.Should().Be(requested);
+        if (mismatch)
+        {
+            projection.Blocker!.Code.Should().Be("ProviderScenarioMismatch");
+            projection.BlockedReason.Should().Contain("Base").And.Contain("Down100");
+            projection.Schedule.Should().BeEmpty();
+            projection.LegSchedules.Should().BeNull();
+        }
+        else
+        {
+            projection.BlockedReason.Should().BeNull();
+            projection.Schedule.Should().ContainSingle().Which.InterestAmount.Should().Be(5m);
+        }
     }
 
     [Fact]
@@ -192,11 +324,33 @@ public sealed class BondCalculationReplayTests
             store, [], query, NullLogger<SecurityMasterCashFlowService>.Instance, receiptStore: receipts);
     }
 
+    private static SecurityDetailDto SignedFixedSwap(decimal rate) => Bond(5m) with
+    {
+        AssetClass = "Swap",
+        AssetSpecificTerms = JsonSerializer.SerializeToElement(new
+        {
+            termsFormat = SecurityTermsFormats.Flat,
+            assetClassTermsVersion = 4,
+            rateUnit = "Fraction",
+            effectiveDate = "2026-01-01",
+            issueDate = "2026-01-01",
+            maturityDate = "2028-01-01",
+            maturity = "2028-01-01",
+            legs = new[] { new
+            {
+                legId = "signed-fixed", legType = "Fixed", currency = "USD", direction = "Receive",
+                fixedRate = rate, notional = 100m, paymentFrequency = "Annual", dayCount = "30/360",
+                exchangesPrincipal = false
+            } }
+        })
+    };
+
     private static SecurityDetailDto Bond(decimal coupon) => new(
         Guid.Parse("172d94fe-0000-4000-8000-000000000001"), "Bond", SecurityStatusDto.Active, "Replay bond", "USD",
         JsonSerializer.SerializeToElement(new { }),
         JsonSerializer.SerializeToElement(new
         {
+            termsFormat = SecurityTermsFormats.Flat,
             assetClassTermsVersion = 2,
             issueDate = "2026-01-01",
             maturity = "2028-01-01",

@@ -151,9 +151,9 @@ public sealed class DiagnosticsServiceTests
         opts.IncludeLogs.Should().BeTrue();
         opts.IncludeConfig.Should().BeTrue();
         opts.IncludeMetrics.Should().BeTrue();
-        opts.IncludeSampleData.Should().BeFalse();
         opts.LogDays.Should().Be(7);
-        opts.RedactSecrets.Should().BeTrue();
+        // Redaction is enforced by the host bundle service, so the client exposes no toggle for it.
+        typeof(DiagnosticBundleOptions).GetProperty("RedactSecrets").Should().BeNull();
     }
 
     // ── DiagnosticBundleResult model ─────────────────────────────────

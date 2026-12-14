@@ -10,6 +10,7 @@ using Meridian.Domain.Events;
 using Meridian.Platform.Tracing;
 using Meridian.Storage;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,15 +31,19 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
 {
     public IServiceCollection Register(IServiceCollection services, CompositionOptions options)
     {
+        var workload = options.PipelineWorkload;
         // IEventMetrics - injectable metrics for pipeline and publisher.
+        // The live registration also feeds the mdc_processing_latency_microseconds histogram;
+        // backfill runs use run-scoped metrics and never reach it.
         if (options.EnableOpenTelemetry)
         {
             services.AddSingleton<IEventMetrics>(sp =>
-                new TracedEventMetrics(new DefaultEventMetrics()));
+                new TracedEventMetrics(new ProcessingLatencyHistogramEventMetrics(new DefaultEventMetrics())));
         }
         else
         {
-            services.AddSingleton<IEventMetrics, DefaultEventMetrics>();
+            services.AddSingleton<IEventMetrics>(sp =>
+                new ProcessingLatencyHistogramEventMetrics(new DefaultEventMetrics()));
         }
 
         // IReconnectionMetrics - injectable metrics for WebSocket reconnection tracking.
@@ -49,13 +54,21 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         {
             var eventMetrics = sp.GetRequiredService<IEventMetrics>();
             var configStore = sp.GetRequiredService<ConfigStore>();
-            var reportOutputDirectory = Path.Combine(configStore.GetDataRoot(configStore.Load()), "reports");
-            return new DataQualityMonitoringService(
+            var appConfig = configStore.Load();
+            var reportOutputDirectory = Path.Combine(configStore.GetDataRoot(appConfig), "reports");
+            var symbolRegistry = sp.GetService<ISymbolRegistryService>();
+            var service = new DataQualityMonitoringService(
                 new DataQualityMonitoringConfig
                 {
-                    ReportOutputDirectory = reportOutputDirectory
+                    ReportOutputDirectory = reportOutputDirectory,
+                    CrossProviderPolicy = ResolveCrossProviderPolicy(appConfig),
+                    AssetClassResolver = CrossProviderToleranceResolver.FromSymbolRegistry(symbolRegistry)
                 },
                 eventMetrics);
+
+            // Tolerance edits saved from the workstation apply to this running instance.
+            CrossProviderPolicyApplier.Attach(configStore.ConfigPath, service.CrossProvider);
+            return service;
         });
         services.AddSingleton<ICompositeDataQualityReadService>(sp =>
             new CompositeDataQualityReadService(
@@ -68,8 +81,13 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         // DataFreshnessSlaMonitor - monitors data freshness SLA compliance
         services.AddSingleton<DataFreshnessSlaMonitor>(sp =>
         {
+            // The trading calendar keeps the SLA window on the exchange's regular session through
+            // daylight saving, holidays and early closes; a fixed UTC window drifts by an hour
+            // every winter and pages on holidays.
             var monitor = new DataFreshnessSlaMonitor(
-                sp.GetService<SlaConfig>(), sp.GetService<TimeProvider>());
+                sp.GetService<SlaConfig>(),
+                sp.GetService<TimeProvider>(),
+                sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>() ?? new Meridian.Platform.Scheduling.TradingCalendar());
             // Configuration is not evidence of an active feed. In desktop mode the UI
             // and collector have separate containers; only a monitor observing ingress
             // or subscription attempts may publish into the process-wide SLA gauges.
@@ -97,10 +115,15 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         {
             var storageOptions = sp.GetRequiredService<StorageOptions>();
             var policy = sp.GetRequiredService<JsonlStoragePolicy>();
+            // Pass the logger: without it the sink falls back to NullLogger and its flush and
+            // retention failures never reach the host's log file.
+            var logger = sp.GetService<Microsoft.Extensions.Logging.ILogger<JsonlStorageSink>>();
             return new JsonlStorageSink(
                 storageOptions,
                 policy,
-                JsonlBatchOptions.Default);
+                JsonlBatchOptions.Default,
+                logger,
+                sp.GetService<MarketDataDispositionAssessor>());
         });
 
         // ParquetStorageSink - writes events to Parquet files (optional). Shares the same
@@ -151,12 +174,15 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         services.AddSingleton<Storage.Archival.WriteAheadLog>(sp =>
         {
             var storageOptions = sp.GetRequiredService<StorageOptions>();
-            var walDir = Path.Combine(storageOptions.RootPath, "_wal");
+            var walDir = PipelineDurabilityPaths.WalDirectory(storageOptions.RootPath, workload);
             return new Storage.Archival.WriteAheadLog(walDir, new Storage.Archival.WalOptions
             {
                 SyncMode = Storage.Archival.WalSyncMode.BatchedSync,
                 SyncBatchSize = 1000,
-                MaxFlushDelay = TimeSpan.FromSeconds(1)
+                MaxFlushDelay = TimeSpan.FromSeconds(1),
+                LegacySegmentDirectory = PipelineDurabilityPaths.AdoptsLegacyState(workload)
+                    ? PipelineDurabilityPaths.LegacyWalDirectory(storageOptions.RootPath)
+                    : null
             });
         });
 
@@ -192,8 +218,14 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         services.AddSingleton<PersistentDedupLedger>(sp =>
         {
             var storageOptions = sp.GetRequiredService<StorageOptions>();
-            var ledger = new PersistentDedupLedger(Path.Combine(storageOptions.RootPath, "_dedup"));
-            ledger.InitializeAsync().GetAwaiter().GetResult();
+            var ledger = new PersistentDedupLedger(
+                PipelineDurabilityPaths.DedupDirectory(storageOptions.RootPath, workload),
+                legacyLedgerDirectory: PipelineDurabilityPaths.AdoptsLegacyState(workload)
+                    ? PipelineDurabilityPaths.LegacyDedupDirectory(storageOptions.RootPath)
+                    : null);
+            // A DI factory cannot await, so load with synchronous I/O rather than blocking on
+            // the asynchronous load. The ledger must be loaded before the pipeline starts.
+            ledger.Initialize();
             return ledger;
         });
 
@@ -210,6 +242,9 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             var wal = sp.GetService<Storage.Archival.WriteAheadLog>();
             var auditTrail = sp.GetService<Pipeline.DroppedEventAuditTrail>();
             var dedupLedger = sp.GetService<PersistentDedupLedger>();
+            // Without a logger the pipeline falls back to NullLogger, losing its backpressure,
+            // flush-failure and consumer-fault logs together with their correlation scope.
+            var logger = sp.GetService<Microsoft.Extensions.Logging.ILogger<EventPipeline>>();
 
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
@@ -234,6 +269,7 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             return new EventPipeline(
                 sink,
                 EventPipelinePolicy.DurableStreaming,
+                logger: logger,
                 metrics: metrics,
                 wal: wal,
                 auditTrail: auditTrail,
@@ -256,6 +292,12 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         // IMarketEventPublisher - facade for publishing events. The composed publisher is
         // wrapped with QualityMonitoringPublisher so live trade/quote ingress feeds the
         // data-quality monitoring suite (dashboards, gap analysis, anomaly detection).
+        // Provider latency, fed from a sample of live trades and quotes by the quality publisher.
+        // A 2,000-sample window per provider keeps percentile maintenance cheap (the default
+        // 50,000 makes each record shift a large list once the window is full).
+        services.AddSingleton(_ => new Meridian.DataIntegration.Monitoring.ProviderLatencyService(
+            new Meridian.DataIntegration.Monitoring.ProviderLatencyConfig { MaxSamplesPerProvider = 2_000 }));
+
         services.AddSingleton<IMarketEventPublisher>(sp =>
         {
             var publisher = BuildCorePublisher(sp);
@@ -263,7 +305,8 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 publisher,
                 sp.GetRequiredService<DataQualityMonitoringService>(),
                 sp.GetService<Microsoft.Extensions.Logging.ILogger<QualityMonitoringPublisher>>(),
-                freshness: sp.GetRequiredService<DataFreshnessSlaMonitor>());
+                freshness: sp.GetRequiredService<DataFreshnessSlaMonitor>(),
+                latency: sp.GetRequiredService<Meridian.DataIntegration.Monitoring.ProviderLatencyService>());
         });
 
         return services;
@@ -282,7 +325,10 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
             if (config.Canonicalization is { Enabled: true })
+            {
+                PrometheusMetrics.RegisterCanonicalizationSource(canonPublisher.GetMetricsSnapshot);
                 return canonPublisher;
+            }
         }
 
         var metrics = sp.GetRequiredService<IEventMetrics>();
@@ -316,8 +362,10 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
 
             CanonicalizationMetrics.SetActiveVersion(canonConfig.Version);
 
-            publisher = new CanonicalizingPublisher(
+            var canonicalizing = new CanonicalizingPublisher(
                 publisher, canonicalizer, canonConfig.PilotSymbols, canonConfig.EnableDualWrite);
+            PrometheusMetrics.RegisterCanonicalizationSource(canonicalizing.GetMetricsSnapshot);
+            publisher = canonicalizing;
 
             Log.ForContext<EventPipeline>().Information(
                 "Canonicalization enabled (version={Version}, pilotSymbols={PilotCount}, dualWrite={DualWrite})",
@@ -365,5 +413,26 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         }
 
         return sinks;
+    }
+
+    /// <summary>
+    /// Saved tolerances, or the built-in defaults when the section is absent or out of bounds. An
+    /// out-of-bounds file edit never widens tolerances silently; it is logged and ignored.
+    /// </summary>
+    internal static CrossProviderTolerancePolicy ResolveCrossProviderPolicy(AppConfig config)
+    {
+        var policy = CrossProviderTolerancePolicy.FromConfig(config);
+        try
+        {
+            policy.Validate();
+            return policy;
+        }
+        catch (ArgumentException ex)
+        {
+            Log.ForContext<PipelineFeatureRegistration>().Warning(
+                "DataQuality.CrossProvider is outside supported bounds ({Reason}); using default cross-provider tolerances",
+                ex.Message);
+            return CrossProviderTolerancePolicy.Default;
+        }
     }
 }

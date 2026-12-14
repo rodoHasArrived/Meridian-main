@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
+import json
 import io
 import sys
 import tempfile
@@ -11,6 +13,7 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "validate-docs-structure.py"
@@ -65,6 +68,7 @@ class ValidateDocsStructureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             docs_dir = Path(tmp) / "docs"
             write_text(Path(tmp), "docs/providers/README.md", "# Providers\n")
+            write_text(Path(tmp), "docs/plans/README.md", "# Plans\n")
 
             output = io.StringIO()
             with redirect_stdout(output):
@@ -73,9 +77,10 @@ class ValidateDocsStructureTests(unittest.TestCase):
                     github_actions=False,
                 )
 
-            self.assertEqual(1, len(errors))
+            self.assertEqual(2, len(errors))
             self.assertEqual([], warnings)
-            self.assertIn("Unexpected top-level docs folder", output.getvalue())
+            self.assertIn("Unexpected top-level docs folder docs/providers/", output.getvalue())
+            self.assertIn("Unexpected top-level docs folder docs/plans/", output.getvalue())
 
     def test_scoped_top_level_front_matter_checks_ignore_other_folders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -236,6 +241,136 @@ SCRIPT_CONFIG: dict = {
                 issues = validate_docs_structure.check_front_matter(root / "docs", False, False)
             self.assertEqual(3, len(issues))
             self.assertTrue(all("runbook.md" in issue for issue in issues))
+
+    def _evidence_packet(self, root: Path, entries: list[dict] | None = None) -> Path:
+        relative = validate_docs_structure.IMMUTABLE_EVIDENCE_MANIFESTS[0]
+        manifest = root / "docs" / relative
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        snapshot = manifest.parent / "retained.md"
+        content = b"# Historical evidence\n\nUnchanged receipt.\n"
+        snapshot.write_bytes(content)
+        if entries is None:
+            entries = [{"path": snapshot.name, "bytes": len(content),
+                        "sha256": hashlib.sha256(content).hexdigest()}]
+        raw = json.dumps({"files": entries}).encode()
+        manifest.write_bytes(raw)
+        manifest.with_suffix(".sha256").write_text(hashlib.sha256(raw).hexdigest() + "\n")
+        return manifest
+
+    def test_evidence_classification_only_excludes_verified_manifest_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = self._evidence_packet(root)
+            (manifest.parent / "new-guide.md").write_text("# New guide\n")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                issues = validate_docs_structure.check_front_matter(root / "docs", False, False)
+            self.assertEqual(3, len(issues))
+            self.assertTrue(all("new-guide.md" in issue for issue in issues))
+            self.assertIn("1 immutable evidence snapshot(s) excluded", output.getvalue())
+            self.assertEqual(b"# Historical evidence\n\nUnchanged receipt.\n",
+                             (manifest.parent / "retained.md").read_bytes())
+
+    def test_evidence_checksum_drift_fails_even_without_strict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = self._evidence_packet(root)
+            (manifest.parent / "retained.md").write_text("# Changed evidence\n")
+            with patch.object(sys, "argv", ["validate-docs-structure.py", "--docs-dir", str(root / "docs"),
+                                            "--top-level", "testing"]), redirect_stdout(io.StringIO()) as output:
+                status = validate_docs_structure.main()
+            self.assertEqual(1, status)
+            self.assertIn("snapshot checksum/size mismatch", output.getvalue())
+
+    def test_invalid_evidence_manifest_and_missing_snapshots_are_errors(self) -> None:
+        for change in ["manifest", "missing-file", "missing-manifest"]:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                manifest = self._evidence_packet(root)
+                if change == "manifest":
+                    manifest.write_text('{"files": []}')
+                elif change == "missing-file":
+                    (manifest.parent / "retained.md").unlink()
+                else:
+                    manifest.unlink()
+                with self.assertRaisesRegex(ValueError, "Invalid immutable evidence classification"):
+                    validate_docs_structure.check_front_matter(root / "docs", False, False)
+
+    def test_evidence_inventory_rejects_escaping_or_duplicate_paths(self) -> None:
+        for names in [["../elsewhere.md"], ["/outside.md"], ["sub\\outside.md"], ["same.md", "same.md"]]:
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                entries = [{"path": name, "bytes": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+                           for name in names]
+                manifest = self._evidence_packet(root, entries)
+                if names[0] == "same.md":
+                    (manifest.parent / "same.md").write_bytes(b"")
+                with self.assertRaisesRegex(ValueError, "Invalid immutable evidence classification"):
+                    validate_docs_structure.immutable_evidence_documents(root / "docs")
+
+    def _run_main(self, root: Path, *flags: str) -> tuple[int, str]:
+        argv = ["validate-docs-structure.py", "--docs-dir", str(root / "docs"), "--top-level", "ai", *flags]
+        with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as output:
+            status = validate_docs_structure.main()
+        return status, output.getvalue()
+
+    def _many_undated_guides(self, root: Path, count: int) -> None:
+        write_text(root, "docs/README.md", "# Docs\n")
+        write_text(root, "docs/ai/README.md", "# AI\n")
+        for index in range(count):
+            write_text(root, f"docs/ai/guide-{index:02}.md", "# Guide\n")
+
+    def test_summary_condenses_lifecycle_warnings_without_changing_the_result(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._many_undated_guides(root, 20)
+
+            full_status, full = self._run_main(root)
+            summary_status, summary = self._run_main(root, "--summary")
+
+            self.assertEqual((0, 0), (full_status, summary_status))
+            self.assertEqual(60, full.count("WARN WARNING"))
+            self.assertEqual(validate_docs_structure.SUMMARY_SAMPLE_LIMIT, summary.count("WARN WARNING"))
+            self.assertIn("60 lifecycle warning(s) across 20 document(s).", summary)
+            self.assertIn("missing Status: 20", summary)
+            self.assertIn("By folder: docs/ai: 60", summary)
+            self.assertIn("50 more; rerun without --summary", summary)
+            # The verdict line is the same sentence in both modes.
+            self.assertIn("Validation passed with 60 warning(s)", full)
+            self.assertIn("Validation passed with 60 warning(s)", summary)
+
+    def test_summary_never_hides_strict_failures_or_annotations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._many_undated_guides(root, 20)
+
+            strict_status, strict = self._run_main(root, "--summary", "--strict")
+            _, annotations = self._run_main(root, "--summary", "--github-actions")
+
+            self.assertEqual(1, strict_status)
+            self.assertEqual(60, strict.count("WARN WARNING"))
+            self.assertEqual(60, annotations.count("::warning file="))
+
+    def test_summary_still_prints_errors_and_a_short_list_in_full(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._many_undated_guides(root, 2)
+            argv = ["validate-docs-structure.py", "--docs-dir", str(root / "docs"),
+                    "--top-level", "ai", "--top-level", "absent", "--summary"]
+            with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as output:
+                status = validate_docs_structure.main()
+
+            self.assertEqual(1, status)
+            self.assertIn("ERROR ERROR", output.getvalue())
+            self.assertEqual(6, output.getvalue().count("WARN WARNING"))
+            self.assertNotIn("rerun without --summary", output.getvalue())
+
+    def test_warning_kinds_group_by_the_action_required(self) -> None:
+        kind = validate_docs_structure.warning_kind
+        self.assertEqual("missing Owner", kind("Missing front-matter field '**Owner:**' in docs/a.md"))
+        self.assertTrue(kind("Stale document in docs/a.md: 'Reviewed: 2020-01-01' is 9 days old").startswith("stale"))
+        self.assertEqual("invalid Reviewed date", kind("Invalid Reviewed date 'x' in docs/a.md; expected YYYY-MM-DD"))
+        self.assertEqual("invalid lifecycle header", kind("Invalid lifecycle header in docs/a.md: bad"))
 
     def test_resolve_top_level_scope_reports_missing_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

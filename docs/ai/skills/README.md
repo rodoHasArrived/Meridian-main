@@ -17,7 +17,7 @@ discovery.
 
 ## Package Contract
 
-Each portable skill package follows this shape:
+Run `python3 build/scripts/docs/validate-skill-packages.py` to check both portable roots. Each immediate directory except `_shared/` is a package and requires a `SKILL.md` manifest. Each portable skill package follows this shape:
 
 ```text
 <skill-name>/
@@ -36,7 +36,6 @@ These repo-local skills are the primary Meridian skill set for current AI work:
 
 | Skill | Purpose |
 | ------ | --------- |
-| `meridian-archive-organizer` | Archive stale files and keep the repository structure tidy |
 | `meridian-blueprint` | Turn one idea into an implementation-ready technical blueprint |
 | `meridian-brainstorm` | Generate Meridian-native product and architecture ideas |
 | `meridian-browser-workstation` | Implement and review browser workstation TypeScript/React changes |
@@ -50,11 +49,11 @@ These repo-local skills are the primary Meridian skill set for current AI work:
 | `meridian-codex-skill-builder` | Package Codex skills with scripts, evals, profiles, catalogs, and route coverage |
 | `meridian-docs` | Maintain Meridian documentation with repo-grounded evidence |
 | `meridian-implementation-assurance` | Implement, certify, and improve work with acceptance evidence, risk-based checks, explicit verification gaps, and docs sync |
-| `meridian-provider-builder` | Build and extend providers with the right contracts |
+| `meridian-provider-builder` | Repair and extend provider capabilities with explicit completeness, identity, provenance, and cancellation outcomes |
 | `meridian-repo-navigation` | Route large-repo tasks before deeper work |
 | `meridian-roadmap-strategist` | Refresh roadmap and target-state documents |
 | `meridian-simulated-user-panel` | Run evidence-led canonical Persona Matrix reviews with fail-closed release gates |
-| `meridian-test-writer` | Produce scenario-first Meridian tests |
+| `meridian-test-writer` | Write focused scenario tests with independent financial expectations and truthful verification scope |
 | `modular-desktop-mvvm` | Implement modular WPF MVVM workstation changes |
 | `workstation-screen-composition` | Compose desktop screens from shared workstation primitives |
 | `shared-component-extraction` | Extract repeated desktop patterns into reusable components |
@@ -100,14 +99,18 @@ Shared grounding files:
 
 Portable packages are mirrored under [`.agents/skills/`](https://github.com/rodoHasArrived/Meridian-main/blob/main/.agents/skills)
 for Agent Skills-compatible hosts and [`.claude/skills/`](https://github.com/rodoHasArrived/Meridian-main/blob/main/.claude/skills)
-for Claude-compatible hosts. Keep both mirrors aligned when shared skill behavior changes, but keep Codex-only package evals, scripts, profile wiring, and route rules in `.codex/skills/`.
+for Claude-compatible hosts. `.claude/skills/` is canonical: edit it, then run
+`python build/scripts/ai/generate-guidance.py --write` to regenerate `.agents/skills/` byte-for-byte
+(only the shared-context host header and `skills_provider.py` differ). `check-ai-inventory.py` reports
+any mirror drift. Keep Codex-only package evals, scripts, profile wiring, and route rules in `.codex/skills/`.
 
 | Skill | SKILL.md | Purpose |
 | ------ | --------- | --------- |
-| `meridian-archive-organizer` | [`SKILL.md`](../../../.claude/skills/meridian-archive-organizer/SKILL.md) | Archive stale files and keep the repository structure tidy |
+| `meridian-accounting` | [`SKILL.md`](../../../.claude/skills/meridian-accounting/SKILL.md) | Design and review event accounting, posting controls, and ledger projection/replay; answer ledger questions with the read-only ledger MCP tools. Portable counterpart of the three Codex accounting skills |
 | `meridian-blueprint` | [`SKILL.md`](../../../.claude/skills/meridian-blueprint/SKILL.md) | Turn one idea into an implementation-ready technical blueprint |
 | `meridian-brainstorm` | [`SKILL.md`](../../../.claude/skills/meridian-brainstorm/SKILL.md) | Generate high-value product and architecture ideas |
 | `meridian-browser-workstation` | [`SKILL.md`](../../../.claude/skills/meridian-browser-workstation/SKILL.md) | Route and implement browser workstation TypeScript/React work |
+| `meridian-ci-cd` | [`SKILL.md`](../../../.claude/skills/meridian-ci-cd/SKILL.md) | Manage, create, and troubleshoot GitHub Actions workflows under the enforced hygiene rules |
 | `meridian-cleanup` | [`SKILL.md`](../../../.claude/skills/meridian-cleanup/SKILL.md) | Clean up code and docs without changing observable behavior |
 | `meridian-code-review` | [`SKILL.md`](../../../.claude/skills/meridian-code-review/SKILL.md) | Apply Meridian’s 7-lens review framework |
 | `meridian-docs` | [`SKILL.md`](../../../.claude/skills/meridian-docs/SKILL.md) | Maintain documentation accurately and conservatively |
@@ -117,24 +120,9 @@ for Claude-compatible hosts. Keep both mirrors aligned when shared skill behavio
 | `meridian-roadmap-strategist` | [`SKILL.md`](../../../.claude/skills/meridian-roadmap-strategist/SKILL.md) | Refresh roadmap and target-state documents |
 | `meridian-simulated-user-panel` | [`SKILL.md`](../../../.claude/skills/meridian-simulated-user-panel/SKILL.md) | Simulate evidence-led canonical Persona Matrix panels without presenting them as recruited-user research |
 | `meridian-test-writer` | [`SKILL.md`](../../../.claude/skills/meridian-test-writer/SKILL.md) | Produce Meridian-style xUnit and FluentAssertions tests |
+| `meridian-wpf-workstation` | [`SKILL.md`](../../../.claude/skills/meridian-wpf-workstation/SKILL.md) | Implement and test WPF desktop workstation changes with MVVM boundaries and close web-UI parity gaps over shared contracts. Portable counterpart of the Codex `modular-desktop-mvvm` and `desktop-test-generation` skills |
 
 Code-defined provider skills may also exist, such as AI documentation maintenance helpers exposed by the local skills provider.
-
----
-
-## Claude Plugin Skill Packages
-
-Checked-in Claude plugins live under [`.claude/plugins/`](../../../.claude/plugins). Treat them as
-provider-specific helper packages, not replacements for the shared Meridian workflow contract.
-
-| Plugin | Manifest | Skill folders | Role |
-| ------ | -------- | ------------- | ---- |
-| `csharp-dotnet-development` | [`.claude/plugins/csharp-dotnet-development/.github/plugin/plugin.json`](../../../.claude/plugins/csharp-dotnet-development/.github/plugin/plugin.json) | `aspnet-minimal-api-openapi`, `csharp-async`, `csharp-mstest`, `csharp-nunit`, `csharp-tunit`, `csharp-xunit`, `dotnet-best-practices`, `dotnet-upgrade` | General C#/.NET helper skills for async, tests, OpenAPI, best practices, and upgrades |
-| `frontend-web-dev` | [`.claude/plugins/frontend-web-dev/.github/plugin/plugin.json`](../../../.claude/plugins/frontend-web-dev/.github/plugin/plugin.json) | `playwright-explore-website`, `playwright-generate-test` | General frontend and Playwright helper skills |
-
-When a plugin package is added, renamed, or removed, update this table, the plugin-agent section in
-[`../agents/README.md`](../agents/README.md), and the shared inventory contract in
-[`../assistant-workflow-contract.md`](../assistant-workflow-contract.md).
 
 ---
 
@@ -166,6 +154,18 @@ python3 build/scripts/docs/check-ai-inventory.py --summary
 Use `skill_package_audit.py --skill <skill>` for repo-local Codex package completeness.
 Use `validate-skill-packages.py` for portable Agent Skills and Claude mirror packages unless that
 script is explicitly changed to cover `.codex/skills/`.
+
+Package audits now inspect fixture/baseline content and Python syntax as well as file presence.
+Standard Codex evaluation runners share one implementation that rejects missing JSON evidence,
+malformed cases, wrong-type assertions, and timed-out commands. A deterministic pass proves only
+its declared assertions; live trace collection remains `unreviewed` until the task output and
+artifacts are independently assessed. Read the
+[evaluation contract](../../../.codex/skills/meridian-codex-skill-builder/references/skill-package-checklist.md)
+for exit codes and the specialized runners' boundaries.
+
+For shared evaluator changes, run its regression tests and all affected packages' deterministic
+fixtures. For substantive instruction changes, also exercise representative tasks with fresh
+agents and raw inputs. Do not report fixture or output-shape scores as measured agent performance.
 
 ---
 

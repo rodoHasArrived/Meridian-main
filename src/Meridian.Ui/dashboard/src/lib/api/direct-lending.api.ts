@@ -7,11 +7,36 @@
  */
 
 import { apiGetJson, type ApiRequestOptions } from "@/lib/api";
-import { directLendingPortfolioSummaryEndpoint } from "@/lib/workstation-endpoints";
-import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
+import { directLendingObligationAgendaEndpoint, directLendingObligationsEndpoint, directLendingPortfolioSummaryEndpoint } from "@/lib/workstation-endpoints";
+import type { LoanObligationAgenda, LoanObligationFulfillment, LoanPortfolioSummary } from "@/types/direct-lending.types";
 
 export function getLoanPortfolioSummary(
   options: ApiRequestOptions = {}
 ): Promise<LoanPortfolioSummary> {
   return apiGetJson<LoanPortfolioSummary>(directLendingPortfolioSummaryEndpoint(), options);
+}
+
+/**
+ * A loan's projected obligations beside the retained receipts attributed to them. Pure read: it
+ * never requests a projection or reconciliation. No development fixture stands in for it, so an
+ * unreachable host reads as unavailable rather than as invented obligations.
+ */
+export function getLoanObligations(
+  loanId: string,
+  query: { asOf?: string | null; horizonDays?: number | null } = {},
+  options: ApiRequestOptions = {}
+): Promise<LoanObligationFulfillment> {
+  return apiGetJson<LoanObligationFulfillment>(directLendingObligationsEndpoint(loanId, query), { ...options, allowDevelopmentFallback: false });
+}
+
+/**
+ * Every loan's obligations on one dated list, composed server-side from the same per-loan views.
+ * Pure read with no development fixture: an unreachable host reads as unavailable, never as an
+ * empty agenda.
+ */
+export function getLoanObligationAgenda(
+  query: { asOf?: string | null; horizonDays?: number | null; dueSoonDays?: number | null } = {},
+  options: ApiRequestOptions = {}
+): Promise<LoanObligationAgenda> {
+  return apiGetJson<LoanObligationAgenda>(directLendingObligationAgendaEndpoint(query), { ...options, allowDevelopmentFallback: false });
 }

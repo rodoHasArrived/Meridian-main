@@ -1,8 +1,12 @@
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.Domain;
+using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
+using DataGranularityExtensions = Meridian.Infrastructure.Adapters.Core.DataGranularityExtensions;
 
 namespace Meridian.Strategies.Services;
 
@@ -14,7 +18,7 @@ public sealed record StrategyRunReadScope(string? TenantId, string? CompanyId);
 /// <summary>
 /// Provides the shared Phase 12 run browser/read model for backtest, paper, and live history.
 /// </summary>
-public sealed class StrategyRunReadService
+public sealed partial class StrategyRunReadService
 {
     private const string ContinuityStatusHealthy = "Healthy";
     private const string ContinuityStatusWarning = "Warning";
@@ -36,6 +40,7 @@ public sealed class StrategyRunReadService
     private readonly LedgerReadService _ledgerReadService;
     private readonly IPromotionRecordStore? _promotionRecordStore;
     private readonly CashFlowProjectionService? _cashFlowProjectionService;
+    private readonly IStrategyRunLedgerSource? _postedLedgerSource;
 
     internal PortfolioReadService PortfolioReadService => _portfolioReadService;
     internal LedgerReadService LedgerReadService => _ledgerReadService;
@@ -45,13 +50,15 @@ public sealed class StrategyRunReadService
         PortfolioReadService portfolioReadService,
         LedgerReadService ledgerReadService,
         IPromotionRecordStore? promotionRecordStore = null,
-        CashFlowProjectionService? cashFlowProjectionService = null)
+        CashFlowProjectionService? cashFlowProjectionService = null,
+        IStrategyRunLedgerSource? postedLedgerSource = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _portfolioReadService = portfolioReadService ?? throw new ArgumentNullException(nameof(portfolioReadService));
         _ledgerReadService = ledgerReadService ?? throw new ArgumentNullException(nameof(ledgerReadService));
         _promotionRecordStore = promotionRecordStore;
         _cashFlowProjectionService = cashFlowProjectionService;
+        _postedLedgerSource = postedLedgerSource;
     }
 
     public Task<IReadOnlyList<StrategyRunSummary>> GetRunsAsync(
@@ -260,15 +267,16 @@ public sealed class StrategyRunReadService
                 .ConfigureAwait(false);
         }
         var portfolioTask = _portfolioReadService.BuildSummaryAsync(run, ct);
-        var ledgerTask = _ledgerReadService.BuildSummaryAsync(run, ct);
+        var ledgerTask = CaptureLedgerDetailAsync();
 
         await Task.WhenAll(portfolioTask, ledgerTask).ConfigureAwait(false);
+        var ledgerDetail = await ledgerTask.ConfigureAwait(false);
 
         return new StrategyRunDetail(
             Summary: ToSummary(run, promotionLookup),
             Parameters: run.ParameterSet ?? EmptyParameters,
             Portfolio: await portfolioTask.ConfigureAwait(false),
-            Ledger: await ledgerTask.ConfigureAwait(false),
+            Ledger: ledgerDetail.Summary,
             Execution: BuildExecutionSummary(run),
             Promotion: BuildPromotionSummary(run, promotionLookup),
             Governance: BuildGovernanceSummary(run),
@@ -276,10 +284,154 @@ public sealed class StrategyRunReadService
             GovernanceHooks: BuildGovernanceHooks(run, promotionLookup),
             BiasDisclosure: MapBiasDisclosure(run.Metrics?.BiasDisclosure))
         {
+            HasSummaryOnlyResult = run.HasSummaryOnlyResult,
+            ObservedFillCount = run.ObservedFillCount,
+            ReplayProvenance = BuildReplayProvenance(run,
+                ledgerDetail.Selection.HasAuthoritativeRunAttribution ? ledgerDetail.Selection.Ledger?.Journal ?? [] : []),
+            StrategyArtifactId = run.StrategyArtifactId,
             EvidenceLoop = BuildEvidenceLoop(run),
+            ProviderProvenance = run.RunType == RunType.Backtest ? run.ProviderProvenance : null,
+            ExecutionAssumptions = BuildExecutionAssumptions(run),
             AcceptanceChecklist = BuildAcceptanceChecklist(run, promotionLookup, promotionTargetRun, scope)
         };
+
+        async Task<(RunLedgerSelection Selection, LedgerSummary? Summary)> CaptureLedgerDetailAsync()
+        {
+            var selected = await ReadRunLedgerAsync(run, scope, ct).ConfigureAwait(false);
+            var summary = await BuildRunLedgerSummaryAsync(run, scope, ct, selected).ConfigureAwait(false);
+            return (selected, summary);
+        }
     }
+
+    /// <summary>
+    /// Projects the run's execution-realism settings. Prefers the descriptor recorded with the run
+    /// and falls back to the retained backtest request, labelling which one was used.
+    /// </summary>
+    internal static StrategyRunExecutionAssumptionsDto? BuildExecutionAssumptions(StrategyRunEntry run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        var origin = StrategyRunExecutionAssumptionsOrigin.Recorded;
+        var realism = run.ExecutionRealism;
+        if (realism is null)
+        {
+            if (run.Metrics?.Request is null)
+                return null;
+            realism = run.Metrics.Request.ToRealismDescriptor();
+            origin = StrategyRunExecutionAssumptionsOrigin.DerivedFromRequest;
+        }
+
+        return new StrategyRunExecutionAssumptionsDto(
+            origin,
+            realism.DefaultExecutionModel.ToString(),
+            realism.FillTiming.ToString(),
+            realism.FillConservatism.ToString(),
+            realism.CommissionKind.ToString(),
+            realism.CommissionRate,
+            realism.CommissionMinimum,
+            realism.CommissionMaximum == decimal.MaxValue ? null : realism.CommissionMaximum,
+            realism.SlippageBasisPoints,
+            realism.MaxParticipationRate,
+            realism.MarketImpactCoefficient,
+            realism.AdjustForCorporateActions,
+            realism.DelistingPolicy.ToString(),
+            realism.DelistingHaircutPercent,
+            realism.DelistingGraceDays,
+            realism.RiskFreeRate,
+            realism.AnnualMarginRate,
+            realism.AnnualShortRebateRate,
+            ReadCostPreset(run.ParameterSet));
+    }
+
+    private static CostAndFillPresetReferenceDto? ReadCostPreset(IReadOnlyDictionary<string, string>? parameters)
+    {
+        if (parameters is null
+            || !parameters.TryGetValue(CostAndFillPresetParameterKeys.PresetId, out var id)
+            || !parameters.TryGetValue(CostAndFillPresetParameterKeys.PresetName, out var name)
+            || !parameters.TryGetValue(CostAndFillPresetParameterKeys.PresetVersion, out var versionText)
+            || !int.TryParse(versionText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var version)
+            || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name) || version < 1)
+            return null;
+        return new CostAndFillPresetReferenceDto(id, name, version);
+    }
+
+    private static StrategyRunReplayProvenanceDto? BuildReplayProvenance(StrategyRunEntry run,
+        IReadOnlyList<Meridian.Ledger.JournalEntry> journals)
+    {
+        var warnings = BuildMarketDataWarnings(run, journals);
+        var assessed = (run.Metrics?.Fills?.Count ?? 0) > 0 || journals.Any(journal => journal.Metadata.FillId.HasValue);
+        if (run.Metrics is not { EngineMetadata.InputCoverage: { } coverage })
+            return !assessed ? null : new StrategyRunReplayProvenanceDto([], [], null, null)
+            { DataQualityWarnings = warnings };
+
+        var revisions = coverage.Revisions
+            .Where(static row => Sha256Digest.IsCanonical(row.RevisionId) && Sha256Digest.IsCanonical(row.ContentHash))
+            .Select(static row => new StrategyRunReplayRevisionDto(row.RevisionId, row.ContentHash,
+                PublicReplayProviderId(row.ServingProvider), PublicReplayInstrument(row.Instrument),
+                PublicReplayGranularity(row.Granularity)))
+            .ToArray();
+        var sourceMixHash = coverage.SourceMixHash;
+        if (sourceMixHash is null && revisions.Length == 0 && !assessed)
+            return null;
+
+        string? completedInputHash = null;
+        if (sourceMixHash is not null)
+        {
+            // Keep the admitted lifecycle identity stable. The completed fingerprint binds the
+            // sources observed during replay, which are unavailable when a run is admitted.
+            var completed = run with
+            {
+                ExecutionRealism = (run.ExecutionRealism ?? run.Metrics.ToResolvedRealismDescriptor()) with
+                {
+                    SourceMixHash = sourceMixHash
+                }
+            };
+            completedInputHash = completed.FundAccountId.HasValue
+                ? StrategyRunEntry.ComputeAccountBoundInputHash(completed)
+                : StrategyRunEntry.ComputeRealismBoundInputHash(completed);
+        }
+
+        var sourceMix = coverage.SourceMix?
+            .GroupBy(static row => (Symbol: PublicReplayInstrument(row.Symbol), Source: PublicReplayProviderId(row.Source).ToUpperInvariant()))
+            .Select(static group => new StrategyRunReplaySourceCountDto(group.Key.Symbol, group.Key.Source, group.Sum(row => row.Bars)))
+            .OrderBy(static row => row.Symbol, StringComparer.Ordinal)
+            .ThenBy(static row => row.Source, StringComparer.Ordinal)
+            .ToArray() ?? [];
+        return new StrategyRunReplayProvenanceDto(sourceMix, revisions, sourceMixHash, completedInputHash)
+        { DataQualityWarnings = assessed ? warnings : null };
+    }
+
+    private static IReadOnlyList<MarketDataQualityWarningDto> BuildMarketDataWarnings(StrategyRunEntry run,
+        IReadOnlyList<Meridian.Ledger.JournalEntry> journals)
+    {
+        var observed = journals.Where(journal => journal.Metadata.FillId.HasValue)
+            .GroupBy(journal => journal.Metadata.FillId!.Value)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<MarketDataInputEvidence>)group.SelectMany(journal =>
+                MarketDataInputEvidenceTags.Read(journal.Metadata.Tags)).Distinct().ToArray());
+        var fills = run.Metrics?.Fills ?? [];
+        var expectedIds = fills.Where(fill => fill.FillId != Guid.Empty).Select(fill => fill.FillId).ToHashSet();
+        var sources = expectedIds.Order().Select(id => (IReadOnlyList<MarketDataInputEvidence>?)
+            observed.GetValueOrDefault(id) ?? []).ToList();
+        // Join on identity: another journal's clean evidence cannot substitute for a missing fill.
+        foreach (var fill in fills.Where(fill => fill.FillId == Guid.Empty))
+            sources.Add([]);
+        foreach (var pair in observed.Where(pair => !expectedIds.Contains(pair.Key)))
+            sources.Add(pair.Key == Guid.Empty ? [] : pair.Value);
+        return MarketDataInputEvidenceTags.BuildWarnings(sources);
+    }
+
+    private static string PublicReplayProviderId(string? source) =>
+        string.IsNullOrWhiteSpace(source) || string.Equals(source.Trim(), MarketDataSources.Unknown, StringComparison.OrdinalIgnoreCase)
+            ? MarketDataSources.Unknown
+            : ProviderProvenanceLabels.ProviderId(source.Trim().ToLowerInvariant());
+
+    private static string PublicReplayInstrument(string? symbol) =>
+        ProviderProvenanceLabels.IsSymbol(symbol) ? symbol! : "Unknown symbol";
+
+    private static string PublicReplayGranularity(string granularity) =>
+        granularity is { Length: > 0 } && char.IsAsciiLetterOrDigit(granularity[0]) &&
+        DataGranularityExtensions.TryParseValue(granularity, out var parsed)
+            ? DataGranularityExtensions.ToConfigValue(parsed)
+            : ProviderProvenanceLabels.Unknown;
 
     private async Task<StrategyRunEntry?> GetRunForScopeAsync(
         string runId,
@@ -606,8 +758,16 @@ public sealed class StrategyRunReadService
         return await GetRunsAsync(query, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Returns retained source evidence only after the same tenant/company visibility check as other run reads.</summary>
+    public async Task<BacktestResult?> GetRetainedResultAsync(string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var run = await GetRunForScopeAsync(runId, scope, ct).ConfigureAwait(false);
+        return run?.Metrics;
+    }
+
     public Task<LedgerSummary?> GetLedgerSummaryAsync(string runId, CancellationToken ct = default) =>
-        GetLedgerSummaryCoreAsync(runId, scope: null, ct);
+        GetLedgerSummaryCoreAsync(runId, scope: null, asOf: null, ct);
 
     public Task<LedgerSummary?> GetLedgerSummaryAsync(
         string runId,
@@ -615,18 +775,40 @@ public sealed class StrategyRunReadService
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        return GetLedgerSummaryCoreAsync(runId, scope, ct);
+        return GetLedgerSummaryCoreAsync(runId, scope, asOf: null, ct);
+    }
+
+    /// <summary>Reads retained postings on or before the inclusive economic timestamp.</summary>
+    public Task<LedgerSummary?> GetLedgerSummaryAsync(string runId, DateTimeOffset asOf, CancellationToken ct = default) =>
+        GetLedgerSummaryCoreAsync(runId, scope: null, asOf, ct);
+
+    public Task<LedgerSummary?> GetLedgerSummaryAsync(
+        string runId,
+        DateTimeOffset asOf,
+        StrategyRunReadScope scope,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        return GetLedgerSummaryCoreAsync(runId, scope, asOf, ct);
     }
 
     private async Task<LedgerSummary?> GetLedgerSummaryCoreAsync(
         string runId,
         StrategyRunReadScope? scope,
+        DateTimeOffset? asOf,
         CancellationToken ct)
     {
         var run = await GetRunForScopeAsync(runId, scope, ct).ConfigureAwait(false);
-        return run is null
-            ? null
-            : await _ledgerReadService.BuildSummaryAsync(run, ct).ConfigureAwait(false);
+        if (run is null)
+            return null;
+        var selected = await ReadRunLedgerAsync(run, scope, ct, asOf).ConfigureAwait(false);
+        var ledger = selected.Ledger;
+        if (ledger is null)
+            return null;
+        var summary = asOf.HasValue
+            ? await _ledgerReadService.BuildSummaryAsync(run, asOf.Value, ct, ledger, selected.PostingChart).ConfigureAwait(false)
+            : await _ledgerReadService.BuildSummaryAsync(run, ct, ledger, selected.PostingChart).ConfigureAwait(false);
+        return ApplyLedgerSelectionCoverage(summary, selected);
     }
 
     public Task<IReadOnlyList<StrategyRunComparison>> CompareRunsAsync(
@@ -678,14 +860,19 @@ public sealed class StrategyRunReadService
                 TotalReturn: metrics?.TotalReturn,
                 FinalEquity: metrics?.FinalEquity,
                 MaxDrawdown: metrics?.MaxDrawdown,
-                SharpeRatio: metrics?.SharpeRatio,
+                SharpeRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.SharpeRatio,
                 FillCount: run.RetainedFillCount,
                 LastUpdatedAt: GetLastUpdatedAt(run),
                 PromotionState: BuildPromotionSummary(run, promotionLookup).State,
                 HasLedger: !string.IsNullOrWhiteSpace(run.LedgerReference),
                 HasAuditTrail: !string.IsNullOrWhiteSpace(run.AuditReference),
                 CompatibilityWarnings: compatibilityWarnings,
-                ArtifactCompleteness: artifactCompleteness));
+                ArtifactCompleteness: artifactCompleteness)
+            {
+                SourceMixHash = run.Metrics?.EngineMetadata?.InputCoverage?.SourceMixHash,
+                FinancingCoverageStatus = run.Metrics?.EngineMetadata?.FinancingCoverageStatus,
+                RunAttributedMarginInterest = run.Metrics?.EngineMetadata?.RunAttributedMarginInterest
+            });
         }
 
         return results
@@ -749,22 +936,22 @@ public sealed class StrategyRunReadService
                 CompletedAt: run.EndedAt,
                 NetPnl: metrics?.NetPnl,
                 TotalReturn: metrics?.TotalReturn,
-                AnnualizedReturn: metrics?.AnnualizedReturn,
+                AnnualizedReturn: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.AnnualizedReturn,
                 FinalEquity: metrics?.FinalEquity,
-                SharpeRatio: metrics?.SharpeRatio,
+                SharpeRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.SharpeRatio,
                 SortinoRatio: metrics?.SortinoRatio,
-                CalmarRatio: metrics?.CalmarRatio,
+                CalmarRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.CalmarRatio,
                 MaxDrawdown: metrics?.MaxDrawdown,
                 MaxDrawdownPercent: metrics?.MaxDrawdownPercent,
                 MaxDrawdownRecoveryDays: metrics?.MaxDrawdownRecoveryDays ?? 0,
-                ProfitFactor: metrics?.ProfitFactor,
-                WinRate: metrics?.WinRate,
+                ProfitFactor: metrics is not null && !double.IsNaN(metrics.ProfitFactor) ? metrics.ProfitFactor : null,
+                WinRate: metrics is not null && !double.IsNaN(metrics.WinRate) ? metrics.WinRate : null,
                 TotalTrades: metrics?.TotalTrades ?? 0,
                 WinningTrades: metrics?.WinningTrades ?? 0,
                 LosingTrades: metrics?.LosingTrades ?? 0,
                 FillCount: run.RetainedFillCount,
                 TotalCommissions: metrics?.TotalCommissions ?? 0m,
-                TotalMarginInterest: metrics?.TotalMarginInterest ?? 0m,
+                TotalMarginInterest: ReportedMarginInterest(run),
                 TotalShortRebates: metrics?.TotalShortRebates ?? 0m,
                 Xirr: metrics?.Xirr,
                 EquityCurve: BuildEquityCurve(run),
@@ -779,7 +966,12 @@ public sealed class StrategyRunReadService
                 LedgerCoverageStatus: continuity.LedgerCoverageStatus,
                 CashFlowHealth: continuity.CashFlowHealth,
                 CompatibilityWarnings: compatibilityWarnings,
-                ArtifactCompleteness: artifactCompleteness));
+                ArtifactCompleteness: artifactCompleteness)
+            {
+                SourceMixHash = run.Metrics?.EngineMetadata?.InputCoverage?.SourceMixHash,
+                FinancingCoverageStatus = run.Metrics?.EngineMetadata?.FinancingCoverageStatus,
+                RunAttributedMarginInterest = run.Metrics?.EngineMetadata?.RunAttributedMarginInterest
+            });
         }
 
         var ordered = governanceFirst
@@ -796,13 +988,24 @@ public sealed class StrategyRunReadService
         return ordered.ToArray();
     }
 
+    /// <summary>
+    /// The run's margin interest for read models: <see langword="null"/> when its financing coverage
+    /// is unavailable, because the stored metric is then a placeholder zero rather than a measurement.
+    /// </summary>
+    private static decimal? ReportedMarginInterest(StrategyRunEntry run)
+        => run.Metrics?.EngineMetadata?.FinancingCoverageStatus == BacktestFinancingCoverageStatuses.Unavailable
+            ? null
+            : run.Metrics?.Metrics?.TotalMarginInterest ?? 0m;
+
     private static ComparisonContinuitySignals BuildComparisonContinuity(StrategyRunEntry run)
     {
         var hasLedgerReference = !string.IsNullOrWhiteSpace(run.LedgerReference);
         var ledgerEntryCount = run.RetainedJournalEntryCount;
         var hasLedgerEntryCoverage = hasLedgerReference && ledgerEntryCount > 0;
         var cashFlowEntries = run.Metrics?.CashFlows?.Count ?? 0;
-        var hasCashFlowCoverage = cashFlowEntries > 0;
+        var financingUnavailable = run.Metrics?.EngineMetadata?.FinancingCoverageStatus
+            == BacktestFinancingCoverageStatuses.Unavailable;
+        var hasCashFlowCoverage = cashFlowEntries > 0 && !financingUnavailable;
         var hasAuditTrail = !string.IsNullOrWhiteSpace(run.AuditReference);
 
         var continuityStatus = (hasLedgerEntryCoverage, hasCashFlowCoverage, hasAuditTrail) switch
@@ -818,7 +1021,8 @@ public sealed class StrategyRunReadService
             HighestSeverity: ReconciliationBreakSeverity.Info,
             HasLedgerEntryCoverage: hasLedgerEntryCoverage,
             LedgerCoverageStatus: hasLedgerEntryCoverage ? LedgerCoverageStatusCovered : LedgerCoverageStatusMissing,
-            CashFlowHealth: hasCashFlowCoverage ? CashFlowHealthHealthy : CashFlowHealthMissing);
+            CashFlowHealth: financingUnavailable ? "Incomplete"
+                : hasCashFlowCoverage ? CashFlowHealthHealthy : CashFlowHealthMissing);
     }
 
     private sealed record ComparisonContinuitySignals(
@@ -865,6 +1069,11 @@ public sealed class StrategyRunReadService
         }
 
         var metadata = run.Metrics?.EngineMetadata;
+        if (run.RunType == RunType.Backtest && IsCoveredCallStrategy(run.StrategyId) &&
+            run.Metrics is { CoveredCallPerformance: null })
+        {
+            warnings.Add("Legacy Covered Call run metrics cover the underlying account. This result lacks retained option-inclusive promotion economics.");
+        }
         if (metadata is not null &&
             string.Equals(metadata.ResultKind, BacktestResultKinds.SummaryOnly, StringComparison.OrdinalIgnoreCase))
         {
@@ -906,28 +1115,36 @@ public sealed class StrategyRunReadService
             : await GetRunsAsync(query, scope, ct).ConfigureAwait(false);
         return runs
             .Where(static run => !string.IsNullOrWhiteSpace(run.SweepId) && !string.IsNullOrWhiteSpace(run.SweepDefinitionHash))
-            .GroupBy(static run => $"{run.SweepId}|{run.SweepDefinitionHash}", StringComparer.Ordinal)
+            .GroupBy(static run => (run.SweepId, run.SweepDefinitionHash, run.StrategyId,
+                run.Engine, run.Mode, run.DatasetReference, run.FeedReference, run.SweepObjective))
             .OrderByDescending(static group => group.Max(run => run.StartedAt))
             .Take(Math.Clamp(limit, 1, 100))
             .Select(group =>
             {
                 var groupedRuns = group.OrderByDescending(static run => run.StartedAt).ToArray();
+                var head = groupedRuns[0];
+                decimal? ObjectiveValue(StrategyRunSummary run) => head.SweepObjective?.Trim().ToUpperInvariant() switch
+                {
+                    "FINALEQUITY" => run.FinalEquity,
+                    "NETPNL" => run.NetPnl,
+                    "TOTALRETURN" => run.TotalReturn,
+                    _ => null
+                };
                 var topObjective = groupedRuns
-                    .Where(static run => run.Status == StrategyRunStatus.Completed)
-                    .OrderByDescending(static run => run.FinalEquity ?? decimal.MinValue)
-                    .ThenByDescending(static run => run.NetPnl ?? decimal.MinValue)
+                    .Where(run => run.Status == StrategyRunStatus.Completed && ObjectiveValue(run).HasValue)
+                    .OrderByDescending(run => ObjectiveValue(run))
+                    .ThenBy(static run => run.RunId, StringComparer.Ordinal)
                     .Take(10)
-                    .Select(static run => new StrategySweepObjectiveRanking(
+                    .Select(run => new StrategySweepObjectiveRanking(
                         run.RunId,
                         run.StrategyName,
-                        run.FinalEquity,
+                        ObjectiveValue(run),
                         run.NetPnl,
                         run.TotalReturn,
                         run.FinalEquity,
                         run.LastUpdatedAt))
                     .ToArray();
 
-                var head = groupedRuns[0];
                 return new StrategySweepResultGroup(
                     SweepId: head.SweepId!,
                     SweepDefinitionHash: head.SweepDefinitionHash!,
@@ -935,7 +1152,9 @@ public sealed class StrategyRunReadService
                     StartedAt: groupedRuns.Min(static run => run.StartedAt),
                     RunCount: groupedRuns.Length,
                     Runs: groupedRuns,
-                    ObjectiveRankings: topObjective);
+                    ObjectiveRankings: topObjective,
+                    ComparisonContextVerified: head.SweepDefinitionHash!.StartsWith("sweep-v2:", StringComparison.Ordinal),
+                    HistoryMayBeTruncated: runs.Count >= query.Limit);
             })
             .ToArray();
     }
@@ -973,7 +1192,13 @@ public sealed class StrategyRunReadService
             ParentRunId: run.ParentRunId,
             SweepId: run.SweepId,
             SweepDefinitionHash: run.SweepDefinitionHash,
-            SweepObjective: run.SweepObjective);
+            SweepObjective: run.SweepObjective,
+            Parameters: run.ParameterSet)
+        {
+            StrategyVersionSha256 = Live.Designer.DesignerStrategyVersion.Read(run),
+            DataProvenanceToken = run.DataProvenanceToken,
+            FundAccountId = run.FundAccountId
+        };
     }
 
 
@@ -1004,12 +1229,16 @@ public sealed class StrategyRunReadService
             WinningTrades: metrics?.WinningTrades ?? 0,
             LosingTrades: metrics?.LosingTrades ?? 0,
             TotalCommissions: metrics?.TotalCommissions ?? 0m,
-            TotalMarginInterest: metrics?.TotalMarginInterest ?? 0m,
+            TotalMarginInterest: ReportedMarginInterest(run),
             TotalShortRebates: metrics?.TotalShortRebates ?? 0m,
             HasPortfolio: !string.IsNullOrWhiteSpace(run.PortfolioId),
             HasLedger: !string.IsNullOrWhiteSpace(run.LedgerReference),
             HasAuditTrail: !string.IsNullOrWhiteSpace(run.AuditReference),
-            AuditReference: run.AuditReference);
+            AuditReference: run.AuditReference)
+        {
+            FinancingCoverageStatus = run.Metrics?.EngineMetadata?.FinancingCoverageStatus,
+            RunAttributedMarginInterest = run.Metrics?.EngineMetadata?.RunAttributedMarginInterest
+        };
     }
 
     private static IEnumerable<StrategyRunLineageTimelineEntry> BuildLineageTimelineEntries(
@@ -1403,39 +1632,53 @@ public sealed class StrategyRunReadService
 
     private static EquityCurveSummary? BuildEquityCurve(StrategyRunEntry run)
     {
-        var snapshots = run.Metrics?.Snapshots;
-        if (snapshots is not { Count: > 0 })
-        {
+        if (run.Metrics is not { } result)
             return null;
+
+        var snapshots = result.Snapshots;
+        IEnumerable<(DateOnly Date, decimal Equity, decimal Cash, decimal? DailyReturn)> observations;
+        if (result.CoveredCallPerformance is { } performance)
+        {
+            // Cash remains the native underlying account observation. The separately modeled
+            // option layer supplies equity and returns, with no invented option cash ledger.
+            observations = performance.EquityCurve.Join(snapshots,
+                static point => point.Date, static snapshot => snapshot.Date,
+                static (point, snapshot) => (point.Date, point.Equity, snapshot.Cash, (decimal?)null));
+        }
+        else
+        {
+            observations = snapshots.Select(static snapshot =>
+                (snapshot.Date, snapshot.TotalEquity, snapshot.Cash, (decimal?)snapshot.DailyReturn));
         }
 
-        var metrics = run.Metrics!.Metrics;
-        var points = new List<EquityCurvePoint>(snapshots.Count);
-        var peak = snapshots[0].TotalEquity;
+        var series = observations.ToArray();
+        if (series.Length == 0)
+            return null;
 
-        foreach (var snapshot in snapshots)
+        var metrics = result.Metrics;
+        var points = new List<EquityCurvePoint>(series.Length);
+        var initial = result.CoveredCallPerformance is null ? series[0].Equity : metrics.InitialCapital;
+        var previous = initial;
+        var peak = previous;
+        foreach (var (date, equity, cash, dailyReturn) in series)
         {
-            if (snapshot.TotalEquity > peak)
-            {
-                peak = snapshot.TotalEquity;
-            }
-
-            var drawdown = peak - snapshot.TotalEquity;
+            peak = Math.Max(peak, equity);
+            var drawdown = peak - equity;
             var drawdownPercent = peak > 0m ? drawdown / peak : 0m;
-
             points.Add(new EquityCurvePoint(
-                Date: snapshot.Date,
-                TotalEquity: snapshot.TotalEquity,
-                Cash: snapshot.Cash,
-                DailyReturn: snapshot.DailyReturn,
+                Date: date,
+                TotalEquity: equity,
+                Cash: cash,
+                DailyReturn: dailyReturn ?? (previous > 0m ? (equity - previous) / previous : 0m),
                 DrawdownFromPeak: drawdown,
                 DrawdownFromPeakPercent: drawdownPercent));
+            previous = equity;
         }
 
         return new EquityCurveSummary(
             RunId: run.RunId,
-            InitialEquity: snapshots[0].TotalEquity,
-            FinalEquity: snapshots[^1].TotalEquity,
+            InitialEquity: initial,
+            FinalEquity: series[^1].Equity,
             MaxDrawdown: metrics.MaxDrawdown,
             MaxDrawdownPercent: metrics.MaxDrawdownPercent,
             MaxDrawdownRecoveryDays: metrics.MaxDrawdownRecoveryDays,
@@ -1445,8 +1688,8 @@ public sealed class StrategyRunReadService
     }
 
     /// <summary>
-    /// Returns all executed fills for the given run, ordered by fill time.
-    /// Returns <c>null</c> when the run does not exist.
+    /// Returns the retained fill detail or totals for the run, ordered by fill time.
+    /// Returns <c>null</c> when the run or its fill evidence is unavailable.
     /// </summary>
     public Task<RunFillSummary?> GetFillsAsync(string runId, CancellationToken ct = default) =>
         GetFillsCoreAsync(runId, scope: null, ct);
@@ -1466,7 +1709,7 @@ public sealed class StrategyRunReadService
         CancellationToken ct)
     {
         var run = await GetRunForScopeAsync(runId, scope, ct).ConfigureAwait(false);
-        if (run is null)
+        if (run is null || run.HasSummaryOnlyResult || (run.ObservedFillCount is null && run.RetainedFillCount == 0))
         {
             return null;
         }
@@ -1485,12 +1728,22 @@ public sealed class StrategyRunReadService
                 AccountId: fill.AccountId))
             .ToArray();
 
+        // Research runs are size-bounded before storage: the fill rows are dropped and the true
+        // count lives in OutputMetadata. Report that count and the run-level commission total
+        // instead of summing the empty row list, and flag that the rows are not available.
+        var retainedFillCount = run.RetainedFillCount;
+        var fillRowsRetained = run.ObservedFillCount == entries.Length;
+
         return new RunFillSummary(
             RunId: run.RunId,
             Mode: MapMode(run.RunType),
-            TotalFills: entries.Length,
-            TotalCommissions: entries.Sum(static entry => entry.Commission),
-            Fills: entries);
+            TotalFills: fillRowsRetained ? entries.Length : retainedFillCount,
+            TotalCommissions: fillRowsRetained
+                ? entries.Sum(static entry => entry.Commission)
+                : run.Metrics?.Metrics?.TotalCommissions ?? 0m,
+            Fills: entries,
+            FillRowsRetained: fillRowsRetained,
+            RetainedFillCount: retainedFillCount);
     }
 
     /// <summary>
@@ -1521,7 +1774,7 @@ public sealed class StrategyRunReadService
         }
 
         var attribution = run.Metrics?.Metrics.SymbolAttribution;
-        if (attribution is null)
+        if (attribution is null || run.HasSummaryOnlyResult)
         {
             return null;
         }

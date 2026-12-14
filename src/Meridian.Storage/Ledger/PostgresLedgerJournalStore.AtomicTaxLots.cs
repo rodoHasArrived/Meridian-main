@@ -51,212 +51,247 @@ public sealed partial class PostgresLedgerJournalStore
     {
         RequireWriteTenant();
         command = NormalizeAndValidateAtomicTaxLotCommand(command);
+        ValidateAutomaticLotScope(command);
 
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var transaction = await connection
-            .BeginTransactionAsync(IsolationLevel.Serializable, ct)
-            .ConfigureAwait(false);
-
-        // Take this table lock before the first MVCC read so a preceding deferral writer is
-        // visible in this serializable snapshot. Replay still precedes carry validation below.
-        if (command.MutationKind == AtomicTaxLotMutationKind.CorporateAction)
-            await LockSuccessorCarryBoundaryAsync(connection, transaction, forSuccessorPosting: true, ct).ConfigureAwait(false);
-
-        await EnsureBookWriteAuthorityAsync(connection, transaction, command.LedgerBookId, ct).ConfigureAwait(false);
-        await EnsureTenantRowAsync(connection, transaction, "accounting_periods", "period_id",
-            command.Journal.PeriodId, false, ct).ConfigureAwait(false);
-
-        await AcquireAtomicTaxLotIdentityLocksAsync(connection, transaction, command, ct)
-            .ConfigureAwait(false);
-
-        var collisions = await LoadAtomicTaxLotBatchCollisionsAsync(connection, transaction, command, ct)
-            .ConfigureAwait(false);
-        if (collisions.Count > 0)
+        await EnsureTenantRowAsync(connection, null, "accounting_periods", "period_id", command.Journal.PeriodId, false, ct,
+            retainLock: false).ConfigureAwait(false);
+        var observedPeriod = await LoadPeriodAsync(connection, null, command.Journal.PeriodId, forUpdate: false,
+            callerTenantId: _tenantScope.IsFailClosed ? ResolveCallerTenant() : null, ct: ct).ConfigureAwait(false)
+            ?? throw new LedgerValidationException("The atomic posting period does not exist.");
+        if (observedPeriod.LedgerBookId != command.LedgerBookId)
+            throw new LedgerValidationException("Atomic tax-lot posting ledger book does not match the retained accounting period.");
+        IAsyncDisposable? entitlement = null;
+        try
         {
-            if (collisions.Count != 1 || !IsExactBatchIdentity(collisions[0], command) ||
-                !string.Equals(
-                    collisions[0].CanonicalFingerprint,
-                    command.CanonicalFingerprint,
-                    StringComparison.Ordinal))
+            await using var transaction = await connection
+                .BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                .ConfigureAwait(false);
+
+            await LockCouponHistoryBoundaryAsync(connection, transaction, NeedsCouponHistoryBoundary(command.Journal), ct).ConfigureAwait(false);
+            // Take this table lock before the first MVCC read so a preceding deferral writer is
+            // visible in this serializable snapshot. Replay still precedes carry validation below.
+            if (command.MutationKind == AtomicTaxLotMutationKind.CorporateAction)
+                await LockSuccessorCarryBoundaryAsync(connection, transaction, forSuccessorPosting: true, ct).ConfigureAwait(false);
+
+            // Both table gates are snapshot-neutral and precede dividend authority everywhere.
+            // Only now may the advisory SELECT establish a snapshot containing prior writers.
+            entitlement = await CashDividendEntitlementLock.AcquireSessionSharedAsync(connection, observedPeriod.LedgerBookId!.Value, ct).ConfigureAwait(false);
+            await EnsureBookWriteAuthorityAsync(connection, transaction, command.LedgerBookId, ct).ConfigureAwait(false);
+            await EnsureTenantRowAsync(connection, transaction, "accounting_periods", "period_id",
+                command.Journal.PeriodId, false, ct).ConfigureAwait(false);
+
+            await AcquireAtomicTaxLotIdentityLocksAsync(connection, transaction, command, ct)
+                .ConfigureAwait(false);
+
+            var collisions = await LoadAtomicTaxLotBatchCollisionsAsync(connection, transaction, command, ct)
+                .ConfigureAwait(false);
+            if (collisions.Count > 0)
             {
-                throw new LedgerValidationException(
-                    "Atomic tax-lot posting identity collision: the retained batch does not match the complete canonical fingerprint.");
+                if (collisions.Count != 1 || !IsExactBatchIdentity(collisions[0], command) ||
+                    !string.Equals(
+                        collisions[0].CanonicalFingerprint,
+                        command.CanonicalFingerprint,
+                        StringComparison.Ordinal))
+                {
+                    throw new LedgerValidationException(
+                        "Atomic tax-lot posting identity collision: the retained batch does not match the complete canonical fingerprint.");
+                }
+
+                _ = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+                var replay = await LoadAtomicTaxLotResultAsync(
+                        connection,
+                        transaction,
+                        collisions[0].MutationBatchId,
+                        isExactReplay: true,
+                        ct)
+                    .ConfigureAwait(false);
+                await transaction.CommitAsync(ct).ConfigureAwait(false);
+                return replay;
             }
 
-            _ = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
-            var replay = await LoadAtomicTaxLotResultAsync(
+            await using var postingAuthority = await AcquirePostingAuthorityAsync(connection, transaction, [command.Journal], ct).ConfigureAwait(false);
+
+            // Historical receipts may predate canonical acquisition facts. Exact replay above must
+            // retain that shape, but a new lot cannot create another legacy-backfill exception.
+            if (command.Direction == OpenLotDirection.Short
+                && command.MutationKind is not (AtomicTaxLotMutationKind.Acquisition or AtomicTaxLotMutationKind.Disposal
+                    or AtomicTaxLotMutationKind.AccountRekey))
+                throw new LedgerValidationException("Short lots currently support governed opening and cover only.");
+            if (command.MutationKind == AtomicTaxLotMutationKind.Acquisition && command.AcquisitionLot!.Acquisition is null)
+                throw new LedgerValidationException("New atomic acquisitions require complete canonical acquisition facts.");
+            if (command.MutationKind == AtomicTaxLotMutationKind.Acquisition
+                && !OpenLotCarryingAccounts.Matches(command.AcquisitionLot!.Account, command.Direction))
+                throw new LedgerValidationException("New long-lot acquisitions require an asset carrying account; short opening requires a liability carrying account.");
+
+            // Unversioned instructions preserve historical receipt fingerprints and calculations,
+            // but only an existing exact receipt may use them. New writes require a fresh preview.
+            if (command.MutationKind == AtomicTaxLotMutationKind.Amortization
+                && !OpenLotAmortization.IsCurrentVersion(command.Amortization!.CalculationVersion))
+                throw new LedgerValidationException("New amortization postings require a fresh preview using the current calculation version.");
+
+            // Tenant-scoped writes already hold the book. Keep compatibility writes in the same
+            // book-before-reference order as backfill, without adding a gate to exact replay above.
+            if (!_tenantScope.IsFailClosed)
+                _ = await LoadLedgerBookAsync(connection, transaction, command.LedgerBookId, ct).ConfigureAwait(false);
+
+            var period = await LoadPeriodAsync(
                     connection,
                     transaction,
-                    collisions[0].MutationBatchId,
-                    isExactReplay: true,
+                    command.Journal.PeriodId,
+                    forUpdate: true,
+                    callerTenantId: _tenantScope.IsFailClosed ? ResolveCallerTenant() : null,
+                    ct: ct)
+                .ConfigureAwait(false);
+            if (period is null)
+            {
+                throw new LedgerValidationException(
+                    $"Ledger period '{command.Journal.PeriodId}' was not found for atomic tax-lot posting.");
+            }
+
+            if (period.LedgerBookId != command.LedgerBookId)
+            {
+                throw new LedgerValidationException(
+                    "Atomic tax-lot posting ledger book does not match the retained accounting period.");
+            }
+
+            if (period.Version != command.ExpectedPeriodVersion)
+            {
+                throw new LedgerValidationException(
+                    $"Accounting period version {period.Version} does not match atomic tax-lot expected version {command.ExpectedPeriodVersion}.");
+            }
+
+            await ValidateCorrectionBatchAsync(connection, transaction, command, ct).ConfigureAwait(false);
+            await LockAcquisitionDisposalAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
+            AverageCostReliefPlan? averageCostPlan = null;
+            if (command.MutationKind == AtomicTaxLotMutationKind.Disposal)
+            {
+                averageCostPlan = await ValidateAuthoritativeDisposalPolicyAsync(connection, transaction, command, ct)
+                    .ConfigureAwait(false);
+            }
+
+            // This is the existing governed journal append path, deliberately using the same connection
+            // and transaction as the lot CAS and append-only mutation evidence below.
+            LedgerTaxLotRecord? amortizationLot = null;
+            if (command.MutationKind == AtomicTaxLotMutationKind.Amortization)
+                amortizationLot = await LockAmortizationAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
+            LedgerTaxLotRecord? corporateActionLot = null;
+            if (command.MutationKind == AtomicTaxLotMutationKind.CorporateAction)
+                corporateActionLot = await LockCorporateActionAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
+            LedgerTaxLotRecord? capitalReturnLot = null;
+            if (command.MutationKind == AtomicTaxLotMutationKind.CapitalReturn)
+                capitalReturnLot = await LockCapitalReturnAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
+            IReadOnlyList<LedgerTaxLotRecord>? factorPaydownLots = null;
+            if (command.MutationKind == AtomicTaxLotMutationKind.FactorPaydown)
+                factorPaydownLots = await LockFactorPaydownAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
+            IReadOnlyList<LedgerTaxLotRecord>? rekeyLots = null;
+            if (command.MutationKind == AtomicTaxLotMutationKind.AccountRekey)
+                rekeyLots = await LockAccountRekeyAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
+            // LockAmortizationAuthorityAsync has already checked the immutable original receipt,
+            // exact inverse lines and current reference hash before this private exception is set.
+            await AppendJournalWithinTransactionAsync(connection, transaction, command.Journal, ct,
+                verifiedAmortizationReversal: amortizationLot is not null && command.Amortization!.Reversal is not null)
+                .ConfigureAwait(false);
+
+            var recordedAt = DateTimeOffset.UtcNow;
+            await InsertAtomicTaxLotBatchAsync(connection, transaction, command, recordedAt, ct)
+                .ConfigureAwait(false);
+
+            if (command.MutationKind == AtomicTaxLotMutationKind.Acquisition)
+            {
+                var mutation = await ApplyAcquisitionAsync(connection, transaction, command, recordedAt, ct)
+                    .ConfigureAwait(false);
+                ValidateAtomicJournalLotEconomics(command, [mutation]);
+                await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
+            }
+            else if (command.MutationKind == AtomicTaxLotMutationKind.Amortization)
+            {
+                var mutation = await ApplyAmortizationAsync(connection, transaction, command, amortizationLot!, recordedAt, ct)
+                    .ConfigureAwait(false);
+                ValidateAtomicJournalLotEconomics(command, [mutation]);
+                await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
+            }
+            else if (command.MutationKind == AtomicTaxLotMutationKind.CapitalReturn)
+            {
+                var mutation = await ApplyCapitalReturnAsync(connection, transaction, command, capitalReturnLot!, recordedAt, ct)
+                    .ConfigureAwait(false);
+                await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
+            }
+            else if (command.MutationKind == AtomicTaxLotMutationKind.FactorPaydown)
+            {
+                var mutations = await ApplyFactorPaydownAsync(connection, transaction, command, factorPaydownLots!, recordedAt, ct)
+                    .ConfigureAwait(false);
+                ValidateAtomicJournalLotEconomics(command, mutations);
+                foreach (var mutation in mutations)
+                    await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
+            }
+            else if (command.MutationKind == AtomicTaxLotMutationKind.CorporateAction)
+            {
+                var mutations = await ApplyCorporateActionAsync(connection, transaction, command, corporateActionLot!, recordedAt, ct)
+                    .ConfigureAwait(false);
+                foreach (var mutation in mutations)
+                    await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
+            }
+            else if (command.MutationKind == AtomicTaxLotMutationKind.AccountRekey)
+            {
+                var mutations = await ApplyAccountRekeyAsync(connection, transaction, command, rekeyLots!, recordedAt, ct)
+                    .ConfigureAwait(false);
+                foreach (var mutation in mutations)
+                    await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                var mutations = new List<LedgerTaxLotMutationRecord>(command.DisposalSelections!.Count);
+                foreach (var selection in command.DisposalSelections!)
+                {
+                    var mutation = await ApplyDisposalAsync(
+                            connection,
+                            transaction,
+                            command,
+                            selection,
+                            recordedAt,
+                            averageCostPlan,
+                            ct)
+                        .ConfigureAwait(false);
+                    mutations.Add(mutation);
+                }
+
+                ValidateAtomicJournalLotEconomics(command, mutations);
+                ValidateDisposalProceedsAllocation(command, mutations);
+                if (averageCostPlan is not null)
+                {
+                    mutations.AddRange(await RestateAverageCostSurvivorsAsync(
+                            connection,
+                            transaction,
+                            command,
+                            averageCostPlan,
+                            recordedAt,
+                            ct)
+                        .ConfigureAwait(false));
+                }
+
+                foreach (var mutation in mutations)
+                {
+                    await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
+                }
+            }
+
+            var result = await LoadAtomicTaxLotResultAsync(
+                    connection,
+                    transaction,
+                    command.MutationBatchId,
+                    isExactReplay: false,
                     ct)
                 .ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
-            return replay;
+            return result;
         }
-
-        // Historical receipts may predate canonical acquisition facts. Exact replay above must
-        // retain that shape, but a new lot cannot create another legacy-backfill exception.
-        if (command.Direction == OpenLotDirection.Short
-            && command.MutationKind is not (AtomicTaxLotMutationKind.Acquisition or AtomicTaxLotMutationKind.Disposal))
-            throw new LedgerValidationException("Short lots currently support governed opening and cover only.");
-        if (command.MutationKind == AtomicTaxLotMutationKind.Acquisition && command.AcquisitionLot!.Acquisition is null)
-            throw new LedgerValidationException("New atomic acquisitions require complete canonical acquisition facts.");
-        if (command.MutationKind == AtomicTaxLotMutationKind.Acquisition
-            && !OpenLotCarryingAccounts.Matches(command.AcquisitionLot!.Account, command.Direction))
-            throw new LedgerValidationException("New long-lot acquisitions require an asset carrying account; short opening requires a liability carrying account.");
-
-        // Unversioned instructions preserve historical receipt fingerprints and calculations,
-        // but only an existing exact receipt may use them. New writes require a fresh preview.
-        if (command.MutationKind == AtomicTaxLotMutationKind.Amortization
-            && !OpenLotAmortization.IsCurrentVersion(command.Amortization!.CalculationVersion))
-            throw new LedgerValidationException("New amortization postings require a fresh preview using the current calculation version.");
-
-        // Tenant-scoped writes already hold the book. Keep compatibility writes in the same
-        // book-before-reference order as backfill, without adding a gate to exact replay above.
-        if (!_tenantScope.IsFailClosed)
-            _ = await LoadLedgerBookAsync(connection, transaction, command.LedgerBookId, ct).ConfigureAwait(false);
-
-        var period = await LoadPeriodAsync(
-                connection,
-                transaction,
-                command.Journal.PeriodId,
-                forUpdate: true,
-                callerTenantId: _tenantScope.IsFailClosed ? ResolveCallerTenant() : null,
-                ct: ct)
-            .ConfigureAwait(false);
-        if (period is null)
+        finally
         {
-            throw new LedgerValidationException(
-                $"Ledger period '{command.Journal.PeriodId}' was not found for atomic tax-lot posting.");
+            // The transaction is disposed/rolled back before releasing its session authority.
+            if (entitlement is not null)
+                await entitlement.DisposeAsync().ConfigureAwait(false);
         }
-
-        if (period.LedgerBookId != command.LedgerBookId)
-        {
-            throw new LedgerValidationException(
-                "Atomic tax-lot posting ledger book does not match the retained accounting period.");
-        }
-
-        if (period.Version != command.ExpectedPeriodVersion)
-        {
-            throw new LedgerValidationException(
-                $"Accounting period version {period.Version} does not match atomic tax-lot expected version {command.ExpectedPeriodVersion}.");
-        }
-
-        await ValidateCorrectionBatchAsync(connection, transaction, command, ct).ConfigureAwait(false);
-        await LockAcquisitionDisposalAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
-        AverageCostReliefPlan? averageCostPlan = null;
-        if (command.MutationKind == AtomicTaxLotMutationKind.Disposal)
-        {
-            averageCostPlan = await ValidateAuthoritativeDisposalPolicyAsync(connection, transaction, command, ct)
-                .ConfigureAwait(false);
-        }
-
-        // This is the existing governed journal append path, deliberately using the same connection
-        // and transaction as the lot CAS and append-only mutation evidence below.
-        LedgerTaxLotRecord? amortizationLot = null;
-        if (command.MutationKind == AtomicTaxLotMutationKind.Amortization)
-            amortizationLot = await LockAmortizationAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
-        LedgerTaxLotRecord? corporateActionLot = null;
-        if (command.MutationKind == AtomicTaxLotMutationKind.CorporateAction)
-            corporateActionLot = await LockCorporateActionAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
-        LedgerTaxLotRecord? capitalReturnLot = null;
-        if (command.MutationKind == AtomicTaxLotMutationKind.CapitalReturn)
-            capitalReturnLot = await LockCapitalReturnAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
-        IReadOnlyList<LedgerTaxLotRecord>? factorPaydownLots = null;
-        if (command.MutationKind == AtomicTaxLotMutationKind.FactorPaydown)
-            factorPaydownLots = await LockFactorPaydownAuthorityAsync(connection, transaction, command, ct).ConfigureAwait(false);
-        // LockAmortizationAuthorityAsync has already checked the immutable original receipt,
-        // exact inverse lines and current reference hash before this private exception is set.
-        await AppendJournalWithinTransactionAsync(connection, transaction, command.Journal, ct,
-            verifiedAmortizationReversal: amortizationLot is not null && command.Amortization!.Reversal is not null)
-            .ConfigureAwait(false);
-
-        var recordedAt = DateTimeOffset.UtcNow;
-        await InsertAtomicTaxLotBatchAsync(connection, transaction, command, recordedAt, ct)
-            .ConfigureAwait(false);
-
-        if (command.MutationKind == AtomicTaxLotMutationKind.Acquisition)
-        {
-            var mutation = await ApplyAcquisitionAsync(connection, transaction, command, recordedAt, ct)
-                .ConfigureAwait(false);
-            ValidateAtomicJournalLotEconomics(command, [mutation]);
-            await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
-        }
-        else if (command.MutationKind == AtomicTaxLotMutationKind.Amortization)
-        {
-            var mutation = await ApplyAmortizationAsync(connection, transaction, command, amortizationLot!, recordedAt, ct)
-                .ConfigureAwait(false);
-            ValidateAtomicJournalLotEconomics(command, [mutation]);
-            await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
-        }
-        else if (command.MutationKind == AtomicTaxLotMutationKind.CapitalReturn)
-        {
-            var mutation = await ApplyCapitalReturnAsync(connection, transaction, command, capitalReturnLot!, recordedAt, ct)
-                .ConfigureAwait(false);
-            await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
-        }
-        else if (command.MutationKind == AtomicTaxLotMutationKind.FactorPaydown)
-        {
-            var mutations = await ApplyFactorPaydownAsync(connection, transaction, command, factorPaydownLots!, recordedAt, ct)
-                .ConfigureAwait(false);
-            ValidateAtomicJournalLotEconomics(command, mutations);
-            foreach (var mutation in mutations)
-                await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
-        }
-        else if (command.MutationKind == AtomicTaxLotMutationKind.CorporateAction)
-        {
-            var mutations = await ApplyCorporateActionAsync(connection, transaction, command, corporateActionLot!, recordedAt, ct)
-                .ConfigureAwait(false);
-            foreach (var mutation in mutations)
-                await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
-        }
-        else
-        {
-            var mutations = new List<LedgerTaxLotMutationRecord>(command.DisposalSelections!.Count);
-            foreach (var selection in command.DisposalSelections!)
-            {
-                var mutation = await ApplyDisposalAsync(
-                        connection,
-                        transaction,
-                        command,
-                        selection,
-                        recordedAt,
-                        averageCostPlan,
-                        ct)
-                    .ConfigureAwait(false);
-                mutations.Add(mutation);
-            }
-
-            ValidateAtomicJournalLotEconomics(command, mutations);
-            ValidateDisposalProceedsAllocation(command, mutations);
-            if (averageCostPlan is not null)
-            {
-                mutations.AddRange(await RestateAverageCostSurvivorsAsync(
-                        connection,
-                        transaction,
-                        command,
-                        averageCostPlan,
-                        recordedAt,
-                        ct)
-                    .ConfigureAwait(false));
-            }
-
-            foreach (var mutation in mutations)
-            {
-                await InsertTaxLotMutationAsync(connection, transaction, mutation, ct).ConfigureAwait(false);
-            }
-        }
-
-        var result = await LoadAtomicTaxLotResultAsync(
-                connection,
-                transaction,
-                command.MutationBatchId,
-                isExactReplay: false,
-                ct)
-            .ConfigureAwait(false);
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
-        return result;
     }
 
     private AtomicTaxLotJournalCommand NormalizeAndValidateAtomicTaxLotCommand(
@@ -443,6 +478,10 @@ public sealed partial class PostgresLedgerJournalStore
         {
             ValidateAtomicFactorPaydown(normalizedCommand);
         }
+        else if (command.MutationKind == AtomicTaxLotMutationKind.AccountRekey)
+        {
+            LedgerAccountRekeyRules.Validate(normalizedCommand);
+        }
         else
         {
             throw new LedgerValidationException(
@@ -457,6 +496,10 @@ public sealed partial class PostgresLedgerJournalStore
             throw new LedgerValidationException("Only capital-return batches may retain capital-return inputs.");
         if (command.MutationKind != AtomicTaxLotMutationKind.FactorPaydown && command.FactorPaydown is not null)
             throw new LedgerValidationException("Only factor-paydown batches may retain factor-paydown inputs.");
+        if (command.MutationKind != AtomicTaxLotMutationKind.AccountRekey
+            && (command.AccountRekey is not null
+                || normalizedJournal.Entry.Metadata.Tags?.ContainsKey(LedgerAccountRekeyRules.JournalTag) == true))
+            throw new LedgerValidationException("Only account re-key batches may retain re-key inputs or tag a re-key journal.");
         return normalizedCommand with
         {
             DisposalSelections = disposalSelections
@@ -685,7 +728,8 @@ public sealed partial class PostgresLedgerJournalStore
                    book_position_id,
                    corporate_action_instruction::text,
                    capital_return_instruction::text,
-                   factor_paydown_instruction::text
+                   factor_paydown_instruction::text,
+                   account_rekey_instruction::text
             from {Qualified("atomic_tax_lot_posting_batches")}
             where mutation_batch_id = @mutation_batch_id
                or journal_entry_id = @journal_entry_id
@@ -892,7 +936,8 @@ public sealed partial class PostgresLedgerJournalStore
                    par_basis,
                    acquisition_terms,
                    basis_adjustment,
-                   current_factor
+                   current_factor,
+                   account_security_id
             from {Qualified("tax_lots")}
             where ledger_book_id = @ledger_book_id
               and tax_lot_record_id = any(@tax_lot_record_ids)
@@ -939,12 +984,13 @@ public sealed partial class PostgresLedgerJournalStore
                    wash_sale_enabled,
                    wash_sale_window_days,
                    wash_sale_scope,
-                   wash_sale_effective_date
+                   wash_sale_effective_date,
+                   account_security_id
             from {Qualified("tax_lot_policies")}
             where ledger_book_id = @ledger_book_id
               and account_name = @account_name
               and account_type = @account_type
-              and symbol is not distinct from @symbol
+              and {AccountInstrumentMatch()}
               and lower(financial_account_id) is not distinct from lower(@financial_account_id)
               and effective_date <= @effective_date
             order by effective_date desc, updated_at desc, policy_id desc, policy_record_id desc
@@ -1001,7 +1047,8 @@ public sealed partial class PostgresLedgerJournalStore
                    par_basis,
                    acquisition_terms,
                    basis_adjustment,
-                   current_factor
+                   current_factor,
+                   account_security_id
             from {Qualified("tax_lots")}
             where ledger_book_id = @ledger_book_id
               and account_name = @account_name
@@ -1073,7 +1120,8 @@ public sealed partial class PostgresLedgerJournalStore
                 disposal_sale_price,
                 corporate_action_instruction,
                 capital_return_instruction,
-                factor_paydown_instruction)
+                factor_paydown_instruction,
+                account_rekey_instruction)
             values (
                 @mutation_batch_id,
                 @ledger_book_id,
@@ -1095,7 +1143,8 @@ public sealed partial class PostgresLedgerJournalStore
                 @disposal_sale_price,
                 @corporate_action_instruction,
                 @capital_return_instruction,
-                @factor_paydown_instruction);
+                @factor_paydown_instruction,
+                @account_rekey_instruction);
             """;
         AddAtomicBatchIdentityParameters(insert, command);
         insert.Parameters.AddWithValue("period_id", command.Journal.PeriodId);
@@ -1123,6 +1172,8 @@ public sealed partial class PostgresLedgerJournalStore
             ? DBNull.Value : JsonSerializer.Serialize(command.CapitalReturn, JsonOptions);
         insert.Parameters.Add("factor_paydown_instruction", NpgsqlDbType.Jsonb).Value = command.FactorPaydown is null
             ? DBNull.Value : JsonSerializer.Serialize(command.FactorPaydown, JsonOptions);
+        insert.Parameters.Add("account_rekey_instruction", NpgsqlDbType.Jsonb).Value = command.AccountRekey is null
+            ? DBNull.Value : JsonSerializer.Serialize(command.AccountRekey, JsonOptions);
         await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -1177,7 +1228,8 @@ public sealed partial class PostgresLedgerJournalStore
                 par_basis,
                 acquisition_terms,
                 basis_adjustment,
-                current_factor)
+                current_factor,
+                account_security_id)
             values (
                 @tax_lot_record_id,
                 @ledger_book_id,
@@ -1205,7 +1257,8 @@ public sealed partial class PostgresLedgerJournalStore
                 @par_basis,
                 @acquisition_terms,
                 @basis_adjustment,
-                @current_factor)
+                @current_factor,
+                @account_security_id)
             returning tax_lot_record_id,
                       ledger_book_id,
                       account_name,
@@ -1232,7 +1285,8 @@ public sealed partial class PostgresLedgerJournalStore
                       par_basis,
                       acquisition_terms,
                       basis_adjustment,
-                      current_factor;
+                      current_factor,
+                      account_security_id;
             """;
         AddAtomicTaxLotParameters(insert, acquired);
         AddBasisAdjustmentParameter(insert, acquired.BasisAdjustment);
@@ -1324,7 +1378,8 @@ public sealed partial class PostgresLedgerJournalStore
                       par_basis,
                       acquisition_terms,
                       basis_adjustment,
-                      current_factor;
+                      current_factor,
+                      account_security_id;
             """;
         update.Parameters.AddWithValue("tax_lot_record_id", selection.TaxLotRecordId);
         update.Parameters.AddWithValue("ledger_book_id", command.LedgerBookId);
@@ -1623,7 +1678,8 @@ public sealed partial class PostgresLedgerJournalStore
                    par_basis,
                    acquisition_terms,
                    basis_adjustment,
-                   current_factor
+                   current_factor,
+                   account_security_id
             from {Qualified("tax_lots")}
             where tax_lot_record_id = @tax_lot_record_id
               and ledger_book_id = @ledger_book_id
@@ -1682,7 +1738,8 @@ public sealed partial class PostgresLedgerJournalStore
             batch.PolicyRevision,
             batch.CorporateAction,
             batch.CapitalReturn,
-            batch.FactorPaydown);
+            batch.FactorPaydown,
+            batch.AccountRekey);
     }
 
     private async Task<StoredAtomicTaxLotBatch?> LoadAtomicTaxLotBatchAsync(
@@ -1713,7 +1770,8 @@ public sealed partial class PostgresLedgerJournalStore
                    book_position_id,
                    corporate_action_instruction::text,
                    capital_return_instruction::text,
-                   factor_paydown_instruction::text
+                   factor_paydown_instruction::text,
+                   account_rekey_instruction::text
             from {Qualified("atomic_tax_lot_posting_batches")}
             where mutation_batch_id = @mutation_batch_id;
             """;
@@ -1837,7 +1895,8 @@ public sealed partial class PostgresLedgerJournalStore
             reader.GetGuid(15),
             reader.IsDBNull(16) ? null : JsonSerializer.Deserialize<OpenLotSuccessorInstructionDto>(reader.GetString(16), JsonOptions),
             reader.IsDBNull(17) ? null : JsonSerializer.Deserialize<OpenLotCapitalReturnInstructionDto>(reader.GetString(17), JsonOptions),
-            reader.IsDBNull(18) ? null : JsonSerializer.Deserialize<OpenLotFactorPaydownInstructionDto>(reader.GetString(18), JsonOptions));
+            reader.IsDBNull(18) ? null : JsonSerializer.Deserialize<OpenLotFactorPaydownInstructionDto>(reader.GetString(18), JsonOptions),
+            reader.IsDBNull(19) ? null : JsonSerializer.Deserialize<LedgerAccountRekeyInstruction>(reader.GetString(19), JsonOptions));
 
     private static void AddAtomicBatchIdentityParameters(
         NpgsqlCommand databaseCommand,
@@ -1886,59 +1945,6 @@ public sealed partial class PostgresLedgerJournalStore
         databaseCommand.Parameters.AddWithValue("current_factor", (object?)lot.CurrentFactor ?? DBNull.Value);
     }
 
-    private static (Guid SecurityId, Guid BookPositionId) ResolveAtomicAssetScope(
-        LedgerJournalEntryWrite journal)
-    {
-        if (journal.Entry.Metadata.SecurityId is not { } securityId || securityId == Guid.Empty)
-        {
-            throw new LedgerValidationException(
-                "Atomic tax-lot journal metadata requires a non-empty Security Master identity.");
-        }
-
-        if (journal.PostingCommand?.LotCorporateAction is { } corporateAction)
-        {
-            var source = corporateAction.ExpectedLot;
-            var allowed = corporateAction.Successors.Select(target => (target.Lot.SecurityId, target.Lot.BookPositionId))
-                .Append((source.SecurityId, source.BookPositionId)).ToHashSet();
-            if (source.SecurityId != securityId || source.BookPositionId == Guid.Empty
-                || journal.Entry.Lines.Any(line => !allowed.Contains((line.Dimensions?.InstrumentId ?? Guid.Empty,
-                    line.Dimensions?.PositionId ?? Guid.Empty))))
-                throw new LedgerValidationException("Corporate-action journal lines must identify the reviewed predecessor and successors exactly.");
-            return (source.SecurityId, source.BookPositionId);
-        }
-
-        var lineScopes = journal.Entry.Lines
-            .Select(static line => (
-                SecurityId: line.Dimensions?.InstrumentId ?? Guid.Empty,
-                BookPositionId: line.Dimensions?.PositionId ?? Guid.Empty))
-            .Distinct()
-            .ToArray();
-        if (lineScopes.Length != 1 ||
-            lineScopes[0].SecurityId != securityId ||
-            lineScopes[0].BookPositionId == Guid.Empty)
-        {
-            throw new LedgerValidationException(
-                "Every atomic tax-lot journal line must carry the same Security Master and book-position identities as the journal metadata.");
-        }
-
-        return lineScopes[0];
-    }
-
-    private static string ResolveAtomicFunctionalCurrency(LedgerJournalEntryWrite journal)
-    {
-        var currencies = journal.Entry.Lines
-            .Select(static line => line.Currency?.FunctionalCurrency)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (currencies.Length != 1 || string.IsNullOrWhiteSpace(currencies[0]))
-        {
-            throw new LedgerValidationException(
-                "Every atomic tax-lot journal line must retain one exact functional currency.");
-        }
-
-        return currencies[0]!.Trim().ToUpperInvariant();
-    }
-
     private static string SerializeRetainedEvidence(IReadOnlyList<RetainedEvidenceIdentityDto> evidence)
         => JsonSerializer.Serialize(evidence, JsonOptions);
 
@@ -1969,5 +1975,6 @@ public sealed partial class PostgresLedgerJournalStore
         Guid BookPositionId,
         OpenLotSuccessorInstructionDto? CorporateAction,
         OpenLotCapitalReturnInstructionDto? CapitalReturn,
-        OpenLotFactorPaydownInstructionDto? FactorPaydown);
+        OpenLotFactorPaydownInstructionDto? FactorPaydown,
+        LedgerAccountRekeyInstruction? AccountRekey);
 }

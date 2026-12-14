@@ -3,7 +3,7 @@ using Meridian.Execution;
 using Meridian.Execution.Sdk;
 using Meridian.Risk.Rules;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Risk;
 
@@ -17,7 +17,7 @@ public sealed class DrawdownCircuitBreakerTests
         decimal initialCapital = DefaultInitialCapital,
         decimal maxDrawdownPercent = DefaultMaxDrawdownPercent)
     {
-        positionTracker ??= new Mock<IPositionTracker>().Object;
+        positionTracker ??= Substitute.For<IPositionTracker>();
         return new DrawdownCircuitBreaker(
             positionTracker,
             initialCapital,
@@ -57,7 +57,7 @@ public sealed class DrawdownCircuitBreakerTests
     public void Constructor_WithNullLogger_ThrowsArgumentNullException()
     {
         var act = () => new DrawdownCircuitBreaker(
-            new Mock<IPositionTracker>().Object,
+            Substitute.For<IPositionTracker>(),
             DefaultInitialCapital,
             DefaultMaxDrawdownPercent,
             null!);
@@ -69,9 +69,9 @@ public sealed class DrawdownCircuitBreakerTests
     public async Task EvaluateAsync_WhenDrawdownBelowThreshold_ReturnsApproved()
     {
         // 2% drawdown vs 10% threshold → approve
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPortfolioValue()).Returns(98_000m);
-        var sut = CreateSut(tracker.Object, initialCapital: 100_000m, maxDrawdownPercent: 10m);
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPortfolioValue().Returns(98_000m);
+        var sut = CreateSut(tracker, initialCapital: 100_000m, maxDrawdownPercent: 10m);
 
         var result = await sut.EvaluateAsync(CreateOrder());
 
@@ -82,9 +82,9 @@ public sealed class DrawdownCircuitBreakerTests
     public async Task EvaluateAsync_WhenDrawdownExceedsThreshold_ReturnsRejected()
     {
         // 15% drawdown vs 10% threshold → reject
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPortfolioValue()).Returns(85_000m);
-        var sut = CreateSut(tracker.Object, initialCapital: 100_000m, maxDrawdownPercent: 10m);
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPortfolioValue().Returns(85_000m);
+        var sut = CreateSut(tracker, initialCapital: 100_000m, maxDrawdownPercent: 10m);
 
         var result = await sut.EvaluateAsync(CreateOrder());
 
@@ -96,9 +96,9 @@ public sealed class DrawdownCircuitBreakerTests
     public async Task EvaluateAsync_WhenDrawdownEqualsThreshold_ReturnsRejected()
     {
         // Exactly 10% drawdown vs 10% threshold — boundary condition, >= triggers rejection
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPortfolioValue()).Returns(90_000m);
-        var sut = CreateSut(tracker.Object, initialCapital: 100_000m, maxDrawdownPercent: 10m);
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPortfolioValue().Returns(90_000m);
+        var sut = CreateSut(tracker, initialCapital: 100_000m, maxDrawdownPercent: 10m);
 
         var result = await sut.EvaluateAsync(CreateOrder());
 
@@ -109,9 +109,9 @@ public sealed class DrawdownCircuitBreakerTests
     public async Task EvaluateAsync_WhenPortfolioAboveInitialCapital_ReturnsApproved()
     {
         // Negative drawdown (portfolio gained value) → approve
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPortfolioValue()).Returns(115_000m);
-        var sut = CreateSut(tracker.Object, initialCapital: 100_000m, maxDrawdownPercent: 10m);
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPortfolioValue().Returns(115_000m);
+        var sut = CreateSut(tracker, initialCapital: 100_000m, maxDrawdownPercent: 10m);
 
         var result = await sut.EvaluateAsync(CreateOrder());
 
@@ -119,28 +119,30 @@ public sealed class DrawdownCircuitBreakerTests
     }
 
     [Fact]
-    public async Task EvaluateAsync_WhenInitialCapitalIsZero_ReturnsApproved()
+    public async Task EvaluateAsync_WhenInitialCapitalIsZero_RejectsInsteadOfSwitchingItselfOff()
     {
-        // F# rule short-circuits when initialCapital == 0 to avoid division by zero
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPortfolioValue()).Returns(0m);
-        var sut = CreateSut(tracker.Object, initialCapital: 0m, maxDrawdownPercent: 10m);
+        // A configured threshold with no positive baseline cannot be measured. Approving would
+        // silently disable the breaker through a misconfiguration, so the rule fails closed.
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPortfolioValue().Returns(0m);
+        var sut = CreateSut(tracker, initialCapital: 0m, maxDrawdownPercent: 10m);
 
         var result = await sut.EvaluateAsync(CreateOrder());
 
-        result.IsApproved.Should().BeTrue();
+        result.IsApproved.Should().BeFalse();
+        result.RejectReason.Should().Contain("cannot be evaluated");
     }
 
     [Fact]
     public async Task EvaluateAsync_InvokesPositionTrackerForPortfolioValue()
     {
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPortfolioValue()).Returns(100_000m);
-        var sut = CreateSut(tracker.Object);
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPortfolioValue().Returns(100_000m);
+        var sut = CreateSut(tracker);
 
         await sut.EvaluateAsync(CreateOrder());
 
-        tracker.Verify(t => t.GetPortfolioValue(), Times.Once);
+        tracker.Received(1).GetPortfolioValue();
     }
 
     [Theory]
@@ -151,9 +153,9 @@ public sealed class DrawdownCircuitBreakerTests
     public async Task EvaluateAsync_BoundaryConditions(
         double initialCapital, double portfolioValue, double maxDrawdown, bool shouldApprove)
     {
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPortfolioValue()).Returns((decimal)portfolioValue);
-        var sut = CreateSut(tracker.Object, (decimal)initialCapital, (decimal)maxDrawdown);
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPortfolioValue().Returns((decimal)portfolioValue);
+        var sut = CreateSut(tracker, (decimal)initialCapital, (decimal)maxDrawdown);
 
         var result = await sut.EvaluateAsync(CreateOrder());
 

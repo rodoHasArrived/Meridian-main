@@ -1,14 +1,17 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Identity.Auth;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -30,11 +33,19 @@ public static partial class WorkstationEndpoints
             if (marginControl is null)
                 return StatementConnectorsNotRegistered();
 
-            var result = await marginControl.GetAsync(context.RequestAborted).ConfigureAwait(false);
+            var visibleAccounts = await ResolveTenantMarginAccountIdsAsync(context).ConfigureAwait(false);
+            if (visibleAccounts is null)
+                return EndpointHelpers.Forbidden();
+
+            var result = await marginControl.GetAsync(
+                owner => IsMarginEvidenceVisible(visibleAccounts, owner),
+                context.RequestAborted).ConfigureAwait(false);
             return Results.Json(result, jsonOptions);
         })
         .WithName("GetMarginControlCenter").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)
-        .Produces<MarginControlCenterDto>(200);
+        .Produces<MarginControlCenterDto>(200)
+        .Produces(403)
+        .RequireWorkstationTenantCompanyScope();
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationMarginCertifications), async (
             MarginCertificationRequestDto request,
@@ -46,11 +57,16 @@ public static partial class WorkstationEndpoints
             if (marginControl is null)
                 return StatementConnectorsNotRegistered();
 
+            var visibleAccounts = await ResolveTenantMarginAccountIdsAsync(context).ConfigureAwait(false);
+            if (visibleAccounts is null)
+                return EndpointHelpers.Forbidden();
+
             try
             {
                 var result = await marginControl.CertifyAsync(
                     request,
                     ResolveCurrentActor(context),
+                    owner => IsMarginEvidenceVisible(visibleAccounts, owner),
                     context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
@@ -73,9 +89,11 @@ public static partial class WorkstationEndpoints
         .Produces(403)
         .Produces(404)
         .Produces(409)
-        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .RequireWorkstationTenantCompanyScope();
 
         MapStatementReconciliationReportEndpoints(group, jsonOptions);
+        MapStatementImportReviewEndpoints(group, jsonOptions);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationStatementConnectors), (
             HttpContext context,
@@ -227,8 +245,34 @@ public static partial class WorkstationEndpoints
                 return problem;
             }
 
-            var preview = await importService.PreviewAsync(document!, connectorId, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(preview, jsonOptions);
+            try
+            {
+                var intakeAuthority = context.RequestServices.GetService<IStatementReconciliationIntakeAuthority>();
+                if (intakeAuthority is null)
+                    return Results.Json(await importService.PreviewAsync(document!, connectorId, context.RequestAborted).ConfigureAwait(false), jsonOptions);
+                var accountingScope = await intakeAuthority.ResolveAccountingScopeAsync(
+                    new StatementReconciliationIntakeScopeRequest(tenant.TenantId, tenant.CompanyId, scope.FundAccountId,
+                        scope.ExternalAccountId, scope.SourceInstitution, scope.PeriodStart, scope.PeriodEnd, scope.AccountingScope),
+                    context.RequestAborted).ConfigureAwait(false);
+                var reviewRequest = new StatementImportCommitRequest(document!, connectorId, scope.SourceKind,
+                    scope.SourceInstitution, scope.FundAccountId, scope.ExternalAccountId, scope.PeriodStart, scope.PeriodEnd,
+                    scope.ToleranceProfileId, ResolveCurrentActor(context))
+                {
+                    AccountingScope = accountingScope,
+                    TenantId = tenant.TenantId,
+                    CompanyId = tenant.CompanyId,
+                    AllowAcceptAsBreak = context.RequestServices.GetService<StatementReconciliationReportWorkflowService>()?.SupportsReviewedRowCases == true
+                };
+                return Results.Json(await importService.PreviewReviewAsync(reviewRequest, context.RequestAborted).ConfigureAwait(false), jsonOptions);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException)
+            {
+                return MissingDataUploadPayload("statement", ex.Message);
+            }
+            catch (StatementReconciliationIntakeAuthorityException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
         })
         .WithName("PreviewStatementImport").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
         .Produces<StatementImportPreviewDto>(200)
@@ -241,7 +285,8 @@ public static partial class WorkstationEndpoints
             HttpContext context,
             HttpRequest request,
             [FromServices] StatementReconciliationReportWorkflowService? workflowService,
-            [FromServices] IStatementReconciliationIntakeAuthority? intakeAuthority) =>
+            [FromServices] IStatementReconciliationIntakeAuthority? intakeAuthority,
+            [FromServices] StatementImportService? importService) =>
         {
             if (!HasReconciliationMutationPermission(context))
             {
@@ -289,22 +334,31 @@ public static partial class WorkstationEndpoints
 
             try
             {
+                var importRequest = new StatementImportCommitRequest(document!, connectorId, scope.SourceKind,
+                    scope.SourceInstitution, scope.FundAccountId, scope.ExternalAccountId, scope.PeriodStart, scope.PeriodEnd,
+                    scope.ToleranceProfileId, currentUser)
+                {
+                    AccountingScope = scope.AccountingScope,
+                    ReviewId = form["reviewId"].FirstOrDefault()?.Trim(),
+                    RowDispositions = StatementImportService.ParseRowDispositions(form["rowDispositions"].FirstOrDefault() ?? string.Empty),
+                    TenantId = tenant.TenantId,
+                    CompanyId = tenant.CompanyId,
+                    AllowAcceptAsBreak = workflowService.SupportsReviewedRowCases
+                };
+                if (!string.IsNullOrWhiteSpace(importRequest.ReviewId))
+                {
+                    if (importService is null)
+                        return StatementConnectorsNotRegistered();
+                    var verifiedScope = await intakeAuthority.ResolveAccountingScopeAsync(
+                        new StatementReconciliationIntakeScopeRequest(tenant.TenantId, tenant.CompanyId, scope.FundAccountId,
+                            scope.ExternalAccountId, scope.SourceInstitution, scope.PeriodStart, scope.PeriodEnd, scope.AccountingScope),
+                        context.RequestAborted).ConfigureAwait(false);
+                    importRequest = importRequest with { AccountingScope = verifiedScope };
+                    await importService.ValidateReviewedCommitAsync(importRequest, context.RequestAborted).ConfigureAwait(false);
+                }
                 var execution = await workflowService.StartAsync(
                         new StatementReconciliationReportStartCommand(
-                            new StatementImportCommitRequest(
-                                document!,
-                                connectorId,
-                                scope.SourceKind,
-                                scope.SourceInstitution,
-                                scope.FundAccountId,
-                                scope.ExternalAccountId,
-                                scope.PeriodStart,
-                                scope.PeriodEnd,
-                                scope.ToleranceProfileId,
-                                currentUser)
-                            {
-                                AccountingScope = scope.AccountingScope
-                            },
+                            importRequest,
                             tenant.TenantId,
                             tenant.CompanyId),
                         context.RequestAborted)
@@ -337,7 +391,7 @@ public static partial class WorkstationEndpoints
                     },
                     jsonOptions);
             }
-            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException)
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or JsonException)
             {
                 return MissingDataUploadPayload("statement", ex.Message);
             }
@@ -352,6 +406,10 @@ public static partial class WorkstationEndpoints
                         StringComparison.Ordinal)
                         ? StatusCodes.Status503ServiceUnavailable
                         : StatusCodes.Status409Conflict);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
             }
         })
         .WithName("CommitStatementImport").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
@@ -512,6 +570,12 @@ public static partial class WorkstationEndpoints
                 return MissingDataUploadPayload(
                     "period",
                     "Statement fetch schedule requires an exact ledger period start and end.");
+            }
+
+            // A schedule naming an unknown tolerance profile would fail on every run; refuse it when saved.
+            if (await DescribeUnknownToleranceProfileAsync(context, request.ToleranceProfileId).ConfigureAwait(false) is { } toleranceProblem)
+            {
+                return MissingDataUploadPayload("toleranceProfileId", toleranceProblem);
             }
 
             var sourceKind = string.IsNullOrWhiteSpace(request.SourceKind)
@@ -729,6 +793,10 @@ public static partial class WorkstationEndpoints
         }
 
         var form = await request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
+        var selectors = form["statementSelector"];
+        if (selectors.Count > 1 || (selectors.Count == 1 && string.IsNullOrWhiteSpace(selectors[0])))
+            return (null, null, MissingDataUploadPayload("statementSelector", "Supply one non-empty statement selector."));
+
         var file = form.Files.GetFile("file");
         if (file is null || file.Length == 0)
         {
@@ -762,7 +830,10 @@ public static partial class WorkstationEndpoints
             file.FileName,
             fileBytes,
             form["mappingProfileId"].FirstOrDefault()?.Trim(),
-            form["externalAccountId"].FirstOrDefault()?.Trim());
+            form["externalAccountId"].FirstOrDefault()?.Trim())
+        {
+            StatementSelector = selectors.FirstOrDefault()?.Trim()
+        };
         return (document, string.IsNullOrWhiteSpace(connectorId) ? null : connectorId, null);
     }
 
@@ -817,6 +888,33 @@ public static partial class WorkstationEndpoints
             IsBuiltIn: false,
             dto.Notes);
 
+    /// <summary>
+    /// Why a schedule's tolerance profile cannot be used, or null when it resolves (or when this host has
+    /// no profile catalog to check against). A blank id means the default profile.
+    /// </summary>
+    private static async Task<string?> DescribeUnknownToleranceProfileAsync(HttpContext context, string? toleranceProfileId)
+    {
+        var provider = context.RequestServices.GetService<Meridian.FinancialOperations.Reconciliation.IStatementToleranceProfileProvider>();
+        if (provider is null || string.IsNullOrWhiteSpace(toleranceProfileId))
+        {
+            return null;
+        }
+
+        try
+        {
+            await provider.GetProfileAsync(toleranceProfileId.Trim(), context.RequestAborted).ConfigureAwait(false);
+            return null;
+        }
+        catch (KeyNotFoundException)
+        {
+            return $"Tolerance profile '{toleranceProfileId.Trim()}' does not exist. Choose an existing profile or create it under Settings → Operations first.";
+        }
+        catch (Meridian.FinancialOperations.Reconciliation.StatementToleranceProfileException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     private static StatementFetchScheduleDto ToScheduleDto(StatementFetchSchedule schedule)
         => new(
             schedule.ScheduleId,
@@ -859,4 +957,103 @@ public static partial class WorkstationEndpoints
            && string.Equals(schedule.ExternalAccountId, request.ExternalAccountId?.Trim(), StringComparison.OrdinalIgnoreCase)
            && string.Equals(schedule.FundAccountId, request.FundAccountId?.Trim(), StringComparison.OrdinalIgnoreCase)
            && string.Equals(schedule.SourceInstitution, request.SourceInstitution?.Trim(), StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Retained margin evidence is visible only when the fund account it was imported for (an
+    /// import is ownership-checked before evidence is retained) belongs to the caller, and the
+    /// snapshot's external account id is one of that same fund account's identifiers. Matching on
+    /// the external id alone is not enough: ids are unique only within a provider, so another
+    /// tenant's evidence for a different provider can carry the same id. Evidence with no
+    /// recorded fund account is never shown.
+    /// </summary>
+    internal static bool IsMarginEvidenceVisible(
+        IReadOnlyDictionary<Guid, HashSet<string>> ownedAccountIdentifiers,
+        Meridian.Ui.Shared.Services.MarginEvidenceOwner owner)
+        => Guid.TryParse(owner.FundAccountId, out var fundAccountId)
+           && ownedAccountIdentifiers.TryGetValue(fundAccountId, out var identifiers)
+           && !string.IsNullOrWhiteSpace(owner.AccountId)
+           && identifiers.Contains(owner.AccountId.Trim());
+
+    /// <summary>
+    /// The caller's tenant- and company-owned active fund accounts, each with its external
+    /// identifiers (account code, custodian sub-account, bank account number or IBAN). Returns
+    /// <c>null</c> (forbidden) when the tenant context or the ownership registries are unavailable.
+    /// </summary>
+    private static async Task<Dictionary<Guid, HashSet<string>>?> ResolveTenantMarginAccountIdsAsync(HttpContext context)
+    {
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        var accounts = context.RequestServices.GetService<IAccountQueryService>();
+        var tenancy = context.RequestServices.GetService<IFundProfileTenancyRegistry>();
+        if (string.IsNullOrWhiteSpace(tenant.TenantId)
+            || string.IsNullOrWhiteSpace(tenant.CompanyId)
+            || accounts is null
+            || tenancy is null)
+        {
+            return null;
+        }
+
+        var activeAccounts = await accounts
+            .ListAccountsAsync(accountType: null, isActive: true, currency: null, context.RequestAborted)
+            .ConfigureAwait(false);
+        var visible = new Dictionary<Guid, HashSet<string>>();
+        var ownedFunds = new Dictionary<Guid, bool>();
+        foreach (var account in activeAccounts)
+        {
+            if (account.FundId is not { } fundId || fundId == Guid.Empty)
+                continue;
+
+            if (!ownedFunds.TryGetValue(fundId, out var owned))
+            {
+                owned = await IsFundOwnedByTenantAsync(fundId, tenant, tenancy, context).ConfigureAwait(false);
+                ownedFunds[fundId] = owned;
+            }
+
+            if (!owned)
+                continue;
+
+            var identifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            visible[account.AccountId] = identifiers;
+            foreach (var externalId in new[]
+                     {
+                         account.AccountCode,
+                         account.CustodianDetails?.SubAccountNumber,
+                         account.BankDetails?.AccountNumber,
+                         account.BankDetails?.Iban
+                     })
+            {
+                if (!string.IsNullOrWhiteSpace(externalId))
+                    identifiers.Add(externalId.Trim());
+            }
+        }
+
+        return visible;
+    }
+
+    private static async Task<bool> IsFundOwnedByTenantAsync(
+        Guid fundId,
+        WorkstationTenantContext tenant,
+        IFundProfileTenancyRegistry tenancy,
+        HttpContext context)
+    {
+        FundProfileOwnership? ownership;
+        try
+        {
+            ownership = await tenancy
+                .ResolveAsync(fundId.ToString("D"), context.RequestAborted)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Fail closed: an unresolvable fund contributes no visible margin accounts.
+            return false;
+        }
+
+        return ownership is not null
+            && ownership.IsHeldBy(tenant.TenantId)
+            && !string.IsNullOrWhiteSpace(ownership.CompanyId)
+            && string.Equals(ownership.CompanyId.Trim(), tenant.CompanyId!.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
 }

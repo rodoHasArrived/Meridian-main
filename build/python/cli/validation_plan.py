@@ -21,6 +21,47 @@ REGISTRY = "docs/source/data/source-modules.yml"
 BROWSER = "src/Meridian.Ui/dashboard"
 SHARED = ("src/Meridian.Contracts", "src/Meridian.Ui.Shared", "src/Meridian.Ui.Services")
 IGNORED_PARTS = {"obj", "bin", "node_modules", ".git", "artifacts"}
+GATED_SUFFIXES = {".cs", ".fs", ".sql"}
+
+
+def _gated_tests_module():
+    """Load gated_tests.py beside this file; task_context.py imports this module by path."""
+    import sys
+    name = "meridian_validation_gated_tests"
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).resolve().with_name("gated_tests.py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # dataclasses resolve annotations through sys.modules
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
+def _first_ring_module():
+    """Load first_ring.py beside this file (fast filtered feedback; never replaces the checks)."""
+    import sys
+    name = "meridian_validation_first_ring"
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).resolve().with_name("first_ring.py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
 
 
 def normalize_path(root: Path, value: str) -> str:
@@ -74,7 +115,7 @@ def project_files(root: Path, tree: str) -> list[Path]:
 def needs_project_graph(root: Path, paths: list[str]) -> bool:
     """Probe nearest ownership without walking or opening unrelated project trees."""
     for path in paths:
-        candidate = Path(path)
+        candidate = PurePosixPath(path)
         if candidate.suffix in {".props", ".targets", ".sln", ".slnf"} or candidate.name.lower() in {"global.json", "nuget.config"}:
             return True
         if not path.startswith(("src/", "tests/")) or path.startswith((BROWSER + "/", "tests/scripts/")):
@@ -84,7 +125,7 @@ def needs_project_graph(root: Path, paths: list[str]) -> bool:
         # Runtime JSON, assets and future/deleted files can still belong to .NET.
         # Inspect only ancestor directories; directory membership establishes ownership.
         for parent in candidate.parents:
-            if parent == Path("."):
+            if parent == PurePosixPath("."):
                 break
             if any(project.suffix in {".csproj", ".fsproj"} for project in (root / parent).glob("*.*proj")):
                 return True
@@ -104,7 +145,7 @@ def profile_build_definitions(root: Path) -> dict[str, str]:
 
 def iteration_profile(project: str, definitions: dict[str, str]) -> str:
     """Keep source edits warm and rotate sessions when build compatibility changes."""
-    label = re.sub(r"[^A-Za-z0-9._-]", "-", Path(project).stem)[:40]
+    label = re.sub(r"[^A-Za-z0-9._-]", "-", PurePosixPath(project).stem)[:40]
     identity = json.dumps([project, definitions], sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
     return f"session:checks-{label}-{digest}"
@@ -137,13 +178,13 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
 
     def python_check(path: str, affected: list[str], reason: str) -> None:
         if track(path):
-            add(Path(path).stem, ["python", path, "--summary"], reason, affected)
+            add(PurePosixPath(path).stem, ["python", path, "--summary"], reason, affected)
         else:
             warnings.add(f"Expected validator is unavailable: {path}; select proof manually.")
 
     graph_needed = needs_project_graph(root, paths)
     metadata_paths = [p for p in paths if p.endswith((".props", ".targets", ".sln", ".slnf"))
-                      or Path(p).name.lower() in {"global.json", "nuget.config"}]
+                      or PurePosixPath(p).name.lower() in {"global.json", "nuget.config"}]
     required_metadata = [MATRIX]
     if graph_needed:
         required_metadata += [REGISTRY, "Directory.Build.props", "tests/Directory.Build.props"]
@@ -226,7 +267,7 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
             argv += ["--profile", iteration_profile(project, profile_definitions)]
         if "Wpf" in project:
             argv.append("--full-wpf-build")
-        add("dotnet-" + Path(project).stem, argv, reason, affected)
+        add("dotnet-" + PurePosixPath(project).stem, argv, reason, affected)
         if "Wpf" in project:
             consumers.add("wpf")
             warnings.add("WPF tests require Windows with full WPF compilation; a non-Windows stub is not consumer proof.")
@@ -248,9 +289,11 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
         if path.startswith(BROWSER + "/"):
             browser_paths.append(path)
             continue
-        owning = [project for project in projects if path == project or path.startswith(str(Path(project).parent) + "/")]
-        max_parent = max((len(str(Path(p).parent)) for p in owning), default=0)
-        owners = [p for p in owning if len(str(Path(p).parent)) == max_parent]
+        # Repository identities are normalized to POSIX above. Native Windows
+        # separators here would silently drop ownership and exact test matches.
+        owning = [project for project in projects if path == project or path.startswith(str(PurePosixPath(project).parent) + "/")]
+        max_parent = max((len(str(PurePosixPath(p).parent)) for p in owning), default=0)
+        owners = [p for p in owning if len(str(PurePosixPath(p).parent)) == max_parent]
         if path.endswith((".csproj", ".fsproj")):
             owners = [path]
         if owners:
@@ -267,27 +310,46 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
             if not affected & test_projects:
                 warnings.add(f"No existing test project mapped to {path}; select focused proof manually.")
             continue
+        if path.startswith(("src/", "tests/")) and PurePosixPath(path).suffix in {".cs", ".fs", ".xaml", ".razor"}:
+            warnings.add(f"No .NET project owner found for {path}; linked Compile items and MSBuild Import ownership "
+                         "are not evaluated. Inspect project/build definitions and select focused proof manually.")
+            continue
         if path.startswith("scripts/dev/") and path.endswith((".mjs", ".js")):
-            test = path if ".test." in path else str(Path(path).with_suffix(".test" + Path(path).suffix))
+            test = path if ".test." in path else str(PurePosixPath(path).with_suffix(".test" + PurePosixPath(path).suffix))
             if track(test):
-                add("node-" + Path(test).stem, ["node", "--test", test],
+                add("node-" + PurePosixPath(test).stem, ["node", "--test", test],
                     "Exact existing development launcher test file", [path])
             else:
                 warnings.add(f"No exact Node test filename found for {path}; select focused proof manually.")
-        elif path.endswith(".py"):
-            name = Path(path).stem.replace("-", "_")
+        elif path.endswith((".py", ".sh")) or path.startswith(".githooks/"):
+            name = PurePosixPath(path).stem.replace("-", "_")
             test_name = name if name.startswith("test_") else "test_" + name
             matches = []
-            if name.startswith("test_") and (root / path).is_file():
+            if name.startswith("test_") and path.endswith(".py") and (root / path).is_file():
                 matches.append(path)
-            for folder in ("tests/scripts", "build/scripts/ai/tests", "build/scripts/docs/tests", "build/python/tests"):
-                candidate = f"{folder}/{test_name}.py"
-                if (root / candidate).is_file():
-                    matches.append(candidate)
+            folders = ("tests/scripts", "build/scripts/ai/tests", "build/scripts/docs/tests", "build/python/tests")
+            names = [test_name]
+            if path.startswith("build/python/cli/") and not name.startswith(("test_", "buildctl")):
+                # buildctl subcommand modules are tested as test_buildctl_<module>.py (dev_db, fixture_index).
+                names.append("test_buildctl_" + name)
+            for folder in folders:
+                for candidate_name in names:
+                    candidate = f"{folder}/{candidate_name}.py"
+                    if (root / candidate).is_file():
+                        matches.append(candidate)
+            if path.startswith(".githooks/") and (root / "tests/scripts/test_git_hooks.py").is_file():
+                matches.append("tests/scripts/test_git_hooks.py")
+            reason = "Exact existing Python test filename"
+            if not matches and not name.startswith("test_"):
+                # Module families such as buildctl.py -> test_buildctl_*.py.
+                for folder in folders:
+                    if (root / folder).is_dir():
+                        matches += [f"{folder}/{test.name}" for test in (root / folder).glob(f"{test_name}_*.py")]
+                reason = "Existing Python test family for this module (name prefix match)"
             for candidate in sorted(set(matches)):
                 track(candidate)
                 add("python-" + candidate.removesuffix(".py").replace("/", "-"), ["python", "-m", "unittest", "discover", "-s",
-                    str(Path(candidate).parent), "-p", Path(candidate).name], "Exact existing Python test filename", [path])
+                    str(PurePosixPath(candidate).parent), "-p", PurePosixPath(candidate).name], reason, [path])
             if not matches:
                 warnings.add(f"No exact Python test filename found for {path}; select focused proof manually.")
         elif not (path.startswith(("docs/", ".codex/", ".claude/", ".agents/")) or path.endswith(".md")):
@@ -322,7 +384,7 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
         broad = bool(shared_paths)
         for path in browser_paths:
             relative = path.removeprefix(BROWSER + "/")
-            candidates = [path] if ".test." in path else [str(Path(path).with_suffix(suffix))
+            candidates = [path] if ".test." in path else [str(PurePosixPath(path).with_suffix(suffix))
                           for suffix in (".test.ts", ".test.tsx", ".test.js", ".test.jsx")]
             matches = [p for p in candidates if (root / p).is_file() and ".test." in p]
             targets.update(p.removeprefix(BROWSER + "/") for p in matches)
@@ -355,10 +417,43 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
         python_check("build/scripts/docs/check-codex-memory.py", paths, "Codex memory routing changed")
     if not paths:
         warnings.add("No changed paths supplied or discovered; no focused checks selected.")
+    gated = None
+    if any(p.startswith(("src/", "tests/")) and PurePosixPath(p).suffix in GATED_SUFFIXES for p in paths):
+        try:
+            gated = _gated_tests_module().gated_coverage(root, paths)
+        except (OSError, ValueError, ImportError) as exc:
+            warnings.add(f"Environment-gated test coverage could not be computed: {exc}.")
+        else:
+            warnings.update(gated["warnings"])
+            for source in gated["sources"]:
+                track(source)
+            track("build/python/cli/gated_tests.py")
+            track("build/scripts/ci/integration_evidence.py")
+    first_ring = None
+    if any(p.startswith(("src/", "tests/")) and PurePosixPath(p).suffix in {".cs", ".fs"} for p in paths):
+        try:
+            ring = _first_ring_module().first_ring(root, paths, fresh=fresh)
+        except (OSError, ValueError, ImportError, re.error) as exc:
+            warnings.add(f"First-ring test selection could not be computed: {exc}.")
+        else:
+            track("build/python/cli/first_ring.py")
+            first_ring = {"runs": [{key: run[key] for key in ("project", "mode", "approxTests", "argv")}
+                                   for run in ring["runs"]],
+                          "untestedTypes": ring["untestedTypes"], "broadTypes": ring["broadTypes"],
+                          "policy": ring["policy"]}
     return {"schemaVersion": 1, "iterationMode": "fresh" if fresh else "warm-profile", "changedPaths": paths, "checks": sorted(checks.values(), key=lambda c: (c["id"], c["argv"])),
             "affectedConsumers": sorted(consumers), "coverageWarnings": sorted(warnings),
             "sources": [{"path": path, "sha256": sha} for path, sha in sorted(sources.items())],
             "requiredFinalChecks": final_checks(paths),
+            # Additive: database/Docker-gated tests that reference the change and how to run them.
+            "gatedTests": None if gated is None else {
+                "classes": [{key: item[key] for key in ("qualified", "attribute", "kind", "tests", "lane", "variables")}
+                            for item in gated["classes"]],
+                "rehearsals": [{key: item[key] for key in ("suite", "tests", "argv", "localArgv")} for item in gated["rehearsals"]],
+                "unlaned": gated["unlaned"]},
+            # Additive: filtered runs of the test classes that name a changed type. Fast feedback to run
+            # before the project-level checks above; it is a text heuristic and never replaces them.
+            "firstRing": first_ring,
             "policy": "Recommendations only; no commands executed. Focused checks do not replace the hosted final checks."}
 
 
@@ -366,6 +461,7 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
 LOCAL_CI_REQUIRED_PREFIXES = (".github/workflows/", "build/ci/", "build/python/")
 LOCAL_CI_REQUIRED_PATHS = ("scripts/ci.sh",)
 LOCAL_CI_OPTIONAL_REASON = "Optional full local aggregate; expected for Level 3 and build/CI-tooling changes"
+INTEGRATION_REHEARSAL_ARGV = ["python3", "build/python/cli/buildctl.py", "integration-env", "run"]
 LOCAL_CI_REQUIRED_REASON = "Required: changed paths include CI tooling or workflow definitions (Level 3)"
 
 
@@ -381,7 +477,10 @@ def final_checks(paths) -> list[dict]:
         {"id": "local-ci", "argv": ["bash", "scripts/ci.sh"], "required": required,
          "reason": LOCAL_CI_REQUIRED_REASON if required else LOCAL_CI_OPTIONAL_REASON},
         {"id": "quality-gate", "kind": "github", "required": True, "name": "Meridian CI / quality-gate"},
-        {"id": "integration-gate", "kind": "github", "required": True, "name": "Meridian CI / integration-gate"}]
+        {"id": "integration-gate", "kind": "github", "required": True, "name": "Meridian CI / integration-gate",
+         # Optional local rehearsal of the same suites against an isolated loopback PostgreSQL;
+         # it never replaces the hosted gate.
+         "localRehearsal": INTEGRATION_REHEARSAL_ARGV}]
 
 
 def run_cli(args) -> int:
@@ -396,12 +495,28 @@ def run_cli(args) -> int:
             content = json.dumps(data, indent=2) + "\n"
         else:
             lines = [data["policy"], ""]
+            ring = data.get("firstRing") or {}
+            if ring.get("runs"):
+                lines.append("Fast first ring (tests that name a changed type; run first, then the checks below):")
+                for run in ring["runs"]:
+                    scope = f"~{run['approxTests']} test(s)" if run["mode"] == "filtered" else "whole project"
+                    lines.append("  " + shlex.join(run["argv"]) + f"  # {scope}")
+                lines.append("  Why these classes: rerun with `python build/python/cli/buildctl.py first-ring` "
+                             "(same paths) plus --explain")
+                lines.append("")
             lines += [shlex.join(check["argv"]) + "  # " + check["reason"] for check in data["checks"]]
             lines += ["Coverage warning: " + warning for warning in data["coverageWarnings"]]
+            for rehearsal in (data.get("gatedTests") or {}).get("rehearsals", []):
+                lines += [f"Gated tests ({rehearsal['tests']}+ in suite {rehearsal['suite']}) skip without a database; run: "
+                          + shlex.join(rehearsal["argv"]),
+                          "  or, with `buildctl dev-db env` exported: " + shlex.join(rehearsal["localArgv"])]
             parts = []
             for check in data["requiredFinalChecks"]:
                 label = shlex.join(check["argv"]) if check.get("argv") else check["name"]
-                parts.append(label + ("" if check.get("required", True) else " (optional)"))
+                suffix = "" if check.get("required", True) else " (optional)"
+                if check.get("localRehearsal"):
+                    suffix += " [rehearse locally: " + shlex.join(check["localRehearsal"]) + "]"
+                parts.append(label + suffix)
             lines += ["Final checks (by risk tier): " + "; ".join(parts)]
             content = "\n".join(lines) + "\n"
         if args.output:

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -173,6 +174,36 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
         {
             return new ContainedProcessResourceSnapshot(0, 0, TimeSpan.Zero, 0, _hardLimitsApplied);
         }
+    }
+
+    /// <summary>
+    /// Describes what a resource observation measured, for limit diagnostics. On Linux it lists the
+    /// resident memory of every process in the contained tree, so a tripped limit names the process
+    /// that carried the reading. Other platforms report the aggregate snapshot only.
+    /// </summary>
+    public string DescribeResourceUsage()
+    {
+        if (OperatingSystem.IsLinux() && (_windowsJob is null || _windowsJob.IsInvalid))
+        {
+            var breakdown = new List<(int ProcessId, long ResidentBytes)>();
+            if (LinuxProcessTree.TryReadResourceSnapshot(Process.Id, out var linuxSnapshot, breakdown))
+            {
+                var processes = string.Join(
+                    ", ",
+                    breakdown.Select(entry => string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"pid {entry.ProcessId} = {entry.ResidentBytes}")));
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{linuxSnapshot.ActiveProcessCount} process(es), {linuxSnapshot.CurrentMemoryBytes} bytes resident: {processes}");
+            }
+        }
+
+        var snapshot = GetResourceSnapshot();
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{snapshot.ActiveProcessCount} process(es), current {snapshot.CurrentMemoryBytes} bytes, " +
+            $"peak {snapshot.PeakMemoryBytes} bytes");
     }
 
     /// <summary>Requests termination of the complete contained child tree.</summary>
@@ -475,7 +506,8 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 
         public static bool TryReadResourceSnapshot(
             int rootProcessId,
-            out ContainedProcessResourceSnapshot snapshot)
+            out ContainedProcessResourceSnapshot snapshot,
+            List<(int ProcessId, long ResidentBytes)>? breakdown = null)
         {
             snapshot = default;
             var pending = new Stack<int>();
@@ -483,6 +515,7 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
             pending.Push(rootProcessId);
             long memory = 0;
             long cpuTicks = 0;
+            var liveProcesses = 0;
 
             while (pending.Count > 0)
             {
@@ -492,7 +525,10 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 
                 if (TryReadStat(processId, out var residentPages, out var processCpuTicks))
                 {
-                    memory = SaturatingAdd(memory, SaturatingMultiply(residentPages, Environment.SystemPageSize));
+                    liveProcesses++;
+                    var residentBytes = SaturatingMultiply(residentPages, Environment.SystemPageSize);
+                    breakdown?.Add((processId, residentBytes));
+                    memory = SaturatingAdd(memory, residentBytes);
                     cpuTicks = SaturatingAdd(cpuTicks, processCpuTicks);
                 }
 
@@ -515,7 +551,9 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
                 }
             }
 
-            if (visited.Count == 0)
+            // The root is always visited, so count only processes /proc still describes. When none
+            // remain, report failure so the caller falls back to Process.HasExited (count 0).
+            if (liveProcesses == 0)
                 return false;
 
             var seconds = cpuTicks / (double)ClockTicksPerSecond;
@@ -523,7 +561,7 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
                 memory,
                 memory,
                 TimeSpan.FromSeconds(seconds),
-                visited.Count,
+                liveProcesses,
                 HardLimitsApplied: false);
             return true;
         }

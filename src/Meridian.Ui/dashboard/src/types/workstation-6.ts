@@ -1,3 +1,5 @@
+import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
+import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
   AssetPostedJournalReceipt,
   AccountingActionAuditEvent,
@@ -707,7 +709,7 @@ export interface PrivateCapitalActivityProjection {
   validationIssues: AccountingConfigurationValidationIssue[];
 }
 
-export interface CapitalAccountWorkbenchInvestorAccount {
+export interface CapitalAccountWorkbenchInvestorAccount extends CapitalAccountPerformanceFields {
   accountKey: string;
   capitalAccountId: string;
   investorId?: string | null;
@@ -741,6 +743,8 @@ export interface CapitalAccountWorkbenchInvestorAccount {
   reportOutputs: PrivateCapitalReportOutput[];
   validationIssues: AccountingConfigurationValidationIssue[];
   paymentIntentEvidence?: PrivateCapitalPaymentIntentEvidence | null;
+  /** Retained Partners' Capital amounts from the certified run; set only for callers who may open proof. */
+  certifiedCapitalAmounts?: ReportLedgerAmountBinding[] | null;
 }
 
 export interface CapitalAccountWorkbenchAllocationRule {
@@ -831,13 +835,13 @@ export interface CapitalAccountWorkbenchAuditDrillThrough {
   relatedIds: string[];
 }
 
-export interface CapitalAccountWorkbench {
+export interface CapitalAccountWorkbench extends CapitalAccountWorkbenchPerformanceFields {
   fundProfileId: string;
   ledgerBookId?: string | null;
   projectedAtUtc: string;
   capitalAccountId?: string | null;
   investorId?: string | null;
-  currency: string;
+  currency?: string | null;
   workbenchRoute: string;
   statusLabel: string;
   statusReason: string;
@@ -846,7 +850,17 @@ export interface CapitalAccountWorkbench {
   statementCount: number;
   restatementLineageCount: number;
   auditDrillThroughCount: number;
-  netCapitalActivity: number;
+  netCapitalActivity?: number | null;
+  currencySummaries?: {
+    currency: string;
+    investorAccountCount: number;
+    openingNetActivity: number;
+    netCapitalActivity: number;
+    endingNetActivity: number;
+    rollForwardDifference: number;
+    unreconciledAccountCount: number;
+    workbenchRoute: string;
+  }[];
   investorAccounts: CapitalAccountWorkbenchInvestorAccount[];
   allocationRules: CapitalAccountWorkbenchAllocationRule[];
   statementLineage: CapitalAccountWorkbenchStatementLineage[];
@@ -854,6 +868,8 @@ export interface CapitalAccountWorkbench {
   validationIssues: AccountingConfigurationValidationIssue[];
   liveCapabilities: string[];
   plannedCapabilities: string[];
+  /** The released certified run backing certifiedCapitalAmounts; absent when none or ambiguous. */
+  certifiedCapitalRunId?: string | null;
 }
 
 export interface ManualJournalEntryWorkbench {
@@ -976,6 +992,13 @@ export interface LedgerTrialBalanceLine {
   symbol: string | null;
   financialAccountId: string | null;
   balance: number;
+  /** Additive exact decimal supplied by current hosts; legacy numeric reads remain supported. */
+  balanceExact?: string;
+  balanceProofSubjectId?: string | null;
+  balanceProofScope?: import("./ledger-amount-proof").LedgerAmountScope | null;
+  balanceProofCurrency?: string | null;
+  journalEntryIds?: string[];
+  ledgerEntryIds?: string[];
   entryCount: number;
   security: WorkstationSecurityReference | null;
   accountScopeId?: string | null;
@@ -1045,10 +1068,20 @@ export interface LedgerPeriod {
  * spine and carry debit/credit totals but no resolved security reference.
  */
 export interface LedgerPeriodTrialBalanceLine {
+  balanceExact?: string;
+  debitTotalExact?: string;
+  creditTotalExact?: string;
+  balanceProofSubjectId?: string | null;
+  balanceProofScope?: import("./ledger-amount-proof").LedgerAmountScope | null;
+  balanceProofCurrency?: string | null;
+  journalEntryIds?: string[];
+  ledgerEntryIds?: string[];
   accountName: string;
   accountType: string;
   symbol: string | null;
   financialAccountId: string | null;
+  /** Security Master key of a per-security account row (F2); `symbol` is then the display ticker. */
+  securityId?: string | null;
   debitTotal: number;
   creditTotal: number;
   balance: number;
@@ -1070,6 +1103,7 @@ export interface LedgerPeriodTrialBalanceLine {
  */
 /** One posting line of a governed journal entry (`LedgerJournalEntryLineDto`). */
 export interface LedgerPostedJournalEntryLine {
+  amountPassport?: import("./amount-passport").AmountPassportReference | null;
   entryId: string;
   journalEntryId: string;
   timestamp: string;
@@ -1081,6 +1115,15 @@ export interface LedgerPostedJournalEntryLine {
   credit: number;
   description: string;
   dimensions?: LedgerDimensionSet | null;
+  memo?: string | null;
+  chartAccount?: { nodeId: string; revision: string; accountCode: string | null } | null;
+  currency?: {
+    transactionCurrency: string;
+    functionalCurrency: string;
+    transactionDebit: number;
+    transactionCredit: number;
+    fxRateToFunctional: number;
+  } | null;
 }
 
 export interface LedgerPostedJournalEntry {
@@ -1094,9 +1137,47 @@ export interface LedgerPostedJournalEntry {
   isBalanced: boolean;
   lines: LedgerPostedJournalEntryLine[];
   accountingBasis?: AccountingBasisKind;
+  /** The execution this entry was posted from, as its metadata recorded it; absent otherwise. */
+  execution?: LedgerJournalExecutionLineage | null;
   // No entry-level `dimensions`: LedgerJournalEntryDto declares none. Posting dimensions belong to
   // LedgerJournalEntryLineDto, so an entry's scope has to be derived from its lines and only
   // exists when they agree — see resolvePostedEntryDimensions.
+}
+
+/** Order, fill and run identifiers a posting recorded; the order id is the execution journal's own. */
+export interface LedgerJournalExecutionLineage {
+  orderId: string | null;
+  fillId: string | null;
+  strategyRunId: string | null;
+}
+
+/** One posting to an account with the account balance after it. */
+export interface LedgerAccountRunningBalancePoint {
+  journalEntryId: string;
+  entryId: string;
+  globalSequence: number;
+  timestamp: string;
+  description: string;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+/**
+ * Posting history of one account inside a ledger period with a running balance in the
+ * account's normal-balance sign (`GET /api/ledger/periods/{periodId}/accounts/running-balance`).
+ */
+export interface LedgerAccountRunningBalance {
+  periodId: string;
+  ledgerBookId: string;
+  accountName: string;
+  accountType: string | null;
+  symbol: string | null;
+  financialAccountId: string | null;
+  totalDebits: number;
+  totalCredits: number;
+  endingBalance: number;
+  points: LedgerAccountRunningBalancePoint[];
 }
 
 /** P&L summary of the posted journal for a closed ledger period (`GET /api/ledger/periods/{periodId}/pnl-summary`). */
@@ -1285,9 +1366,15 @@ export interface RunFillEntry {
 export interface RunFillSummary {
   runId: string;
   mode: StrategyRunMode;
+  /** True fill count; for a run whose rows were not retained this comes from retention metadata. */
   totalFills: number;
+  /** For a run whose rows were not retained this is the run-level total from retained metrics. */
   totalCommissions: number;
   fills: RunFillEntry[];
+  /** False when the run was size-bounded before storage and its fill rows were dropped. */
+  fillRowsRetained: boolean;
+  /** Number of fills the run actually produced, whether or not the rows were retained. */
+  retainedFillCount: number;
 }
 
 export interface CashFlowEntry {
@@ -1356,7 +1443,7 @@ export interface RunAttributionSummary {
 // --- Strategy run summary ---
 
 export type StrategyRunMode = "Backtest" | "Paper" | "Live";
-export type StrategyRunEngine = "Internal" | "QuantConnect" | "External";
+export type StrategyRunEngine = "Internal" | "QuantConnect" | "External" | "Unknown" | "MeridianNative" | "Lean" | "BrokerPaper" | "BrokerLive";
 export type StrategyRunStatus = "Running" | "Paused" | "Completed" | "Failed" | "Cancelled" | "Stopped";
 export type StrategyRunPromotionState =
   | "None"
@@ -1366,6 +1453,7 @@ export type StrategyRunPromotionState =
   | "LiveManaged";
 
 export interface StrategyRunSummary {
+  fundAccountId?: string | null;
   runId: string;
   strategyId: string;
   strategyName: string;
@@ -1384,6 +1472,20 @@ export interface StrategyRunSummary {
   fillCount: number;
   lastUpdatedAt: string;
   auditReference: string | null;
+  parameters?: Record<string, string> | null;
+}
+
+export interface StrategySweepResultGroup {
+  sweepId: string;
+  sweepDefinitionHash: string;
+  objective: string | null;
+  startedAt: string;
+  runCount: number;
+  runs: StrategyRunSummary[];
+  objectiveRankings: Array<{ runId: string; objectiveValue: number | null }>;
+  comparisonContextVerified?: boolean;
+  historyMayBeTruncated?: boolean;
+  coverageDescription?: string;
 }
 
 export type BiasDisclosureSeverity = "info" | "caution" | "warning";
@@ -1437,8 +1539,63 @@ export interface StrategyRunDetail {
   governance?: unknown | null;
   governanceHooks?: unknown[] | null;
   biasDisclosure?: BiasDisclosure | null;
+  replayProvenance?: StrategyRunReplayProvenance | null;
+  providerProvenance?: import("./provider-provenance").ProviderProvenanceReceipt | null;
   evidenceLoop?: StrategyRunEvidenceLoop | null;
   acceptanceChecklist?: StrategyRunAcceptanceChecklistItem[] | null;
+  executionAssumptions?: StrategyRunExecutionAssumptions | null;
+}
+
+export type StrategyRunExecutionAssumptionsOrigin = "Recorded" | "DerivedFromRequest";
+
+/**
+ * Cost, fill, and corporate-action settings a backtest's numbers depend on. Commission rate is
+ * dollars per share for PerShare, basis points of notional for Percentage, and unused for Free.
+ */
+export interface StrategyRunExecutionAssumptions {
+  origin: StrategyRunExecutionAssumptionsOrigin;
+  executionModel: string;
+  fillTiming: string;
+  fillConservatism: string;
+  commissionKind: string;
+  commissionRate: number;
+  commissionMinimum: number;
+  /** Null when the commission is uncapped. */
+  commissionMaximum: number | null;
+  slippageBasisPoints: number;
+  maxParticipationRate: number;
+  marketImpactCoefficient: number;
+  adjustForCorporateActions: boolean;
+  delistingPolicy: string;
+  delistingHaircutPercent: number;
+  delistingGraceDays: number;
+  riskFreeRate: number;
+  annualMarginRate: number;
+  annualShortRebateRate: number;
+  /** The cost and fill preset version the run used, when launched from one. */
+  costPreset?: import("./cost-and-fill-presets").CostAndFillPresetReference | null;
+}
+
+export interface StrategyRunReplayProvenance {
+  dataQualityWarnings?: import("./market-data-input-evidence").MarketDataQualityWarning[] | null;
+  sourceMix: StrategyRunReplaySourceCount[];
+  revisions: StrategyRunReplayRevision[];
+  sourceMixHash?: string | null;
+  completedInputHashSha256?: string | null;
+}
+
+export interface StrategyRunReplaySourceCount {
+  symbol: string;
+  source: string;
+  bars: number;
+}
+
+export interface StrategyRunReplayRevision {
+  revisionId: string;
+  contentHash: string;
+  servingProvider: string;
+  instrument: string;
+  granularity: string;
 }
 
 export interface StrategyRunContinuityLink {
@@ -1536,6 +1693,7 @@ export interface StrategyRunContinuityDto {
 }
 
 export interface StrategyRunReviewPacket {
+  evidenceSources?: { source: string; state: string; targetRoute: string | null }[] | null;
   runId: string;
   generatedAt: string;
   run: StrategyRunDetail;
@@ -1596,7 +1754,11 @@ export type SecurityIdentifierKind =
   | "Cik"
   | "LoanX"
   | "Clip"
-  | "ListingId";
+  | "ListingId"
+  | "Uti"
+  | "Upi"
+  | "MarkitRedEntity"
+  | "MarkitRedPair";
 
 export type SecurityAssetProfileStatus = "Draft" | "Approved" | "Superseded" | "Retired";
 
@@ -1681,7 +1843,6 @@ export interface SecurityAssetProfileDraftRequest {
   lifecycleStates: string[];
   accountingImpactHints: SecurityAssetProfileAccountingImpactHint[];
   dateOrderRules: SecurityAssetProfileDateOrderRule[];
-  requestedBy: string | null;
   rationale: string;
   correlationId?: string | null;
 }
@@ -1691,7 +1852,6 @@ export interface SecurityAssetProfileApprovalRequest {
   version: number;
   effectiveFrom: string;
   approvalReference: string;
-  requestedBy: string | null;
   rationale: string;
   correlationId?: string | null;
 }
@@ -1701,7 +1861,6 @@ export interface SecurityAssetProfileRollbackRequest {
   targetVersion: number;
   effectiveFrom: string;
   approvalReference: string;
-  requestedBy: string | null;
   rationale: string;
   correlationId?: string | null;
 }
@@ -1768,6 +1927,26 @@ export interface SecurityIdentityDrillIn {
   aliases: SecurityAliasEntry[];
 }
 
+export type SecurityMasterDeclaredExerciseStatus = "Resolved" | "Blocked";
+
+export interface SecurityMasterScheduleBlocker {
+  code: string;
+  reason: string;
+}
+
+/**
+ * Typed outcome of a record's declared call and put schedule. Absent for a record that declares
+ * no schedule; `blockers` is empty when the schedule resolved.
+ */
+export interface SecurityMasterDeclaredExerciseOutcome {
+  status: SecurityMasterDeclaredExerciseStatus;
+  asOf: string;
+  securityVersion: number | null;
+  windowCount: number;
+  blockers: SecurityMasterScheduleBlocker[];
+  diagnostics: string[];
+}
+
 export interface SecurityMasterScheduleSummary {
   supportsCashflowSchedule: boolean;
   supportsFactorHistory: boolean;
@@ -1777,54 +1956,7 @@ export interface SecurityMasterScheduleSummary {
   nextLifecycleDate: string | null;
   sourceSummary: string;
   summary: string;
+  declaredExercise?: SecurityMasterDeclaredExerciseOutcome | null;
 }
 
-export interface SecurityMasterScheduleEvent {
-  eventId: string;
-  eventType: string;
-  effectiveDate: string;
-  payDate: string | null;
-  accrualStartDate: string | null;
-  accrualEndDate: string | null;
-  expectedAmount: number | null;
-  actualAmount: number | null;
-  varianceAmount: number | null;
-  factorStart: number | null;
-  factorEnd: number | null;
-  currency: string;
-  postingStatus: string;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  isDerivedFromEconomicTerms: boolean;
-  isCurrentProjection: boolean;
-}
-
-export interface SecurityMasterFactorPoint {
-  pointId: string;
-  effectiveDate: string;
-  factor: number;
-  previousFactor: number | null;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  isCurrentFactor: boolean;
-}
-
-export interface SecurityMasterScheduleProvenance {
-  provenanceId: string;
-  category: string;
-  summary: string;
-  effectiveDate: string | null;
-  sourceSystem: string;
-  sourceRecordId: string | null;
-  sourceAsOfUtc: string | null;
-  sourceUpdatedBy: string | null;
-  sourceReason: string | null;
-  streamVersion: number | null;
-  eventType: string | null;
-}
+export type { SecurityMasterScheduleEvent, SecurityMasterFactorPoint, SecurityMasterScheduleProvenance } from "./security-master-schedule";

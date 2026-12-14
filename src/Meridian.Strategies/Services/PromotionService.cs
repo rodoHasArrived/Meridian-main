@@ -5,6 +5,8 @@ using Meridian.Execution.Services;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
+using Meridian.Strategies.Live.Designer;
+using Meridian.Strategies.Storage;
 using Microsoft.Extensions.Logging;
 using Interop = Meridian.FSharp.Interop;
 
@@ -26,6 +28,8 @@ public sealed class PromotionService
     private readonly BrokerageConfiguration? _brokerageConfiguration;
     private readonly IPromotedRunLauncher? _runLauncher;
     private readonly IPromotionTrustEvidenceProvider? _trustEvidenceProvider;
+    private readonly ScopedStrategyDesignStore? _scopedDesigns;
+    private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
 
     public PromotionService(
         IStrategyRepository repository,
@@ -36,7 +40,9 @@ public sealed class PromotionService
         ExecutionAuditTrailService? auditTrail = null,
         BrokerageConfiguration? brokerageConfiguration = null,
         IPromotedRunLauncher? runLauncher = null,
-        IPromotionTrustEvidenceProvider? trustEvidenceProvider = null)
+        IPromotionTrustEvidenceProvider? trustEvidenceProvider = null,
+        StrategyLiveAuthorizationService? liveAuthorizations = null,
+        ScopedStrategyDesignStore? scopedDesigns = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _promoter = promoter ?? throw new ArgumentNullException(nameof(promoter));
@@ -47,6 +53,8 @@ public sealed class PromotionService
         _brokerageConfiguration = brokerageConfiguration;
         _runLauncher = runLauncher;
         _trustEvidenceProvider = trustEvidenceProvider;
+        _scopedDesigns = scopedDesigns;
+        _liveAuthorizations = liveAuthorizations;
     }
 
     /// <summary>
@@ -97,6 +105,9 @@ public sealed class PromotionService
                 "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion.");
         }
 
+        if (await CheckDesignerPromotionAsync(run, ct).ConfigureAwait(false) is { } designerBlocker)
+            return PromotionEvaluationResult.NotReady(runId, designerBlocker);
+
         if (run.RunType == RunType.Live)
         {
             return PromotionEvaluationResult.NotReady(runId, "Live runs cannot be promoted further.");
@@ -105,6 +116,13 @@ public sealed class PromotionService
         if (run.Metrics is null)
         {
             return PromotionEvaluationResult.NotReady(runId, "Run has no metrics available for evaluation.");
+        }
+
+        if (run.RunType == RunType.Backtest && StrategyRunRepositoryVisibility.IsCoveredCall(run.StrategyId) &&
+            !HasCoveredCallPerformance(run.Metrics))
+        {
+            return PromotionEvaluationResult.NotReady(runId,
+                "Covered Call promotion requires retained option-inclusive performance with a modeled option outcome. Rerun the backtest with sufficient option data.");
         }
 
         var effectiveCriteria = criteria ?? PromotionCriteria.Default;
@@ -242,7 +260,10 @@ public sealed class PromotionService
             RequiresHumanApproval: requiresHumanApproval,
             RequiresManualOverride: requiresManualOverride,
             RequiredManualOverrideKind: requiredManualOverrideKind,
-            BlockingReasons: blockingReasonSet);
+            BlockingReasons: blockingReasonSet)
+        {
+            StrategyArtifactId = run.StrategyArtifactId
+        };
     }
 
     /// <summary>
@@ -319,6 +340,9 @@ public sealed class PromotionService
                 Reason: "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion.");
         }
 
+        if (await CheckDesignerPromotionAsync(run, ct).ConfigureAwait(false) is { } designerBlocker)
+            return new PromotionDecisionResult(false, null, null, designerBlocker);
+
         if (run.RunType == RunType.Live)
         {
             return new PromotionDecisionResult(
@@ -329,6 +353,9 @@ public sealed class PromotionService
         }
 
         var targetRunType = run.RunType == RunType.Backtest ? RunType.Paper : RunType.Live;
+        if (targetRunType == RunType.Paper && request.LiveAuthorization is not null)
+            return new(false, null, null, "Live authorization applies only to a reviewed Paper run.");
+
         var existingDecision = await FindExistingDecisionAsync(run, targetRunType, ct).ConfigureAwait(false);
         if (existingDecision is not null)
         {
@@ -345,6 +372,15 @@ public sealed class PromotionService
                     existingDecision,
                     ct)
                 .ConfigureAwait(false);
+        }
+
+        StrategyLiveAuthorization? liveAuthorization = null;
+        if (targetRunType == RunType.Live && _liveAuthorizations is not null)
+        {
+            var grant = await _liveAuthorizations.PrepareGrantAsync(run, request.LiveAuthorization, ct).ConfigureAwait(false);
+            if (grant.Grant is null)
+                return new(false, null, null, grant.Failure ?? "Live authorization could not be established.");
+            liveAuthorization = grant.Grant;
         }
 
         var approvalChecklist = PromotionApprovalChecklist.Normalize(request.ApprovalChecklist);
@@ -576,7 +612,17 @@ public sealed class PromotionService
             approvalChecklist: approvalChecklist,
             evidenceReferences: evidenceReferences,
             manualOverrideId: request.ManualOverrideId,
-            auditReference: auditReference);
+            auditReference: auditReference) with
+        {
+            StrategyArtifactId = run.StrategyArtifactId,
+            LiveAuthorization = liveAuthorization
+        };
+        if (DesignerStrategyVersion.Read(run) is { } strategyVersion)
+            promotionRecord = promotionRecord with
+            {
+                StrategyVersionSha256 = strategyVersion,
+                SourceInputHashSha256 = run.InputHashSha256
+            };
         if (!TryValidatePromotionRecord(promotionRecord, out var validationError))
         {
             return new PromotionDecisionResult(
@@ -619,6 +665,8 @@ public sealed class PromotionService
                 Reason: "Promotion decision could not be durably recorded; no target run was created or launched.");
         }
 
+        StrategyRunEntry launchTarget;
+        PromotionDecisionResult decision;
         await using (reservation)
         {
             var promotionRecord = reservation.Record;
@@ -636,6 +684,16 @@ public sealed class PromotionService
                     promotionRecord,
                     "The retained approval has no target run id; no runnable target was created.");
             }
+
+            if (!string.Equals(sourceRun.StrategyArtifactId, promotionRecord.StrategyArtifactId, StringComparison.Ordinal) ||
+                (promotionRecord.TargetRunType == RunType.Live && _liveAuthorizations is not null &&
+                 promotionRecord.LiveAuthorization is null))
+                return CreateDurableApprovalCompletionFailure(promotionRecord,
+                    "This decision lacks authority for the retained artifact. Review a fresh Paper run.");
+
+            if (_liveAuthorizations is not null &&
+                await _liveAuthorizations.GetWithdrawalAsync(promotionRecord, CancellationToken.None).ConfigureAwait(false) is { } withdrawal)
+                return CreateDurableApprovalCompletionFailure(promotionRecord, $"{withdrawal.Reason} Review a fresh Paper run.");
 
             StrategyRunEntry? retainedTarget;
             try
@@ -742,9 +800,8 @@ public sealed class PromotionService
                 promotionRecord.PromotionId,
                 promotedRun.RunId);
 
-            await ActivatePromotedRunAsync(promotedRun, CancellationToken.None).ConfigureAwait(false);
-
-            return new PromotionDecisionResult(
+            launchTarget = promotedRun;
+            decision = new PromotionDecisionResult(
                 Success: true,
                 PromotionId: promotionRecord.PromotionId,
                 NewRunId: promotedRun.RunId,
@@ -754,6 +811,9 @@ public sealed class PromotionService
                 AuditReference: promotionRecord.AuditReference,
                 ApprovedBy: promotionRecord.ApprovedBy);
         }
+
+        await ActivatePromotedRunAsync(launchTarget, CancellationToken.None).ConfigureAwait(false);
+        return decision;
     }
 
     private async Task EnsurePromotionApprovalAuditAsync(
@@ -790,10 +850,11 @@ public sealed class PromotionService
             ct).ConfigureAwait(false);
     }
 
-    private static StrategyRunEntry CreatePromotedRun(
+    internal static StrategyRunEntry CreatePromotedRun(
         StrategyRunEntry sourceRun,
-        StrategyPromotionRecord promotionRecord) =>
-        new(
+        StrategyPromotionRecord promotionRecord)
+    {
+        var target = new StrategyRunEntry(
             RunId: promotionRecord.TargetRunId!,
             StrategyId: sourceRun.StrategyId,
             StrategyName: sourceRun.StrategyName,
@@ -810,7 +871,14 @@ public sealed class PromotionService
             ParentRunId: sourceRun.RunId,
             FundProfileId: sourceRun.FundProfileId,
             FundDisplayName: sourceRun.FundDisplayName,
-            FundAccountId: sourceRun.FundAccountId);
+            FundAccountId: sourceRun.FundAccountId,
+            DatasetReference: promotionRecord.StrategyVersionSha256 is null ? null : sourceRun.DatasetReference,
+            FeedReference: promotionRecord.StrategyVersionSha256 is null ? null : sourceRun.FeedReference,
+            DataProvenanceToken: promotionRecord.StrategyVersionSha256 is null ? null : sourceRun.DataProvenanceToken,
+            ExecutionRealism: promotionRecord.StrategyVersionSha256 is not null || promotionRecord.StrategyArtifactId is not null
+                ? sourceRun.ExecutionRealism : null);
+        return promotionRecord.StrategyArtifactId is { } artifactId ? target.WithStrategyArtifact(artifactId) : target;
+    }
 
     private static string? GetRetainedTargetValidationError(
         StrategyRunEntry sourceRun,
@@ -821,13 +889,65 @@ public sealed class PromotionService
             !string.Equals(retainedTarget.ParentRunId, sourceRun.RunId, StringComparison.Ordinal) ||
             !string.Equals(retainedTarget.StrategyId, sourceRun.StrategyId, StringComparison.Ordinal) ||
             retainedTarget.FundAccountId != sourceRun.FundAccountId ||
+            !string.Equals(retainedTarget.StrategyArtifactId, promotionRecord.StrategyArtifactId, StringComparison.Ordinal) ||
+            !string.Equals(sourceRun.StrategyArtifactId, promotionRecord.StrategyArtifactId, StringComparison.Ordinal) ||
             retainedTarget.RunType != promotionRecord.TargetRunType ||
-            !string.Equals(retainedTarget.AuditReference, promotionRecord.AuditReference, StringComparison.Ordinal))
+            !string.Equals(retainedTarget.AuditReference, promotionRecord.AuditReference, StringComparison.Ordinal) ||
+            !string.Equals(DesignerStrategyVersion.Read(retainedTarget), promotionRecord.StrategyVersionSha256, StringComparison.Ordinal))
         {
             return "The retained target run conflicts with the durable promotion decision; no launch was attempted.";
         }
 
         return null;
+    }
+
+    private async Task<string?> CheckDesignerPromotionAsync(StrategyRunEntry run, CancellationToken ct)
+    {
+        if (run.StrategyId.StartsWith(Meridian.Strategies.Artifacts.StrategyArtifact.ComposedResearchPrefix, StringComparison.Ordinal))
+            return "Composed economic research artifacts cannot be promoted without an approved execution adapter.";
+        if (DesignerStrategyVersion.Read(run) is null)
+            return null;
+        if (!DesignerStrategyVersion.HasRetainedProvenance(run) ||
+            !string.Equals(run.DataProvenanceToken, "real", StringComparison.OrdinalIgnoreCase))
+            return "Simulated Designer data cannot enter ordinary promotion evidence.";
+        if (run.RunType != RunType.Backtest)
+            return "Versioned Designer strategies support paper execution only.";
+        if (_scopedDesigns is null || run.FundAccountId is null ||
+            !StrategyRunRepositoryVisibility.TryGetRetainedScope(run, out var retainedScope) ||
+            run.ParameterSet is not { } parameters ||
+            !parameters.TryGetValue(DesignerDocumentLiveSource.DesignerDocumentParameterKey, out var documentId))
+            return "The Designer run is missing scoped strategy authority.";
+
+        var scope = new StrategyRunRepositoryScope(retainedScope.TenantId, retainedScope.CompanyId);
+        var draft = await _scopedDesigns.GetAsync(scope, documentId, revision: null, ct).ConfigureAwait(false);
+        return draft is not null &&
+            string.Equals(draft.Revision, parameters.GetValueOrDefault(DesignerStrategyVersion.DraftRevisionKey), StringComparison.Ordinal) &&
+            DesignerStrategyVersion.Matches(draft, parameters)
+            ? null : "The saved design changed. Backtest the current revision before reviewing it.";
+    }
+
+    public async Task<StrategyPromotionRecord?> FindLiveAuthorizationAsync(
+        string authorizationId, StrategyRunReadScope scope, CancellationToken ct)
+    {
+        var records = await _promotionRecordStore.LoadAllAsync(ct).ConfigureAwait(false);
+        var promotion = records.FirstOrDefault(record => record.PromotionId == authorizationId &&
+            record.TargetRunType == RunType.Live && record.LiveAuthorization is not null);
+        return promotion is not null && await FindRunAsync(promotion.SourceRunId, scope, ct).ConfigureAwait(false) is not null
+            ? promotion : null;
+    }
+
+    public Task<StrategyLiveAuthorizationRevocation> RevokeLiveAuthorizationAsync(
+        StrategyPromotionRecord promotion, string actor, string reason, CancellationToken ct) =>
+        (_liveAuthorizations ?? throw new InvalidOperationException("Live authorization is unavailable."))
+        .RevokeAsync(promotion, actor, reason, ct);
+
+    public async Task<(bool TargetsLive, Guid? FundAccountId)> GetPromotionAuthorityScopeAsync(
+        string runId, StrategyRunReadScope scope, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(runId))
+            return (false, null);
+        var run = await FindRunAsync(runId, scope, ct).ConfigureAwait(false);
+        return (run?.RunType == RunType.Paper, run?.FundAccountId);
     }
 
     private static PromotionDecisionResult CreateDurableApprovalCompletionFailure(
@@ -975,7 +1095,7 @@ public sealed class PromotionService
         }
 
         var evidenceSet = evidenceReferences
-            .Select(GetEvidenceRequirementKey)
+            .Select(PromotionEvidenceReference.GetRequirementKey)
             .Where(static item => item.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -999,13 +1119,13 @@ public sealed class PromotionService
         foreach (var requiredItem in PromotionApprovalChecklist.CreateRequiredFor(targetRunType))
         {
             var reference = evidenceReferences.FirstOrDefault(item =>
-                string.Equals(GetEvidenceRequirementKey(item), requiredItem, StringComparison.OrdinalIgnoreCase));
+                string.Equals(PromotionEvidenceReference.GetRequirementKey(item), requiredItem, StringComparison.OrdinalIgnoreCase));
             if (string.IsNullOrWhiteSpace(reference))
             {
                 continue;
             }
 
-            var value = GetEvidenceReferenceValue(reference);
+            var value = PromotionEvidenceReference.GetValue(reference);
             if (value.Length == 0)
             {
                 invalid.Add($"{requiredItem} must include retained evidence after ':'");
@@ -1020,7 +1140,7 @@ public sealed class PromotionService
             }
 
             if (string.Equals(requiredItem, PromotionApprovalChecklist.LiveOverrideReviewed, StringComparison.OrdinalIgnoreCase) &&
-                !ContainsEvidenceReferenceToken(value, manualOverrideId!))
+                !PromotionEvidenceReference.ContainsToken(value, manualOverrideId!))
             {
                 invalid.Add($"{requiredItem} must reference active manual override {manualOverrideId}");
             }
@@ -1056,20 +1176,20 @@ public sealed class PromotionService
             .Select(static reference => reference.Trim())
             .Where(static reference => reference.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var requiresEvidenceVaultAuthority = IsCoveredCallStrategy(sourceRun.StrategyId) &&
+        var requiresEvidenceVaultAuthority = StrategyRunRepositoryVisibility.IsCoveredCall(sourceRun.StrategyId) &&
             StrategyRunRepositoryVisibility.TryGetRetainedScope(sourceRun, out _);
         var invalid = new List<string>();
 
         foreach (var requiredItem in PromotionApprovalChecklist.CreateRequiredFor(targetRunType))
         {
             var reference = evidenceReferences.FirstOrDefault(item =>
-                string.Equals(GetEvidenceRequirementKey(item), requiredItem, StringComparison.OrdinalIgnoreCase));
+                string.Equals(PromotionEvidenceReference.GetRequirementKey(item), requiredItem, StringComparison.OrdinalIgnoreCase));
             if (string.IsNullOrWhiteSpace(reference))
             {
                 continue;
             }
 
-            var value = GetEvidenceReferenceValue(reference);
+            var value = PromotionEvidenceReference.GetValue(reference);
             if (value.Length == 0)
             {
                 continue;
@@ -1090,36 +1210,21 @@ public sealed class PromotionService
         return invalid.ToArray();
     }
 
-    private static bool IsCoveredCallStrategy(string strategyId) =>
-        string.Equals(strategyId, "covered-call-overwrite", StringComparison.Ordinal) ||
-        strategyId.StartsWith("covered-call-overwrite:", StringComparison.Ordinal);
-
-    private static string GetEvidenceRequirementKey(string evidenceReference)
+    private static bool HasCoveredCallPerformance(BacktestResult result)
     {
-        var separatorIndex = evidenceReference.IndexOf(':', StringComparison.Ordinal);
-        var key = separatorIndex >= 0 ? evidenceReference[..separatorIndex] : evidenceReference;
-        return key.Trim().Replace(' ', '_').Replace('-', '_').ToUpperInvariant();
-    }
-
-    private static string GetEvidenceReferenceValue(string evidenceReference)
-    {
-        var separatorIndex = evidenceReference.IndexOf(':', StringComparison.Ordinal);
-        return separatorIndex < 0 || separatorIndex == evidenceReference.Length - 1
-            ? string.Empty
-            : evidenceReference[(separatorIndex + 1)..].Trim();
-    }
-
-    private static bool ContainsEvidenceReferenceToken(string evidenceReferenceValue, string token)
-    {
-        if (string.Equals(evidenceReferenceValue, token, StringComparison.OrdinalIgnoreCase))
+        if (result.CoveredCallPerformance is not
+            { CompletedOptionTrades: > 0, EquityCurve.Count: >= 2, HasAnnualizedRisk: true } performance)
         {
-            return true;
+            return false;
         }
 
-        var segments = evidenceReferenceValue.Split(
-            ['/', '\\', '#', '?', '&', '=', ',', ';', ' ', '\t', '\r', '\n'],
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return segments.Any(segment => string.Equals(segment, token, StringComparison.OrdinalIgnoreCase));
+        var curve = performance.EquityCurve;
+        var metrics = result.Metrics;
+        var initial = metrics.InitialCapital;
+        return initial > 0m && initial == result.Request.InitialCash && metrics.FinalEquity == curve[^1].Equity &&
+            metrics.TotalReturn == (curve[^1].Equity - initial) / initial &&
+            double.IsFinite(metrics.SharpeRatio) && metrics.MaxDrawdownPercent >= 0m &&
+            curve.Zip(curve.Skip(1)).All(static pair => pair.First.Date < pair.Second.Date);
     }
 
     /// <summary>
@@ -1440,13 +1545,34 @@ public sealed class PromotionService
         var sourceRuns = await _repository.GetRunsByIdsAsync(sourceRunIds, ct).ConfigureAwait(false);
         var sourceRunsById = sourceRuns.ToDictionary(static run => run.RunId, StringComparer.Ordinal);
 
-        return records
+        var visible = records
             .Where(record => IsPromotionRecordVisible(
                 record,
                 scope,
                 sourceRunsById.GetValueOrDefault(record.SourceRunId)))
             .OrderByDescending(static record => record.PromotedAt)
             .ToArray();
+        if (_liveAuthorizations is null)
+            return visible;
+
+        for (var index = 0; index < visible.Length; index++)
+        {
+            var record = visible[index];
+            if (record.TargetRunType != RunType.Live || record.Decision != PromotionDecisionKinds.Approved)
+                continue;
+            StrategyLiveAuthorizationStatus status;
+            try
+            {
+                status = await _liveAuthorizations.DescribeAsync(record, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Live authorization {PromotionId} could not be verified.", record.PromotionId);
+                status = new("Blocked", "The retained live authorization could not be verified.");
+            }
+            visible[index] = record with { LiveAuthorizationStatus = status };
+        }
+        return visible;
     }
 
     private static bool IsPromotionRecordVisible(
@@ -1463,7 +1589,7 @@ public sealed class PromotionService
         // that unscoped audit trail readable after restart, while scoped reads continue to fail
         // closed without the exact retained source-run scope. Scoped Covered Call identities are
         // never admitted through this compatibility fallback.
-        return scope is null && !IsCoveredCallStrategy(record.StrategyId);
+        return scope is null && !StrategyRunRepositoryVisibility.IsCoveredCall(record.StrategyId);
     }
 
     /// <summary>
@@ -1574,6 +1700,20 @@ public sealed class PromotionService
         }
 
         var isApproved = string.Equals(record.Decision, PromotionDecisionKinds.Approved, StringComparison.OrdinalIgnoreCase);
+        if (record.LiveAuthorization is { } grant &&
+            (!isApproved || record.SourceRunType != RunType.Paper || record.TargetRunType != RunType.Live ||
+             !Meridian.Strategies.Artifacts.StrategyArtifact.IsValidId(record.StrategyArtifactId) ||
+             grant.FundAccountId == Guid.Empty || string.IsNullOrWhiteSpace(grant.GatewayId) ||
+             grant.BrokerScope is not { Length: 64 } || grant.BrokerScope.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0 ||
+             grant.Currency != "USD" || grant.MaxOrderNotional <= 0m || grant.ExpiresAt <= record.PromotedAt ||
+             grant.AllowedSymbols is not { Count: > 0 } ||
+             !grant.AllowedSymbols.SequenceEqual(grant.AllowedSymbols
+                 .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
+                 .Select(symbol => symbol.Trim().ToUpperInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))))
+        {
+            validationError = "The live authorization does not bind a valid reviewed Paper-to-Live mandate.";
+            return false;
+        }
         var isRejected = string.Equals(record.Decision, PromotionDecisionKinds.Rejected, StringComparison.OrdinalIgnoreCase);
         if (!isApproved && !isRejected)
         {
@@ -1641,6 +1781,8 @@ public sealed record PromotionEvaluationResult(
     string? RequiredManualOverrideKind = null,
     IReadOnlyList<string>? BlockingReasons = null)
 {
+    public string? StrategyArtifactId { get; init; }
+
     public static PromotionEvaluationResult NotFound(string runId) => new(
         RunId: runId, StrategyId: null, StrategyName: null,
         SourceMode: null, TargetMode: null, IsEligible: false,
@@ -1662,7 +1804,10 @@ public sealed record PromotionApprovalRequest(
     string? ApprovalReason = null,
     string[]? ApprovalChecklist = null,
     string[]? EvidenceReferences = null,
-    string? ManualOverrideId = null);
+    string? ManualOverrideId = null)
+{
+    public StrategyLiveAuthorizationRequest? LiveAuthorization { get; init; }
+}
 
 /// <summary>Request to reject a strategy promotion.</summary>
 public sealed record PromotionRejectionRequest(

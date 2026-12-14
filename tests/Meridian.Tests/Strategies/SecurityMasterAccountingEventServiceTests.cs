@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Instruments.AssetOperations;
 using Meridian.Strategies.Services;
@@ -161,7 +162,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
                     CurrentFactor: 0.9625m,
                     OriginalFace: 100_000m,
                     CurrentFace: 96_250m,
-                    RequiresFactorSchedule: true),
+                    RequiresFactorSchedule: true)
+                { CouponRateUnit = RateUnit.Fraction },
                 new SecurityAccountingRule("AvailableForSale", "GAAP")),
             position: new SecurityMasterAccountingPosition(
                 Symbol: "MBS1",
@@ -249,7 +251,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
                 CurrentFactor: 0.97m,
                 OriginalFace: 100_000m,
                 CurrentFace: 97_000m,
-                RequiresFactorSchedule: true),
+                RequiresFactorSchedule: true)
+            { CouponRateUnit = RateUnit.Fraction },
             new SecurityAccountingRule("AvailableForSale", "GAAP")));
 
         var result = service.Generate(request);
@@ -282,7 +285,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
                     CurrentFactor: 0.97m,
                     OriginalFace: 100_000m,
                     CurrentFace: 97_000m,
-                    RequiresFactorSchedule: true),
+                    RequiresFactorSchedule: true)
+                { CouponRateUnit = RateUnit.Fraction },
                 new SecurityAccountingRule("AvailableForSale", "GAAP")),
             factorSchedule:
             [
@@ -375,7 +379,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
                     AccrualStartDate: new DateOnly(2026, 1, 1),
                     CurrentFactor: 0.97m,
                     OriginalFace: 100_000m,
-                    CurrentFace: 97_000m),
+                    CurrentFace: 97_000m)
+                { CouponRateUnit = RateUnit.Fraction },
                 AccountingRule: null),
             factorSchedule:
             [
@@ -594,7 +599,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
                 NextCouponDate: new DateOnly(2026, 2, 1),
                 MaturityDate: new DateOnly(2030, 1, 1),
                 AccrualStartDate: new DateOnly(2026, 1, 1),
-                CurrentFactor: 1m),
+                CurrentFactor: 1m)
+            { CouponRateUnit = RateUnit.Fraction },
             new SecurityAccountingRule("AvailableForSale", "GAAP"))));
 
         result.ExpectedEvents.Should().Contain(item => item.EventKind == ExpectedAccountingEventKindDto.AccrueInterestIncome);
@@ -748,6 +754,96 @@ public sealed class SecurityMasterAccountingEventServiceTests
         projector.Requests.Select(static request => request.ExpectedPositionVersion).Should().Equal(7, 8);
     }
 
+    [Theory]
+    [InlineData("Step")]
+    [InlineData("InflationLinked")]
+    [InlineData("SomeFutureStructure")]
+    public void Generate_UnsupportedCouponStructure_BlocksWithTypedIssueInsteadOfSilentZero(string couponType)
+    {
+        // Step and inflation-linked coupons once passed coverage and then generated no coupon events
+        // and no issue at all, which read as a plausible zero accrual for a coupon-bearing bond.
+        var service = new SecurityMasterAccountingEventService();
+        var fixedSecurity = CreateFixedCouponSecurity("Bond");
+        var security = fixedSecurity with
+        {
+            FixedIncomeTerms = fixedSecurity.FixedIncomeTerms! with { CouponType = couponType }
+        };
+
+        var result = service.Generate(CreateRequest(security: security));
+
+        result.AccrualCalculations.Should().BeEmpty();
+        result.ExpectedEvents.Should().NotContain(item =>
+            item.EventKind == ExpectedAccountingEventKindDto.AccrueInterestIncome);
+        result.Issues.Should().ContainSingle(issue =>
+            issue.Code == SecurityMasterAccountingEventService.CouponStructureUnsupported
+            && issue.Severity == ReconciliationBreakSeverity.High
+            && issue.Reason.Contains(couponType, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Fixed")]
+    [InlineData("fixed")]
+    [InlineData("ZeroCoupon")]
+    public void Generate_RecognizedCouponStructure_DoesNotRaiseUnsupportedStructureIssue(string couponType)
+    {
+        var service = new SecurityMasterAccountingEventService();
+        var fixedSecurity = CreateFixedCouponSecurity("Bond");
+        var security = fixedSecurity with
+        {
+            FixedIncomeTerms = fixedSecurity.FixedIncomeTerms! with { CouponType = couponType }
+        };
+
+        var result = service.Generate(CreateRequest(security: security));
+
+        result.Issues.Should().NotContain(issue =>
+            issue.Code == SecurityMasterAccountingEventService.CouponStructureUnsupported);
+    }
+
+    // Independent expectations for a JPY 6% ACT/365 semiannual bond, 100,000,001 face, accruing
+    // 2026-01-01 -> 2026-02-01 (31 days):
+    //   accrual = 100,000,001 x 0.06 x 31 / 365 = 509,589.046... -> JPY 509,589 (was 509,589.05)
+    //   coupon  = 100,000,001 x 0.06 / 2        = 3,000,000.03  -> JPY 3,000,000 (was 3,000,000.03)
+    // The custodian pays whole yen, so a cent-rounded expectation is a spurious reconciliation break.
+    [Fact]
+    public void Generate_JpyFixedCouponBond_ExpectsAccrualAndCouponInWholeYen()
+    {
+        var service = new SecurityMasterAccountingEventService();
+        var security = new SecurityMasterAccountingSecurity(
+            BondSecurityId,
+            "BOND1",
+            "Bond",
+            "JPY",
+            new SecurityFixedIncomeTerms(
+                CouponRate: 0.06m,
+                CouponType: "Fixed",
+                DayCountConvention: "ACT/365",
+                PaymentFrequencyPerYear: 2,
+                IssueDate: new DateOnly(2025, 1, 1),
+                NextCouponDate: new DateOnly(2026, 1, 31),
+                MaturityDate: new DateOnly(2030, 1, 1),
+                AccrualStartDate: new DateOnly(2026, 1, 1),
+                CurrentFactor: 1m)
+            { CouponRateUnit = RateUnit.Fraction },
+            new SecurityAccountingRule("AvailableForSale", "GAAP"));
+        var position = new SecurityMasterAccountingPosition(
+            Symbol: "BOND1",
+            SecurityId: BondSecurityId,
+            AccountId: "acct-1",
+            ParAmount: 100_000_001m,
+            CarryingPrice: 0.94m,
+            PositionId: BondPositionId);
+
+        var result = service.Generate(CreateRequest(security: security, position: position));
+
+        var accrual = result.AccrualCalculations.Should().ContainSingle().Subject;
+        accrual.AccruedAmount.Should().Be(509_589m);
+        accrual.Currency.Should().Be("JPY");
+        result.ExpectedEvents.Should().Contain(item =>
+            item.EventKind == ExpectedAccountingEventKindDto.ReceiveCashInterest && item.IncomeAmount == 3_000_000m);
+        result.ExpectedEvents.Should().OnlyContain(item => decimal.Truncate(item.IncomeAmount) == item.IncomeAmount,
+            "every expected JPY income amount is in whole yen");
+    }
+
     private static SecurityMasterAccountingSecurity CreateFixedCouponSecurity(string assetClass)
         => new(
             BondSecurityId,
@@ -763,7 +859,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
                 NextCouponDate: new DateOnly(2026, 1, 31),
                 MaturityDate: new DateOnly(2030, 1, 1),
                 AccrualStartDate: new DateOnly(2026, 1, 1),
-                CurrentFactor: 1m),
+                CurrentFactor: 1m)
+            { CouponRateUnit = RateUnit.Fraction },
             new SecurityAccountingRule("AvailableForSale", "GAAP"));
 
     private static SecurityMasterAccountingEventRequest CreateRequest(
@@ -786,7 +883,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
                 NextCouponDate: new DateOnly(2026, 1, 31),
                 MaturityDate: new DateOnly(2030, 1, 1),
                 AccrualStartDate: new DateOnly(2026, 1, 1),
-                CurrentFactor: 1m),
+                CurrentFactor: 1m)
+            { CouponRateUnit = RateUnit.Fraction },
             new SecurityAccountingRule("AvailableForSale", "GAAP"));
 
         return new SecurityMasterAccountingEventRequest(

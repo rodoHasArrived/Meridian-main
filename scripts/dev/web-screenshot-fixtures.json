@@ -117,6 +117,9 @@
       "enabled": true,
       "provenance": "seeded"
     },
+    "/api/auth/me": {
+      "username": "synthetic.operator"
+    },
     "/api/workstation/session": {
       "displayName": "Ops Desk",
       "role": "Operator",
@@ -470,35 +473,104 @@
       "circuitBreakerThresholdPct": 10,
       "asOf": "2026-06-30T00:00:00Z"
     },
+    "/api/portfolio/watch-conditions": {
+      "schemaVersion": 1,
+      "metrics": [
+        {
+          "metric": "gross-exposure",
+          "label": "Gross exposure",
+          "unit": "money",
+          "description": "Total absolute exposure of the portfolio holdings.",
+          "minimumThreshold": 0,
+          "maximumThreshold": null,
+          "allowsSymbol": false
+        }
+      ],
+      "conditions": [],
+      "compatibilityNotes": [],
+      "authority": "Flag for investigation only."
+    },
+    "/api/portfolio/classifications": {
+      "schemes": [],
+      "maxBuckets": 50,
+      "maxAssignments": 5000,
+      "unclassifiedBucket": "Unclassified",
+      "reservedNames": ["Asset class"],
+      "basis": "Gross market value of the portfolio holdings."
+    },
     "/api/workstation/portfolio": {
       "metrics": [
         {
-          "id": "equity",
-          "label": "Total Equity",
-          "value": "$312,400",
-          "delta": "+1.2%",
-          "tone": "success"
+          "id": "portfolio-value",
+          "label": "Portfolio Value",
+          "value": "$125,199.20",
+          "delta": "",
+          "tone": "default",
+          "financialValue": {
+            "exactValue": "125199.20",
+            "currency": "USD",
+            "basis": "BookValue",
+            "observedAtUtc": "2026-07-13T18:55:00Z",
+            "availability": "Complete"
+          }
         },
         {
-          "id": "cash",
+          "id": "portfolio-cash",
           "label": "Cash",
-          "value": "$87,500",
-          "delta": "-0.3%",
-          "tone": "default"
+          "value": "$87,500.00",
+          "delta": "",
+          "tone": "default",
+          "financialValue": {
+            "exactValue": "87500.00",
+            "currency": "USD",
+            "basis": "Cash",
+            "observedAtUtc": "2026-07-13T18:55:00Z",
+            "availability": "Complete"
+          }
         },
         {
-          "id": "positions",
-          "label": "Positions",
-          "value": "3",
-          "delta": "0",
-          "tone": "default"
+          "id": "portfolio-open-positions",
+          "label": "Open Positions",
+          "value": "2",
+          "delta": "",
+          "tone": "default",
+          "financialValue": {
+            "exactValue": "2",
+            "basis": "PositionCount",
+            "availability": "Complete"
+          }
         },
         {
-          "id": "pnl",
+          "id": "portfolio-total-exposure",
+          "label": "Gross Exposure",
+          "value": "$37,699.20",
+          "delta": "",
+          "tone": "default",
+          "financialValue": {
+            "exactValue": "37699.20",
+            "currency": "USD",
+            "basis": "GrossMarketValue",
+            "observedAtUtc": "2026-07-13T18:55:00Z",
+            "availability": "Complete",
+            "coveredCount": 2,
+            "totalCount": 2
+          }
+        },
+        {
+          "id": "portfolio-unrealized-pnl",
           "label": "Unrealized P&L",
-          "value": "+$9,451",
-          "delta": "+3.1%",
-          "tone": "success"
+          "value": "+$7,695.60",
+          "delta": "",
+          "tone": "success",
+          "financialValue": {
+            "exactValue": "7695.60",
+            "currency": "USD",
+            "basis": "MarkedPnl",
+            "observedAtUtc": "2026-07-13T18:55:00Z",
+            "availability": "Complete",
+            "coveredCount": 2,
+            "totalCount": 2
+          }
         }
       ],
       "positions": [
@@ -509,8 +581,27 @@
           "averagePrice": "142.20",
           "markPrice": "188.40",
           "dayPnl": "+$190",
-          "unrealizedPnl": "+$1,756",
-          "exposure": "$7,159"
+          "unrealizedPnl": "+$1,755.60",
+          "exposure": "$7,159.20",
+          "currency": "USD",
+          "averagePriceExact": "142.20",
+          "markPriceExact": "188.40",
+          "unrealizedPnlExact": "1755.60",
+          "exposureExact": "7159.20",
+          "marketValue": "7159.20",
+          "weight": "18.99%",
+          "weightBasis": "Share of gross USD market value",
+          "quantityValue": { "exactValue": "38", "basis": "SignedQuantity", "availability": "Complete" },
+          "contractMultiplierValue": { "exactValue": "1", "basis": "ContractMultiplier", "availability": "Complete" },
+          "markFreshness": {
+            "symbol": "AAPL",
+            "securityId": "sec-dev-001",
+            "valuationDate": "2026-07-13",
+            "observedOn": "2026-07-13",
+            "ageDays": 0,
+            "policyVersion": "Synthetic marks v1",
+            "status": "Current"
+          }
         },
         {
           "symbol": "VTI",
@@ -519,15 +610,33 @@
           "averagePrice": "205.00",
           "markPrice": "254.50",
           "dayPnl": "+$495",
-          "unrealizedPnl": "+$5,940",
-          "exposure": "$30,540"
+          "unrealizedPnl": "+$5,940.00",
+          "exposure": "$30,540.00",
+          "currency": "USD",
+          "averagePriceExact": "205.00",
+          "markPriceExact": "254.50",
+          "unrealizedPnlExact": "5940.00",
+          "exposureExact": "30540.00",
+          "marketValue": "30540.00",
+          "weight": "81.01%",
+          "weightBasis": "Share of gross USD market value",
+          "quantityValue": { "exactValue": "120", "basis": "SignedQuantity", "availability": "Complete" },
+          "contractMultiplierValue": { "exactValue": "1", "basis": "ContractMultiplier", "availability": "Complete" },
+          "markFreshness": {
+            "symbol": "VTI",
+            "valuationDate": "2026-07-13",
+            "observedOn": "2026-07-13",
+            "ageDays": 0,
+            "policyVersion": "Synthetic marks v1",
+            "status": "Current"
+          }
         }
       ],
       "risk": {
         "state": "Observe",
         "summary": "Guardrails active.",
-        "netExposure": "$312,400",
-        "grossExposure": "$312,400",
+        "netExposure": "$37,699.20",
+        "grossExposure": "$37,699.20",
         "var95": "$15,000",
         "maxDrawdown": "-0.9%",
         "buyingPowerUsed": "22%",
@@ -936,30 +1045,30 @@
     "/api/workstation/strategy": {
       "metrics": [
         {
-          "id": "runs",
-          "label": "Runs",
-          "value": "24",
-          "delta": "+8%",
+          "id": "active-runs",
+          "label": "Active Runs",
+          "value": "1",
+          "delta": "+1",
           "tone": "success"
         },
         {
-          "id": "queued",
-          "label": "Queued",
-          "value": "3",
+          "id": "queued-runs",
+          "label": "Queued Promotions",
+          "value": "0",
           "delta": "0%",
           "tone": "default"
         },
         {
-          "id": "review",
+          "id": "review-runs",
           "label": "Needs Review",
-          "value": "2",
-          "delta": "-1%",
+          "value": "0",
+          "delta": "0%",
           "tone": "warning"
         },
         {
-          "id": "promotions",
-          "label": "Promotions",
-          "value": "5",
+          "id": "winning-runs",
+          "label": "Positive P&L",
+          "value": "2",
           "delta": "+2",
           "tone": "default"
         }
@@ -1697,6 +1806,12 @@
         }
       }
     ],
+    "/api/ledger/intercompany/capabilities": {
+      "canManageAgreements": false,
+      "canManageLifecycle": false,
+      "canManageLedger": false,
+      "canViewLedger": true
+    },
     "/api/ledger/books": [
       {
         "ledgerBookId": "00000000-0000-0000-0000-0000000000aa",
@@ -1711,6 +1826,19 @@
         "accountingBasis": "Primary",
         "accountingPolicyId": "fund-alpha-gaap",
         "accountingPolicyVersion": "2026.1"
+      },
+      {
+        "ledgerBookId": "3f7c8a52-1a44-4f4e-9a2b-6f0d5a7c9e11",
+        "fundProfileId": "fund-a",
+        "fundStructureNodeId": "4f7c8a52-1a44-4f4e-9a2b-6f0d5a7c9e22",
+        "fundStructureNodeKind": "Entity",
+        "displayName": "Seeded Fund A primary book",
+        "baseCurrency": "USD",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z",
+        "accountingBasis": "Primary",
+        "accountingPolicyId": "policy-a",
+        "accountingPolicyVersion": "1"
       }
     ],
     "/api/ledger/periods": [
@@ -2591,13 +2719,6 @@
           "tone": "default"
         },
         {
-          "id": "exports",
-          "label": "Exports Ready",
-          "value": "3",
-          "delta": "+1",
-          "tone": "success"
-        },
-        {
           "id": "review",
           "label": "Needs Review",
           "value": "1",
@@ -2981,6 +3102,13 @@
         "canDelete": true
       }
     },
+    "/api/quality/drops": {
+      "configured": true,
+      "totalDropped": 0,
+      "dropsBySymbol": {},
+      "auditRecordsNotWritten": 0,
+      "timestamp": "2026-07-13T18:55:00Z"
+    },
     "/api/quality/dashboard": {
       "overallScore": 98.7,
       "completenessScore": 99.2,
@@ -3089,14 +3217,18 @@
     "/api/portfolio/household": {
       "providerId": "alpaca",
       "asOf": "2026-05-07T12:00:00Z",
-      "totalCash": 87500,
-      "totalEquity": 312400,
-      "totalBuyingPower": 87500,
-      "currency": "USD",
+      "currencyTotals": [
+        {
+          "currency": "USD",
+          "cash": 87500,
+          "equity": 312400,
+          "accountCount": 3
+        }
+      ],
       "warnings": [],
       "accounts": [
         {
-          "fundAccountId": "fixture-roth",
+          "fundAccountId": "rh-fund-roth",
           "providerId": "alpaca",
           "externalAccountId": "alpaca-roth",
           "displayName": "Alpaca Roth IRA",
@@ -3110,11 +3242,45 @@
           "positionCount": 2,
           "cashTransactionCount": 4,
           "warnings": []
+        },
+        {
+          "fundAccountId": "rh-fund-traditional",
+          "providerId": "alpaca",
+          "externalAccountId": "alpaca-traditional",
+          "displayName": "Alpaca Traditional IRA",
+          "accountKind": "TraditionalIra",
+          "health": "Healthy",
+          "cash": 24000,
+          "equity": 98200,
+          "buyingPower": 24000,
+          "currency": "USD",
+          "syncedAt": "2026-05-07T12:00:00Z",
+          "positionCount": 1,
+          "cashTransactionCount": 2,
+          "warnings": []
+        },
+        {
+          "fundAccountId": "rh-fund-taxable",
+          "providerId": "alpaca",
+          "externalAccountId": "alpaca-taxable",
+          "displayName": "Alpaca Brokerage",
+          "accountKind": "TaxableBrokerage",
+          "health": "Stale",
+          "cash": 45000,
+          "equity": 110000,
+          "buyingPower": 45000,
+          "currency": "USD",
+          "syncedAt": "2026-05-07T10:30:00Z",
+          "positionCount": 2,
+          "cashTransactionCount": 5,
+          "warnings": [
+            "Brokerage sync is stale."
+          ]
         }
       ],
       "positions": [
         {
-          "fundAccountId": "fixture-roth",
+          "fundAccountId": "rh-fund-roth",
           "providerId": "alpaca",
           "externalAccountId": "alpaca-roth",
           "accountKind": "RothIra",
@@ -3125,21 +3291,83 @@
           "marketValue": 7159.2,
           "unrealizedPnl": 1755.6,
           "assetClass": "equity",
-          "security": null,
+          "security": {
+            "securityId": "sec-dev-001",
+            "displayName": "Apple Inc.",
+            "assetClass": "Equity",
+            "currency": "USD",
+            "status": "Active",
+            "primaryIdentifier": "AAPL",
+            "subType": "Common Stock"
+          },
           "description": "Apple Inc.",
-          "positionId": "fixture-roth-aapl",
+          "positionId": "rh-roth-aapl",
+          "currency": "USD",
+          "markFreshness": {
+            "symbol": "AAPL",
+            "securityId": "sec-dev-001",
+            "financialAccountId": "rh-fund-roth",
+            "valuationDate": "2026-05-07",
+            "observedOn": "2026-05-07",
+            "ageDays": 0,
+            "policyVersion": "screenshot-retained-mark-policy-v1",
+            "status": "Current",
+            "blockReason": null
+          }
+        },
+        {
+          "fundAccountId": "rh-fund-traditional",
+          "providerId": "alpaca",
+          "externalAccountId": "alpaca-traditional",
+          "accountKind": "TraditionalIra",
+          "symbol": "VTI",
+          "quantity": 120,
+          "averageEntryPrice": 205,
+          "marketPrice": 254.5,
+          "marketValue": 30540,
+          "unrealizedPnl": 5940,
+          "assetClass": "etf",
+          "security": null,
+          "description": "Vanguard Total Stock Market ETF",
+          "positionId": "rh-traditional-vti",
+          "currency": "USD"
+        },
+        {
+          "fundAccountId": "rh-fund-taxable",
+          "providerId": "alpaca",
+          "externalAccountId": "alpaca-taxable",
+          "accountKind": "TaxableBrokerage",
+          "symbol": "MSFT",
+          "quantity": 16,
+          "averageEntryPrice": 312,
+          "marketPrice": 421.7,
+          "marketValue": 6747.2,
+          "unrealizedPnl": 1755.2,
+          "assetClass": "equity",
+          "security": null,
+          "description": "Microsoft Corporation",
+          "positionId": "rh-taxable-msft",
           "currency": "USD"
         }
       ]
     },
     "/api/portfolio/cash-ladder": {
-      "engineVersion": "portfolio-cash-ladder-v1",
+      "engineVersion": "portfolio-cash-ladder-v2",
       "asOfDate": "2026-07-05",
       "horizonDays": 14,
       "baseCurrency": "USD",
       "scenarioId": "base",
       "openingCash": 50000,
       "minimumCashThreshold": 10000,
+      "isDecisionReady": true,
+      "liquidity": {
+        "minimumCash": 4500,
+        "minimumCashDate": "2026-07-14",
+        "minimumAtOpening": false,
+        "firstBreachDate": "2026-07-14",
+        "firstRecoveryDate": null,
+        "additionalFundingRequired": 5500
+      },
       "buckets": [
         {
           "bucketStart": "2026-07-05",
@@ -3154,7 +3382,7 @@
             {
               "source": "Coupons & interest",
               "amount": 3500,
-              "flowCount": 2
+              "flowCount": 1
             },
             {
               "source": "Capital activity",
@@ -3198,6 +3426,24 @@
           "amount": 3500,
           "currency": "USD",
           "baseAmount": 3500,
+          "scenarioAdjustment": null
+        },
+        {
+          "securityId": "fixture-early-redemption",
+          "displayName": "Investor redemption",
+          "assetClass": "CapitalActivity",
+          "projectionRunId": null,
+          "projectionEngineVersion": null,
+          "termsVersionId": null,
+          "termsHash": null,
+          "sourceDomain": "PartnershipLedger",
+          "sourceEntityId": "inv-1",
+          "flowType": "Redemption",
+          "sourceLane": "Capital activity",
+          "dueDate": "2026-07-07",
+          "amount": -1000,
+          "currency": "USD",
+          "baseAmount": -1000,
           "scenarioAdjustment": null
         },
         {
@@ -3419,6 +3665,7 @@
       "primeSummaries": [
         {
           "providerId": "ibkr-prime",
+          "currency": "USD",
           "accountCount": 1,
           "totalEquity": 2450000,
           "providerMaintenanceMargin": 812500,
@@ -3427,6 +3674,7 @@
         },
         {
           "providerId": "alpaca-live",
+          "currency": "USD",
           "accountCount": 1,
           "totalEquity": 486200,
           "providerMaintenanceMargin": 96900,
@@ -3552,6 +3800,319 @@
               "taxLotCount": 4,
               "optionLifecycleEventCount": 0
             }
+          ]
+        }
+      ]
+    },
+    "/api/workstation/reconciliation/cash-transfers": {
+      "generatedAtUtc": "2026-07-06T09:00:00Z",
+      "asOfDate": "2026-06-30",
+      "fromDate": "2026-05-01",
+      "windowDays": 5,
+      "movementsWithoutCurrency": 0,
+      "unattributedEvidenceEvents": 0,
+      "authorityNote": "These are movements institutions reported, paired by equal amount, currency and date. They are not ledger entries, and a pairing is evidence for review, not a reconciliation decision. The trace uses everything retained today, including evidence received after the as-of date.",
+      "nextAction": "Check in-transit and unpaired transfers against the source statements before relying on consolidated cash at this date.",
+      "positions": [
+        {
+          "fundId": "6f1b7c1e-0000-4000-8000-000000000001",
+          "currency": "USD",
+          "inTransit": 250000.0,
+          "inTransitCount": 1,
+          "receivedAhead": null,
+          "receivedAheadCount": 0,
+          "unpairedOutflows": 40000.0,
+          "unpairedOutflowCount": 1,
+          "unpairedInflows": null,
+          "unpairedInflowCount": 0,
+          "awaitingEvidenceCount": 0,
+          "ambiguousCount": 0,
+          "completedCount": 2
+        }
+      ],
+      "transfers": [
+        {
+          "transferKey": "demo-in-transit",
+          "status": "InTransit",
+          "fundId": "6f1b7c1e-0000-4000-8000-000000000001",
+          "currency": "USD",
+          "amount": 250000.0,
+          "outflow": {
+            "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b1",
+            "accountName": "Operating account",
+            "accountType": "Bank",
+            "institution": "Northwind Bank",
+            "bookingDate": "2026-06-29",
+            "valueDate": "2026-06-29",
+            "amount": -250000.0,
+            "source": "Bank statement lines",
+            "declaredTransfer": false,
+            "typeLabel": "debit",
+            "reference": "WIRE-8841",
+            "description": "Wire to prime broker",
+            "evidence": "Bank statement batch 5b0f4d6a2c7e4f1d9a3b8c2e1f0a7d64"
+          },
+          "inflow": {
+            "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b2",
+            "accountName": "Prime brokerage",
+            "accountType": "Brokerage",
+            "institution": "Alpaca",
+            "bookingDate": "2026-07-01",
+            "valueDate": null,
+            "amount": 250000.0,
+            "source": "Statement import evidence",
+            "declaredTransfer": true,
+            "typeLabel": "CashDeposit",
+            "reference": "csd-20260701-1",
+            "description": "Wire deposit",
+            "evidence": "reconciliation/statement-connector-imports/alpaca-2026-07/canonical-evidence.json"
+          },
+          "daysBetweenLegs": 2,
+          "referenceAgrees": null,
+          "candidateCount": null,
+          "note": "Out of the sending account by 2026-06-30, into the receiving account on 2026-07-01. Account balances at 2026-06-30 leave this cash out."
+        },
+        {
+          "transferKey": "demo-no-counterpart",
+          "status": "NoCounterpartObserved",
+          "fundId": "6f1b7c1e-0000-4000-8000-000000000001",
+          "currency": "USD",
+          "amount": 40000.0,
+          "outflow": {
+            "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b2",
+            "accountName": "Prime brokerage",
+            "accountType": "Brokerage",
+            "institution": "Alpaca",
+            "bookingDate": "2026-06-18",
+            "valueDate": null,
+            "amount": -40000.0,
+            "source": "Statement import evidence",
+            "declaredTransfer": true,
+            "typeLabel": "CashWithdrawal",
+            "reference": "csw-20260618-1",
+            "description": "Withdrawal",
+            "evidence": "reconciliation/statement-connector-imports/alpaca-2026-07/canonical-evidence.json"
+          },
+          "inflow": null,
+          "daysBetweenLegs": null,
+          "referenceAgrees": null,
+          "candidateCount": null,
+          "note": "No other account of this fund reported the opposite movement within 5 days. The other side may be a party outside these accounts. 1 account of this fund has no recent cash evidence and could not be checked."
+        },
+        {
+          "transferKey": "demo-completed-2",
+          "status": "Completed",
+          "fundId": "6f1b7c1e-0000-4000-8000-000000000001",
+          "currency": "USD",
+          "amount": 75000.0,
+          "outflow": {
+            "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b1",
+            "accountName": "Operating account",
+            "accountType": "Bank",
+            "institution": "Northwind Bank",
+            "bookingDate": "2026-06-15",
+            "valueDate": "2026-06-15",
+            "amount": -75000.0,
+            "source": "Bank statement lines",
+            "declaredTransfer": false,
+            "typeLabel": "debit",
+            "reference": "WIRE-8790",
+            "description": "Wire to prime broker",
+            "evidence": "Bank statement batch 5b0f4d6a2c7e4f1d9a3b8c2e1f0a7d64"
+          },
+          "inflow": {
+            "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b2",
+            "accountName": "Prime brokerage",
+            "accountType": "Brokerage",
+            "institution": "Alpaca",
+            "bookingDate": "2026-06-16",
+            "valueDate": null,
+            "amount": 75000.0,
+            "source": "Statement import evidence",
+            "declaredTransfer": true,
+            "typeLabel": "CashDeposit",
+            "reference": "csd-20260616-1",
+            "description": "Wire deposit",
+            "evidence": "reconciliation/statement-connector-imports/alpaca-2026-07/canonical-evidence.json"
+          },
+          "daysBetweenLegs": 1,
+          "referenceAgrees": null,
+          "candidateCount": null,
+          "note": "Both institutions reported the movement on or before the as-of date."
+        },
+        {
+          "transferKey": "demo-completed-1",
+          "status": "Completed",
+          "fundId": "6f1b7c1e-0000-4000-8000-000000000001",
+          "currency": "USD",
+          "amount": 120000.0,
+          "outflow": {
+            "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b2",
+            "accountName": "Prime brokerage",
+            "accountType": "Brokerage",
+            "institution": "Alpaca",
+            "bookingDate": "2026-05-20",
+            "valueDate": null,
+            "amount": -120000.0,
+            "source": "Statement import evidence",
+            "declaredTransfer": true,
+            "typeLabel": "CashWithdrawal",
+            "reference": "csw-20260520-1",
+            "description": "Withdrawal",
+            "evidence": "reconciliation/statement-connector-imports/alpaca-2026-07/canonical-evidence.json"
+          },
+          "inflow": {
+            "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b1",
+            "accountName": "Operating account",
+            "accountType": "Bank",
+            "institution": "Northwind Bank",
+            "bookingDate": "2026-05-21",
+            "valueDate": "2026-05-21",
+            "amount": 120000.0,
+            "source": "Bank statement lines",
+            "declaredTransfer": false,
+            "typeLabel": "credit",
+            "reference": "ACH-5512",
+            "description": "Transfer from broker",
+            "evidence": "Bank statement batch 5b0f4d6a2c7e4f1d9a3b8c2e1f0a7d64"
+          },
+          "daysBetweenLegs": 1,
+          "referenceAgrees": null,
+          "candidateCount": null,
+          "note": "Both institutions reported the movement on or before the as-of date."
+        }
+      ],
+      "accounts": [
+        {
+          "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b1",
+          "fundId": "6f1b7c1e-0000-4000-8000-000000000001",
+          "accountName": "Operating account",
+          "accountType": "Bank",
+          "institution": "Northwind Bank",
+          "observedThrough": "2026-07-03",
+          "movementSource": "Bank statement lines",
+          "movementCount": 38,
+          "declaredTransferCount": 0
+        },
+        {
+          "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b2",
+          "fundId": "6f1b7c1e-0000-4000-8000-000000000001",
+          "accountName": "Prime brokerage",
+          "accountType": "Brokerage",
+          "institution": "Alpaca",
+          "observedThrough": "2026-07-02",
+          "movementSource": "Statement import evidence",
+          "movementCount": 4,
+          "declaredTransferCount": 4
+        },
+        {
+          "fundAccountId": "6f1b7c1e-0000-4000-8000-0000000000b3",
+          "fundId": "6f1b7c1e-0000-4000-8000-000000000001",
+          "accountName": "Reserve account",
+          "accountType": "Bank",
+          "institution": "Harbor Trust",
+          "observedThrough": null,
+          "movementSource": null,
+          "movementCount": 0,
+          "declaredTransferCount": 0
+        }
+      ]
+    },
+    "/api/workstation/reconciliation/financing-costs": {
+      "generatedAtUtc": "2026-06-30T21:10:00Z",
+      "fromDate": null,
+      "toDate": null,
+      "accountCount": 2,
+      "evidenceFileCount": 2,
+      "duplicateEventsSuppressed": 3,
+      "unattributedEventCount": 0,
+      "authorityNote": "Amounts are provider-reported financing events from retained statements, signed as reported (negative is cash out) and kept in the reported currency. They are not ledger balances and Meridian infers no interest rate from them.",
+      "nextAction": "Compare charged financing by account, then reconcile each account's charges to the financing expense posted in the ledger.",
+      "currencyTotals": [
+        {
+          "currency": "USD",
+          "accountCount": 2,
+          "marginInterest": -1790.25,
+          "borrowFees": -84.0,
+          "creditInterest": 15.0,
+          "borrowRebates": 4.5,
+          "chargedNet": -1854.75
+        }
+      ],
+      "accounts": [
+        {
+          "providerId": "alpaca-live",
+          "accountId": "PA-4471",
+          "fundAccountId": null,
+          "principalAsOf": "2026-06-30T20:00:00Z",
+          "principalCurrency": "USD",
+          "reportedMarginLoan": 100000.0,
+          "activityComplete": true,
+          "currencies": [
+            {
+              "currency": "USD",
+              "marginInterest": -610.0,
+              "borrowFees": null,
+              "creditInterest": null,
+              "borrowRebates": 4.5,
+              "chargedNet": -605.5,
+              "chargedEventCount": 2,
+              "accruedNotCharged": null,
+              "accruedEventCount": 0,
+              "unclassifiedBasis": null,
+              "unclassifiedEventCount": 0,
+              "firstEventDate": "2026-06-30",
+              "lastEventDate": "2026-06-30"
+            }
+          ],
+          "borrowPositions": [],
+          "evidencePaths": [
+            "fixture://margin-control/alpaca-live/PA-4471/2026-06-30.json"
+          ],
+          "notes": []
+        },
+        {
+          "providerId": "ibkr-prime",
+          "accountId": "DU1009034",
+          "fundAccountId": null,
+          "principalAsOf": "2026-06-30T20:00:00Z",
+          "principalCurrency": "USD",
+          "reportedMarginLoan": 250000.0,
+          "activityComplete": true,
+          "currencies": [
+            {
+              "currency": "USD",
+              "marginInterest": -1180.25,
+              "borrowFees": -84.0,
+              "creditInterest": 15.0,
+              "borrowRebates": null,
+              "chargedNet": -1249.25,
+              "chargedEventCount": 4,
+              "accruedNotCharged": -76.5,
+              "accruedEventCount": 2,
+              "unclassifiedBasis": null,
+              "unclassifiedEventCount": 0,
+              "firstEventDate": "2026-06-03",
+              "lastEventDate": "2026-06-30"
+            }
+          ],
+          "borrowPositions": [
+            {
+              "symbol": "GME",
+              "quantity": -500.0,
+              "status": "HardToBorrow",
+              "currency": "USD",
+              "borrowRate": 18.5,
+              "dailyCost": 4.21,
+              "collateral": 12500.0,
+              "recallDate": null
+            }
+          ],
+          "evidencePaths": [
+            "fixture://margin-control/ibkr-prime/DU1009034/2026-06-30.json"
+          ],
+          "notes": [
+            "Accrued interest is shown separately and is not part of the charged totals."
           ]
         }
       ]
@@ -4637,7 +5198,7 @@
         "recipient": "investor-anchor-lp",
         "recipientKind": "Company",
         "destination": "Secure portal package",
-        "subject": "Investor Monthly Statement \u2014 May 2026",
+        "subject": "Investor Monthly Statement — May 2026",
         "state": "Delivered",
         "attemptCount": 1,
         "maxAttempts": 3,
@@ -4678,7 +5239,7 @@
         "recipient": "investor-anchor-lp",
         "recipientKind": "Company",
         "destination": "statements@anchor-lp.example",
-        "subject": "Investor Monthly Statement \u2014 May 2026",
+        "subject": "Investor Monthly Statement — May 2026",
         "state": "Retrying",
         "attemptCount": 2,
         "maxAttempts": 3,
@@ -4763,7 +5324,7 @@
       "scopeItems": [
         {
           "label": "Ledger source",
-          "value": "Strategy run (simulation) \u2014 not the posted journal",
+          "value": "Strategy run (simulation) — not the posted journal",
           "tone": "Default"
         },
         {
@@ -4827,7 +5388,7 @@
             "recordId": "ledger:run-42:acct-cash",
             "recordType": "ledger-account",
             "title": "Cash",
-            "subtitle": "Asset \u00b7 Strategy run run-42",
+            "subtitle": "Asset · Strategy run run-42",
             "description": "Simulated account balance retained by the strategy run. This is a run artifact, not the posted journal.",
             "tone": "Success",
             "fields": [
@@ -4908,7 +5469,7 @@
             "recordId": "ledger:run-42:acct-investments",
             "recordType": "ledger-account",
             "title": "Public Investments",
-            "subtitle": "Asset \u00b7 Strategy run run-42",
+            "subtitle": "Asset · Strategy run run-42",
             "description": "Simulated account balance retained by the strategy run. This is a run artifact, not the posted journal.",
             "tone": "Default",
             "fields": [
@@ -4989,7 +5550,7 @@
             "recordId": "ledger:run-42:acct-capital",
             "recordType": "ledger-account",
             "title": "Contributed Capital",
-            "subtitle": "Equity \u00b7 Strategy run run-42",
+            "subtitle": "Equity · Strategy run run-42",
             "description": "Simulated account balance retained by the strategy run. This is a run artifact, not the posted journal.",
             "tone": "Default",
             "fields": [
@@ -5047,7 +5608,7 @@
         "recordId": "ledger:run-42:acct-cash",
         "recordType": "ledger-account",
         "title": "Cash",
-        "subtitle": "Asset \u00b7 Strategy run run-42",
+        "subtitle": "Asset · Strategy run run-42",
         "description": "Simulated account balance retained by the strategy run. This is a run artifact, not the posted journal.",
         "tone": "Success",
         "fields": [
@@ -5452,7 +6013,7 @@
           "fromGateStatus": "NotStarted",
           "toGateStatus": "InProgress",
           "actor": "ops-user",
-          "rationale": "Open monthly close lane.",
+          "rationale": "Open monthly close.",
           "correlationId": "dev-continuity",
           "references": [],
           "previousHash": null,
@@ -6221,7 +6782,7 @@
             "fromGateStatus": "NotStarted",
             "toGateStatus": "InProgress",
             "actor": "ops-user",
-            "rationale": "Open monthly close lane.",
+            "rationale": "Open monthly close.",
             "correlationId": "dev-continuity",
             "references": [],
             "previousHash": null,
@@ -6878,6 +7439,2562 @@
           }
         ]
       }
+    },
+    "/api/ledger/private-capital/workbench": {
+      "scope": {
+        "tenantId": "tenant-a",
+        "companyId": "company-a",
+        "entityId": "4f7c8a52-1a44-4f4e-9a2b-6f0d5a7c9e22",
+        "fundProfileId": "fund-a",
+        "ledgerBookId": "3f7c8a52-1a44-4f4e-9a2b-6f0d5a7c9e11",
+        "currency": "USD"
+      },
+      "commitments": [
+        {
+          "commitmentId": "commitment-a",
+          "scope": {
+            "tenantId": "tenant-a",
+            "companyId": "company-a",
+            "entityId": "4f7c8a52-1a44-4f4e-9a2b-6f0d5a7c9e22",
+            "fundProfileId": "fund-a",
+            "ledgerBookId": "3f7c8a52-1a44-4f4e-9a2b-6f0d5a7c9e11",
+            "currency": "USD"
+          },
+          "revision": 1,
+          "investorId": "investor-a",
+          "capitalAccountId": "capital-a",
+          "totalCommitment": "1000000.00",
+          "commitmentDate": "2026-01-01",
+          "effectiveFrom": "2026-01-01",
+          "investmentPeriodEndDate": null,
+          "isActive": true,
+          "approvalStatus": 1,
+          "evidenceLinks": [
+            "evidence://evidence-vault/ev-0123456789abcdef01234567"
+          ],
+          "createdBy": "preparer",
+          "createdAtUtc": "2026-11-01T00:00:00Z",
+          "approvedBy": "reviewer",
+          "approvedAtUtc": "2026-11-02T00:00:00Z",
+          "calledAmount": "0.00",
+          "fundedAmount": "0.00",
+          "uncalledAmount": "1000000.00"
+        }
+      ],
+      "calls": [],
+      "receipts": [],
+      "notices": [],
+      "generatedAtUtc": "2026-11-03T00:00:00Z"
+    },
+    "/api/workstation/operator/scope-preference": {
+      "defaultScope": null,
+      "updatedAt": null
+    },
+    "/api/fund-structure/nav-comparison": {
+      "status": "Ready",
+      "reason": null,
+      "subject": "Alpha Income Fund",
+      "currency": "USD",
+      "current": {
+        "label": "As of Jul 13, 2026",
+        "start": null,
+        "end": "2026-07-13",
+        "isPartial": true
+      },
+      "baseline": {
+        "label": "As of Jun 30, 2026",
+        "start": null,
+        "end": "2026-06-30",
+        "isPartial": false
+      },
+      "lines": [
+        {
+          "key": "total",
+          "label": "Total NAV",
+          "current": 12450000,
+          "prior": 12010000,
+          "change": 440000,
+          "percentChange": 3.6636136553,
+          "isTotal": true
+        },
+        {
+          "key": "asset-class:Cash",
+          "label": "Cash",
+          "current": 1250000,
+          "prior": 1610000,
+          "change": -360000,
+          "percentChange": -22.3602484472,
+          "isTotal": false
+        },
+        {
+          "key": "asset-class:Equity",
+          "label": "Equity",
+          "current": 8900000,
+          "prior": 8200000,
+          "change": 700000,
+          "percentChange": 8.5365853659,
+          "isTotal": false
+        },
+        {
+          "key": "asset-class:Fixed income",
+          "label": "Fixed income",
+          "current": 2300000,
+          "prior": 2200000,
+          "change": 100000,
+          "percentChange": 4.5454545455,
+          "isTotal": false
+        }
+      ],
+      "notes": [
+        "NAV is rebuilt from the posted ledger as of each date. Cash, financing and strategy cuts that do not take a date are not included.",
+        "Asset classes come from the ledger's NAV attribution; a class present on only one side is compared with zero."
+      ],
+      "generatedAt": "2026-07-13T18:55:00Z"
+    },
+    "/api/fund-structure/nav-trend": {
+      "fundProfileId": "alpha-income",
+      "subject": "Alpha Income Fund",
+      "currency": "USD",
+      "points": [
+        {
+          "asOf": "2025-08-31",
+          "totalNav": 10850000,
+          "componentCount": 6,
+          "longExposure": 7812000,
+          "shortExposure": 868000,
+          "grossExposure": 8680000,
+          "netExposure": 6944000
+        },
+        {
+          "asOf": "2025-09-30",
+          "totalNav": 10920000,
+          "componentCount": 6,
+          "longExposure": 7862000,
+          "shortExposure": 874000,
+          "grossExposure": 8736000,
+          "netExposure": 6988000
+        },
+        {
+          "asOf": "2025-10-31",
+          "totalNav": 11140000,
+          "componentCount": 6,
+          "longExposure": 8021000,
+          "shortExposure": 891000,
+          "grossExposure": 8912000,
+          "netExposure": 7130000
+        },
+        {
+          "asOf": "2025-11-30",
+          "totalNav": 11080000,
+          "componentCount": 6,
+          "longExposure": 7978000,
+          "shortExposure": 886000,
+          "grossExposure": 8864000,
+          "netExposure": 7092000
+        },
+        {
+          "asOf": "2025-12-31",
+          "totalNav": 11310000,
+          "componentCount": 6,
+          "longExposure": 8143000,
+          "shortExposure": 905000,
+          "grossExposure": 9048000,
+          "netExposure": 7238000
+        },
+        {
+          "asOf": "2026-01-31",
+          "totalNav": 11460000,
+          "componentCount": 6,
+          "longExposure": 8251000,
+          "shortExposure": 917000,
+          "grossExposure": 9168000,
+          "netExposure": 7334000
+        },
+        {
+          "asOf": "2026-02-28",
+          "totalNav": 11390000,
+          "componentCount": 6,
+          "longExposure": 8201000,
+          "shortExposure": 911000,
+          "grossExposure": 9112000,
+          "netExposure": 7290000
+        },
+        {
+          "asOf": "2026-03-31",
+          "totalNav": 11620000,
+          "componentCount": 6,
+          "longExposure": 8366000,
+          "shortExposure": 930000,
+          "grossExposure": 9296000,
+          "netExposure": 7436000
+        },
+        {
+          "asOf": "2026-04-30",
+          "totalNav": 11810000,
+          "componentCount": 6,
+          "longExposure": 8503000,
+          "shortExposure": 945000,
+          "grossExposure": 9448000,
+          "netExposure": 7558000
+        },
+        {
+          "asOf": "2026-05-31",
+          "totalNav": 11940000,
+          "componentCount": 6,
+          "longExposure": 8597000,
+          "shortExposure": 955000,
+          "grossExposure": 9552000,
+          "netExposure": 7642000
+        },
+        {
+          "asOf": "2026-06-30",
+          "totalNav": 12010000,
+          "componentCount": 6,
+          "longExposure": 8647000,
+          "shortExposure": 961000,
+          "grossExposure": 9608000,
+          "netExposure": 7686000
+        },
+        {
+          "asOf": "2026-07-13",
+          "totalNav": 12450000,
+          "componentCount": 6,
+          "longExposure": 8964000,
+          "shortExposure": 996000,
+          "grossExposure": 9960000,
+          "netExposure": 7968000
+        }
+      ],
+      "notes": [
+        "Each point is ledger NAV rebuilt as of that date, at the end of each month; the last point is NAV now.",
+        "Cash, financing and strategy cuts that do not take a date are not included.",
+        "Exposure is the ledger's securities held long and the short securities payable, at the last posted mark on or before each date."
+      ],
+      "generatedAt": "2026-07-13T18:55:00Z"
+    },
+    "/api/fund-structure/reporting/runs/report-run-investor-202605/review": {
+      "reviewId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "runId": "report-run-investor-202605",
+      "version": 6,
+      "snapshotHash": "sha256:595c41b11cc11b6a0f6e478b02a8fd945b619bc2160ffcb722da1bc578c35d8f",
+      "periodId": "2026-05",
+      "currency": "USD",
+      "accountingBasis": "Gaap",
+      "baselineRunId": null,
+      "baselineVersion": null,
+      "parameters": [],
+      "sourceChanges": [],
+      "lines": [],
+      "materialityOutcome": "NotAssessed",
+      "materialChangeCount": null,
+      "unavailableReasons": [
+        "Materiality not assessed: no authoritative report/template policy is configured.",
+        "No prior approved comparable run is retained in this series."
+      ]
+    },
+    "/api/workstation/reconciliation/break-queue/run-42%3Acash": {
+      "breakId": "run-42:cash",
+      "version": 1,
+      "permittedCommands": [
+        {
+          "action": "Resolve",
+          "enabled": true,
+          "disabledReason": null
+        },
+        {
+          "action": "Assign",
+          "enabled": true,
+          "disabledReason": null
+        },
+        {
+          "action": "Waive",
+          "enabled": true,
+          "disabledReason": null
+        }
+      ],
+      "measures": [
+        {
+          "kind": "Value",
+          "expected": 120000,
+          "actual": 120500,
+          "variance": 500,
+          "tolerance": 1,
+          "unit": "USD"
+        }
+      ],
+      "runId": "run-42",
+      "strategyName": "Paper Index Mean Reversion",
+      "category": "AmountMismatch",
+      "status": "Open",
+      "variance": 500,
+      "reason": "Cash variance over tolerance.",
+      "assignedTo": null,
+      "detectedAt": "2026-01-01T00:00:00Z",
+      "lastUpdatedAt": "2026-01-01T00:00:00Z",
+      "reviewedBy": null,
+      "reviewedAt": null,
+      "resolvedBy": null,
+      "resolvedAt": null,
+      "resolutionNote": null
+    },
+    "/api/workstation/reconciliation/break-queue/run-42%3Acash/audit": [],
+    "/api/workstation/security-master/securities/sec-dev-001/passport": {
+      "securityId": "sec-dev-001",
+      "identity": {
+        "securityId": "sec-dev-001",
+        "displayName": "Apple Inc.",
+        "assetClass": "Equity",
+        "status": "Active",
+        "version": 3,
+        "effectiveFrom": "2020-01-01",
+        "effectiveTo": null,
+        "identifiers": [
+          {
+            "kind": "Ticker",
+            "value": "AAPL",
+            "isPrimary": true,
+            "validFrom": "2020-01-01",
+            "validTo": null,
+            "provider": "Synthetic QA"
+          }
+        ],
+        "aliases": []
+      },
+      "economicDefinition": {
+        "assetClass": "Equity",
+        "currency": "USD",
+        "riskCountry": "US",
+        "issuerType": "Corporate",
+        "winningSourceSystem": "Synthetic QA vendor",
+        "winningSourceAsOf": "2026-11-21T10:00:00Z"
+      },
+      "identifierSummary": {
+        "summary": "Identifiers retained"
+      },
+      "providerMappings": [],
+      "lifecycleEvents": [],
+      "corporateActions": [],
+      "pricing": {
+        "status": "Ready",
+        "summary": "Trading parameters available",
+        "tradingParameters": null,
+        "lotSize": 100,
+        "tickSize": 0.01,
+        "contractMultiplier": null,
+        "tradingHoursUtc": "13:30-20:00",
+        "circuitBreakerThresholdPct": 10
+      },
+      "usage": {
+        "summary": "Synthetic QA context"
+      },
+      "trustPosture": {
+        "tone": "Review",
+        "summary": "One identifier conflict requires review."
+      },
+      "providerConfidence": [
+        {
+          "provider": "Synthetic QA",
+          "providerSource": "qa-feed",
+          "mappingKind": "Ticker",
+          "symbol": "AAPL",
+          "normalizedSymbol": "AAPL",
+          "isPrimary": true,
+          "isActive": true,
+          "freshnessAsOf": "2026-11-21T10:00:00Z",
+          "freshnessMinutes": 1,
+          "confidenceScore": 0.8,
+          "confidenceReason": "Review",
+          "identifierConflictIds": [
+            "conflict-1"
+          ],
+          "identifierConflictSummaries": [
+            "CUSIP differs between retained sources."
+          ],
+          "overrideHistory": []
+        }
+      ],
+      "operationsWorkbench": {
+        "status": "Review",
+        "summary": "One check requires review",
+        "panels": [],
+        "handoffs": [],
+        "readiness": [
+          {
+            "readinessId": "price-evidence",
+            "label": "Price readiness",
+            "status": "Blocked",
+            "isReady": false,
+            "summary": "Price evidence requires review.",
+            "evidenceCount": 1,
+            "blockingIssueCount": 1,
+            "nextAction": "Inspect retained price evidence."
+          }
+        ]
+      },
+      "retrievedAtUtc": "2026-11-21T10:01:00Z"
+    },
+    "/api/workstation/assets/sec-dev-001/operations": {
+      "subject": {
+        "securityId": "sec-dev-001",
+        "displayName": "Apple Inc.",
+        "assetClass": "Equity",
+        "primaryIdentifier": "AAPL",
+        "operationalProfile": []
+      },
+      "termsHistory": [],
+      "lifecycleEvents": [],
+      "cashFlowProjectionRuns": [],
+      "projectedCashFlows": [],
+      "actualActivity": [],
+      "reconciliationRuns": [],
+      "reconciliationResults": [],
+      "ledgerProjections": [],
+      "workflowAudit": [],
+      "readiness": {
+        "securityId": "sec-dev-001",
+        "status": "Ready",
+        "capabilities": [],
+        "readyCapabilities": [],
+        "missingCapabilities": [],
+        "blockers": [],
+        "evaluatedAt": "2026-11-21T10:00:00Z",
+        "sourceDomain": "Synthetic QA",
+        "sourceEntityId": "sec-dev-001"
+      },
+      "bookPositions": [
+        {
+          "positionId": "position-sec-dev-001",
+          "securityId": "sec-dev-001",
+          "roleId": "holder",
+          "positionSide": "Long",
+          "status": "Open",
+          "effectiveFrom": "2026-01-01",
+          "version": 1,
+          "primaryAccountId": "account-qa",
+          "evidenceLinks": [],
+          "bookContext": {
+            "ledgerBookId": "book-qa",
+            "fundProfileId": "fund-qa",
+            "fundStructureNodeId": "node-qa",
+            "fundStructureNodeKind": "Fund",
+            "displayName": "Primary GAAP book",
+            "baseCurrency": "USD",
+            "accountingBasis": "Gaap",
+            "accountingPolicyId": "policy-qa",
+            "accountingPolicyVersion": "1"
+          },
+          "currentEconomicState": {
+            "economicStateId": "state-sec-dev-001",
+            "positionId": "position-sec-dev-001",
+            "asOfDate": "2026-11-21",
+            "currency": "USD",
+            "version": 2,
+            "quantity": 100,
+            "unitCost": 180.25,
+            "carryingAmount": 18025,
+            "evidenceLinks": []
+          }
+        }
+      ]
+    },
+    "/api/data/quotes-snapshot": {
+      "timestamp": "2026-11-21T10:00:00Z",
+      "count": 1,
+      "quotes": [
+        {
+          "symbol": "AAPL",
+          "timestamp": "2026-11-21T10:00:00Z",
+          "bidPrice": 210.2,
+          "askPrice": 210.3,
+          "bidSize": 100,
+          "askSize": 100,
+          "midPrice": 210.25,
+          "spread": 0.1,
+          "lastPrice": 210.25,
+          "lastSize": 50,
+          "lastTradeTimestamp": "2026-11-21T09:59:00Z",
+          "sequenceNumber": 1,
+          "streamId": "synthetic-qa-stream",
+          "venue": "NASDAQ",
+          "session": null
+        }
+      ]
+    },
+    "/api/security-master/sec-dev-001/instrument-terms": {
+      "securityId": "sec-dev-001",
+      "assetClass": "Equity",
+      "currency": "USD",
+      "version": 3,
+      "effectiveFrom": "2020-01-01",
+      "effectiveTo": null,
+      "retrievedAtUtc": "2026-11-21T10:00:00Z",
+      "status": "Ready",
+      "fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "termsFormat": "flat",
+      "assetClassTermsVersion": 1,
+      "schema": {
+        "assetClass": "Equity",
+        "writeVersion": 1,
+        "readVersion": 1,
+        "lotUnit": "Shares",
+        "cashFlowBehavior": "Dividends",
+        "profileId": null,
+        "profileVersion": null,
+        "profileStatus": null
+      },
+      "source": {
+        "status": "Matched",
+        "summary": "Retained synthetic provenance matches economic-definition v3.",
+        "provenanceJson": "{\"sourceSystem\":\"Synthetic QA\",\"version\":3}"
+      },
+      "commonTermsJson": "{\"currency\":\"USD\"}",
+      "assetSpecificTermsJson": "{\"classification\":\"Common\",\"shareClass\":\"Common\",\"votingRightsCat\":\"Ordinary\"}",
+      "fields": [
+        {
+          "path": "/assetSpecificTerms/classification",
+          "key": "classification",
+          "label": "Classification",
+          "group": "Asset-specific terms",
+          "declaredType": "String",
+          "jsonType": "String",
+          "state": "Present",
+          "isDeclared": true,
+          "required": false,
+          "role": "Economic",
+          "valueText": "Common",
+          "rawJson": "\"Common\"",
+          "unit": null,
+          "unitStatus": "NotApplicable",
+          "unitPath": null,
+          "validationMessage": null,
+          "children": []
+        },
+        {
+          "path": "/assetSpecificTerms/shareClass",
+          "key": "shareClass",
+          "label": "Share class",
+          "group": "Asset-specific terms",
+          "declaredType": "String",
+          "jsonType": "String",
+          "state": "Present",
+          "isDeclared": true,
+          "required": false,
+          "role": "Economic",
+          "valueText": "Common",
+          "rawJson": "\"Common\"",
+          "unit": null,
+          "unitStatus": "NotApplicable",
+          "unitPath": null,
+          "validationMessage": null,
+          "children": []
+        },
+        {
+          "path": "/assetSpecificTerms/votingRightsCat",
+          "key": "votingRightsCat",
+          "label": "Voting rights",
+          "group": "Asset-specific terms",
+          "declaredType": "String",
+          "jsonType": "String",
+          "state": "Present",
+          "isDeclared": true,
+          "required": false,
+          "role": "Economic",
+          "valueText": "Ordinary",
+          "rawJson": "\"Ordinary\"",
+          "unit": null,
+          "unitStatus": "NotApplicable",
+          "unitPath": null,
+          "validationMessage": null,
+          "children": []
+        }
+      ],
+      "diagnostics": []
+    },
+    "/api/workstation/assets/sec-dev-001/market-valuation": {
+      "securityId": "sec-dev-001",
+      "positionId": "position-sec-dev-001",
+      "ledgerBookId": "book-qa",
+      "accountId": "account-qa",
+      "valuationDate": "2026-11-21",
+      "economicStateId": "state-sec-dev-001",
+      "economicStateVersion": 2,
+      "status": "Ready",
+      "fundProfileId": "fund-qa",
+      "positionVersion": 1,
+      "currency": "USD",
+      "accountingBasis": "Gaap",
+      "positionSide": "Long",
+      "modelKey": "quoted-price",
+      "modelVersion": "1",
+      "calculationBasis": "Retained share quantity × selected currency-per-unit price.",
+      "unrealizedPnlBasis": "Market value less retained carrying amount. This is a mark-to-carrying comparison, not total-return or tax-cost P/L.",
+      "quantity": "100",
+      "carryingAmount": "18025.00",
+      "price": "210.25",
+      "priceUnit": "CurrencyPerUnit",
+      "marketValue": "21025.00",
+      "unrealizedPnl": "3000.00",
+      "observedAsOf": "2026-11-21T10:00:00Z",
+      "knowledgeAsOf": "2026-11-21T10:00:00Z",
+      "freshnessStatus": "Current",
+      "isStaleFallback": false,
+      "daysStale": 0,
+      "selectedSource": "Synthetic QA selected equity price",
+      "selectionReceiptId": "receipt-1",
+      "inputs": [
+        {
+          "kind": "PriceSelectionReceipt",
+          "reference": "receipt-1",
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "diagnostics": [],
+      "blockers": []
+    },
+    "/api/workstation/strategy/builder/catalog": {
+      "functions": [
+        {
+          "name": "cross_above",
+          "category": "Event",
+          "signature": "cross_above(value, level)",
+          "description": "1 on the day the value moves from at or below the level to above it, otherwise 0.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "level",
+              "description": "Value to cross, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "cross_below",
+          "category": "Event",
+          "signature": "cross_below(value, level)",
+          "description": "1 on the day the value moves from at or above the level to below it, otherwise 0.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "level",
+              "description": "Value to cross, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "days_since",
+          "category": "Event",
+          "signature": "days_since(condition)",
+          "description": "Trading days since the condition last held (0 on a day it holds); missing until it first holds.",
+          "parameters": [
+            {
+              "name": "condition",
+              "description": "Condition, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "atr",
+          "category": "Indicator",
+          "signature": "atr(high, low, close, window)",
+          "description": "Wilder's average true range from a high, a low, and a close.",
+          "parameters": [
+            {
+              "name": "high",
+              "description": "Daily high.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "low",
+              "description": "Daily low.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "close",
+              "description": "Daily close.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "ema",
+          "category": "Indicator",
+          "signature": "ema(value, window, [min_observations])",
+          "description": "Exponential moving average with smoothing 2 / (window + 1), reported once a full window has been seen.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "rsi",
+          "category": "Indicator",
+          "signature": "rsi(value, window)",
+          "description": "Wilder's relative strength index (0 to 100) of day-to-day changes.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "coalesce",
+          "category": "Logic",
+          "signature": "coalesce(value, fallback)",
+          "description": "The value, or the fallback when the value is missing.",
+          "parameters": [],
+          "seriesOnly": false
+        },
+        {
+          "name": "if",
+          "category": "Logic",
+          "signature": "if(condition, when_true, when_false)",
+          "description": "One of two values, chosen by a condition; missing when the condition is missing.",
+          "parameters": [],
+          "seriesOnly": false
+        },
+        {
+          "name": "is_null",
+          "category": "Logic",
+          "signature": "is_null(value)",
+          "description": "1 when the value is missing, otherwise 0.",
+          "parameters": [],
+          "seriesOnly": false
+        },
+        {
+          "name": "abs",
+          "category": "Math",
+          "signature": "abs(x)",
+          "description": "Absolute value.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "ceil",
+          "category": "Math",
+          "signature": "ceil(x)",
+          "description": "Smallest whole number not below x.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "clamp",
+          "category": "Math",
+          "signature": "clamp(x, low, high)",
+          "description": "x limited to the range low..high.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "low",
+              "description": "Lower bound.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "high",
+              "description": "Upper bound.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "exp",
+          "category": "Math",
+          "signature": "exp(x)",
+          "description": "e raised to x.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "floor",
+          "category": "Math",
+          "signature": "floor(x)",
+          "description": "Largest whole number not above x.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "log",
+          "category": "Math",
+          "signature": "log(x)",
+          "description": "Natural logarithm.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "max",
+          "category": "Math",
+          "signature": "max(a, b, ...)",
+          "description": "Largest of the arguments.",
+          "parameters": [
+            {
+              "name": "a",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "b",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "min",
+          "category": "Math",
+          "signature": "min(a, b, ...)",
+          "description": "Smallest of the arguments.",
+          "parameters": [
+            {
+              "name": "a",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "b",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "pow",
+          "category": "Math",
+          "signature": "pow(x, power)",
+          "description": "x raised to a power.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "power",
+              "description": "Exponent.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "round",
+          "category": "Math",
+          "signature": "round(x, [digits])",
+          "description": "Rounds x to a number of decimal places (default 0).",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "digits",
+              "description": "Decimal places, 0 to 15.",
+              "optional": true,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "sign",
+          "category": "Math",
+          "signature": "sign(x)",
+          "description": "-1, 0, or 1 according to the sign of x.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "sqrt",
+          "category": "Math",
+          "signature": "sqrt(x)",
+          "description": "Square root.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "beta",
+          "category": "Rolling",
+          "signature": "beta(value, other, window, [min_observations])",
+          "description": "Slope of the first value regressed on the second over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "other",
+              "description": "Second value, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "change",
+          "category": "Rolling",
+          "signature": "change(value, periods)",
+          "description": "Today's value minus the value a number of trading days ago.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "periods",
+              "description": "Trading days back.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "corr",
+          "category": "Rolling",
+          "signature": "corr(value, other, window, [min_observations])",
+          "description": "Correlation of two values over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "other",
+              "description": "Second value, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "count",
+          "category": "Rolling",
+          "signature": "count(value, window, [min_observations])",
+          "description": "Number of observations currently in the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "half_life",
+          "category": "Rolling",
+          "signature": "half_life(value, window, [min_observations])",
+          "description": "Mean-reversion half-life in trading days, from an AR(1) fit over the window; missing when the series is not mean-reverting.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "highest",
+          "category": "Rolling",
+          "signature": "highest(value, window, [min_observations])",
+          "description": "Largest value in the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "lag",
+          "category": "Rolling",
+          "signature": "lag(value, periods)",
+          "description": "The value a number of trading days ago.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "periods",
+              "description": "Trading days back.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "lowest",
+          "category": "Rolling",
+          "signature": "lowest(value, window, [min_observations])",
+          "description": "Smallest value in the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "mean",
+          "category": "Rolling",
+          "signature": "mean(value, window, [min_observations])",
+          "description": "Average over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "median",
+          "category": "Rolling",
+          "signature": "median(value, window, [min_observations])",
+          "description": "Median over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "pct_change",
+          "category": "Rolling",
+          "signature": "pct_change(value, periods)",
+          "description": "Fractional change from the value a number of trading days ago.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "periods",
+              "description": "Trading days back.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "percent_rank",
+          "category": "Rolling",
+          "signature": "percent_rank(value, window, [min_observations])",
+          "description": "Fraction of the window's values at or below today's value.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "slope",
+          "category": "Rolling",
+          "signature": "slope(value, window, [min_observations])",
+          "description": "Least-squares slope of the value per trading day over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "stdev",
+          "category": "Rolling",
+          "signature": "stdev(value, window, [min_observations])",
+          "description": "Sample standard deviation over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "sum",
+          "category": "Rolling",
+          "signature": "sum(value, window, [min_observations])",
+          "description": "Total over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "zscore",
+          "category": "Rolling",
+          "signature": "zscore(value, window, [min_observations])",
+          "description": "Today's value in standard deviations from the window mean.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        }
+      ],
+      "fields": [
+        {
+          "name": "close",
+          "description": "Last close, carried forward while the instrument is not stale."
+        },
+        {
+          "name": "days_since_ex_dividend",
+          "description": "Calendar days since the most recent ex-date; missing when none is on record."
+        },
+        {
+          "name": "dividend_yield",
+          "description": "Trailing-year distributions divided by the close, as a fraction."
+        },
+        {
+          "name": "dollar_volume",
+          "description": "Close times shares traded today; 0 on a day without a print."
+        },
+        {
+          "name": "high",
+          "description": "High of the last bar, carried forward while the instrument is not stale."
+        },
+        {
+          "name": "last_dividend",
+          "description": "Most recent cash distribution per share that has gone ex; missing when none is on record."
+        },
+        {
+          "name": "low",
+          "description": "Low of the last bar, carried forward while the instrument is not stale."
+        },
+        {
+          "name": "open",
+          "description": "Open of the last bar, carried forward while the instrument is not stale."
+        },
+        {
+          "name": "position",
+          "description": "Shares held; negative when short."
+        },
+        {
+          "name": "position_value",
+          "description": "Market value of the shares held; negative when short."
+        },
+        {
+          "name": "stale_days",
+          "description": "Trading days since the instrument last printed."
+        },
+        {
+          "name": "traded",
+          "description": "1 when the instrument printed volume today, otherwise 0."
+        },
+        {
+          "name": "trailing_dividend",
+          "description": "Cash distributed per share over the year ending today; missing when none is on record yet."
+        },
+        {
+          "name": "volume",
+          "description": "Shares traded today; 0 on a day without a print."
+        },
+        {
+          "name": "weight",
+          "description": "Position value as a fraction of portfolio value."
+        }
+      ],
+      "variables": [
+        {
+          "name": "cash",
+          "description": "Cash at today's close."
+        },
+        {
+          "name": "daily_return",
+          "description": "Portfolio return since the previous trading day's close."
+        },
+        {
+          "name": "day_of_month",
+          "description": "Day of the month, 1 to 31."
+        },
+        {
+          "name": "day_of_week",
+          "description": "1 for Monday through 7 for Sunday."
+        },
+        {
+          "name": "days_since_exit",
+          "description": "Trading days since this rule last closed a trade; missing if it never has."
+        },
+        {
+          "name": "drawdown",
+          "description": "Portfolio value against its highest close so far, as a fraction (0 or negative)."
+        },
+        {
+          "name": "holding_days",
+          "description": "Trading days the rule's trade has been open. Exit conditions only."
+        },
+        {
+          "name": "month",
+          "description": "Month, 1 to 12."
+        },
+        {
+          "name": "portfolio_value",
+          "description": "Portfolio value at today's close."
+        },
+        {
+          "name": "trade_return",
+          "description": "Return of the rule's trade against not having traded, as a fraction of the money moved. Exit conditions only."
+        },
+        {
+          "name": "trading_day",
+          "description": "Count of trading days seen so far, starting at 1."
+        },
+        {
+          "name": "year",
+          "description": "Calendar year."
+        }
+      ],
+      "operators": [
+        {
+          "name": "||",
+          "description": "Either condition holds."
+        },
+        {
+          "name": "&&",
+          "description": "Both conditions hold."
+        },
+        {
+          "name": "< <= > >= == !=",
+          "description": "Comparison; the result is 1 or 0."
+        },
+        {
+          "name": "+ -",
+          "description": "Addition and subtraction."
+        },
+        {
+          "name": "* /",
+          "description": "Multiplication and division; dividing by zero is missing."
+        },
+        {
+          "name": "- !",
+          "description": "Negation and logical not."
+        }
+      ],
+      "referenceFields": [
+        {
+          "name": "dividend_rate",
+          "description": "Stated dividend rate of a preferred share, as recorded."
+        },
+        {
+          "name": "annual_dividend",
+          "description": "Annual cash dividend per share, as recorded in the dividend schedule."
+        },
+        {
+          "name": "is_cumulative",
+          "description": "1 when a preferred share's dividends are cumulative, otherwise 0."
+        },
+        {
+          "name": "redemption_price",
+          "description": "Redemption price per share of a preferred share."
+        },
+        {
+          "name": "liquidation_multiple",
+          "description": "Liquidation preference multiple of a preferred share."
+        },
+        {
+          "name": "conversion_ratio",
+          "description": "Shares of the underlying received per convertible share."
+        },
+        {
+          "name": "conversion_price",
+          "description": "Conversion price of a convertible share."
+        },
+        {
+          "name": "tick_size",
+          "description": "Minimum price increment."
+        },
+        {
+          "name": "lot_size",
+          "description": "Standard trading lot."
+        },
+        {
+          "name": "is_investment_grade",
+          "description": "1 when the composite credit rating is investment grade, otherwise 0."
+        },
+        {
+          "name": "days_to_call",
+          "description": "Calendar days until the first call date; negative once callable."
+        },
+        {
+          "name": "days_to_redemption",
+          "description": "Calendar days until the redemption date."
+        },
+        {
+          "name": "days_to_conversion_start",
+          "description": "Calendar days until conversion becomes possible."
+        },
+        {
+          "name": "days_to_conversion_end",
+          "description": "Calendar days until conversion stops being possible."
+        }
+      ]
+    },
+    "/api/workstation/strategy/builder/examples": [
+      {
+        "exampleId": "preferred-pair-rotation",
+        "title": "Preferred pair rotation",
+        "summary": "Holds two preferred shares of one issuer and rotates into whichever has the abnormally high yield, using a rolling z-score of their yield spread, deviation filters, a time stop, a stop loss, and sizing capped by the thinner leg's liquidity.",
+        "definition": {
+          "name": "Preferred Pair Rotation PCG-PA/PCG-PB",
+          "description": "",
+          "version": "1",
+          "instruments": [
+            {
+              "alias": "A",
+              "symbol": "PCG-PA",
+              "constants": {
+                "coupon": 1.5
+              }
+            },
+            {
+              "alias": "B",
+              "symbol": "PCG-PB",
+              "constants": {
+                "coupon": 1.375
+              }
+            }
+          ],
+          "parameters": {
+            "window": 30,
+            "min_observations": 10,
+            "entry_z": 2,
+            "exit_z": 0.5,
+            "min_deviation": 15,
+            "max_deviation": 80,
+            "max_hold_days": 15,
+            "stop_loss": 0.025,
+            "participation": 0.1,
+            "fill_days": 3,
+            "liquidity_days": 20
+          },
+          "series": [
+            {
+              "name": "spread",
+              "expression": "(A.coupon / A.close - B.coupon / B.close) * 10000"
+            },
+            {
+              "name": "z",
+              "expression": "zscore(spread, window, min_observations)"
+            },
+            {
+              "name": "deviation",
+              "expression": "stdev(spread, window, min_observations)"
+            },
+            {
+              "name": "observations",
+              "expression": "count(spread, window)"
+            },
+            {
+              "name": "liquidity_a",
+              "expression": "median(A.dollar_volume, liquidity_days)"
+            },
+            {
+              "name": "liquidity_b",
+              "expression": "median(B.dollar_volume, liquidity_days)"
+            },
+            {
+              "name": "liquidity_observations",
+              "expression": "min(count(A.dollar_volume, liquidity_days), count(B.dollar_volume, liquidity_days))"
+            },
+            {
+              "name": "capacity",
+              "expression": "participation * min(liquidity_a, liquidity_b) * fill_days"
+            }
+          ],
+          "baseAllocations": [
+            {
+              "instrument": "A",
+              "weight": 0.475
+            },
+            {
+              "instrument": "B",
+              "weight": 0.475
+            }
+          ],
+          "rules": [
+            {
+              "name": "into_a",
+              "entry": "z > entry_z",
+              "filters": [
+                {
+                  "reason": "window_warming_up",
+                  "require": "observations >= window"
+                },
+                {
+                  "reason": "deviation_too_low",
+                  "require": "deviation >= min_deviation"
+                },
+                {
+                  "reason": "deviation_too_high",
+                  "require": "deviation <= max_deviation"
+                },
+                {
+                  "reason": "no_volume",
+                  "require": "A.traded && B.traded"
+                },
+                {
+                  "reason": "liquidity_warming_up",
+                  "require": "liquidity_observations >= liquidity_days"
+                }
+              ],
+              "notional": "capacity",
+              "legs": [
+                {
+                  "instrument": "B",
+                  "side": "Sell",
+                  "weight": 1
+                },
+                {
+                  "instrument": "A",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "z_reverted",
+                  "when": "abs(z) < exit_z"
+                },
+                {
+                  "reason": "max_hold",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop_loss",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            },
+            {
+              "name": "into_b",
+              "entry": "z < -entry_z",
+              "filters": [
+                {
+                  "reason": "window_warming_up",
+                  "require": "observations >= window"
+                },
+                {
+                  "reason": "deviation_too_low",
+                  "require": "deviation >= min_deviation"
+                },
+                {
+                  "reason": "deviation_too_high",
+                  "require": "deviation <= max_deviation"
+                },
+                {
+                  "reason": "no_volume",
+                  "require": "A.traded && B.traded"
+                },
+                {
+                  "reason": "liquidity_warming_up",
+                  "require": "liquidity_observations >= liquidity_days"
+                }
+              ],
+              "notional": "capacity",
+              "legs": [
+                {
+                  "instrument": "A",
+                  "side": "Sell",
+                  "weight": 1
+                },
+                {
+                  "instrument": "B",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "z_reverted",
+                  "when": "abs(z) < exit_z"
+                },
+                {
+                  "reason": "max_hold",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop_loss",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            }
+          ],
+          "rebalances": [],
+          "halts": [],
+          "allowShort": false,
+          "data": {
+            "maxStaleDays": 3,
+            "resetWindowsOnGap": true
+          },
+          "maxOpenTrades": 1
+        }
+      },
+      {
+        "exampleId": "preferred-pair-rotation-recorded-dividends",
+        "title": "Preferred pair rotation from recorded dividends",
+        "summary": "The same rotation with nothing typed in: each leg's yield comes from the Security Master's dividend history, and a leg within 90 days of its call date is not rotated into.",
+        "definition": {
+          "name": "Preferred Pair Rotation PCG-PA/PCG-PB (recorded dividends)",
+          "description": "Rotates on the spread between each leg's trailing dividend yield, read from recorded dividends.",
+          "version": "1",
+          "instruments": [
+            {
+              "alias": "A",
+              "symbol": "PCG-PA",
+              "constants": {}
+            },
+            {
+              "alias": "B",
+              "symbol": "PCG-PB",
+              "constants": {}
+            }
+          ],
+          "parameters": {
+            "window": 30,
+            "min_observations": 10,
+            "entry_z": 2,
+            "exit_z": 0.5,
+            "min_deviation": 15,
+            "max_deviation": 80,
+            "max_hold_days": 15,
+            "stop_loss": 0.025,
+            "participation": 0.1,
+            "fill_days": 3,
+            "liquidity_days": 20
+          },
+          "series": [
+            {
+              "name": "spread",
+              "expression": "(A.dividend_yield - B.dividend_yield) * 10000"
+            },
+            {
+              "name": "z",
+              "expression": "zscore(spread, window, min_observations)"
+            },
+            {
+              "name": "deviation",
+              "expression": "stdev(spread, window, min_observations)"
+            },
+            {
+              "name": "observations",
+              "expression": "count(spread, window)"
+            },
+            {
+              "name": "liquidity_a",
+              "expression": "median(A.dollar_volume, liquidity_days)"
+            },
+            {
+              "name": "liquidity_b",
+              "expression": "median(B.dollar_volume, liquidity_days)"
+            },
+            {
+              "name": "liquidity_observations",
+              "expression": "min(count(A.dollar_volume, liquidity_days), count(B.dollar_volume, liquidity_days))"
+            },
+            {
+              "name": "capacity",
+              "expression": "participation * min(liquidity_a, liquidity_b) * fill_days"
+            }
+          ],
+          "baseAllocations": [
+            {
+              "instrument": "A",
+              "weight": 0.475
+            },
+            {
+              "instrument": "B",
+              "weight": 0.475
+            }
+          ],
+          "rules": [
+            {
+              "name": "into_a",
+              "entry": "z > entry_z",
+              "filters": [
+                {
+                  "reason": "window_warming_up",
+                  "require": "observations >= window"
+                },
+                {
+                  "reason": "deviation_too_low",
+                  "require": "deviation >= min_deviation"
+                },
+                {
+                  "reason": "deviation_too_high",
+                  "require": "deviation <= max_deviation"
+                },
+                {
+                  "reason": "no_volume",
+                  "require": "A.traded && B.traded"
+                },
+                {
+                  "reason": "liquidity_warming_up",
+                  "require": "liquidity_observations >= liquidity_days"
+                },
+                {
+                  "reason": "near_call",
+                  "require": "coalesce(A.days_to_call, 100000) > 90"
+                }
+              ],
+              "notional": "capacity",
+              "legs": [
+                {
+                  "instrument": "B",
+                  "side": "Sell",
+                  "weight": 1
+                },
+                {
+                  "instrument": "A",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "z_reverted",
+                  "when": "abs(z) < exit_z"
+                },
+                {
+                  "reason": "max_hold",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop_loss",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            },
+            {
+              "name": "into_b",
+              "entry": "z < -entry_z",
+              "filters": [
+                {
+                  "reason": "window_warming_up",
+                  "require": "observations >= window"
+                },
+                {
+                  "reason": "deviation_too_low",
+                  "require": "deviation >= min_deviation"
+                },
+                {
+                  "reason": "deviation_too_high",
+                  "require": "deviation <= max_deviation"
+                },
+                {
+                  "reason": "no_volume",
+                  "require": "A.traded && B.traded"
+                },
+                {
+                  "reason": "liquidity_warming_up",
+                  "require": "liquidity_observations >= liquidity_days"
+                },
+                {
+                  "reason": "near_call",
+                  "require": "coalesce(B.days_to_call, 100000) > 90"
+                }
+              ],
+              "notional": "capacity",
+              "legs": [
+                {
+                  "instrument": "A",
+                  "side": "Sell",
+                  "weight": 1
+                },
+                {
+                  "instrument": "B",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "z_reverted",
+                  "when": "abs(z) < exit_z"
+                },
+                {
+                  "reason": "max_hold",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop_loss",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            }
+          ],
+          "rebalances": [],
+          "halts": [],
+          "allowShort": false,
+          "data": {
+            "maxStaleDays": 3,
+            "resetWindowsOnGap": true
+          },
+          "maxOpenTrades": 1
+        }
+      },
+      {
+        "exampleId": "mean-reversion-dip",
+        "title": "Single-instrument mean reversion",
+        "summary": "Buys one instrument when its close is more than two deviations below its 20-day mean, and exits on reversion, after ten days, or at a 5% loss.",
+        "definition": {
+          "name": "Mean reversion SPY",
+          "description": "Buys a close more than two deviations below its 20-day mean.",
+          "version": "1",
+          "instruments": [
+            {
+              "alias": "X",
+              "symbol": "SPY",
+              "constants": {}
+            }
+          ],
+          "parameters": {
+            "lookback": 20,
+            "entry_z": 2,
+            "max_hold_days": 10,
+            "stop_loss": 0.05
+          },
+          "series": [
+            {
+              "name": "z",
+              "expression": "zscore(X.close, lookback, lookback)"
+            }
+          ],
+          "baseAllocations": [],
+          "rules": [
+            {
+              "name": "buy_dip",
+              "entry": "z < -entry_z",
+              "filters": [
+                {
+                  "reason": "no_volume",
+                  "require": "X.traded"
+                }
+              ],
+              "notional": "0.5 * portfolio_value",
+              "legs": [
+                {
+                  "instrument": "X",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "reverted",
+                  "when": "z > 0"
+                },
+                {
+                  "reason": "time",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            }
+          ],
+          "rebalances": [],
+          "halts": [],
+          "allowShort": false,
+          "data": {
+            "maxStaleDays": 3,
+            "resetWindowsOnGap": true
+          },
+          "maxOpenTrades": 1
+        }
+      },
+      {
+        "exampleId": "trend-allocation",
+        "title": "Trend-following allocation",
+        "summary": "Holds a risk asset while it is above its 100-day average and a defensive asset otherwise, rebalancing weekly, with a drawdown halt.",
+        "definition": {
+          "name": "Trend allocation SPY/TLT",
+          "description": "Risk asset above its 100-day average, defensive asset below it.",
+          "version": "1",
+          "instruments": [
+            {
+              "alias": "R",
+              "symbol": "SPY",
+              "constants": {}
+            },
+            {
+              "alias": "D",
+              "symbol": "TLT",
+              "constants": {}
+            }
+          ],
+          "parameters": {
+            "trend_days": 100,
+            "invested": 0.95,
+            "max_drawdown": 0.2
+          },
+          "series": [
+            {
+              "name": "uptrend",
+              "expression": "R.close > mean(R.close, trend_days, trend_days)"
+            }
+          ],
+          "baseAllocations": [],
+          "rules": [],
+          "rebalances": [
+            {
+              "name": "weekly",
+              "when": "true",
+              "everyDays": 5,
+              "targets": [
+                {
+                  "instrument": "R",
+                  "weight": "if(uptrend, invested, 0)"
+                },
+                {
+                  "instrument": "D",
+                  "weight": "if(uptrend, 0, invested)"
+                }
+              ],
+              "tolerance": 0.02,
+              "order": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            }
+          ],
+          "halts": [
+            {
+              "reason": "drawdown",
+              "when": "drawdown < -max_drawdown",
+              "resumeAfterDays": 20,
+              "closeOpenTrades": false
+            }
+          ],
+          "allowShort": false,
+          "data": {
+            "maxStaleDays": 3,
+            "resetWindowsOnGap": true
+          },
+          "maxOpenTrades": 1
+        }
+      }
+    ],
+    "/api/workstation/strategy/builder/definitions": [],
+    "/api/workstation/strategy/builder/dividends": [],
+    "/api/workstation/strategy/builder/saved-scans": [],
+    "/api/workstation/strategy/builder/validate": {
+      "isRunnable": true,
+      "diagnostics": [],
+      "securityMasterAvailable": false,
+      "instruments": []
+    },
+    "/api/strategies/cost-and-fill-presets": {
+      "defaultPresetId": "default-us-equities",
+      "presets": [
+        {
+          "presetId": "default-us-equities",
+          "name": "Default US equities",
+          "isDefault": true,
+          "isBuiltIn": true,
+          "current": {
+            "version": 2,
+            "settings": {
+              "commissionKind": "PerShare",
+              "commissionRate": 0.005,
+              "commissionMinimum": 1,
+              "commissionMaximum": null,
+              "slippageBasisPoints": 8,
+              "marketImpactCoefficient": 0.1,
+              "maxParticipationRate": 0,
+              "fillTiming": "NextBar",
+              "fillConservatism": "Conservative"
+            },
+            "changedBy": "controller@meridian.test",
+            "changedAtUtc": "2026-05-14T16:20:00Z",
+            "reason": "Broker slippage study, Q1 fills"
+          },
+          "history": [
+            {
+              "version": 2,
+              "settings": {
+                "commissionKind": "PerShare",
+                "commissionRate": 0.005,
+                "commissionMinimum": 1,
+                "commissionMaximum": null,
+                "slippageBasisPoints": 8,
+                "marketImpactCoefficient": 0.1,
+                "maxParticipationRate": 0,
+                "fillTiming": "NextBar",
+                "fillConservatism": "Conservative"
+              },
+              "changedBy": "controller@meridian.test",
+              "changedAtUtc": "2026-05-14T16:20:00Z",
+              "reason": "Broker slippage study, Q1 fills"
+            },
+            {
+              "version": 1,
+              "settings": {
+                "commissionKind": "PerShare",
+                "commissionRate": 0.005,
+                "commissionMinimum": 1,
+                "commissionMaximum": null,
+                "slippageBasisPoints": 5,
+                "marketImpactCoefficient": 0.1,
+                "maxParticipationRate": 0,
+                "fillTiming": "NextBar",
+                "fillConservatism": "Conservative"
+              },
+              "changedBy": "system",
+              "changedAtUtc": "2026-05-01T00:00:00Z",
+              "reason": "Built-in default matching request defaults"
+            }
+          ]
+        },
+        {
+          "presetId": "high-friction",
+          "name": "High friction",
+          "isDefault": false,
+          "isBuiltIn": false,
+          "current": {
+            "version": 1,
+            "settings": {
+              "commissionKind": "PerShare",
+              "commissionRate": 0.005,
+              "commissionMinimum": 1,
+              "commissionMaximum": null,
+              "slippageBasisPoints": 25,
+              "marketImpactCoefficient": 0.2,
+              "maxParticipationRate": 0.05,
+              "fillTiming": "NextBar",
+              "fillConservatism": "Conservative"
+            },
+            "changedBy": "analyst@meridian.test",
+            "changedAtUtc": "2026-05-15T14:05:00Z",
+            "reason": "Stress costs for capacity review"
+          },
+          "history": [
+            {
+              "version": 1,
+              "settings": {
+                "commissionKind": "PerShare",
+                "commissionRate": 0.005,
+                "commissionMinimum": 1,
+                "commissionMaximum": null,
+                "slippageBasisPoints": 25,
+                "marketImpactCoefficient": 0.2,
+                "maxParticipationRate": 0.05,
+                "fillTiming": "NextBar",
+                "fillConservatism": "Conservative"
+              },
+              "changedBy": "analyst@meridian.test",
+              "changedAtUtc": "2026-05-15T14:05:00Z",
+              "reason": "Stress costs for capacity review"
+            }
+          ]
+        }
+      ]
+    },
+    "/api/storage/lifecycle/holds": {
+      "revision": 4,
+      "activeCount": 1,
+      "holds": [
+        {
+          "holdId": "hold-7c1e",
+          "reason": "Vendor price challenge",
+          "symbols": [
+            "GLD"
+          ],
+          "from": "2024-01-01",
+          "to": "2024-03-31",
+          "eventTypes": [],
+          "placedBy": "ops-lead",
+          "placedAtUtc": "2026-07-10T09:00:00Z",
+          "releasedBy": null,
+          "releasedAtUtc": null,
+          "releaseReason": null
+        },
+        {
+          "holdId": "hold-11aa",
+          "reason": "Year-end audit",
+          "symbols": [],
+          "from": "2025-12-01",
+          "to": "2025-12-31",
+          "eventTypes": [],
+          "placedBy": "controller",
+          "placedAtUtc": "2025-12-02T09:00:00Z",
+          "releasedBy": "controller",
+          "releasedAtUtc": "2026-02-01T09:00:00Z",
+          "releaseReason": "Audit closed"
+        }
+      ]
+    },
+    "/api/storage/lifecycle/disposition-preview": {
+      "generatedAtUtc": "2026-07-14T18:00:00Z",
+      "policy": {
+        "retentionDays": 365,
+        "authority": "ImplicitDefault",
+        "explanation": "365 days is the maintenance sweep's built-in fallback; no retention period is configured on the host."
+      },
+      "cutoffUtc": "2025-07-14T18:00:00Z",
+      "holdRevision": 4,
+      "holdRegisterProblem": null,
+      "activeHoldCount": 1,
+      "coverage": [
+        {
+          "sourceName": "Retained backtests",
+          "status": "Complete",
+          "dependencyCount": 1,
+          "detail": null
+        }
+      ],
+      "dependencyCoverageComplete": true,
+      "basisFingerprint": "5b0c9e21",
+      "candidateCount": 3,
+      "truncated": false,
+      "eligibleCount": 1,
+      "eligibleBytes": 18432,
+      "blockedCount": 2,
+      "blockedBytes": 40960,
+      "items": [
+        {
+          "relativePath": "IWM/Trade/2024-01-03.jsonl",
+          "sizeBytes": 18432,
+          "lastWriteUtc": "2024-01-03T21:00:00Z",
+          "scope": {
+            "symbol": "IWM",
+            "eventType": "Trade",
+            "periodStart": "2024-01-03",
+            "periodEnd": "2024-01-03"
+          },
+          "decision": "Eligible",
+          "blockingReferences": [],
+          "explanation": "No preservation hold or retained dependent covers this file, and dependency coverage is complete.",
+          "fileFingerprint": "a1"
+        },
+        {
+          "relativePath": "GLD/Trade/2024-01-02.jsonl",
+          "sizeBytes": 20480,
+          "lastWriteUtc": "2024-01-02T21:00:00Z",
+          "scope": {
+            "symbol": "GLD",
+            "eventType": "Trade",
+            "periodStart": "2024-01-02",
+            "periodEnd": "2024-01-02"
+          },
+          "decision": "BlockedByPreservationHold",
+          "blockingReferences": [
+            "hold-7c1e"
+          ],
+          "explanation": "Preserved by 1 active preservation hold(s). Holds do not expire; an operator must release them.",
+          "fileFingerprint": "b2"
+        },
+        {
+          "relativePath": "SPY/Trade/2024-01-02.jsonl",
+          "sizeBytes": 20480,
+          "lastWriteUtc": "2024-01-02T21:00:00Z",
+          "scope": {
+            "symbol": "SPY",
+            "eventType": "Trade",
+            "periodStart": "2024-01-02",
+            "periodEnd": "2024-01-02"
+          },
+          "decision": "BlockedByRetainedDependency",
+          "blockingReferences": [
+            "strategy-run:run-7"
+          ],
+          "explanation": "Read by 1 retained record(s).",
+          "fileFingerprint": "c3"
+        }
+      ],
+      "limitations": [
+        "Receipts prove what was deleted; they do not make deleted files recoverable."
+      ]
+    },
+    "/api/storage/lifecycle/disposition-receipts": {
+      "totalReceipts": 2,
+      "interruptedReceiptIds": [],
+      "receipts": [
+        {
+          "schemaVersion": 1,
+          "receiptId": "r-8",
+          "executionId": "exec-8",
+          "phase": "Outcome",
+          "recordedAtUtc": "2026-07-13T02:01:00Z",
+          "policy": {
+            "retentionDays": 365,
+            "authority": "ImplicitDefault",
+            "explanation": "365 days is the maintenance sweep's built-in fallback; no retention period is configured on the host."
+          },
+          "basisFingerprint": "5b0c9e21",
+          "holdRevision": 4,
+          "coverage": [],
+          "preservedCount": 2,
+          "files": [
+            {
+              "relativePath": "DIA/Trade/2023-01-03.jsonl",
+              "sizeBytes": 256,
+              "contentSha256": "4e1a9c0b7d2f",
+              "outcome": "Deleted",
+              "detail": null
+            }
+          ],
+          "note": ""
+        },
+        {
+          "schemaVersion": 1,
+          "receiptId": "r-8",
+          "executionId": "exec-8",
+          "phase": "Intent",
+          "recordedAtUtc": "2026-07-13T02:00:00Z",
+          "policy": {
+            "retentionDays": 365,
+            "authority": "ImplicitDefault",
+            "explanation": "365 days is the maintenance sweep's built-in fallback; no retention period is configured on the host."
+          },
+          "basisFingerprint": "5b0c9e21",
+          "holdRevision": 4,
+          "coverage": [],
+          "preservedCount": 2,
+          "files": [
+            {
+              "relativePath": "DIA/Trade/2023-01-03.jsonl",
+              "sizeBytes": 256,
+              "contentSha256": "4e1a9c0b7d2f",
+              "outcome": "Planned",
+              "detail": null
+            }
+          ],
+          "note": ""
+        }
+      ]
+    },
+    "/api/storage/lifecycle/archive-integrity": {
+      "checkedAtUtc": "2026-07-13T02:05:00Z",
+      "totalReceipts": 3,
+      "archivedPartitionCount": 2,
+      "checkedCount": 2,
+      "truncated": false,
+      "verifiedCount": 2,
+      "missingCount": 0,
+      "alteredCount": 0,
+      "unreadableCount": 0,
+      "unverifiableCount": 0,
+      "items": [
+        {
+          "logicalPath": "SPY/Trade/2026-06-02.jsonl",
+          "scope": {
+            "symbol": "SPY",
+            "eventType": "Trade",
+            "periodStart": "2026-06-02",
+            "periodEnd": "2026-06-02"
+          },
+          "targetTier": "Warm",
+          "targetRelativePath": "warm/SPY/Trade/2026-06-02.jsonl.gz",
+          "receiptId": "tt-2",
+          "archivedAtUtc": "2026-07-12T02:00:00Z",
+          "expectedSha256": "9f1c",
+          "actualSha256": "9f1c",
+          "sourceStillPresent": false,
+          "status": "Verified",
+          "explanation": "The archived data matches the hash recorded when it was archived."
+        },
+        {
+          "logicalPath": "QQQ/Trade/2026-06-02.jsonl",
+          "scope": {
+            "symbol": "QQQ",
+            "eventType": "Trade",
+            "periodStart": "2026-06-02",
+            "periodEnd": "2026-06-02"
+          },
+          "targetTier": "Warm",
+          "targetRelativePath": "warm/QQQ/Trade/2026-06-02.jsonl.gz",
+          "receiptId": "tt-1",
+          "archivedAtUtc": "2026-07-12T01:59:00Z",
+          "expectedSha256": "4a7e",
+          "actualSha256": "4a7e",
+          "sourceStillPresent": false,
+          "status": "Verified",
+          "explanation": "The archived data matches the hash recorded when it was archived."
+        }
+      ],
+      "failedTransitions": [],
+      "limitations": [
+        "Read-only: archived files were opened and hashed; nothing was moved, deleted or changed.",
+        "A verified hash shows the archived bytes match what was archived; it does not show the original observations were correct."
+      ]
     }
   }
 }

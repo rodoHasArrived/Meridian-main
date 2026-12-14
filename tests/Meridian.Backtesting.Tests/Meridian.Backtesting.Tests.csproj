@@ -12,6 +12,7 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="QLNet" />
     <PackageReference Include="FsCheck.Xunit" />
     <PackageReference Include="coverlet.collector" />
   </ItemGroup>
@@ -24,6 +25,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\CorporateActions\*.cs" Link="Shared\CorporateActions\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\SyntheticFinance\*.cs" Link="Shared\SyntheticFinance\%(Filename)%(Extension)" />
     <None Include="..\fixtures\corporate-actions\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\corporate-actions\golden\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

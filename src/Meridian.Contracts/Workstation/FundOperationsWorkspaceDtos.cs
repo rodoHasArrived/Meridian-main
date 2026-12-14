@@ -183,13 +183,24 @@ public sealed record PortfolioReportingCutDto(
     decimal UnrealizedPnl,
     decimal TotalPnl,
     decimal ShadowNav,
-    decimal ShadowNavVariance,
+    /// <summary>Shadow NAV less the compared NAV; <see langword="null"/> when no comparison NAV was retained.</summary>
+    decimal? ShadowNavVariance,
     int SourceCount,
     IReadOnlyList<string> Tags,
     DateTimeOffset AsOf,
     string? EvidenceRoute = null,
     string? ShadowNavNote = null,
-    string? VersionStamp = null);
+    string? VersionStamp = null,
+    /// <summary>
+    /// Externally reported account cash behind this cut, by currency. <see cref="TotalCash"/> counts
+    /// only the cut currency; absent for cuts whose cash comes from strategy runs.
+    /// </summary>
+    IReadOnlyList<TreasuryCashPositionDto>? CashPositions = null,
+    /// <summary>
+    /// What <see cref="TotalCash"/> leaves out (other currencies, unobserved accounts, unreported
+    /// pending settlement), or <see langword="null"/> when it is complete.
+    /// </summary>
+    string? CashBasisNote = null);
 
 /// <summary>
 /// Server-owned freshness policy evidence for a portfolio reporting live view.
@@ -338,7 +349,8 @@ public sealed record CrossFundReportingConsolidationDto(
     decimal PendingSettlement,
     decimal TotalPnl,
     decimal ShadowNav,
-    decimal ShadowNavVariance,
+    /// <summary>Shadow NAV less the compared NAV; <see langword="null"/> when no comparison NAV was retained.</summary>
+    decimal? ShadowNavVariance,
     int SourceCount,
     DateTimeOffset AsOf,
     string Route,
@@ -1191,7 +1203,40 @@ public sealed record ReportingScheduleRecordDto(
     ReportingRunReadinessDto? LastReadiness = null,
     IReadOnlyList<ReportingScheduledReleaseHandoffDto>? ReleaseDeliveryHandoffs = null,
     string? AccessPolicySnapshotHash = null,
-    string? DeliveryTargetsSnapshotHash = null);
+    string? DeliveryTargetsSnapshotHash = null,
+    // IANA time zone the cron expression is evaluated in; null means UTC. Omitted from JSON
+    // when null so payloads retained before the field existed keep their content hash.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? TimeZoneId = null,
+    // When set, the schedule advances by accounting period instead of by cron: the next
+    // as-of date is the next period end and the due date is that many days after it.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    ReportingSchedulePeriodCadenceDto? PeriodCadence = null,
+    // Set when a period-close schedule advanced on calendar arithmetic because the ledger could
+    // not name the next period: the as-of date that had just closed. The next run re-resolves
+    // the period after this date before it executes, then clears the field.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    DateOnly? UnresolvedPeriodCloseAfter = null);
+
+[JsonConverter(typeof(JsonStringEnumConverter<ReportingSchedulePeriodFrequencyDto>))]
+public enum ReportingSchedulePeriodFrequencyDto
+{
+    Monthly = 0,
+    Quarterly = 1,
+    Annually = 2,
+    /// <summary>Calendar ISO week ending Sunday; not resolved against ledger accounting periods.</summary>
+    Weekly = 3,
+    /// <summary>Calendar day; not resolved against ledger accounting periods.</summary>
+    Daily = 4
+}
+
+/// <summary>
+/// Period-close cadence for a reporting schedule: one run per monthly, quarterly, annual, weekly,
+/// or daily period, as of the period end and due <paramref name="DueDaysAfterPeriodEnd"/> days later.
+/// </summary>
+public sealed record ReportingSchedulePeriodCadenceDto(
+    ReportingSchedulePeriodFrequencyDto Frequency,
+    int DueDaysAfterPeriodEnd = 0);
 
 public sealed record ReportingScheduleUpsertRequestDto(
     string ScheduleId,
@@ -1209,7 +1254,13 @@ public sealed record ReportingScheduleUpsertRequestDto(
     string? BrandingThemeId = null,
     ReportBrandingThemeDto? BrandingThemeOverride = null,
     VersionedReportTemplateIdDto? Template = null,
-    ReportingRunParametersDto? RunParameters = null);
+    ReportingRunParametersDto? RunParameters = null,
+    // IANA time zone the cron expression is evaluated in. Null keeps the retained zone on
+    // update (UTC for a new schedule); send "UTC" to reset an existing schedule to UTC.
+    string? TimeZoneId = null,
+    // Period-close cadence. Unlike the time zone this is replaced on every upsert: null
+    // returns the schedule to plain cron advancement.
+    ReportingSchedulePeriodCadenceDto? PeriodCadence = null);
 
 public sealed record ReportingScheduleRunResultDto(
     ReportingScheduleRecordDto Schedule,
@@ -1496,7 +1547,7 @@ public sealed record ReportWriterChartDefinitionDto(
 public sealed record ReportWriterChartSeriesDto(
     string Key,
     string Label,
-    IReadOnlyList<decimal> Values);
+    IReadOnlyList<decimal?> Values);
 
 public sealed record ReportWriterChartRenderDto(
     ReportWriterChartTypeDto Type,

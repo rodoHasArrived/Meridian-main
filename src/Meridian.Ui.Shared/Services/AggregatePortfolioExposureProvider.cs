@@ -42,6 +42,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     private readonly Func<ILiveFeedAdapter?>? _liveFeedAccessor;
     private readonly Func<bool> _paperMatchingIsAuthoritative;
     private readonly Func<LiveBrokeragePortfolioSyncService?>? _livePortfolioAccessor;
+    private readonly PaperObservationFreshnessPolicy _paperObservationFreshness;
 
     /// <summary>
     /// How old a quote or trade may be and still price an order. A stalled feed keeps
@@ -61,8 +62,12 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         Func<DateTimeOffset>? clock = null,
         Func<ILiveFeedAdapter?>? liveFeedAccessor = null,
         Func<bool>? paperMatchingIsAuthoritative = null,
-        Func<LiveBrokeragePortfolioSyncService?>? livePortfolioAccessor = null)
+        Func<LiveBrokeragePortfolioSyncService?>? livePortfolioAccessor = null,
+        PaperObservationFreshnessPolicy? paperObservationFreshness = null)
     {
+        // Must be the policy the paper gateways were composed with: this provider predicts what
+        // the matcher will do, so it has to drop exactly the observations the matcher drops.
+        _paperObservationFreshness = paperObservationFreshness ?? PaperObservationFreshnessPolicy.Disabled;
         _aggregatePortfolio = aggregatePortfolio ?? throw new ArgumentNullException(nameof(aggregatePortfolio));
         _portfolioState = portfolioState;
         _registry = registry;
@@ -114,7 +119,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         // would otherwise be refused as unmeasurable while the engine evaluates it normally.
         if (_paperMatchingIsAuthoritative() && _liveFeedAccessor?.Invoke() is { } feed)
         {
-            var observed = PaperMarketObservation.Capture(feed, symbol).ResolveAggressiveReferencePrice(side);
+            var observed = _paperObservationFreshness.Capture(feed, symbol).ResolveAggressiveReferencePrice(side);
             if (observed is > 0m)
             {
                 return observed;
@@ -166,8 +171,10 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     /// Reconstruction was the bug. Every accessor above filters its sources through
     /// <see cref="DefaultMarkMaxAge"/>, because valuing risk off a stalled feed is how a symbol
     /// cached before an outage measures a 1,000-share order at a price the market left behind.
-    /// The matcher applies no such filter: <see cref="PaperMarketObservation.Capture"/> takes the
-    /// feed's cached last trade, bar, and quote as they are. So a six-minute-old print at 130 with
+    /// By default the matcher applies no such filter: <see cref="PaperMarketObservation.Capture"/> takes the
+    /// feed's cached last trade, bar, and quote as they are. (When the gateways are configured with
+    /// an observation freshness window, this provider captures through that same
+    /// <see cref="PaperObservationFreshnessPolicy"/>, so the two still agree.) So a six-minute-old print at 130 with
     /// a fresh 100 ask fires a buy stop at 125 immediately, while an age-filtered reconstruction
     /// drops that print, falls to the 100 ask, and approves the order as resting. Reconstructing
     /// the precedence <i>and</i> the freshness policy correctly is not something to get right
@@ -201,7 +208,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         // it unbounded. Agreeing with an engine that is not running is not a safety property.
         if (_paperMatchingIsAuthoritative() && _liveFeedAccessor?.Invoke() is { } feed)
         {
-            var observed = PaperMarketObservation.Capture(feed, symbol).ResolveStopTriggerPrice(side);
+            var observed = _paperObservationFreshness.Capture(feed, symbol).ResolveStopTriggerPrice(side);
             if (observed is > 0m)
             {
                 return observed;
@@ -575,13 +582,23 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             // contribution an order changes, since offsetting books across accounts make
             // the aggregate net useless for deciding whether an order adds or reduces risk.
             var accountNet = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            // The live mark is a market quote; cost basis is money per unit of quantity. A
+            // face-value bond is quoted as a percentage of par, so 100,000 face marked at 98.60
+            // is $98,600 — multiplying the raw quote by face would book $9,860,000 and trip the
+            // gross and concentration rails on a single bond fill. Any face-value contribution
+            // makes the symbol a percent-of-par symbol: the quote feed is per symbol, not per run.
+            var quotation = position.Contributions.Any(static c => c.MarkQuotation == PositionPriceQuotation.PercentOfPar)
+                ? PositionPriceQuotation.PercentOfPar
+                : PositionPriceQuotation.PerUnit;
             foreach (var contribution in position.Contributions)
             {
                 // The contract multiplier is part of the price of one unit of quantity: an
                 // option position of 100 contracts at a $5 premium is $50k of exposure, not
                 // $500. Ignoring it would let every check after the first option fill run
                 // against exposure understated by the multiplier.
-                var unitPrice = liveMark is { } mark && mark > 0m ? mark : Math.Abs(contribution.CostBasis);
+                var unitPrice = liveMark is { } mark && mark > 0m
+                    ? PositionPriceQuotations.ToUnitPrice(mark, quotation)
+                    : Math.Abs(contribution.CostBasis);
                 var price = unitPrice * (contribution.ContractMultiplier > 0m ? contribution.ContractMultiplier : 1m);
                 symbolGross += Math.Abs(contribution.Quantity) * price;
                 symbolUnitGross += Math.Abs(contribution.Quantity) * unitPrice;
@@ -599,10 +616,15 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
                 GrossExposure: symbolGross,
                 NetQuantity: position.TotalQuantity,
                 // Per contract, never per contract-times-multiplier: every consumer
-                // applies the multiplier itself.
+                // applies the multiplier itself. Always in the symbol's market quotation,
+                // because OrderNotionalResolver scales a percent-of-par order price itself: a
+                // cost fallback held per unit of face must go back to percent of par, or a bond
+                // order would be measured at a hundredth of its notional.
                 ReferencePrice: liveMark is { } markPrice && markPrice > 0m
                     ? markPrice
-                    : absoluteQuantity > 0m ? symbolUnitGross / absoluteQuantity : 0m,
+                    : absoluteQuantity > 0m
+                        ? PositionPriceQuotations.ToQuote(symbolUnitGross / absoluteQuantity, quotation)
+                        : 0m,
                 NetNotional: symbolNet,
                 AccountNetNotional: accountNet);
         }
@@ -656,6 +678,61 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             ? BuildBrokerageSnapshot(live, fundAccountId)
             : GetSnapshot();
 
+    /// <summary>
+    /// Held shares still free for a covered sale after every working sell takes its share, and each
+    /// working sell's coverage by order ID: the shares it took plus the shares it has already sold.
+    /// </summary>
+    internal static (Dictionary<string, decimal> Available, Dictionary<string, decimal> CoverageByOrderId) BuildCoveredSaleAvailability(
+        IReadOnlyDictionary<string, decimal> heldQuantities,
+        IEnumerable<OrderState> workingOrders)
+    {
+        var availableCoveredSales = heldQuantities.ToDictionary(pair => pair.Key,
+            pair => Math.Max(0m, pair.Value), StringComparer.OrdinalIgnoreCase);
+        var coverage = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var order in workingOrders.Where(order => order.Side == OrderSide.Sell))
+        {
+            var available = availableCoveredSales.GetValueOrDefault(order.Symbol);
+            // Dollar-sized sell orders cannot be measured as shares. Until the next broker
+            // observation, do not let their placeholder quantity free shares for another sell.
+            var reserved = Math.Min(available, order.RoutedNotional is > 0m ? available : Math.Max(0m, order.Quantity - order.FilledQuantity));
+            availableCoveredSales[order.Symbol] = available - reserved;
+            if (!string.IsNullOrWhiteSpace(order.OrderId))
+                coverage[order.OrderId] = coverage.GetValueOrDefault(order.OrderId) + reserved + Math.Max(0m, order.FilledQuantity);
+        }
+
+        return (availableCoveredSales, coverage);
+    }
+
+    private static BrokerageAccountEntitlements? BuildEntitlements(BrokerageAccountSnapshotDto? account, bool isFresh)
+    {
+        if (account is null)
+            return null;
+
+        // Only an explicit paper report downgrades the account; a missing environment is treated as live.
+        var isPaper = account.SourceAttributes is { } attributes &&
+                      attributes.TryGetValue("environment", out var environment) &&
+                      string.Equals(environment?.Trim(), "paper", StringComparison.OrdinalIgnoreCase);
+        return new BrokerageAccountEntitlements(
+            account.AsOf,
+            isFresh,
+            IsLiveAccount: !isPaper,
+            account.MarginRegime,
+            account.ShortingEnabled,
+            EffectiveOptionsLevel(account.OptionsApprovedLevel, account.OptionsTradingLevel),
+            account.TradingBlocked == true || account.AccountBlocked,
+            account.Cash,
+            account.SettledCash);
+    }
+
+    /// <summary>
+    /// The options level the account can trade at: Alpaca's trading level is the lower of the approved
+    /// level and the account's configured maximum, so take the lower of the two when both are reported.
+    /// </summary>
+    internal static int? EffectiveOptionsLevel(int? approvedLevel, int? tradingLevel)
+        => approvedLevel is { } approved && tradingLevel is { } trading
+            ? Math.Min(approved, trading)
+            : tradingLevel ?? approvedLevel;
+
     private PortfolioExposureSnapshot BuildBrokerageSnapshot(LiveBrokeragePortfolioSyncService live, Guid? fundAccountId)
     {
         var status = fundAccountId is { } accountId ? live.GetStatus(accountId) : null;
@@ -687,16 +764,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         ApplyWorkingOrderExposure(symbols, ref gross, ref netExposure, fundAccountId, workingOrders);
         var heldQuantities = broker.Positions.GroupBy(p => p.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity), StringComparer.OrdinalIgnoreCase);
-        var availableCoveredSales = heldQuantities.ToDictionary(pair => pair.Key,
-            pair => Math.Max(0m, pair.Value), StringComparer.OrdinalIgnoreCase);
-        foreach (var order in workingOrders.Where(order => order.Side == OrderSide.Sell))
-        {
-            var available = availableCoveredSales.GetValueOrDefault(order.Symbol);
-            // Dollar-sized sell orders cannot be measured as shares. Until the next broker
-            // observation, do not let their placeholder quantity free shares for another sell.
-            var reserved = order.RoutedNotional is > 0m ? available : Math.Max(0m, order.Quantity - order.FilledQuantity);
-            availableCoveredSales[order.Symbol] = available - Math.Min(available, reserved);
-        }
+        var (availableCoveredSales, workingSellCoverage) = BuildCoveredSaleAvailability(heldQuantities, workingOrders);
         return new PortfolioExposureSnapshot(gross, netExposure, broker.Balance.Equity, symbols, broker.RetrievedAt)
         {
             IsBrokerageSnapshot = true,
@@ -707,7 +775,9 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             Currency = broker.Balance.Currency,
             BrokerHeldQuantities = heldQuantities,
             BrokerAvailableCoveredSaleQuantities = availableCoveredSales,
-            BlockingReasons = status.BlockingReasons
+            BrokerWorkingSellCoverageByOrderId = workingSellCoverage,
+            BlockingReasons = status.BlockingReasons,
+            Entitlements = BuildEntitlements(broker.AccountSnapshot, status.IsFresh)
         };
     }
 }

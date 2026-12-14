@@ -469,7 +469,9 @@ public enum OperationsActionOriginDto : byte
     HumanOperator = 0,
     AutomationSuggestion = 1,
     AssistantDraft = 2,
-    AutomationAssistant = 3
+    AutomationAssistant = 3,
+    /// <summary>Deterministic system execution under retained operator delegation; never a human or assistant.</summary>
+    AuthorizedSystem = 4
 }
 
 public sealed record OperationsStartWorkflowRequestDto(
@@ -1083,8 +1085,26 @@ public sealed record OperationsContinuityWorkflowDto(
     OperationsDashboardSummaryDto? DashboardSummary = null,
     IReadOnlyList<OperationsEvidencePackageSummaryDto>? EvidencePackages = null,
     OperationsReviewedAutomationSummaryDto? ReviewedAutomation = null,
-    Guid? LedgerBookId = null)
+    Guid? LedgerBookId = null,
+    /// <summary>
+    /// The calling operator's eligibility to decide the pending approval, stamped per request on
+    /// the detail read from the rule approval enforces. Null when no approval is pending.
+    /// </summary>
+    OperationsApproverSeparationDto? ApproverSeparation = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OperationsWorkflowPurposeDto Purpose { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SubjectRevisionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SubjectMaker { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SubjectEvidenceId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SubjectEvidenceSha256 { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SubjectReviewState { get; init; }
+
     public IReadOnlyList<OperationsEvidencePackageSummaryDto> EvidencePackages { get; init; } =
         EvidencePackages ?? [];
 }
@@ -1238,7 +1258,11 @@ public sealed record OperationsTimelineEntryDto(
     IReadOnlyList<OperationsEvidenceLinkDto> References,
     string? PreviousHash,
     string CurrentHash,
-    VerifiedOperationOutcome? Outcome = null);
+    VerifiedOperationOutcome? Outcome = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperationsCloseChecklistSnapshotDto? CloseChecklistSnapshot { get; init; }
+}
 
 public sealed record OperationsWorkflowAuditDto(
     Guid AuditId,
@@ -1259,7 +1283,11 @@ public sealed record OperationsWorkflowAuditDto(
     IReadOnlyList<OperationsEvidenceLinkDto> References,
     string? PreviousHash,
     string CurrentHash,
-    VerifiedOperationOutcome? Outcome = null);
+    VerifiedOperationOutcome? Outcome = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperationsCloseChecklistSnapshotDto? CloseChecklistSnapshot { get; init; }
+}
 
 public sealed record OperationsBreakCaseDto(
     string BreakId,
@@ -1304,6 +1332,9 @@ public sealed record OperationsContinuityCorrelationKeysDto(
     string? LedgerBatchId = null,
     string? LedgerPostingGroupId = null,
     string? ReconciliationCaseId = null);
+
+/// <summary>Whether the calling operator may decide a pending approval, and why not.</summary>
+public sealed record OperationsApproverSeparationDto(bool CanDecide, string? Reason, string Reviewer);
 
 public sealed record OperationsApprovalDto(
     string ApprovalId,

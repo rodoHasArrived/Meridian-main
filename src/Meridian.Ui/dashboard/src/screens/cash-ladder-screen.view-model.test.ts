@@ -14,7 +14,8 @@ import type { PortfolioCashLadder } from "@/types/portfolio-cash-ladder.types";
 
 function buildLadder(overrides: Partial<PortfolioCashLadder> = {}): PortfolioCashLadder {
   return {
-    engineVersion: "portfolio-cash-ladder-v1",
+    isDecisionReady: true,
+    engineVersion: "portfolio-cash-ladder-v2",
     asOfDate: "2026-07-05",
     horizonDays: 14,
     baseCurrency: "USD",
@@ -184,7 +185,7 @@ describe("cash-ladder view model", () => {
     expect(cards[1].value).toBe("$3,500");
     expect(cards[2].value).toBe("$49,000");
     expect(cards[3].tone).toBe("danger");
-    expect(cards[3].detail).toContain("1 bucket below minimum balance");
+    expect(cards[3].detail).toContain("1 bucket with a breach");
   });
 
   it("renders amounts in the ladder's base currency, not a hard-coded dollar", () => {

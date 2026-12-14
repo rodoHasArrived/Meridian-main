@@ -11,8 +11,8 @@ using Meridian.Ledger;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Moq;
 using Npgsql;
+using NSubstitute;
 using CoreFixture = Meridian.Tests.FinancialOperations.Consolidation.ConsolidationServiceTests.Fixture;
 
 namespace Meridian.Tests.Storage;
@@ -197,7 +197,8 @@ public sealed class ConsolidationAuthorityPostgresTests
         await using var fixture = await AuthorityFixture.CreateAsync(ct);
         var held = new HoldingAuthority(fixture.Authority, async () =>
             (await fixture.Database.JournalStore.GetByPeriodAsync(fixture.Period.PeriodId, ct)).Count == 1);
-        var store = new PostgresLedgerJournalStore(fixture.Database.Options, consolidationAuthority: () => held);
+        var store = new PostgresLedgerJournalStore(fixture.Database.Options, consolidationAuthority: () => held,
+            postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities);
         var append = store.AppendAsync(fixture.Write, ct);
         await held.Acquired.Task.WaitAsync(ct);
         var ownershipChange = fixture.Ownership.UpsertOwnershipLinkAsync(fixture.MemberLink with { OwnershipPercent = 90m }, ct);
@@ -294,10 +295,10 @@ public sealed class ConsolidationAuthorityPostgresTests
                     await ownership.UpsertLegalEntityAsync(item, ct);
                 foreach (var item in graph.OwnershipLinks)
                     await ownership.UpsertOwnershipLinkAsync(item, ct);
-                var accounts = new Mock<IFundAccountService>();
-                accounts.Setup(service => service.QueryAccountsAsync(It.IsAny<AccountStructureQuery>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(Array.Empty<AccountSummaryDto>());
-                var structure = new PostgresFundStructureService(ownership, accounts.Object, new FundStructurePolicyService());
+                var accounts = Substitute.For<IFundAccountService>();
+                accounts.QueryAccountsAsync(Arg.Any<AccountStructureQuery>(), Arg.Any<CancellationToken>())
+                    .Returns(Array.Empty<AccountSummaryDto>());
+                var structure = new PostgresFundStructureService(ownership, accounts, new FundStructurePolicyService());
                 var books = new[]
                 {
                     Book(CoreFixture.FirstBookId, CoreFixture.FirstId, FundStructureNodeKindDto.Entity),
@@ -331,7 +332,8 @@ public sealed class ConsolidationAuthorityPostgresTests
                     ReviewedPolicy = calculation.Policy,
                     Service = service,
                     Authority = authority,
-                    Store = new(database.Options, consolidationAuthority: () => authority),
+                    Store = new(database.Options, consolidationAuthority: () => authority,
+                        postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities),
                     Period = periods[2],
                     Evidence = calculation.Evidence,
                     Write = write

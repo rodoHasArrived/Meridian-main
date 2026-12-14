@@ -14,7 +14,7 @@ public static class FixedIncomeAmortizationProjector
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(input.CarryingValueAccount);
 
-        var symbol = NormalizeSymbol(input.Symbol);
+        var symbol = LedgerSecurityKey.NormalizeSymbol(input.Symbol);
         ValidateAmount(input.CouponAccrual, nameof(input.CouponAccrual));
         ValidateAmount(input.DiscountAccretion, nameof(input.DiscountAccretion));
         ValidateAmount(input.PremiumAmortization, nameof(input.PremiumAmortization));
@@ -33,7 +33,12 @@ public static class FixedIncomeAmortizationProjector
         var couponIncome = string.IsNullOrWhiteSpace(financialAccountId)
             ? LedgerAccounts.CouponIncome
             : LedgerAccounts.CouponIncomeFor(financialAccountId);
-        var accruedInterest = LedgerAccounts.AccruedInterestReceivable(symbol, financialAccountId);
+        var accruedInterest = LedgerAccounts.AccruedInterestReceivable(
+            // Keep the receivable on the carrying account's instrument key (SecurityId when resolved).
+            input.CarryingValueAccount.SecurityId is { } securityId
+                ? LedgerSecurityKey.Resolved(securityId, symbol)
+                : LedgerSecurityKey.Unresolved(symbol),
+            financialAccountId);
         var lines = new List<(LedgerAccount account, decimal debit, decimal credit)>();
 
         if (input.CouponAccrual > 0m)
@@ -65,12 +70,6 @@ public static class FixedIncomeAmortizationProjector
     {
         if (amount < 0m)
             throw new ArgumentOutOfRangeException(parameterName, "Fixed-income accrual and amortization amounts cannot be negative.");
-    }
-
-    private static string NormalizeSymbol(string symbol)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        return symbol.Trim().ToUpperInvariant();
     }
 }
 

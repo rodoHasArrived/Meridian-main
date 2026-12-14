@@ -1,23 +1,46 @@
 import {
+  appendRouteQuery,
   normalizeLocalWorkstationRoute,
   WORKSTATION_ROUTE_CATALOG,
   workflowTargetPath,
   workspaceForPath
 } from "@/lib/workspace";
+import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
+import { routeWithParam } from "@/lib/workstation-endpoints";
 import type { OperatorWorkItem } from "@/types";
 
 export function routeForOperatorWorkItem(item: OperatorWorkItem): string {
-  if (item.kind === "BrokerageSync") {
-    return WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup;
+  if (item.kind === "RunEvidenceGap") {
+    const accountId = normalizeFundAccountGuid(item.fundAccountId);
+    const brokerageEvidenceAccountId = accountId && item.targetRoute === routeWithParam(UI_API_ROUTES.FundAccountBrokerageSyncStatus, "accountId", accountId)
+      ? accountId
+      : undefined;
+    return withOperatorWorkItemScope(appendRouteQuery(WORKSTATION_ROUTE_CATALOG.strategyPromotions, { runId: item.runId, brokerageEvidenceAccountId }), item);
   }
+  if (item.kind === "DiscoveryMembershipChange") {
+    // The item names a saved discovery screen; its explanations live in the builder's discovery panel.
+    return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
+  }
+  const route = item.kind === "BrokerageSync"
+    ? WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup
+    : normalizeLocalWorkstationRoute(item.targetRoute)
+      ?? routeFromOperatorWorkItemTarget(item)
+      ?? fallbackRouteForOperatorWorkItemKind(item.kind);
 
-  return normalizeLocalWorkstationRoute(item.targetRoute)
-    ?? routeFromOperatorWorkItemTarget(item)
-    ?? fallbackRouteForOperatorWorkItemKind(item.kind);
+  return withOperatorWorkItemScope(canonicalTradingWorkItemRoute(route, item.kind), item);
+}
+
+/** The source account owns this record link; remembered scope must not narrow it to another fund. */
+export function withOperatorWorkItemScope(route: string, item: Pick<OperatorWorkItem, "fundAccountId">): string {
+  const fundAccountId = item.fundAccountId?.trim();
+  return fundAccountId ? appendRouteQuery(route, { fundAccountId, recordScope: "1" }) : route;
 }
 
 export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
   switch (item.kind) {
+    case "RunEvidenceGap":
+      return "Inspect run evidence";
     case "PaperReplay":
       return "Open replay evidence";
     case "PromotionReview":
@@ -38,6 +61,8 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
       return "Open execution controls";
     case "BrokerExecutionReconciliation":
       return "Review broker orders";
+    case "DiscoveryMembershipChange":
+      return "Review discovery screen";
   }
 }
 
@@ -55,11 +80,16 @@ function routeFromOperatorWorkItemTarget(item: OperatorWorkItem): string | null 
 
 function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): string {
   switch (kind) {
+    case "RunEvidenceGap":
+      return WORKSTATION_ROUTE_CATALOG.strategyPromotions;
     case "PaperReplay":
+      return `${WORKSTATION_ROUTE_CATALOG.trading}#session-replay-panel`;
     case "PromotionReview":
+      return `${WORKSTATION_ROUTE_CATALOG.trading}#promotion-gate-panel`;
     case "ExecutionControl":
+      return WORKSTATION_ROUTE_CATALOG.tradingRisk;
     case "BrokerExecutionReconciliation":
-      return WORKSTATION_ROUTE_CATALOG.tradingReadiness;
+      return `${WORKSTATION_ROUTE_CATALOG.trading}#brokerage-recovery`;
     case "BrokerageSync":
       return WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup;
     case "SecurityMasterCoverage":
@@ -71,7 +101,29 @@ function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): s
       return WORKSTATION_ROUTE_CATALOG.reportingReportPacks;
     case "ProviderTrustGate":
       return WORKSTATION_ROUTE_CATALOG.dataProviders;
+    case "DiscoveryMembershipChange":
+      return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
   }
+}
+
+/** Generic and retired Trading targets still need the work item's actual task surface. */
+function canonicalTradingWorkItemRoute(route: string, kind: OperatorWorkItem["kind"]): string {
+  const pathname = routePathname(route);
+  const canonicalPathname = pathname.replace(/\/+$/, "");
+  if (canonicalPathname !== WORKSTATION_ROUTE_CATALOG.trading && canonicalPathname !== WORKSTATION_ROUTE_CATALOG.tradingReadiness) {
+    return route;
+  }
+  const target = fallbackRouteForOperatorWorkItemKind(kind);
+  if (!target.startsWith(`${WORKSTATION_ROUTE_CATALOG.trading}#`) && target !== WORKSTATION_ROUTE_CATALOG.tradingRisk) {
+    return route;
+  }
+  const hashIndex = route.indexOf("#");
+  const search = route.slice(pathname.length, hashIndex >= 0 ? hashIndex : undefined);
+  const targetPath = routePathname(target);
+  const hash = hashIndex >= 0 && canonicalPathname !== WORKSTATION_ROUTE_CATALOG.tradingReadiness
+    ? route.slice(hashIndex)
+    : target.slice(targetPath.length);
+  return `${targetPath}${search}${hash}`;
 }
 
 function routePathname(route: string): string {

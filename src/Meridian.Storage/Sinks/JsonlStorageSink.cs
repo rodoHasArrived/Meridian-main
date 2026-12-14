@@ -9,6 +9,9 @@ using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Maintenance;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
@@ -102,13 +105,27 @@ public enum JsonlWriteMode : byte
     EnabledByDefault = true)]
 public sealed class JsonlStorageSink : IStorageSink
 {
+    // Failed writes to the JSONL files, whatever triggered them (size, periodic, explicit or
+    // disposal flush, or an unbatched append). The batch is restored and retried, so this counts
+    // attempts, not lost events; a sustained rise means the data root is not accepting writes.
+    // Cancellation during shutdown is not a write failure and is not counted.
+    private static readonly Prometheus.Counter SinkWriteFailuresTotal = Prometheus.Metrics.CreateCounter(
+        "mdc_sink_write_failures_total",
+        "Storage sink write attempts that failed (the affected batch is retained for retry)",
+        new Prometheus.CounterConfiguration { LabelNames = ["sink"] });
+
+    private const string SinkLabel = "jsonl";
+
+    /// <summary>Current value of <c>mdc_sink_write_failures_total{sink="jsonl"}</c>.</summary>
+    internal static double WriteFailuresValue => SinkWriteFailuresTotal.WithLabels(SinkLabel).Value;
+
     private readonly StorageOptions _options;
     private readonly IStoragePolicy _policy;
     private readonly JsonlBatchOptions _batchOptions;
     private readonly ILogger<JsonlStorageSink> _logger;
-    private readonly RetentionManager? _retention;
+    private readonly MarketDataRetentionSweep? _retention;
     private readonly Timer? _flushTimer;
-    private readonly Timer? _retentionTimer;
+    private readonly Task? _retentionLoop;
     private readonly CancellationTokenSource _disposalCts = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     private int _disposed;
@@ -137,6 +154,7 @@ public sealed class JsonlStorageSink : IStorageSink
     private long _eventsBuffered;
     private long _eventsWritten;
     private long _batchesWritten;
+    private long _writeFailures;
 
     /// <summary>
     /// Total events currently buffered across all paths.
@@ -152,6 +170,12 @@ public sealed class JsonlStorageSink : IStorageSink
     /// Total batches written to disk.
     /// </summary>
     public long BatchesWritten => Interlocked.Read(ref _batchesWritten);
+
+    /// <summary>
+    /// Gets the number of write attempts by this sink that failed (excluding cancellation).
+    /// Each is also counted in <c>mdc_sink_write_failures_total{sink="jsonl"}</c>.
+    /// </summary>
+    public long WriteFailures => Interlocked.Read(ref _writeFailures);
 
     /// <summary>
     /// Gets whether sink-side batching is enabled.
@@ -191,14 +215,25 @@ public sealed class JsonlStorageSink : IStorageSink
     /// Creates a JsonlStorageSink with configurable batch options.
     /// </summary>
     public JsonlStorageSink(StorageOptions options, IStoragePolicy policy, JsonlBatchOptions batchOptions, ILogger<JsonlStorageSink>? logger = null)
+        : this(options, policy, batchOptions, logger, dispositionAssessor: null)
+    {
+    }
+
+    /// <summary>Only a sink supplied with the host disposition assessor can enforce retention.</summary>
+    public JsonlStorageSink(StorageOptions options, IStoragePolicy policy, JsonlBatchOptions batchOptions,
+        ILogger<JsonlStorageSink>? logger, MarketDataDispositionAssessor? dispositionAssessor)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         _batchOptions = batchOptions ?? throw new ArgumentNullException(nameof(batchOptions));
         _logger = logger ?? NullLogger<JsonlStorageSink>.Instance;
-        _retention = options.RetentionDays is null && options.MaxTotalBytes is null
-            ? null
-            : new RetentionManager(options.RootPath, options.RetentionDays, options.MaxTotalBytes, _logger);
+        if (options.RetentionDays is not null || options.MaxTotalBytes is not null)
+        {
+            if (dispositionAssessor is null)
+                _logger.LogWarning("JSONL retention is inactive without the host disposition assessor. Files will be preserved");
+            else
+                _retention = new MarketDataRetentionSweep(options, dispositionAssessor, _logger);
+        }
 
         // Cache factory delegates once to avoid closure allocation on every GetOrAdd call.
         // The Lazy wrapper ensures WriterState.Create (which opens a FileStream) is called
@@ -228,14 +263,8 @@ public sealed class JsonlStorageSink : IStorageSink
                 _batchOptions.FlushInterval);
         }
 
-        if (_retention != null)
-        {
-            _retentionTimer = new Timer(
-                _ => RunRetentionCleanup(),
-                null,
-                TimeSpan.FromSeconds(15),
-                TimeSpan.FromSeconds(15));
-        }
+        if (_retention is not null)
+            _retentionLoop = RunRetentionLoopAsync(_disposalCts.Token);
     }
 
     public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
@@ -254,14 +283,34 @@ public sealed class JsonlStorageSink : IStorageSink
         }
 
         // Batched write mode
-        var buffer = _buffers.GetOrAdd(path, _bufferFactory);
-        buffer.Add(evt);
+        MarketEventBuffer buffer;
+        do
+        {
+            buffer = _buffers.GetOrAdd(path, _bufferFactory);
+        }
+        while (!buffer.TryAdd(evt));
         Interlocked.Increment(ref _eventsBuffered);
 
         // Flush if buffer is full
         if (buffer.ShouldFlush(_batchOptions.BatchSize))
         {
-            await FlushBufferUnderGateAsync(path, buffer, ct).ConfigureAwait(false);
+            try
+            {
+                await FlushBufferUnderGateAsync(path, buffer, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // The event is already buffered (and a failed flush restores its batch), so
+                // this append has been accepted. Surfacing the flush failure here would tell
+                // the caller the event was NOT accepted; the pipeline would then append it
+                // again and the next successful flush would write it twice. The failure is
+                // not lost: FlushAsync and the periodic flush retry the buffered batch and
+                // report it.
+                _logger.LogWarning(
+                    ex,
+                    "Size-triggered flush for {Path} failed after the event was buffered; the batch stays buffered for the next flush",
+                    path);
+            }
         }
     }
 
@@ -282,10 +331,25 @@ public sealed class JsonlStorageSink : IStorageSink
         }
     }
 
+    private void RecordWriteFailure()
+    {
+        Interlocked.Increment(ref _writeFailures);
+        SinkWriteFailuresTotal.WithLabels(SinkLabel).Inc();
+    }
+
     private async ValueTask WriteEventImmediateAsync(string path, MarketEvent evt, CancellationToken ct)
     {
         var writer = _writers.GetOrAdd(path, _writerFactory).Value;
-        await writer.WriteEventAsync(evt, ct).ConfigureAwait(false);
+        try
+        {
+            await writer.WriteEventAsync(evt, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            RecordWriteFailure();
+            throw;
+        }
+
         Interlocked.Increment(ref _eventsWritten);
     }
 
@@ -312,6 +376,8 @@ public sealed class JsonlStorageSink : IStorageSink
             // DrainAll hands back the buffer's internal swap list; restore before the next
             // drain (serialised by _flushGate) so a failed write never discards the batch.
             buffer.RestoreToFront(events);
+            if (ex is not OperationCanceledException)
+                RecordWriteFailure();
             _logger.LogError(ex, "Failed to flush {Count} buffered events to {Path}; events were restored for retry", events.Count, path);
             throw;
         }
@@ -319,6 +385,8 @@ public sealed class JsonlStorageSink : IStorageSink
         Interlocked.Add(ref _eventsWritten, events.Count);
         Interlocked.Add(ref _eventsBuffered, -events.Count);
         Interlocked.Increment(ref _batchesWritten);
+        if (buffer.TryRetireWhenEmpty())
+            _buffers.TryRemove(new KeyValuePair<string, MarketEventBuffer>(path, buffer));
     }
 
     private async Task FlushAllBuffersAsync(CancellationToken ct = default)
@@ -385,18 +453,37 @@ public sealed class JsonlStorageSink : IStorageSink
         }
     }
 
-    // Internal so tests can run one sweep without waiting for the 15-second timer.
-    internal void RunRetentionCleanup()
+    // Await each sweep and drain it on shutdown. An async timer callback could overlap the next
+    // sweep or delete files after the owning sink has been disposed.
+    private async Task RunRetentionLoopAsync(CancellationToken ct)
     {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
         try
         {
-            _retention?.MaybeCleanup();
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            {
+                try
+                {
+                    await RunRetentionCleanupAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Periodic retention cleanup failed");
+                }
+            }
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Periodic retention cleanup failed");
+            // Normal shutdown.
         }
     }
+
+    internal Task RunRetentionCleanupAsync(CancellationToken ct = default) =>
+        _retention?.RunWriterAsync(ct) ?? Task.CompletedTask;
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
@@ -412,6 +499,7 @@ public sealed class JsonlStorageSink : IStorageSink
             if (kv.Value.IsValueCreated)
                 await kv.Value.Value.FlushAsync(ct).ConfigureAwait(false);
         }
+        await CloseIdleWritersAsync().ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -428,9 +516,9 @@ public sealed class JsonlStorageSink : IStorageSink
             await _flushTimer.DisposeAsync().ConfigureAwait(false);
         }
 
-        if (_retentionTimer != null)
+        if (_retentionLoop != null)
         {
-            await _retentionTimer.DisposeAsync().ConfigureAwait(false);
+            await _retentionLoop.ConfigureAwait(false);
         }
 
         // 3. Final flush — guaranteed no concurrent timer flushes after timer disposal
@@ -471,7 +559,6 @@ public sealed class JsonlStorageSink : IStorageSink
         _buffers.Clear();
 
         // 5. Dispose remaining resources
-        _retention?.Dispose();
         _flushGate.Dispose();
         _disposalCts.Dispose();
     }
@@ -526,6 +613,10 @@ public sealed class JsonlStorageSink : IStorageSink
         private FileStream? _writerLock;
         private static readonly TimeSpan WriterLockTimeout = TimeSpan.FromMinutes(5);
         private bool _dirtySinceFsync;
+        // Directories whose entries are not yet durable: the day file's own directory when this
+        // writer created the file, plus the parent of every directory created for it. Fsynced
+        // with the file at the next durability barrier, then cleared. Guarded by _gate.
+        private List<string>? _pendingDirectorySyncs;
         private bool _compressedFileValidated;
         private long _fsyncCount;
         private DateTimeOffset _lastWriteUtc;
@@ -533,8 +624,11 @@ public sealed class JsonlStorageSink : IStorageSink
         private readonly ILogger _logger;
         private readonly Action? _archiveChecksumFault;
 
-        private WriterState(string path, bool compressed, bool copyOnWrite, ILogger logger, Action? archiveChecksumFault)
+        private WriterState(
+            string path, bool compressed, bool copyOnWrite, ILogger logger, Action? archiveChecksumFault,
+            List<string>? pendingDirectorySyncs)
         {
+            _pendingDirectorySyncs = pendingDirectorySyncs;
             _path = path;
             _compressed = compressed;
             _copyOnWrite = copyOnWrite;
@@ -544,8 +638,43 @@ public sealed class JsonlStorageSink : IStorageSink
 
         public static WriterState Create(string path, bool compress, bool copyOnWrite, ILogger logger, Action? archiveChecksumFault)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            return new WriterState(path, compress, copyOnWrite, logger, archiveChecksumFault);
+            var directory = Path.GetDirectoryName(path)!;
+
+            // A directory created here exists only in its parent's in-memory entry list until
+            // that parent is fsynced. Record each such parent so power loss cannot drop a new
+            // symbol/date directory together with the day file fsynced inside it.
+            List<string>? pendingDirectorySyncs = null;
+            for (var missing = directory; !string.IsNullOrEmpty(missing) && !Directory.Exists(missing);)
+            {
+                var parent = Path.GetDirectoryName(missing);
+                if (string.IsNullOrEmpty(parent))
+                    break;
+                (pendingDirectorySyncs ??= new List<string>()).Add(parent);
+                missing = parent;
+            }
+
+            Directory.CreateDirectory(directory);
+            return new WriterState(path, compress, copyOnWrite, logger, archiveChecksumFault, pendingDirectorySyncs);
+        }
+
+        // Caller holds _gate and has just fsynced the file. Makes the new file's directory entry
+        // (and any directories created for it) durable; without this a crash can lose a whole
+        // new day file even though its bytes were fsynced.
+        private void SyncPendingDirectories()
+        {
+            if (_pendingDirectorySyncs is not { Count: > 0 } pending)
+                return;
+
+            // Innermost first is not required for correctness; every listed directory is synced
+            // before the list is cleared, so a failure part-way retries all of them.
+            foreach (var directory in pending)
+            {
+                // Strict: this runs before the flush is acknowledged, so an unconfirmed entry
+                // fails the flush (and is retried) instead of acknowledging a file that can vanish.
+                AtomicFileWriter.SyncDirectoryOrThrowAsync(directory, CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            _pendingDirectorySyncs = null;
         }
 
         public long FsyncCount => Interlocked.Read(ref _fsyncCount);
@@ -577,7 +706,20 @@ public sealed class JsonlStorageSink : IStorageSink
 
             try
             {
-                RepairTornJsonlTail(stream);
+                if (stream.Length == 0)
+                {
+                    // Newly created (or never durably written): its directory entry must be
+                    // fsynced along with the first fsync of its contents.
+                    var directory = Path.GetDirectoryName(_path);
+                    if (!string.IsNullOrEmpty(directory))
+                    {
+                        _pendingDirectorySyncs ??= new List<string>();
+                        if (!_pendingDirectorySyncs.Contains(directory))
+                            _pendingDirectorySyncs.Insert(0, directory);
+                    }
+                }
+
+                JsonlAppendWriter.RepairTornTail(stream);
                 stream.Position = stream.Length;
                 _stream = stream;
                 return stream;
@@ -605,6 +747,7 @@ public sealed class JsonlStorageSink : IStorageSink
                     if (await TryAppendToPublishedArchiveAsync(stream => WriteEventToTargetStreamAsync(stream, evt, ct), ct).ConfigureAwait(false))
                         return;
                     await AppendCopyOnWriteAsync(stream => WriteSingleEventAsync(stream, evt, ct), ct).ConfigureAwait(false);
+                    SyncPendingDirectories();
                     return;
                 }
 
@@ -641,6 +784,7 @@ public sealed class JsonlStorageSink : IStorageSink
                     if (await TryAppendToPublishedArchiveAsync(stream => WriteEventsToTargetStreamAsync(stream, events, ct), ct).ConfigureAwait(false))
                         return;
                     await AppendCopyOnWriteAsync(stream => WriteEventsAsync(stream, events, ct), ct).ConfigureAwait(false);
+                    SyncPendingDirectories();
                     return;
                 }
 
@@ -687,6 +831,7 @@ public sealed class JsonlStorageSink : IStorageSink
             if (_dirtySinceFsync)
             {
                 _stream.Flush(flushToDisk: true);
+                SyncPendingDirectories();
                 _dirtySinceFsync = false;
                 Interlocked.Increment(ref _fsyncCount);
             }
@@ -750,38 +895,6 @@ public sealed class JsonlStorageSink : IStorageSink
                 stream.Position = startPosition;
                 throw;
             }
-        }
-
-        private static void RepairTornJsonlTail(FileStream stream)
-        {
-            if (stream.Length == 0)
-                return;
-
-            stream.Position = stream.Length - 1;
-            if (stream.ReadByte() == '\n')
-                return;
-
-            const int bufferSize = 4096;
-            var buffer = new byte[bufferSize];
-            var position = stream.Length;
-            while (position > 0)
-            {
-                var readLength = (int)Math.Min(bufferSize, position);
-                position -= readLength;
-                stream.Position = position;
-                stream.ReadExactly(buffer, 0, readLength);
-
-                for (var index = readLength - 1; index >= 0; index--)
-                {
-                    if (buffer[index] != '\n')
-                        continue;
-
-                    stream.SetLength(position + index + 1);
-                    return;
-                }
-            }
-
-            stream.SetLength(0);
         }
 
         // Compressed files are always written copy-on-write. Refuse to append to a legacy torn
@@ -980,6 +1093,7 @@ public sealed class JsonlStorageSink : IStorageSink
                 if (_stream is not null && _dirtySinceFsync)
                 {
                     _stream.Flush(flushToDisk: true);
+                    SyncPendingDirectories();
                     _dirtySinceFsync = false;
                     Interlocked.Increment(ref _fsyncCount);
                 }
@@ -1002,168 +1116,6 @@ public sealed class JsonlStorageSink : IStorageSink
                 _gate.Release();
                 _gate.Dispose();
             }
-        }
-    }
-
-    private sealed class RetentionManager : IDisposable
-    {
-        private readonly string _root;
-        private readonly int? _retentionDays;
-        private readonly long? _maxBytes;
-        private readonly ILogger _logger;
-        // Using ReaderWriterLockSlim for better concurrency - reads (timestamp checks) are more frequent than writes
-        private readonly ReaderWriterLockSlim _lock = new(LockRecursionPolicy.NoRecursion);
-        private DateTime _lastSweep = DateTime.MinValue;
-        private bool _disposed;
-        private static readonly string[] _extensions = new[] { ".jsonl", ".jsonl.gz", ".jsonl.gzip" };
-
-        public RetentionManager(string root, int? retentionDays, long? maxBytes, ILogger logger)
-        {
-            _root = root;
-            _retentionDays = retentionDays;
-            _maxBytes = maxBytes;
-            _logger = logger;
-        }
-
-        public void MaybeCleanup()
-        {
-            if (_disposed || (_retentionDays is null && _maxBytes is null))
-                return;
-
-            // Fast path: check if cleanup is needed using read lock (allows concurrent reads)
-            _lock.EnterReadLock();
-            try
-            {
-                if ((DateTime.UtcNow - _lastSweep) < TimeSpan.FromSeconds(15))
-                    return;
-            }
-            finally
-            {
-                _lock.ExitReadLock();
-            }
-
-            // Slow path: need to update timestamp, acquire write lock
-            _lock.EnterWriteLock();
-            try
-            {
-                // Double-check after acquiring write lock (another thread may have updated)
-                if ((DateTime.UtcNow - _lastSweep) < TimeSpan.FromSeconds(15))
-                    return;
-
-                _lastSweep = DateTime.UtcNow;
-            }
-            finally
-            {
-                _lock.ExitWriteLock();
-            }
-
-            try
-            {
-                var files = Directory.Exists(_root)
-                    ? Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)
-                        .Where(f => _extensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
-                        .Select(path => new FileInfo(path))
-                        .ToList()
-                    : new List<FileInfo>();
-
-                if (_retentionDays is not null)
-                {
-                    var cutoff = DateTime.UtcNow.AddDays(-_retentionDays.Value);
-                    foreach (var f in files.Where(f => f.LastWriteTimeUtc < cutoff))
-                    {
-                        TryDelete(f);
-                    }
-                }
-
-                if (_maxBytes is not null)
-                {
-                    var ordered = files
-                        .OrderBy(f => f.LastWriteTimeUtc)
-                        .ToList();
-                    long total = ordered.Sum(RetainedBytes);
-
-                    var idx = 0;
-                    while (total > _maxBytes && idx < ordered.Count)
-                    {
-                        // A file a writer holds stays, so only what was actually removed counts
-                        // toward the budget and the sweep moves on to newer candidates.
-                        var target = ordered[idx++];
-                        var bytes = RetainedBytes(target);
-                        if (TryDelete(target))
-                            total -= bytes;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // Soft-fail; retention is best-effort and should not block writes.
-                _logger.LogWarning(
-                    ex,
-                    "Retention cleanup failed for storage root {RootPath}. RetentionDays={RetentionDays}, MaxBytes={MaxBytes}",
-                    _root,
-                    _retentionDays,
-                    _maxBytes);
-            }
-        }
-
-        // A data file and its checksum sidecar share one retention lifecycle.
-        private static long RetainedBytes(FileInfo file)
-        {
-            var sidecar = new FileInfo(file.FullName + ".sha256");
-            return (file.Exists ? file.Length : 0) + (sidecar.Exists ? sidecar.Length : 0);
-        }
-
-        // The file was selected from metadata read at enumeration. A writer may have changed it since:
-        // a late append replaces an archive, a sink extends a plain file. Deleting it then would drop
-        // bytes whose append already reported success, so the WAL would commit events no longer on
-        // disk. Hold the lock that writer takes, without creating one, and delete only a file that is
-        // still exactly as selected; anything else waits for a later sweep. Returns whether the file
-        // is gone.
-        private bool TryDelete(FileInfo file)
-        {
-            var selectedWriteUtc = file.LastWriteTimeUtc;
-            var selectedLength = file.Length;
-            FileStream? lease = null;
-            try
-            {
-                var free = file.Name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
-                    ? ArchiveAppendLock.TryAcquire(file.FullName, out lease, createIfMissing: false)
-                    : JsonlWriterLock.TryAcquireExclusive(file.FullName, out lease, createIfMissing: false);
-                if (!free)
-                    return false;
-                file.Refresh();
-                if (!file.Exists)
-                    return true;
-                if (file.LastWriteTimeUtc != selectedWriteUtc || file.Length != selectedLength)
-                    return false;
-                // Remove the sidecar first: an interruption then leaves a file without a
-                // checksum, never a stale checksum that a later recreated file would fail.
-                File.Delete(file.FullName + ".sha256");
-                file.Delete();
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(
-                    ex,
-                    "Failed to delete file during retention cleanup: {FilePath}, Size={FileSize} bytes",
-                    file.FullName,
-                    file.Exists ? file.Length : 0);
-                return false;
-            }
-            finally
-            {
-                lease?.Dispose();
-            }
-        }
-
-        public void Dispose()
-        {
-            if (_disposed)
-                return;
-
-            _disposed = true;
-            _lock.Dispose();
         }
     }
 }

@@ -66,6 +66,15 @@ public interface IPosition
     /// </summary>
     decimal ContractMultiplier => 1m;
 
+    /// <summary>
+    /// How market quotes for this symbol relate to <see cref="AverageCostBasis"/>, which is
+    /// always money per unit of quantity. A bond whose quantity is face amount is quoted as a
+    /// percentage of par, so a live quote must go through
+    /// <see cref="PositionPriceQuotations.ToUnitPrice"/> before it is compared with cost or
+    /// multiplied by quantity.
+    /// </summary>
+    PositionPriceQuotation MarkQuotation => PositionPriceQuotation.PerUnit;
+
     private static IReadOnlyDictionary<string, decimal> EmptyOwnerQuantities { get; } =
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
 }

@@ -7,7 +7,7 @@
 
 ## Scope
 
-Meridian exposes shared OMS/EMS integration contracts from `src/Meridian.Ui.Shared/Contracts/Integrations/` and wires the runnable API handler from `src/Meridian.Ui.Services/Services/Integrations/`. The same contracts are intended for browser workstation, WPF desktop shell, local API host, and integration-slice tests.
+Meridian exposes shared OMS/EMS integration contracts from `src/Meridian.Workstation.Abstractions/Contracts/Integrations/OmsIntegrationContracts.cs` (namespace `Meridian.Ui.Shared.Contracts.Integrations`), maps the routes in `src/Meridian.Ui.Shared/Endpoints/OmsIntegrationEndpoints.cs`, and wires the runnable API handler from `src/Meridian.Ui.Services/Services/Integrations/`. The same contracts are intended for browser workstation, WPF desktop shell, local API host, and integration-slice tests.
 
 ## Endpoint Surface
 

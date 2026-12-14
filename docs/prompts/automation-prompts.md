@@ -44,6 +44,6 @@ automation guidance is not scattered across the repo.
 - Prefer extending an existing prompt before creating a near-duplicate.
 - Use repository-relative paths in committed prompt guidance. Keep machine-specific checkout paths
   in local run notes or automation memory.
-- Move obsolete prompt notes to `archive/docs/` with a replacement link.
+- Retire obsolete prompt notes with a replacement link; there is no in-tree `archive/` folder.
 - Do not duplicate generated prompt catalogs by hand; update the generator or
   source inventory instead.

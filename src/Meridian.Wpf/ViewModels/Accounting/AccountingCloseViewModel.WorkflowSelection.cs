@@ -78,6 +78,7 @@ public sealed partial class AccountingCloseViewModel
         ReviewCloseEvidenceCommand.NotifyCanExecuteChanged();
         QueueClosingEntriesCommand.NotifyCanExecuteChanged();
         LockClosePeriodCommand.NotifyCanExecuteChanged();
+        RefreshClosePeriodReopen();
         RefreshCloseWorkflowSteps();
     }
 

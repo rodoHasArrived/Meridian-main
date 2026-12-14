@@ -16,7 +16,7 @@
  *    maturity or accrual date is a wrong fact rather than a cosmetic one.
  */
 
-import { formatCurrency, formatNumber } from "@/lib/format";
+import { formatCurrency, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 import type { LoanCurrency, LoanStatusName, LoanPortfolioSummary, LoanSummary } from "@/types/direct-lending.types";
 
 export type LoanBookTone = "default" | "success" | "warning" | "danger";
@@ -39,6 +39,9 @@ export interface LoanBookRowViewModel {
   commitmentLabel: string;
   principalOutstandingLabel: string;
   interestAccruedLabel: string;
+  /** Owed to the borrower (PRD-115); the not-reported marker when the host predates it. */
+  prepaidInterestLabel: string;
+  unappliedCashLabel: string;
   availableToDrawLabel: string;
   maturityLabel: string;
   lastPaymentLabel: string;
@@ -61,7 +64,7 @@ export interface LoanBookViewModel {
   statusAnnouncement: string;
 }
 
-const NOT_REPORTED = "—";
+const NOT_REPORTED = VALUE_STATE_LABELS.unavailable;
 
 /**
  * Statuses that mean the facility needs attention. Normalize numeric host enums and
@@ -148,6 +151,8 @@ export function buildLoanBookRow(loan: LoanSummary): LoanBookRowViewModel {
     commitmentLabel: money(loan.commitmentAmount),
     principalOutstandingLabel: money(loan.principalOutstanding),
     interestAccruedLabel: money(loan.interestAccruedUnpaid),
+    prepaidInterestLabel: money(loan.prepaidInterest),
+    unappliedCashLabel: money(loan.unappliedCash),
     availableToDrawLabel: money(loan.availableToDraw),
     maturityLabel: dateLabel(loan.maturityDate),
     lastPaymentLabel: dateLabel(loan.lastPaymentDate),

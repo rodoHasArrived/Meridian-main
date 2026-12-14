@@ -23,6 +23,7 @@ Usage:
     python3 build/python/cli/buildctl.py bisect --good <ref> --bad <ref>
     python3 build/python/cli/buildctl.py metrics
     python3 build/python/cli/buildctl.py history
+    python3 build/python/cli/buildctl.py regen [--fix] [--docs-only]
 """
 
 from __future__ import annotations
@@ -667,7 +668,8 @@ _PROVIDER_ENV_VARS: list[tuple[str, str, str]] = [
 _POSTGRES_DEFAULT_HOST = "localhost"
 _POSTGRES_DEFAULT_PORT = 5432
 _POSTGRES_DOCKER_FIX = (
-    "docker run --rm -p 5432:5432 -e POSTGRES_PASSWORD=secret postgres:16-alpine"
+    "python build/python/cli/buildctl.py dev-db up  # isolated loopback cluster, no Docker; then "
+    "`dev-db env` exports MERIDIAN_TEST_POSTGRES_CONNECTION_STRING (or start Docker for Testcontainers)"
 )
 
 
@@ -847,7 +849,7 @@ def _check_postgres() -> tuple[bool, bool, str, str | None]:
             True,
             (
                 f"{label} — UNAVAILABLE"
-                " (set MERIDIAN_SECURITY_MASTER_CONNECTION_STRING or start Docker)"
+                " (set MERIDIAN_SECURITY_MASTER_CONNECTION_STRING, run `buildctl dev-db up`, or start Docker)"
             ),
             fix,
         )
@@ -1506,7 +1508,12 @@ def cmd_test(args: argparse.Namespace) -> int:
             test_command.extend(["--filter", getattr(args, "filter")])
         if getattr(args, "settings", None):
             test_command.extend(["--settings", getattr(args, "settings")])
-        for logger in getattr(args, "logger", None) or ["console;verbosity=normal"]:
+        loggers = list(getattr(args, "logger", None) or ["console;verbosity=normal"])
+        if not any(logger.split(";", 1)[0].strip().lower() == "trx" for logger in loggers):
+            # A TRX file lets the run report what was skipped and why (see gated_tests.summarize_trx).
+            from gated_tests import SUMMARY_TRX
+            loggers.append(f"trx;LogFileName={SUMMARY_TRX}")
+        for logger in loggers:
             test_command.extend(["--logger", logger])
         for collector in getattr(args, "collect", []) or []:
             test_command.extend(["--collect", collector])
@@ -1521,10 +1528,19 @@ def cmd_test(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
         status = "passed" if test_code == 0 else "failed"
+        test_results = None
+        try:
+            from gated_tests import render_trx_summary, summarize_trx
+            test_results = summarize_trx(results_directory)
+            if test_results:
+                print("\n".join(render_trx_summary(test_results)))
+        except (OSError, ValueError, ImportError) as exc:
+            print(f"WARN: could not summarize TRX results: {exc}", file=sys.stderr)
         finish_run(
             status=status,
             exitCode=test_code,
             resultsDirectory=str(results_directory),
+            testResults=test_results,
         )
         print(f"Validation run artifact: {run_path}")
         return test_code
@@ -1882,10 +1898,18 @@ def cmd_metrics(_args: argparse.Namespace) -> int:
     commits = result.stdout.strip().splitlines() if result.returncode == 0 else []
     print(f"  Recent commits analysed : {len(commits)}")
 
-    src_files = list((REPO_ROOT / "src").rglob("*.cs")) if (REPO_ROOT / "src").is_dir() else []
-    test_files = list((REPO_ROOT / "tests").rglob("*.cs")) if (REPO_ROOT / "tests").is_dir() else []
-    print(f"  C# source files         : {len(src_files)}")
-    print(f"  C# test files           : {len(test_files)}")
+    def count_cs_files(base: Path) -> int:
+        # Prune before descending: src/ also holds the dashboard's node_modules tree.
+        count = 0
+        for _current, directories, files in base.walk():
+            directories[:] = [name for name in directories if name != "node_modules"]
+            count += sum(1 for name in files if name.endswith(".cs"))
+        return count
+
+    src_count = count_cs_files(REPO_ROOT / "src") if (REPO_ROOT / "src").is_dir() else 0
+    test_count = count_cs_files(REPO_ROOT / "tests") if (REPO_ROOT / "tests").is_dir() else 0
+    print(f"  C# source files         : {src_count}")
+    print(f"  C# test files           : {test_count}")
     return 0
 
 
@@ -1909,6 +1933,24 @@ def cmd_history(_args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # Argument parser
 # ---------------------------------------------------------------------------
+
+
+def cmd_regen(args: argparse.Namespace) -> int:
+    """Use the maintained catalog without staging or blessing review baselines."""
+    unmerged = _run(["git", "ls-files", "--unmerged", "-z"])
+    if unmerged.returncode:
+        print("Could not inspect the merge state; regeneration was not started.", file=sys.stderr)
+        return 2
+    if unmerged.stdout:
+        print("Resolve source/prose conflicts with the generated merge recovery procedure before regeneration.", file=sys.stderr)
+        return 2
+    command = [sys.executable, "build/scripts/run-maintained-generation.py"]
+    if args.docs_only:
+        command.append("--docs-only")
+    result = _run_passthrough(command)
+    if result or args.fix:
+        return result
+    return _run_passthrough([sys.executable, "build/scripts/ci/check-generated-output.py"])
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2043,6 +2085,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_test.add_argument("--property", action="append", default=[])
 
+    # regen
+    p_regen = sub.add_parser("regen", help="Regenerate maintained outputs and check committed review material freshness")
+    p_regen.add_argument("--fix", action="store_true", help="Keep regenerated outputs for review without requiring an already-fresh commit; never stage or commit")
+    p_regen.add_argument("--docs-only", action="store_true", help="Run documentation generation without the browser build")
+
     # validation-status
     p_status = sub.add_parser("validation-status", help="Show local validation lock and active build/test processes")
     p_status.add_argument("--summary", action="store_true")
@@ -2098,8 +2145,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     from dev_environment import add_parser as add_environment_parser
     from validation_metrics import add_parser as add_validation_metrics_parser
+    from dev_db import add_parser as add_dev_db_parser
+    from fixture_index import add_parser as add_fixtures_parser
+    from push_readiness import add_parser as add_push_readiness_parser
+    from pr_overlap import add_parser as add_pr_overlap_parser
+    from integration_env import add_parser as add_integration_env_parser
+    from gated_tests import add_parser as add_gated_tests_parser
+    from worktrees import add_parser as add_worktrees_parser
+    from clean_generated import add_parser as add_clean_parser
+    from first_ring import add_parser as add_first_ring_parser
     add_environment_parser(sub)
+    add_integration_env_parser(sub)
+    add_push_readiness_parser(sub)
+    add_pr_overlap_parser(sub)
     add_validation_metrics_parser(sub)
+    add_dev_db_parser(sub)
+    add_fixtures_parser(sub)
+    add_gated_tests_parser(sub)
+    add_worktrees_parser(sub)
+    add_clean_parser(sub)
+    add_first_ring_parser(sub)
 
     return parser
 
@@ -2114,6 +2179,7 @@ def cmd_recommend_validation(args: argparse.Namespace) -> int:
 
 
 _COMMANDS = {
+    "regen": cmd_regen,
     "recommend-validation": cmd_recommend_validation,
     "doctor": cmd_doctor,
     "build": cmd_build,
@@ -2140,9 +2206,39 @@ def main() -> int:
     if args.command == "environment":
         from dev_environment import cmd_environment
         return cmd_environment(args, REPO_ROOT)
+    if args.command == "push-readiness":
+        from push_readiness import cmd_push_readiness
+        return cmd_push_readiness(args, REPO_ROOT)
+    if args.command == "pr-overlap":
+        from pr_overlap import cmd_pr_overlap
+        return cmd_pr_overlap(args, REPO_ROOT)
+    if args.command == "integration-env":
+        from integration_env import cmd_integration_env
+        return cmd_integration_env(args, REPO_ROOT)
     if args.command == "validation-metrics":
         from validation_metrics import cmd_validation_metrics
         return cmd_validation_metrics(args, REPO_ROOT)
+    if args.command == "dev-db":
+        from dev_db import cmd_dev_db
+        return cmd_dev_db(args, REPO_ROOT)
+    if args.command == "fixtures":
+        from fixture_index import cmd_fixtures
+        return cmd_fixtures(args, REPO_ROOT)
+    if args.command == "defects":
+        from fixture_index import cmd_defects
+        return cmd_defects(args, REPO_ROOT)
+    if args.command == "gated-tests":
+        from gated_tests import cmd_gated_tests
+        return cmd_gated_tests(args, REPO_ROOT)
+    if args.command == "worktrees":
+        from worktrees import cmd_worktrees
+        return cmd_worktrees(args, REPO_ROOT)
+    if args.command == "clean":
+        from clean_generated import cmd_clean
+        return cmd_clean(args, REPO_ROOT)
+    if args.command == "first-ring":
+        from first_ring import cmd_first_ring
+        return cmd_first_ring(args, REPO_ROOT)
     handler = _COMMANDS.get(args.command)
     if handler is None:
         print(f"Unknown command: {args.command}", file=sys.stderr)

@@ -42,6 +42,19 @@ public sealed class AccountingBasisProjectionSetService : IAccountingBasisProjec
             throw new ArgumentException("A basis projection set requires at least one accounting basis target.", nameof(request));
         }
 
+        // One source event yields at most one posting per book. A repeated book target would build
+        // a second candidate for the same (book, source event) identity that the journal store's
+        // idempotency guard must later refuse, so the set is rejected before any candidate is built.
+        var repeatedBook = request.Targets
+            .GroupBy(static target => target.LedgerBookId)
+            .FirstOrDefault(static group => group.Key != Guid.Empty && group.Count() > 1);
+        if (repeatedBook is not null)
+        {
+            throw new ArgumentException(
+                $"Ledger book '{repeatedBook.Key:D}' is targeted more than once; a source event projects to each book at most once.",
+                nameof(request));
+        }
+
         var fundProfileId = RequireText(request.FundProfileId, nameof(request.FundProfileId));
         var sourceEventType = RequireText(request.SourceEventType, nameof(request.SourceEventType));
         var currency = RequireText(request.Currency, nameof(request.Currency)).ToUpperInvariant();

@@ -293,8 +293,10 @@ public static class StorageQualityEndpoints
         {
             if (auditTrail is null)
             {
+                // configured=false tells a reader the zero below is "not counted", not "none dropped".
                 return Results.Json(new
                 {
+                    configured = false,
                     totalDropped = 0L,
                     dropsBySymbol = new Dictionary<string, long>(),
                     message = "Audit trail not configured",
@@ -305,8 +307,10 @@ public static class StorageQualityEndpoints
             var stats = auditTrail.GetStatistics();
             return Results.Json(new
             {
+                configured = true,
                 totalDropped = stats.TotalDropped,
                 dropsBySymbol = stats.DropsBySymbol,
+                auditRecordsNotWritten = stats.AuditRecordsNotWritten,
                 auditFilePath = stats.AuditFilePath,
                 timestamp = stats.Timestamp
             }, jsonOptions);

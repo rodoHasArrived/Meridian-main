@@ -15,18 +15,71 @@ import xml.etree.ElementTree as ET
 
 
 RECEIPT = "integration-receipt.json"
-WORKFLOW = ".github/workflows/service-backed-integrations.yml"
+# The producer fingerprint covers the file that holds the suite commands. Meridian CI's
+# integration-gate and Production Certification (service-backed-integrations.yml) both run
+# them through this composite action. The receipt key stays "producerWorkflow" (schema 1).
+WORKFLOW = ".github/actions/service-backed-integrations/action.yml"
+# One xUnit class runs serially, and this one is about a third of the suite's test time, so
+# it was the floor under the whole job. It runs as its own process against its own database
+# while every other test runs in a second process. The two terms are exact complements, so
+# together the processes select the suite filter once; evidence() checks each result's class.
+TAX_LOT_JOURNAL_CLASS = "Meridian.Tests.Storage.AtomicTaxLotJournalStoreTests"
+MERIDIAN_PROCESSES = {
+    "tax-lot-journal": {
+        "filter": f"FullyQualifiedName~{TAX_LOT_JOURNAL_CLASS}",
+        "database": "meridian_tax_lot",
+    },
+    "remainder": {
+        "filter": f"FullyQualifiedName!~{TAX_LOT_JOURNAL_CLASS}",
+        "database": "meridian",
+    },
+}
+# Direct Lending, Demo and the acceptance rehearsal each need seconds of test time but tens of
+# seconds of coverage instrumentation, and they used to run one after another behind the
+# Meridian suite. They now run in that order as a third lane against their own database while
+# the Meridian processes run. Processes that share a database never overlap: the runner starts
+# one lane per database and runs a lane's processes one at a time.
+COMPANION_DATABASE = "meridian_companion"
 SUITES = {
     "meridian-integrations": {
         "project": "tests/Meridian.Tests/Meridian.Tests.csproj",
         "filter": "Category=Integration&Category!=LiveProvider",
+        "processes": MERIDIAN_PROCESSES,
     },
     "direct-lending-integrations": {
         "project": "tests/Meridian.DirectLending.Tests/Meridian.DirectLending.Tests.csproj",
         "filter": "Category=Integration",
+        "database": COMPANION_DATABASE,
+    },
+    "demo-integrations": {
+        "project": "tests/Meridian.Demo.Tests/Meridian.Demo.Tests.csproj",
+        "filter": "Category=Integration&Category!=LiveProvider",
+        "database": COMPANION_DATABASE,
+    },
+    # Acceptance rehearsal scenarios (W9-REHEARSAL-012). Their evidence bundles are written under
+    # this suite's results directory, so the receipt's file inventory binds them to the commit.
+    "rehearsal-integrations": {
+        "project": "tests/Meridian.Rehearsal.Tests/Meridian.Rehearsal.Tests.csproj",
+        "filter": "Category=Integration",
+        "database": COMPANION_DATABASE,
+        # Resolved inside this suite's results directory, so the bundles are uploaded and bound.
+        "environment": {"MERIDIAN_REHEARSAL_OUTPUT": "acceptance-rehearsal"},
     },
 }
-SCHEMA_FILES = ("database-schema.sql", "database-table-inventory.csv", "migration-ledger-inventory.csv")
+PRIMARY_DATABASE = "meridian"
+# Every database a test process uses, primary first. The workflow creates the others and
+# captures schema evidence for each; a contract test keeps both lists equal to this one.
+DATABASES = tuple(dict.fromkeys([
+    PRIMARY_DATABASE,
+    *(process["database"] for suite in SUITES.values() for process in suite.get("processes", {}).values()),
+    *(suite["database"] for suite in SUITES.values() if "database" in suite),
+]))
+# One set per database a test process used. Tests create and remove their own schemas, so
+# these record what each database retained once its process finished.
+PRIMARY_SCHEMA_FILES = ("database-schema.sql", "database-table-inventory.csv", "migration-ledger-inventory.csv")
+SCHEMA_FILES = PRIMARY_SCHEMA_FILES + tuple(
+    f"{database}-{name}" for database in DATABASES if database != PRIMARY_DATABASE
+    for name in PRIMARY_SCHEMA_FILES)
 
 
 def digest(data: bytes) -> str:
@@ -73,7 +126,11 @@ def evidence(root: Path) -> dict:
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
-    observed = module.collect_evidence(root, list(SUITES))
+    # Requiring each declared process by name reports which one is missing or empty,
+    # instead of leaving it to a totals mismatch.
+    required = list(SUITES) + [f"{prefix}-{process}" for prefix, contract in SUITES.items()
+                               for process in contract.get("processes", {})]
+    observed = module.collect_evidence(root, required)
     errors = module.validation_errors(observed)
     if errors:
         raise ValueError("; ".join(errors))
@@ -95,6 +152,17 @@ def evidence(root: Path) -> dict:
         results = sorted(suite_root.rglob(f"{prefix}*.trx"))
         if not results or results != sorted(root.rglob(f"{prefix}*.trx")):
             raise ValueError(f"TRX evidence must belong to its declared suite directory: {prefix}")
+        processes = contract.get("processes", {})
+        owners = {}
+        for process in processes:
+            # "remainder" must not also claim "<prefix>-remainder-of-..." style names.
+            owned = [path for path in results if path.name.startswith(f"{prefix}-{process}_")
+                     or path.name == f"{prefix}-{process}.trx"]
+            if not owned:
+                raise ValueError(f"Integration suite {prefix} lacks results from its {process} process")
+            owners.update({path: process for path in owned})
+        if processes and (set(owners) != set(results) or len(coverage) < len(processes)):
+            raise ValueError(f"Integration suite {prefix} evidence does not match its declared processes")
         identities = []
         for path in results:
             for result in ET.parse(path).getroot().iter():
@@ -102,8 +170,14 @@ def evidence(root: Path) -> dict:
                     name = result.attrib.get("testName", "")
                     if not name:
                         raise ValueError("Integration TRX result lacks a test identity")
+                    if path in owners and (
+                            (TAX_LOT_JOURNAL_CLASS in name) != (owners[path] == "tax-lot-journal")):
+                        raise ValueError(f"Integration test ran in the wrong process: {name}")
                     identities.append([path.relative_to(root).as_posix(), name,
                                        result.attrib.get("testId", "")])
+        for process in processes:
+            if not any(owners.get(root / identity[0]) == process for identity in identities):
+                raise ValueError(f"Integration suite {prefix} has no results from its {process} process")
         suites[prefix] = dict(contract, passed=len(identities),
                              discoverySha256=digest(json.dumps(sorted(identities)).encode()))
     return {"files": inventory, "suites": suites, "totals": observed["totals"]}

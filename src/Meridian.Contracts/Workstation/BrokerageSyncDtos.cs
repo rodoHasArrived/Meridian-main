@@ -57,14 +57,47 @@ public sealed record WorkstationBrokerageAccountLinkDto(
     string DisplayName,
     DateTimeOffset LinkedAt,
     string? LinkedBy = null,
-    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown);
+    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown,
+    string? ConnectionId = null);
 
 public sealed record BrokerageAccountLinkRequestDto(
     string ProviderId,
     string ExternalAccountId,
     string? DisplayName = null,
     string? LinkedBy = null,
-    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown);
+    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown,
+    string? ConnectionId = null);
+
+/// <summary>
+/// One immutable, effective-dated link between a fund account and a brokerage account. A relink
+/// appends a new record that supersedes the previous one; records are never rewritten.
+/// </summary>
+public sealed record BrokerageAccountLinkRecordDto(
+    Guid LinkId,
+    int SchemaVersion,
+    Guid FundAccountId,
+    string ProviderId,
+    string ExternalAccountId,
+    string? ConnectionId,
+    string DisplayName,
+    BrokerageAccountKindDto AccountKind,
+    DateTimeOffset EffectiveFrom,
+    string? LinkedBy,
+    Guid? SupersedesLinkId)
+{
+    public const int CurrentSchemaVersion = 1;
+}
+
+/// <summary>A link record with the end of its effective period; <c>EffectiveTo</c> is null for the current link.</summary>
+public sealed record BrokerageAccountLinkPeriodDto(
+    BrokerageAccountLinkRecordDto Record,
+    DateTimeOffset? EffectiveTo,
+    bool IsCurrent);
+
+/// <summary>The append-only link history for one fund account, oldest first.</summary>
+public sealed record BrokerageAccountLinkHistoryDto(
+    Guid FundAccountId,
+    IReadOnlyList<BrokerageAccountLinkPeriodDto> Links);
 
 public sealed record WorkstationBrokerageSyncStatusDto(
     Guid FundAccountId,
@@ -126,7 +159,11 @@ public sealed record BrokeragePortfolioPerformanceDto(
     decimal? CashAdjustedReturn,
     decimal? CashAdjustedReturnPercent,
     IReadOnlyList<BrokeragePortfolioPerformancePointDto> Points,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    // W10-PERF-001 extends this seam rather than adding a parallel performance API.
+    // CashAdjustedReturn above keeps its original arithmetic (every cash transaction treated as
+    // a flow); these figures treat only deposits, withdrawals, and transfers as external flows.
+    IReadOnlyList<PerformanceReturnFigureDto>? ReturnFigures = null);
 
 public sealed record BrokerageCashFlowEntryDto(
     string TransactionId,
@@ -160,14 +197,17 @@ public sealed record BrokerageHouseholdAccountDto(
     string DisplayName,
     BrokerageAccountKindDto AccountKind,
     WorkstationBrokerageSyncHealth Health,
-    decimal Cash,
-    decimal Equity,
-    decimal BuyingPower,
-    string Currency,
+    decimal? Cash,
+    decimal? Equity,
+    decimal? BuyingPower,
+    string? Currency,
     DateTimeOffset SyncedAt,
     int PositionCount,
     int CashTransactionCount,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    WorkstationFinancialValueDto? CashValue = null,
+    WorkstationFinancialValueDto? EquityValue = null,
+    WorkstationFinancialValueDto? BuyingPowerValue = null);
 
 public sealed record BrokerageHouseholdPositionDto(
     Guid FundAccountId,
@@ -185,15 +225,45 @@ public sealed record BrokerageHouseholdPositionDto(
     string? Description = null,
     string? PositionId = null,
     string? Currency = null,
-    MarkFreshnessAssessmentDto? MarkFreshness = null);
+    MarkFreshnessAssessmentDto? MarkFreshness = null,
+    WorkstationFinancialValueDto? QuantityValue = null,
+    WorkstationFinancialValueDto? AverageEntryPriceValue = null,
+    WorkstationFinancialValueDto? MarketPriceValue = null,
+    WorkstationFinancialValueDto? MarketValueAmount = null,
+    WorkstationFinancialValueDto? UnrealizedPnlValue = null,
+    string? QuantityUnit = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AccruedInterest { get; init; }
+    /// <summary>ProviderReported, CostDerived, or Unavailable; a cost proxy is not an observed mark.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ValuationBasis { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, AmountPassportReferenceDto>? AmountPassports { get; init; }
+}
+
+/// <summary>
+/// Household cash and equity for the accounts reported in one currency. A total is null when any
+/// account in the group did not report that balance; unknown balances are never counted as zero.
+/// </summary>
+public sealed record BrokerageHouseholdCurrencyTotalDto(
+    string Currency,
+    decimal? Cash,
+    decimal? Equity,
+    int AccountCount,
+    WorkstationFinancialValueDto? CashValue = null,
+    WorkstationFinancialValueDto? EquityValue = null);
+
+/// <summary>
+/// The synchronized brokerage household. Totals are grouped by currency and never summed across
+/// currencies. Buying power is reported per account only, because each broker derives it from its
+/// own margin regime and it cannot be added across accounts.
+/// </summary>
 public sealed record BrokerageHouseholdPortfolioDto(
     string ProviderId,
     DateTimeOffset AsOf,
-    decimal TotalCash,
-    decimal TotalEquity,
-    decimal TotalBuyingPower,
-    string Currency,
+    IReadOnlyList<BrokerageHouseholdCurrencyTotalDto> CurrencyTotals,
     IReadOnlyList<BrokerageHouseholdAccountDto> Accounts,
     IReadOnlyList<BrokerageHouseholdPositionDto> Positions,
     IReadOnlyList<string> Warnings);
@@ -203,7 +273,7 @@ public sealed record FundAccountBrokerageBalanceSnapshotDto(
     decimal Equity,
     decimal BuyingPower,
     string Currency,
-    decimal MarginBalance);
+    decimal? MarginBalance);
 
 public sealed record FundAccountBrokeragePositionDto(
     string Symbol,
@@ -217,7 +287,14 @@ public sealed record FundAccountBrokeragePositionDto(
     string? Description = null,
     string? PositionId = null,
     string? Currency = null,
-    MarkFreshnessAssessmentDto? MarkFreshness = null);
+    MarkFreshnessAssessmentDto? MarkFreshness = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AccruedInterest { get; init; }
+    /// <summary>ProviderReported, CostDerived, or Unavailable; a cost proxy is not an observed mark.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ValuationBasis { get; init; }
+}
 
 public sealed record FundAccountBrokerageOrderDto(
     string OrderId,
@@ -278,7 +355,66 @@ public sealed record FundAccountBrokerageSyncActivityDto(
     DateTimeOffset SyncedAt,
     string RawSnapshotPath,
     string ProjectionPath,
-    IReadOnlyList<FundAccountBrokerageCorporateActionDto>? CorporateActions = null);
+    IReadOnlyList<FundAccountBrokerageCorporateActionDto>? CorporateActions = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BrokerageAmountPassportSnapshotDto? AmountPassportSnapshot { get; init; }
+
+    /// <summary>Provider retrieval time retained even when no amount passport was requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PortfolioRetrievedAt { get; init; }
+
+    /// <summary>
+    /// What the broker last reported about the account itself. Null on a view retained before this
+    /// was recorded, and on a failed sync.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BrokerReportedAccountStateDto? AccountState { get; init; }
+}
+
+/// <summary>
+/// The broker's own statement about one linked account at one time: its status, the permissions and
+/// blocks it reported, and its headline balances. Every nullable member is null when the broker did
+/// not report it, which is never the same as "no", "none" or zero. Nothing here is Meridian's
+/// configuration or authorization.
+/// </summary>
+/// <param name="ReportedAt">
+/// When the broker's account evidence was read. Null when the sync retained none.
+/// </param>
+/// <param name="MarginDebit">
+/// What the broker's figures show is borrowed. Zero only when the broker's figures show there is no
+/// loan. Null when they cannot show it either way, for example a multi-currency account whose only
+/// cash figure is a net credit.
+/// </param>
+/// <param name="IsComplete">Whether the broker certified the whole portfolio snapshot as complete.</param>
+public sealed record BrokerReportedAccountStateDto(
+    Guid FundAccountId,
+    string ProviderId,
+    string ExternalAccountId,
+    string? ConnectionId,
+    DateTimeOffset SyncedAt,
+    DateTimeOffset? ReportedAt,
+    string? Status,
+    string? MarginRegime,
+    bool? TradingBlocked,
+    bool? AccountBlocked,
+    bool? TransfersBlocked,
+    bool? ShortingEnabled,
+    int? OptionsApprovedLevel,
+    int? OptionsTradingLevel,
+    IReadOnlyList<string> Restrictions,
+    string? Currency,
+    decimal? Cash,
+    decimal? Equity,
+    decimal? BuyingPower,
+    decimal? MarginDebit,
+    decimal? MaintenanceMargin,
+    decimal? ExcessLiquidity,
+    bool IsComplete,
+    IReadOnlyList<string> CompletenessIssues);
+
+public sealed record BrokerageAmountPassportSnapshotDto(
+    AmountPassportScopeDto Scope, DateTimeOffset CapturedAt, DateTimeOffset AsOf, string ContentHash, bool IsComplete);
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProviderLedgerReconciliationStatusDto>))]
 public enum ProviderLedgerReconciliationStatusDto

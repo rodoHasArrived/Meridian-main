@@ -33,7 +33,7 @@ public sealed partial class AnalysisExportService
                 var allRecords = new List<Dictionary<string, object?>>();
                 foreach (var sourceFile in group)
                 {
-                    await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+                    await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
                     {
                         allRecords.Add(record);
                     }
@@ -52,6 +52,7 @@ public sealed partial class AnalysisExportService
                         await writer.WriteLineAsync(string.Join(",", columns.Select(EscapeCsvValue)));
                         foreach (var record in transformedRecords)
                         {
+                            RequireHistoricalBasisColumns(record, columns);
                             var values = columns.Select(column => EscapeCsvValue(GetCsvValue(record, column)));
                             await writer.WriteLineAsync(string.Join(",", values));
                         }
@@ -82,7 +83,7 @@ public sealed partial class AnalysisExportService
                 {
                     foreach (var sourceFile in group)
                     {
-                        await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+                        await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
                         {
                             var transformedRecord = TransformRecordForProfile(record, profile);
 
@@ -92,6 +93,7 @@ public sealed partial class AnalysisExportService
                                 await writer.WriteLineAsync(string.Join(",", columns.Select(EscapeCsvValue)));
                             }
 
+                            RequireHistoricalBasisColumns(transformedRecord, columns);
                             var values = columns.Select(column => EscapeCsvValue(GetCsvValue(transformedRecord, column)));
                             await writer.WriteLineAsync(string.Join(",", values));
                             recordCount++;
@@ -136,6 +138,7 @@ public sealed partial class AnalysisExportService
                     transformed[field] = TransformFieldValue(field, value, profile);
             }
 
+            PreserveHistoricalPriceBasis(record, transformed);
             return transformed;
         }
 
@@ -147,6 +150,7 @@ public sealed partial class AnalysisExportService
             transformed[key] = TransformFieldValue(key, value, profile);
         }
 
+        PreserveHistoricalPriceBasis(record, transformed);
         return transformed;
     }
 
@@ -156,12 +160,12 @@ public sealed partial class AnalysisExportService
     {
         if (profile.IncludeFields is { Length: > 0 })
         {
-            return profile.IncludeFields
-                .Where(field => profile.ExcludeFields?.Contains(field, StringComparer.OrdinalIgnoreCase) != true)
+            return PreserveHistoricalBasisColumns(profile.IncludeFields
+                .Where(field => profile.ExcludeFields?.Contains(field, StringComparer.OrdinalIgnoreCase) != true), records)
                 .ToArray();
         }
 
-        return records.FirstOrDefault()?.Keys.ToArray() ?? Array.Empty<string>();
+        return PreserveHistoricalBasisColumns(records.FirstOrDefault()?.Keys.ToArray() ?? [], records).ToArray();
     }
 
     private static object? TransformFieldValue(string key, object? value, ExportProfile profile)
@@ -191,7 +195,9 @@ public sealed partial class AnalysisExportService
                 timestamp = dto;
                 return true;
             case DateTime dt:
-                timestamp = new DateTimeOffset(dt, dt.Kind == DateTimeKind.Unspecified ? TimeSpan.Zero : default).ToUniversalTime();
+                timestamp = new DateTimeOffset(dt.Kind == DateTimeKind.Unspecified
+                    ? DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+                    : dt).ToUniversalTime();
                 return true;
             case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed):
@@ -246,14 +252,14 @@ public sealed partial class AnalysisExportService
             // Copy and optionally decompress
             if (decompress)
             {
-                await using var source = File.OpenRead(sourceFile.Path);
-                using var content = CompressedJsonlStream.Decompress(source, sourceFile.Path);
+                await using var source = File.OpenRead(sourceFile.ReadPath);
+                using var content = CompressedJsonlStream.Decompress(source, sourceFile.ReadPath);
                 await using var output = File.Create(outputPath);
                 await content.CopyToAsync(output, ct);
             }
             else
             {
-                File.Copy(sourceFile.Path, outputPath, request.OverwriteExisting);
+                File.Copy(sourceFile.ReadPath, outputPath, request.OverwriteExisting);
             }
 
             var recordCount = await CountRecordsAsync(outputPath, ct);
@@ -318,7 +324,7 @@ public sealed partial class AnalysisExportService
                 await using var writer = new StreamWriter(entryStream);
 
                 var recordCount = 0L;
-                await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+                await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
                 {
                     // Convert to Lean format: Timestamp,Price,Size
                     if (record.TryGetValue("Timestamp", out var ts) &&
@@ -369,7 +375,7 @@ public sealed partial class AnalysisExportService
             await using var writer = new StreamWriter(sqlPath);
             var recordCount = 0L;
 
-            await foreach (var record in ReadJsonlRecordsAsync(sourceFile.Path, ct))
+            await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
             {
                 var columns = string.Join(", ", record.Keys);
                 var values = string.Join(", ", record.Values.Select(v => SqlEscape(v)));

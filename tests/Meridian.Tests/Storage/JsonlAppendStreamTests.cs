@@ -10,6 +10,7 @@ using Meridian.Domain.Models;
 using Meridian.Storage;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Services;
 using Meridian.Storage.Sinks;
 using Meridian.Tests.Infrastructure;
@@ -24,6 +25,34 @@ namespace Meridian.Tests.Storage;
 /// </summary>
 public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
 {
+    [Fact]
+    public async Task Flush_NewDayFileDirectoryCannotBeSynced_FailsAndSucceedsOnRetry()
+    {
+        // The flush is the sink's durability acknowledgement: a new day file whose directory
+        // entry is unconfirmed must fail it (the batch stays retryable), not pass silently.
+        var options = new StorageOptions { RootPath = TestDataRoot };
+        var policy = new TestStoragePolicy(TestDataRoot);
+        var batchOptions = new JsonlBatchOptions { BatchSize = 1000, Enabled = true, FlushInterval = TimeSpan.FromMinutes(5) };
+        await using var sink = new JsonlStorageSink(options, policy, batchOptions);
+
+        AtomicFileWriter.DirectorySyncFaultInjector.Value = _ => ("fsync", 5);
+        try
+        {
+            await sink.AppendAsync(CreateTestEvent("AAPL", 1));
+            var flush = () => sink.FlushAsync();
+            await flush.Should().ThrowAsync<Exception>();
+        }
+        finally
+        {
+            AtomicFileWriter.DirectorySyncFaultInjector.Value = null;
+        }
+
+        await sink.FlushAsync();
+        var dayFile = Directory.GetFiles(TestDataRoot, "*.jsonl", SearchOption.AllDirectories).Should().ContainSingle().Subject;
+        (await File.ReadAllLinesAsync(dayFile)).Should().ContainSingle(line => line.Length > 0,
+            "the retried flush persists the event exactly once");
+    }
+
     [Fact]
     public async Task AppendStream_LaterFlushesNeverRewriteEarlierBytes()
     {
@@ -430,14 +459,98 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
             .Issues.Should().NotContain(issue => issue.Type == IssueType.ChecksumMismatch || issue.Type == IssueType.MissingChecksum);
     }
 
+    private static JsonlStorageSink CreateGuardedSink(StorageOptions options)
+    {
+        var holds = new FileMarketDataPreservationHoldStore(options.RootPath);
+        var sets = new ResearchWorkingSetMarketDataDependencySource(new FileResearchWorkingSetStore(options));
+        var assessor = new MarketDataDispositionAssessor(options, holds, [sets]);
+        return new JsonlStorageSink(options, new TestStoragePolicy(options.RootPath), JsonlBatchOptions.NoBatching, null, assessor);
+    }
+
+    [Fact]
+    public async Task CapacityPressure_PreservesHeldArchiveAndChecksum_AndExcludesCaseHistoryFromBudget()
+    {
+        var held = Path.Combine(TestDataRoot, "SPY_trade_20260102.jsonl.gz");
+        var latest = Path.Combine(TestDataRoot, "IWM_trade_20260105.jsonl.gz");
+        await WriteArchiveWithChecksumAsync(held, DateTime.UtcNow.AddDays(-3));
+        await WriteArchiveWithChecksumAsync(latest, DateTime.UtcNow.AddDays(-1));
+        var digest = await File.ReadAllTextAsync(held + ".sha256");
+        var length = Directory.GetFiles(TestDataRoot).Sum(path => new FileInfo(path).Length);
+        var operations = Directory.CreateDirectory(Path.Combine(TestDataRoot, "operations")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(operations, "case-history.jsonl"), "{\"review\":1}\n");
+        await new FileMarketDataPreservationHoldStore(TestDataRoot).PlaceAsync(
+            new MarketDataPreservationHoldRequest("NAV dispute", ["SPY"]), "controller");
+
+        await using var withinBudget = CreateGuardedSink(new StorageOptions
+        {
+            RootPath = TestDataRoot,
+            NamingConvention = FileNamingConvention.Flat,
+            MaxTotalBytes = length
+        });
+        await withinBudget.RunRetentionCleanupAsync();
+        File.Exists(latest).Should().BeTrue("case history cannot force displacement of market data");
+
+        await using var overBudget = CreateGuardedSink(new StorageOptions
+        {
+            RootPath = TestDataRoot,
+            NamingConvention = FileNamingConvention.Flat,
+            MaxTotalBytes = length - 1
+        });
+        await overBudget.RunRetentionCleanupAsync();
+        File.Exists(held).Should().BeTrue();
+        (await File.ReadAllTextAsync(held + ".sha256")).Should().Be(digest);
+        File.Exists(latest).Should().BeFalse();
+        File.Exists(latest + ".sha256").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("{\"schemaVersion\":8}\n")]
+    [InlineData("{\"schemaVersion\":1,")]
+    public async Task Writer_UnsupportedOrTornReceipt_PreservesTheOriginalLogAndData(string prior)
+    {
+        var archive = Path.Combine(TestDataRoot, "SPY_trade_20260102.jsonl.gz");
+        await WriteArchiveWithChecksumAsync(archive, DateTime.UtcNow.AddDays(-30));
+        var path = MarketDataLifecyclePaths.DispositionReceiptsPath(TestDataRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, prior);
+        var options = new StorageOptions { RootPath = TestDataRoot, NamingConvention = FileNamingConvention.Flat, MaxTotalBytes = 1 };
+        await using var sink = CreateGuardedSink(options);
+
+        await sink.RunRetentionCleanupAsync();
+
+        File.Exists(archive).Should().BeTrue();
+        File.Exists(archive + ".sha256").Should().BeTrue();
+        (await File.ReadAllTextAsync(path)).Should().Be(prior);
+    }
+
+    [Fact]
+    public async Task Writer_IntentDirectorySyncFailure_PreservesArchiveAndChecksumForRetry()
+    {
+        var archive = Path.Combine(TestDataRoot, "SPY_trade_20260102.jsonl.gz");
+        await WriteArchiveWithChecksumAsync(archive, DateTime.UtcNow.AddDays(-30));
+        var options = new StorageOptions { RootPath = TestDataRoot, NamingConvention = FileNamingConvention.Flat, RetentionDays = 7 };
+        await using var sink = CreateGuardedSink(options);
+
+        using (DirectorySyncFaults.FailIn(TestDataRoot))
+            await sink.RunRetentionCleanupAsync();
+
+        File.Exists(archive).Should().BeTrue();
+        File.Exists(archive + ".sha256").Should().BeTrue();
+        var receipts = new MarketDataDispositionReceiptLog(TestDataRoot);
+        (await receipts.ReadAllAsync()).Should().ContainSingle(r => r.Phase == "Intent");
+        await sink.RunRetentionCleanupAsync();
+        File.Exists(archive).Should().BeFalse();
+        (await receipts.ReadAllAsync()).Select(r => r.Phase).Should().Equal("Intent", "Intent", "Outcome");
+    }
+
     [Fact]
     public async Task RetentionSweep_RemovesAnExpiredArchiveWithItsChecksumSoTheDayCanBeRecompressed()
     {
         var archive = Path.Combine(TestDataRoot, "SPY_trade_20260102.jsonl.gz");
         await WriteArchiveWithChecksumAsync(archive, DateTime.UtcNow.AddDays(-30));
-        var options = new StorageOptions { RootPath = TestDataRoot, RetentionDays = 7 };
-        await using (var sink = new JsonlStorageSink(options, new TestStoragePolicy(TestDataRoot)))
-            sink.RunRetentionCleanup();
+        var options = new StorageOptions { RootPath = TestDataRoot, NamingConvention = FileNamingConvention.Flat, RetentionDays = 7 };
+        await using (var sink = CreateGuardedSink(options))
+            await sink.RunRetentionCleanupAsync();
 
         File.Exists(archive).Should().BeFalse();
         File.Exists(archive + ".sha256").Should().BeFalse("a checksum must not outlive the archive it covers");
@@ -456,22 +569,51 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
     {
         var archive = Path.Combine(TestDataRoot, "SPY_trade_20260102.jsonl.gz");
         await WriteArchiveWithChecksumAsync(archive, DateTime.UtcNow.AddDays(-30));
-        var options = new StorageOptions { RootPath = TestDataRoot, RetentionDays = 7 };
-        await using var sink = new JsonlStorageSink(options, new TestStoragePolicy(TestDataRoot));
+        var options = new StorageOptions { RootPath = TestDataRoot, NamingConvention = FileNamingConvention.Flat, RetentionDays = 7 };
+        await using var sink = CreateGuardedSink(options);
 
         // A late append is replacing the expired archive and still holds its lock.
         using (var appender = new FileStream(ArchiveAppendLock.PathFor(archive), FileMode.OpenOrCreate,
                    FileAccess.ReadWrite, FileShare.None))
         {
-            sink.RunRetentionCleanup();
+            await sink.RunRetentionCleanupAsync();
             File.Exists(archive).Should().BeTrue("deleting it now could drop a member whose append already succeeded");
             File.Exists(archive + ".sha256").Should().BeTrue();
         }
 
-        // Sweeps are throttled per sink; a later sweep runs from a fresh one.
-        await using var later = new JsonlStorageSink(options, new TestStoragePolicy(TestDataRoot));
-        later.RunRetentionCleanup();
+        // Reopening the sink must not treat a previous lock conflict as permanent.
+        await using var later = CreateGuardedSink(options);
+        await later.RunRetentionCleanupAsync();
         File.Exists(archive).Should().BeFalse("once no appender holds it, the expired archive is removed");
+    }
+
+    [Fact]
+    public async Task RetentionSweep_LeavesFinancialRecordsUnderTheDataRootAlone()
+    {
+        // data-pipeline-011: fills, ledgers and audit trails share the root and the extension.
+        var expired = DateTime.UtcNow.AddDays(-30);
+        var protectedRecords = new[]
+        {
+            Path.Combine(TestDataRoot, "execution", "sessions", "s-1", "fills.jsonl"),
+            Path.Combine(TestDataRoot, "strategies", "promotions", "promotion-history.jsonl"),
+            Path.Combine(TestDataRoot, "_audit", "dropped_events.jsonl"),
+        };
+        foreach (var path in protectedRecords)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, "{\"record\":1}\n");
+            File.SetLastWriteTimeUtc(path, expired);
+        }
+        var marketData = Path.Combine(TestDataRoot, "SPY_trade_20260102.jsonl");
+        await File.WriteAllTextAsync(marketData, "{\"trade\":1}\n");
+        File.SetLastWriteTimeUtc(marketData, expired);
+
+        var options = new StorageOptions { RootPath = TestDataRoot, NamingConvention = FileNamingConvention.Flat, RetentionDays = 7, MaxTotalBytes = 1 };
+        await using (var sink = CreateGuardedSink(options))
+            await sink.RunRetentionCleanupAsync();
+
+        protectedRecords.Should().OnlyContain(path => File.Exists(path), "neither the age nor the size sweep may touch them");
+        File.Exists(marketData).Should().BeFalse();
     }
 
     [Fact]
@@ -484,9 +626,9 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
         var dataBytes = new FileInfo(older).Length + new FileInfo(newer).Length;
         var sidecarBytes = new FileInfo(older + ".sha256").Length;
         // The data alone fits the budget; data plus both sidecars does not.
-        var options = new StorageOptions { RootPath = TestDataRoot, MaxTotalBytes = dataBytes + sidecarBytes };
-        await using (var sink = new JsonlStorageSink(options, new TestStoragePolicy(TestDataRoot)))
-            sink.RunRetentionCleanup();
+        var options = new StorageOptions { RootPath = TestDataRoot, NamingConvention = FileNamingConvention.Flat, MaxTotalBytes = dataBytes + sidecarBytes };
+        await using (var sink = CreateGuardedSink(options))
+            await sink.RunRetentionCleanupAsync();
 
         File.Exists(older).Should().BeFalse();
         File.Exists(older + ".sha256").Should().BeFalse();
@@ -505,13 +647,13 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
         await WriteArchiveWithChecksumAsync(newest, DateTime.UtcNow.AddDays(-1));
         // Each archive with its sidecar is the same size; the budget holds two of the three.
         var perArchive = new FileInfo(newest).Length + new FileInfo(newest + ".sha256").Length;
-        var options = new StorageOptions { RootPath = TestDataRoot, MaxTotalBytes = 2 * perArchive };
+        var options = new StorageOptions { RootPath = TestDataRoot, NamingConvention = FileNamingConvention.Flat, MaxTotalBytes = 2 * perArchive };
 
         // An appender holds the oldest archive, so retention cannot remove it.
         using (var appender = new FileStream(ArchiveAppendLock.PathFor(oldest), FileMode.OpenOrCreate,
                    FileAccess.ReadWrite, FileShare.None))
-        await using (var sink = new JsonlStorageSink(options, new TestStoragePolicy(TestDataRoot)))
-            sink.RunRetentionCleanup();
+        await using (var sink = CreateGuardedSink(options))
+            await sink.RunRetentionCleanupAsync();
 
         File.Exists(oldest).Should().BeTrue("an appender holds it");
         File.Exists(middle).Should().BeFalse("the locked oldest archive freed nothing, so the budget is still exceeded");

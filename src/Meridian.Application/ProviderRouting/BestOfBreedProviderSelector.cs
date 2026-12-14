@@ -1,4 +1,5 @@
 using Meridian.Application.UI;
+using Meridian.Contracts.Api;
 using Meridian.DataIntegration.Monitoring;
 using Meridian.ProviderSdk;
 using Meridian.Storage.Services;
@@ -13,6 +14,8 @@ public interface IBestOfBreedProviderSelector
     Task<ProviderRouteResult> SelectAsync(ProviderRouteContext context, CancellationToken ct = default);
     Task<ProviderRouteResult> SelectForTenantAsync(ProviderRouteContext context, string tenantId, CancellationToken ct = default)
         => throw new NotSupportedException("Tenant-scoped provider selection is unavailable.");
+    Task<ProviderRouteResult> PreviewForTenantAsync(ProviderRouteContext context, string tenantId, ProviderRoutingProposedConfig proposed, CancellationToken ct = default)
+        => throw new NotSupportedException("Proposed routing preview is unavailable.");
 }
 
 /// <summary>
@@ -52,10 +55,20 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
         return SelectCoreAsync(context, tenantId, ct);
     }
 
-    private async Task<ProviderRouteResult> SelectCoreAsync(ProviderRouteContext context, string? tenantId, CancellationToken ct)
+    public Task<ProviderRouteResult> PreviewForTenantAsync(ProviderRouteContext context, string tenantId,
+        ProviderRoutingProposedConfig proposed, CancellationToken ct = default)
     {
-        var routeResult = tenantId is null ? await _routingService.RouteAsync(context, ct).ConfigureAwait(false) :
-            await _routingService.RouteForTenantAsync(context, tenantId, ct).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        return SelectCoreAsync(context, tenantId, ct, proposed);
+    }
+
+    private async Task<ProviderRouteResult> SelectCoreAsync(ProviderRouteContext context, string? tenantId, CancellationToken ct,
+        ProviderRoutingProposedConfig? proposed = null)
+    {
+        var routeResult = proposed is not null
+            ? await _routingService.PreviewForTenantAsync(context, tenantId!, proposed, ct).ConfigureAwait(false)
+            : tenantId is null ? await _routingService.RouteAsync(context, ct).ConfigureAwait(false) :
+                await _routingService.RouteForTenantAsync(context, tenantId, ct).ConfigureAwait(false);
         if (routeResult.Candidates.Count == 0)
             return routeResult;
 
@@ -72,7 +85,8 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
                 ? await _healthSource.GetHealthAsync(candidate.ConnectionId, candidate.ProviderFamilyId, ct).ConfigureAwait(false)
                 : await _healthSource.GetConnectionHealthAsync(candidate.ConnectionId, candidate.ProviderFamilyId, ct).ConfigureAwait(false);
 
-            var healthScore = Clamp01(health.Score / 100d);
+            // Unknown health is neutral, never a perfect score.
+            var healthScore = health.Score is { } measuredHealth ? Clamp01(measuredHealth / 100d) : 0.5d;
             var latencyScore = ComputeLatencyScore(candidate, metricsByProvider);
             var dataQualityScore = ComputeDataQualityScore(candidate, qualityScores);
             var coverageScore = ComputeCoverageScore(candidate.ScopeRank);
@@ -113,7 +127,9 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
             .ThenBy(static c => c.ConnectionId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var selected = rankedCandidates.FirstOrDefault(IsSelectable);
+        // Scoring never promotes a same-institution backup over its healthy primary.
+        var selected = rankedCandidates.FirstOrDefault(candidate => ProviderRouteEligibility.IsSelectable(candidate) &&
+            !ProviderRouteEligibility.IsStandbyForHealthyPrimary(candidate, rankedCandidates));
         var gate = selected is null
             ? rankedCandidates.Select(static c => c.PolicyGate).FirstOrDefault(static g => !string.IsNullOrWhiteSpace(g)) ?? routeResult.PolicyGate
             : null;
@@ -122,19 +138,9 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
         {
             SelectedDecision = selected,
             Candidates = rankedCandidates,
-            PolicyGate = gate
+            PolicyGate = gate,
+            RequiresManualApproval = selected is null && routeResult.RequiresManualApproval
         };
-    }
-
-    private static bool IsSelectable(ProviderRouteDecision decision)
-    {
-        if (IsPolicyGated(decision))
-            return false;
-
-        if (decision.SafetyMode is ProviderSafetyMode.NoAutomaticFailover or ProviderSafetyMode.SameInstitutionOnly && !decision.IsHealthy)
-            return false;
-
-        return decision.SafetyMode != ProviderSafetyMode.ManualApprovalRequired;
     }
 
     private static bool IsPolicyGated(ProviderRouteDecision decision)

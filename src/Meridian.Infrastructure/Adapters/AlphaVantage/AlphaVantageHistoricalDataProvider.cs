@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AlphaVantageQuotaConfig = Meridian.Core.Config.AlphaVantageQuotaConfig;
 using Meridian.Core.Exceptions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Models;
@@ -20,8 +21,8 @@ namespace Meridian.Infrastructure.Adapters.AlphaVantage;
 /// Free tier: 25 requests/day (severely limited), 5 calls/minute.
 /// Extends BaseHistoricalDataProvider for common functionality.
 /// </summary>
-[DataSource("alphavantage", "Alpha Vantage (free tier)", DataSourceType.Historical, DataSourceCategory.Free,
-    Priority = 25, Description = "Free tier historical OHLCV data via Alpha Vantage API")]
+[DataSource("alphavantage", "Alpha Vantage", DataSourceType.Historical, DataSourceCategory.Free,
+    Priority = 25, Description = "Historical OHLCV data via Alpha Vantage API")]
 [ImplementsAdr("ADR-001", "Alpha Vantage historical data provider implementation")]
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
@@ -29,20 +30,26 @@ namespace Meridian.Infrastructure.Adapters.AlphaVantage;
     EnvironmentVariables = new[] { "ALPHA_VANTAGE_API_KEY", "ALPHAVANTAGE__APIKEY" },
     DisplayName = "API Key",
     Description = "Alpha Vantage API key from https://www.alphavantage.co/support/#api-key")]
-public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvider
+public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvider
 {
     private const string ApiBaseUrl = "https://www.alphavantage.co/query";
 
     private readonly string? _apiKey;
+    private readonly RateLimiterRegistry _rateLimiterRegistry;
+    private readonly RequestBudgetConfiguration? _quotaBudget;
+
+    protected override RateLimiter RequestRateLimiter => string.IsNullOrWhiteSpace(_apiKey)
+        ? RateLimiter
+        : _rateLimiterRegistry.GetOrCreate(Name, _apiKey, "api-requests", _quotaBudget!);
 
     public override string Name => "alphavantage";
-    public override string DisplayName => "Alpha Vantage (free tier)";
-    public override string Description => "US equities with unique intraday historical data support. Limited free tier (25 req/day).";
+    public override string DisplayName => "Alpha Vantage";
+    public override string Description => "US equities with unique intraday historical data support. Default free profile: 25 requests/day.";
     protected override string HttpClientName => HttpClientNames.AlphaVantageHistorical;
 
-    public override int Priority => 25; // Lower priority due to very limited free tier
-    public override TimeSpan RateLimitDelay => TimeSpan.FromSeconds(12); // 5 requests/minute = 12 seconds between requests
-    public override int MaxRequestsPerWindow => 5;
+    public override int Priority => RuntimeOptions?.Priority ?? Meridian.Core.Config.BackfillProviderCatalog.AlphaVantagePriority; // Lower priority due to very limited free tier
+    public override TimeSpan RateLimitDelay => _quotaBudget?.MinimumDelay ?? TimeSpan.FromSeconds(12);
+    public override int MaxRequestsPerWindow => _quotaBudget?.Maximum ?? 5;
     public override TimeSpan RateLimitWindow => TimeSpan.FromMinutes(1);
 
     /// <summary>
@@ -58,10 +65,14 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
     /// </summary>
     public static IReadOnlyList<string> SupportedIntervals => new[] { "1min", "5min", "15min", "30min", "60min" };
 
-    public AlphaVantageHistoricalDataProvider(string? apiKey = null, HttpClient? httpClient = null, ILogger? log = null)
-        : base(httpClient, log)
+    public AlphaVantageHistoricalDataProvider(string? apiKey = null, HttpClient? httpClient = null, ILogger? log = null,
+        RateLimiterRegistry? rateLimiterRegistry = null, AlphaVantageQuotaConfig? quotaConfig = null,
+        BackfillProviderRuntimeOptions? runtimeOptions = null)
+        : base(httpClient, log, timeProvider: rateLimiterRegistry?.TimeProvider, runtimeOptions: runtimeOptions)
     {
         _apiKey = apiKey ?? Environment.GetEnvironmentVariable("ALPHA_VANTAGE_API_KEY");
+        _rateLimiterRegistry = rateLimiterRegistry ?? RateLimiterRegistry.Shared;
+        _quotaBudget = ProviderQuotaBudgets.AlphaVantage(quotaConfig, runtimeOptions);
 
         // Add custom User-Agent
         if (!Http.DefaultRequestHeaders.Contains("User-Agent"))
@@ -82,7 +93,7 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
         {
             // Quick health check with quote endpoint
             var url = $"{ApiBaseUrl}?function=GLOBAL_QUOTE&symbol=AAPL&apikey={_apiKey}";
-            using var response = await Http.GetAsync(url, ct).ConfigureAwait(false);
+            using var response = await ExecuteGetAsync(url, "AAPL", "availability", ct).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
                 return false;
@@ -91,11 +102,19 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
             // Check for rate limit error message in response
             return !json.Contains("Note") && !json.Contains("Thank you for using Alpha Vantage");
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
+        }
         catch
         {
             return false;
         }
     }
+
+    /// <summary>Daily bars prefer the adjusted set (fully adjusted); rows without it fall back to raw prices and are refused by consumers that require fully adjusted bars.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
 
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol,
@@ -135,10 +154,8 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
             if (IsRateLimitResponse(json))
             {
                 Log.Warning("Alpha Vantage rate limit hit for {Symbol}. Message in response.", symbol);
-                throw new RateLimitException(
-                    $"Alpha Vantage rate limit exceeded for {symbol}. Please wait before retrying.",
-                    provider: Name,
-                    symbol: symbol);
+                throw CreateRateLimitException(
+                    $"Alpha Vantage rate limit exceeded for {symbol}. Please wait before retrying.", symbol);
             }
 
             if (json.Contains("\"Error Message\""))
@@ -164,66 +181,6 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
         {
             Log.Error(ex, "Failed to parse Alpha Vantage response for {Symbol}", symbol);
             throw new InvalidOperationException($"Failed to parse Alpha Vantage data for {symbol}", ex);
-        }
-    }
-
-    /// <summary>
-    /// Get intraday historical bars. This is the unique capability of Alpha Vantage.
-    /// </summary>
-    /// <remarks>
-    /// Free tier only returns 1-2 months of intraday data.
-    /// </remarks>
-    public async Task<IReadOnlyList<IntradayBar>> GetIntradayBarsAsync(
-        string symbol,
-        string interval,
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ValidateSymbol(symbol);
-        ValidateApiKey();
-
-        // Validate interval
-        var normalizedInterval = NormalizeInterval(interval);
-        if (!SupportedIntervals.Contains(normalizedInterval))
-            throw new ArgumentException($"Unsupported interval: {interval}. Supported: {string.Join(", ", SupportedIntervals)}", nameof(interval));
-
-        var normalizedSymbol = NormalizeSymbol(symbol);
-        var url = $"{ApiBaseUrl}?function=TIME_SERIES_INTRADAY&symbol={normalizedSymbol}&interval={normalizedInterval}&outputsize=full&adjusted=true&extended_hours=true&apikey={_apiKey}";
-
-        Log.Information("Requesting Alpha Vantage {Interval} intraday data for {Symbol}", normalizedInterval, symbol);
-
-        try
-        {
-            var json = await ExecuteGetAndReadAsync(url, symbol, "intraday bars", ct).ConfigureAwait(false);
-            if (json is null)
-                return Array.Empty<IntradayBar>();
-
-            // Alpha Vantage returns 200 OK with error/rate limit messages in body
-            if (IsRateLimitResponse(json))
-            {
-                throw new RateLimitException(
-                    $"Alpha Vantage rate limit exceeded for {symbol}",
-                    provider: Name,
-                    symbol: symbol);
-            }
-
-            if (json.Contains("\"Error Message\""))
-            {
-                return Array.Empty<IntradayBar>();
-            }
-
-            var bars = ParseIntradayResponse(json, normalizedInterval, symbol, from, to);
-
-            Log.Information("Fetched {Count} {Interval} bars for {Symbol} from Alpha Vantage",
-                bars.Count, normalizedInterval, symbol);
-            return bars.OrderBy(b => b.Timestamp).ToList();
-        }
-        catch (JsonException ex)
-        {
-            Log.Error(ex, "Failed to parse Alpha Vantage intraday response for {Symbol}", symbol);
-            throw new InvalidOperationException($"Failed to parse Alpha Vantage intraday data for {symbol}", ex);
         }
     }
 
@@ -298,67 +255,9 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
                 AdjustedClose: adjClose > 0 ? adjClose : null,
                 AdjustedVolume: null,
                 SplitFactor: splitCoeff != 1m && splitCoeff > 0 ? splitCoeff : null,
-                DividendAmount: dividend > 0 ? dividend : null
-            ));
-        }
-
-        return bars;
-    }
-
-    private List<IntradayBar> ParseIntradayResponse(
-        string json,
-        string normalizedInterval,
-        string symbol,
-        DateTimeOffset? from,
-        DateTimeOffset? to)
-    {
-        var timeSeriesKey = $"Time Series ({normalizedInterval})";
-        using var doc = JsonDocument.Parse(json);
-
-        if (!doc.RootElement.TryGetProperty(timeSeriesKey, out var timeSeries))
-        {
-            Log.Warning("No intraday data returned from Alpha Vantage for {Symbol}", symbol);
-            return new List<IntradayBar>();
-        }
-
-        var bars = new List<IntradayBar>();
-
-        foreach (var prop in timeSeries.EnumerateObject())
-        {
-            if (!DateTimeOffset.TryParse(prop.Name, out var timestamp))
-                continue;
-
-            // Skip if outside requested range
-            if (from.HasValue && timestamp < from.Value)
-                continue;
-            if (to.HasValue && timestamp > to.Value)
-                continue;
-
-            var price = prop.Value;
-
-            if (!TryParseDecimalFromJson(price, "1. open", out var open))
-                continue;
-            if (!TryParseDecimalFromJson(price, "2. high", out var high))
-                continue;
-            if (!TryParseDecimalFromJson(price, "3. low", out var low))
-                continue;
-            if (!TryParseDecimalFromJson(price, "4. close", out var close))
-                continue;
-            TryParseLongFromJson(price, "5. volume", out var volume);
-
-            if (!IsValidOhlc(open, high, low, close))
-                continue;
-
-            bars.Add(new IntradayBar(
-                Symbol: symbol.ToUpperInvariant(),
-                Timestamp: timestamp,
-                Interval: normalizedInterval,
-                Open: open,
-                High: high,
-                Low: low,
-                Close: close,
-                Volume: volume,
-                Source: Name
+                DividendAmount: dividend > 0 ? dividend : null,
+                PriceBasis: HistoricalPriceBasis.Raw,
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted
             ));
         }
 
@@ -393,23 +292,6 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
             return false;
         return long.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
     }
-
-    private static bool TryParseDecimalFromJson(JsonElement element, string propertyName, out decimal result)
-    {
-        result = 0m;
-        if (!element.TryGetProperty(propertyName, out var prop))
-            return false;
-        return decimal.TryParse(prop.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-    }
-
-    private static bool TryParseLongFromJson(JsonElement element, string propertyName, out long result)
-    {
-        result = 0;
-        if (!element.TryGetProperty(propertyName, out var prop))
-            return false;
-        return long.TryParse(prop.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-    }
-
 
     private sealed class AlphaVantageDailyAdjustedResponse
     {

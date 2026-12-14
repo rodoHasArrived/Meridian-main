@@ -7,8 +7,11 @@ import os
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 import unittest
 from pathlib import Path
+from unittest import mock
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "build/scripts/run-maintained-generation.py"
@@ -20,7 +23,7 @@ SPEC.loader.exec_module(generation)
 
 STRUCTURE = "docs/generated/repository-structure.md"
 OVERVIEW = "docs/generated/workflows-overview.md"
-BASELINE = "docs/source/generated/source-hash-manifest.json"
+BASELINE = "docs/source/generated/source-hashes/SRC-APP.json"
 HELP = "docs/HELP.md"
 COVERAGE = "docs/status/coverage-report.md"
 COVERAGE_MARKER = "<!-- auto-sync:coverage -->"
@@ -34,7 +37,7 @@ EMPTY_CHANGES = {"added": [], "modified": [], "deleted": []}
 
 class MaintainedGenerationTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temp.cleanup)
         self.repo = Path(self.temp.name)
         self.git("init", "--initial-branch=main")
@@ -81,6 +84,100 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertNotIn("ignored/scratch.txt", state)
         self.assertFalse(any(path.startswith(".git/") for path in state))
 
+    def test_snapshot_reuse_detects_same_length_edit_with_restored_mtime(self) -> None:
+        self.write(BASELINE, '{"reviewed": "first"}\n')
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo, self.policy)
+        original = dict(before)
+        baseline = self.repo / BASELINE
+        original_stat = baseline.stat()
+        self.write(BASELINE, '{"reviewed": "other"}\n')
+        os.utime(baseline, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+        self.assertEqual(original_stat.st_size, baseline.stat().st_size)
+        self.assertEqual(original_stat.st_mtime_ns, baseline.stat().st_mtime_ns)
+
+        after = generation.snapshot(self.repo, self.policy, reuse=before)
+
+        self.assertIsNot(before, after)
+        self.assertEqual(b'{"reviewed": "other"}\n', after[BASELINE])
+        self.assertEqual(b'{"reviewed": "first"}\n', before[BASELINE])
+        self.assertEqual(original, before)
+        self.assertEqual(
+            {"added": [], "modified": [BASELINE], "deleted": []},
+            generation.changes(before, after),
+        )
+        self.assertEqual([BASELINE], generation.validate_changes(before, after, self.policy))
+
+    def test_snapshot_reuse_rereads_unchanged_file_before_sharing_bytes(self) -> None:
+        self.write("source.txt", "unchanged protected source\n")
+        source = self.repo / "source.txt"
+        before = generation.snapshot(self.repo, self.policy)
+        read_bytes = Path.read_bytes
+        reads = []
+
+        def observe_read(path: Path) -> bytes:
+            reads.append(path)
+            return read_bytes(path)
+
+        with patch.object(Path, "read_bytes", new=observe_read):
+            after = generation.snapshot(self.repo, self.policy, reuse=before)
+
+        self.assertEqual(1, reads.count(source), "reusable content must still be read from disk")
+        self.assertIsNot(before, after)
+        self.assertEqual(before, after)
+        self.assertEqual(b"unchanged protected source\n", after["source.txt"])
+        self.assertIs(before["source.txt"], after["source.txt"])
+
+    def test_snapshot_reuse_propagates_read_failure_instead_of_returning_old_bytes(self) -> None:
+        self.write("source.txt", "retained source bytes\n")
+        source = self.repo / "source.txt"
+        before = generation.snapshot(self.repo, self.policy)
+        original = dict(before)
+        read_bytes = Path.read_bytes
+        failure = PermissionError("injected source reread failure")
+        failed_reads = []
+
+        def fail_source_read(path: Path) -> bytes:
+            if path == source:
+                failed_reads.append(path)
+                raise failure
+            return read_bytes(path)
+
+        with patch.object(Path, "read_bytes", new=fail_source_read):
+            with self.assertRaises(PermissionError) as raised:
+                generation.snapshot(self.repo, self.policy, reuse=before)
+
+        self.assertIs(failure, raised.exception)
+        self.assertEqual([source], failed_reads)
+        self.assertEqual(original, before)
+        self.assertEqual(b"retained source bytes\n", before["source.txt"])
+
+    def test_snapshot_reuse_preserves_additions_deletions_and_shares_unchanged_large_bytes(self) -> None:
+        large_content = bytes(range(256)) * 4096
+        (self.repo / "large.bin").write_bytes(large_content)
+        self.write("removed.txt", "retained deleted-file bytes\n")
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo, self.policy)
+        original = dict(before)
+        (self.repo / "removed.txt").unlink()
+        added_content = b"new binary source\x00\xff\n"
+        (self.repo / "added.bin").write_bytes(added_content)
+
+        after = generation.snapshot(self.repo, self.policy, reuse=before)
+
+        self.assertIsNot(before, after)
+        self.assertEqual({HELP, "large.bin", "added.bin"}, set(after))
+        self.assertEqual(added_content, after["added.bin"])
+        self.assertEqual(large_content, after["large.bin"])
+        self.assertIs(before["large.bin"], after["large.bin"])
+        self.assertEqual(original, before)
+        self.assertEqual(b"retained deleted-file bytes\n", before["removed.txt"])
+        self.assertNotIn("added.bin", before)
+        self.assertEqual(
+            {"added": ["added.bin"], "modified": [], "deleted": ["removed.txt"]},
+            generation.changes(before, after),
+        )
+
     def test_changes_report_additions_modifications_and_tracked_deletions(self) -> None:
         self.write(OLD_ASSET, "old bundle\n")
         self.write(STRUCTURE, "old structure\n")
@@ -95,6 +192,160 @@ class MaintainedGenerationTests(unittest.TestCase):
             generation.changes(before, generation.snapshot(self.repo)),
         )
 
+    def test_snapshot_shares_equal_bytes_but_reads_same_size_timestamp_preserved_changes(self) -> None:
+        self.write("unchanged.txt", "unchanged content\n" * 4096)
+        self.write("changed.txt", "original bytes\n")
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo)
+        changed = self.repo / "changed.txt"
+        original_stat = changed.stat()
+        self.write("changed.txt", "modified bytes\n")
+        os.utime(changed, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+
+        reused = generation.snapshot(self.repo, reuse=before)
+        fresh = generation.snapshot(self.repo)
+
+        self.assertEqual(original_stat.st_size, changed.stat().st_size)
+        self.assertEqual(original_stat.st_mtime_ns, changed.stat().st_mtime_ns)
+        self.assertEqual(fresh, reused)
+        self.assertIs(before["unchanged.txt"], reused["unchanged.txt"])
+        self.assertEqual(b"modified bytes\n", reused["changed.txt"])
+        self.assertEqual(b"original bytes\n", before["changed.txt"])
+        self.assertEqual({"added": [], "modified": ["changed.txt"], "deleted": []},
+                         generation.changes(before, reused))
+
+    def test_snapshot_reuse_preserves_added_deleted_and_untracked_paths(self) -> None:
+        self.write("deleted.txt", "tracked original\n")
+        self.git("add", "--all")
+        self.write("untracked.txt", "existing untracked content\n" * 128)
+        before = generation.snapshot(self.repo)
+        original_entries = dict(before)
+        (self.repo / "deleted.txt").unlink()
+        self.write("added.txt", "new untracked content\n")
+
+        reused = generation.snapshot(self.repo, reuse=before)
+
+        self.assertEqual(generation.snapshot(self.repo), reused)
+        self.assertIs(before["untracked.txt"], reused["untracked.txt"])
+        self.assertNotIn("deleted.txt", reused)
+        self.assertNotIn("added.txt", before)
+        self.assertEqual(original_entries, before)
+        self.assertEqual({"added": ["added.txt"], "modified": [], "deleted": ["deleted.txt"]},
+                         generation.changes(before, reused))
+
+    def test_snapshot_reuses_only_exact_bytes_without_mutating_the_prior_snapshot(self) -> None:
+        originals = {"stable.bin": b"stable" * 8192, "changed.bin": b"original" * 4096,
+                     "deleted.bin": b"keep original deletion evidence", "empty.bin": b""}
+        for name, content in originals.items():
+            (self.repo / name).write_bytes(content)
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo)
+        changed = self.repo / "changed.bin"
+        original_stat = changed.stat()
+        replacement = b"replaced" * 4096
+        changed.write_bytes(replacement)
+        # Equal length and timestamps cannot hide a byte change.
+        os.utime(changed, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+        (self.repo / "deleted.bin").unlink()
+        (self.repo / "added.bin").write_bytes(b"")
+
+        after = generation.snapshot(self.repo, reuse=before)
+
+        self.assertIsNot(before, after)
+        self.assertIs(before["stable.bin"], after["stable.bin"])
+        self.assertIs(before["empty.bin"], after["empty.bin"])
+        self.assertIsNot(before["changed.bin"], after["changed.bin"])
+        self.assertEqual(replacement, after["changed.bin"])
+        self.assertEqual(b"", after["added.bin"])
+        self.assertEqual({name: before[name] for name in originals}, originals)
+        self.assertEqual({"added": ["added.bin"], "modified": ["changed.bin"], "deleted": ["deleted.bin"]},
+                         generation.changes(before, after))
+
+    def test_repeated_snapshots_bound_retained_and_peak_content_allocations(self) -> None:
+        file_size = 2 * 1024 * 1024
+        for index in range(4):
+            (self.repo / f"large-{index}.bin").write_bytes(bytes([index]) * file_size)
+        payload_size = 4 * file_size
+
+        tracemalloc.start()
+        try:
+            before = generation.snapshot(self.repo)
+            retained = [before] + [generation.snapshot(self.repo, reuse=before) for _ in range(3)]
+            current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        self.assertEqual(4, len(retained))
+        self.assertTrue(all(state == before for state in retained))
+        # Allow another full payload for dictionaries/path machinery and generous
+        # temporary-read overhead. Four independent payloads exceed both bounds.
+        self.assertLess(current, 2 * payload_size, f"Retained traced bytes: {current}")
+        self.assertLess(peak, 2 * payload_size + 2 * file_size, f"Peak traced bytes: {peak}")
+
+    def test_generation_bounds_snapshot_allocation_between_producers(self) -> None:
+        file_size = 2 * 1024 * 1024
+        for index in range(4):
+            (self.repo / f"large-{index}.bin").write_bytes(bytes([index]) * file_size)
+        payload_size = 4 * file_size
+
+        tracemalloc.start()
+        try:
+            report = generation.run_generation(self.repo, [self.step("first"), self.step("second")],
+                                               self.policy, runner=lambda root, step: 0)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        self.assertTrue(report["successful"], report)
+        self.assertEqual(EMPTY_CHANGES, report["changed_outputs"])
+        self.assertLess(peak, 2 * payload_size + 2 * file_size, f"Peak traced bytes: {peak}")
+    def test_snapshot_reuse_detects_same_length_dirty_edits_with_unchanged_timestamp(self) -> None:
+        self.write("tracked.txt", "indexed value\n")
+        self.git("add", "--all")
+        source = self.repo / "tracked.txt"
+        source.write_bytes(b"local\x00before\n")
+        before = generation.snapshot(self.repo)
+        original_stat = source.stat()
+        source.write_bytes(b"local\x00after!\n")
+        os.utime(source, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+
+        after = generation.snapshot(self.repo, reuse=before)
+
+        self.assertEqual(original_stat.st_size, source.stat().st_size)
+        self.assertEqual(original_stat.st_mtime_ns, source.stat().st_mtime_ns)
+        self.assertEqual(b"local\x00before\n", before["tracked.txt"])
+        self.assertEqual(b"local\x00after!\n", after["tracked.txt"])
+        self.assertIsNot(before["tracked.txt"], after["tracked.txt"])
+        self.assertEqual({"added": [], "modified": ["tracked.txt"], "deleted": []},
+                         generation.changes(before, after))
+
+    def test_snapshot_reuse_preserves_additions_deletions_empty_files_and_binary_bytes(self) -> None:
+        self.write("deleted.txt", "remove this\n")
+        self.write("emptied.txt", "truncate this\n")
+        self.write("empty.txt", "")
+        self.git("add", "--all")
+        before = generation.snapshot(self.repo)
+        (self.repo / "deleted.txt").unlink()
+        self.write("emptied.txt", "")
+        self.write("new-empty.txt", "")
+        (self.repo / "new-binary.dat").write_bytes(b"\x00\xff\x00")
+
+        after = generation.snapshot(self.repo, reuse=before)
+
+        self.assertIsNot(before, after)
+        self.assertEqual(b"remove this\n", before["deleted.txt"])
+        self.assertNotIn("deleted.txt", after)
+        self.assertEqual(b"truncate this\n", before["emptied.txt"])
+        self.assertEqual(b"", after["emptied.txt"])
+        self.assertEqual(b"", after["new-empty.txt"])
+        self.assertEqual(b"\x00\xff\x00", after["new-binary.dat"])
+        self.assertIs(before["empty.txt"], after["empty.txt"])
+        self.assertEqual(
+            {"added": ["new-binary.dat", "new-empty.txt"],
+             "modified": ["emptied.txt"], "deleted": ["deleted.txt"]},
+            generation.changes(before, after),
+        )
+
     def test_catalog_preserves_required_producers_without_duplicate_commands(self) -> None:
         steps = generation.discover_steps(self.repo)
         required = [step.command for step in steps if not step.optional]
@@ -107,6 +358,8 @@ class MaintainedGenerationTests(unittest.TestCase):
             "render-source-docs.py", "render-roadmap-diagrams.py", "render-source-diagrams.py",
             "npm run generate-diagrams", "generate-structure-docs.py --workflows-only",
             "run-docs-automation.py --profile core",
+            "generate-contract-manifest.py", "render-production-readiness.py",
+            "scripts/generate_program_state_summary.py",
         ):
             with self.subTest(producer=producer):
                 self.assertIn(producer, flattened)
@@ -164,6 +417,32 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertTrue(expected.issubset(profile.PROFILE_CONFIG["core"]))
         self.assertEqual(1, profile.PROFILE_CONFIG["core"].count("generate-workflow-manifest"))
 
+    def test_example_validation_cannot_force_an_extra_generation_pass(self) -> None:
+        path = SCRIPT.parent / "docs/run-docs-automation.py"
+        spec = importlib.util.spec_from_file_location("docs_profile_order_under_test", path)
+        profile = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = profile
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(profile)
+        # It scans every docs/**/*.md, so it must follow every Markdown producer in the profile.
+        self.assertEqual("validate-examples", profile.PROFILE_CONFIG["core"][-1])
+
+        path = SCRIPT.parent / "docs/validate-examples.py"
+        spec = importlib.util.spec_from_file_location("validate_examples_under_test", path)
+        validator = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = validator
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(validator)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            (root / "docs/status").mkdir(parents=True)
+            (root / "docs/guide.md").write_text("```json\n{}\n```\n", encoding="utf-8")
+            report = root / "docs/status/example-validation.md"
+            first = validator.run_validation(root, "docs/", report).scanned_files
+            report.write_text("# previous report\n", encoding="utf-8")
+            # A previous copy of the report is not an input to the next one.
+            self.assertEqual(first, validator.run_validation(root, "docs/", report).scanned_files)
+
     def test_late_producer_reaches_fixed_point_and_second_invocation_is_empty(self) -> None:
         self.write(STRUCTURE, "old registry\n")
         self.write(OVERVIEW, "old overview\n")
@@ -210,6 +489,47 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertFalse(report["successful"], report)
         self.assertFalse(report["converged"], report)
         self.assertEqual(2, len(report["passes"]))
+
+    def test_generation_shares_unchanged_payload_across_producers_and_convergence_passes(self) -> None:
+        self.write(STRUCTURE, "old registry\n")
+        self.write(OVERVIEW, "old overview\n")
+        (self.repo / "large-input.bin").write_bytes(b"z" * (1024 * 1024))
+        self.git("add", "--all")
+        retained = []
+        real_snapshot = generation.snapshot
+
+        def capture(root, policy=None, *, reuse=None):
+            state = real_snapshot(root, policy, reuse=reuse)
+            retained.append(state)
+            return state
+
+        def runner(root: Path, step) -> int:
+            if step.name == "consumer":
+                self.write(OVERVIEW, (root / STRUCTURE).read_text(encoding="utf-8"))
+            else:
+                self.write(STRUCTURE, "current registry\n")
+            return 0
+
+        with mock.patch.object(generation, "snapshot", side_effect=capture):
+            report = generation.run_generation(
+                self.repo, [self.step("consumer"), self.step("late-producer")],
+                self.policy, runner=runner,
+            )
+
+        self.assertTrue(report["successful"], report)
+        self.assertEqual(3, len(report["passes"]))
+        self.assertEqual(EMPTY_CHANGES, report["passes"][-1]["changed_outputs"])
+        self.assertEqual(b"current registry\n", (self.repo / OVERVIEW).read_bytes())
+        # Keep every snapshot alive: the resource invariant is one retained immutable
+        # payload per unchanged version, rather than another full copy after each producer.
+        self.assertEqual(len(retained), len({id(state) for state in retained}))
+        self.assertEqual(1, len({id(state["large-input.bin"]) for state in retained}))
+        for path in (STRUCTURE, OVERVIEW):
+            current = [state[path] for state in retained if state[path] == b"current registry\n"]
+            self.assertGreater(len(current), 1)
+            self.assertEqual(1, len({id(content) for content in current}))
+        self.assertEqual(b"old registry\n", retained[0][STRUCTURE])
+        self.assertEqual(b"old overview\n", retained[0][OVERVIEW])
 
     @unittest.skipIf(os.name == "nt", "Windows does not implement POSIX executable file modes")
     def test_executable_mode_changes_fail_and_restore_original_mode(self) -> None:
@@ -367,11 +687,46 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertEqual(before[BASELINE], (self.repo / BASELINE).read_bytes())
         self.assertEqual(before[HELP], (self.repo / HELP).read_bytes())
 
+    def test_shared_snapshot_retains_original_rollback_bytes_across_producers(self) -> None:
+        self.write(BASELINE, '{"reviewed": "indexed-baseline"}\n')
+        self.git("add", BASELINE)
+        self.write(BASELINE, '{"reviewed": "user-local-baseline"}\n')
+        self.write(STRUCTURE, "old generated content\n")
+        before = generation.snapshot(self.repo)
+        protected = self.repo / BASELINE
+        original_stat = protected.stat()
+        called = []
+
+        def runner(root: Path, step) -> int:
+            called.append(step.name)
+            if step.name == "authorized-output":
+                self.write(STRUCTURE, "new generated content\n")
+            else:
+                self.write(BASELINE, '{"reviewed": "evil-local-baseline"}\n')
+                os.utime(protected, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+                self.assertEqual(original_stat.st_size, protected.stat().st_size)
+                self.assertEqual(original_stat.st_mtime_ns, protected.stat().st_mtime_ns)
+            return 0
+
+        report = generation.run_generation(
+            self.repo, [self.step("authorized-output"), self.step("unauthorized-output")],
+            self.policy, runner=runner,
+        )
+
+        self.assertEqual(["authorized-output", "unauthorized-output"], called)
+        self.assertFalse(report["successful"], report)
+        self.assertEqual([BASELINE], report["protection_violations"])
+        self.assertEqual(before[BASELINE], protected.read_bytes())
+        self.assertEqual(b'{"reviewed": "user-local-baseline"}\n', before[BASELINE])
+        self.assertEqual(b"new generated content\n", (self.repo / STRUCTURE).read_bytes())
+        self.assertEqual({"added": [], "modified": [STRUCTURE], "deleted": []},
+                         report["changed_outputs"])
+
     def test_generator_created_symlink_and_normal_prose_mutation_are_both_restored(self) -> None:
         self.write(BASELINE, '{"reviewed": "preserve-local-baseline"}\n')
         self.git("add", "--all")
         before = generation.snapshot(self.repo)
-        external = tempfile.TemporaryDirectory()
+        external = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(external.cleanup)
         external_file = Path(external.name) / "external-baseline.json"
         external_file.write_bytes(b"external content must not be overwritten\n")
@@ -394,6 +749,31 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertFalse((self.repo / BASELINE).is_symlink())
         self.assertEqual(before, generation.snapshot(self.repo))
         self.assertEqual(b"external content must not be overwritten\n", external_file.read_bytes())
+
+    def test_late_protection_violation_restores_invocation_original_after_shared_snapshot(self) -> None:
+        self.write(HELP, self.hybrid("User's existing prose.", "original commands"))
+        self.write(BASELINE, '{"reviewed": "user-local-baseline"}\n')
+        before = generation.snapshot(self.repo)
+
+        def runner(root: Path, step) -> int:
+            if step.name == "allowed-producer":
+                self.write(HELP, self.hybrid("User's existing prose.", "updated commands"))
+                self.write(STRUCTURE, "authorized generated output\n")
+            else:
+                self.write(HELP, self.hybrid("Unauthorized prose.", "updated commands"))
+                (root / BASELINE).unlink()
+            return 0
+
+        report = generation.run_generation(
+            self.repo, [self.step("allowed-producer"), self.step("unsafe-producer")],
+            self.policy, runner=runner,
+        )
+
+        self.assertFalse(report["successful"], report)
+        self.assertEqual(sorted([BASELINE, HELP]), report["protection_violations"])
+        self.assertEqual(before[HELP], (self.repo / HELP).read_bytes())
+        self.assertEqual(before[BASELINE], (self.repo / BASELINE).read_bytes())
+        self.assertEqual(b"authorized generated output\n", (self.repo / STRUCTURE).read_bytes())
 
     def test_preexisting_symlink_fails_before_any_generator_runs(self) -> None:
         self.write("source.txt", "Existing user-owned target.\n")
@@ -498,6 +878,74 @@ class MaintainedGenerationTests(unittest.TestCase):
 
         self.assertFalse(called)
         self.assertEqual(b"# User prose without generated markers\n", (self.repo / HELP).read_bytes())
+
+
+    def test_generation_shares_unchanged_payload_across_producers_and_convergence_passes(self) -> None:
+        self.write(STRUCTURE, "old registry\n")
+        self.write(OVERVIEW, "old overview\n")
+        (self.repo / "large-input.bin").write_bytes(b"z" * (1024 * 1024))
+        self.git("add", "--all")
+        retained = []
+        real_snapshot = generation.snapshot
+
+        def capture(root, policy=None, *, reuse=None):
+            state = real_snapshot(root, policy, reuse=reuse)
+            retained.append(state)
+            return state
+
+        def runner(root: Path, step) -> int:
+            if step.name == "consumer":
+                self.write(OVERVIEW, (root / STRUCTURE).read_text(encoding="utf-8"))
+            else:
+                self.write(STRUCTURE, "current registry\n")
+            return 0
+
+        with patch.object(generation, "snapshot", side_effect=capture):
+            report = generation.run_generation(
+                self.repo, [self.step("consumer"), self.step("late-producer")],
+                self.policy, runner=runner,
+            )
+
+        self.assertTrue(report["successful"], report)
+        self.assertEqual(3, len(report["passes"]))
+        self.assertEqual(EMPTY_CHANGES, report["passes"][-1]["changed_outputs"])
+        self.assertEqual(b"current registry\n", (self.repo / OVERVIEW).read_bytes())
+        # Keep every snapshot alive: the resource invariant is one retained immutable
+        # payload per unchanged version, rather than another full copy after each producer.
+        self.assertEqual(len(retained), len({id(state) for state in retained}))
+        self.assertEqual(1, len({id(state["large-input.bin"]) for state in retained}))
+        for path in (STRUCTURE, OVERVIEW):
+            current = [state[path] for state in retained if state[path] == b"current registry\n"]
+            self.assertGreater(len(current), 1)
+            self.assertEqual(1, len({id(content) for content in current}))
+        self.assertEqual(b"old registry\n", retained[0][STRUCTURE])
+        self.assertEqual(b"old overview\n", retained[0][OVERVIEW])
+
+
+    def test_late_protection_violation_restores_invocation_original_after_shared_snapshot(self) -> None:
+        self.write(HELP, self.hybrid("User's existing prose.", "original commands"))
+        self.write(BASELINE, '{"reviewed": "user-local-baseline"}\n')
+        before = generation.snapshot(self.repo)
+
+        def runner(root: Path, step) -> int:
+            if step.name == "allowed-producer":
+                self.write(HELP, self.hybrid("User's existing prose.", "updated commands"))
+                self.write(STRUCTURE, "authorized generated output\n")
+            else:
+                self.write(HELP, self.hybrid("Unauthorized prose.", "updated commands"))
+                (root / BASELINE).unlink()
+            return 0
+
+        report = generation.run_generation(
+            self.repo, [self.step("allowed-producer"), self.step("unsafe-producer")],
+            self.policy, runner=runner,
+        )
+
+        self.assertFalse(report["successful"], report)
+        self.assertEqual(sorted([BASELINE, HELP]), report["protection_violations"])
+        self.assertEqual(before[HELP], (self.repo / HELP).read_bytes())
+        self.assertEqual(before[BASELINE], (self.repo / BASELINE).read_bytes())
+        self.assertEqual(b"authorized generated output\n", (self.repo / STRUCTURE).read_bytes())
 
 
 if __name__ == "__main__":

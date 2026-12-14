@@ -1,0 +1,7 @@
+{
+  "description": "Route citations in canonical docs that intentionally match no mapped route, such as historical changelog entries or routes mapped through a pattern the resolver cannot see. Entries are '<document>::<route>'. check-doc-route-citations.py fails on any other unresolved citation. Regenerate with: python build/scripts/docs/check-doc-route-citations.py --update-baseline",
+  "intentionalCitations": [
+    "docs/domain/intercompany-agreements.md::/api/fund-structure/intercompany-agreements/{id}/overview",
+    "docs/reference/contract-compatibility-matrix.md::/api/workstation/reconciliation/statement-to-report"
+  ]
+}

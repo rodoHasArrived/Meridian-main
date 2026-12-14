@@ -19,11 +19,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class ReportLedgerAmountProvenanceTests
+public sealed partial class ReportLedgerAmountProvenanceTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -59,7 +59,7 @@ public sealed class ReportLedgerAmountProvenanceTests
         production.Certification.SourceCheckpointHash.Should().Be(manifest.AuthoritativeSource!.CheckpointHash);
         production.Artifacts.Select(artifact => artifact.ArtifactId).Should().Equal(manifest.Artifacts);
         production.Artifacts.Should().OnlyContain(artifact => !artifact.Content.IsEmpty);
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -140,7 +140,7 @@ public sealed class ReportLedgerAmountProvenanceTests
 
         production.Artifacts.Select(artifact => artifact.ArtifactId).Should().Equal(manifest.Artifacts);
         production.Artifacts.Should().OnlyContain(artifact => !artifact.Content.IsEmpty);
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -179,7 +179,7 @@ public sealed class ReportLedgerAmountProvenanceTests
         validateManifest.Should().Throw<InvalidDataException>();
         await produce.Should().ThrowAsync<ReportingGovernanceException>();
         AssertBlocked(await fixture.Service.GetPacketAsync(fixture.ReportSubject, fixture.Scope, fixture.Access));
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -253,7 +253,7 @@ public sealed class ReportLedgerAmountProvenanceTests
 
         validate.Should().Throw<InvalidDataException>();
         await produce.Should().ThrowAsync<ReportingGovernanceException>();
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class ReportLedgerAmountProvenanceTests
         current.SourceScope.Should().Be(fixture.Scope);
         opening.Route.Should().Contain(Uri.EscapeDataString(amount.SubjectId!))
             .And.Contain($"periodId={fixture.Scope.PeriodId:D}");
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -344,7 +344,7 @@ public sealed class ReportLedgerAmountProvenanceTests
 
         AssertBlocked(packet);
         packet!.LedgerAmount!.Amount.Should().Be(100m);
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -361,7 +361,30 @@ public sealed class ReportLedgerAmountProvenanceTests
         amount.Amount.Should().Be(-75m, "asset credit activity must retain its sign when it exceeds the opening debit balance");
         amount.JournalEntryIds.Should().Equal(fixture.Opening.Entry.JournalEntryId, current.Entry.JournalEntryId);
         amount.LedgerEntryIds.Should().Equal(fixture.OpeningCash.EntryId, fixture.CurrentCash.EntryId);
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BindingBuilder_ReadsProvenanceOnceAndRequiresUniqueTrialBalanceSupport()
+    {
+        using var fixture = new Fixture();
+        await fixture.CaptureAsync();
+        var snapshot = fixture.Snapshot;
+        var pack = snapshot.Replay();
+        var provenance = Substitute.For<IReadOnlyList<LedgerReportLineProvenance>>();
+        provenance.GetEnumerator().Returns(_ => pack.LineProvenance.GetEnumerator());
+
+        var bindings = ReportAmountBindingBuilder.Build(snapshot, pack with { LineProvenance = provenance });
+
+        bindings.Should().BeEquivalentTo(snapshot.ReportAmounts, options => options.WithStrictOrdering());
+        provenance.Received(1).GetEnumerator();
+        var cash = pack.LineProvenance.Single(item => item.ArtifactName == "trial-balance.csv" && item.RowKey == "Cash");
+        var missing = pack with { LineProvenance = [.. pack.LineProvenance.Where(item => item != cash)] };
+        var ambiguous = pack with { LineProvenance = [.. pack.LineProvenance, cash] };
+        Action missingSupport = () => ReportAmountBindingBuilder.Build(snapshot, missing);
+        Action duplicateSupport = () => ReportAmountBindingBuilder.Build(snapshot, ambiguous);
+        missingSupport.Should().Throw<InvalidOperationException>();
+        duplicateSupport.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -384,7 +407,7 @@ public sealed class ReportLedgerAmountProvenanceTests
         packet.LedgerAmount.Amount.Should().Be(100m);
         var subsequentPostedSubject = Fixture.Subject(fixture.LiveRecords[^1].Entry.Lines[0]);
         packet.LedgerAmount.Evidence.Should().NotContain(item => item.SourceSubjectId == subsequentPostedSubject);
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -411,6 +434,8 @@ public sealed class ReportLedgerAmountProvenanceTests
         {
             ReportAmounts = fixture.Snapshot.ReportAmounts.SetItem(index, changed)
         };
+        ReportAmountBindingBuilder.TryReplayRetained(modified, out var rejected).Should().BeFalse();
+        rejected.Should().BeNull("an unverified pack must never supply statement rows");
         fixture.Manifest = fixture.BuildManifest(modified);
 
         var packet = await fixture.Service.GetPacketAsync(fixture.ReportSubject, fixture.Scope, fixture.Access);
@@ -418,7 +443,7 @@ public sealed class ReportLedgerAmountProvenanceTests
         AssertBlocked(packet);
         Action list = () => fixture.Service.List(Fixture.RunId, fixture.Access);
         list.Should().Throw<ReportingGovernanceException>();
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -444,7 +469,7 @@ public sealed class ReportLedgerAmountProvenanceTests
         var packet = await fixture.Service.GetPacketAsync(fixture.ReportSubject, fixture.Scope, fixture.Access);
 
         AssertBlocked(packet);
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -473,7 +498,7 @@ public sealed class ReportLedgerAmountProvenanceTests
         AssertBlocked(packet);
         Action list = () => fixture.Service.List(Fixture.RunId, fixture.Access);
         list.Should().Throw<InvalidDataException>();
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -506,7 +531,7 @@ public sealed class ReportLedgerAmountProvenanceTests
         (await fixture.Service.GetPacketAsync(fixture.ReportSubject, fixture.Scope, access)).Should().BeNull();
         Action list = () => fixture.Service.List(Fixture.RunId, access);
         list.Should().Throw<KeyNotFoundException>();
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -539,7 +564,37 @@ public sealed class ReportLedgerAmountProvenanceTests
         var response = await foreign.GetTestClient().GetAsync(fixture.AmountsRoute);
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await response.Content.ReadAsStringAsync()).Should().NotContain("100").And.NotContain("Cash");
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AmountPassport_UsesTheCertifiedBalanceAndLinksOriginalPeriodPostingSubjects()
+    {
+        using var fixture = new Fixture();
+        await fixture.CaptureAsync();
+        var permissions = UserPermission.ViewReporting | UserPermission.ViewLedgerReports;
+        await using var app = await fixture.CreateAppAsync(permissions, includeRestatement: true);
+        var client = app.GetTestClient();
+        var rows = await client.GetFromJsonAsync<ReportLedgerAmountBindingDto[]>(fixture.AmountsRoute, Json);
+        var reference = rows!.Single(row => row.SubjectId == fixture.ReportSubject).AmountPassport!;
+        var route = Meridian.Tests.TestHelpers.AmountPassportTestRoutes.PassportRoute(reference.Identity);
+        var passport = (await client.GetFromJsonAsync<AmountPassportDto>(route, Json))!;
+
+        passport.Reference.Identity.Should().Be(reference.Identity);
+        passport.ExactValue.Should().Be("100", "the certified balance includes the 125 opening debit and 25 current credit");
+        passport.Reference.Origin.Should().Be("calculated");
+        var source = passport.Sources.Single(record => record.Id == fixture.OpeningSubject).Passport!;
+        source.Scope.PeriodId.Should().Be(fixture.Opening.PeriodId);
+        source.Revision.Should().Be("1");
+        passport.History.Should().ContainSingle(record => record.Kind == "successor" && record.Id == "retained-restatement");
+        passport.Status.Should().Be("superseded");
+        passport.Gaps.Should().BeEmpty();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
+
+        await using var mismatched = await fixture.CreateAppAsync(permissions, certifiedCheckpoint: new string('d', 64));
+        (await mismatched.GetTestClient().GetAsync(route)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await using var denied = await fixture.CreateAppAsync(UserPermission.ViewReporting);
+        (await denied.GetTestClient().GetAsync(route)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -558,7 +613,7 @@ public sealed class ReportLedgerAmountProvenanceTests
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await response.Content.ReadAsStringAsync()).Should().Contain("ledger-amount-proof-stale");
-        fixture.LiveJournals.VerifyNoOtherCalls();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
     }
 
     private static void AssertBlocked(EvidencePacketDto? packet)
@@ -586,6 +641,83 @@ public sealed class ReportLedgerAmountProvenanceTests
         };
     }
 
+    [Fact]
+    public async Task FrozenNativeAccountingDecision_DisclosesUpstreamPreparerWithoutOrdinaryApprovalCredit()
+    {
+        using var fixture = new Fixture();
+        await fixture.CaptureAsync(preparerAttested: true);
+        var retained = fixture.Opening.Entry.Metadata.PreparerAttestation!;
+        // Current records are irrelevant to an already retained report's classification.
+        fixture.LiveRecords.Clear();
+
+        var packet = await fixture.Service.GetPacketAsync(fixture.ReportSubject, fixture.Scope, fixture.Access);
+
+        var amount = packet!.LedgerAmount!;
+        amount.Status.Should().Be(EvidenceStatusDto.Ready);
+        amount.Amount.Should().Be(100m);
+        var disclosure = amount.AccountingPreparerAttestations.Should().ContainSingle().Which;
+        disclosure.Classification.Should().Be(LedgerAmountApprovalClassification.PreparerAttestation);
+        disclosure.AttestationId.Should().Be(retained.Receipt.AttestationId);
+        disclosure.SourceScope.PeriodId.Should().Be(fixture.Opening.PeriodId).And.NotBe(fixture.Scope.PeriodId);
+        amount.OrdinaryRecordedApprovalSatisfied.Should().BeFalse();
+        // Even an independent report-level approval does not reclassify the upstream posting.
+        LedgerAmountApprovalClassification.MayCountAsOrdinaryApproval(amount, true).Should().BeFalse();
+        JsonSerializer.Serialize(packet, Json).Should().NotContain("private-retained-operands")
+            .And.NotContain("entitlementSnapshotJson");
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MissingNativeContributorsSource_BlocksProofButDoesNotEraseAccountingDecision()
+    {
+        using var fixture = new Fixture();
+        await fixture.CaptureAsync(preparerAttested: true);
+        var attestationId = fixture.Opening.Entry.Metadata.PreparerAttestation!.Receipt.AttestationId;
+        File.Delete(fixture.OpeningSourcePath!);
+
+        var packet = await fixture.Service.GetPacketAsync(fixture.ReportSubject, fixture.Scope, fixture.Access);
+
+        AssertBlocked(packet);
+        packet!.LedgerAmount!.AccountingPreparerAttestations.Should().ContainSingle()
+            .Which.AttestationId.Should().Be(attestationId);
+        packet.LedgerAmount.OrdinaryRecordedApprovalSatisfied.Should().BeFalse();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task InvalidFrozenNativeScope_IsUnknownWithoutBorrowingCurrentOrReportApproval()
+    {
+        using var fixture = new Fixture();
+        await fixture.CaptureAsync("invalid-native-scope", preparerAttested: true);
+
+        var amount = (await fixture.Service.GetPacketAsync(fixture.ReportSubject, fixture.Scope, fixture.Access))!.LedgerAmount!;
+
+        amount.Status.Should().Be(EvidenceStatusDto.Ready);
+        var disclosure = amount.AccountingPreparerAttestations.Should().ContainSingle().Which;
+        disclosure.Classification.Should().Be(LedgerAmountApprovalClassification.Unknown);
+        disclosure.AttestationId.Should().BeNull();
+        disclosure.ValidationIssues.Should().NotBeEmpty();
+        LedgerAmountApprovalClassification.MayCountAsOrdinaryApproval(amount, true).Should().BeFalse();
+        JsonSerializer.Serialize(amount, Json).Should().NotContain("foreign-private-tenant");
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NativeDecisionUnion_DeduplicatesExactReceiptsAndRejectsConflictingBindings()
+    {
+        var scope = new LedgerAmountScopeDto("tenant", "company", "fund", Guid.NewGuid(), Guid.NewGuid());
+        var item = new AccountingPreparerAttestationDisclosureDto(1,
+            LedgerAmountApprovalClassification.PreparerAttestation, "Attested by preparer", scope, [Guid.NewGuid()], [])
+        { AttestationId = Guid.NewGuid(), EventId = Guid.NewGuid() };
+
+        AccountingPreparerAttestationDisclosure.Union([item, item])!.Should().ContainSingle().Which.Should().Be(item);
+        var conflicting = item with { EventId = Guid.NewGuid(), JournalEntryIds = [Guid.NewGuid()] };
+        var result = AccountingPreparerAttestationDisclosure.Union([item, conflicting])!.Should().ContainSingle().Which;
+        result.Classification.Should().Be(LedgerAmountApprovalClassification.Unknown);
+        result.AttestationId.Should().BeNull();
+        result.JournalEntryIds.Should().HaveCount(2);
+    }
+
     private sealed class Fixture : IDisposable
     {
         public const string RunId = "retained-trial-balance";
@@ -598,9 +730,9 @@ public sealed class ReportLedgerAmountProvenanceTests
         private readonly Guid _openingCashId = Guid.NewGuid();
         private readonly Guid _currentJournalId = Guid.NewGuid();
         private readonly Guid _currentCashId = Guid.NewGuid();
-        private readonly Mock<IReportingRunStore> _runs = new();
+        private readonly IReportingRunStore _runs = Substitute.For<IReportingRunStore>();
         private readonly FileEvidenceArtifactStore _artifacts;
-        public Mock<ILedgerJournalStore> LiveJournals { get; } = new(MockBehavior.Strict);
+        public ILedgerJournalStore LiveJournals { get; } = Substitute.For<ILedgerJournalStore>();
         public List<LedgerJournalEntryRecord> LiveRecords { get; } = [];
         public LedgerAmountScopeDto Scope { get; } = new("tenant-alpha", "company-alpha", "fund-alpha", Guid.NewGuid(), Guid.NewGuid());
         public ReportAccessQueryContext Access => new("controller", CompanyId: Scope.CompanyId,
@@ -620,20 +752,21 @@ public sealed class ReportLedgerAmountProvenanceTests
         public string PacketRoute => $"/api/workstation/evidence/subjects/ledger-amount/{ReportSubject}/packet"
             + $"?fundProfileId={Scope.FundProfileId}&ledgerBookId={Scope.LedgerBookId:D}&periodId={Scope.PeriodId:D}";
         public string? CurrentSourcePath { get; private set; }
+        public string? OpeningSourcePath { get; private set; }
         public string? CurrentManifestPath { get; private set; }
 
         public Fixture()
         {
             Directory.CreateDirectory(_root);
             _artifacts = new FileEvidenceArtifactStore(_root, NullLogger<FileEvidenceArtifactStore>.Instance);
-            LiveJournals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => LiveRecords);
-            _runs.Setup(store => store.GetManifest(It.IsAny<string>(), RunId)).Returns(() => Manifest);
-            Service = new ReportLedgerAmountProvenanceService(_runs.Object,
-                new PostedLedgerAmountProvenanceService(LiveJournals.Object, null, null, _artifacts));
+            LiveJournals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+                .Returns(_ => LiveRecords);
+            _runs.GetManifest(Arg.Any<string>(), RunId).Returns(_ => Manifest);
+            Service = new ReportLedgerAmountProvenanceService(_runs,
+                new PostedLedgerAmountProvenanceService(LiveJournals, null, null, _artifacts));
         }
 
-        public async Task CaptureAsync(string? condition = null)
+        public async Task CaptureAsync(string? condition = null, bool preparerAttested = false)
         {
             // "shared-source" retains one document identity against both contributing lines.
             var sharedSource = condition == "shared-source";
@@ -650,6 +783,15 @@ public sealed class ReportLedgerAmountProvenanceTests
                 1, 125m, [opening], _openingJournalId, _openingCashId);
             Current = NewRecord(Scope.PeriodId, new DateTimeOffset(2026, 10, 5, 12, 0, 0, TimeSpan.Zero),
                 2, -25m, [current], _currentJournalId, _currentCashId);
+            if (preparerAttested)
+            {
+                Opening = AccountingPreparerAttestationTestData.Attach(Opening, Scope with { PeriodId = _openingPeriodId });
+                if (condition == "invalid-native-scope")
+                    Opening = AccountingPreparerAttestationTestData.WithMetadata(Opening, Opening.Entry.Metadata with
+                    {
+                        PreparerAttestation = Opening.Entry.Metadata.PreparerAttestation! with { TenantId = "foreign-private-tenant" }
+                    });
+            }
             LiveRecords.AddRange([Opening, Current]);
             var periodStart = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
             var cutoff = new DateTimeOffset(2026, 10, 31, 23, 59, 59, TimeSpan.Zero);
@@ -714,6 +856,8 @@ public sealed class ReportLedgerAmountProvenanceTests
                 CurrentManifestPath = Path.Combine(_root, identity!.ManifestPath);
                 CurrentSourcePath = Path.Combine(_root, identity.Artifacts[0].RelativePath);
             }
+            if (evidenceId == "opening-source")
+                OpeningSourcePath = Path.Combine(_root, identity!.Artifacts[0].RelativePath);
             return new JournalEvidenceReference(evidenceId, "vault:" + identity!.VaultId,
                 "source-document", "bank", identity.RetainedAt, "preparer", retainedSubject,
                 identity.ContentHashSha256, evidenceId, ReviewStatus: "Accepted", ReviewedBy: "reviewer",
@@ -772,21 +916,29 @@ public sealed class ReportLedgerAmountProvenanceTests
             };
         }
 
-        public async Task<WebApplication> CreateAppAsync(UserPermission permission, string? companyId = null)
+        public async Task<WebApplication> CreateAppAsync(UserPermission permission, string? companyId = null,
+            bool includeRestatement = false, string? certifiedCheckpoint = null)
         {
-            var coordinator = new Mock<IReportingGovernanceEndpointCoordinator>(MockBehavior.Strict);
+            var coordinator = Substitute.For<IReportingGovernanceEndpointCoordinator>();
+            var snapshot = Manifest.CertifiedSnapshot!;
             var run = new GovernedReportingRun(RunId, "series-alpha", 1, TemplateId, "1",
-                Manifest.OperationalScope!, Manifest.ImmutableAccessScope!, Manifest.CertifiedSnapshot!,
+                Manifest.OperationalScope!, Manifest.ImmutableAccessScope!,
+                certifiedCheckpoint is null ? snapshot : snapshot with { SourceCheckpointHash = certifiedCheckpoint },
                 new ReportingAuthorityScope("controller", Scope.TenantId, OrganizationId, Scope.CompanyId,
                     [ReportingGovernancePermission.CreateRun], ReportingCommandOrigin.HumanOperator, "request-alpha"),
                 DateTimeOffset.UtcNow, null, GovernedReportingExecutionState.Succeeded, GovernedReportingState.Draft,
                 1, null, null, null, []);
-            coordinator.Setup(service => service.GetAsync(RunId, It.IsAny<ReportingGovernanceCallerContext>(),
-                It.IsAny<CancellationToken>())).ReturnsAsync(run);
+            coordinator.GetAsync(RunId, Arg.Any<ReportingGovernanceCallerContext>(),
+                Arg.Any<CancellationToken>()).Returns(run);
+            coordinator.ListAsync(run.SeriesId, Arg.Any<ReportingGovernanceCallerContext>(),
+                Arg.Any<CancellationToken>()).Returns(includeRestatement
+                ? [run, run with { RunId = "retained-restatement", RestatementOfRunId = run.RunId,
+                    Revision = 2, GovernanceState = GovernedReportingState.Released }]
+                : [run]);
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
-            builder.Services.AddSingleton(coordinator.Object);
-            builder.Services.AddSingleton(_runs.Object);
+            builder.Services.AddSingleton(coordinator);
+            builder.Services.AddSingleton(_runs);
             builder.Services.AddSingleton(Service);
             builder.Services.AddSingleton<IEvidenceArtifactStore>(_artifacts);
             builder.Services.AddEvidenceWorkflowFabric();

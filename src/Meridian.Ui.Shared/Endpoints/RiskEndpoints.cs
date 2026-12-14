@@ -39,7 +39,24 @@ public sealed record RiskEscalationDto(
     string? StrategyId = null,
     string? PositionIntent = null,
     OptionContractIdentity? OptionContract = null,
-    IReadOnlyList<OrderLeg>? Legs = null);
+    IReadOnlyList<OrderLeg>? Legs = null,
+    // Who submitted the parked order (null when the entry predates submitter binding), when a
+    // distinct act released it, and the caller's approver-separation result. The result is
+    // computed by the server from the same rule the approve endpoint enforces, so the browser
+    // states the refusal before the operator writes a rationale instead of predicting it.
+    string? SubmittedBy = null,
+    string? ReleasedBy = null,
+    DateTimeOffset? ReleasedAt = null,
+    RiskEscalationApproverSeparationDto? ApproverSeparation = null,
+    // The reason the submitter gave with the order, when they gave one.
+    string? SubmitterRationale = null);
+
+/// <summary>
+/// The caller's approver-separation result for one escalation: whether this session may approve
+/// it, and the reason when it may not. Absent on resolution responses, which describe a decision
+/// already made.
+/// </summary>
+public sealed record RiskEscalationApproverSeparationDto(bool CanApprove, string? Reason, string Approver);
 
 /// <summary>Operator resolution request for a parked escalation.</summary>
 /// <param name="Reason">Operator-supplied rationale, audited with the decision.</param>
@@ -84,6 +101,19 @@ public static class RiskEndpoints
 
     private static void MapRiskRoutes(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        group.AddEndpointFilter(async (invocation, next) =>
+        {
+            var context = invocation.HttpContext;
+            if (context.RequestServices.GetService<IOrderManager>() is Meridian.Execution.OrderManagementSystem { ScopedPaperBook: { } paper })
+            {
+                var permission = HttpMethods.IsGet(context.Request.Method)
+                    ? UserPermission.ViewTrades : UserPermission.ManageOrders;
+                if (!await ExecutionEndpoints.CanAccessScopedPaperBookAsync(context, paper, permission).ConfigureAwait(false))
+                    return EndpointHelpers.Forbidden();
+            }
+            return await next(invocation).ConfigureAwait(false);
+        });
+
         // Rule status now carries live book data — aggregate gross exposure across every
         // registered portfolio, and violation reasons that can name traded symbols. Before
         // the portfolio rules landed these routes returned only thresholds and health
@@ -222,6 +252,7 @@ public static class RiskEndpoints
             }
 
             var entries = queue.GetRecent();
+            var caller = ResolveActor(context);
             var isAdmin = EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance);
             var visible = new List<RiskEscalationDto>(entries.Count);
             // Fund-scoped entries are visible only within the caller's scoped account
@@ -249,7 +280,7 @@ public static class RiskEndpoints
                     }
                 }
 
-                visible.Add(ToDto(entry));
+                visible.Add(ToDto(entry) with { ApproverSeparation = ApproverSeparationFor(entry, caller) });
             }
 
             return Results.Json(visible, jsonOptions);
@@ -292,11 +323,10 @@ public static class RiskEndpoints
 
             // Segregation of duties: the operator who submitted the escalated order can
             // never approve their own risk exception.
-            if (!string.IsNullOrWhiteSpace(entry.Actor) &&
-                string.Equals(entry.Actor.Trim(), actor, StringComparison.OrdinalIgnoreCase))
+            if (IsSubmitter(entry, actor))
             {
                 return Results.Json(
-                    new { error = "The submitting operator cannot approve their own escalation; a distinct approver is required." },
+                    new { error = SelfApprovalRefusal },
                     jsonOptions,
                     statusCode: StatusCodes.Status403Forbidden);
             }
@@ -385,11 +415,42 @@ public static class RiskEndpoints
                 metadata["correlationId"] = $"risk-escalation-{approved.EscalationId}";
 
                 var releaseRequest = approved.Request with { Metadata = metadata };
+
+                // An order parked under typed authority is released under that same authority, so
+                // the OMS rechecks the original account binding and run binding, not the
+                // approver's. The approver's account access was verified above, so the release
+                // also carries the approver's grant resolved now: the OMS judges grant age from
+                // it, and an approval given hours after parking can still release the order.
+                // Orders parked through the untyped path (or before typed authority existed) keep
+                // the untyped release, which live routing refuses.
+                OrderSubmissionAuthority? releaseAuthority = null;
+                if (approved.Authority is { } parkedAuthority)
+                {
+                    try
+                    {
+                        var releaseGrant = approved.Request.FundAccountId is { } releaseAccount
+                            ? new ExecutionAccountGrant(releaseAccount, actor, ExecutionAccountGrantSources.HttpPrincipal, DateTimeOffset.UtcNow)
+                            : null;
+                        releaseAuthority = OrderSubmissionAuthority.ForEscalationRelease(
+                            OrderSubmissionAuthority.FromRetainedRecord(parkedAuthority),
+                            actor,
+                            metadata["correlationId"],
+                            releaseGrant);
+                    }
+                    catch (ArgumentException)
+                    {
+                        // A retained record the factories refuse confers no authority.
+                        releaseAuthority = null;
+                    }
+                }
+
                 try
                 {
                     if (!ExecutionEndpoints.CanReleaseStudy(context, releaseRequest))
                         return Results.Conflict(new { error = "Study evidence changed. Retire this escalation and review the current position." });
-                    releaseResult = await oms.PlaceOrderAsync(releaseRequest, context.RequestAborted).ConfigureAwait(false);
+                    releaseResult = releaseAuthority is null
+                        ? await oms.PlaceOrderAsync(releaseRequest, context.RequestAborted).ConfigureAwait(false)
+                        : await oms.SubmitAsync(new OrderSubmitCommand(releaseRequest, releaseAuthority), context.RequestAborted).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -491,7 +552,28 @@ public static class RiskEndpoints
         StrategyId: entry.Request.StrategyId,
         PositionIntent: entry.Request.PositionIntent?.ToString(),
         OptionContract: entry.Request.OptionContract,
-        Legs: entry.Request.Legs);
+        Legs: entry.Request.Legs,
+        SubmittedBy: string.IsNullOrWhiteSpace(entry.Actor) ? null : entry.Actor.Trim(),
+        ReleasedBy: entry.ReleasedBy,
+        ReleasedAt: entry.ReleasedAt,
+        SubmitterRationale: ExecutionOrderMetadataPolicy.ReadOperatorRationale(entry.Request.Metadata));
+
+    internal const string SelfApprovalRefusal =
+        "The submitting operator cannot approve their own escalation; a distinct approver is required.";
+
+    private static bool IsSubmitter(RiskEscalationEntry entry, string actor) =>
+        !string.IsNullOrWhiteSpace(entry.Actor) &&
+        string.Equals(entry.Actor.Trim(), actor, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The same separation rule the approve endpoint enforces, evaluated for the listing caller.
+    /// Scope is not re-evaluated here: the listing already withholds entries outside the caller's
+    /// fund-account authority.
+    /// </summary>
+    internal static RiskEscalationApproverSeparationDto ApproverSeparationFor(RiskEscalationEntry entry, string actor) =>
+        IsSubmitter(entry, actor)
+            ? new RiskEscalationApproverSeparationDto(false, SelfApprovalRefusal, actor)
+            : new RiskEscalationApproverSeparationDto(true, null, actor);
 
     private static string ResolveActor(HttpContext context)
     {

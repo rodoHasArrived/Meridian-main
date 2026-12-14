@@ -73,7 +73,7 @@ public sealed class BrokeragePortfolioStateTests
             new("alpaca", "paper-account", "Paper account", "active", "USD", now),
             new(950m, equity, 1800m, "USD"), positions, now,
             new("alpaca", "paper-account", now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                950m, equity, 1800m), IsComplete: true);
+                950m, equity, 1800m, TradingBlocked: false), IsComplete: true);
         var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
         gateway.GatewayId.Returns("alpaca");
         gateway.IsConnected.Returns(true);
@@ -125,7 +125,7 @@ public sealed class BrokeragePortfolioStateTests
             new(950m, 1000m, 1800m, "USD"),
             [new("AAPL", 0.5m, 80m, 100m, 50m, 10m, "us_equity", Currency: "USD")],
             now, new("alpaca", "paper-account", now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                950m, 1000m, 1800m), IsComplete: true);
+                950m, 1000m, 1800m, TradingBlocked: false), IsComplete: true);
         var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
         gateway.GatewayId.Returns("alpaca");
         gateway.IsConnected.Returns(true);

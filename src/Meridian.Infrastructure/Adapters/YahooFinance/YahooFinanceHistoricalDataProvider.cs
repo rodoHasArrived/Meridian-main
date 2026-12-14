@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -41,10 +42,13 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
     public override string DisplayName => "Yahoo Finance (free)";
     public override string Description => "Free daily and intraday OHLCV with adjusted prices for global equities, ETFs, and indices.";
     protected override string HttpClientName => HttpClientNames.YahooFinanceHistorical;
-    public override int Priority => 22;
-    public override TimeSpan RateLimitDelay => TimeSpan.FromSeconds(0.5);
-    public override int MaxRequestsPerWindow => 2000;
-    public override TimeSpan RateLimitWindow => TimeSpan.FromHours(1);
+    public override int Priority => RuntimeOptions?.Priority ?? Meridian.Core.Config.BackfillProviderCatalog.YahooPriority;
+    public override TimeSpan RateLimitDelay => RuntimeOptions?.Requests is { } requests
+        ? TimeSpan.FromTicks((RuntimeOptions.Window ?? RateLimitWindow).Ticks / requests)
+        : TimeSpan.FromSeconds(0.5);
+    public override int MaxRequestsPerWindow => RuntimeOptions?.Requests ?? Meridian.Core.Config.BackfillProviderCatalog.YahooPerHour;
+    public override TimeSpan RateLimitWindow => RuntimeOptions?.Window ?? TimeSpan.FromHours(1);
+    protected override bool HasKnownQuota => false; // The adapter's safety limit is not a published Yahoo quota.
 
     public override HistoricalDataCapabilities Capabilities { get; } =
         HistoricalDataCapabilities.BarsOnly with
@@ -55,8 +59,12 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
     public IReadOnlyList<DataGranularity> SupportedGranularities => IntradayGranularities;
 
-    public YahooFinanceHistoricalDataProvider(HttpClient? httpClient = null, ILogger? log = null)
-        : base(httpClient, log)
+    /// <inheritdoc />
+    public bool UsesRegularSessionIntervals(DataGranularity granularity)
+        => granularity != DataGranularity.Hour4 && SupportedGranularities.Contains(granularity);
+
+    public YahooFinanceHistoricalDataProvider(HttpClient? httpClient = null, ILogger? log = null, BackfillProviderRuntimeOptions? runtimeOptions = null)
+        : base(httpClient, log, runtimeOptions: runtimeOptions)
     {
         if (!Http.DefaultRequestHeaders.Contains("User-Agent"))
             Http.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
@@ -68,14 +76,22 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
     {
         try
         {
-            using var response = await Http.GetAsync($"{ApiBaseUrl}/AAPL?range=1d&interval=1d", ct).ConfigureAwait(false);
+            using var response = await ExecuteGetAsync($"{ApiBaseUrl}/AAPL?range=1d&interval=1d", "AAPL", "availability", ct).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
         }
         catch
         {
             return false;
         }
     }
+
+    /// <summary>Daily bars prefer the adjusted-close set (fully adjusted); rows without it fall back to split-adjusted prices and are refused by consumers that require fully adjusted bars.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
 
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol,
@@ -99,17 +115,54 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         var normalizedSymbol = NormalizeSymbol(symbol);
         var url = BuildRequestUrl(normalizedSymbol, from, to, "1d", includePrePost: false, includeEvents: true);
 
-        var json = await ExecuteGetAndReadAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
-        if (json is null)
+        using var response = await ExecuteGetAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
+        var httpResult = await HandleHttpResponseAsync(response, symbol, "daily bars", ct).ConfigureAwait(false);
+        if (httpResult.IsNotFound)
             return Array.Empty<AdjustedHistoricalBar>();
+        if (httpResult.IsRateLimited)
+            throw CreateRateLimitException($"Yahoo Finance rate limit exceeded for {symbol}", symbol,
+                httpResult.RetryAfter ?? TimeSpan.FromSeconds(60), response);
+        if (httpResult.IsAuthError)
+            throw new ConnectionException("Yahoo Finance refused authentication.", provider: Name);
+        if (!httpResult.IsSuccess)
+            throw new DataProviderException("Yahoo Finance daily bars request failed.", provider: Name, symbol: symbol);
+        if (CorporateActionFetchResult.IsPartialResponse(response) || response.StatusCode == HttpStatusCode.Accepted)
+            throw new DataProviderException("Yahoo Finance returned incomplete daily bars.", provider: Name, symbol: symbol);
+
+        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        YahooChart? chart;
         try
         {
-            var data = DeserializeResponse<YahooChartResponse>(json, symbol);
-            var chartResult = data?.Chart?.Result?.FirstOrDefault();
-            if (chartResult?.Indicators?.Quote?.FirstOrDefault() is null)
-                return Array.Empty<AdjustedHistoricalBar>();
+            chart = DeserializeResponse<YahooChartResponse>(json, symbol)?.Chart;
+        }
+        catch (DataProviderException ex)
+        {
+            throw new InvalidOperationException($"Failed to parse Yahoo Finance data for {symbol}: {ex.Message}", ex);
+        }
+        if (chart is null || chart.Error.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) || chart.Result is null)
+            throw new DataProviderException("Yahoo Finance did not return a successful daily chart.", provider: Name, symbol: symbol);
+        if (chart.Result.Count == 0)
+            return Array.Empty<AdjustedHistoricalBar>();
 
-            return ParseChartResult(chartResult, symbol, from, to).OrderBy(b => b.SessionDate).ToList();
+        var result = chart.Result.Count == 1 ? chart.Result[0] : null;
+        var timestamps = result?.Timestamp;
+        var quote = result?.Indicators?.Quote is { Count: 1 } quotes ? quotes[0] : null;
+        // Yahoo represents an unknown symbol with metadata, null timestamps and an empty quote.
+        if (timestamps is null && result is { HasTimestampField: true, Meta: not null, Events: null, Indicators.AdjClose: null }
+            && quote is { Open: null, High: null, Low: null, Close: null, Volume: null })
+            return Array.Empty<AdjustedHistoricalBar>();
+
+        if (timestamps is null || quote is null ||
+            quote.Open?.Length != timestamps.Length || quote.High?.Length != timestamps.Length ||
+            quote.Low?.Length != timestamps.Length || quote.Close?.Length != timestamps.Length ||
+            (quote.Volume is not null && quote.Volume.Length != timestamps.Length))
+            throw new DataProviderException("Yahoo Finance daily chart is missing aligned quote data.", provider: Name, symbol: symbol);
+
+        // Preserve the established adapter exception for invalid corporate-action evidence.
+        try
+        {
+            return ParseChartResult(result!, symbol, from, to).OrderBy(bar => bar.SessionDate).ToList();
         }
         catch (DataProviderException ex)
         {
@@ -174,8 +227,20 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
         var quote = chartResult.Indicators.Quote[0];
         var adjClose = chartResult.Indicators.AdjClose?.FirstOrDefault()?.AdjClose;
-        var events = chartResult.Events;
+        var dividendsBySession = IndexEvents(
+            chartResult.Events?.Dividends,
+            static dividend => dividend.Date,
+            static dividend => ProviderCorporateActionObservation.ClassifyCashDividend(dividend.Amount),
+            chartResult.Meta,
+            "dividend");
+        var splitsBySession = IndexEvents(
+            chartResult.Events?.Splits,
+            static split => split.Date,
+            static split => ProviderCorporateActionObservation.ClassifySplitRatio(split.Numerator, split.Denominator),
+            chartResult.Meta,
+            "split");
         var bars = new List<AdjustedHistoricalBar>();
+        var hasRequestedQuote = false;
 
         for (var i = 0; i < timestamps.Length; i++)
         {
@@ -185,6 +250,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             if (to.HasValue && sessionDate > to.Value)
                 continue;
 
+            hasRequestedQuote = true;
             var open = GetDecimalValue(quote.Open, i);
             var high = GetDecimalValue(quote.High, i);
             var low = GetDecimalValue(quote.Low, i);
@@ -194,17 +260,10 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 continue;
 
             var adjCloseValue = adjClose is not null && i < adjClose.Length ? GetDecimalValue(adjClose, i) : null;
-            decimal? splitFactor = null;
-            if (adjCloseValue.HasValue && close.Value > 0)
-            {
-                var factor = adjCloseValue.Value / close.Value;
-                if (Math.Abs(factor - 1m) > 0.0001m)
-                    splitFactor = factor;
-            }
-
-            decimal? dividendAmount = null;
-            if (events?.Dividends?.TryGetValue(timestamps[i].ToString(), out var dividend) == true)
-                dividendAmount = dividend.Amount;
+            // Split evidence comes only from Yahoo's declared split events. The adjclose/close
+            // ratio also moves on dividends, so it is never used to infer a split.
+            var splitFactor = splitsBySession.TryGetValue(sessionDate, out var split) ? split.Value : null;
+            var dividendAmount = dividendsBySession.TryGetValue(sessionDate, out var dividend) ? dividend.Value : null;
 
             bars.Add(new AdjustedHistoricalBar(
                 Symbol: symbol.ToUpperInvariant(),
@@ -222,10 +281,64 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 AdjustedClose: adjCloseValue,
                 AdjustedVolume: null,
                 SplitFactor: splitFactor,
-                DividendAmount: dividendAmount));
+                DividendAmount: dividendAmount,
+                // Yahoo's ordinary historical OHLC already incorporates stock splits.
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted,
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted));
         }
 
+        if (hasRequestedQuote && bars.Count == 0)
+            throw new DataProviderException("Yahoo Finance provided no usable quotes for its reported daily timestamps.", provider: Name, symbol: symbol);
+
         return bars;
+    }
+
+    /// <summary>
+    /// Associates Yahoo corporate-action events with the exchange-local session of their own
+    /// event timestamp, rather than requiring the event key to equal a bar timestamp. Invalid
+    /// events and disagreeing events on one session reject the response; identical duplicates
+    /// collapse, and neutral events (a 1:1 split, a zero dividend) declare nothing.
+    /// </summary>
+    private static Dictionary<DateOnly, CorporateActionObservation> IndexEvents<TEvent>(
+        Dictionary<string, TEvent>? events,
+        Func<TEvent, long?> eventTimestamp,
+        Func<TEvent, CorporateActionObservation> classify,
+        YahooMeta? meta,
+        string eventKind)
+        where TEvent : class
+    {
+        var bySession = new Dictionary<DateOnly, CorporateActionObservation>();
+        if (events is null)
+            return bySession;
+
+        foreach (var (key, item) in events)
+        {
+            if (item is null)
+                throw new DataProviderException($"Yahoo Finance {eventKind} event {key} is empty");
+
+            long? timestamp = eventTimestamp(item);
+            if (timestamp is null && long.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var keyTimestamp))
+                timestamp = keyTimestamp;
+            if (timestamp is null)
+                throw new DataProviderException($"Yahoo Finance {eventKind} event has no usable timestamp");
+
+            var observation = classify(item);
+            if (observation.State is CorporateActionObservationState.Missing or CorporateActionObservationState.Invalid)
+                throw new DataProviderException($"Yahoo Finance {eventKind} event has an invalid value");
+
+            var sessionDate = GetExchangeLocalDate(DateTimeOffset.FromUnixTimeSeconds(timestamp.Value), meta);
+            if (bySession.TryGetValue(sessionDate, out var existing))
+            {
+                if (existing != observation)
+                    throw new DataProviderException(
+                        $"Yahoo Finance returned conflicting {eventKind} events for session {sessionDate:yyyy-MM-dd}");
+                continue;
+            }
+
+            bySession[sessionDate] = observation;
+        }
+
+        return bySession;
     }
 
     private async Task<IReadOnlyList<AggregateBar>> FetchIntradayBarsAsync(
@@ -300,6 +413,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         var httpResult = await HandleHttpResponseAsync(response, symbol, $"{granularity.ToDisplayName()} intraday bars", ct).ConfigureAwait(false);
         if (httpResult.IsNotFound)
             return Array.Empty<AggregateBar>();
+        if (httpResult.IsRateLimited)
+            throw CreateRateLimitException($"Yahoo Finance rate limit exceeded for {symbol}", symbol,
+                httpResult.RetryAfter ?? TimeSpan.FromSeconds(60), response);
         if (!httpResult.IsSuccess)
             throw new InvalidOperationException($"Failed to fetch Yahoo Finance data for {symbol}: {httpResult.ErrorMessage ?? "HTTP error"}");
 
@@ -686,6 +802,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
     private sealed class YahooChart
     {
+        [JsonPropertyName("error")]
+        public JsonElement Error { get; set; }
+
         [JsonPropertyName("result")]
         public List<YahooChartResult>? Result { get; set; }
     }
@@ -695,8 +814,21 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         [JsonPropertyName("meta")]
         public YahooMeta? Meta { get; set; }
 
+        private long[]? _timestamp;
+
+        [JsonIgnore]
+        public bool HasTimestampField { get; private set; }
+
         [JsonPropertyName("timestamp")]
-        public long[]? Timestamp { get; set; }
+        public long[]? Timestamp
+        {
+            get => _timestamp;
+            set
+            {
+                HasTimestampField = true;
+                _timestamp = value;
+            }
+        }
 
         [JsonPropertyName("events")]
         public YahooEvents? Events { get; set; }
@@ -724,12 +856,33 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
     {
         [JsonPropertyName("dividends")]
         public Dictionary<string, YahooDividend>? Dividends { get; set; }
+
+        [JsonPropertyName("splits")]
+        public Dictionary<string, YahooSplit>? Splits { get; set; }
     }
 
     private sealed class YahooDividend
     {
         [JsonPropertyName("amount")]
         public decimal? Amount { get; set; }
+
+        [JsonPropertyName("date")]
+        public long? Date { get; set; }
+    }
+
+    private sealed class YahooSplit
+    {
+        [JsonPropertyName("date")]
+        public long? Date { get; set; }
+
+        [JsonPropertyName("numerator")]
+        public decimal? Numerator { get; set; }
+
+        [JsonPropertyName("denominator")]
+        public decimal? Denominator { get; set; }
+
+        [JsonPropertyName("splitRatio")]
+        public string? SplitRatio { get; set; }
     }
 
     private sealed class YahooIndicators

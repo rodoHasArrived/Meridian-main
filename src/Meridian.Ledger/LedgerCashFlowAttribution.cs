@@ -18,6 +18,18 @@ public static partial class LedgerCashFlowAttribution
     /// </summary>
     public static JournalEntry WithGroups(JournalEntry draft, params string[] lineGroups)
     {
+        var attributed = new JournalEntry(draft.JournalEntryId, draft.Timestamp, draft.Description,
+            draft.Lines, draft.Metadata with { Tags = BuildGroupTags(draft, lineGroups) });
+        _ = ReadGroups(attributed); // Reject incomplete or unbalanced evidence before returning a draft.
+        return attributed;
+    }
+
+    /// <summary>
+    /// The tags <see cref="WithGroups"/> retains: the draft's own tags without any earlier
+    /// attribution, then one v1 group tag per line in line order.
+    /// </summary>
+    private static Dictionary<string, string> BuildGroupTags(JournalEntry draft, string[] lineGroups)
+    {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(lineGroups);
         if (lineGroups.Length != draft.Lines.Count || lineGroups.Any(string.IsNullOrWhiteSpace))
@@ -29,11 +41,7 @@ public static partial class LedgerCashFlowAttribution
             tags.Remove(key);
         for (var index = 0; index < draft.Lines.Count; index++)
             tags[TagPrefix + draft.Lines[index].EntryId.ToString("D")] = lineGroups[index].Trim();
-
-        var attributed = new JournalEntry(draft.JournalEntryId, draft.Timestamp, draft.Description,
-            draft.Lines, draft.Metadata with { Tags = tags });
-        _ = ReadGroups(attributed); // Reject incomplete or unbalanced evidence before returning a draft.
-        return attributed;
+        return tags;
     }
 
     internal static IEnumerable<CashContribution> CashCounterparts(JournalEntry entry, Func<LedgerEntry, bool> matchesScope)
@@ -60,8 +68,14 @@ public static partial class LedgerCashFlowAttribution
                     .Select(line => line.Account.AccountType).Distinct().ToArray();
                 // The retained investing activity's carrying leg identifies the counterparty.
                 // A fully relieved asset may leave only the actual realized-result account.
+                var shortPayableDefinition = StandardChartOfAccounts.Instance.GetDefinition(LedgerAccountRole.ShortSecuritiesPayable);
+                var hasKnownShortPayable = actualTypes.Contains(LedgerAccountType.Liability)
+                    && actualTypes.All(type => type is LedgerAccountType.Liability or LedgerAccountType.Revenue or LedgerAccountType.Expense)
+                    && scoped.Where(line => line.Account.AccountType == LedgerAccountType.Liability)
+                        .All(line => line.Account.Name == shortPayableDefinition.Name);
                 var counterpartyType = actualTypes.Contains(LedgerAccountType.Asset)
-                    ? LedgerAccountType.Asset : actualTypes.Length == 1 ? actualTypes[0]
+                    ? LedgerAccountType.Asset : hasKnownShortPayable ? LedgerAccountType.Liability
+                    : actualTypes.Length == 1 ? actualTypes[0]
                     : throw InvalidAttribution(entry);
                 yield return new CashContribution(category, group.Name, counterpartyType,
                     scoped.Where(line => IsCashAccount(line.Account)).Sum(line => line.Debit - line.Credit));

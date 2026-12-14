@@ -1,0 +1,31 @@
+using Meridian.Contracts.Ledger;
+using Meridian.Strategies.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Meridian.Ui.Shared.Services;
+
+/// <summary>
+/// Host composition for <see cref="ReconciliationBreakAdjustmentService"/>: binds the domain
+/// service to this host's trusted workbench save and its authoritative casework handoff.
+/// </summary>
+public static class ReconciliationBreakAdjustmentRegistration
+{
+    public static IServiceCollection AddReconciliationBreakAdjustment(this IServiceCollection services)
+    {
+        services.TryAddSingleton(sp =>
+        {
+            var workbench = sp.GetRequiredService<IManualJournalEntryWorkbenchService>();
+            var casework = sp.GetService<IStatementReconciliationCaseworkHandoffService>();
+            return new ReconciliationBreakAdjustmentService(
+                sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
+                sp.GetRequiredService<IManualJournalEntryDraftStore>(),
+                // Only the trusted automated-intake save may state the server-retained break link.
+                workbench is ManualJournalEntryWorkbenchService trusted
+                    ? trusted.SaveAutomatedDraftAsync
+                    : workbench.SaveDraftAsync,
+                casework is null ? null : casework.ApplyAsync);
+        });
+        return services;
+    }
+}

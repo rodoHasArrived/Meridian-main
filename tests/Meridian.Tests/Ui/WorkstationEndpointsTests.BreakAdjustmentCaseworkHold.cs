@@ -1,0 +1,295 @@
+using System.Net;
+using System.Net.Http.Json;
+using FluentAssertions;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Services;
+using Meridian.Ui.Shared.Services;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using Xunit;
+
+namespace Meridian.Tests.Ui;
+
+// test-gap-F001: a break corrected by an adjusting journal must not be closed out, singly or in
+// bulk, while that journal is still on its way to the ledger. Otherwise period close is unblocked
+// by a correction the books do not yet carry, and the journal can still be rejected. #3971 covered
+// the single-case resolve and waive routes; these scenarios cover sign-off, bulk resolve and the
+// adjusting-journal route that creates the link in the first place.
+public sealed partial class WorkstationEndpointsTests
+{
+    private static readonly Guid AdjustmentLedgerBookId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_BulkResolve_RefusesTheWholeBatchWhileOneBreaksAdjustingJournalIsUnposted()
+    {
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterBulkCaseworkHandoff(services);
+            journals.Register(services);
+        });
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        var client = app.GetTestClient();
+
+        // Two June breaks under investigation. Only the bank-fee break needs a correcting journal;
+        // the timing break resolves on its own evidence.
+        var feeBreak = await SeedInvestigatingBreakAsync(repository, "bulk-hold-bank-fee", withLedgerBook: true);
+        var timingBreak = await SeedInvestigatingBreakAsync(repository, "bulk-hold-timing", withLedgerBook: false);
+        var prepared = await app.Services.GetRequiredService<ReconciliationBreakAdjustmentService>().PrepareAsync(
+            TestReconciliationQueueScope, AdjustmentRequest(feeBreak), "controller-1");
+        journals.SetStatus(prepared.Draft.JournalEntryId, ManualJournalEntryStatusDto.Submitted);
+
+        var timingBefore = (await repository.GetByIdAsync(TestReconciliationQueueScope, timingBreak.BreakId))!;
+        var feeBefore = (await repository.GetByIdAsync(TestReconciliationQueueScope, feeBreak.BreakId))!;
+        var resolve = BulkResolveRequest("bulk-hold:dry-run", [feeBreak.BreakId, timingBreak.BreakId]);
+
+        var whileSubmitted = await client.PostAsJsonAsync(
+            UiApiRoutes.ReconciliationBreakBulkExecute, ReviewedExecute(resolve, "bulk-hold:execute-submitted"), ServerJsonOptions);
+
+        whileSubmitted.StatusCode.Should().Be(HttpStatusCode.Conflict, "one break in the batch still waits on its adjusting journal");
+        var problem = await whileSubmitted.Content.ReadAsStringAsync();
+        problem.Should().Contain(prepared.Draft.JournalEntryId.ToString("D")).And.Contain("post it or reject it");
+
+        // Nothing in the batch moved: not the held break, and not its unrelated neighbour either.
+        var timingAfterHold = (await repository.GetByIdAsync(TestReconciliationQueueScope, timingBreak.BreakId))!;
+        timingAfterHold.Status.Should().Be(ReconciliationBreakQueueStatus.InReview);
+        timingAfterHold.Version.Should().Be(timingBefore.Version, "a refused batch changes no case");
+        timingAfterHold.ResolvedBy.Should().BeNull();
+        var feeAfterHold = (await repository.GetByIdAsync(TestReconciliationQueueScope, feeBreak.BreakId))!;
+        feeAfterHold.Status.Should().Be(ReconciliationBreakQueueStatus.InReview);
+        feeAfterHold.Version.Should().Be(feeBefore.Version);
+        feeAfterHold.BlockedOutputs.Should().Contain("PeriodClose", "the period stays blocked until the correction is booked");
+        (await repository.GetAuditHistoryAsync(timingBreak.BreakId))
+            .Should().NotContain(entry => entry.EventType.StartsWith("BulkAction", StringComparison.Ordinal),
+                "a refused batch leaves no per-case bulk audit entry");
+
+        // Once the journal posts, the same two breaks resolve together through the governed preview.
+        journals.SetStatus(prepared.Draft.JournalEntryId, ManualJournalEntryStatusDto.Posted);
+        var preview = await client.PostAsJsonAsync(UiApiRoutes.ReconciliationBreakBulkDryRun, resolve, ServerJsonOptions);
+        preview.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await preview.Content.ReadFromJsonAsync<ReconciliationBulkCaseworkResult>(ServerJsonOptions))!
+            .Results.Should().HaveCount(2).And.OnlyContain(result => result.WouldSucceed);
+
+        var afterPosting = await client.PostAsJsonAsync(
+            UiApiRoutes.ReconciliationBreakBulkExecute, ReviewedExecute(resolve, "bulk-hold:execute-posted"), ServerJsonOptions);
+        afterPosting.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await afterPosting.Content.ReadFromJsonAsync<ReconciliationBulkCaseworkResult>(ServerJsonOptions))!
+            .SucceededCount.Should().Be(2);
+        foreach (var breakId in new[] { feeBreak.BreakId, timingBreak.BreakId })
+        {
+            var resolved = (await repository.GetByIdAsync(TestReconciliationQueueScope, breakId))!;
+            resolved.Status.Should().Be(ReconciliationBreakQueueStatus.Resolved);
+            resolved.ResolvedBy.Should().Be("ops-user", "the session operator resolves, not the browser-supplied actor");
+        }
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_SignOffRoute_HoldsAResolvedBreakWhoseAdjustingJournalIsStillUnposted()
+    {
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterBulkCaseworkHandoff(services);
+            journals.Register(services);
+        });
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        var client = app.GetTestClient();
+
+        var feeBreak = await SeedInvestigatingBreakAsync(repository, "signoff-hold-bank-fee", withLedgerBook: true);
+        var prepared = await app.Services.GetRequiredService<ReconciliationBreakAdjustmentService>().PrepareAsync(
+            TestReconciliationQueueScope, AdjustmentRequest(feeBreak), "controller-1");
+        journals.SetStatus(prepared.Draft.JournalEntryId, ManualJournalEntryStatusDto.Approved);
+
+        // The break was resolved while its journal was still unposted -- as the live resolve route
+        // allowed before #3971 (test-gap-D001). The queue itself does not check journals, so such
+        // breaks can already exist. Sign-off is the last gate before period close.
+        var linked = (await repository.GetByIdAsync(TestReconciliationQueueScope, feeBreak.BreakId))!;
+        var resolvedEarly = await repository.ApplyCaseworkCommandAsync(TestReconciliationQueueScope, new ReconciliationCaseworkCommand(
+            linked.BreakId, ReconciliationCaseworkAction.Resolve, "controller-a", "signoff-hold:resolve", "signoff-hold:resolve",
+            "unit-test", linked.Version, Reason: "Bank fee booked by the adjusting journal.",
+            RootCauseCode: "LedgerClassification", ResolutionCode: "LedgerAdjusted",
+            Note: "Bank fee booked by the adjusting journal.", EvidenceLinks: ["journal:je-2026-06-30-fee"]));
+        resolvedEarly.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success);
+        var resolved = resolvedEarly.Item!;
+        resolved.Status.Should().Be(ReconciliationBreakQueueStatus.Resolved);
+
+        var whileApproved = await client.PostAsJsonAsync(
+            SignOffRoute(resolved.BreakId), SignOffCommand(resolved, "signoff-hold:approved"), ServerJsonOptions);
+
+        whileApproved.StatusCode.Should().Be(HttpStatusCode.Conflict, "an approved but unposted journal is not yet in the books");
+        (await whileApproved.Content.ReadAsStringAsync()).Should().Contain("is Approved").And.Contain("post it or reject it");
+        var held = (await repository.GetByIdAsync(TestReconciliationQueueScope, resolved.BreakId))!;
+        held.Status.Should().Be(ReconciliationBreakQueueStatus.Resolved, "a held sign-off changes nothing");
+        held.SignedOffBy.Should().BeNull();
+        held.SignoffStatus.Should().Be("ready-for-signoff");
+        held.Version.Should().Be(resolved.Version);
+
+        journals.SetStatus(prepared.Draft.JournalEntryId, ManualJournalEntryStatusDto.Posted);
+        var afterPosting = await client.PostAsJsonAsync(
+            SignOffRoute(resolved.BreakId), SignOffCommand(held, "signoff-hold:posted"), ServerJsonOptions);
+
+        afterPosting.StatusCode.Should().Be(HttpStatusCode.OK);
+        var signedOff = (await repository.GetByIdAsync(TestReconciliationQueueScope, resolved.BreakId))!;
+        signedOff.Status.Should().Be(ReconciliationBreakQueueStatus.SignedOff);
+        signedOff.SignedOffBy.Should().Be("ops-user", "an independent signer, distinct from the resolver");
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_AdjustingJournalRoute_PreparesOneBalancedJournalAsTheSessionOperatorWithinItsTenant()
+    {
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(journals.Register);
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        var client = app.GetTestClient();
+
+        // The seeded break carries a 25.00 variance; with no explicit amount the journal books it.
+        var feeBreak = await SeedInvestigatingBreakAsync(repository, "adjusting-route-bank-fee", withLedgerBook: true);
+        var request = AdjustmentRequest(feeBreak);
+
+        var first = await client.PostAsJsonAsync(AdjustingJournalRoute(feeBreak.BreakId), request, ServerJsonOptions);
+
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = (await first.Content.ReadFromJsonAsync<ReconciliationBreakAdjustmentResult>(ServerJsonOptions))!;
+        result.DraftAlreadyExisted.Should().BeFalse();
+        var draft = result.Draft;
+        draft.Status.Should().Be(ManualJournalEntryStatusDto.Draft, "the route prepares a draft; posting stays with the workbench");
+        draft.PreparedBy.Should().Be("ops-user", "the preparer is the authenticated operator");
+        draft.Currency.Should().Be("USD");
+        draft.Lines.Should().HaveCount(2);
+        draft.Lines.Should().ContainSingle(line => line.Side == AccountingTemplateLineSideDto.Debit
+            && line.Amount == 25m && line.AccountPath == "Expenses/Bank Fees");
+        draft.Lines.Should().ContainSingle(line => line.Side == AccountingTemplateLineSideDto.Credit
+            && line.Amount == 25m && line.AccountPath == "Assets/Cash");
+
+        var journalLink = ReconciliationBreakAdjustmentService.BuildJournalLink("fund-alpha", draft.JournalEntryId);
+        var linked = (await repository.GetByIdAsync(TestReconciliationQueueScope, feeBreak.BreakId))!;
+        linked.EvidenceLinks.Should().Contain(journalLink);
+        linked.Status.Should().Be(ReconciliationBreakQueueStatus.InReview, "preparing a correction never resolves the break");
+        (await repository.GetAuditHistoryAsync(feeBreak.BreakId)).Should().Contain(entry =>
+            entry.CommandId == "break-adjustment-link:" + draft.JournalEntryId.ToString("N") && entry.Actor == "ops-user");
+
+        // A retry (double click, lost response) returns the same journal: one correction per break.
+        var retry = await client.PostAsJsonAsync(AdjustingJournalRoute(feeBreak.BreakId), request, ServerJsonOptions);
+        retry.StatusCode.Should().Be(HttpStatusCode.OK);
+        var retried = (await retry.Content.ReadFromJsonAsync<ReconciliationBreakAdjustmentResult>(ServerJsonOptions))!;
+        retried.DraftAlreadyExisted.Should().BeTrue();
+        retried.Draft.JournalEntryId.Should().Be(draft.JournalEntryId);
+        journals.SaveCount.Should().Be(1, "a retried request must not create a second correcting journal");
+        (await repository.GetByIdAsync(TestReconciliationQueueScope, feeBreak.BreakId))!.EvidenceLinks!
+            .Count(link => link.StartsWith(ReconciliationBreakAdjustmentService.JournalLinkScheme, StringComparison.Ordinal))
+            .Should().Be(1);
+
+        // A body naming another break is refused before anything is written.
+        var mismatched = await client.PostAsJsonAsync(
+            AdjustingJournalRoute(feeBreak.BreakId), request with { BreakId = "some-other-break" }, ServerJsonOptions);
+        mismatched.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Another tenant's break with a ledger book is invisible to this operator: no journal is prepared.
+        var foreignScope = new ReconciliationBreakQueueScope("tenant-other", "tenant-other");
+        var foreign = BuildBreakQueueItem("adjusting-route-foreign", AdjustmentLedgerBookId) with
+        {
+            FundProfileId = "fund-other",
+            TenantId = "tenant-other",
+            CompanyId = "tenant-other"
+        };
+        (await repository.CreateIfMissingAsync(foreignScope, foreign)).Should().BeTrue();
+        var crossTenant = await client.PostAsJsonAsync(
+            AdjustingJournalRoute(foreign.BreakId), AdjustmentRequest(foreign), ServerJsonOptions);
+        crossTenant.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        journals.SaveCount.Should().Be(1, "neither the mismatched nor the cross-tenant request prepared a journal");
+        (await repository.GetByIdAsync(foreignScope, foreign.BreakId))!.EvidenceLinks
+            .Should().BeNullOrEmpty("the foreign break gained no journal link");
+    }
+
+    private static async Task<ReconciliationBreakQueueItem> SeedInvestigatingBreakAsync(
+        IReconciliationBreakQueueRepository repository,
+        string breakId,
+        bool withLedgerBook)
+    {
+        var seeded = BuildBreakQueueItem(breakId, withLedgerBook ? AdjustmentLedgerBookId : null) with
+        {
+            FundProfileId = "fund-alpha",
+            AssignedTo = "controller-a"
+        };
+        (await repository.CreateIfMissingAsync(TestReconciliationQueueScope, seeded)).Should().BeTrue();
+        var current = (await repository.GetByIdAsync(TestReconciliationQueueScope, breakId))!;
+        var investigating = await repository.ApplyCaseworkCommandAsync(TestReconciliationQueueScope, new ReconciliationCaseworkCommand(
+            breakId, ReconciliationCaseworkAction.TransitionStatus, "controller-a", $"{breakId}:investigate", $"{breakId}:investigate",
+            "unit-test", current.Version, Reason: "Investigating the June cash variance.",
+            Status: ReconciliationCaseLifecycleState.Investigating));
+        investigating.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success, investigating.Error);
+        return investigating.Item!;
+    }
+
+    private static PrepareReconciliationBreakAdjustmentRequest AdjustmentRequest(ReconciliationBreakQueueItem item)
+        => new(
+            item.BreakId,
+            item.Version,
+            new DateOnly(2026, 6, 30),
+            "2026-06",
+            "usd",
+            "Expenses/Bank Fees",
+            "Assets/Cash",
+            "Unbooked bank fee found on the June statement.");
+
+    private static ReconciliationBulkCaseworkRequest BulkResolveRequest(string operationId, IReadOnlyList<string> breakIds)
+        => BulkRequest(operationId, ReconciliationCaseworkAction.Resolve, breakIds, dryRun: true) with
+        {
+            Reason = "June variances explained.",
+            Note = "June variances explained.",
+            RootCauseCode = "LedgerClassification",
+            ResolutionCode = "LedgerAdjusted",
+            EvidenceLinks = ["journal:je-2026-06-30-fee"]
+        };
+
+    private static ReconciliationCaseworkCommand SignOffCommand(ReconciliationBreakQueueItem item, string commandId)
+        => new(
+            item.BreakId,
+            ReconciliationCaseworkAction.SignOff,
+            Actor: "browser-spoof",
+            CommandId: commandId,
+            CorrelationId: commandId,
+            Source: "browser-workstation",
+            ExpectedVersion: item.Version,
+            Note: "June bank-fee correction reviewed.");
+
+    private static string SignOffRoute(string breakId)
+        => UiApiRoutes.ReconciliationBreakSignOff.Replace("{breakId}", Uri.EscapeDataString(breakId));
+
+    private static string AdjustingJournalRoute(string breakId)
+        => UiApiRoutes.ReconciliationBreakAdjustingJournal.Replace("{breakId}", Uri.EscapeDataString(breakId));
+
+    /// <summary>
+    /// Stands in for the manual journal workbench at its storage boundary: it keeps prepared drafts
+    /// so a test can move a journal through Submitted, Approved and Posted.
+    /// </summary>
+    private sealed class AdjustmentJournalFixture
+    {
+        private readonly Dictionary<Guid, ManualJournalEntryDraftDto> _drafts = [];
+
+        public int SaveCount { get; private set; }
+
+        public void Register(IServiceCollection services)
+        {
+            var store = Substitute.For<IManualJournalEntryDraftStore>();
+            store.GetAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>(), Arg.Any<string?>(), Arg.Any<string?>())
+                .Returns(call => _drafts.GetValueOrDefault(call.ArgAt<Guid>(1)));
+            services.AddSingleton(sp => new ReconciliationBreakAdjustmentService(
+                sp.GetRequiredService<IReconciliationBreakQueueRepository>(), store, SaveAsync));
+        }
+
+        public void SetStatus(Guid journalEntryId, ManualJournalEntryStatusDto status)
+            => _drafts[journalEntryId] = _drafts[journalEntryId] with { Status = status };
+
+        private Task<ManualJournalEntryDraftDto> SaveAsync(SaveManualJournalEntryDraftRequest request, CancellationToken _)
+        {
+            SaveCount++;
+            var draft = request.Draft with { Version = 1 };
+            _drafts[draft.JournalEntryId] = draft;
+            return Task.FromResult(draft);
+        }
+    }
+}

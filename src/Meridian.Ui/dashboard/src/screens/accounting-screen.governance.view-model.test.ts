@@ -784,7 +784,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
       id: "rule-trade-buy",
       title: "Trade buy posting",
       eventLabel: "TradeExecuted",
-      effectiveLabel: "2026-01-01 -> 2026-12-31",
+      effectiveLabel: "2026-01-01 → 2026-12-31",
       priorityLabel: "Priority 10",
       promotionLabel: "Approved by cfo",
       statusLabel: "Generated postings"
@@ -851,9 +851,9 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     expect(result.current.chartAccountEditor.statusText).toBe("Saved chart account Expenses:Management Fees.");
     expect(result.current.selectedRule?.conditionRows.join("\n")).toContain("group-trade-source: Any (required)");
     expect(result.current.selectedRule?.conditionRows.join("\n")).toContain("event.source Equals Broker");
-    expect(result.current.selectedRule?.formulaRows.join("\n")).toContain("formula-source: SourceAmount $250,000 USD");
+    expect(result.current.selectedRule?.formulaRows.join("\n")).toContain("formula-source: SourceAmount 250,000.00 USD");
     expect(result.current.selectedRule?.allocationRows.join("\n")).toContain("alloc-strategy: StrategyWeight weight 1 via formula-source");
-    expect(result.current.selectedRule?.generatedPostingRows.join("\n")).toContain("Debit 1200.Investments $250,000 USD via formula-source");
+    expect(result.current.selectedRule?.generatedPostingRows.join("\n")).toContain("Debit 1200.Investments 250,000.00 USD via formula-source");
     expect(result.current.selectedRule?.versionRows.join("\n")).toContain("v3 by controller on 2026-06-15");
     expect(result.current.metricRows).toEqual(expect.arrayContaining([
       expect.objectContaining({
@@ -901,7 +901,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
       expect.objectContaining({
         id: "worker-plan-historical-book-primary",
         kindLabel: "Historical journal backfill",
-        countLabel: "275 source records -> 275 migrated records",
+        countLabel: "275 source records → 275 migrated records",
         evidenceLabel: "1 evidence reference",
         tone: "success"
       })
@@ -918,7 +918,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
         severityLabel: "Warning",
         areaLabel: "Ledger Books, Posting Rules, Journal Lifecycle, Close Reporting",
         blockingIssueLabel: "workflow.evidence.missing, journal.lifecycle.missing",
-        issueDetailLabel: "workflow.evidence.missing: Ledger-book workflow evidence is missing for the selected book. -> Retain selected-book workflow evidence before production rollout.",
+        issueDetailLabel: "workflow.evidence.missing: Ledger-book workflow evidence is missing for the selected book. → Retain selected-book workflow evidence before production rollout.",
         routeLabel: "/accounting/configure, /accounting/journal-entries",
         tone: "warning"
       }),
@@ -1498,12 +1498,12 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     await waitFor(() => expect(result.current.dryRunPreview).not.toBeNull());
     expect(result.current.dryRunPreview).toMatchObject({
       title: "TradeExecuted dry run",
-      balanceLabel: "Balanced $250,000 USD",
+      balanceLabel: "Balanced 250,000.00 USD",
       selectedRuleLabel: "Selected rule rule-trade-buy"
     });
     expect(result.current.dryRunPreview?.matchRows.join("\n")).toContain("Trade buy posting matched at priority 10");
-    expect(result.current.dryRunPreview?.generatedLineRows.join("\n")).toContain("Debit 1200.Investments $250,000 USD");
-    expect(result.current.dryRunPreview?.generatedPostingRows.join("\n")).toContain("Credit 1000.Cash $250,000 USD via formula-source");
+    expect(result.current.dryRunPreview?.generatedLineRows.join("\n")).toContain("Debit 1200.Investments 250,000.00 USD");
+    expect(result.current.dryRunPreview?.generatedPostingRows.join("\n")).toContain("Credit 1000.Cash 250,000.00 USD via formula-source");
 
     await act(async () => {
       await result.current.applyDryRunEventPredicate();
@@ -1695,7 +1695,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
       })
     }));
     expect(result.current.applyFormulaStatusText).toBe("Applied formula amount to rule-trade-buy.");
-    expect(result.current.selectedRule?.formulaRows.join("\n")).toContain("formula-source: SourceAmount $250,000 USD - Formula amount retained from dry-run 2026-01-01.");
+    expect(result.current.selectedRule?.formulaRows.join("\n")).toContain("formula-source: SourceAmount 250,000.00 USD - Formula amount retained from dry-run 2026-01-01.");
 
     await act(async () => {
       await result.current.applyDryRunAllocationTargets();
@@ -1935,8 +1935,15 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
       })
     ]));
 
+    // Notes are the approver's own and required: an empty note is refused before any request.
     await act(async () => {
-      await result.current.approveRulePromotion();
+      await result.current.approveRulePromotion("   ");
+    });
+    expect(services.approveRulePromotion).not.toHaveBeenCalled();
+    expect(result.current.approveRulePromotionStatusText).toBe("Write approval notes; they are retained with the promotion.");
+
+    await act(async () => {
+      await result.current.approveRulePromotion("  Regression suite reviewed against the v2 schedule.  ");
     });
 
     expect(services.approveRulePromotion).toHaveBeenCalledWith(expect.objectContaining({
@@ -1944,12 +1951,18 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
       ledgerBookId: "book-primary",
       ruleId: "rule-interest",
       ruleVersion: "v2",
-      actor: "browser-accounting-operator",
       evidenceLinks: ["browser://accounting/rules-studio/promotion-review/rule-interest/v2"],
-      requestedBy: "browser-accounting-operator",
-      notes: "Approved Interest accrual v2 from Accounting Rules Studio."
+      notes: "Regression suite reviewed against the v2 schedule."
     }));
+    // The requester is the server's; the browser no longer sends one.
+    expect(services.approveRulePromotion).toHaveBeenCalledWith(expect.not.objectContaining({ requestedBy: expect.anything() }));
     expect(result.current.approveRulePromotionStatusText).toBe("Approved promotion for Interest accrual.");
+    expect(result.current.approveRulePromotionReceipt).toMatchObject({
+      ruleId: "rule-interest",
+      approvalId: "approval-rule-interest",
+      approvedBy: "browser-accounting-operator",
+      approvedAtUtc: "2026-06-15T11:00:00Z"
+    });
 
     const approvedServices: AccountingConfigurationServices = {
       ...services,
@@ -1976,7 +1989,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     expect(approved.result.current.activateDisabledReason).toBe("Save regression test cases for 1 promotion-gated posting rule before activation.");
 
     await act(async () => {
-      await approved.result.current.approveRulePromotion();
+      await approved.result.current.approveRulePromotion("Reviewed.");
     });
 
     expect(approvedServices.approveRulePromotion).not.toHaveBeenCalled();
@@ -2032,7 +2045,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     await act(async () => {
       await noRules.result.current.duplicateSelectedRule();
       await noRules.result.current.archiveSelectedRule();
-      await noRules.result.current.approveRulePromotion();
+      await noRules.result.current.approveRulePromotion("Reviewed.");
     });
 
     expect(noRuleServices.upsertRule).not.toHaveBeenCalled();
@@ -2187,7 +2200,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     expect(result.current.createLedgerBookStatusText).toBe("Created Alpha Fund primary book.");
     expect(result.current.setupReadinessRows[1]).toEqual(expect.objectContaining({
       id: "activation-readiness",
-      value: "Unavailable",
+      value: "Not available",
       tone: "danger",
       detail: "Production readiness could not be verified. Refresh the assessment before activation."
     }));
@@ -2198,6 +2211,84 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
       await result.current.activate();
     });
     expect(services.activate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a dry run with no rule or book currency instead of assuming USD, and uses the book currency when present", async () => {
+    const baseWorkspace: AccountingConfigurationWorkspace = {
+      fundProfileId: "fund-alpha",
+      ledgerBookId: "book-eur",
+      status: "Draft",
+      configurationVersion: "v1",
+      updatedAtUtc: "2026-06-30T12:00:00Z",
+      ledgerBooks: [],
+      chartOfAccounts: [],
+      journalTemplates: [],
+      postingRules: [{
+        ruleId: "rule-no-currency",
+        displayName: "Rule without currency",
+        sourceEventType: "InterestAccrual",
+        templateId: "template-interest",
+        ruleVersion: "v1",
+        isArchived: false,
+        priority: 10
+      }],
+      validationIssues: [],
+      auditTrail: [],
+      ruleTestCases: []
+    };
+    const eurBook = {
+      ledgerBookId: "book-eur",
+      fundProfileId: "fund-alpha",
+      fundStructureNodeId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      fundStructureNodeKind: "Fund",
+      displayName: "Alpha EUR book",
+      baseCurrency: "EUR",
+      createdAt: "2026-06-30T12:00:00Z",
+      updatedAt: "2026-06-30T12:00:00Z",
+      accountingBasis: "Primary" as const,
+      accountingPolicyId: "legacy-v1",
+      accountingPolicyVersion: "legacy-v1"
+    };
+    const makeServices = (workspace: AccountingConfigurationWorkspace): AccountingConfigurationServices => ({
+      getConfiguration: vi.fn().mockResolvedValue(workspace),
+      assessProductionReadiness: vi.fn().mockResolvedValue(null),
+      listMigrationRunArtifacts: vi.fn().mockResolvedValue({ fundProfileId: "fund-alpha", ledgerBookId: "book-eur", artifacts: [] }),
+      listMigrationWorkerPlans: vi.fn().mockResolvedValue({ fundProfileId: "fund-alpha", ledgerBookId: "book-eur", kind: null, plans: [] }),
+      listExternalGlMappingProfiles: vi.fn().mockResolvedValue([]),
+      upsertExternalGlMappingProfile: vi.fn(),
+      getProductionCertificationProfile: vi.fn(),
+      upsertProductionCertificationProfile: vi.fn(),
+      getTenantAdministrationProfile: vi.fn(),
+      upsertTenantAdministrationProfile: vi.fn(),
+      createLedgerBook: vi.fn(),
+      previewTemplate: vi.fn(),
+      upsertChartNode: vi.fn(),
+      upsertRule: vi.fn(),
+      dryRunRule: vi.fn().mockRejectedValue(new Error("dry run reached the server")),
+      buildJournalCandidate: vi.fn(),
+      runRuleTests: vi.fn(),
+      saveRuleTestCase: vi.fn(),
+      approveRulePromotion: vi.fn(),
+      activate: vi.fn()
+    });
+
+    const missing = makeServices(baseWorkspace);
+    const unresolved = renderHook(() => useAccountingConfigurationViewModel(missing));
+    await waitFor(() => expect(missing.getConfiguration).toHaveBeenCalled());
+    await waitFor(() => expect(unresolved.result.current.rules.length).toBe(1));
+    await act(async () => {
+      await unresolved.result.current.dryRunSelectedRule();
+    });
+    expect(missing.dryRunRule).not.toHaveBeenCalled();
+    expect(unresolved.result.current.dryRunStatusText).toContain("No currency is available for this dry run");
+
+    const withBook = makeServices({ ...baseWorkspace, ledgerBooks: [eurBook] });
+    const resolved = renderHook(() => useAccountingConfigurationViewModel(withBook));
+    await waitFor(() => expect(resolved.result.current.rules.length).toBe(1));
+    await act(async () => {
+      await resolved.result.current.dryRunSelectedRule();
+    });
+    expect(withBook.dryRunRule).toHaveBeenCalledWith(expect.objectContaining({ currency: "EUR" }));
   });
 
 });

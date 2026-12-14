@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -74,13 +75,17 @@ describe("app shell view model", () => {
     }
   });
 
-  it("holds the environment badge at full width while the rest of the session card gives way", () => {
+  it("holds the environment badge at full width while the rest of the trust pill gives way", () => {
     const shellStyles = readFileSync(resolve(process.cwd(), "src/styles/app-shell.css"), "utf8");
     const badgeRule =
-      shellStyles.match(/\.workstation-session-card\s*>\s*:first-child\s*\{(?<rule>[\s\S]*?)\}/)?.groups?.rule ?? "";
+      shellStyles.match(/\.workstation-trust-summary\s+\.workstation-trust-environment\s*\{(?<rule>[\s\S]*?)\}/)?.groups?.rule ?? "";
+    const valueRule =
+      shellStyles.match(/\.workstation-trust-summary\s+\.workstation-trust-value\s*\{(?<rule>[\s\S]*?)\}/)?.groups?.rule ?? "";
 
-    // PAPER vs LIVE is the one thing in this card an operator cannot afford to lose.
+    // PAPER vs LIVE is the one thing in the masthead an operator cannot afford to lose: it
+    // leads the trust pill and never shrinks, while provenance/provider text ellipsizes.
     expect(badgeRule).toContain("flex: none");
+    expect(valueRule).toContain("text-overflow: ellipsis");
   });
 
   it("keeps route-owned continuity builders outside shell internals", () => {
@@ -151,7 +156,7 @@ describe("app shell view model", () => {
     expect(trustStripSource).toContain("function buildProviderTrustStripItem");
     expect(trustStripSource).toContain("function formatCount");
     expect(trustStripSource).toContain("__APP_VERSION__");
-    expect(trustStripSource).toContain("Provider posture has not loaded yet.");
+    expect(trustStripSource).toContain("Provider health has not loaded yet.");
     expect(commandPaletteSource).toContain("export function buildCommandPaletteTriggerState");
     expect(commandPaletteSource).toContain("export function resolveAppShellCommandPaletteShortcut");
     expect(commandPaletteSource).toContain("export function isAppShellEditableShortcutTarget");
@@ -253,7 +258,7 @@ describe("app shell view model", () => {
     expect(source).not.toContain("function titleCase");
     expect(source).not.toContain("function formatCount");
     expect(source).not.toContain("__APP_VERSION__");
-    expect(source).not.toContain("Provider posture has not loaded yet.");
+    expect(source).not.toContain("Provider health has not loaded yet.");
     expect(source).not.toContain("export function buildCommandPaletteTriggerState");
     expect(source).not.toContain("export function resolveAppShellCommandPaletteShortcut");
     expect(source).not.toContain("export function isAppShellEditableShortcutTarget");
@@ -299,12 +304,12 @@ describe("app shell view model", () => {
     });
 
     expect(state.routeFocus).toMatchObject({
-      announcement: "Daily Control Tower loaded.",
-      documentTitle: "Daily Control Tower - Meridian",
+      announcement: "Today loaded.",
+      documentTitle: "Today - Meridian",
       fallbackElementId: "workbench-content"
     });
     expect(state.location).toEqual({ kind: "home" });
-    expect(state.workflowContinuity.contextValue).toBe("Daily Control Tower / Today");
+    expect(state.workflowContinuity.contextValue).toBe("Today");
     expect(state.workflowContinuity.title).toBe("Daily Control Tower");
     expect(state.workflowContinuity.steps.map((step) => step.label)).toEqual([
       "Today",
@@ -330,7 +335,7 @@ describe("app shell view model", () => {
     expect(state.activeWorkspace.label).toBe("Trading");
     expect(state.canRenderRoutes).toBe(false);
     expect(state.workflowContinuity).toMatchObject({
-      operatorFocusSummary: "Loading cross-workspace operator posture.",
+      operatorFocusSummary: "Loading status across workspaces.",
       operatorFocusEmptyText: "Ranked focus actions will appear after workspace data loads.",
       operatorFocusItems: [],
       evidenceTimelineSummary: "Loading cross-workspace evidence timeline.",
@@ -342,7 +347,7 @@ describe("app shell view model", () => {
     });
     expect(state.workflowContinuity.disclosure).toMatchObject({
       label: "Supporting workflow evidence",
-      summary: "Supporting context is collapsed while the workstation recovers. Expand sections for diagnostics and handoffs."
+      summary: "Supporting context is collapsed while the workstation recovers. Expand sections for diagnostics and next steps."
     });
     expect(state.workflowContinuity.disclosure.panels.map((panel) => [panel.id, panel.defaultExpanded])).toEqual([
       ["linked-context", false],
@@ -379,8 +384,8 @@ describe("app shell view model", () => {
     });
     expect(state.routeFocus).toMatchObject({
       routeKey: "/trading",
-      announcement: "Trading Workstation loaded.",
-      documentTitle: "Trading Workstation - Meridian",
+      announcement: "Trading loaded.",
+      documentTitle: "Trading - Meridian",
       targetElementId: null,
       fallbackElementId: "workbench-content"
     });
@@ -430,7 +435,7 @@ describe("app shell view model", () => {
     });
 
     expect(state.trustStrip).toMatchObject({
-      ariaLabel: "Workstation build, environment, provenance, and provider posture",
+      ariaLabel: "Workstation build, environment, provenance, and provider health",
       items: [
         {
           id: "build",
@@ -441,14 +446,16 @@ describe("app shell view model", () => {
         {
           id: "mode",
           label: "Environment",
-          value: "Paper",
-          tone: "ready"
+          value: "Demo",
+          tone: "review"
         },
         {
           id: "source",
           label: "Provenance",
           value: "SEEDED",
-          tone: "review",
+          // Declared demo data on a Paper session is named by the environment badge; it is not
+          // also raised as a warning.
+          tone: "ready",
           detail: "Seeded demo data. This is seeded demo data shipped without live credentials. It is not real market or account data.",
           href: "/data/providers",
           actionLabel: "Connect live source"
@@ -460,13 +467,13 @@ describe("app shell view model", () => {
           tone: "review",
           detail: "1 provider warning; review provider trust before relying on fresh data.",
           href: "/data/providers",
-          actionLabel: "Open provider posture"
+          actionLabel: "Open provider health"
         }
       ]
     });
   });
 
-  it("keeps environment, provenance, and provider operator state independent", () => {
+  it("keeps non-real provenance fail-closed while preserving provider operator state", () => {
     const liveSimulatedState = buildAppShellViewState({
       pathname: "/data/providers",
       operatingContextSymbol: "MSFT",
@@ -497,21 +504,25 @@ describe("app shell view model", () => {
       }
     });
 
+    // LIVE is identity, announced by the alarm-red badge, not a warning on its own...
     expect(liveSimulatedState.trustStrip.items.find((item) => item.id === "mode")).toMatchObject({
-      value: "Live",
+      value: "Demo",
       tone: "review",
-      href: "/trading/readiness"
+      href: null
     });
+    // ...but simulated data inside a LIVE session is the one provenance state that blocks.
     expect(liveSimulatedState.trustStrip.items.find((item) => item.id === "source")).toMatchObject({
       value: "SIMULATED",
-      tone: "review",
+      tone: "blocked",
+      detail: expect.stringContaining("Simulated data in a LIVE session."),
       href: "/data/providers"
     });
+    expect(liveSimulatedState.trustStrip.environment).toEqual({ label: "LIVE", variant: "live", dataLabel: "SIMULATED" });
     expect(liveSimulatedState.trustStrip.items.find((item) => item.id === "providers")).toMatchObject({
       value: "1 blocked",
       tone: "blocked",
       href: "/data/providers",
-      actionLabel: "Open provider posture"
+      actionLabel: "Open provider health"
     });
     expect(liveSimulatedState.workflowContinuity.operatorFocusItems).toContainEqual(
       expect.objectContaining({
@@ -543,7 +554,7 @@ describe("app shell view model", () => {
 
     expect(researchRealState.trustStrip.items.find((item) => item.id === "mode")).toMatchObject({
       value: "Demo",
-      detail: "Session Ops is operating in research mode, shown as Demo."
+      detail: "The Ops session is operating in research mode, shown as Demo."
     });
     expect(researchRealState.trustStrip.items.find((item) => item.id === "source")).toMatchObject({
       value: "REAL",
@@ -624,7 +635,7 @@ describe("app shell view model", () => {
 
     expect(state.trustStrip.items.find((item) => item.id === "mode")).toMatchObject({
       value: "Live",
-      tone: "review",
+      tone: "ready",
       href: "/trading/readiness",
       actionLabel: "Review readiness"
     });
@@ -655,8 +666,8 @@ describe("app shell view model", () => {
 
     expect(state.routeFocus).toEqual({
       routeKey: "/settings#alpaca-provider-setup",
-      announcement: "Settings Workstation loaded. Jumping to alpaca provider setup.",
-      documentTitle: "Settings Workstation - Meridian",
+      announcement: "Settings loaded. Jumping to alpaca provider setup.",
+      documentTitle: "Settings - Meridian",
       targetElementId: "alpaca-provider-setup",
       fallbackElementId: "workbench-content"
     });
@@ -674,15 +685,15 @@ describe("app shell view model", () => {
 
     expect(state.routeFocus).toMatchObject({
       routeKey: "/data/quotes?symbol=AAPL",
-      announcement: "Data Workstation loaded.",
-      documentTitle: "Data Workstation - Meridian",
+      announcement: "Market Data, Data loaded.",
+      documentTitle: "Market Data - Data - Meridian",
       targetElementId: null,
       fallbackElementId: "workbench-content"
     });
     expect(state.workflowContinuity).toMatchObject({
       title: "Market Data To Paper",
       primaryOperatorFlowLabel: "Primary operator workflow",
-      primaryOperatorFlowSummary: "Import -> Validate -> Reconcile -> Investigate -> Approve -> Report",
+      primaryOperatorFlowSummary: "Import → Validate → Reconcile → Investigate → Approve → Report",
       contextLabel: "Operating context",
       contextValue: "Data / AAPL",
       routeLabel: "/data/quotes?symbol=AAPL",
@@ -922,13 +933,13 @@ describe("app shell view model", () => {
     });
 
     expect(state.workflowContinuity.operatorFocusItems.find((item) => item.label === "Brokerage sync failed")).toMatchObject({
-      route: "/settings?fundAccountId=fund-1&provider=Alpaca#alpaca-provider-setup"
+      route: "/settings?fundAccountId=fund-1&recordScope=1#alpaca-provider-setup"
     });
     expect(state.workflowContinuity.operatorFocusCommandItems.find((item) => item.label === "Replay audit")).toMatchObject({
       route: "/trading/readiness?symbol=MSFT&fundAccountId=fund-1&runId=run-9&provider=Alpaca&from=2026-05-01&to=2026-05-15"
     });
     expect(state.workflowContinuity.decisionBrief).toMatchObject({
-      actionHref: "/settings?fundAccountId=fund-1&provider=Alpaca#alpaca-provider-setup"
+      actionHref: "/settings?fundAccountId=fund-1&recordScope=1#alpaca-provider-setup"
     });
     expect(state.workflowContinuity.linkedContextItems.find((item) => item.label === "Trading cockpit")).toMatchObject({
       route: "/trading?symbol=MSFT&fundAccountId=fund-1&runId=run-9&provider=Alpaca&from=2026-05-01&to=2026-05-15"
@@ -940,7 +951,7 @@ describe("app shell view model", () => {
       route: "/reporting/evidence?symbol=MSFT&fundAccountId=fund-1&runId=run-9&provider=Alpaca&from=2026-05-01&to=2026-05-15"
     });
     expect(state.workflowContinuity.evidenceTimelineItems[0]).toMatchObject({
-      route: "/settings?fundAccountId=fund-1&provider=Alpaca#alpaca-provider-setup"
+      route: "/settings?fundAccountId=fund-1&recordScope=1#alpaca-provider-setup"
     });
   });
 
@@ -1075,7 +1086,7 @@ describe("app shell view model", () => {
       reason: "Open quote, tape, depth, and history evidence for MSFT.",
       statusLabel: "5 pending",
       statusTone: "pending",
-      evidenceLabel: null,
+      evidenceLabel: "No evidence linked to this context",
       actionLabel: "Open Quote evidence",
       actionHref: "/data/quotes?symbol=MSFT",
       actionAriaLabel: "Open Quote evidence from active subject; Data status Waiting."
@@ -1146,15 +1157,16 @@ describe("app shell view model", () => {
     expect(state.workflowContinuity.nextActionLabel).toBe("Next: Resolve Exceptions");
     expect(state.workflowContinuity.summary).toContain("5 steps need operator attention.");
     expect(state.workflowContinuity.steps.map((step) => [step.id, step.statusLabel, step.statusTone])).toEqual([
-      ["receive-activity", "2 breaks", "review"],
-      ["match-records", "Current / 2 breaks", "review"],
-      ["resolve-exceptions", "Next / 2 breaks", "review"],
-      ["approve-results", "2 breaks", "review"],
-      ["produce-evidence", "1 recipients", "ready"],
+      // Counted once from the break queue (A3), not the larger of the queue and a run summary's tally.
+      ["receive-activity", "1 open break", "review"],
+      ["match-records", "Current / 1 open break", "review"],
+      ["resolve-exceptions", "Next / 1 open break", "review"],
+      ["approve-results", "1 open break", "review"],
+      ["produce-evidence", "1 recipient", "ready"],
       ["close-support", "Review", "review"]
     ]);
     expect(state.workflowContinuity.steps.find((step) => step.id === "match-records")?.ariaLabel)
-      .toBe("Match Records, current workflow step, 2 breaks");
+      .toBe("Match Records, current workflow step, 1 open break");
   });
 
   it("uses source-backed financial operations summary for accounting closeout steps", () => {
@@ -1211,7 +1223,7 @@ describe("app shell view model", () => {
     expect(state.workflowContinuity.steps.map((step) => [step.id, step.statusLabel, step.statusTone])).toEqual([
       ["receive-activity", "Complete", "ready"],
       ["match-records", "Current / Complete", "ready"],
-      ["resolve-exceptions", "Next / 1 breaks", "review"],
+      ["resolve-exceptions", "Next / 1 break", "review"],
       ["approve-results", "Waiting", "pending"],
       ["produce-evidence", "Waiting", "pending"],
       ["close-support", "Waiting", "pending"]
@@ -1288,7 +1300,7 @@ describe("app shell view model", () => {
       ["close-support", "Current / Close blocked", "review"]
     ]);
     expect(state.workflowContinuity.steps.find((step) => step.id === "close-support")?.href)
-      .toBe("/accounting/operations-continuity?fundAccountId=53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
+      .toBe("/accounting/close?fundAccountId=53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
   });
 
   it("surfaces reviewed automation guardrails from the financial operations summary", () => {
@@ -1468,7 +1480,7 @@ describe("app shell view model", () => {
       item.actionLabel,
       item.tone
     ])).toEqual([
-      ["Brokerage sync failed", "/settings#alpaca-provider-setup", "Settings", "Fix provider setup", "blocked"],
+      ["Brokerage sync failed", "/settings?fundAccountId=fund-1&recordScope=1#alpaca-provider-setup", "Settings", "Fix provider setup", "blocked"],
       ["Replay audit", "/trading/readiness", "Trading", "Open readiness", "blocked"],
       ["Report pack approval waiting", "/reporting/report-packs", "Reporting", "Open report packs", "review"]
     ]);
@@ -1488,9 +1500,9 @@ describe("app shell view model", () => {
       reason: "Account sync failed after the last provider heartbeat.",
       statusLabel: "Blocked",
       statusTone: "blocked",
-      evidenceLabel: "Latest evidence: Reporting 2026-05-14 21:00 UTC",
+      evidenceLabel: "Linked evidence: Settings 2026-05-14 20:00 UTC",
       actionLabel: "Fix provider setup",
-      actionHref: "/settings#alpaca-provider-setup",
+      actionHref: "/settings?fundAccountId=fund-1&recordScope=1#alpaca-provider-setup",
       actionAriaLabel: "Settings: Brokerage sync failed. Account sync failed after the last provider heartbeat. Fix provider setup."
     });
     expect(state.workflowContinuity.evidenceTimelineSummary)
@@ -1503,7 +1515,7 @@ describe("app shell view model", () => {
       item.tone
     ])).toEqual([
       ["Report pack approval waiting", "Reporting", "2026-05-14 21:00 UTC", "/reporting/report-packs", "review"],
-      ["Brokerage sync failed", "Settings", "2026-05-14 20:00 UTC", "/settings#alpaca-provider-setup", "blocked"]
+      ["Brokerage sync failed", "Settings", "2026-05-14 20:00 UTC", "/settings?fundAccountId=fund-1&recordScope=1#alpaca-provider-setup", "blocked"]
     ]);
     expect(state.workflowContinuity.evidenceTimelineItems[0].ariaLabel)
       .toBe("Reporting: Report pack approval waiting. Monthly board pack still needs an operator sign-off. Audit: audit-2. 2026-05-14 21:00 UTC. Open evidence.");
@@ -1740,5 +1752,15 @@ describe("app shell view model", () => {
       active: true,
       ariaLabel: "Open Alpaca paper provider setup"
     });
+  });
+});
+
+
+describe("Today alias", () => {
+  it("uses the same home attention model as the root", () => {
+    const state = buildAppShellViewState({ pathname: "/today", loading: false, error: null, workspaceErrors: {}, payload: sessionPayload });
+    expect(state.location).toEqual({ kind: "home" });
+    expect(state.routeFocus.documentTitle).toBe("Today - Meridian");
+    expect(state.workflowContinuity.contextValue).toBe("Today");
   });
 });

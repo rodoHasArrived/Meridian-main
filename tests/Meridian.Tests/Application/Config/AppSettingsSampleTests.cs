@@ -18,8 +18,16 @@ public sealed class AppSettingsSampleTests
 
         configuration["DataSource"].Should().Be("Synthetic");
         configuration["Backfill:Providers:Robinhood:Enabled"].Should().Be("False");
-        configuration["Serilog:WriteTo:1:Args:fileSizeLimitBytes"].Should().Be("16777216");
-        configuration["Serilog:WriteTo:1:Args:rollOnFileSizeLimit"].Should().Be("True");
+        // Sinks (and their 16 MiB / 30-file bounds) are configured in code; the sample carries only
+        // the keys LoggingSetup applies, and no WriteTo block that would be reported as ignored.
+        configuration["Serilog:MinimumLevel:Default"].Should().Be("Information");
+        configuration["Serilog:JsonFile"].Should().Be("False");
+        configuration.GetSection("Serilog:WriteTo").Exists().Should().BeFalse();
+
+        var loggingOptions = Meridian.Core.Logging.LoggingOptions.FromJsonFile(samplePath);
+        loggingOptions.Warnings.Should().BeEmpty("the sample must not trigger logging-configuration warnings at startup");
+        loggingOptions.DefaultLevel.Should().Be(Serilog.Events.LogEventLevel.Information);
+        loggingOptions.JsonFile.Should().BeFalse();
     }
 
     private static string FindRepositoryRoot()

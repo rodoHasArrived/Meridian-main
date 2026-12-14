@@ -23,7 +23,7 @@ public sealed partial class PostgresDirectLendingStateStore
                    source_event_id,
                    recorded_at,
                    voided_at
-            from {Qualified("cash_transaction")}
+            from {Qualified("servicer_remittance_cash")}
             where loan_id = @loan_id
             order by settlement_date desc, recorded_at desc;
             """;
@@ -542,6 +542,9 @@ public sealed partial class PostgresDirectLendingStateStore
         {
             if (committed.LoanId != run.LoanId)
                 throw new InvalidOperationException("Reconciliation run identity belongs to another loan.");
+            if (!LoanReconciliationEvidence.SameRequest(committed, run))
+                throw new DirectLendingCommandException(new(DirectLendingErrorCode.ConcurrencyConflict,
+                    "The reconciliation identity belongs to a different tolerance command."));
             await EnqueueAssetPublicationAsync(connection, transaction, committed.LoanId, "reconciliation", committed.ReconciliationRunId, ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
             return committed;
@@ -581,14 +584,16 @@ public sealed partial class PostgresDirectLendingStateStore
                     projection_run_id,
                     requested_at,
                     completed_at,
-                    status)
+                    status,
+                    evidence_json)
                 values (
                     @reconciliation_run_id,
                     @loan_id,
                     @projection_run_id,
                     @requested_at,
                     @completed_at,
-                    @status)
+                    @status,
+                    cast(@evidence_json as jsonb))
                 on conflict (reconciliation_run_id) do update
                 set projection_run_id = excluded.projection_run_id,
                     requested_at = excluded.requested_at,
@@ -601,6 +606,7 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("requested_at", run.RequestedAt.UtcDateTime);
             insert.Parameters.AddWithValue("completed_at", (object?)run.CompletedAt?.UtcDateTime ?? DBNull.Value);
             insert.Parameters.AddWithValue("status", run.Status);
+            insert.Parameters.AddWithValue("evidence_json", LoanReconciliationEvidence.Serialize(run));
             await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
@@ -625,7 +631,8 @@ public sealed partial class PostgresDirectLendingStateStore
                     match_rule,
                     tolerance_json,
                     notes,
-                    created_at)
+                    created_at,
+                    evidence_json)
                 values (
                     @reconciliation_result_id,
                     @reconciliation_run_id,
@@ -641,7 +648,8 @@ public sealed partial class PostgresDirectLendingStateStore
                     @match_rule,
                     cast(@tolerance_json as jsonb),
                     @notes,
-                    now());
+                    @created_at,
+                    cast(@evidence_json as jsonb));
                 """;
             insert.Parameters.AddWithValue("reconciliation_result_id", result.ReconciliationResultId);
             insert.Parameters.AddWithValue("reconciliation_run_id", result.ReconciliationRunId);
@@ -657,6 +665,8 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("match_rule", (object?)result.MatchRule ?? DBNull.Value);
             insert.Parameters.AddWithValue("tolerance_json", result.ToleranceJson ?? "null");
             insert.Parameters.AddWithValue("notes", result.Notes.ToArray());
+            insert.Parameters.AddWithValue("created_at", result.CreatedAt.UtcDateTime);
+            insert.Parameters.AddWithValue("evidence_json", LoanReconciliationEvidence.Serialize(result));
             await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
@@ -715,7 +725,8 @@ public sealed partial class PostgresDirectLendingStateStore
                    projection_run_id,
                    requested_at,
                    completed_at,
-                   status
+                   status,
+                   evidence_json::text
             from {Qualified("reconciliation_run")}
             where loan_id = @loan_id
             order by requested_at desc;
@@ -726,13 +737,13 @@ public sealed partial class PostgresDirectLendingStateStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            results.Add(new ReconciliationRunDto(
+            results.Add(LoanReconciliationEvidence.Restore(new ReconciliationRunDto(
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.IsDBNull(2) ? null : reader.GetGuid(2),
                 new DateTimeOffset(reader.GetDateTime(3), TimeSpan.Zero),
                 reader.IsDBNull(4) ? null : new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero),
-                reader.GetString(5)));
+                reader.GetString(5)), reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
 
         return results;
@@ -758,7 +769,8 @@ public sealed partial class PostgresDirectLendingStateStore
                    match_rule,
                    tolerance_json::text,
                    notes,
-                   created_at
+                   created_at,
+                   evidence_json::text
             from {Qualified("reconciliation_result")}
             where reconciliation_run_id = @reconciliation_run_id
             order by created_at, reconciliation_result_id;
@@ -769,7 +781,7 @@ public sealed partial class PostgresDirectLendingStateStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            results.Add(new ReconciliationResultDto(
+            results.Add(LoanReconciliationEvidence.Restore(new ReconciliationResultDto(
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.GetGuid(2),
@@ -784,7 +796,7 @@ public sealed partial class PostgresDirectLendingStateStore
                 reader.IsDBNull(11) ? null : reader.GetString(11),
                 NormalizeJsonText(reader.IsDBNull(12) ? null : reader.GetString(12)),
                 reader.IsDBNull(13) ? [] : reader.GetFieldValue<string[]>(13),
-                new DateTimeOffset(reader.GetDateTime(14), TimeSpan.Zero)));
+                new DateTimeOffset(reader.GetDateTime(14), TimeSpan.Zero)), reader.IsDBNull(15) ? null : reader.GetString(15)));
         }
 
         return results;
@@ -854,9 +866,27 @@ public sealed partial class PostgresDirectLendingStateStore
 
     public async Task<ServicerReportBatchDto> SaveServicerBatchAsync(ServicerReportBatchDto batch, IReadOnlyList<ServicerPositionReportLineDto> positionLines, IReadOnlyList<ServicerTransactionReportLineDto> transactionLines, CancellationToken ct = default)
     {
+        if (transactionLines.Count != 0)
+            throw new InvalidOperationException("Servicer transactions require an atomic statement reservation.");
+
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
+        await InsertServicerBatchAsync(connection, transaction, batch, positionLines, [], ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return batch;
+    }
+
+    // On replay the caller looks up the original report. Its immutable lines are evidence for
+    // any servicing attempt and for later attribution reviews.
+    private async Task InsertServicerBatchAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        ServicerReportBatchDto batch,
+        IReadOnlyList<ServicerPositionReportLineDto> positionLines,
+        IReadOnlyList<ServicerTransactionReportLineDto> transactionLines,
+        CancellationToken ct)
+    {
         await using (var insert = connection.CreateCommand())
         {
             insert.Transaction = transaction;
@@ -887,12 +917,7 @@ public sealed partial class PostgresDirectLendingStateStore
                     @row_count,
                     @status,
                     @loaded_by,
-                    @notes)
-                on conflict (servicer_report_batch_id) do update
-                set row_count = excluded.row_count,
-                    status = excluded.status,
-                    loaded_by = excluded.loaded_by,
-                    notes = excluded.notes;
+                    @notes);
                 """;
             insert.Parameters.AddWithValue("servicer_report_batch_id", batch.ServicerReportBatchId);
             insert.Parameters.AddWithValue("servicer_name", batch.ServicerName);
@@ -907,22 +932,6 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("loaded_by", (object?)batch.LoadedBy ?? DBNull.Value);
             insert.Parameters.AddWithValue("notes", (object?)batch.Notes ?? DBNull.Value);
             await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-
-        await using (var deletePosition = connection.CreateCommand())
-        {
-            deletePosition.Transaction = transaction;
-            deletePosition.CommandText = $"delete from {Qualified("servicer_position_report_line")} where servicer_report_batch_id = @servicer_report_batch_id;";
-            deletePosition.Parameters.AddWithValue("servicer_report_batch_id", batch.ServicerReportBatchId);
-            await deletePosition.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-
-        await using (var deleteTxn = connection.CreateCommand())
-        {
-            deleteTxn.Transaction = transaction;
-            deleteTxn.CommandText = $"delete from {Qualified("servicer_transaction_report_line")} where servicer_report_batch_id = @servicer_report_batch_id;";
-            deleteTxn.Parameters.AddWithValue("servicer_report_batch_id", batch.ServicerReportBatchId);
-            await deleteTxn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         foreach (var line in positionLines)
@@ -984,7 +993,7 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Transaction = transaction;
             insert.CommandText =
                 $"""
-                insert into {Qualified("servicer_transaction_report_line")} (
+                insert into {Qualified("servicer_remittance_transaction_line")} (
                     servicer_transaction_line_id,
                     servicer_report_batch_id,
                     loan_id,
@@ -1039,9 +1048,6 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("raw_payload", line.RawPayloadJson);
             await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
-
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
-        return batch;
     }
 
     public async Task<ServicerReportBatchDto?> GetServicerBatchAsync(Guid batchId, CancellationToken ct = default)
@@ -1158,7 +1164,7 @@ public sealed partial class PostgresDirectLendingStateStore
                    currency,
                    external_ref,
                    raw_payload::text
-            from {Qualified("servicer_transaction_report_line")}
+            from {Qualified("servicer_remittance_transaction_line")}
             where servicer_report_batch_id = @servicer_report_batch_id
             order by effective_date, servicer_transaction_line_id;
             """;

@@ -202,16 +202,17 @@ public interface IProviderModule
 
 | Provider | Class | Location | Trades | Quotes | Depth | Transport |
 |----------|-------|----------|--------|--------|-------|-----------|
-| Alpaca | `AlpacaMarketDataClient` | `Streaming/Alpaca/` | Yes | Yes | No | WebSocket |
-| Polygon | `PolygonMarketDataClient` | `Streaming/Polygon/` | Yes | Yes | Yes | WebSocket |
-| Interactive Brokers | `IBMarketDataClient` | `Streaming/InteractiveBrokers/` | Yes | Yes | Yes | TWS/Gateway |
-| NYSE | `NYSEDataSource` | `Streaming/NYSE/` | Yes | Yes | L1/L2 | Hybrid (streaming + historical) |
+| Alpaca | `AlpacaMarketDataClient` | `Alpaca/` | Yes | Yes | No | WebSocket |
+| Polygon | `PolygonMarketDataClient` | `Polygon/` | Yes | Yes | No (BBO quotes only) | WebSocket |
+| Interactive Brokers | `IBMarketDataClient` | `InteractiveBrokers/` | Yes | Yes | Yes | TWS/Gateway |
+| NYSE | `NyseMarketDataClient` (shared streaming client, `nyse-streaming`); `NYSEDataSource` is the separate ProviderSdk compatibility source | `NYSE/` | Yes | Yes | L1/L2 | Hybrid (streaming + historical) |
 | StockSharp | _not implemented_ | _no such directory_ | — | — | — | Deferred/unwired; see `docs/reference/provider-integration-status.md` |
-| IB Simulation | `IBSimulationClient` | `Streaming/InteractiveBrokers/` | N/A | N/A | N/A | Testing only |
-| Failover | `FailoverAwareMarketDataClient` | `Streaming/Failover/` | Delegated | Delegated | Delegated | Composite wrapper |
-| NoOp | `NoOpMarketDataClient` | `Infrastructure/` | N/A | N/A | N/A | Placeholder |
+| IB Simulation | `IBSimulationClient` | `InteractiveBrokers/` | N/A | N/A | N/A | Testing only |
+| Failover | `FailoverAwareMarketDataClient` | `Failover/` | Delegated | Delegated | Delegated | Composite wrapper |
+| NoOp | `NoOpMarketDataClient` | `src/Meridian.Infrastructure/` (outside `Adapters/`) | N/A | N/A | N/A | Placeholder |
 
-All locations relative to `src/Meridian.Infrastructure/Adapters/`.
+Unless stated otherwise, locations are relative to `src/Meridian.Infrastructure/Adapters/`; there is no
+`Streaming/` subfolder. Corrected against source on 2026-12-08.
 
 ---
 
@@ -246,6 +247,10 @@ All located under `src/Meridian.Infrastructure/Adapters/`.
 | Twelve Data | `TwelveDataSymbolSearchProvider` | Yes | `/symbol_search` results with client-side asset/exchange filtering | 8/min |
 | Finnhub | `FinnhubSymbolSearchProvider` | Yes | US, International | 60/min |
 | Polygon | `PolygonSymbolSearchProvider` | Yes | US | 5/min (free) |
+| SEC EDGAR | `EdgarSymbolSearchProvider` | Yes | SEC company/ticker associations | SEC fair-access guidance (10/s; the client paces at 8/s) |
+| Robinhood | `RobinhoodSymbolSearchProvider` | Yes | Enable-gated unofficial search | Unofficial |
+| FRED | `FredSymbolSearchProvider` | N/A | Economic series discovery, credential-gated | 120/min |
+| Nasdaq Data Link | `NasdaqDataLinkSymbolSearchProvider` | N/A | Exact `DATABASE/DATASET` code search | Varies |
 | OpenFIGI | `OpenFigiSymbolResolver` | N/A | Identifier mapping, not shared symbol search | Verify provider terms |
 | StockSharp | _not implemented_ | — | — | Deferred/unwired; see `docs/reference/provider-integration-status.md` |
 
@@ -371,6 +376,33 @@ Validation failures return `ProviderDataQualityIssue` records with severity, pro
 
 Alpaca streaming now applies this validator to trade and quote messages after provider-specific JSON parsing and before forwarding to `TradeDataCollector` or `QuoteCollector`.
 
+### Alpaca historical response admission
+
+`AlpacaHistoricalDataProvider` admits historical daily bars, trades and quotes through one shared
+layer (`AlpacaHistoricalDataProvider.Admission.cs`), also used by the raw accounting-close path.
+A response that Alpaca's Market Data API declares impossible fails the whole retrieval with an
+`AlpacaHistoricalAdmissionException` whose `Rejection` names the reason; pages that loaded before
+the defect are not returned.
+
+- **Envelope:** a complete `200` answer with the required fields (`symbol`, `bars` and
+  `next_page_token` for daily bars; `trades` or `quotes` and `next_page_token` for ticks). A `206`
+  or `Content-Range` answer is refused. A `404` on the first page means no data; on a continuation
+  page it means the retrieval cannot be completed.
+- **Instrument scope:** the bars `symbol` must be the requested instrument, and every key of a
+  trades or quotes response must be a requested instrument.
+- **Required fields:** a missing timestamp, price, size or volume is refused, never read as zero.
+  Zero is kept where it is a real observation: a session with no volume, an empty quote side.
+- **Daily sessions:** a bar outside the requested window, or two different bars for one session,
+  is refused; identical repeats are kept once. Daily-bar pagination stops after 50 pages.
+- **Pagination:** an empty trades or quotes page that still carries a continuation token does not
+  end the retrieval.
+- **Trade identity:** a trade without Alpaca's identifier keeps a `retrieval-local:<n>` placeholder
+  marked `HistoricalTradeIdSource.RetrievalLocal`, so it is never taken for a transaction identity.
+- **Coverage:** `HistoricalTradesResult.Coverage` and `HistoricalQuotesResult.Coverage` report each
+  requested instrument as `Complete` or `Truncated`. Alpaca's page limit spans the whole request,
+  so a bounded retrieval may never reach some instruments; only `ProvesNoActivity` (complete and
+  empty) shows an instrument had no activity.
+
 ---
 
 ## Historical Provider Routing
@@ -421,9 +453,10 @@ architecture supports the following deterministic semantics:
 - Concurrent multi-symbol runs do not guarantee completion order. Treat per-symbol validation
   signals, execution history, and checkpoints as the evidence boundary instead of task completion
   sequence.
-- `ResumeFromCheckpoint=true` skips fully covered symbols and advances partially covered symbols to
-  the day after the recorded checkpoint. Fresh non-resume runs clear only matching-granularity
-  checkpoints, so intraday and daily lanes do not wipe each other.
+- `ResumeFromCheckpoint=true` skips only dates recorded as durably written by the same provider and
+  feed, and fetches every uncovered part of the requested range (before, inside and after the
+  recorded coverage). Date-only checkpoints are not used to skip. Fresh non-resume runs clear only
+  matching-granularity checkpoints and coverage, so intraday and daily lanes do not wipe each other.
 - `PriorityBackfillQueue` orders jobs by `Critical`, `High`, `Normal`, `Low`, then `Deferred`, and
   keeps dependency-blocked jobs paused until all dependencies complete.
 
@@ -595,6 +628,26 @@ Catalog-managed providers resolve one complete credential-store record; missing 
 failures do not fall through to configured values or the legacy resolver. Only unmanaged provider
 types use that legacy resolver. A scoped runtime requires a catalog-managed provider and never
 falls back to provider-wide, config, or environment credentials when its scoped record is missing.
+
+Provider construction is synchronous, so the resolver reads ahead instead of blocking. An
+asynchronous caller awaits `IProviderCredentialResolver.PrepareAsync`, which reads the selected
+vault records under one ownership lease, and then constructs providers inside
+`IPreparedProviderCredentials.Activate()`. `ProviderFactory.CreateAndRegisterAllAsync`,
+`InitializeProvidersAsync`, `ProviderRegistry.CreateStreamingClientAsync`, and the collector and
+backfill mode runners follow this order, as do `BackfillCoordinator`'s asynchronous operations and
+the routing engine's streaming resolver. A record that fails to read fails only its own provider,
+at construction.
+
+The web host calls `WarmProvidersAsync` once `StartAsync` has completed. It builds the registry and
+the lazily constructed capability objects behind it (brokerage gateways, options chains, corporate
+actions) inside one prepared scope, so their first use reads nothing. A capability that cannot be
+constructed then is logged and fails where it is used, as before.
+
+A prepared read ends with its scope. Work started inside the scope that outlives it (a timer, a
+background task) reads the vault itself. A synchronous resolution outside any prepared scope still
+performs one blocking read on the thread pool: anything resolved while the host is starting, the
+synchronous `ProviderRegistry.CreateStreamingClient`, and `BackfillCoordinator`'s synchronous
+`DescribeProviders` and `ValidateRequest` when the registry holds no backfill providers.
 The credential store owns any permitted provider-wide environment fallback policy. Browser and WPF
 credential flows must not write process, user, or machine environment variables.
 
@@ -704,9 +757,24 @@ UI-side health monitoring service:
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/provider-routing/connections` | GET | Configured provider-routing connections with safe credential references and production-ready state |
+| `/api/provider-routing/connection-capabilities` | GET | For each owned connection, every capability it offers or is bound to, why it is taken to offer it, and whether configuration would let the router use it. Configuration only; no institution is contacted |
+| `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Configuration only; no institution is contacted |
+| `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
 | `/api/provider-routing/bindings` | GET | Capability bindings used by the routing engine |
 | `/api/provider-routing/trust-snapshots` | GET | Trust-score snapshots for configured routing connections |
 | `/api/provider-routing/preview` | POST | Deterministic route preview for a requested provider capability |
+
+`ProviderFailoverEligibility` is the one rule for which of a binding's listed backups may stand in
+for its primary; the router and the institution view both read it. Under `SameInstitutionOnly` it
+defers to `ProviderInstitutionIdentity`, which requires the same stated institution, the same
+external account, the same environment and the same owner, and never infers an institution.
+`SameInstitutionOnly` ranks between `HealthAwareFailover` and `NoAutomaticFailover` in strictness.
+
+`ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
+capability; the router and the capability report both call it. A capability is offered when the
+family's adapter registered it, or, for account relationships no adapter describes, when the
+connection type implies it (reported as *assumed*). `OrderExecution` is additionally refused on a
+connection whose mode is `ReadOnly` or `Research`, whatever the adapter or type says.
 
 ### Failover API (`/api/failover/`)
 

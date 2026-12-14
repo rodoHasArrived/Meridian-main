@@ -1,3 +1,5 @@
+using Meridian.Core.Exceptions;
+using Meridian.Core.Resilience;
 using Meridian.Execution.Events;
 
 namespace Meridian.Execution.OrderManagement;
@@ -112,7 +114,7 @@ internal sealed class AccountingHandoffCoordinator
 
                 // 1s, 2s, 4s ... capped at 30s: fast enough that a transient store blip barely
                 // delays replay, bounded so a durable outage does not spin.
-                var delay = TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, Math.Min(loadAttempt - 1, 5))));
+                var delay = Backoff.ExponentialDelay(loadAttempt, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30));
                 try
                 {
                     await Task.Delay(delay, ct).ConfigureAwait(false);
@@ -132,7 +134,19 @@ internal sealed class AccountingHandoffCoordinator
             {
                 // Acceptance and acknowledgment finish even when shutdown cancels replay after
                 // this record was selected. Later records remain pending for the next start.
-                await _tradeEventPublisher.PublishAsync(failure.TradeEvent).ConfigureAwait(false);
+                var retainedScope = _tradeFillHandoffFailureStore.ScopeIdentity.Validate();
+                if (_tradeEventPublisher is IRetainedTradeEventPublisher recoveryPublisher && retainedScope.IsExact)
+                {
+                    // Only the scope-validated durable replay path may carry a historical
+                    // event contract into a consumer whose normal admission requires v1.
+                    await recoveryPublisher.PublishRecoveredAsync(failure.TradeEvent, retainedScope)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    // Preserve compatibility for legacy label-only/custom publishers.
+                    await _tradeEventPublisher.PublishAsync(failure.TradeEvent).ConfigureAwait(false);
+                }
                 await _tradeFillHandoffFailureStore
                     .MarkReplayedAsync(failure.TradeEvent.FillId, CancellationToken.None)
                     .ConfigureAwait(false);
@@ -190,7 +204,7 @@ internal sealed class AccountingHandoffCoordinator
 }
 
 /// <summary>An accepted broker fill has not completed its authoritative accounting handoff.</summary>
-internal sealed class AccountingHandoffException : Exception
+internal sealed class AccountingHandoffException : MeridianException
 {
     public AccountingHandoffException(
         TradeExecutedEvent tradeEvent,

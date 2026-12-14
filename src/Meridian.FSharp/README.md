@@ -6,7 +6,7 @@ module_id: SRC-FSHARP
 path: src/Meridian.FSharp
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-08-04
+last_reviewed: 2026-11-25
 ---
 
 # src/Meridian.FSharp
@@ -34,6 +34,11 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
 
 ## API contract notes
 
+- Bond workflow conventions use the registered optional `BondWorkflowTerms` economic module.
+  Typed overnight, indexation and coupon-entitlement fields retain explicit zero and false values.
+  The v5 flat codec and economic-only replay share admission and serialization; historical records
+  without the module keep their prior flat bytes and omit the additive economic field.
+
 - Flat Security Master day-count fields, including bond coupon structures and swap legs, use the
   shared `Meridian.Contracts.SecurityMaster.DayCountConvention` enum. JSON accepts declared market
   spellings and enum names, writes canonical market labels, and refuses unsupported supplied values
@@ -48,6 +53,7 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
   accreting leg; positive, strictly ascending, within the swap's effective and maturity dates) and
   a `ResetSchedule` (strictly ascending reset dates with the fixing once observed). Both are empty
   for legs that do not track them and serialize as `notionalSchedule` / `resetSchedule` arrays.
+- Bond terms version 5 retains the declared `bondWorkflow` conventions through F# domain mapping and serialization. Earlier versions remain readable without synthesizing missing fixing, inflation, principal, or signed-rate conventions.
 - The bond economic definition carries the record's issue date, payment frequency, call flag and
   first call date, and issuer name in its maturity, coupon, call, and issuer modules, so a replay
   from economic terms alone keeps a callable bond callable.
@@ -113,6 +119,17 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
   vendor aliases. Securitized instruments belong in `StructuredCredit`, bank loans in `DirectLoan`.
   Custom profile metadata naming securitized products must resolve through a registered
   StructuredCredit profile. Generic custom profiles cannot save this classification.
+- `AssetClassRegistry` is the classification table every kind resolves through. Derivatives use
+  `ListedDerivative` (exchange-traded, booked in contracts) or `OtcDerivative` (Swap, Cfd, FX
+  forwards, NDFs, CDS, swaptions, caps/floors); FxSpot is `CashEquivalent` / `ForeignExchange`;
+  InvestmentFund is `Fund` / `PooledFund`. Every class except OtherSecurity declares a family.
+  Classification is derived on read, so a revision of this table changes current projections
+  without rewriting retained events (ADR-022 amendment 2026-11-18).
+  Its classification rows and `keyOf` arms, the `SecurityKind` cases and the
+  `Interop.SecurityMaster` flat-writer dispatch sit between `<generated:id>` markers and are
+  generated from the C# `SecurityAssetClassDeclarations` (W11-PACK-002). Edit the declaration and
+  regenerate with `SecurityClassPlumbingGenerationTests`; see
+  [Adding a Security Master asset class](../../docs/engineering/security-master-adding-an-asset-class.md).
 - `SecurityMasterLegacyUpgrade.proposeStructuredCreditReclassification` builds the report-first
   StructuredCredit proposal for a legacy securitised row (ADR-022): a Bond in a securitised
   subclass, a CustomAsset whose `category` names a securitised product, or an envelope-less legacy
@@ -124,8 +141,9 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
   frozen declared mapping requires, even though version 3 is writable. Complete call/put schedules
   carry into the proposed version-4 terms when the target writer supports them, subject to full
   schedule validation. A blocked report retains their raw arrays for review.
-- `IdentifierKind` includes `LoanX` and `Clip` for syndicated-loan identifiers; interop maps
-  them to the matching C# `SecurityIdentifierKind` values.
+- `IdentifierKind` includes `LoanX` and `Clip` for syndicated-loan identifiers, and `Uti`, `Upi`,
+  `MarkitRedEntity` and `MarkitRedPair` for regulatory derivatives reporting; interop maps them to
+  the matching C# `SecurityIdentifierKind` values.
 - `SecurityTermModules` no longer carries `AccountingElections` or `Pci`. Amortization method,
   yield updates, cash-flow source and PCI designation are lot- and account-level accounting
   choices and live on the lot, not in security economics.
@@ -141,9 +159,40 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
 - Stream-oriented helpers should receive ordered, bounded inputs. Page large storage/backfill batches before crossing into F#, and keep `mergeStreams` / `bufferByTime` on timestamp-ordered streams so they can avoid whole-batch sorting and grouping.
 - Sensitive-action policy evaluates explicit guardrails such as MFA, dual approval, privileged roles, and segregation-of-duties before C# services write audit or workflow state.
 
+## Audit hardening (2026-11)
+
+- **Position limit unwinds.** `RiskRules.positionLimit` always approves an order that shrinks a position on the same side of zero, or flattens it, even when the position is already over the limit. An order that crosses zero must still land within the limit.
+- **Drawdown breaker fails closed.** `RiskRules.drawdownCircuitBreaker` rejects, with an explicit
+  reason, when a threshold is configured but the portfolio value is missing or the initial capital
+  is missing or not positive. An unconfigured threshold still approves.
+
+## Security Master governance controls (2026-11)
+
+- **Shared-reference primaries are refused.** Create and amend validation rejects a UPI or Markit RED code as the active primary identifier (`primary_identifier_shared_reference`), using `SecurityIdentifierNormalizer.IsSharedReferenceKind`.
+- **Kind-aware identifier normalization.** `SecurityIdentifier.normalizeIdentifierValue` delegates to `Meridian.Contracts.SecurityMaster.SecurityIdentifierNormalizer.NormalizeValue` through the exhaustive `SecurityIdentifier.toContractKind` mapping, and `kindName` is the mapped Contracts enum name (interop's persisted kind string reuses it). Duplicate and expiry checks use it, so the F# domain, the C# lookup and the stored normalized columns share one implementation. `SecurityIdentifierNormalizationParityTests` fails when a C# kind has no F# case. `validateIsin`, `validateCusip` and `validateLei` keep their signatures and delegate to `TryValidateFormat`, still rejecting values with punctuation the normalizer would strip. `validateLei` now applies ISO 17442 MOD 97-10 in written order (the former copy rotated four characters and rejected valid LEIs), and `validateCusip` no longer accepts the `*`, `@` and `#` private-placement characters, which the C# normalizer strips.
+- **Primary identifiers rotate within one amend (integrity plan slice 2a).** `validateAmend` lets a primary identifier close at `EffectiveFrom` only when the same command adds exactly one primary of the same kind valid from `EffectiveFrom`, so a ticker change such as ABC → XYZ keeps the `SecurityId` and never leaves a gap or overlap in primary identity. Any other primary expiry is still refused with `primary_identifier_expiry_forbidden`. Only primaries the command itself closes count, so a later amend at the same instant as a rotation (for example the ISIN change of the same corporate action) is accepted.
+- **Signed rates and protection above 100% are admitted (owner decision of 2026-11-29).** Create and amend no longer refuse a negative Deposit `InterestRate`, Repo `RepoRate` or CashSweep `YieldRate`; the `deposit_interest_rate_invalid`, `repo_rate_invalid` and `cash_sweep_yield_rate_invalid` codes are retired. `structured_note_protection_invalid` now fires only for a negative `PrincipalProtectionPct`, so protection above 1 is admitted. The application validator raises a Warning for each of these values, and `SecurityDefinitionValidationEquivalenceTests` proves both admission surfaces accept them.
+
+
+## Build settings
+
+`Meridian.FSharp.fsproj` treats FS0025 (incomplete pattern match) as an error, so a new union case,
+such as a new Security Master asset class, cannot leave a match silently unhandled.
+See the [Security Master extensibility review](../../docs/architecture/security-master-extensibility-review.md) (D5–D8) for status and open decisions.
+
 ## Diagrams
 
 See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
+
+## Bounded CD terms compatibility (2026-11-25)
+
+The SecurityKind union cases remain unchanged. CD version 6 carries optional issue date, principal and
+payment frequency through the existing economic modules, generated flat writer and legacy upgrade
+path; `CertificateOfDepositTerms` gains a `Notional` module for the principal. Their introduction
+stamps prevent older residue from activating in an unrelated amendment.
+Existing event/module replay and absent-field serialization remain compatibility authorities; the
+new recurring calculation profile belongs to the shared C# policy/kernel consumers. See
+[CD accrual boundary](../../docs/domain/recurring-journal.md#declared-certificateofdeposit-accrual-profile).
 
 ## Roadmap traceability
 
@@ -191,3 +240,17 @@ Daily direct-lending PIK, cash-interest and commitment-fee accrual use one-day s
 periods and period-aware day count. Formula version one retains its existing amounts, including
 Thirty360's Actual360 denominator and the terminal-date edge. Manual rate resets retain their
 explicit request date; automatic reset and capitalization cadence require separate persisted policy.
+
+
+ADR-027 S3-E codec records now store shared module records for exercise, currency pairs,
+notionals, profile envelopes, listing detail, credit protection, structured payoffs, private
+valuations, coupon structures, principal, swap legs, covenants, maturity, scalar rates, issuers,
+pool detail, financing, sweep and funds. Forwarding getters preserve codec/read APIs without
+another scalar copy. `Interop.SecurityStructures.fs` serializes the structural module homes;
+the permanent legacy-event upcaster remains read-only. Replay tests cover each contracted group.
+
+The completed field-home census covers all 32 class payloads and 52 canonical module types.
+Equity capital retains preferred/convertible structures, exact raw-rate modules retain source
+basis points and cadence labels, and the declared-schedule home retains complete windows,
+notices and calendars. A reflection regression forbids adding per-class scalar storage again.
+Legacy compatibility getters read their shared module; they do not keep a second value.

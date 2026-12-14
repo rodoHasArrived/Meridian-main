@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { usePageRefreshPhase } from "@/lib/page-trust-context";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { FinancialRecordExplorerShell } from "@/components/meridian/financial-record-explorer";
@@ -11,13 +12,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { getFinancialRecordExplorer, getRunLedgerJournal, getRunTrialBalance } from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { DENSE_VIRTUALIZATION_THRESHOLD } from "@/lib/dense-table-virtualization";
 import { cn } from "@/lib/utils";
+import { workstationRunLedgerExportEndpoint } from "@/lib/workstation-endpoints";
 import {
   buildAccountingLedgerJournalEvidenceViewState,
-  buildAccountingTrialBalanceViewState
+  buildAccountingTrialBalanceViewState,
+  type AccountingBasisBridgeViewState
 } from "@/screens/accounting-screen.view-model";
 import {
   DEFAULT_ACCOUNTING_BASIS,
@@ -38,11 +42,19 @@ import type {
  * (adversarial-program-review-2026-08-25 §1). The fund's posted journal now owns the Accounting
  * ledger surface; run evidence belongs next to the runs that produced it.
  */
-export function StrategyRunLedgerScreen() {
+export function StrategyRunLedgerScreen({ onLedgerRead }: {
+  onLedgerRead?: (read: { runId: string; asOf: string } | null) => void;
+} = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const runId = searchParams.get("runId")?.trim() || null;
+  const requestedDate = searchParams.get("asOf") ?? "";
+  const asOfDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : "";
+  // The selected date is inclusive in UTC, independent of the operator's browser timezone.
+  const asOf = asOfDate ? `${asOfDate}T23:59:59.9999999Z` : undefined;
 
   const [explorer, setExplorer] = useState<FinancialRecordExplorerDto | null>(null);
+  const [explorerRunId, setExplorerRunId] = useState<string | null | undefined>(undefined);
+  const [explorerLoading, setExplorerLoading] = useState(true);
   const [explorerError, setExplorerError] = useState<ApiErrorDisplay | null>(null);
   const [trialBalanceRows, setTrialBalanceRows] = useState<LedgerTrialBalanceLine[]>([]);
   const [trialBalanceLoading, setTrialBalanceLoading] = useState(false);
@@ -51,6 +63,7 @@ export function StrategyRunLedgerScreen() {
   // A run's ledger runs to hundreds of accounts, and the view state has always computed the
   // filtered count -- the control that drives it was simply never rendered on this screen.
   const [accountFilter, setAccountFilter] = useState("");
+  const [exportFormat, setExportFormat] = useState("Csv");
   const [journalLines, setJournalLines] = useState<LedgerJournalLine[]>([]);
   const [journalLoading, setJournalLoading] = useState(false);
   const [journalErrorText, setJournalErrorText] = useState<string | null>(null);
@@ -59,32 +72,37 @@ export function StrategyRunLedgerScreen() {
   // and cannot be pinned to Primary either.
   const [selectedBasis, setSelectedBasis] = useState<AccountingBasisKind>(DEFAULT_ACCOUNTING_BASIS);
 
-  useEffect(() => {
-    let cancelled = false;
+  useLayoutEffect(() => {
+    const controller = new AbortController();
     setExplorerError(null);
+    setExplorerLoading(true);
 
     // Scoped to the run on screen. Unscoped, the explorer answered for whichever run was newest,
     // so an operator reading an older run saw that run's rows under the newest run's header,
     // proof links and scope.
-    getFinancialRecordExplorer("ledger", {}, runId ? [{ filterId: "run", value: runId }] : [])
+    getFinancialRecordExplorer("ledger", { signal: controller.signal }, runId ? [{ filterId: "run", value: runId }] : [])
       .then((dto) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setExplorer(dto);
+          setExplorerRunId(runId);
+          setExplorerLoading(false);
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setExplorer(null);
+          setExplorerLoading(false);
           setExplorerError(describeApiError(err, "The run ledger explorer failed to load."));
         }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [runId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setSelectedRowId(null);
     if (!runId) {
       setTrialBalanceRows([]);
       setTrialBalanceError(null);
@@ -95,7 +113,7 @@ export function StrategyRunLedgerScreen() {
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     // Drop the outgoing run's evidence first. The labels below recompute from runId
     // immediately and the trial-balance builder counts retained rows as "ready" even while
     // loading, so keeping them would show run A's ledger and journal as run B's.
@@ -106,50 +124,66 @@ export function StrategyRunLedgerScreen() {
     setJournalErrorText(null);
     setJournalLoading(true);
 
-    getRunTrialBalance(runId)
+    // Only these two run-scoped reads establish that the ledger filters applied.
+    // The workspace summary may omit older, accessible runs.
+    let successfulReads = 0;
+    const recordRead = () => {
+      if (++successfulReads === 2) onLedgerRead?.({ runId, asOf: asOfDate });
+    };
+    const cutoff = asOf ? { asOf } : undefined;
+    getRunTrialBalance(runId, cutoff, { signal: controller.signal })
       .then((rows) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setTrialBalanceRows(rows);
+          recordRead();
           // Resolved from the rows themselves rather than reset to a fixed basis: see
           // resolveAvailableAccountingBasis for why neither keeping nor pinning the selection works.
           setSelectedBasis(resolveAvailableAccountingBasis(rows));
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setTrialBalanceRows([]);
           setSelectedBasis(DEFAULT_ACCOUNTING_BASIS);
           setTrialBalanceError(describeApiError(err, "The run trial balance failed to load."));
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setTrialBalanceLoading(false);
         }
       });
 
-    getRunLedgerJournal(runId)
+    getRunLedgerJournal(runId, cutoff, { signal: controller.signal })
       .then((lines) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setJournalLines(lines);
+          recordRead();
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setJournalLines([]);
           setJournalErrorText("Journal lineage could not be loaded for this run.");
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setJournalLoading(false);
         }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
+      onLedgerRead?.(null);
     };
-  }, [runId]);
+  }, [asOf, asOfDate, runId, onLedgerRead]);
+
+  usePageRefreshPhase(
+    explorerLoading || trialBalanceLoading || journalLoading ? "refreshing"
+      : runId && trialBalanceError && journalErrorText ? "failed"
+        : explorerError || trialBalanceError || journalErrorText ? "partial" : null
+  );
 
   const trialBalanceView = useMemo(
     () => buildAccountingTrialBalanceViewState({
@@ -194,8 +228,10 @@ export function StrategyRunLedgerScreen() {
       }
     }
 
-    return [...seen].map(([id, label]) => ({ id, label }));
-  }, [explorer]);
+    // Deep links may name a run outside the published choices. Keep its exact scope visible.
+    if (runId && !seen.has(runId)) seen.set(runId, runId);
+    return [...seen].map(([value, label]) => ({ value, label }));
+  }, [explorer, runId]);
 
   function selectRun(nextRunId: string) {
     const next = new URLSearchParams(searchParams);
@@ -217,7 +253,8 @@ export function StrategyRunLedgerScreen() {
       scopeItems={[
         { id: "workspace", label: "Workspace", value: "Strategy" },
         { id: "source", label: "Ledger source", value: "Strategy run (simulation) — not the posted journal" },
-        { id: "run-id", label: "Run ID", value: runId ?? "Latest run" }
+        { id: "run-id", label: "Run ID", value: runId ?? "No run selected" },
+        { id: "as-of", label: "As of (UTC)", value: asOfDate || "Run end" }
       ]}
       savedViews={[]}
       summaryItems={[
@@ -225,25 +262,86 @@ export function StrategyRunLedgerScreen() {
         { id: "journal", label: "Journal entries", value: journalLoading ? "…" : String(journalEvidence.rows.length) }
       ]}
       appliedFilters={[]}
-      explorer={explorer}
-    >
-      {runOptions.length > 0 ? (
-        <FormRow
-          label="Strategy run"
-          labelFor="strategy-run-ledger-run-select"
-          className="mb-4 w-full max-w-sm"
-        >
-          <Select
-            id="strategy-run-ledger-run-select"
-            value={runId ?? ""}
-            onChange={(event) => selectRun(event.target.value)}
+      explorer={runId && explorerRunId === runId && !asOf && !explorerLoading ? explorer : null}
+      scopeControls={
+        <div className="flex flex-wrap items-start gap-4" role="group" aria-label="Run ledger scope">
+          <FormRow
+            label="Strategy run"
+            labelFor="strategy-run-ledger-run-select"
+            className="w-full max-w-sm"
+            hint={<span id="run-ledger-run-help">{explorerError
+              ? "Run choices could not be loaded. Refresh this page to try again."
+              : explorerLoading
+                ? "Loading available strategy runs…"
+                : runOptions.length === 0
+                  ? "No retained strategy runs are available. Create a run in Strategy to inspect its ledger."
+                  : "Choose a run to load its simulated ledger and trial balance."}</span>}
           >
-            <option value="">Select a run…</option>
-            {runOptions.map((option) => (
-              <option key={option.id} value={option.id}>{option.label}</option>
-            ))}
-          </Select>
-        </FormRow>
+            <Combobox
+              id="strategy-run-ledger-run-select"
+              value={runId ?? ""}
+              onChange={selectRun}
+              options={runId ? [{ value: "", label: "Select a run…" }, ...runOptions] : runOptions}
+              placeholder="Select a run…"
+              aria-describedby="run-ledger-run-help"
+              required
+              emptyText={explorerLoading ? "Loading strategy runs…" : "No matching strategy runs"}
+            />
+          </FormRow>
+          <FormRow label="As of date (UTC)" labelFor="run-ledger-as-of" className="w-full max-w-sm">
+            <div className="flex items-center gap-2">
+              <Input
+                id="run-ledger-as-of"
+                type="date"
+                value={asOfDate}
+                disabled={!runId}
+                onChange={(event) => {
+                  const next = new URLSearchParams(searchParams);
+                  if (event.target.value) next.set("asOf", event.target.value);
+                  else next.delete("asOf");
+                  setSearchParams(next, { replace: true });
+                  setSelectedRowId(null);
+                }}
+                aria-describedby="run-ledger-as-of-help"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!asOfDate}
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.delete("asOf");
+                  setSearchParams(next, { replace: true });
+                  setSelectedRowId(null);
+                }}
+              >Run end</Button>
+            </div>
+            <p id="run-ledger-as-of-help" className="mt-1 text-xs text-muted-foreground">
+              Balances and journal include postings through the selected UTC date.
+            </p>
+          </FormRow>
+        </div>
+      }
+    >
+      {runId ? (
+        <div className="mb-4 flex flex-wrap items-end gap-2">
+          <FormRow label="Accounting export format" labelFor="run-ledger-export-format">
+            <Select id="run-ledger-export-format" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}>
+              <option value="Csv">CSV</option>
+              <option value="Xlsx">Excel</option>
+              <option value="Parquet">Parquet</option>
+              <option value="Arrow">Arrow</option>
+            </Select>
+          </FormRow>
+          <Button asChild variant="outline">
+            <a href={workstationRunLedgerExportEndpoint(runId, exportFormat, asOf)}>
+              Download accounting package
+            </a>
+          </Button>
+          <p className="w-full text-xs text-muted-foreground">
+            Includes journal, trial balance and cash flows. Lot reports require a complete retained valuation snapshot; package availability identifies missing evidence.
+          </p>
+        </div>
       ) : null}
       <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
         <Card aria-labelledby="run-trial-balance-title" className="panel-surface">
@@ -269,7 +367,7 @@ export function StrategyRunLedgerScreen() {
                     onClick={() => setSelectedBasis(option.id)}
                   >
                     <span>{option.label}</span>
-                    <span className="ml-2 font-mono text-[10px] opacity-75">{option.rowCount}</span>
+                    <span className="ml-2 font-mono text-xs opacity-75">{option.rowCount}</span>
                   </Button>
                 ))}
               </div>
@@ -355,31 +453,7 @@ export function StrategyRunLedgerScreen() {
             <CardDescription>{trialBalanceView.basisBridge.description}</CardDescription>
           </CardHeader>
           <CardContent>
-            <div role="region" aria-label={trialBalanceView.basisBridge.tableLabel}>
-              {trialBalanceView.basisBridge.hasRows ? (
-                <div className="space-y-2">
-                  {trialBalanceView.basisBridge.rows.map((row) => (
-                    <div key={row.rowId} className="rounded-md border border-border/70 bg-secondary/20 px-3 py-2" aria-label={row.ariaLabel}>
-                      <div className="flex items-start justify-between gap-3">
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold text-foreground">{row.accountLabel}</span>
-                          <span className="mt-1 block text-xs text-muted-foreground">{row.sourceLabel}</span>
-                        </span>
-                        <Badge variant={row.varianceTone}>{row.varianceLabel}</Badge>
-                      </div>
-                      <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-                        <span className="font-mono tabular-nums">Primary {row.primaryBalanceLabel}</span>
-                        <span className="font-mono tabular-nums">{row.comparisonBalanceLabel}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p role="status" className="rounded-md border border-border/70 bg-secondary/25 px-3 py-2 text-sm leading-6 text-muted-foreground">
-                  {trialBalanceView.basisBridge.emptyText}
-                </p>
-              )}
-            </div>
+            <BasisBridgeRows bridge={trialBalanceView.basisBridge} />
           </CardContent>
         </Card>
         <Card className="panel-surface">
@@ -424,5 +498,63 @@ export function StrategyRunLedgerScreen() {
         </Card>
       </div>
     </FinancialRecordExplorerShell>
+  );
+}
+
+/**
+ * Bridge rows plus a totals footer. One-sided accounts (posted on one basis only) are shown as
+ * "not compared" rather than as a variance, are left out of the variance total, and are counted
+ * in the footer; selecting the count filters the list to them.
+ */
+function BasisBridgeRows({ bridge }: { bridge: AccountingBasisBridgeViewState }) {
+  const [oneSidedOnly, setOneSidedOnly] = useState(false);
+  const summary = bridge.summary;
+  const filtering = oneSidedOnly && (summary?.oneSidedCount ?? 0) > 0;
+  const rows = filtering ? bridge.rows.filter((row) => row.comparison !== "compared") : bridge.rows;
+  return (
+    <div role="region" aria-label={bridge.tableLabel}>
+      {bridge.hasRows ? (
+        <div className="space-y-2">
+          {rows.map((row) => (
+            <div key={row.rowId} className="rounded-md border border-border/70 bg-secondary/20 px-3 py-2" aria-label={row.ariaLabel}>
+              <div className="flex items-start justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold text-foreground">{row.accountLabel}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">{row.sourceLabel}</span>
+                </span>
+                {row.comparison === "compared"
+                  ? <Badge variant={row.varianceTone}>{row.varianceLabel}</Badge>
+                  : <span className="rounded-sm border border-dashed border-border px-1.5 py-0.5 text-xs text-muted-foreground">{row.varianceLabel}</span>}
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                <span className="font-mono tabular-nums">Primary {row.primaryBalanceLabel}</span>
+                <span className="font-mono tabular-nums">{row.comparisonBalanceLabel}</span>
+              </div>
+            </div>
+          ))}
+          {summary ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2 text-xs text-muted-foreground">
+              <span>
+                {summary.countsLabel}
+                {summary.oneSidedCount > 0 ? (
+                  <>
+                    {" "}
+                    <button type="button" className="underline decoration-dotted underline-offset-4" aria-pressed={filtering}
+                      onClick={() => setOneSidedOnly((value) => !value)}>
+                      {filtering ? "Show all accounts" : `Show ${summary.oneSidedLabel}`}
+                    </button>
+                  </>
+                ) : null}
+              </span>
+              <span className="font-mono tabular-nums">Variance (compared accounts) {summary.varianceTotalLabel}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <p role="status" className="rounded-md border border-border/70 bg-secondary/25 px-3 py-2 text-sm leading-6 text-muted-foreground">
+          {bridge.emptyText}
+        </p>
+      )}
+    </div>
   );
 }

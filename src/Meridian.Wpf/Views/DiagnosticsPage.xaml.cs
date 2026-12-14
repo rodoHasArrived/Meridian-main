@@ -87,12 +87,20 @@ public partial class DiagnosticsPage : Page
                 : (Brush)FindResource("WarningColorBrush");
     }
 
-    private void ExportBundle_Click(object sender, RoutedEventArgs e)
+    private async void ExportBundle_Click(object sender, RoutedEventArgs e)
     {
-        _notificationService.NotifyInfo(
-            "Export Diagnostic Bundle",
-            "Diagnostic bundle export is not yet implemented.");
+        await _viewModel.ExportBundleCommand.ExecuteAsync(null);
+        if (_viewModel.LastBundleOutcome is not { } outcome)
+            return;
+
+        if (outcome.Success)
+            _notificationService.NotifyInfo("Diagnostic Bundle Saved", outcome.Message);
+        else
+            _notificationService.NotifyWarning("Diagnostic Bundle Not Saved", outcome.Message);
     }
+
+    private void OpenBundleFolder_Click(object sender, RoutedEventArgs e) =>
+        _viewModel.OpenBundleFolderCommand.Execute(null);
 
     private void RunQuickCheck_Click(object sender, RoutedEventArgs e) =>
         _viewModel.RunQuickCheckCommand.Execute(null);

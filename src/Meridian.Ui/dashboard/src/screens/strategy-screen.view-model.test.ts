@@ -22,6 +22,7 @@ import {
   buildRunDetail,
   buildRunTable,
   nextPlotToolViewForKey,
+  parseLinkedComparisonRunIds,
   plotToolTabIdForView,
   shouldCloseRunDetailForKey,
   toggleRunSelection,
@@ -253,10 +254,11 @@ describe("strategy-screen view model", () => {
     });
   });
 
-  it("keeps run selection capped to the latest two ids and supports deselection", () => {
+  it("selects up to four runs, refuses a fifth without dropping one, and supports deselection", () => {
     expect(toggleRunSelection([], "run-1")).toEqual(["run-1"]);
     expect(toggleRunSelection(["run-1"], "run-2")).toEqual(["run-1", "run-2"]);
-    expect(toggleRunSelection(["run-1", "run-2"], "run-3")).toEqual(["run-2", "run-3"]);
+    expect(toggleRunSelection(["run-1", "run-2"], "run-3")).toEqual(["run-1", "run-2", "run-3"]);
+    expect(toggleRunSelection(["run-1", "run-2", "run-3", "run-4"], "run-5")).toEqual(["run-1", "run-2", "run-3", "run-4"]);
     expect(toggleRunSelection(["run-1", "run-2"], "run-1")).toEqual(["run-2"]);
   });
 
@@ -276,7 +278,7 @@ describe("strategy-screen view model", () => {
     expect(state.canDiff).toBe(true);
     expect(state.compareCommand).toMatchObject({
       label: "Compare 2 runs",
-      ariaLabel: "Compare 2 runs: Mean Reversion FX and Index Momentum",
+      ariaLabel: "Compare 2 runs: Mean Reversion FX, Index Momentum",
       disabled: false,
       disabledReason: null,
       busy: false
@@ -426,6 +428,25 @@ describe("strategy-screen view model", () => {
     expect(diffed.statusAnnouncement).toBe("Run diff ready for Mean Reversion FX and Index Momentum.");
   });
 
+  it("keeps full-run drawdown in run units, including known zero, and binds analytics by run ID", () => {
+    const rows = [
+      { ...comparison[0], runId: "run-2", maxDrawdown: 0, netPnl: 0 },
+      { ...comparison[0], maxDrawdown: 1500, netPnl: -83.125, finalEquity: 9876.54 },
+      { ...comparison[0], runId: "run-3", maxDrawdown: null, netPnl: null }
+    ];
+    const table = buildComparisonTable(rows);
+    expect(table.rows.map((row) => row.maxDrawdownText)).toEqual(["0", "1,500", "Not available"]);
+    expect(table.rows.every((row) => row.maxDrawdownTone === "muted")).toBe(true);
+    expect(table.rows[1].rowSelectAriaLabel).toBe("Inspect Mean Reversion FX (run-1) comparison evidence");
+    expect(table.rows[1].equityText).toBe("Equity 9,876.54");
+    expect(table.rows.map((row) => row.netPnlText)).toEqual(["0", "-83.125", "Not available"]);
+
+    const { statistics } = buildPlotToolState({ metrics, runs, selectedRuns: runs.slice(0, 2), comparison: rows, runDiff: null });
+    expect(statistics.moments.find((row) => row.id === "net-pnl")?.value).toBe("-83.125");
+    expect(statistics.moments.find((row) => row.id === "drawdown")?.value).toBe("1,500");
+    expect(statistics.summaryTiles.find((row) => row.id === "drawdown")).toMatchObject({ value: "1,500", tone: "default" });
+  });
+
   it("derives result table captions, empty copy, and unavailable placeholders", () => {
     const runTable = buildRunTable([]);
     expect(runTable.caption).toBe("Strategy runs available for compare, diff, and detail review.");
@@ -441,13 +462,13 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.caption).toBe("Run comparison evidence returned by the workstation API.");
     expect(comparisonTable.rows[0].modeBadgeVariant).toBe("paper");
     expect(comparisonTable.rows[0].statusBadgeVariant).toBe("warning");
-    expect(comparisonTable.rows[0].netPnlText).toBe("+$3,200");
+    expect(comparisonTable.rows[0].netPnlText).toBe("+3,200");
     expect(comparisonTable.rows[0].netPnlTone).toBe("success");
     expect(comparisonTable.rows[0].totalReturnText).toBe("+4.20%");
     expect(comparisonTable.rows[0].totalReturnTone).toBe("success");
-    expect(comparisonTable.rows[0].maxDrawdownText).toBe("-1.80%");
-    expect(comparisonTable.rows[0].maxDrawdownTone).toBe("danger");
-    expect(comparisonTable.rows[0].equityText).toBe("Equity Unavailable");
+    expect(comparisonTable.rows[0].maxDrawdownText).toBe("-0.018");
+    expect(comparisonTable.rows[0].maxDrawdownTone).toBe("muted");
+    expect(comparisonTable.rows[0].equityText).toBe("Equity Not available");
     expect(comparisonTable.rows[0].promotionStateText).toBe("Candidate for paper");
     expect(comparisonTable.rows[0].evidenceText).toBe("Ledger missing; Audit missing");
     expect(comparisonTable.rows[0].artifactCompletenessText).toBe("Ready 3/5 (portfolio, cash-flow, fills); missing ledger, audit");
@@ -455,9 +476,9 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.rows[0].detailExpanded).toBe(true);
     expect(comparisonTable.rows[0].detailPanelId).toBe("strategy-run-comparison-selected-detail");
     expect(comparisonTable.rows[0].rowSelectAriaLabel).toBe("Inspect Mean Reversion FX comparison evidence");
-    expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L +$3,200");
-    expect(comparisonTable.rows[0].sharpeRatioText).toBe("Unavailable");
-    expect(comparisonTable.rows[0].fillCountText).toBe("Unavailable");
+    expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L +3,200");
+    expect(comparisonTable.rows[0].sharpeRatioText).toBe("Not available");
+    expect(comparisonTable.rows[0].fillCountText).toBe("Not available");
     expect(buildComparisonTable([]).emptyText).toBe("No comparison rows returned for the selected pair.");
 
     const comparisonDetailState = buildStrategyRunLibraryState({
@@ -483,15 +504,15 @@ describe("strategy-screen view model", () => {
 
     const emptyDiff = buildDiffPanel(diff);
     expect(emptyDiff.summaryLabel).toBe("Run diff metric summary");
-    expect(emptyDiff.metrics[0]).toMatchObject({ label: "Net P&L delta", value: "+$1,200", tone: "success" });
+    expect(emptyDiff.metrics[0]).toMatchObject({ label: "Net P&L delta", value: "+1,200", tone: "success" });
     expect(emptyDiff.metrics[1]).toMatchObject({ label: "Return delta", value: "+1.00%", tone: "success" });
-    expect(emptyDiff.metrics[2]).toMatchObject({ label: "Fill delta", value: "+5", tone: "success" });
-    expect(emptyDiff.metrics[3]).toMatchObject({ label: "Final equity delta", value: "+$2,500", tone: "success" });
-    expect(emptyDiff.metrics[4]).toMatchObject({ label: "Drawdown delta", value: "-$750", tone: "success" });
+    expect(emptyDiff.metrics[2]).toMatchObject({ label: "Fill delta", value: "+5", tone: "muted" });
+    expect(emptyDiff.metrics[3]).toMatchObject({ label: "Final equity delta", value: "+2,500", tone: "success" });
+    expect(emptyDiff.metrics[4]).toMatchObject({ label: "Drawdown delta", value: "-750", tone: "success" });
     expect(emptyDiff.metrics[5]).toMatchObject({ label: "Sharpe delta", value: "+0.250", tone: "success" });
     expect(emptyDiff.compatibilityWarnings).toEqual(["Fill-level evidence is incomplete for at least one run."]);
     expect(emptyDiff.metadataSummary).toBe(
-      "Compatibility CrossEngine | Lineage DirectChild | Base strategy-alpha @ v1.0.0 | Target strategy-alpha @ v1.1.0"
+      "Compatibility CrossEngine | Lineage DirectChild | Base strategy-alpha @ v1.0.0 (run run-1, artifact Not available) | Target strategy-alpha @ v1.1.0 (run run-2, artifact Not available)"
     );
     expect(emptyDiff.compatibilityLevel).toBe("CrossEngine");
     expect(emptyDiff.lineageRelation).toBe("DirectChild");
@@ -617,6 +638,90 @@ describe("strategy-screen view model", () => {
     expect(detail.technicalRows).toContainEqual({ id: "run-id", label: "Run ID", value: "run-1" });
     expect(detail.notesText).toBe("No operator notes were recorded for this run.");
     expect(detail.closeButtonAriaLabel).toBe("Close Mean Reversion FX run detail");
+    expect(detail.executionAssumptions).toBeNull();
+  });
+
+  it("carries the review packet's execution assumptions into run detail", () => {
+    const assumptions = {
+      origin: "Recorded" as const,
+      executionModel: "Auto",
+      fillTiming: "NextBar",
+      fillConservatism: "Conservative",
+      commissionKind: "Free",
+      commissionRate: 0,
+      commissionMinimum: 0,
+      commissionMaximum: null,
+      slippageBasisPoints: 0,
+      maxParticipationRate: 0,
+      marketImpactCoefficient: 0.1,
+      adjustForCorporateActions: true,
+      delistingPolicy: "LiquidateAtLastPrice",
+      delistingHaircutPercent: 0,
+      delistingGraceDays: 5,
+      riskFreeRate: 0.04,
+      annualMarginRate: 0,
+      annualShortRebateRate: 0
+    };
+
+    const detail = buildRunDetail(runs[0], null, "ready", [], null, assumptions);
+
+    expect(detail.executionAssumptions).toBe(assumptions);
+  });
+
+  it("retains distinct artifact identities when both runs share a version label", () => {
+    const panel = buildDiffPanel({
+      ...diff,
+      targetStrategyVersion: diff.baseStrategyVersion,
+      baseStrategyArtifactId: "artifact-initial",
+      targetStrategyArtifactId: "artifact-revised"
+    });
+    expect(panel.metadataSummary).toContain("v1.0.0 (run run-1, artifact artifact-initial)");
+    expect(panel.metadataSummary).toContain("v1.0.0 (run run-2, artifact artifact-revised)");
+  });
+
+  it("shows assumption changes and never claims identical assumptions without both runs", () => {
+    const changed = buildDiffPanel({
+      ...diff,
+      assumptionChanges: [{ key: "slippageBasisPoints", label: "Slippage", baseValue: "5 bps", targetValue: "0 bps" }]
+    });
+    const same = buildDiffPanel({ ...diff, assumptionChanges: [] });
+    const unavailable = buildDiffPanel({ ...diff, assumptionChanges: null });
+
+    expect(changed.assumptionChanges).toEqual([{ key: "slippageBasisPoints", label: "Slippage", baseValue: "5 bps", targetValue: "0 bps" }]);
+    expect(changed.assumptionSummary).toBe("1 cost and fill setting differs between the runs.");
+    expect(same.assumptionSummary).toBe("Both runs used the same cost and fill assumptions.");
+    expect(unavailable.assumptionChanges).toEqual([]);
+    expect(unavailable.assumptionSummary).toBe(
+      "Cost and fill assumptions are unavailable for at least one run, so differences cannot be shown or ruled out.");
+    expect(buildDiffPanel({ ...diff, assumptionChanges: undefined }).assumptionSummary).toBe(unavailable.assumptionSummary);
+  });
+
+  it("preserves retained fractional quantities, source time and currency context", () => {
+    const observation = { quantity: "0.250000000000000000001", averageCostBasis: 10, realizedPnl: 0, unrealizedPnl: "9007199254740993.125",
+      totalPnl: "9007199254740993.125", quantityUnit: "shares", asOf: "2026-01-06T16:00:00Z", ledgerCurrency: "CAD" };
+    const panel = buildDiffPanel({ ...diff, modifiedPositions: [{
+      symbol: "SYN", baseQuantity: 0, targetQuantity: 0, basePnl: 1, targetPnl: 1,
+      changeType: "Modified", changedFields: ["quantity"],
+      baseObservation: observation, targetObservation: { ...observation, quantity: "0.250000000000000000002" }
+    }] });
+    expect(panel.positionChanges[0].quantityText).toBe("0.250000000000000000001 shares → 0.250000000000000000002 shares");
+    expect(panel.positionChanges[0].pnlText).toBe("9,007,199,254,740,993.125 → 9,007,199,254,740,993.125");
+    expect(panel.selectedPositionDetail?.fields).toContainEqual({ label: "Changed fields", value: "Quantity" });
+    expect(panel.selectedPositionDetail?.observations).toEqual(expect.arrayContaining([
+      { label: "As of", base: "2026-01-06T16:00:00Z", target: "2026-01-06T16:00:00Z" },
+      { label: "Ledger currency", base: "CAD", target: "CAD" },
+      { label: "Realized P&L", base: "0", target: "0" }
+    ]));
+  });
+
+  it("keeps ambiguous matches separate from confirmed position changes", () => {
+    const group = { symbol: "SYN", reason: "Duplicate position symbol",
+      baseObservations: [{ quantity: 1, averageCostBasis: 0, realizedPnl: 0, unrealizedPnl: 0 }],
+      targetObservations: [] };
+    const panel = buildDiffPanel({ ...diff, unresolvedPositions: [group] });
+    expect(panel.positionChanges).toEqual([]);
+    expect(panel.positionEmptyText).toBe("No unambiguous position changes returned.");
+    expect(panel.unresolvedPositions).toEqual([group]);
   });
 
   it("derives accessible diff rows for position and parameter changes", () => {
@@ -633,14 +738,14 @@ describe("strategy-screen view model", () => {
     expect(panel.positionChanges[0]).toMatchObject({
       symbolText: "AAPL",
       changeTypeText: "Added",
-      baseQuantityText: "0",
+      baseQuantityText: "Absent",
       targetQuantityText: "100",
-      quantityText: "Qty +100",
-      basePnlText: "$0",
-      targetPnlText: "$250",
-      pnlText: "P&L +$250",
+      quantityText: "Absent → 100",
+      basePnlText: "Absent",
+      targetPnlText: "250",
+      pnlText: "Absent → 250",
       badgeVariant: "success",
-      ariaLabel: "AAPL Added. Qty +100. P&L +$250.",
+      ariaLabel: "AAPL Added. Quantity Absent to 100. Reported P&L Absent to 250.",
       rowSelectAriaLabel: "Inspect AAPL added position diff",
       detailPanelId: "strategy-run-diff-selected-position-detail",
       detailExpanded: true
@@ -651,10 +756,13 @@ describe("strategy-screen view model", () => {
       title: "AAPL",
       statusLabel: "Added"
     });
+    expect(panel.selectedPositionDetail?.observations).toContainEqual({
+      label: "Realized P&L", base: "Absent", target: "Not available"
+    });
     expect(panel.hasParameterChanges).toBe(true);
     expect(panel.parameterChanges[0]).toMatchObject({
       key: "lookback",
-      valueText: "20 -> 30",
+      valueText: "20 → 30",
       ariaLabel: "lookback changed from 20 to 30.",
       rowSelectAriaLabel: "Inspect lookback parameter diff",
       detailPanelId: "strategy-run-diff-selected-parameter-detail",
@@ -684,13 +792,13 @@ describe("strategy-screen view model", () => {
     expect(selectedSecond.selectedPositionKey).toBe("MSFT-Modified");
     expect(selectedSecond.positionChanges[1]).toMatchObject({
       detailExpanded: true,
-      quantityText: "Qty +15",
-      pnlText: "P&L +$60"
+      quantityText: "25 → 40",
+      pnlText: "120 → 180"
     });
     expect(selectedSecond.selectedParameterKey).toBe("threshold");
     expect(selectedSecond.parameterChanges[1]).toMatchObject({
       detailExpanded: true,
-      valueText: "1.5 -> 2.0"
+      valueText: "1.5 → 2.0"
     });
   });
 
@@ -710,7 +818,7 @@ describe("strategy-screen view model", () => {
     expect(plotTool.workspace.notebookToolbarItems).toEqual([
       { id: "count", label: "Notebook set", value: "3 retained" },
       { id: "selected", label: "Selected", value: "Mean Reversion FX", active: true },
-      { id: "lane", label: "Lane", value: "Strategy" }
+      { id: "lane", label: "Workspace", value: "Strategy" }
     ]);
     expect(plotTool.studies[0]).toMatchObject({
       id: "run-1",
@@ -757,7 +865,7 @@ describe("strategy-screen view model", () => {
       caption: "PlotTool moments for the active strategy pair.",
       emptyText: "No PlotTool moments are available for the active strategy context."
     });
-    expect(plotTool.statistics.momentsTable.rows[0]).toMatchObject({ label: "Net P&L", benchmark: "Pair summary" });
+    expect(plotTool.statistics.momentsTable.rows[0]).toMatchObject({ label: "Net P&L", benchmark: "Run units" });
     expect(plotTool.statistics.sampleTable).toMatchObject({
       hasRows: true,
       caption: "Recent PlotTool observations with spread, implied volatility, z-score, and signal.",
@@ -777,6 +885,28 @@ describe("strategy-screen view model", () => {
 
     expect(plotTool.workspace.statusBadgeLabel).toBe("STRATEGY");
     expect(plotTool.workspace.statusBadgeLabel).not.toBe("RESEARCH");
+  });
+
+  it("renders run-linked PlotTool metrics as Unavailable instead of inventing values when no run exists", () => {
+    const plotTool = buildPlotToolState({
+      metrics,
+      runs: [],
+      selectedRuns: [],
+      comparison: [],
+      runDiff: null
+    });
+
+    const moments = Object.fromEntries(plotTool.statistics.moments.map((row) => [row.id, row.value]));
+    expect(moments["net-pnl"]).toBe("Not available");
+    expect(moments.return).toBe("Not available");
+    expect(moments.sharpe).toBe("Not available");
+    expect(moments.drawdown).toBe("Not available");
+    expect(plotTool.statistics.moments.map((row) => row.value).join(" ")).not.toContain("3,200");
+
+    const sharpeTile = plotTool.statistics.summaryTiles.find((tile) => tile.id === "sharpe");
+    const drawdownTile = plotTool.statistics.summaryTiles.find((tile) => tile.id === "drawdown");
+    expect(sharpeTile).toMatchObject({ value: "Not available", tone: "default" });
+    expect(drawdownTile).toMatchObject({ value: "Not available", tone: "default" });
   });
 
   it("builds PlotTool table states with explicit empty copy", () => {
@@ -826,7 +956,7 @@ describe("strategy-screen view model", () => {
     expect(buildPlotNotebookToolbarItems(rows, "run-2")).toEqual([
       { id: "count", label: "Notebook set", value: "3 retained" },
       { id: "selected", label: "Selected", value: "Index Momentum", active: true },
-      { id: "lane", label: "Lane", value: "Strategy" }
+      { id: "lane", label: "Workspace", value: "Strategy" }
     ]);
 
     const state = buildStrategyRunLibraryState({
@@ -926,11 +1056,11 @@ describe("strategy-screen view model", () => {
     });
 
     expect(approving.canSubmit).toBe(false);
-    expect(approving.disabledReason).toBe("Governed promotion approval is already running.");
+    expect(approving.disabledReason).toBe("Promotion approval is already running.");
     expect(approving.submitLabel).toBe("Approving Paper promotion...");
     expect(approving.acknowledgementDisabled).toBe(true);
     expect(approving.acknowledgementDisabledReason).toBe(
-      "Governed promotion approval is already running; wait before changing acknowledgement."
+      "Promotion approval is already running; wait before changing acknowledgement."
     );
     expect(approving.acknowledgementDisabledReasonId).toBe(
       "promote-paper-approval-acknowledgement-disabled-reason"
@@ -940,10 +1070,10 @@ describe("strategy-screen view model", () => {
     );
     expect(approving.cancelDisabled).toBe(true);
     expect(approving.cancelDisabledReason).toBe(
-      "Governed promotion approval is already running; wait for the durable decision before closing review."
+      "Promotion approval is already running; wait for the durable decision before closing review."
     );
     expect(approving.cancelAriaLabel).toBe(
-      "Governed promotion approval is already running; wait for the durable decision before closing review."
+      "Promotion approval is already running; wait for the durable decision before closing review."
     );
   });
 
@@ -1002,7 +1132,7 @@ describe("strategy-screen view model", () => {
       label: "Compare 2 runs",
       ariaLabel: "Compare 2 runs unavailable",
       disabled: true,
-      disabledReason: "Select exactly two runs before using this command. 0 selected."
+      disabledReason: "Select two to 4 runs before comparing. 0 selected."
     });
     expect(noSelection.diff.disabledReason).toBe("Select exactly two runs before using this command. 0 selected.");
     expect(noSelection.promote.disabledReason).toBe("Select one completed backtest run before promoting to paper. 0 selected.");
@@ -1090,12 +1220,12 @@ describe("strategy-screen view model", () => {
     expect(done.approval).toMatchObject({
       title: "Paper promotion approved - target run paper-run-123",
       detail: "Strategy promoted from Backtest to Paper. Durable promotion promotion-123 is retained with audit audit-123.",
-      actionAriaLabel: "Open governed Trading promotion record for target run paper-run-123",
+      actionAriaLabel: "Open Trading promotion record for target run paper-run-123",
       actionHref: "/trading?runId=paper-run-123#promotion-gate-panel"
     });
   });
 
-  it("preserves canonical run-pair ordering across toggle churn for compare continuity", () => {
+  it("keeps the selection order across toggles and separates three-run compare from two-run diff", () => {
     let selected = toggleRunSelection([], "run-1");
     selected = toggleRunSelection(selected, "run-2");
     selected = toggleRunSelection(selected, "run-3");
@@ -1111,11 +1241,14 @@ describe("strategy-screen view model", () => {
       actionError: null
     });
 
-    expect(selected).toEqual(["run-2", "run-3"]);
-    expect(state.selectedRuns.map((run) => run.id)).toEqual(["run-2", "run-3"]);
+    // Three runs stay selected in the order chosen: compare takes all three, diff needs exactly two.
+    expect(selected).toEqual(["run-1", "run-2", "run-3"]);
+    expect(state.selectedRuns.map((run) => run.id)).toEqual(["run-1", "run-2", "run-3"]);
     expect(state.canCompare).toBe(true);
-    expect(state.canDiff).toBe(true);
-    expect(state.selectionText).toBe("Index Momentum vs Carry Alpha");
+    expect(state.canDiff).toBe(false);
+    expect(state.compareCommand.label).toBe("Compare 3 runs");
+    expect(state.diffCommand.disabledReason).toBe("Select exactly two runs before using this command. 3 selected.");
+    expect(state.selectionText).toBe("Mean Reversion FX vs Index Momentum vs Carry Alpha");
   });
 
   it("summarizes shared run history across backtest, paper, and engines", () => {
@@ -1178,6 +1311,7 @@ describe("strategy-screen view model", () => {
 
   it("prefers API-backed PlotTool payload when provided", () => {
     const apiPlotTool: StrategyPlotToolPayload = {
+      analyticsEvidenceStatus: "Retained",
       activeView: "workspace",
       tabs: [],
       studies: [],
@@ -1233,6 +1367,20 @@ describe("strategy-screen view model", () => {
 
     expect(state.plotTool.workspace.title).toBe("API workspace");
     expect(state.plotTool.statistics.title).toBe("API stats");
+    expect(state.plotTool.workspace.points).toEqual([]);
+    expect(state.plotTool.workspace.scatterChart.points).toEqual([]);
+    expect(state.plotTool.statistics.distributionBars).toEqual([]);
+  });
+
+  it("withholds statistical observations whose producer has not declared retained or illustrative evidence", () => {
+    const state = buildStrategyRunLibraryState({ runs, selectedIds: [], selectedRun: null,
+      comparison: [], runDiff: null, promotionHistory: [], activeCommand: null, actionError: null,
+      plotToolFromApi: { workspace: { points: [{ x: 1, y: 2, emphasis: true }] },
+        statistics: { distributionBars: [1, 2, 3] }, studies: [], tabs: [] } });
+    expect(state.plotTool.analyticsEvidenceStatus).toBe("Unverified");
+    expect(state.plotTool.workspace.points).toEqual([]);
+    expect(state.plotTool.statistics.distributionBars).toEqual([]);
+    expect(state.plotTool.statistics.sampleRows).toEqual([]);
   });
 
   it("uses an honest empty PlotTool state when no API payload is provided", () => {
@@ -1250,8 +1398,8 @@ describe("strategy-screen view model", () => {
     expect(state.plotTool.studies).toEqual([]);
     expect(state.selectedPlotStudyId).toBeNull();
     expect(state.selectedPlotStudyDetail).toBeNull();
-    expect(state.plotTool.workspace.title).toBe("PlotTool catalog not connected");
-    expect(state.plotTool.workspace.studyTableEmptyText).toBe("No retained PlotTool studies are available. Connect a governed PlotTool catalog before selecting notebooks.");
+    expect(state.plotTool.workspace.title).toBe("Strategy analytics not connected");
+    expect(state.plotTool.workspace.studyTableEmptyText).toBe("No retained PlotTool studies are available. Connect an approved PlotTool catalog before selecting notebooks.");
     expect(state.plotTool.workspace.points).toEqual([]);
     expect(state.plotTool.workspace.scatterChart.points).toEqual([]);
     expect(state.plotTool.statistics.title).toBe("PlotTool statistics not connected");
@@ -1348,3 +1496,113 @@ function createDeferred<T>() {
 
   return { promise, resolve, reject };
 }
+
+describe("linked run comparison", () => {
+  const olderRow = (runId: string): RunComparisonRow => ({ ...comparison[0], runId, strategyName: "Designer equity filter" });
+
+  function linkedServices(rows: RunComparisonRow[]): StrategyRunLibraryServices {
+    return {
+      compareRuns: vi.fn().mockResolvedValue(rows),
+      diffRuns: vi.fn().mockResolvedValue(diff),
+      getPromotionHistory: vi.fn(),
+      evaluatePromotion: vi.fn(),
+      approvePromotion: vi.fn(),
+      getRunReviewPacket: vi.fn()
+    };
+  }
+
+  it("accepts two to four distinct run ids and refuses anything else", () => {
+    expect(parseLinkedComparisonRunIds([" a ", "b", "a"])).toEqual({ ok: true, runIds: ["a", "b"] });
+    expect(parseLinkedComparisonRunIds(["a", "a"])).toMatchObject({ ok: false });
+    expect(parseLinkedComparisonRunIds(["a", "b", "c", "d", "e"])).toMatchObject({ ok: false });
+  });
+
+  it("compares runs that are older than the recent library and keeps them selected", async () => {
+    const services = linkedServices([olderRow("designer-old-1"), olderRow("run-1")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["designer-old-1", "run-1"]);
+    });
+
+    expect(services.compareRuns).toHaveBeenCalledWith(["designer-old-1", "run-1"]);
+    expect(result.current.showComparisonPanel).toBe(true);
+    expect(result.current.comparisonTable.rows.map((row) => row.runId)).toEqual(["designer-old-1", "run-1"]);
+    expect(result.current.selectedIds).toEqual(["designer-old-1", "run-1"]);
+    expect(result.current.selectionNotice).toBe("Comparing 2 runs from a link. 1 of them is not among the recent runs listed here.");
+
+    // Diff works on the linked pair too: it reads by run id, not from the library rows.
+    await act(async () => {
+      await result.current.diffSelectedRuns();
+    });
+    expect(services.diffRuns).toHaveBeenCalledWith("designer-old-1", "run-1");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenCalledTimes(2);
+    await act(async () => { await result.current.compareLinkedRuns(["bad"]); });
+    expect(result.current.showComparisonPanel).toBe(false);
+    expect(result.current.selectedIds).toEqual([]);
+  });
+
+  it("retains other linked runs on removal and allows a fresh pick even at the limit", async () => {
+    const ids = ["old-a", "old-b", "old-c", "old-d"];
+    const services = linkedServices(ids.map(olderRow));
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    expect(result.current.comparisonSelection.map((item) => item.id)).toEqual(ids);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+    act(() => { result.current.toggleRun("old-b"); });
+    expect(result.current.selectedIds).toEqual(["old-a", "old-c", "old-d"]);
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    act(() => { result.current.toggleRun("run-2"); });
+    expect(result.current.selectedIds).toEqual(["run-2"]);
+  });
+
+  it("explains an invalid link without calling the compare read", async () => {
+    const services = linkedServices([]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["only-one"]);
+    });
+
+    expect(services.compareRuns).not.toHaveBeenCalled();
+    expect(result.current.actionError).toBe("A comparison link must name two to 4 different runs.");
+  });
+
+  it("starts a fresh library selection when the operator picks a run after a linked comparison", async () => {
+    const services = linkedServices([olderRow("designer-old-1"), olderRow("designer-old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["designer-old-1", "designer-old-2"]);
+    });
+    act(() => {
+      result.current.toggleRun("run-2");
+    });
+
+    expect(result.current.selectedIds).toEqual(["run-2"]);
+    expect(result.current.showComparisonPanel).toBe(false);
+  });
+
+  it("compares a linked pair again after a diff, and never offers promotion for a linked run outside the library", async () => {
+    const services = linkedServices([olderRow("old-1"), olderRow("old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => { await result.current.compareLinkedRuns(["old-1", "old-2"]); });
+    await act(async () => { await result.current.diffSelectedRuns(); });
+    expect(services.diffRuns).toHaveBeenCalledWith("old-1", "old-2");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenLastCalledWith(["old-1", "old-2"]);
+
+    act(() => { result.current.toggleRun("old-2"); });
+    expect(result.current.selectedIds).toEqual(["old-1"]);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+
+    act(() => { result.current.clearRunSelection(); });
+    expect(result.current.selectedIds).toEqual([]);
+  });
+});
+

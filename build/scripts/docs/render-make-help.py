@@ -12,7 +12,7 @@ TARGET_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_-]+):.*?##\s*(.+)$")
 
 CATEGORIES: list[tuple[str, str]] = [
     ("General", r"^help$"),
-    ("Installation", r"^(quickstart|install|install-docker|install-native|setup-config|check-deps|install-hooks|setup-dev|verify-setup)$"),
+    ("Installation", r"^(quickstart|install|install-docker|install-native|setup-config|check-deps|install-hooks|hooks-status|uninstall-hooks|setup-dev|verify-setup)$"),
     ("Docker", r"^(docker|docker-build|docker-up|docker-down|docker-logs|docker-restart|docker-clean|docker-monitoring)$"),
     (
         "Development",
@@ -20,7 +20,8 @@ CATEGORIES: list[tuple[str, str]] = [
         r"build-web-workstation|run|run-backfill|run-selftest|lint|format|"
         r"format-check|watch|watch-build|clean|benchmark|bench-quick|"
         r"bench-filter|bench-velocity|test|test-unit|test-fsharp|"
-        r"test-integration|test-scenario|test-all|test-coverage)$",
+        r"test-integration|test-scenario|test-all|test-coverage|push-readiness|pr-overlap|"
+        r"integration-env-plan|integration-env-up|integration-env-run|integration-env-down)$",
     ),
     (
         "Documentation",
@@ -48,7 +49,7 @@ CATEGORIES: list[tuple[str, str]] = [
         r"ai-docs-drift|ai-docs-sync-report|ai-docs-map|"
         r"ai-docs-map-check|ai-plan-checklists-check)$",
     ),
-    ("AI Maintenance & Reporting", r"^(ai-maintenance-light|ai-maintenance-full|ai-docs-archive|ai-docs-archive-execute)$"),
+    ("AI Maintenance & Reporting", r"^(ai-maintenance-light|ai-maintenance-full)$"),
     (
         "Skills",
         r"^(skill-list|skill-resources|skill-scripts|skill-chains|"
@@ -64,6 +65,7 @@ CATEGORIES: list[tuple[str, str]] = [
         r"env-diff|impact|bisect|metrics|history|health|status|"
         r"app-metrics|version)$",
     ),
+    ("Local Development Tools", r"^(dev-db-up|dev-db-down|dev-db-status|fixtures|defects|gated-tests|first-ring|worktrees|worktree-add|clean-generated)$"),
 ]
 
 

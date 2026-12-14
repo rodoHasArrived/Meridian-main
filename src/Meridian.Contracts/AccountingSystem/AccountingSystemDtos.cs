@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Ledger;
@@ -1268,61 +1269,6 @@ public sealed record AccountingProductionReadinessDto(
     public int WarningIssueCount => Issues.Count(static issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Warning);
 }
 
-internal static class AccountingProductionReadinessEvidenceScope
-{
-    public static bool ReferencesLedgerBook(string? reference, Guid ledgerBookId)
-    {
-        if (string.IsNullOrWhiteSpace(reference))
-        {
-            return false;
-        }
-
-        var ledgerBookIdText = ledgerBookId.ToString("D");
-        var compactLedgerBookIdText = ledgerBookId.ToString("N");
-        return ReferencesScopedValue(reference, "ledger-book:", ledgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledger-book/", ledgerBookIdText) ||
-               ReferencesScopedValue(reference, "book:", ledgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledgerBookId=", ledgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledgerBookId:", ledgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledgerBookId/", ledgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledger-book:", compactLedgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledger-book/", compactLedgerBookIdText) ||
-               ReferencesScopedValue(reference, "book:", compactLedgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledgerBookId=", compactLedgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledgerBookId:", compactLedgerBookIdText) ||
-               ReferencesScopedValue(reference, "ledgerBookId/", compactLedgerBookIdText);
-    }
-
-    private static bool ReferencesScopedValue(string reference, string prefix, string value)
-    {
-        var searchIndex = 0;
-        while (searchIndex < reference.Length)
-        {
-            var prefixIndex = reference.IndexOf(prefix, searchIndex, StringComparison.OrdinalIgnoreCase);
-            if (prefixIndex < 0)
-            {
-                return false;
-            }
-
-            var valueIndex = prefixIndex + prefix.Length;
-            if (reference.Length >= valueIndex + value.Length &&
-                string.Compare(reference, valueIndex, value, 0, value.Length, StringComparison.OrdinalIgnoreCase) == 0 &&
-                IsEvidenceTokenBoundary(reference, valueIndex + value.Length))
-            {
-                return true;
-            }
-
-            searchIndex = valueIndex;
-        }
-
-        return false;
-    }
-
-    private static bool IsEvidenceTokenBoundary(string reference, int index)
-        => index >= reference.Length ||
-           reference[index] is '/' or '?' or '&' or '#' or ';' or ',' or ')' or ']' or '}' or ' ' or '\t' or '\r' or '\n';
-}
-
 public sealed record AccountingSystemOAuthStartRequestDto(
     string? ClientId = null,
     string? ClientSecret = null,
@@ -1466,6 +1412,12 @@ public sealed record AccountingSystemReconciliationSummaryDto(
     Guid? LedgerBookId = null,
     string? ImportContentHash = null)
 {
+    /// <summary>Invariant decimal text accompanies numeric compatibility fields for precise workstation reads.</summary>
+    public string TotalExternalDebitsExact => TotalExternalDebits.ToString(CultureInfo.InvariantCulture);
+    public string TotalExternalCreditsExact => TotalExternalCredits.ToString(CultureInfo.InvariantCulture);
+    public string TotalMeridianDebitsExact => TotalMeridianDebits.ToString(CultureInfo.InvariantCulture);
+    public string TotalMeridianCreditsExact => TotalMeridianCredits.ToString(CultureInfo.InvariantCulture);
+
     public IReadOnlyList<AccountingSystemReconciliationEvidencePackageDto> EvidencePackages { get; init; } = [];
 }
 
@@ -1483,6 +1435,21 @@ public sealed record AccountingSystemReconciliationRowDto(
     string Detail,
     string? EvidenceRef = null)
 {
+    /// <summary>Invariant decimal text accompanies numeric compatibility fields for precise workstation reads.</summary>
+    public string ExternalDebitExact => ExternalDebit.ToString(CultureInfo.InvariantCulture);
+    public string ExternalCreditExact => ExternalCredit.ToString(CultureInfo.InvariantCulture);
+    public string MeridianDebitExact => MeridianDebit.ToString(CultureInfo.InvariantCulture);
+    public string MeridianCreditExact => MeridianCredit.ToString(CultureInfo.InvariantCulture);
+    public string VarianceExact => Variance.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Currency declared by the external trial-balance source; null means unavailable or no source row.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public string? ExternalCurrency { get; init; }
+
+    /// <summary>Currency declared by the resolved Meridian ledger book; null means unavailable or no ledger row.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public string? MeridianCurrency { get; init; }
+
     /// <summary>Gross activity in the requested export period, separate from report balances.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? PeriodDebit { get; init; }
@@ -1507,7 +1474,8 @@ public sealed record AccountingSystemMappingProfileUpsertRequestDto(
     IReadOnlyList<string>? EvidenceLinks = null,
     string? TenantId = null,
     string? CompanyId = null,
-    OperationsActionOriginDto ActionOrigin = OperationsActionOriginDto.HumanOperator)
+    OperationsActionOriginDto ActionOrigin = OperationsActionOriginDto.HumanOperator,
+    ExternalGlDestination? PostingDestination = null)
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];

@@ -6,36 +6,50 @@ covered dependency rules. A successful build alone does not prove these boundari
 
 ## Dependency Graph
 
+Arrows read "references". Each line lists the project's direct `ProjectReference` items; the lower
+foundation is complete, and the upper layers name only the edges that matter for boundaries (the
+`.csproj` files are authoritative). Re-derived from the project files on 2026-12-08.
+
 ```
 Meridian.Contracts          (no project dependencies)
        ↑
-Meridian.ProviderSdk  →  Contracts
+Meridian.ProviderSdk   →  Contracts
        ↑
-Meridian.Domain       →  Contracts, ProviderSdk
+Meridian.Domain        →  Contracts, ProviderSdk
        ↑
-Meridian.Core         →  Domain, Contracts, ProviderSdk
-       ↑                              (cross-cutting: logging, serialization, exceptions)
-       ├─────────────────────────┐
-       ↑                         ↑
-Meridian.Infrastructure   Meridian.Storage
-  →  Core, Domain,                     →  Core, Domain,
-     Contracts, ProviderSdk               Contracts, ProviderSdk
-       ↑                         ↑
-       └────────┬─────────────────┘
-                ↑
-Meridian.Application  →  Infrastructure, Storage, Core,
-                                    Domain, Contracts, ProviderSdk
-                ↑                         ↑
-Meridian (Host/Exe)   →  Application (+ transitive)
-                                         ↑
-                         ┌───────────────┴────────────────┐
-                         ↑                                ↑
-          Meridian.Ui.Shared          Meridian.Ui.Services
-            →  Application, Contracts              →  Contracts
-                         ↑                                ↑
-          Meridian.Ui                  Meridian.Wpf
-            →  Ui.Shared                            →  Ui.Services, Contracts
+Meridian.Core          →  Contracts, Domain, ProviderSdk
+       ↑                   (cross-cutting: logging, serialization, exceptions, pipeline policy)
+       ├──────────────────────────────┐
+Meridian.Storage                 Meridian.Infrastructure
+  →  Contracts, Core, Domain,        →  Contracts, Core, Domain, ProviderSdk,
+     ProviderSdk                        Execution.Sdk, IbApi.SmokeStub
+       ↑                              ↑   (Infrastructure does not reference Storage)
+       └──────────────┬───────────────┘
+                      ↑
+Meridian.Application   →  Infrastructure, Storage, Storage.Accounting, Core, Domain, Contracts,
+                          ProviderSdk, FinancialOperations, DataIntegration, Ledger, Instruments,
+                          Identity, Entities, PortfolioRecords, ReferenceData, Workflow, Platform,
+                          FSharp, FSharp.Ledger, FSharp.DirectLending.Aggregates
+                          (no Execution, Risk, Strategies, Backtesting, Reporting or UI project)
+                      ↑
+Meridian.Ui.Shared     →  Application plus the domain projects it projects (Execution, Risk,
+                          Strategies, Backtesting, QuantScript, Reporting, Reporting.ReadModels,
+                          Ledger, FinancialOperations, Audit, Documents, Identity, …)
+                      ↑
+Meridian.Ui.Services   →  Ui.Shared, Contracts, Infrastructure, Platform, Reporting, Storage
+                      ↑
+        ┌─────────────┴──────────────────────┐
+Meridian (Host/Exe)                     Meridian.Wpf (net10.0-windows)
+  →  Ui.Shared, Ui.Services,              →  Ui.Services, Ui.Shared, Contracts, Infrastructure,
+     Application, Infrastructure,            Storage, Storage.Accounting, Identity, Reporting,
+     Storage, Audit, Backtesting,            Strategies, Backtesting, QuantScript,
+     QuantScript(.Worker), Identity, …       QuantScript.Worker, Platform, Workflow
+
+Meridian.Mcp (Exe)     →  Core only (reads the host over HTTP)
 ```
+
+`src/Meridian.Ui/` is a folder, not a .NET project: it holds the npm/Vite browser workstation in
+`dashboard/`, whose built bundle in `wwwroot/workstation/` is served by the `src/Meridian` host.
 
 ## Forbidden Dependencies
 
@@ -44,7 +58,7 @@ Meridian (Host/Exe)   →  Application (+ transitive)
 | **Domain**          | Application, Infrastructure, Storage, Core | Pure business logic, no external deps |
 | **Core**            | Application, Infrastructure, Storage       | Shared utilities only                 |
 | **Infrastructure**  | Application, Storage                       | No upward deps, no peer deps         |
-| **Storage**         | Application, Infrastructure                | No upward deps, no peer deps         |
+| **Storage**         | Application, Infrastructure, Ledger, Reporting | Durable primitives; business adapters compose them in Storage.Accounting |
 | **Application**     | (none forbidden)                           | Top-level orchestrator                |
 | **Ui.Services**     | Wpf host types                             | Must stay platform-neutral            |
 | **Ui.Shared**       | WPF-only APIs, Ui.Services                 | Must stay web-host-agnostic           |
@@ -167,17 +181,45 @@ The `Meridian.Domain` project includes a `BannedReferences.txt` file that explic
 
 ## UI Layer Dependency Rules
 
-The four UI-facing projects follow the same dependency direction rules but are isolated from one another:
+The UI-facing projects follow one dependency direction. `Ui.Shared` is the shared workstation seam
+that both clients consume, so it sits below them:
 
-* **`Meridian.Ui.Shared`** – web endpoint mapping and host wiring; may reference `Application` and `Contracts`. Must not reference `Ui.Services` or `Wpf`.
-* **`Meridian.Ui.Services`** – cross-feature shared UI services (API client, fixture data, validation); may reference `Contracts` and lightweight platform-neutral libs. Must not reference WPF or `Ui.Shared`.
-* **`Meridian.Ui`** – intentionally thin web host; delegates to `Ui.Shared`. No application logic lives here.
-* **`Meridian.Wpf`** – Windows desktop host with XAML views and WPF services; references `Ui.Services` and `Contracts`. Must not reference `Ui.Shared` or `Ui`.
+* **`Meridian.Ui.Shared`** – shared workstation seam: endpoint mapping, host wiring, read models,
+  workflow services, and route constants for both workstations. May reference `Application`,
+  `Contracts`, and the domain/service projects it projects (for example Reporting, Execution, Risk,
+  Storage). Must not reference `Ui.Services`, `Wpf`, `Ui`, or any WPF-only API, and must stay
+  host-agnostic.
+* **`Meridian.Ui.Services`** – cross-feature shared UI services (API client, fixture data,
+  validation). May reference `Ui.Shared`, `Contracts`, and platform-neutral service projects. Must
+  not reference `Wpf`.
+* **`src/Meridian.Ui/`** – not a .NET project. It holds the browser workstation source (`dashboard/`)
+  and its built assets (`wwwroot/workstation/`), which the `src/Meridian` host serves. No C#
+  application logic lives here.
+* **`Meridian.Wpf`** – Windows desktop host with XAML views and WPF services. References
+  `Ui.Services`, `Ui.Shared` (shared services, read models, workflows, and `UiApiRoutes` constants),
+  `Contracts`, and the service projects it hosts in-process (Infrastructure, Storage,
+  Storage.Accounting, Identity, Reporting, Strategies, Backtesting, QuantScript and its worker,
+  Platform, Workflow). Must not re-host `Ui.Shared` endpoint mapping; new parity surfaces consume
+  the local API seam or shared services instead of forking product state.
+
+MSBuild's cycle rejection and the `net10.0-windows` target of `Wpf` already enforce the
+"must not reference" direction above (`Ui.Shared` cannot reference its own consumers, and
+`net10.0` projects cannot reference the Windows-only host). `ReportingReadModelBoundaryTests`
+additionally keeps `Meridian.Reporting.ReadModels` free of every UI project.
 
 See [Desktop & UI Layer Architecture](desktop-layers.md) for a detailed diagram and communication flow.
 
 ---
 
-**Version:** 1.6.2
-**Last Updated:** 2026-10-02
+**Version:** 1.7.0
+**Last Updated:** 2026-11-13
 **Audience:** Contributors and AI assistants working on project architecture and dependency management.
+
+## Accounting persistence and risk contracts
+
+`Meridian.Storage.Accounting` is the composition adapter for business PostgreSQL stores. It may
+reference Storage, Ledger and Reporting; Storage cannot reference it. `Meridian.Risk` consumes
+Execution.Sdk authorities rather than the concrete Execution runtime. Reconciliation adapters are
+owned by DataIntegration, allowing FinancialOperations and Strategies to avoid a provider-adapter
+dependency. [Review boundary extractions](review-boundary-extractions.md) records source/assembly
+compatibility and focused test ownership.

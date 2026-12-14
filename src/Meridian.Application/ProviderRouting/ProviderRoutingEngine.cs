@@ -44,11 +44,22 @@ public sealed class ProviderRoutingService : ICapabilityRouter
         return RouteCoreAsync(context, tenantId.Trim(), ct);
     }
 
-    private async ValueTask<ProviderRouteResult> RouteCoreAsync(ProviderRouteContext context, string? tenantId, CancellationToken ct)
+    /// <summary>Evaluates a cloned, restricted config without publishing a runtime snapshot or route history.</summary>
+    public ValueTask<ProviderRouteResult> PreviewForTenantAsync(ProviderRouteContext context, string tenantId,
+        ProviderRoutingProposedConfig proposed, CancellationToken ct = default)
+    {
+        var config = ProviderRoutingPreviewConfig.ApplyBindings(_store.LoadRequired(), tenantId, proposed);
+        return RouteCoreAsync(context, tenantId, ct, config);
+    }
+
+    private async ValueTask<ProviderRouteResult> RouteCoreAsync(ProviderRouteContext context, string? tenantId, CancellationToken ct,
+        AppConfig? proposedConfig = null)
     {
         var executionScope = _kernelObservability.BeginExecution(context);
-        var snapshot = tenantId is null ? GetSnapshot() :
-            ProviderRoutingSnapshot.Build(_store.Load(), ProviderRoutingSnapshotStamp.ForPath(_store.ConfigPath));
+        var snapshot = proposedConfig is not null
+            ? ProviderRoutingSnapshot.Build(proposedConfig, ProviderRoutingSnapshotStamp.ForPath(_store.ConfigPath))
+            : tenantId is null ? GetSnapshot() :
+                ProviderRoutingSnapshot.Build(_store.Load(), ProviderRoutingSnapshotStamp.ForPath(_store.ConfigPath));
         var connections = tenantId is null ? snapshot.ConnectionsById : snapshot.ConnectionsById
             .Where(pair => pair.Value.TenantId == tenantId).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
         var bindings = snapshot.GetBindings(context.Capability);
@@ -99,6 +110,12 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                 continue;
             }
 
+            if (!connection.Enabled)
+            {
+                skipped.Add($"Connection '{connection.ConnectionId}' is disabled.");
+                continue;
+            }
+
             var connectionScopeRank = (connection.Scope ?? new ProviderConnectionScope()).GetMatchScore(context);
             if (connectionScopeRank < 0)
             {
@@ -106,17 +123,33 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                 continue;
             }
 
+            if (!AllowsTemplateScope(connection, context, policy, tenantId))
+                continue;
+
             var adapter = GetAdapter(connection.ProviderFamilyId);
-            if (!SupportsCapability(connection, adapter, context.Capability))
+            var support = ProviderConnectionCapabilitySupport.Evaluate(connection, adapter, context.Capability);
+            if (!support.IsSupported)
             {
-                skipped.Add($"Provider family '{connection.ProviderFamilyId}' does not support capability '{context.Capability}'.");
+                // A read-only connection is named as such; "does not support" would send the operator
+                // looking for a missing adapter when the connection's own mode is the refusal.
+                skipped.Add(support.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode
+                    ? support.Reason!
+                    : $"Provider family '{connection.ProviderFamilyId}' does not support capability '{context.Capability}'.");
                 continue;
             }
 
             var health = await GetHealthAsync(connection).ConfigureAwait(false);
-            var effectivePolicy = binding.SafetyModeOverride is ProviderSafetyMode safetyOverride
-                ? policy with { Mode = safetyOverride }
-                : policy;
+            // A binding may tighten the policy mode; for account capabilities it may never relax it.
+            // Legacy configuration saved before that rule existed is ignored here rather than honoured.
+            string? ignoredOverride = null;
+            var effectivePolicy = policy;
+            if (binding.SafetyModeOverride is ProviderSafetyMode safetyOverride)
+            {
+                if (ProviderSafetyModes.IsOverrideAllowed(context.Capability, policy.Mode, safetyOverride))
+                    effectivePolicy = policy with { Mode = safetyOverride };
+                else
+                    ignoredOverride = $"Ignored binding safety override '{safetyOverride}' because it would relax policy mode '{policy.Mode}' for account capability '{context.Capability}'.";
+            }
 
             var reasons = new List<string>
             {
@@ -126,12 +159,16 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                     ? $"Health status is {health.Status}."
                     : $"Health status is degraded: {health.Status}."
             };
+            if (ignoredOverride is not null)
+                reasons.Add(ignoredOverride);
 
-            var fallbackConnectionIds = ResolveFallbacks(binding, connection, connections, effectivePolicy);
+            var fallbackConnectionIds = ResolveFallbacks(binding, connection, connections, effectivePolicy, skipped);
+            fallbackConnectionIds = fallbackConnectionIds.Where(id => !connections.TryGetValue(id, out var fallback) ||
+                AllowsTemplateScope(fallback, context, effectivePolicy, tenantId)).ToArray();
             var fallbackScopeRanks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            if (tenantId is not null)
+            if (tenantId is not null || effectivePolicy.Mode == ProviderSafetyMode.SameInstitutionOnly)
             {
-                // A tenant's fallback must match the requested route by its own scope; the primary's
+                // Each fallback must match the requested route by its own scope; the primary's
                 // scope match never vouches for another account's or fund's connection.
                 fallbackConnectionIds = fallbackConnectionIds.Where(id =>
                 {
@@ -169,9 +206,19 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                     continue;
                 }
 
-                if (!SupportsCapability(fallbackConnection, GetAdapter(fallbackConnection.ProviderFamilyId), context.Capability))
+                if (!fallbackConnection.Enabled)
                 {
-                    skipped.Add($"Fallback connection '{fallbackConnectionId}' does not support capability '{context.Capability}'.");
+                    skipped.Add($"Fallback connection '{fallbackConnectionId}' is disabled.");
+                    continue;
+                }
+
+                var fallbackSupport = ProviderConnectionCapabilitySupport.Evaluate(
+                    fallbackConnection, GetAdapter(fallbackConnection.ProviderFamilyId), context.Capability);
+                if (!fallbackSupport.IsSupported)
+                {
+                    skipped.Add(fallbackSupport.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode
+                        ? $"Fallback: {fallbackSupport.Reason}"
+                        : $"Fallback connection '{fallbackConnectionId}' does not support capability '{context.Capability}'.");
                     continue;
                 }
 
@@ -197,7 +244,8 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                             : $"Health status is degraded: {fallbackHealth.Status}."
                     ],
                     FallbackConnectionIds: Array.Empty<string>(),
-                    PolicyGate: DeterminePolicyGate(context, fallbackConnection, binding, effectivePolicy)));
+                    PolicyGate: DeterminePolicyGate(context, fallbackConnection, binding, effectivePolicy),
+                    FailoverForConnectionId: connection.ConnectionId));
             }
         }
 
@@ -213,11 +261,20 @@ public sealed class ProviderRoutingService : ICapabilityRouter
 
         foreach (var candidate in orderedCandidates)
         {
-            if (!candidate.IsHealthy && candidate.SafetyMode == ProviderSafetyMode.HealthAwareFailover)
+            // A same-institution backup stands in for an unhealthy primary only. While the primary is
+            // healthy it is never selected, even when the primary is refused for another reason.
+            if (ProviderRouteEligibility.IsStandbyForHealthyPrimary(candidate, orderedCandidates))
+                continue;
+
+            if (!candidate.IsHealthy && ProviderSafetyModes.AllowsAutomaticFailover(candidate.SafetyMode))
             {
                 var fallback = orderedCandidates.FirstOrDefault(other =>
                     candidate.FallbackConnectionIds.Contains(other.ConnectionId, StringComparer.OrdinalIgnoreCase) &&
-                    other.IsHealthy);
+                    // Under SameInstitutionOnly only the backup evaluated against this primary counts;
+                    // another binding's candidate for the same connection id was never compared with it.
+                    (candidate.SafetyMode != ProviderSafetyMode.SameInstitutionOnly ||
+                        string.Equals(other.FailoverForConnectionId, candidate.ConnectionId, StringComparison.OrdinalIgnoreCase)) &&
+                    ProviderRouteEligibility.IsSelectable(other, requireHealthy: true));
 
                 if (fallback is not null)
                 {
@@ -225,27 +282,24 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                     {
                         ReasonCodes = fallback.ReasonCodes.Concat(new[] { $"Selected as failover for '{candidate.ConnectionId}'." }).ToArray()
                     };
+                    resultGate = null;
+                    requiresManualApproval = false;
                     break;
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(candidate.PolicyGate))
+            var eligibilityGate = ProviderRouteEligibility.GetBlockReason(candidate, allowManualApproval: true);
+            if (eligibilityGate is not null)
             {
-                resultGate = candidate.PolicyGate;
+                resultGate = eligibilityGate;
                 if (candidate.SafetyMode == ProviderSafetyMode.ManualApprovalRequired)
                     requiresManualApproval = true;
 
                 continue;
             }
 
-            if (!candidate.IsHealthy &&
-                (candidate.SafetyMode == ProviderSafetyMode.NoAutomaticFailover ||
-                 candidate.SafetyMode == ProviderSafetyMode.SameInstitutionOnly))
-            {
-                resultGate = $"Primary connection '{candidate.ConnectionId}' is unhealthy and automatic failover is blocked by policy.";
-                continue;
-            }
-
+            resultGate = null;
+            requiresManualApproval = false;
             if (candidate.SafetyMode == ProviderSafetyMode.ManualApprovalRequired)
             {
                 requiresManualApproval = true;
@@ -302,50 +356,6 @@ public sealed class ProviderRoutingService : ICapabilityRouter
         }
     }
 
-    private static bool SupportsCapability(
-        ProviderConnectionConfig connection,
-        IProviderFamilyAdapter? adapter,
-        ProviderCapabilityKind capability)
-    {
-        if (adapter?.SupportsCapability(capability) == true)
-            return true;
-
-        return connection.ConnectionType switch
-        {
-            ProviderConnectionType.Brokerage => capability is
-                ProviderCapabilityKind.OrderExecution or
-                ProviderCapabilityKind.ExecutionHistory or
-                ProviderCapabilityKind.AccountBalances or
-                ProviderCapabilityKind.AccountPositions or
-                ProviderCapabilityKind.ReconciliationFeed,
-
-            ProviderConnectionType.Bank => capability is
-                ProviderCapabilityKind.CashTransactions or
-                ProviderCapabilityKind.BankStatements or
-                ProviderCapabilityKind.AccountBalances or
-                ProviderCapabilityKind.ReconciliationFeed,
-
-            ProviderConnectionType.Custodian => capability is
-                ProviderCapabilityKind.AccountPositions or
-                ProviderCapabilityKind.ExecutionHistory or
-                ProviderCapabilityKind.ReconciliationFeed,
-
-            ProviderConnectionType.DataVendor or ProviderConnectionType.Exchange => capability is
-                ProviderCapabilityKind.RealtimeMarketData or
-                ProviderCapabilityKind.HistoricalBars or
-                ProviderCapabilityKind.HistoricalTrades or
-                ProviderCapabilityKind.HistoricalQuotes or
-                ProviderCapabilityKind.SymbolSearch or
-                ProviderCapabilityKind.ReferenceData or
-                ProviderCapabilityKind.SecurityMasterSeed or
-                ProviderCapabilityKind.CorporateActions or
-                ProviderCapabilityKind.FactorSchedule or
-                ProviderCapabilityKind.OptionsChain,
-
-            _ => false
-        };
-    }
-
     private static string? DeterminePolicyGate(
         ProviderRouteContext context,
         ProviderConnectionConfig connection,
@@ -370,38 +380,35 @@ public sealed class ProviderRoutingService : ICapabilityRouter
         return null;
     }
 
+    private static bool AllowsTemplateScope(ProviderConnectionConfig connection, ProviderRouteContext context, ProviderSafetyPolicy policy, string? tenantId)
+        => connection.SetupTemplate?.AllowedScope switch
+        {
+            null => true,
+            _ when tenantId is null => false,
+            "Research" => string.Equals(context.Workspace, "research", StringComparison.OrdinalIgnoreCase) &&
+                !context.RequireProductionReady && !policy.RequireProductionReady,
+            "Trading" => string.Equals(context.Workspace, "trading", StringComparison.OrdinalIgnoreCase),
+            "Data" => string.Equals(context.Workspace, "data", StringComparison.OrdinalIgnoreCase),
+            _ => true
+        };
+
     private static IReadOnlyList<string> ResolveFallbacks(
         ProviderBindingConfig binding,
         ProviderConnectionConfig primary,
         IReadOnlyDictionary<string, ProviderConnectionConfig> connections,
-        ProviderSafetyPolicy policy)
+        ProviderSafetyPolicy policy,
+        List<string> skipped)
     {
-        if (policy.Mode != ProviderSafetyMode.HealthAwareFailover)
-            return Array.Empty<string>();
-
-        var fallbacks = (binding.FailoverConnectionIds ?? Array.Empty<string>()).ToList();
-        if (policy.AllowedFailoverConnectionIds is { Count: > 0 })
+        // Health-aware failover activates any listed backup. SameInstitutionOnly activates only a
+        // backup that reaches the same account at the same stated institution in the same
+        // environment. Every other mode activates none. The rule is shared with the institution view.
+        var fallbacks = new List<string>();
+        foreach (var evaluation in ProviderFailoverEligibility.Evaluate(binding, primary, connections, policy))
         {
-            fallbacks = fallbacks
-                .Where(id => policy.AllowedFailoverConnectionIds.Contains(id, StringComparer.OrdinalIgnoreCase))
-                .ToList();
-        }
-
-        if (policy.Mode == ProviderSafetyMode.SameInstitutionOnly)
-        {
-            fallbacks = fallbacks
-                .Where(id => connections.TryGetValue(id, out var fallback) &&
-                    (string.Equals(primary.InstitutionId, fallback.InstitutionId, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(primary.ProviderFamilyId, fallback.ProviderFamilyId, StringComparison.OrdinalIgnoreCase)))
-                .ToList();
-        }
-
-        if (policy.AllowedProviderFamilies is { Count: > 0 })
-        {
-            fallbacks = fallbacks
-                .Where(id => connections.TryGetValue(id, out var fallback) &&
-                    policy.AllowedProviderFamilies.Contains(fallback.ProviderFamilyId, StringComparer.OrdinalIgnoreCase))
-                .ToList();
+            if (evaluation.IsEligible)
+                fallbacks.Add(evaluation.BackupConnectionId);
+            else if (evaluation.IsInstitutionRefusal)
+                skipped.Add($"Same-institution failover refused: {evaluation.Reason}");
         }
 
         return fallbacks;
@@ -498,6 +505,51 @@ public sealed class ProviderRoutingService : ICapabilityRouter
     }
 }
 
+/// <summary>One eligibility policy for direct routing, failover, and scored selection.</summary>
+internal static class ProviderRouteEligibility
+{
+    public static bool IsSelectable(ProviderRouteDecision decision, bool requireHealthy = false)
+        => (!requireHealthy || decision.IsHealthy) && GetBlockReason(decision) is null;
+
+    /// <summary>
+    /// True when <paramref name="decision"/> is a same-institution backup whose primary is healthy, or
+    /// whose primary is not among the candidates. Such a backup is held in reserve, never selected.
+    /// </summary>
+    public static bool IsStandbyForHealthyPrimary(ProviderRouteDecision decision, IReadOnlyList<ProviderRouteDecision> candidates)
+    {
+        if (!decision.IsSameInstitutionStandby)
+            return false;
+
+        var primary = candidates.FirstOrDefault(other => other.FailoverForConnectionId is null &&
+            string.Equals(other.ConnectionId, decision.FailoverForConnectionId, StringComparison.OrdinalIgnoreCase) &&
+            other.FallbackConnectionIds.Contains(decision.ConnectionId, StringComparer.OrdinalIgnoreCase));
+        return primary is null || primary.IsHealthy;
+    }
+
+    public static string? GetBlockReason(ProviderRouteDecision decision, bool allowManualApproval = false)
+    {
+        if (!string.IsNullOrWhiteSpace(decision.PolicyGate))
+            return decision.PolicyGate;
+
+        if (!decision.IsHealthy && decision.SafetyMode == ProviderSafetyMode.NoAutomaticFailover)
+            return $"Primary connection '{decision.ConnectionId}' is unhealthy and automatic failover is blocked by policy.";
+
+        // An unhealthy connection is never selected under SameInstitutionOnly. A primary may be
+        // replaced by an eligible same-institution backup; that selection is made by the router.
+        if (!decision.IsHealthy && decision.SafetyMode == ProviderSafetyMode.SameInstitutionOnly)
+        {
+            return decision.FailoverForConnectionId is null
+                ? $"Primary connection '{decision.ConnectionId}' is unhealthy and no healthy backup reaches the same account at the same institution."
+                : $"Same-institution backup '{decision.ConnectionId}' is unhealthy.";
+        }
+
+        if (!allowManualApproval && decision.SafetyMode == ProviderSafetyMode.ManualApprovalRequired)
+            return $"Capability '{decision.Capability}' requires manual approval before routing.";
+
+        return null;
+    }
+}
+
 /// <summary>
 /// Exposes the provider-family adapters available to routing.
 /// </summary>
@@ -552,7 +604,13 @@ internal sealed class ProviderFamilyCatalogService : IProviderFamilyCatalogServi
             family.RegisterCapability(
                 new ProviderCapabilityDescriptor(ProviderCapabilityKind.RealtimeMarketData, "Legacy streaming market data", SupportsFailover: true),
                 resolver: () => _providerRegistry.CreateStreamingClient(sourceId),
-                tester: static (_, _) => Task.FromResult(new ProviderConnectionTestResult(true, ["Streaming factory is registered."], DateTimeOffset.UtcNow, "registered")));
+                // Resolution is asynchronous, so read the credentials ahead of the construction
+                // instead of letting it wait on credential storage.
+                asyncResolver: async ct => await _providerRegistry.CreateStreamingClientAsync(sourceId, ct).ConfigureAwait(false),
+                // A registered factory proves nothing about the vendor or this connection's credentials.
+                tester: static (_, _) => Task.FromResult(ProviderConnectionTestResult.Unverified(
+                    ["Streaming factory is registered; no vendor contact was made."],
+                    DateTimeOffset.UtcNow)));
         }
 
         foreach (var historical in _providerRegistry.GetProviders<IHistoricalDataProvider>())
@@ -664,12 +722,15 @@ internal sealed class ProviderFamilyCatalogService : IProviderFamilyCatalogServi
         Func<CancellationToken, Task<bool>> availability,
         CancellationToken ct)
     {
+        // The family-level provider instance holds process-wide credentials (or none), and many
+        // IsAvailableAsync implementations return true without contacting anyone, so a pass here
+        // cannot verify a particular connection. A failure is still a real failure.
         var available = await availability(ct).ConfigureAwait(false);
-        return new ProviderConnectionTestResult(
-            Success: available,
-            Checks: available ? ["Availability probe passed."] : ["Availability probe failed."],
-            TestedAt: DateTimeOffset.UtcNow,
-            Status: available ? "healthy" : "unavailable");
+        return available
+            ? ProviderConnectionTestResult.Unverified(
+                ["Family-level availability probe passed; this connection's own credentials were not exercised."],
+                DateTimeOffset.UtcNow)
+            : ProviderConnectionTestResult.Failed(["Family-level availability probe failed."], DateTimeOffset.UtcNow);
     }
 }
 
@@ -677,6 +738,7 @@ internal sealed class MutableProviderFamilyAdapter : IProviderFamilyAdapter
 {
     private readonly Dictionary<ProviderCapabilityKind, ProviderCapabilityDescriptor> _descriptors = new();
     private readonly Dictionary<ProviderCapabilityKind, Func<object?>?> _resolvers = new();
+    private readonly Dictionary<ProviderCapabilityKind, Func<CancellationToken, ValueTask<object?>>> _asyncResolvers = new();
     private Func<string, CancellationToken, Task<ProviderConnectionTestResult>>? _tester;
 
     public MutableProviderFamilyAdapter(string providerFamilyId, string displayName, string description)
@@ -703,29 +765,41 @@ internal sealed class MutableProviderFamilyAdapter : IProviderFamilyAdapter
     {
         if (_tester is null)
         {
-            return new ProviderConnectionTestResult(
-                Success: true,
-                Checks: ["No provider-specific test is registered for this family yet."],
-                TestedAt: DateTimeOffset.UtcNow,
-                Status: "unverified");
+            return ProviderConnectionTestResult.Unverified(
+                ["No provider-specific test is registered for this family yet."],
+                DateTimeOffset.UtcNow);
         }
 
         return await _tester(connectionId, ct).ConfigureAwait(false);
     }
 
     public ValueTask<object?> ResolveCapabilityAsync(ProviderCapabilityKind capability, CancellationToken ct = default)
-        => ValueTask.FromResult(_resolvers.TryGetValue(capability, out var resolver) ? resolver?.Invoke() : null);
+        => _asyncResolvers.TryGetValue(capability, out var asyncResolver)
+            ? asyncResolver(ct)
+            : ValueTask.FromResult(_resolvers.TryGetValue(capability, out var resolver) ? resolver?.Invoke() : null);
 
+    /// <param name="asyncResolver">
+    /// Preferred over <paramref name="resolver"/> when both are given. Belongs to the same
+    /// registration: it is kept only when this call is the one that supplies the resolver.
+    /// </param>
     public void RegisterCapability(
         ProviderCapabilityDescriptor descriptor,
         Func<object?>? resolver,
-        Func<string, CancellationToken, Task<ProviderConnectionTestResult>>? tester = null)
+        Func<string, CancellationToken, Task<ProviderConnectionTestResult>>? tester = null,
+        Func<CancellationToken, ValueTask<object?>>? asyncResolver = null)
     {
         if (!_descriptors.ContainsKey(descriptor.Kind))
             _descriptors[descriptor.Kind] = descriptor;
 
-        if (!_resolvers.ContainsKey(descriptor.Kind))
+        // Catalog metadata registers a null placeholder before the runtime implementations.
+        // Upgrade that placeholder, but keep the first concrete sync/async registration intact.
+        if (!_resolvers.TryGetValue(descriptor.Kind, out var existingResolver) ||
+            (existingResolver is null && !_asyncResolvers.ContainsKey(descriptor.Kind)))
+        {
             _resolvers[descriptor.Kind] = resolver;
+            if (asyncResolver is not null)
+                _asyncResolvers[descriptor.Kind] = asyncResolver;
+        }
 
         _tester ??= tester;
     }
@@ -781,9 +855,11 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
         => ValueTask.FromResult(new ProviderConnectionHealthSnapshot(
             ConnectionId: connectionId,
             ProviderFamilyId: providerFamilyId,
+            // Unknown is not the same as healthy: leave IsHealthy true so routing does not go dark,
+            // but report no score so trust and selection treat it as unknown rather than perfect.
             IsHealthy: true,
             Status: "unknown",
-            Score: 100,
+            Score: null,
             CheckedAt: DateTimeOffset.UtcNow));
 }
 
@@ -795,11 +871,22 @@ internal sealed class DefaultProviderCertificationRunner : IProviderCertificatio
         CancellationToken ct = default)
     {
         var test = await adapter.TestConnectionAsync(connectionId, ct).ConfigureAwait(false);
+        return ProviderCertificationOutcomes.ToRunResult(connectionId, test);
+    }
+}
+
+/// <summary>Maps connection test results onto certification run results.</summary>
+internal static class ProviderCertificationOutcomes
+{
+    public static ProviderCertificationRunResult ToRunResult(string connectionId, ProviderConnectionTestResult test)
+    {
+        var outcome = test.VerificationOutcome;
         return new ProviderCertificationRunResult(
             ConnectionId: connectionId,
-            Success: test.Success,
-            Status: test.Success ? "Passed" : "Failed",
+            Success: outcome == ProviderVerificationOutcome.Verified,
+            Status: outcome.ToString(),
             Checks: test.Checks,
-            RanAt: test.TestedAt);
+            RanAt: test.TestedAt,
+            Outcome: outcome);
     }
 }

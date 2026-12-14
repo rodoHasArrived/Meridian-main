@@ -9,12 +9,15 @@
   <ItemGroup>
     <ProjectReference Include="..\Meridian.Backtesting.Sdk\Meridian.Backtesting.Sdk.csproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
+    <ProjectReference Include="..\Meridian.Platform\Meridian.Platform.csproj" />
     <ProjectReference Include="..\Meridian.Storage\Meridian.Storage.csproj" />
     <ProjectReference Include="..\Meridian.Instruments\Meridian.Instruments.csproj" />
+    <ProjectReference Include="..\Meridian.ProcessIsolation\Meridian.ProcessIsolation.csproj" />
     <ProjectReference Include="..\Meridian.Strategies\Meridian.Strategies.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="THIRD-PARTY-NOTICES.LEAN.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 

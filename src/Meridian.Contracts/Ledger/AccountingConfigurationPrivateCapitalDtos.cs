@@ -472,7 +472,23 @@ public sealed record CapitalAccountWorkbenchInvestorAccountDto(
     IReadOnlyList<PrivateCapitalLedgerImpactDto> LedgerImpacts,
     IReadOnlyList<PrivateCapitalReportOutputDto> ReportOutputs,
     IReadOnlyList<AccountingConfigurationValidationIssueDto> ValidationIssues,
-    PrivateCapitalPaymentIntentEvidenceDto? PaymentIntentEvidence = null);
+    PrivateCapitalPaymentIntentEvidenceDto? PaymentIntentEvidence = null)
+{
+    /// <summary>
+    /// Retained Partners' Capital amounts for this investor from the certified report run named by
+    /// <see cref="CapitalAccountWorkbenchDto.CertifiedCapitalRunId"/>. Set only on API responses for
+    /// callers who may open amount proof; each carries a server-issued Number Passport reference.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Meridian.Contracts.Workstation.ReportLedgerAmountBindingDto>? CertifiedCapitalAmounts { get; init; }
+
+    /// <summary>
+    /// Since-inception paid-in, distributions, DPI/RVPI/TVPI, and net money-weighted return for this
+    /// account. Set only on API responses; the residual value comes only from the certified closing row.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PrivateCapitalPerformanceDto? Performance { get; init; }
+}
 
 public sealed record CapitalAccountWorkbenchAllocationRuleDto(
     string RuleId,
@@ -561,13 +577,26 @@ public sealed record CapitalAccountWorkbenchAuditDrillThroughDto(
     IReadOnlyList<string> EvidenceLinks,
     IReadOnlyList<string> RelatedIds);
 
+/// <summary>Native-currency activity of the matching investor subledgers at projection time.</summary>
+public sealed record CapitalAccountWorkbenchCurrencySummaryDto(
+    string Currency,
+    int InvestorAccountCount,
+    decimal OpeningNetActivity,
+    decimal NetCapitalActivity,
+    decimal EndingNetActivity,
+    int UnreconciledAccountCount,
+    string WorkbenchRoute)
+{
+    public decimal RollForwardDifference => EndingNetActivity - OpeningNetActivity - NetCapitalActivity;
+}
+
 public sealed record CapitalAccountWorkbenchDto(
     string FundProfileId,
     Guid? LedgerBookId,
     DateTimeOffset ProjectedAtUtc,
     string? CapitalAccountId,
     string? InvestorId,
-    string Currency,
+    string? Currency,
     string WorkbenchRoute,
     string StatusLabel,
     string StatusReason,
@@ -576,7 +605,7 @@ public sealed record CapitalAccountWorkbenchDto(
     int StatementCount,
     int RestatementLineageCount,
     int AuditDrillThroughCount,
-    decimal NetCapitalActivity,
+    decimal? NetCapitalActivity,
     IReadOnlyList<CapitalAccountWorkbenchInvestorAccountDto> InvestorAccounts,
     IReadOnlyList<CapitalAccountWorkbenchAllocationRuleDto> AllocationRules,
     IReadOnlyList<CapitalAccountWorkbenchStatementLineageDto> StatementLineage,
@@ -585,9 +614,25 @@ public sealed record CapitalAccountWorkbenchDto(
     IReadOnlyList<string>? LiveCapabilities = null,
     IReadOnlyList<string>? PlannedCapabilities = null)
 {
+    public IReadOnlyList<CapitalAccountWorkbenchCurrencySummaryDto> CurrencySummaries { get; init; } = [];
+
     public IReadOnlyList<string> LiveCapabilities { get; init; } =
         LiveCapabilities ?? [];
 
     public IReadOnlyList<string> PlannedCapabilities { get; init; } =
         PlannedCapabilities ?? [];
+
+    /// <summary>
+    /// The released certified report run whose retained Partners' Capital rows back the investors'
+    /// certified amounts. Null when none, or when more than one could match.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CertifiedCapitalRunId { get; init; }
+
+    /// <summary>The cutoff date of <see cref="CertifiedCapitalRunId"/>; null when there is no certified run.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? CertifiedCapitalAsOf { get; init; }
+
+    /// <summary>LP-level performance per currency across the investor accounts shown. Set only on API responses.</summary>
+    public IReadOnlyList<PrivateCapitalPerformanceDto> FundPerformance { get; init; } = [];
 }

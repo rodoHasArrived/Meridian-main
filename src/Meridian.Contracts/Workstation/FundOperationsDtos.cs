@@ -34,7 +34,8 @@ public sealed record FundOperationsNavigationContext(
     string? CompanyId = null,
     Guid? LedgerBookId = null,
     string? PeriodId = null,
-    string? EntityId = null);
+    string? EntityId = null,
+    Guid? JournalEntryId = null);
 
 /// <summary>
 /// Summary cards shown at the top of the Accounting fund operations workspace.
@@ -51,8 +52,8 @@ public sealed record FundWorkspaceSummary(
     decimal TotalCash,
     decimal GrossExposure,
     decimal NetExposure,
-    decimal TotalEquity,
-    decimal FinancingCost,
+    decimal? TotalEquity, // Legacy field: account cash plus securities does not establish equity.
+    decimal? FinancingCost, // null when any contributing run's financing is unavailable
     decimal PendingSettlement,
     int OpenReconciliationBreaks,
     int ReconciliationRuns,
@@ -65,7 +66,31 @@ public sealed record FundWorkspaceSummary(
     int BreachedReconciliationCases = 0,
     int AwaitingEvidenceReconciliationCases = 0,
     int SignedOffReconciliationCaseEvidenceCount = 0,
-    string? ReportPackExceptionSummary = null);
+    string? ReportPackExceptionSummary = null,
+    FundAccountHeadlineDto? AccountHeadline = null);
+
+/// <summary>
+/// Native-currency subtotal from retained financial-account balance observations under the
+/// workspace fund scope. A null amount carries an explicit reason.
+/// </summary>
+public sealed record FundAccountHeadlineDto(
+    int InterpretationVersion,
+    string Source,
+    string FundProfileId,
+    FundLedgerScope ScopeKind,
+    string? ScopeId,
+    DateTimeOffset AsOf,
+    string Currency,
+    decimal? Amount,
+    string? UnavailableReason,
+    IReadOnlyList<FundAccountHeadlineObservationDto> Observations);
+
+/// <summary>Identity and economic date of a balance observation used for the subtotal.</summary>
+public sealed record FundAccountHeadlineObservationDto(
+    Guid AccountId,
+    Guid SnapshotId,
+    DateOnly AsOfDate,
+    string Source);
 
 /// <summary>
 /// Account-first row used by Accounting banking and account tabs.
@@ -94,7 +119,17 @@ public sealed record FundAccountSummary(
     string? StrategyId = null,
     string? RunId = null,
     string StructureLabel = "Unassigned",
-    string WorkflowLabel = "Manual");
+    string WorkflowLabel = "Manual",
+    /// <summary>
+    /// Pending settlement as the latest balance observation reported it, or <see langword="null"/>
+    /// when there is no observation or the source did not report one. Unknown is not zero.
+    /// </summary>
+    decimal? ReportedPendingSettlement = null,
+    /// <summary>
+    /// Currency the latest balance observation was reported in, or <see langword="null"/> when the
+    /// account has no observation. Cash totals group on this before the account's base currency.
+    /// </summary>
+    string? BalanceCurrency = null);
 
 /// <summary>
 /// Banking-focused projection for statement and balance review tabs.
@@ -142,7 +177,11 @@ public sealed record CashFinancingSummary(
     string Currency,
     decimal TotalCash,
     decimal PendingSettlement,
-    decimal FinancingCost,
+    /// <summary>
+    /// Financing cost across contributing runs, or <see langword="null"/> when any run's financing
+    /// coverage is unavailable: a partial sum would read as a complete total.
+    /// </summary>
+    decimal? FinancingCost,
     decimal MarginBalance,
     decimal RealizedPnl,
     decimal UnrealizedPnl,
@@ -158,7 +197,79 @@ public sealed record CashFinancingSummary(
     decimal NetProjectedCashFlow = 0m,
     int ProjectionBucketDays = 0,
     IReadOnlyList<CashLadderBucketDto>? CashFlowBuckets = null,
-    IReadOnlyList<CashFlowEntryDto>? CashFlowEntries = null);
+    IReadOnlyList<CashFlowEntryDto>? CashFlowEntries = null,
+    /// <summary>
+    /// Externally reported cash grouped by the currency it was reported in. <see cref="TotalCash"/>
+    /// and <see cref="PendingSettlement"/> cover only the position whose currency is
+    /// <see cref="Currency"/>; other currencies are listed here and are never converted or added in.
+    /// </summary>
+    IReadOnlyList<TreasuryCashPositionDto>? CashPositions = null,
+    /// <summary>
+    /// Broker-reported margin debit grouped by currency. <see cref="MarginBalance"/> is the debit in
+    /// <see cref="Currency"/> alone, and is zero both when brokers reported no debit and when no
+    /// broker reported at all; this list tells the two apart. Null when broker sync is not available.
+    /// </summary>
+    IReadOnlyList<TreasuryMarginPositionDto>? MarginPositions = null);
+
+/// <summary>
+/// Margin debit reported by the brokers of one scope's brokerage accounts in one currency.
+/// </summary>
+/// <remarks>
+/// A broker observation at its own time. It is not a ledger liability and is never converted.
+/// Buying power and borrowing capacity are not part of it: this is what has been borrowed.
+/// </remarks>
+/// <param name="ReportedMarginDebit">
+/// Sum over accounts whose broker's figures show a debit or show there is none, or
+/// <see langword="null"/> when no account's do. Zero means those brokers show no debit.
+/// </param>
+/// <param name="AccountsWithoutObservation">
+/// Brokerage accounts whose debit is unknown: not linked, never synced, or the broker's figures
+/// cannot show whether there is a loan. They contribute to nothing else.
+/// </param>
+public sealed record TreasuryMarginPositionDto(
+    string Currency,
+    bool IsReportingCurrency,
+    decimal? ReportedMarginDebit,
+    int AccountCount,
+    int AccountsWithoutObservation,
+    DateTimeOffset? OldestObservationAt,
+    DateTimeOffset? LatestObservationAt);
+
+/// <summary>
+/// Externally reported cash for the accounts of one scope that report in one currency.
+/// </summary>
+/// <remarks>
+/// These are observations from banks, brokers and custodians at their own dates, not ledger cash.
+/// An account with no balance observation contributes to <see cref="AccountsWithoutObservation"/>
+/// and to nothing else: its cash is unknown, which is different from a reported zero.
+/// </remarks>
+/// <param name="Currency">ISO currency the amounts are reported in.</param>
+/// <param name="IsReportingCurrency">Whether this is the currency the enclosing summary totals in.</param>
+/// <param name="ReportedCash">
+/// Sum of the latest reported cash balance of each observed account, or <see langword="null"/>
+/// when no account in this currency has an observation.
+/// </param>
+/// <param name="ReportedPendingSettlement">
+/// Sum of the pending settlement reported by observed accounts, or <see langword="null"/> when none
+/// of them reported one.
+/// </param>
+/// <param name="AccountCount">Accounts in this currency, observed or not.</param>
+/// <param name="AccountsWithoutObservation">Accounts with no balance observation at all.</param>
+/// <param name="AccountsWithoutPendingSettlement">
+/// Observed accounts whose source did not report pending settlement; the pending total excludes them.
+/// </param>
+/// <param name="OldestObservationDate">Earliest as-of date among the contributing observations.</param>
+/// <param name="LatestObservationDate">Latest as-of date among the contributing observations.</param>
+public sealed record TreasuryCashPositionDto(
+    string Currency,
+    bool IsReportingCurrency,
+    decimal? ReportedCash,
+    decimal? ReportedPendingSettlement,
+    int AccountCount,
+    int AccountsWithoutObservation,
+    int AccountsWithoutPendingSettlement,
+    DateOnly? OldestObservationDate,
+    DateOnly? LatestObservationDate);
 
 /// <summary>
 /// Reconciliation row shown in Accounting operator queues.
@@ -180,7 +291,12 @@ public sealed record FundReconciliationItem(
     string? RunId = null,
     int SecurityIssueCount = 0,
     bool HasSecurityCoverageIssues = false,
-    string CoverageLabel = "n/a");
+    string CoverageLabel = "n/a")
+{
+    public decimal? ComparableBreakAmountTotal { get; init; }
+    public string? BreakAmountCurrency { get; init; }
+    public string? BreakAmountUnavailableReason { get; init; }
+}
 
 /// <summary>
 /// Summary of recent reconciliation posture for a fund.
@@ -193,7 +309,12 @@ public sealed record ReconciliationSummary(
     int SecurityCoverageIssueCount = 0,
     ReconciliationBreakQueueProjectionDto? BreakQueue = null,
     LedgerImpactPreviewDto? LedgerImpactPreview = null,
-    bool HasCriticalBreakOpen = false);
+    bool HasCriticalBreakOpen = false)
+{
+    public decimal? ComparableBreakAmountTotal { get; init; }
+    public string? BreakAmountCurrency { get; init; }
+    public string? BreakAmountUnavailableReason { get; init; }
+}
 
 /// <summary>
 /// Shared governed lifecycle projection composed from operations continuity,

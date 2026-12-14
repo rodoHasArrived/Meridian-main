@@ -193,7 +193,8 @@ public sealed class RoslynScriptCompiler : IQuantScriptCompiler
                 typeof(QuantScriptGlobals).Assembly,
                 typeof(Backtesting.Engine.BacktestEngine).Assembly,
                 typeof(Backtesting.Sdk.IBacktestStrategy).Assembly,
-                typeof(Contracts.Domain.Models.HistoricalBar).Assembly)
+                typeof(Contracts.Domain.Models.HistoricalBar).Assembly,
+                typeof(Optimization.OptimizationEngine).Assembly)
             .AddImports(
                 "System",
                 "System.Linq",
@@ -202,7 +203,10 @@ public sealed class RoslynScriptCompiler : IQuantScriptCompiler
                 "System.Threading.Tasks",
                 "Meridian.QuantScript.Api",
                 "Meridian.Backtesting.Sdk",
-                "Meridian.Contracts.Domain.Models");
+                "Meridian.Contracts.Domain.Models",
+                "Meridian.Optimization",
+                "Meridian.Optimization.Portfolio",
+                "Meridian.Optimization.CashFlowMatching");
 
         if (!_options.Value.EnableUnsafeScripts)
         {

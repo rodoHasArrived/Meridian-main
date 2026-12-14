@@ -15,7 +15,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// Maps accounting-provider discovery, configuration, and integration operations to the shared HTTP API.
 /// </summary>
-public static class AccountingSystemEndpoints
+public static partial class AccountingSystemEndpoints
 {
     public static void MapAccountingSystemEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
@@ -501,6 +501,7 @@ public static class AccountingSystemEndpoints
             var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             var trustedRequest = request with
             {
+                Actor = ResolveMutationActor(context, request.Actor),
                 TenantId = tenantContext.TenantId,
                 CompanyId = tenantContext.CompanyId,
                 ActionOrigin = EndpointAuthorization.ResolveTrustedActionOrigin(context, request.ActionOrigin)
@@ -509,6 +510,10 @@ public static class AccountingSystemEndpoints
             {
                 var result = await service.UpsertMappingProfileAsync(trustedRequest, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
             }
             catch (ArgumentException ex)
             {
@@ -702,6 +707,8 @@ public static class AccountingSystemEndpoints
         .Produces(StatusCodes.Status409Conflict)
         .RequireFundScopedWriteTenant()
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        MapTrialBalanceFileEndpoints(group, jsonOptions);
     }
 
     private static bool HasAccountingAccess(HttpContext context)

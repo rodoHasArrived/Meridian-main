@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Execution.Sdk;
 
 /// <summary>Opaque connection epoch; changes revoke portfolio evidence without exposing credentials.</summary>
@@ -6,6 +8,24 @@ public interface IBrokerageConnectionState
     long ConnectionGeneration { get; }
     bool IsExecutionStreamHealthy { get; }
     string? ScopeIdentity { get; }
+
+    /// <summary>True only for a connected, verified paper trading session.</summary>
+    bool IsVerifiedPaperSession => false;
+
+    /// <summary>The single externally verified dispatch account, absent for ambiguous sessions.</summary>
+    string? VerifiedDispatchAccountId => null;
+}
+
+/// <summary>
+/// Implemented by a gateway whose broker gives one account more than one identifier (for example
+/// an operator-visible account number and an internal id). The gateway reports one of them as the
+/// account's identity and recognizes the others, so a link retained under an older identifier is
+/// neither refused nor mistaken for a second account.
+/// </summary>
+public interface IBrokerageAccountIdentity
+{
+    /// <summary>True when <paramref name="externalAccountId"/> names the account this gateway is connected to.</summary>
+    bool IdentifiesConnectedAccount(string externalAccountId);
 }
 
 /// <summary>
@@ -65,6 +85,16 @@ public interface IBrokerageActivitySync
     }
 }
 
+/// <summary>Well-known keys of <see cref="BrokerageExternalAccountDto.Metadata"/>.</summary>
+public static class BrokerageExternalAccountMetadata
+{
+    /// <summary>
+    /// Comma-separated identifiers the provider also uses for the same account. A link retained
+    /// under one of them still refers to this catalog entry.
+    /// </summary>
+    public const string AccountIdAliases = "accountIdAliases";
+}
+
 public sealed record BrokerageExternalAccountDto(
     string ProviderId,
     string AccountId,
@@ -85,12 +115,16 @@ public sealed record BrokeragePortfolioSnapshotDto(
     bool IsComplete = false,
     IReadOnlyList<string>? CompletenessIssues = null);
 
+/// <param name="MarginBalance">
+/// The broker margin debit (amount owed), positive. Null means the broker's figures do not show
+/// it, which is not the same as owing nothing; only a broker report of no debit is zero.
+/// </param>
 public sealed record BrokerageBalanceSnapshotDto(
     decimal Cash,
     decimal Equity,
     decimal BuyingPower,
     string Currency,
-    decimal MarginBalance = 0m);
+    decimal? MarginBalance = null);
 
 public sealed record BrokeragePositionSnapshotDto(
     string Symbol,
@@ -103,7 +137,24 @@ public sealed record BrokeragePositionSnapshotDto(
     string? Description = null,
     string? PositionId = null,
     string? Currency = null,
-    IReadOnlyDictionary<string, string>? Metadata = null);
+    IReadOnlyDictionary<string, string>? Metadata = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AccruedInterest { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BrokeragePositionValuationBasis ValuationBasis { get; init; } = BrokeragePositionValuationBasis.Unavailable;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnderlyingSymbol { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? Expiration { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Strike { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Right { get; init; }
+}
+
+/// <summary>Whether the value is an observed mark or a cost-derived placeholder.</summary>
+public enum BrokeragePositionValuationBasis { Unavailable, ProviderReported, CostDerived }
 
 public sealed record BrokerageActivitySnapshotDto(
     string ProviderId,
@@ -152,10 +203,11 @@ public sealed record BrokerageAccountSnapshotDto(
     decimal? SpecialMemorandumAccount = null,
     decimal? MarginLoan = null,
     decimal? Multiplier = null,
-    bool TradingBlocked = false,
+    bool? TradingBlocked = null,
     bool TransfersBlocked = false,
     bool AccountBlocked = false,
-    bool ShortingEnabled = false,
+    // Null means the provider did not report short permission; it is not the same as "disabled".
+    bool? ShortingEnabled = null,
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,
     IReadOnlyList<string>? Restrictions = null,
@@ -234,6 +286,22 @@ public sealed record BrokerageActivityEventDto(
     string? Description = null,
     BrokerageOptionLifecycleSnapshotDto? Option = null,
     IReadOnlyDictionary<string, string>? Metadata = null);
+
+/// <summary>Well-known keys in <see cref="BrokerageActivityEventDto.Metadata"/>.</summary>
+public static class BrokerageActivityMetadataKeys
+{
+    /// <summary>External account the event belongs to, when one delivery covers several accounts.</summary>
+    public const string AccountId = "accountId";
+
+    /// <summary>
+    /// The provider report section the event was read from (for example <c>InterestAccrual</c> or
+    /// <c>InterestDetail</c>). Readers use it to tell an accrued amount from a charged one.
+    /// </summary>
+    public const string SourceSection = "sourceSection";
+
+    /// <summary>The provider's own activity code, present on events read from a cash activity feed.</summary>
+    public const string ProviderActivityCode = "providerActivityCode";
+}
 
 /// <summary>Completeness evidence for one provider activity retrieval.</summary>
 public sealed record BrokerageActivityCursorDto(

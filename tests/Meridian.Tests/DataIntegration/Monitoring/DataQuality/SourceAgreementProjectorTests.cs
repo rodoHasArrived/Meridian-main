@@ -1,0 +1,180 @@
+using FluentAssertions;
+using Meridian.Contracts.Api.Quality;
+using Meridian.Core.Config;
+using Meridian.DataIntegration.Monitoring.DataQuality;
+using Xunit;
+
+namespace Meridian.Tests.DataIntegration.Monitoring.DataQuality;
+
+/// <summary>
+/// Source agreement reports what providers recorded and where they differed, never which one is
+/// right. Expected figures are worked out by hand from the synthetic observations.
+/// </summary>
+public sealed class SourceAgreementProjectorTests
+{
+    private static readonly CrossProviderConfig Window = new() { ComparisonWindowSeconds = 60 };
+
+    [Fact]
+    public void PriceDisagreement_ReportsRelativeDifferenceAgainstTheToleranceInForce()
+    {
+        using var service = new CrossProviderComparisonService(Window);
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+
+        service.RecordTrade("AAPL", "alpaca", now, 190.00m, 100);
+        service.RecordTrade("AAPL", "polygon", now, 200.00m, 100);
+
+        var agreement = Project(service, "AAPL", today, "Trade");
+
+        agreement.Status.Should().Be(SourceAgreementStatuses.DisagreementRecorded);
+        agreement.ComparisonsPerformed.Should().Be(1);
+        agreement.AlertingDisagreementCount.Should().Be(1);
+        var row = agreement.Disagreements.Should().ContainSingle().Subject;
+        row.Field.Should().Be("Price");
+        row.Value1.Should().Be("190.0000");
+        row.Value2.Should().Be("200.0000");
+        row.AbsoluteDifference.Should().Be(10d);
+        // |190 - 200| / max(190, 200) = 10 / 200 = 5%.
+        row.RelativeDifferencePercent.Should().Be(5m);
+        row.TolerancePercent.Should().Be(CrossProviderTolerancePolicy.DefaultPriceTolerancePercent);
+        row.Severity.Should().Be("Critical");
+        row.Informational.Should().BeFalse();
+        agreement.Providers.Select(p => p.Provider).Should().Equal("alpaca", "polygon");
+    }
+
+    [Fact]
+    public void ComparedWithinTolerance_SaysAgreementIsNotCorrectness()
+    {
+        using var service = new CrossProviderComparisonService(Window);
+        var now = DateTimeOffset.UtcNow;
+
+        service.RecordTrade("MSFT", "alpaca", now, 400.00m, 100);
+        service.RecordTrade("MSFT", "polygon", now, 400.40m, 100); // 0.0999% apart, inside 0.5%
+
+        var agreement = Project(service, "MSFT", DateOnly.FromDateTime(now.UtcDateTime), "Trade");
+
+        agreement.Status.Should().Be(SourceAgreementStatuses.WithinTolerance);
+        agreement.ComparisonsPerformed.Should().Be(1);
+        agreement.Disagreements.Should().BeEmpty();
+        agreement.StatusExplanation.Should().Contain("not proof that either value is correct");
+    }
+
+    [Fact]
+    public void ProvidersThatWereNeverCompared_AreNotReportedAsAgreeing()
+    {
+        // Observations older than the live comparison window are retained but never compared.
+        using var service = new CrossProviderComparisonService(Window);
+        var then = DateTimeOffset.UtcNow.AddHours(-3);
+
+        service.RecordTrade("IBM", "alpaca", then, 150m, 10);
+        service.RecordTrade("IBM", "polygon", then.AddSeconds(1), 175m, 10);
+
+        var agreement = Project(service, "IBM", DateOnly.FromDateTime(then.UtcDateTime), "Trade");
+
+        agreement.Providers.Should().HaveCount(2);
+        agreement.ComparisonsPerformed.Should().Be(0);
+        agreement.Status.Should().Be(SourceAgreementStatuses.NoConcurrentObservations);
+        agreement.StatusExplanation.Should().Contain("no values were compared");
+    }
+
+    [Fact]
+    public void SingleProvider_CannotCorroborateItself()
+    {
+        using var service = new CrossProviderComparisonService(Window);
+        var now = DateTimeOffset.UtcNow;
+        service.RecordTrade("NVDA", "alpaca", now, 120m, 10);
+
+        var agreement = Project(service, "NVDA", DateOnly.FromDateTime(now.UtcDateTime), "Trade");
+
+        agreement.Status.Should().Be(SourceAgreementStatuses.SingleSource);
+        agreement.StatusExplanation.Should().Contain("Only alpaca recorded");
+    }
+
+    [Fact]
+    public void NothingRecorded_IsNoObservationsRatherThanAgreement()
+    {
+        using var service = new CrossProviderComparisonService(Window);
+
+        var agreement = Project(service, "ZZZ", new DateOnly(2026, 12, 4), "Trade");
+
+        agreement.Status.Should().Be(SourceAgreementStatuses.NoObservations);
+        agreement.Providers.Should().BeEmpty();
+        agreement.ComparisonsPerformed.Should().Be(0);
+    }
+
+    [Fact]
+    public void QuoteComparisons_SummarizeTheProvidersThatQuoted()
+    {
+        using var service = new CrossProviderComparisonService(Window);
+        var now = DateTimeOffset.UtcNow;
+
+        service.RecordQuote("SPY", "alpaca", now, 500.00m, 500.10m, 10, 10);
+        service.RecordQuote("SPY", "polygon", now, 500.00m, 503.00m, 10, 10);
+
+        var agreement = Project(service, "SPY", DateOnly.FromDateTime(now.UtcDateTime), "Quote");
+
+        agreement.Providers.Select(p => p.Provider).Should().Equal("alpaca", "polygon");
+        agreement.Providers.Should().OnlyContain(p => p.ObservationCount == 1);
+        var ask = agreement.Disagreements.Should().ContainSingle().Subject;
+        ask.Field.Should().Be("AskPrice");
+        // |500.10 - 503.00| / 503.00 = 2.90 / 503 = 0.576540...%.
+        ask.RelativeDifferencePercent.Should().BeApproximately(0.576541m, 0.000001m);
+        ask.TolerancePercent.Should().Be(CrossProviderTolerancePolicy.DefaultQuoteTolerancePercent);
+    }
+
+    [Fact]
+    public void InformationalVolume_IsCountedSeparatelyAndDoesNotMakeADisagreement()
+    {
+        using var service = new CrossProviderComparisonService(Window,
+            new CrossProviderTolerancePolicy(VolumeMode: CrossProviderVolumeMode.Informational));
+        var now = DateTimeOffset.UtcNow;
+
+        service.RecordTrade("AAPL", "alpaca", now, 150m, 100);
+        service.RecordTrade("AAPL", "polygon", now, 150m, 500);
+
+        var agreement = Project(service, "AAPL", DateOnly.FromDateTime(now.UtcDateTime), "Trade");
+
+        agreement.Status.Should().Be(SourceAgreementStatuses.WithinTolerance);
+        agreement.AlertingDisagreementCount.Should().Be(0);
+        agreement.InformationalDifferenceCount.Should().Be(1);
+        var volume = agreement.Disagreements.Should().ContainSingle().Subject;
+        volume.Informational.Should().BeTrue();
+        // |100 - 500| / 500 = 80%.
+        volume.RelativeDifferencePercent.Should().Be(80m);
+        agreement.Method.VolumeMode.Should().Be("Informational");
+    }
+
+    [Fact]
+    public void AssetClassOverride_IsTheToleranceShownOnTheRow()
+    {
+        var policy = new CrossProviderTolerancePolicy(AssetClassOverrides: new Dictionary<string, CrossProviderToleranceOverride>
+        {
+            ["preferred"] = new(PriceTolerancePercent: 2.0)
+        });
+        using var service = new CrossProviderComparisonService(Window, policy, _ => "preferred");
+        var now = DateTimeOffset.UtcNow;
+
+        service.RecordTrade("BAC-PL", "alpaca", now, 25.00m, 10);
+        service.RecordTrade("BAC-PL", "polygon", now, 26.00m, 10); // 1 / 26 = 3.846%
+
+        var agreement = Project(service, "BAC-PL", DateOnly.FromDateTime(now.UtcDateTime), "Trade");
+
+        var row = agreement.Disagreements.Should().ContainSingle().Subject;
+        row.TolerancePercent.Should().Be(2.0);
+        row.AssetClass.Should().Be("preferred");
+        agreement.Method.AssetClass.Should().Be("preferred");
+        agreement.Method.PriceTolerancePercent.Should().Be(2.0);
+    }
+
+    [Fact]
+    public void Response_DropsRankingAndUnmeasuredLatency()
+    {
+        var properties = typeof(SourceAgreementResponse).GetProperties().Select(p => p.Name)
+            .Concat(typeof(SourceAgreementProviderResponse).GetProperties().Select(p => p.Name));
+
+        properties.Should().NotContain(name => name.Contains("Recommend") || name.Contains("Latency") || name.Contains("Score"));
+    }
+
+    private static SourceAgreementResponse Project(CrossProviderComparisonService service, string symbol, DateOnly date, string eventType)
+        => SourceAgreementProjector.Project(service.Compare(symbol, date, eventType), service.Config, service.ResolvePolicy(symbol));
+}

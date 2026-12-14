@@ -28,8 +28,8 @@ public sealed class StrictTenantMutationPostgresTests
         var book = new LedgerBookRecord(Guid.NewGuid(), "fund-alpha", Guid.NewGuid(),
             FundStructureNodeKindDto.Fund, "Alpha", "USD", now, now);
         await database.JournalStore.SaveLedgerBookAsync(book, ct);
-        var account = LedgerAccounts.Securities("AAPL", "broker-1");
-        var sibling = LedgerAccounts.Securities("AAPL", "broker-2");
+        var account = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"), "broker-1");
+        var sibling = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"), "broker-2");
         var securityId = Guid.NewGuid();
         var strict = new PostgresLedgerJournalStore(database.Options, new WorkerAccessor(), TenantScopeEnforcementOptions.FailClosed);
         using var authority = FundScopeTenantAuthority.Enter("tenant-alpha", "wash-sale lot identity regression");
@@ -73,7 +73,8 @@ public sealed class StrictTenantMutationPostgresTests
         var securityId = Guid.NewGuid();
         var book = new LedgerBookRecord(Guid.NewGuid(), "fund-alpha", Guid.NewGuid(),
             FundStructureNodeKindDto.Fund, "Alpha", "USD", now, now);
-        var strict = new PostgresLedgerJournalStore(database.Options, new WorkerAccessor(), TenantScopeEnforcementOptions.FailClosed);
+        var strict = new PostgresLedgerJournalStore(database.Options, new WorkerAccessor(), TenantScopeEnforcementOptions.FailClosed,
+            postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities);
         using var authority = FundScopeTenantAuthority.Enter("tenant-alpha", "wash-sale prior-deferral account regression");
         await strict.SaveLedgerBookAsync(book, ct);
         var period = await strict.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, 2026, 5, "2026-05",
@@ -110,7 +111,7 @@ public sealed class StrictTenantMutationPostgresTests
             await command.ExecuteNonQueryAsync(ct);
         }
 
-        var account = LedgerAccounts.Securities("AAPL", "broker-1");
+        var account = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"), "broker-1");
         LedgerAccount[] accounts =
         [
             account,
@@ -167,7 +168,8 @@ public sealed class StrictTenantMutationPostgresTests
         var registry = new PostgresFundProfileTenancyRegistry(database.Options);
         await registry.BindAsync("fund-alpha", "tenant-alpha");
         await registry.BindAsync("fund-beta", "tenant-beta");
-        var strict = new PostgresLedgerJournalStore(database.Options, new WorkerAccessor(), TenantScopeEnforcementOptions.FailClosed);
+        var strict = new PostgresLedgerJournalStore(database.Options, new WorkerAccessor(), TenantScopeEnforcementOptions.FailClosed,
+            postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities);
         var now = DateTimeOffset.Parse("2026-05-15T12:00:00Z");
         var alpha = new LedgerBookRecord(Guid.NewGuid(), "fund-alpha", Guid.NewGuid(), FundStructureNodeKindDto.Fund,
             "Alpha retained", "USD", now, now);

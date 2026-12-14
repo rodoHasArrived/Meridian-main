@@ -570,7 +570,12 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         ? "Maker-checker state is unavailable until a governed run is loaded."
         : CurrentRun.Approval is null
             ? $"Maker {CurrentRun.CreationAuthority.ActorId}; server requires a different authorized checker before approval."
-            : $"Maker {CurrentRun.CreationAuthority.ActorId} · checker {CurrentRun.Approval.Authority.ActorId} · approved {CurrentRun.Approval.ApprovedAtUtc:u}";
+            : $"Maker {CurrentRun.CreationAuthority.ActorId} · checker {CurrentRun.Approval.Authority.ActorId} · approved {CurrentRun.Approval.ApprovedAtUtc:u} · {ApprovalReviewBindingText(CurrentRun.Approval)}";
+
+    /// <summary>Which retained review the checker approved against, from the server's structured projection.</summary>
+    internal static string ApprovalReviewBindingText(ReportingGovernanceApprovalDto approval) => approval.ReviewEvidence is { } evidence
+        ? $"approved against review {ShortHash(evidence.ReviewId)} of version {evidence.ReviewedVersion} ({evidence.MaterialityOutcome}; policy {evidence.MaterialityPolicy})"
+        : "no review evidence bound to this approval";
 
     public string ValidateTooltip =>
         RunActionTooltip(ValidateRunAction, "Have the server verify retained readiness and artifact evidence.");
@@ -779,7 +784,8 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                 var governed = RequireData(
                     await _apiClient.GetGovernedRunAsync(selectedRunId, ct).ConfigureAwait(true),
                     "Governed run load");
-                if (revision != _runSelectionRevision || CurrentRunId.Trim() != selectedRunId) return;
+                if (revision != _runSelectionRevision || CurrentRunId.Trim() != selectedRunId)
+                    return;
                 if (governed.RunId != selectedRunId)
                     throw new InvalidOperationException("The governed report response does not match the selected run.");
                 ApplyCurrentRun(governed);
@@ -797,7 +803,8 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                 var governed = RequireData(
                     await _apiClient.GovernCompletedRunAsync(selectedRunId, ct).ConfigureAwait(true),
                     "Governance attachment");
-                if (revision != _runSelectionRevision || CurrentRunId.Trim() != selectedRunId) return;
+                if (revision != _runSelectionRevision || CurrentRunId.Trim() != selectedRunId)
+                    return;
                 if (governed.RunId != selectedRunId)
                     throw new InvalidOperationException("The governed report response does not match the selected run.");
                 ApplyCurrentRun(governed);
@@ -1040,7 +1047,8 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
     {
         // Preserve the existing single-operation policy. A competing Load or command cannot
         // replace an in-flight invocation or take ownership of its busy indicator.
-        if (IsBusy) return;
+        if (IsBusy)
+            return;
         var operation = new ReportingOperation(_runSelectionRevision);
         var previousContext = _operationContext.Value;
         _activeOperation = operation;
@@ -1060,13 +1068,15 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
         }
         catch (OperationCanceledException)
         {
-            if (!IsCurrentOperation(operation)) return;
+            if (!IsCurrentOperation(operation))
+                return;
             StatusText = "Reporting operation cancelled.";
             throw;
         }
         catch (Exception ex)
         {
-            if (IsCurrentOperation(operation)) SetError(ex.Message);
+            if (IsCurrentOperation(operation))
+                SetError(ex.Message);
         }
         finally
         {
@@ -1075,16 +1085,19 @@ public sealed class ReportingGovernanceWorkbenchViewModel : BindableBase
                 _activeOperation = null;
                 IsBusy = false;
             }
-            if (ReferenceEquals(_operationContext.Value, operation)) _operationContext.Value = previousContext;
+            if (ReferenceEquals(_operationContext.Value, operation))
+                _operationContext.Value = previousContext;
         }
     }
 
     private void AdoptGeneratedRun(string runId)
     {
         var operation = _operationContext.Value;
-        if (operation is null || !IsCurrentOperation(operation)) throw new StaleReportingSelectionException();
+        if (operation is null || !IsCurrentOperation(operation))
+            throw new StaleReportingSelectionException();
         CurrentRunId = runId;
-        if (CurrentRunId.Trim() != runId) throw new StaleReportingSelectionException();
+        if (CurrentRunId.Trim() != runId)
+            throw new StaleReportingSelectionException();
         // Only this still-current invocation may intentionally adopt its newly generated run.
         operation.SelectionRevision = _runSelectionRevision;
     }

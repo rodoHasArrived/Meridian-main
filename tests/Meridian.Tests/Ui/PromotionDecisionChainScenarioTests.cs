@@ -5,6 +5,7 @@ using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Strategies.Promotions;
+using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,10 +15,8 @@ namespace Meridian.Tests.Ui;
 
 /// <summary>
 /// W4 Promotion Decision Chain Scenario Test.
-/// Exercises the full "day in the life" operator flow from session creation
-/// through live-order execution to a traceable promotion decision:
-/// create session → submit order → record fill → add audit evidence →
-/// approve promotion → assert complete traceable chain.
+/// Exercises an approved backtest through paper-order execution, fill retention, and replay with
+/// a traceable promotion decision.
 /// Matches the W4 acceptance criteria for governed promotion decisions and
 /// extends the OrderManagementSystemGovernanceTests with a full multi-step
 /// operator scenario.
@@ -26,7 +25,7 @@ namespace Meridian.Tests.Ui;
 public sealed class PromotionDecisionChainScenarioTests
 {
     [Fact]
-    public async Task FullPromotionDecisionChain_SessionToTracedApproval()
+    public async Task FullPromotionDecisionChain_ApprovedRunToPaperFillAndReplay()
     {
         var tempRoot = CreateTempRoot();
 
@@ -51,14 +50,25 @@ public sealed class PromotionDecisionChainScenarioTests
             portfolioState: new StaticPortfolioState());
         await oms.StartAsync();
 
-        // ---- STEP 2: create a paper session ----
+        // ---- STEP 2: approve the backtest and create a paper session ----
+
+        var promotion = new PaperPromotionScenario(tempRoot, auditTrail);
+        var sourceRun = await promotion.RecordBacktestAsync("w4-strategy");
+        var approval = await promotion.OpenService().ApproveAsync(PaperPromotionScenario.ApprovalRequest(
+            sourceRun.RunId, "portfolio-manager", "Approved for paper validation after backtest review."));
+        approval.Success.Should().BeTrue(approval.Reason);
+        approval.NewRunId.Should().NotBeNullOrEmpty();
+        var runId = approval.NewRunId!;
+        var paperRun = await promotion.Runs.GetRunByIdAsync(runId);
+        paperRun.Should().NotBeNull();
+        paperRun!.ParentRunId.Should().Be(sourceRun.RunId);
 
         var sessionService = new PaperSessionPersistenceService(
             NullLogger<PaperSessionPersistenceService>.Instance,
             auditTrail: auditTrail);
 
         var session = await sessionService.CreateSessionAsync(
-            new CreatePaperSessionDto("w4-promotion-scenario", "W4 Promotion Chain", 100_000m)
+            new CreatePaperSessionDto(paperRun.StrategyId, "W4 Promotion Chain", 100_000m)
             {
                 Symbols = ["AAPL"]
             });
@@ -70,14 +80,13 @@ public sealed class PromotionDecisionChainScenarioTests
         // PaperTradingGateway fills market orders immediately, so the OMS
         // will record an OrderSubmitted audit entry and the fill will settle.
 
-        var runId = Guid.NewGuid().ToString("N");
         var orderResult = await oms.PlaceOrderAsync(new OrderRequest
         {
             Symbol = "AAPL",
             Side = OrderSide.Buy,
             Type = OrderType.Market,
             Quantity = 10m,
-            StrategyId = "w4-strategy",
+            StrategyId = paperRun.StrategyId,
             Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["actor"] = "algo",
@@ -110,6 +119,8 @@ public sealed class PromotionDecisionChainScenarioTests
             e.Symbol == "AAPL" &&
             e.RunId == runId,
             "OMS must record an OrderSubmitted audit entry for every filled order");
+        auditEntries.Should().Contain(e =>
+            e.Action == "PromotionApproved" && e.RunId == sourceRun.RunId && e.CorrelationId == approval.PromotionId);
 
         // ---- STEP 6: verify replay — confirms the fill count is traceable ----
 
@@ -121,29 +132,9 @@ public sealed class PromotionDecisionChainScenarioTests
         replay!.IsConsistent.Should().BeTrue("fill was recorded in the session");
         replay.VerifiedFilledCount.Should().Be(1);
 
-        // ---- STEP 7: operator approves promotion ----
-        //
-        // The PromotionRecordService is in-memory — it records the decision and
-        // associates a unique audit reference so the chain is traceable from
-        // session through fill through to the governance decision.
+        // ---- STEP 7: assert the complete traceable chain ----
 
-        var promotionService = new PromotionRecordService(
-            NullLogger<PromotionRecordService>.Instance);
-
-        var backtestRunId = Guid.NewGuid();
-        var approval = await promotionService.ApprovePromotionAsync(
-            runId: backtestRunId,
-            operatorId: "portfolio-manager",
-            reason: "Paper session shows positive P&L with consistent replay — approved for live consideration",
-            ct: default);
-
-        // ---- STEP 8: assert the complete traceable chain ----
-
-        // Promotion record is complete.
-        approval.Decision.Should().Be(PromotionDecision.Approved);
         approval.AuditReference.Should().NotBeNullOrEmpty("every promotion must carry an audit reference");
-        approval.OperatorId.Should().Be("portfolio-manager");
-        approval.DecidedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
 
         // Session history is intact.
         var sessionDetail = sessionService.GetSession(session.SessionId);
@@ -155,10 +146,14 @@ public sealed class PromotionDecisionChainScenarioTests
         replay.IsConsistent.Should().BeTrue();
 
         // Promotion history is recoverable.
-        var promotionHistory = await promotionService.GetPromotionHistoryAsync(backtestRunId);
-        promotionHistory.Should().HaveCount(1);
-        promotionHistory[0].Decision.Should().Be(PromotionDecision.Approved);
-        promotionHistory[0].AuditReference.Should().Be(approval.AuditReference);
+        var history = await promotion.OpenService().GetPromotionHistoryAsync();
+        var decision = history.Should().ContainSingle().Which;
+        decision.Decision.Should().Be(PromotionDecisionKinds.Approved);
+        decision.ApprovedBy.Should().Be("portfolio-manager");
+        decision.PromotedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
+        decision.SourceRunId.Should().Be(sourceRun.RunId);
+        decision.TargetRunId.Should().Be(runId);
+        decision.AuditReference.Should().Be(approval.AuditReference);
 
         // Readiness snapshot reflects the full session state.
         await using var provider = new ServiceCollection()
@@ -182,26 +177,27 @@ public sealed class PromotionDecisionChainScenarioTests
         // An operator rejects a promotion — the reason and identity must both be
         // captured so the decision can be reviewed after the fact.
 
-        var promotionService = new PromotionRecordService(
-            NullLogger<PromotionRecordService>.Instance);
+        var tempRoot = CreateTempRoot();
+        await using var auditTrail = new ExecutionAuditTrailService(
+            new ExecutionAuditTrailOptions(Path.Combine(tempRoot, "audit")),
+            NullLogger<ExecutionAuditTrailService>.Instance);
+        var promotion = new PaperPromotionScenario(tempRoot, auditTrail);
+        var sourceRun = await promotion.RecordBacktestAsync("w4-rejected-strategy");
+        var rejection = await promotion.OpenService().RejectAsync(new PromotionRejectionRequest(
+            sourceRun.RunId, "Drawdown limit exceeded in backtest P&L", RejectedBy: "risk-officer"));
 
-        var runId = Guid.NewGuid();
-        var rejection = await promotionService.RejectPromotionAsync(
-            runId: runId,
-            operatorId: "risk-officer",
-            reason: "Drawdown limit exceeded in back-test P&L — not acceptable for live consideration",
-            ct: default);
-
-        rejection.Decision.Should().Be(PromotionDecision.Rejected);
+        rejection.Success.Should().BeTrue(rejection.Reason);
         rejection.AuditReference.Should().NotBeNullOrEmpty("a rejection must be as traceable as an approval");
-        rejection.OperatorId.Should().Be("risk-officer");
-        rejection.Reason.Should().Contain("Drawdown limit exceeded");
 
         // The full decision trail is recoverable for audit purposes.
-        var history = await promotionService.GetPromotionHistoryAsync(runId);
-        history.Should().HaveCount(1);
-        history[0].Decision.Should().Be(PromotionDecision.Rejected);
-        history[0].AuditReference.Should().Be(rejection.AuditReference);
+        var history = await promotion.OpenService().GetPromotionHistoryAsync();
+        var decision = history.Should().ContainSingle().Which;
+        decision.Decision.Should().Be(PromotionDecisionKinds.Rejected);
+        decision.ApprovedBy.Should().Be("risk-officer");
+        decision.ApprovalReason.Should().Contain("Drawdown limit exceeded");
+        decision.AuditReference.Should().Be(rejection.AuditReference);
+        (await auditTrail.GetAllAsync()).Should().Contain(e => e.Action == "PromotionRejected" &&
+            e.RunId == sourceRun.RunId && e.CorrelationId == rejection.PromotionId);
     }
 
     [Fact]

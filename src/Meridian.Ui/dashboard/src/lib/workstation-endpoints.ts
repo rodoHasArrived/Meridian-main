@@ -1,4 +1,13 @@
+import type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTrialBalanceQueryOptions } from "./ledger-query-options";
+export type { LedgerDimensionQueryOptions, LedgerJournalQueryOptions, LedgerTrialBalanceQueryOptions } from "./ledger-query-options";
 import { UI_API_ROUTES } from "./ui-api-routes.generated";
+import { queryString } from "./endpoint-query-string";
+import { pathSegment, routeWithParam } from "./endpoint-route";
+export { pathSegment, routeWithParam } from "./endpoint-route";
+export { workstationAssetMarketValuationEndpoint, workstationRetainedAssetMarketValuationEndpoint } from "./workstation-endpoints.asset-valuation";
+export type { AssetMarketValuationQuery } from "./workstation-endpoints.asset-valuation";
+import { EXECUTION_API_ENDPOINTS } from "./workstation-endpoints.execution";
+export { EXECUTION_API_ENDPOINTS } from "./workstation-endpoints.execution";
 
 export const WORKSTATION_API_ENDPOINTS = {
   systemStatus: UI_API_ROUTES.Status,
@@ -13,6 +22,8 @@ export const WORKSTATION_API_ENDPOINTS = {
   tradingReadiness: UI_API_ROUTES.WorkstationTradingReadiness,
   tradingBrokerageRecovery: UI_API_ROUTES.WorkstationTradingBrokerageRecovery,
   operatorInbox: UI_API_ROUTES.WorkstationOperatorInbox,
+  crossScreenCounts: UI_API_ROUTES.WorkstationCrossScreenCounts,
+  scopeOptions: UI_API_ROUTES.WorkstationScopeOptions,
   portfolio: UI_API_ROUTES.WorkstationPortfolio,
   portfolioSummary: UI_API_ROUTES.WorkstationPortfolioSummary,
   portfolioMultiAssetCoverage: UI_API_ROUTES.WorkstationPortfolioMultiAssetCoverage,
@@ -62,6 +73,9 @@ export const WORKSTATION_API_ENDPOINTS = {
   closeManagementTaskSignOffs: UI_API_ROUTES.LedgerCloseManagementTaskSignOffs,
   closeManagementEvidenceReview: UI_API_ROUTES.LedgerCloseManagementEvidenceReview,
   closeManagementPeriodLock: UI_API_ROUTES.LedgerCloseManagementPeriodLock,
+  closeManagementPeriodReopen: UI_API_ROUTES.LedgerCloseManagementPeriodReopen,
+  periodAdjustmentPrepare: UI_API_ROUTES.LedgerPeriodAdjustmentPrepare,
+  periodAdjustmentScheduleMarkReversal: UI_API_ROUTES.LedgerPeriodAdjustmentScheduleMarkReversal,
   manualJournalEntryWorkbench: UI_API_ROUTES.LedgerManualJournalEntryWorkbench,
   privateCapitalActivity: UI_API_ROUTES.LedgerPrivateCapitalActivity,
   privateCapitalFundEventRecord: UI_API_ROUTES.LedgerPrivateCapitalFundEventRecord,
@@ -136,8 +150,12 @@ export function ledgerPeriodPnlSummaryEndpoint(periodId: string): string {
   return routeWithParam(WORKSTATION_API_ENDPOINTS.ledgerPeriodPnlSummary, "periodId", periodId);
 }
 
-export function ledgerPeriodJournalEntriesEndpoint(periodId: string): string {
-  return routeWithParam(WORKSTATION_API_ENDPOINTS.ledgerPeriodJournalEntries, "periodId", periodId);
+export function ledgerPeriodJournalEntriesEndpoint(periodId: string, query: { instrumentId?: string | null; accountId?: string | null } = {}): string {
+  const route = routeWithParam(WORKSTATION_API_ENDPOINTS.ledgerPeriodJournalEntries, "periodId", periodId);
+  const params = new URLSearchParams();
+  if (query.instrumentId) params.set("instrumentId", query.instrumentId);
+  if (query.accountId) params.set("dimensionAccountId", query.accountId);
+  return params.size ? `${route}?${params}` : route;
 }
 
 export function workstationIngestionOperationActionEndpoint(jobId: string, action: string): string {
@@ -179,6 +197,8 @@ export const FUND_STRUCTURE_API_ENDPOINTS = {
   reportingSchedules: UI_API_ROUTES.ReportingSchedules,
   reportingSchedulePause: UI_API_ROUTES.ReportingSchedulePause,
   reportingScheduleResume: UI_API_ROUTES.ReportingScheduleResume,
+  reportingScheduleDisable: UI_API_ROUTES.ReportingScheduleDisable,
+  reportingScheduleDelete: UI_API_ROUTES.ReportingScheduleDelete,
   reportingScheduleRunNow: UI_API_ROUTES.ReportingScheduleRunNow
 } as const;
 
@@ -196,24 +216,6 @@ export const WORKSTATION_API_ENDPOINT_TEMPLATES = {
 export function evidenceVaultDocumentReviewEndpoint(vaultId: string, documentId: string): string {
   return `/api/workstation/evidence/vault/${encodeURIComponent(vaultId)}/documents/${encodeURIComponent(documentId)}/review`;
 }
-
-export const EXECUTION_API_ENDPOINTS = {
-  ordersSubmit: UI_API_ROUTES.ExecutionOrderSubmit,
-  ordersCancelAll: "/api/execution/orders/cancel-all",
-  positionsActionClose: UI_API_ROUTES.ExecutionPositionActionClose,
-  sessions: UI_API_ROUTES.ExecutionSessions,
-  sessionsCreate: UI_API_ROUTES.ExecutionSessionCreate,
-  audit: UI_API_ROUTES.ExecutionAudit,
-  controls: UI_API_ROUTES.ExecutionControls,
-  circuitBreaker: UI_API_ROUTES.ExecutionControlsCircuitBreaker,
-  defaultPositionLimit: UI_API_ROUTES.ExecutionControlsDefaultPositionLimit,
-  symbolPositionLimits: "/api/execution/controls/position-limits",
-  manualOverrides: UI_API_ROUTES.ExecutionControlsManualOverrides,
-  health: "/api/execution/health",
-  account: "/api/execution/account",
-  positionsBlotter: "/api/execution/positions/blotter",
-  positionsActionUpsize: "/api/execution/positions/actions/upsize"
-} as const;
 
 export const BANKING_API_ENDPOINTS = {
   pendingPayments: "/api/banking/payments/pending",
@@ -362,37 +364,9 @@ export function securityMasterCorporateActionSourceProposalAcceptEndpoint(propos
   );
 }
 
-/**
- * Passport Workbench governed-write routes. Each carries a `{securityId:guid}` path segment that is
- * authoritative server-side, so the helpers substitute it explicitly rather than relying on the body.
- */
-function securityMasterWorkbenchPath(route: string, securityId: string): string {
-  return route.replace("{securityId:guid}", encodeURIComponent(securityId));
-}
-
-export function securityMasterAssetClassDefinitionEndpoint(assetClass: string): string {
-  return UI_API_ROUTES.SecurityMasterAssetClassDefinition.replace("{assetClass}", encodeURIComponent(assetClass));
-}
-
-export function securityMasterWorkbenchFieldEndpoint(securityId: string): string {
-  return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchField, securityId);
-}
-
-export function securityMasterWorkbenchResolveConflictEndpoint(securityId: string): string {
-  return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchResolveConflict, securityId);
-}
-
-export function securityMasterWorkbenchSubmitEndpoint(securityId: string): string {
-  return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchSubmit, securityId);
-}
-
-export function securityMasterWorkbenchApproveEndpoint(securityId: string): string {
-  return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchApprove, securityId);
-}
-
-export function securityMasterWorkbenchPublishEndpoint(securityId: string): string {
-  return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchPublish, securityId);
-}
+export * from "./workstation-endpoints.security-master-review";
+export * from "./workstation-endpoints.strategy-builder";
+export * from "./workstation-endpoints.quality-watch";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
   edgarFiler: UI_API_ROUTES.ReferenceDataEdgarFiler,
@@ -513,18 +487,44 @@ export const STATEMENT_CONNECTOR_API_ENDPOINTS = {
   fetchSchedule: UI_API_ROUTES.ReconciliationStatementFetchScheduleById,
   fetchScheduleRun: UI_API_ROUTES.ReconciliationStatementFetchScheduleRun,
   marginControl: UI_API_ROUTES.ReconciliationMarginControl,
-  marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications
+  marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications,
+  financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts,
+  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns
 } as const;
+
+export function marginStressRunEndpoint(runId: string): string {
+  return UI_API_ROUTES.ReconciliationMarginStressRunById.replace("{runId}", encodeURIComponent(runId));
+}
+
+export function marginStressRunVerifyEndpoint(runId: string): string {
+  return UI_API_ROUTES.ReconciliationMarginStressRunVerify.replace("{runId}", encodeURIComponent(runId));
+}
+
+export function financingCostsEndpoint(options: { from?: string; to?: string; includeEvents?: boolean } = {}): string {
+  return `${STATEMENT_CONNECTOR_API_ENDPOINTS.financingCosts}${queryString({ from: options.from, to: options.to, includeEvents: options.includeEvents })}`;
+}
 
 export const BACKFILL_API_ENDPOINTS = {
   checkpoints: UI_API_ROUTES.BackfillCheckpoints,
   checkpointsResumable: UI_API_ROUTES.BackfillCheckpointsResumable,
   checkpointsValidation: UI_API_ROUTES.BackfillCheckpointsValidation,
   executions: UI_API_ROUTES.BackfillExecutions,
+  receipts: UI_API_ROUTES.BackfillReceipts,
+  clone: UI_API_ROUTES.BackfillClone,
   progress: UI_API_ROUTES.BackfillProgress,
   run: UI_API_ROUTES.BackfillRun,
   runPreview: UI_API_ROUTES.BackfillRunPreview
 } as const;
+
+export function backfillExecutionReceiptEndpoint(executionId: string, revisionId: string): string {
+  return UI_API_ROUTES.BackfillExecutionReceipt
+    .replace("{executionId}", encodeURIComponent(executionId))
+    .replace("{revisionId}", encodeURIComponent(revisionId));
+}
+
+export function backfillCloneEndpoint(receiptId: string): string {
+  return BACKFILL_API_ENDPOINTS.clone.replace("{receiptId:guid}", encodeURIComponent(receiptId));
+}
 
 export const PROVIDER_API_ENDPOINTS = {
   configure: UI_API_ROUTES.ProviderConfigure,
@@ -601,11 +601,33 @@ export const SYMBOL_API_ENDPOINTS = {
 
 /** Direct-lending read surface. Servicing writes stay desktop-owned for now. */
 export const DIRECT_LENDING_API_ENDPOINTS = {
-  portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary
+  portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary,
+  obligations: UI_API_ROUTES.DirectLendingObligations,
+  obligationAgenda: UI_API_ROUTES.DirectLendingObligationAgenda
 } as const;
 
 export function directLendingPortfolioSummaryEndpoint(): string {
   return DIRECT_LENDING_API_ENDPOINTS.portfolioSummary;
+}
+
+/** Read-only obligation view for one loan; `asOf` is a bare `YYYY-MM-DD` date. */
+export function directLendingObligationsEndpoint(loanId: string, query: { asOf?: string | null; horizonDays?: number | null } = {}): string {
+  const params = new URLSearchParams();
+  if (query.asOf) params.set("asOf", query.asOf);
+  if (query.horizonDays !== undefined && query.horizonDays !== null) params.set("horizonDays", String(query.horizonDays));
+  const route = DIRECT_LENDING_API_ENDPOINTS.obligations.replace("{loanId:guid}", encodeURIComponent(loanId));
+  const search = params.toString();
+  return search ? `${route}?${search}` : route;
+}
+
+/** Read-only debt-service agenda across the loan book; `asOf` is a bare `YYYY-MM-DD` date. */
+export function directLendingObligationAgendaEndpoint(query: { asOf?: string | null; horizonDays?: number | null; dueSoonDays?: number | null } = {}): string {
+  const params = new URLSearchParams();
+  if (query.asOf) params.set("asOf", query.asOf);
+  if (query.horizonDays !== undefined && query.horizonDays !== null) params.set("horizonDays", String(query.horizonDays));
+  if (query.dueSoonDays !== undefined && query.dueSoonDays !== null) params.set("dueSoonDays", String(query.dueSoonDays));
+  const search = params.toString();
+  return search ? `${DIRECT_LENDING_API_ENDPOINTS.obligationAgenda}?${search}` : DIRECT_LENDING_API_ENDPOINTS.obligationAgenda;
 }
 
 export const QUALITY_API_ENDPOINTS = {
@@ -617,6 +639,7 @@ export const QUALITY_API_ENDPOINTS = {
   completeness: UI_API_ROUTES.QualityCompleteness,
   completenessLow: UI_API_ROUTES.QualityCompletenessLow,
   completenessSummary: UI_API_ROUTES.QualityCompletenessSummary,
+  drops: UI_API_ROUTES.QualityDrops,
   errorsTopSymbols: UI_API_ROUTES.QualityErrorsTopSymbols,
   health: UI_API_ROUTES.QualityHealth,
   healthUnhealthy: UI_API_ROUTES.QualityHealthUnhealthy,
@@ -711,6 +734,8 @@ export const DIAGNOSTICS_API_ENDPOINTS = {
   selftest: UI_API_ROUTES.DiagnosticsSelftest,
   storage: UI_API_ROUTES.DiagnosticsStorage,
   bundle: UI_API_ROUTES.DiagnosticsBundle,
+  bundles: UI_API_ROUTES.DiagnosticsBundles,
+  bundleDownload: UI_API_ROUTES.DiagnosticsBundleDownload,
   metrics: UI_API_ROUTES.DiagnosticsMetrics,
   validate: UI_API_ROUTES.DiagnosticsValidate,
   validateCredentials: UI_API_ROUTES.DiagnosticsValidateCredentials,
@@ -718,6 +743,10 @@ export const DIAGNOSTICS_API_ENDPOINTS = {
   validateConfig: UI_API_ROUTES.DiagnosticsValidateConfig,
   coordination: UI_API_ROUTES.DiagnosticsCoordination
 } as const;
+
+export function diagnosticsBundleDownloadEndpoint(bundleId: string): string {
+  return routeWithParam(DIAGNOSTICS_API_ENDPOINTS.bundleDownload, "bundleId", bundleId);
+}
 
 export const PACKAGING_API_ENDPOINTS = {
   create: "/api/packaging/create",
@@ -1116,31 +1145,6 @@ export function workstationOperationsPrivateCapitalCloseCockpitEndpoint(options:
   return `${WORKSTATION_API_ENDPOINTS.operationsPrivateCapitalCloseCockpit}${queryString(options)}`;
 }
 
-export interface LedgerDimensionQueryOptions {
-  fundId?: string;
-  entityId?: string;
-  sleeveId?: string;
-  strategyId?: string;
-  portfolioId?: string;
-  accountId?: string;
-  investorId?: string;
-  capitalAccountId?: string;
-  instrumentId?: string;
-  taxLotId?: string;
-  costCenterId?: string;
-  counterpartyId?: string;
-  externalGlDimensions?: Record<string, string | null | undefined>;
-}
-
-export interface LedgerJournalQueryOptions extends LedgerDimensionQueryOptions {
-  from?: string;
-  to?: string;
-}
-
-export interface LedgerTrialBalanceQueryOptions extends LedgerDimensionQueryOptions {
-  accountType?: string;
-}
-
 function ledgerDimensionQueryParams(options: LedgerDimensionQueryOptions): Record<string, string | undefined> {
   const params: Record<string, string | undefined> = {
     fundId: options.fundId,
@@ -1172,10 +1176,15 @@ export function workstationRunLedgerEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.RunsLedger, "runId", runId);
 }
 
+export function workstationRunLedgerExportEndpoint(runId: string, format: string = "Csv", asOf?: string): string {
+  return `${routeWithParam(UI_API_ROUTES.RunsLedgerExport, "runId", runId)}${queryString({ format, asOf })}`;
+}
+
 export function workstationRunLedgerJournalEndpoint(runId: string, options: LedgerJournalQueryOptions = {}): string {
   return `${workstationRunLedgerEndpoint(runId)}/journal${queryString({
     from: options.from,
     to: options.to,
+    asOf: options.asOf,
     ...ledgerDimensionQueryParams(options)
   })}`;
 }
@@ -1186,6 +1195,10 @@ export function workstationRunContinuityEndpoint(runId: string): string {
 
 export function workstationRunReviewPacketEndpoint(runId: string, fundAccountId?: string): string {
   return `${routeWithParam(UI_API_ROUTES.RunsReviewPacket, "runId", runId)}${queryString({ fundAccountId })}`;
+}
+
+export function workstationRunStrategyVersionDiffEndpoint(runId: string, againstRunId?: string | null): string {
+  return `${routeWithParam(UI_API_ROUTES.RunsStrategyVersionDiff, "runId", runId)}${queryString({ againstRunId: againstRunId ?? undefined })}`;
 }
 
 export function workstationRunReconciliationEndpoint(runId: string): string {
@@ -1270,6 +1283,10 @@ export function promotionEvaluateEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PromotionEvaluate, "runId", runId);
 }
 
+export function promotionLiveAuthorizationRevokeEndpoint(authorizationId: string): string {
+  return routeWithParam(UI_API_ROUTES.PromotionLiveAuthorizationRevoke, "id", authorizationId);
+}
+
 export function executionOrderCancelEndpoint(orderId: string): string {
   return routeWithParam(UI_API_ROUTES.ExecutionOrderCancel, "orderId", orderId);
 }
@@ -1300,6 +1317,14 @@ export function executionAuditSearchEndpoint(
   return `${EXECUTION_API_ENDPOINTS.audit}/search${queryString(query)}`;
 }
 
+export function executionCancelIncidentsEndpoint(fundAccountId: string): string {
+  return `${EXECUTION_API_ENDPOINTS.cancelIncidents}${queryString({ fundAccountId })}`;
+}
+
+export function executionCancelIncidentEndpoint(incidentId: string, fundAccountId: string): string {
+  return `${EXECUTION_API_ENDPOINTS.cancelIncidents}/${encodeURIComponent(incidentId)}${queryString({ fundAccountId })}`;
+}
+
 export function executionManualOverrideClearEndpoint(overrideId: string): string {
   return routeWithParam(UI_API_ROUTES.ExecutionControlsManualOverrideClear, "overrideId", overrideId);
 }
@@ -1312,8 +1337,8 @@ export function replayFilesEndpoint(symbol?: string): string {
   return `${REPLAY_API_ENDPOINTS.files}${queryString({ symbol })}`;
 }
 
-export function portfolioHouseholdEndpoint(provider = "alpaca"): string {
-  return `${PORTFOLIO_API_ENDPOINTS.household}${queryString({ provider })}`;
+export function portfolioHouseholdEndpoint(provider = "alpaca", fundAccountId?: string | null): string {
+  return `${PORTFOLIO_API_ENDPOINTS.household}${queryString({ provider, fundAccountId })}`;
 }
 
 export function portfolioSymbolExposureEndpoint(symbol: string): string {
@@ -1361,18 +1386,6 @@ export function reportingRunReportWriterGridEndpoint(
     gridId
   );
   return format && format !== "json" ? `${route}${queryString({ format })}` : route;
-}
-
-export function reportingSchedulePauseEndpoint(scheduleId: string): string {
-  return routeWithParam(FUND_STRUCTURE_API_ENDPOINTS.reportingSchedulePause, "scheduleId", scheduleId);
-}
-
-export function reportingScheduleResumeEndpoint(scheduleId: string): string {
-  return routeWithParam(FUND_STRUCTURE_API_ENDPOINTS.reportingScheduleResume, "scheduleId", scheduleId);
-}
-
-export function reportingScheduleRunNowEndpoint(scheduleId: string): string {
-  return routeWithParam(FUND_STRUCTURE_API_ENDPOINTS.reportingScheduleRunNow, "scheduleId", scheduleId);
 }
 
 export function reportingStarterKitProvisionEndpoint(kitId: string): string {
@@ -1436,6 +1449,7 @@ export function workstationRunLedgerTrialBalanceEndpoint(
     typeof accountTypeOrOptions === "string" ? { accountType: accountTypeOrOptions } : accountTypeOrOptions ?? {};
   return `${routeWithParam(UI_API_ROUTES.RunsLedgerTrialBalance, "runId", runId)}${queryString({
     accountType: options.accountType,
+    asOf: options.asOf,
     ...ledgerDimensionQueryParams(options)
   })}`;
 }
@@ -1454,6 +1468,11 @@ export function workstationSecurityMasterEntryEndpoint(securityId: string): stri
 
 export function workstationAssetOperationsEndpoint(securityId: string): string {
   return routeWithParam(UI_API_ROUTES.WorkstationAssetOperations, "securityId", securityId);
+}
+
+/** Exact-security economic terms, preserving source numeric tokens and schema state. */
+export function securityInstrumentTermsEndpoint(securityId: string): string {
+  return routeWithParam(UI_API_ROUTES.SecurityMasterInstrumentTerms, "securityId", securityId);
 }
 
 /**
@@ -1712,6 +1731,10 @@ export function reconciliationBreakQueueTaxonomyEndpoint(): string {
   return RECONCILIATION_API_ENDPOINTS.breakQueueTaxonomy;
 }
 
+export function qualityDropsEndpoint(): string {
+  return QUALITY_API_ENDPOINTS.drops;
+}
+
 export function qualityHealthEndpoint(): string {
   return QUALITY_API_ENDPOINTS.health;
 }
@@ -1746,6 +1769,14 @@ export function qualityUnacknowledgedAnomaliesEndpoint(count?: number): string {
 
 export function qualityStaleSymbolsEndpoint(): string {
   return QUALITY_API_ENDPOINTS.anomaliesStale;
+}
+
+export function qualityCrossProviderPolicyEndpoint(): string {
+  return UI_API_ROUTES.QualityCrossProviderPolicy;
+}
+
+export function qualityCrossProviderPreviewEndpoint(): string {
+  return UI_API_ROUTES.QualityCrossProviderPreview;
 }
 
 export function reconciliationBreakRebuiltSnapshotEndpoint(breakId: string): string {
@@ -1941,58 +1972,4 @@ function reportingTemplateLifecycleEndpoint(
     templateName,
     "templateName"
   )}/versions/${version}/${action}`;
-}
-
-function pathSegment(value: string, name: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    throw new Error(`Cannot build Meridian API endpoint: ${name} is required.`);
-  }
-
-  return encodeURIComponent(trimmed);
-}
-
-function routeWithParam(route: string, paramName: string, value: string): string {
-  const encodedValue = pathSegment(value, paramName);
-  const simplePlaceholder = `{${paramName}}`;
-  if (route.includes(simplePlaceholder)) {
-    return route.replace(simplePlaceholder, encodedValue);
-  }
-
-  return route.replace(new RegExp(`\\{${paramName}:[^}]+\\}`, "g"), encodedValue);
-}
-
-function queryString(params: Record<string, string | number | boolean | readonly string[] | null | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (Array.isArray(value)) {
-      const normalizedValues = value.map((entry) => entry.trim()).filter(Boolean);
-      if (normalizedValues.length > 0) {
-        search.set(key, normalizedValues.join(","));
-      }
-      continue;
-    }
-
-    if (typeof value === "string") {
-      const trimmed = value.trim();
-      if (trimmed) {
-        search.set(key, trimmed);
-      }
-      continue;
-    }
-
-    if (typeof value === "number") {
-      if (Number.isFinite(value)) {
-        search.set(key, String(value));
-      }
-      continue;
-    }
-
-    if (typeof value === "boolean") {
-      search.set(key, String(value));
-    }
-  }
-
-  const value = search.toString();
-  return value ? `?${value}` : "";
 }

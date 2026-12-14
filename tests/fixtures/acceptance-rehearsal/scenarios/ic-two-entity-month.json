@@ -1,0 +1,4547 @@
+{
+  "id": "ic-two-entity-month",
+  "title": "Two-entity month with a floating-rate loan, a compounding loan and a fixed management fee",
+  "evidenceLabel": "synthetic-verified",
+  "clock": {
+    "start": "2025-12-30T09:00:00Z"
+  },
+  "period": {
+    "from": "2026-01-01",
+    "to": "2026-02-28"
+  },
+  "actors": {
+    "preparer": [
+      "ManageFundStructure",
+      "ManageLedgerReports",
+      "ManageReporting",
+      "AdminMaintenance"
+    ],
+    "reviewer": [
+      "ManageFundStructure",
+      "ManageLedgerReports",
+      "ApproveReporting",
+      "ManageCompliance",
+      "AdminMaintenance"
+    ]
+  },
+  "steps": [
+    {
+      "id": "create-organization",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/organizations",
+        "body": {
+          "organizationId": "0f000000-0000-4000-8000-000000000001",
+          "code": "REH-ORG",
+          "name": "Rehearsal group",
+          "baseCurrency": "USD",
+          "effectiveFrom": "2020-01-01T00:00:00Z",
+          "createdBy": "preparer"
+        }
+      }
+    },
+    {
+      "id": "create-business",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/businesses",
+        "body": {
+          "businessId": "0f000000-0000-4000-8000-000000000002",
+          "organizationId": "0f000000-0000-4000-8000-000000000001",
+          "businessKind": "FundManager",
+          "code": "REH-MGR",
+          "name": "Rehearsal manager",
+          "baseCurrency": "USD",
+          "effectiveFrom": "2020-01-01T00:00:00Z",
+          "createdBy": "preparer"
+        }
+      }
+    },
+    {
+      "id": "create-fund",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/funds",
+        "body": {
+          "fundId": "0f000000-0000-4000-8000-000000000003",
+          "code": "REH-FUND",
+          "name": "Rehearsal fund",
+          "baseCurrency": "USD",
+          "effectiveFrom": "2020-01-01T00:00:00Z",
+          "createdBy": "preparer",
+          "businessId": "0f000000-0000-4000-8000-000000000002"
+        }
+      }
+    },
+    {
+      "id": "create-entity-manco",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/entities",
+        "body": {
+          "entityId": "0f000000-0000-4000-8000-000000000004",
+          "entityType": "Vehicle",
+          "code": "REH-MANCO",
+          "name": "Rehearsal management company",
+          "jurisdiction": "US",
+          "baseCurrency": "USD",
+          "effectiveFrom": "2020-01-01T00:00:00Z",
+          "createdBy": "preparer"
+        }
+      }
+    },
+    {
+      "id": "create-vehicle-manco",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/vehicles",
+        "body": {
+          "vehicleId": "0f000000-0000-4000-8000-000000000006",
+          "fundId": "0f000000-0000-4000-8000-000000000003",
+          "legalEntityId": "0f000000-0000-4000-8000-000000000004",
+          "code": "REH-MANCO-V",
+          "name": "Rehearsal management company vehicle",
+          "baseCurrency": "USD",
+          "effectiveFrom": "2020-01-01T00:00:00Z",
+          "createdBy": "preparer"
+        }
+      }
+    },
+    {
+      "id": "create-entity-opco",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/entities",
+        "body": {
+          "entityId": "0f000000-0000-4000-8000-000000000005",
+          "entityType": "Vehicle",
+          "code": "REH-OPCO",
+          "name": "Rehearsal operating vehicle",
+          "jurisdiction": "US",
+          "baseCurrency": "USD",
+          "effectiveFrom": "2020-01-01T00:00:00Z",
+          "createdBy": "preparer"
+        }
+      }
+    },
+    {
+      "id": "create-vehicle-opco",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/vehicles",
+        "body": {
+          "vehicleId": "0f000000-0000-4000-8000-000000000007",
+          "fundId": "0f000000-0000-4000-8000-000000000003",
+          "legalEntityId": "0f000000-0000-4000-8000-000000000005",
+          "code": "REH-OPCO-V",
+          "name": "Rehearsal operating vehicle vehicle",
+          "baseCurrency": "USD",
+          "effectiveFrom": "2020-01-01T00:00:00Z",
+          "createdBy": "preparer"
+        }
+      }
+    },
+    {
+      "id": "bind-profile-manco",
+      "kind": "service",
+      "operation": "tenancy.bindFundProfile",
+      "arguments": {
+        "fundProfileId": "reh-manco"
+      }
+    },
+    {
+      "id": "create-book-manco",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/books",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "fundStructureNodeId": "0f000000-0000-4000-8000-000000000004",
+          "fundStructureNodeKind": "Entity",
+          "displayName": "Rehearsal manco book",
+          "baseCurrency": "USD"
+        }
+      },
+      "capture": {
+        "book.manco": "$.ledgerBookId"
+      }
+    },
+    {
+      "id": "open-period-manco-01",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/periods",
+        "body": {
+          "ledgerBookId": "{{book.manco}}",
+          "fiscalYear": 2026,
+          "periodNo": 1,
+          "label": "2026-01",
+          "startDate": "2026-01-01",
+          "endDate": "2026-01-31"
+        }
+      },
+      "capture": {
+        "period.manco.01": "$.periodId"
+      }
+    },
+    {
+      "id": "open-period-manco-02",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/periods",
+        "body": {
+          "ledgerBookId": "{{book.manco}}",
+          "fiscalYear": 2026,
+          "periodNo": 2,
+          "label": "2026-02",
+          "startDate": "2026-02-01",
+          "endDate": "2026-02-28"
+        }
+      },
+      "capture": {
+        "period.manco.02": "$.periodId"
+      }
+    },
+    {
+      "id": "chart-a-loan-recv",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "node": {
+            "nodeId": "a-loan-recv",
+            "path": "Assets:Loan receivable from operating vehicle",
+            "accountName": "Loan receivable from operating vehicle",
+            "accountType": "Asset",
+            "intercompanyRole": "Receivable"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-a-int-recv",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "node": {
+            "nodeId": "a-int-recv",
+            "path": "Assets:Interest receivable from operating vehicle",
+            "accountName": "Interest receivable from operating vehicle",
+            "accountType": "Asset",
+            "intercompanyRole": "Receivable"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-a-fee-recv",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "node": {
+            "nodeId": "a-fee-recv",
+            "path": "Assets:Fee receivable from operating vehicle",
+            "accountName": "Fee receivable from operating vehicle",
+            "accountType": "Asset",
+            "intercompanyRole": "Receivable"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-a-ic-pay",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "node": {
+            "nodeId": "a-ic-pay",
+            "path": "Liabilities:Intercompany payable",
+            "accountName": "Intercompany payable",
+            "accountType": "Liability",
+            "intercompanyRole": "Payable"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-a-int-income",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "node": {
+            "nodeId": "a-int-income",
+            "path": "Income:Intercompany interest income",
+            "accountName": "Intercompany interest income",
+            "accountType": "Revenue",
+            "intercompanyRole": "Revenue"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-a-fee-revenue",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "node": {
+            "nodeId": "a-fee-revenue",
+            "path": "Income:Management fee revenue",
+            "accountName": "Management fee revenue",
+            "accountType": "Revenue",
+            "intercompanyRole": "Revenue"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-a-ic-expense",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "node": {
+            "nodeId": "a-ic-expense",
+            "path": "Expenses:Intercompany expense",
+            "accountName": "Intercompany expense",
+            "accountType": "Expense",
+            "intercompanyRole": "Expense"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-a-cash",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-manco",
+          "node": {
+            "nodeId": "a-cash",
+            "path": "Assets:Cash",
+            "accountName": "Cash",
+            "accountType": "Asset"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "bind-a-loan-recv",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000101",
+          "revisionId": "0f000000-0000-4000-8000-000000000601",
+          "ledgerBookId": "{{book.manco}}",
+          "chartAccountNodeId": "a-loan-recv",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.a-loan-recv": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-a-int-recv",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000102",
+          "revisionId": "0f000000-0000-4000-8000-000000000602",
+          "ledgerBookId": "{{book.manco}}",
+          "chartAccountNodeId": "a-int-recv",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.a-int-recv": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-a-fee-recv",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000103",
+          "revisionId": "0f000000-0000-4000-8000-000000000603",
+          "ledgerBookId": "{{book.manco}}",
+          "chartAccountNodeId": "a-fee-recv",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.a-fee-recv": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-a-ic-pay",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000104",
+          "revisionId": "0f000000-0000-4000-8000-000000000604",
+          "ledgerBookId": "{{book.manco}}",
+          "chartAccountNodeId": "a-ic-pay",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.a-ic-pay": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-a-int-income",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000105",
+          "revisionId": "0f000000-0000-4000-8000-000000000605",
+          "ledgerBookId": "{{book.manco}}",
+          "chartAccountNodeId": "a-int-income",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.a-int-income": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-a-fee-revenue",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000106",
+          "revisionId": "0f000000-0000-4000-8000-000000000606",
+          "ledgerBookId": "{{book.manco}}",
+          "chartAccountNodeId": "a-fee-revenue",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.a-fee-revenue": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-a-ic-expense",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000107",
+          "revisionId": "0f000000-0000-4000-8000-000000000607",
+          "ledgerBookId": "{{book.manco}}",
+          "chartAccountNodeId": "a-ic-expense",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.a-ic-expense": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-profile-opco",
+      "kind": "service",
+      "operation": "tenancy.bindFundProfile",
+      "arguments": {
+        "fundProfileId": "reh-opco"
+      }
+    },
+    {
+      "id": "create-book-opco",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/books",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "fundStructureNodeId": "0f000000-0000-4000-8000-000000000005",
+          "fundStructureNodeKind": "Entity",
+          "displayName": "Rehearsal opco book",
+          "baseCurrency": "USD"
+        }
+      },
+      "capture": {
+        "book.opco": "$.ledgerBookId"
+      }
+    },
+    {
+      "id": "open-period-opco-01",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/periods",
+        "body": {
+          "ledgerBookId": "{{book.opco}}",
+          "fiscalYear": 2026,
+          "periodNo": 1,
+          "label": "2026-01",
+          "startDate": "2026-01-01",
+          "endDate": "2026-01-31"
+        }
+      },
+      "capture": {
+        "period.opco.01": "$.periodId"
+      }
+    },
+    {
+      "id": "open-period-opco-02",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/periods",
+        "body": {
+          "ledgerBookId": "{{book.opco}}",
+          "fiscalYear": 2026,
+          "periodNo": 2,
+          "label": "2026-02",
+          "startDate": "2026-02-01",
+          "endDate": "2026-02-28"
+        }
+      },
+      "capture": {
+        "period.opco.02": "$.periodId"
+      }
+    },
+    {
+      "id": "chart-b-loan-pay",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "node": {
+            "nodeId": "b-loan-pay",
+            "path": "Liabilities:Loan payable to management company",
+            "accountName": "Loan payable to management company",
+            "accountType": "Liability",
+            "intercompanyRole": "Payable"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-b-int-pay",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "node": {
+            "nodeId": "b-int-pay",
+            "path": "Liabilities:Interest payable to management company",
+            "accountName": "Interest payable to management company",
+            "accountType": "Liability",
+            "intercompanyRole": "Payable"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-b-fee-pay",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "node": {
+            "nodeId": "b-fee-pay",
+            "path": "Liabilities:Fee payable to management company",
+            "accountName": "Fee payable to management company",
+            "accountType": "Liability",
+            "intercompanyRole": "Payable"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-b-ic-recv",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "node": {
+            "nodeId": "b-ic-recv",
+            "path": "Assets:Intercompany receivable",
+            "accountName": "Intercompany receivable",
+            "accountType": "Asset",
+            "intercompanyRole": "Receivable"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-b-int-expense",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "node": {
+            "nodeId": "b-int-expense",
+            "path": "Expenses:Intercompany interest expense",
+            "accountName": "Intercompany interest expense",
+            "accountType": "Expense",
+            "intercompanyRole": "Expense"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-b-fee-expense",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "node": {
+            "nodeId": "b-fee-expense",
+            "path": "Expenses:Management fee expense",
+            "accountName": "Management fee expense",
+            "accountType": "Expense",
+            "intercompanyRole": "Expense"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-b-ic-revenue",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "node": {
+            "nodeId": "b-ic-revenue",
+            "path": "Income:Intercompany revenue",
+            "accountName": "Intercompany revenue",
+            "accountType": "Revenue",
+            "intercompanyRole": "Revenue"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "chart-b-cash",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/accounting-configuration/chart",
+        "body": {
+          "fundProfileId": "reh-opco",
+          "node": {
+            "nodeId": "b-cash",
+            "path": "Assets:Cash",
+            "accountName": "Cash",
+            "accountType": "Asset"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      }
+    },
+    {
+      "id": "bind-b-loan-pay",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000108",
+          "revisionId": "0f000000-0000-4000-8000-000000000608",
+          "ledgerBookId": "{{book.opco}}",
+          "chartAccountNodeId": "b-loan-pay",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.b-loan-pay": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-b-int-pay",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000109",
+          "revisionId": "0f000000-0000-4000-8000-000000000609",
+          "ledgerBookId": "{{book.opco}}",
+          "chartAccountNodeId": "b-int-pay",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.b-int-pay": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-b-fee-pay",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000110",
+          "revisionId": "0f000000-0000-4000-8000-000000000610",
+          "ledgerBookId": "{{book.opco}}",
+          "chartAccountNodeId": "b-fee-pay",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.b-fee-pay": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-b-ic-recv",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000111",
+          "revisionId": "0f000000-0000-4000-8000-000000000611",
+          "ledgerBookId": "{{book.opco}}",
+          "chartAccountNodeId": "b-ic-recv",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.b-ic-recv": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-b-int-expense",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000112",
+          "revisionId": "0f000000-0000-4000-8000-000000000612",
+          "ledgerBookId": "{{book.opco}}",
+          "chartAccountNodeId": "b-int-expense",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.b-int-expense": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-b-fee-expense",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000113",
+          "revisionId": "0f000000-0000-4000-8000-000000000613",
+          "ledgerBookId": "{{book.opco}}",
+          "chartAccountNodeId": "b-fee-expense",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.b-fee-expense": "$.revisionId"
+      }
+    },
+    {
+      "id": "bind-b-ic-revenue",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/account-bindings",
+        "body": {
+          "bindingId": "0f000000-0000-4000-8000-000000000114",
+          "revisionId": "0f000000-0000-4000-8000-000000000614",
+          "ledgerBookId": "{{book.opco}}",
+          "chartAccountNodeId": "b-ic-revenue",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "historicalNames": [],
+          "reason": "Reviewed synthetic intercompany account role"
+        }
+      },
+      "capture": {
+        "binding.b-ic-revenue": "$.revisionId"
+      }
+    },
+    {
+      "id": "retain-agreement-document-float",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/workstation/evidence/vault/intake",
+        "body": {
+          "subjectKind": "accounting-record",
+          "subjectId": "current",
+          "intakeChannel": "upload",
+          "fileName": "reh-loan-float.pdf",
+          "contentBase64": "JVBERi0xLjcKU3ludGhldGljIHNpZ25lZCBhZ3JlZW1lbnQgUkVILUxPQU4tRkxPQVQK",
+          "contentType": "application/pdf",
+          "receivedBy": "preparer",
+          "classification": "Agreement",
+          "objectLinks": [
+            {
+              "linkKind": "IntercompanyAgreement",
+              "objectId": "0f000000-0000-4000-8000-000000000020",
+              "relationship": "supports"
+            }
+          ]
+        }
+      },
+      "capture": {
+        "vault.float": "$.vaultIdentity.vaultId",
+        "doc.float": "$.document.documentId",
+        "hash.float": "$.document.sourceHashSha256"
+      }
+    },
+    {
+      "id": "accept-agreement-document-float",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/workstation/evidence/vault/{{vault.float}}/documents/{{doc.float}}/review",
+        "body": {
+          "status": "Accepted",
+          "reviewer": "reviewer",
+          "notes": "Reviewed signed agreement against retained bytes",
+          "confirmedFields": [
+            {
+              "fieldName": "sourceHashSha256",
+              "confirmedValue": "{{hash.float}}",
+              "confirmedBy": "reviewer",
+              "confirmedAt": "2025-12-30T09:00:00Z"
+            }
+          ]
+        }
+      },
+      "capture": {
+        "artifact.float": "$.entry.document.artifactId"
+      },
+      "retains": {
+        "artifactId": "{{artifact.float}}",
+        "contentHashSha256": "{{hash.float}}"
+      }
+    },
+    {
+      "id": "draft-agreement-float",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000210",
+          "agreementId": "0f000000-0000-4000-8000-000000000020",
+          "expectedAggregateVersion": 0,
+          "proposalId": "0f000000-0000-4000-8000-000000000021",
+          "draft": {
+            "code": "REH-LOAN-FLOAT",
+            "name": "Rehearsal floating-rate intercompany loan",
+            "partyOneId": "0f000000-0000-4000-8000-000000000004",
+            "partyOneRole": "Lender",
+            "partyTwoId": "0f000000-0000-4000-8000-000000000005",
+            "partyTwoRole": "Borrower",
+            "agreementType": "Loan",
+            "currency": "USD",
+            "effectiveFrom": "2026-01-01",
+            "terms": {
+              "structuredTerms": {
+                "schedule": {
+                  "startDate": "2026-01-01",
+                  "endDate": "2027-01-01",
+                  "frequency": "Monthly",
+                  "calendarId": "WEEKENDS",
+                  "businessDayConvention": "Following"
+                },
+                "rateBasis": "Floating",
+                "floatingIndexReference": "SOFR-SYN",
+                "spreadBps": "125",
+                "dayCount": "Actual360",
+                "compounding": "Simple",
+                "fixingLagBusinessDays": 2
+              }
+            },
+            "evidence": [
+              {
+                "reference": "evidence://evidence-vault/{{vault.float}}",
+                "artifactId": "{{artifact.float}}",
+                "contentHash": "{{hash.float}}"
+              }
+            ]
+          },
+          "rationale": "Synthetic intercompany terms for the rehearsal"
+        }
+      }
+    },
+    {
+      "id": "submit-agreement-float",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000020/proposals/0f000000-0000-4000-8000-000000000021/submit",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000211",
+          "agreementId": "0f000000-0000-4000-8000-000000000020",
+          "expectedAggregateVersion": 1,
+          "proposalId": "0f000000-0000-4000-8000-000000000021",
+          "rationale": "Submitted for review"
+        }
+      },
+      "capture": {
+        "submitted.float": "$.detail.proposals[0].submittedHash"
+      }
+    },
+    {
+      "id": "self-approve-agreement-float-refused",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000020/proposals/0f000000-0000-4000-8000-000000000021/approve",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000212",
+          "agreementId": "0f000000-0000-4000-8000-000000000020",
+          "expectedAggregateVersion": 2,
+          "proposalId": "0f000000-0000-4000-8000-000000000021",
+          "rationale": "Author attempts to approve own terms",
+          "submittedHash": "{{submitted.float}}"
+        }
+      },
+      "expectStatus": 403
+    },
+    {
+      "id": "approve-agreement-float",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000020/proposals/0f000000-0000-4000-8000-000000000021/approve",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000213",
+          "agreementId": "0f000000-0000-4000-8000-000000000020",
+          "expectedAggregateVersion": 2,
+          "proposalId": "0f000000-0000-4000-8000-000000000021",
+          "rationale": "Reviewed terms against the signed agreement",
+          "submittedHash": "{{submitted.float}}"
+        }
+      },
+      "capture": {
+        "agrver.float": "$.detail.revisions[0].agreementVersion",
+        "agrhash.float": "$.detail.revisions[0].payloadHash"
+      },
+      "checkpoints": [
+        "float-terms-approved-by-second-person"
+      ]
+    },
+    {
+      "id": "retain-agreement-document-compound",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/workstation/evidence/vault/intake",
+        "body": {
+          "subjectKind": "accounting-record",
+          "subjectId": "current",
+          "intakeChannel": "upload",
+          "fileName": "reh-loan-compound.pdf",
+          "contentBase64": "JVBERi0xLjcKU3ludGhldGljIHNpZ25lZCBhZ3JlZW1lbnQgUkVILUxPQU4tQ09NUE9VTkQK",
+          "contentType": "application/pdf",
+          "receivedBy": "preparer",
+          "classification": "Agreement",
+          "objectLinks": [
+            {
+              "linkKind": "IntercompanyAgreement",
+              "objectId": "0f000000-0000-4000-8000-000000000030",
+              "relationship": "supports"
+            }
+          ]
+        }
+      },
+      "capture": {
+        "vault.compound": "$.vaultIdentity.vaultId",
+        "doc.compound": "$.document.documentId",
+        "hash.compound": "$.document.sourceHashSha256"
+      }
+    },
+    {
+      "id": "accept-agreement-document-compound",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/workstation/evidence/vault/{{vault.compound}}/documents/{{doc.compound}}/review",
+        "body": {
+          "status": "Accepted",
+          "reviewer": "reviewer",
+          "notes": "Reviewed signed agreement against retained bytes",
+          "confirmedFields": [
+            {
+              "fieldName": "sourceHashSha256",
+              "confirmedValue": "{{hash.compound}}",
+              "confirmedBy": "reviewer",
+              "confirmedAt": "2025-12-30T09:00:00Z"
+            }
+          ]
+        }
+      },
+      "capture": {
+        "artifact.compound": "$.entry.document.artifactId"
+      },
+      "retains": {
+        "artifactId": "{{artifact.compound}}",
+        "contentHashSha256": "{{hash.compound}}"
+      }
+    },
+    {
+      "id": "draft-agreement-compound",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000220",
+          "agreementId": "0f000000-0000-4000-8000-000000000030",
+          "expectedAggregateVersion": 0,
+          "proposalId": "0f000000-0000-4000-8000-000000000031",
+          "draft": {
+            "code": "REH-LOAN-COMPOUND",
+            "name": "Rehearsal fixed-rate compounding intercompany loan",
+            "partyOneId": "0f000000-0000-4000-8000-000000000004",
+            "partyOneRole": "Lender",
+            "partyTwoId": "0f000000-0000-4000-8000-000000000005",
+            "partyTwoRole": "Borrower",
+            "agreementType": "Loan",
+            "currency": "USD",
+            "effectiveFrom": "2026-01-01",
+            "terms": {
+              "structuredTerms": {
+                "schedule": {
+                  "startDate": "2026-01-01",
+                  "endDate": "2027-01-01",
+                  "frequency": "Monthly",
+                  "calendarId": "WEEKENDS",
+                  "businessDayConvention": "Following"
+                },
+                "rateBasis": "Fixed",
+                "fixedAnnualRate": "0.05",
+                "dayCount": "Actual360",
+                "compounding": "Monthly"
+              }
+            },
+            "evidence": [
+              {
+                "reference": "evidence://evidence-vault/{{vault.compound}}",
+                "artifactId": "{{artifact.compound}}",
+                "contentHash": "{{hash.compound}}"
+              }
+            ]
+          },
+          "rationale": "Synthetic intercompany terms for the rehearsal"
+        }
+      }
+    },
+    {
+      "id": "submit-agreement-compound",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000030/proposals/0f000000-0000-4000-8000-000000000031/submit",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000221",
+          "agreementId": "0f000000-0000-4000-8000-000000000030",
+          "expectedAggregateVersion": 1,
+          "proposalId": "0f000000-0000-4000-8000-000000000031",
+          "rationale": "Submitted for review"
+        }
+      },
+      "capture": {
+        "submitted.compound": "$.detail.proposals[0].submittedHash"
+      }
+    },
+    {
+      "id": "self-approve-agreement-compound-refused",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000030/proposals/0f000000-0000-4000-8000-000000000031/approve",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000222",
+          "agreementId": "0f000000-0000-4000-8000-000000000030",
+          "expectedAggregateVersion": 2,
+          "proposalId": "0f000000-0000-4000-8000-000000000031",
+          "rationale": "Author attempts to approve own terms",
+          "submittedHash": "{{submitted.compound}}"
+        }
+      },
+      "expectStatus": 403
+    },
+    {
+      "id": "approve-agreement-compound",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000030/proposals/0f000000-0000-4000-8000-000000000031/approve",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000223",
+          "agreementId": "0f000000-0000-4000-8000-000000000030",
+          "expectedAggregateVersion": 2,
+          "proposalId": "0f000000-0000-4000-8000-000000000031",
+          "rationale": "Reviewed terms against the signed agreement",
+          "submittedHash": "{{submitted.compound}}"
+        }
+      },
+      "capture": {
+        "agrver.compound": "$.detail.revisions[0].agreementVersion",
+        "agrhash.compound": "$.detail.revisions[0].payloadHash"
+      }
+    },
+    {
+      "id": "retain-agreement-document-fee",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/workstation/evidence/vault/intake",
+        "body": {
+          "subjectKind": "accounting-record",
+          "subjectId": "current",
+          "intakeChannel": "upload",
+          "fileName": "reh-mgmt-fee.pdf",
+          "contentBase64": "JVBERi0xLjcKU3ludGhldGljIHNpZ25lZCBhZ3JlZW1lbnQgUkVILU1HTVQtRkVFCg==",
+          "contentType": "application/pdf",
+          "receivedBy": "preparer",
+          "classification": "Agreement",
+          "objectLinks": [
+            {
+              "linkKind": "IntercompanyAgreement",
+              "objectId": "0f000000-0000-4000-8000-000000000040",
+              "relationship": "supports"
+            }
+          ]
+        }
+      },
+      "capture": {
+        "vault.fee": "$.vaultIdentity.vaultId",
+        "doc.fee": "$.document.documentId",
+        "hash.fee": "$.document.sourceHashSha256"
+      }
+    },
+    {
+      "id": "accept-agreement-document-fee",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/workstation/evidence/vault/{{vault.fee}}/documents/{{doc.fee}}/review",
+        "body": {
+          "status": "Accepted",
+          "reviewer": "reviewer",
+          "notes": "Reviewed signed agreement against retained bytes",
+          "confirmedFields": [
+            {
+              "fieldName": "sourceHashSha256",
+              "confirmedValue": "{{hash.fee}}",
+              "confirmedBy": "reviewer",
+              "confirmedAt": "2025-12-30T09:00:00Z"
+            }
+          ]
+        }
+      },
+      "capture": {
+        "artifact.fee": "$.entry.document.artifactId"
+      },
+      "retains": {
+        "artifactId": "{{artifact.fee}}",
+        "contentHashSha256": "{{hash.fee}}"
+      }
+    },
+    {
+      "id": "draft-agreement-fee",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000230",
+          "agreementId": "0f000000-0000-4000-8000-000000000040",
+          "expectedAggregateVersion": 0,
+          "proposalId": "0f000000-0000-4000-8000-000000000041",
+          "draft": {
+            "code": "REH-MGMT-FEE",
+            "name": "Rehearsal management services agreement",
+            "partyOneId": "0f000000-0000-4000-8000-000000000004",
+            "partyOneRole": "Service provider",
+            "partyTwoId": "0f000000-0000-4000-8000-000000000005",
+            "partyTwoRole": "Recipient",
+            "agreementType": "ManagementFee",
+            "currency": "USD",
+            "effectiveFrom": "2026-01-01",
+            "terms": {
+              "structuredTerms": {
+                "schedule": {
+                  "startDate": "2026-01-01",
+                  "endDate": "2027-01-01",
+                  "frequency": "Monthly",
+                  "calendarId": "WEEKENDS",
+                  "businessDayConvention": "Following"
+                },
+                "fixedFeeAmount": "120000",
+                "fixedFeeBasis": "PerAnnum",
+                "dayCount": "Actual365"
+              }
+            },
+            "evidence": [
+              {
+                "reference": "evidence://evidence-vault/{{vault.fee}}",
+                "artifactId": "{{artifact.fee}}",
+                "contentHash": "{{hash.fee}}"
+              }
+            ]
+          },
+          "rationale": "Synthetic intercompany terms for the rehearsal"
+        }
+      }
+    },
+    {
+      "id": "submit-agreement-fee",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000040/proposals/0f000000-0000-4000-8000-000000000041/submit",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000231",
+          "agreementId": "0f000000-0000-4000-8000-000000000040",
+          "expectedAggregateVersion": 1,
+          "proposalId": "0f000000-0000-4000-8000-000000000041",
+          "rationale": "Submitted for review"
+        }
+      },
+      "capture": {
+        "submitted.fee": "$.detail.proposals[0].submittedHash"
+      }
+    },
+    {
+      "id": "self-approve-agreement-fee-refused",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000040/proposals/0f000000-0000-4000-8000-000000000041/approve",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000232",
+          "agreementId": "0f000000-0000-4000-8000-000000000040",
+          "expectedAggregateVersion": 2,
+          "proposalId": "0f000000-0000-4000-8000-000000000041",
+          "rationale": "Author attempts to approve own terms",
+          "submittedHash": "{{submitted.fee}}"
+        }
+      },
+      "expectStatus": 403
+    },
+    {
+      "id": "approve-agreement-fee",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/fund-structure/intercompany-agreements/0f000000-0000-4000-8000-000000000040/proposals/0f000000-0000-4000-8000-000000000041/approve",
+        "body": {
+          "commandId": "0f000000-0000-4000-8000-000000000233",
+          "agreementId": "0f000000-0000-4000-8000-000000000040",
+          "expectedAggregateVersion": 2,
+          "proposalId": "0f000000-0000-4000-8000-000000000041",
+          "rationale": "Reviewed terms against the signed agreement",
+          "submittedHash": "{{submitted.fee}}"
+        }
+      },
+      "capture": {
+        "agrver.fee": "$.detail.revisions[0].agreementVersion",
+        "agrhash.fee": "$.detail.revisions[0].payloadHash"
+      },
+      "checkpoints": [
+        "fee-terms-declare-per-annum-basis"
+      ]
+    },
+    {
+      "id": "draft-profile-float-principal",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000310",
+          "arrangementId": "0f000000-0000-4000-8000-000000000050",
+          "organizationId": "0f000000-0000-4000-8000-000000000001",
+          "arrangementReference": "REH-FLOAT-PRINCIPAL",
+          "templateKind": "Loan",
+          "canonicalAgreementId": "0f000000-0000-4000-8000-000000000020",
+          "canonicalAgreementVersion": "{{agrver.float}}",
+          "canonicalPayloadHash": "{{agrhash.float}}",
+          "effectiveFrom": "2026-01-01T00:00:00Z",
+          "effectiveTo": null,
+          "partyMappings": [
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000004",
+              "ledgerBookId": "{{book.manco}}",
+              "receivableAccountNodeId": "a-loan-recv",
+              "payableAccountNodeId": "a-ic-pay"
+            },
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000005",
+              "ledgerBookId": "{{book.opco}}",
+              "receivableAccountNodeId": "b-ic-recv",
+              "payableAccountNodeId": "b-loan-pay"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "submit-profile-float-principal",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000050/submit",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000311",
+          "expectedVersion": 1
+        }
+      }
+    },
+    {
+      "id": "approve-profile-float-principal",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000050/approve",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000312",
+          "expectedVersion": 2
+        }
+      },
+      "capture": {
+        "profilerev.float-principal": "$.revisionId"
+      }
+    },
+    {
+      "id": "draft-profile-float-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000320",
+          "arrangementId": "0f000000-0000-4000-8000-000000000051",
+          "organizationId": "0f000000-0000-4000-8000-000000000001",
+          "arrangementReference": "REH-FLOAT-INTEREST",
+          "templateKind": "LoanInterest",
+          "canonicalAgreementId": "0f000000-0000-4000-8000-000000000020",
+          "canonicalAgreementVersion": "{{agrver.float}}",
+          "canonicalPayloadHash": "{{agrhash.float}}",
+          "effectiveFrom": "2026-01-01T00:00:00Z",
+          "effectiveTo": null,
+          "partyMappings": [
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000004",
+              "ledgerBookId": "{{book.manco}}",
+              "receivableAccountNodeId": "a-int-recv",
+              "payableAccountNodeId": "a-ic-pay",
+              "revenueAccountNodeId": "a-int-income",
+              "expenseAccountNodeId": "a-ic-expense"
+            },
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000005",
+              "ledgerBookId": "{{book.opco}}",
+              "receivableAccountNodeId": "b-ic-recv",
+              "payableAccountNodeId": "b-int-pay",
+              "revenueAccountNodeId": "b-ic-revenue",
+              "expenseAccountNodeId": "b-int-expense"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "submit-profile-float-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000051/submit",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000321",
+          "expectedVersion": 1
+        }
+      }
+    },
+    {
+      "id": "approve-profile-float-interest",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000051/approve",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000322",
+          "expectedVersion": 2
+        }
+      },
+      "capture": {
+        "profilerev.float-interest": "$.revisionId"
+      }
+    },
+    {
+      "id": "draft-profile-compound-principal",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000330",
+          "arrangementId": "0f000000-0000-4000-8000-000000000052",
+          "organizationId": "0f000000-0000-4000-8000-000000000001",
+          "arrangementReference": "REH-COMPOUND-PRINCIPAL",
+          "templateKind": "Loan",
+          "canonicalAgreementId": "0f000000-0000-4000-8000-000000000030",
+          "canonicalAgreementVersion": "{{agrver.compound}}",
+          "canonicalPayloadHash": "{{agrhash.compound}}",
+          "effectiveFrom": "2026-01-01T00:00:00Z",
+          "effectiveTo": null,
+          "partyMappings": [
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000004",
+              "ledgerBookId": "{{book.manco}}",
+              "receivableAccountNodeId": "a-loan-recv",
+              "payableAccountNodeId": "a-ic-pay"
+            },
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000005",
+              "ledgerBookId": "{{book.opco}}",
+              "receivableAccountNodeId": "b-ic-recv",
+              "payableAccountNodeId": "b-loan-pay"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "submit-profile-compound-principal",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000052/submit",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000331",
+          "expectedVersion": 1
+        }
+      }
+    },
+    {
+      "id": "approve-profile-compound-principal",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000052/approve",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000332",
+          "expectedVersion": 2
+        }
+      },
+      "capture": {
+        "profilerev.compound-principal": "$.revisionId"
+      }
+    },
+    {
+      "id": "draft-profile-compound-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000340",
+          "arrangementId": "0f000000-0000-4000-8000-000000000053",
+          "organizationId": "0f000000-0000-4000-8000-000000000001",
+          "arrangementReference": "REH-COMPOUND-INTEREST",
+          "templateKind": "LoanInterest",
+          "canonicalAgreementId": "0f000000-0000-4000-8000-000000000030",
+          "canonicalAgreementVersion": "{{agrver.compound}}",
+          "canonicalPayloadHash": "{{agrhash.compound}}",
+          "effectiveFrom": "2026-01-01T00:00:00Z",
+          "effectiveTo": null,
+          "partyMappings": [
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000004",
+              "ledgerBookId": "{{book.manco}}",
+              "receivableAccountNodeId": "a-int-recv",
+              "payableAccountNodeId": "a-ic-pay",
+              "revenueAccountNodeId": "a-int-income",
+              "expenseAccountNodeId": "a-ic-expense"
+            },
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000005",
+              "ledgerBookId": "{{book.opco}}",
+              "receivableAccountNodeId": "b-ic-recv",
+              "payableAccountNodeId": "b-int-pay",
+              "revenueAccountNodeId": "b-ic-revenue",
+              "expenseAccountNodeId": "b-int-expense"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "submit-profile-compound-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000053/submit",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000341",
+          "expectedVersion": 1
+        }
+      }
+    },
+    {
+      "id": "approve-profile-compound-interest",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000053/approve",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000342",
+          "expectedVersion": 2
+        }
+      },
+      "capture": {
+        "profilerev.compound-interest": "$.revisionId"
+      }
+    },
+    {
+      "id": "draft-profile-fee",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000350",
+          "arrangementId": "0f000000-0000-4000-8000-000000000054",
+          "organizationId": "0f000000-0000-4000-8000-000000000001",
+          "arrangementReference": "REH-FEE",
+          "templateKind": "ManagementFee",
+          "canonicalAgreementId": "0f000000-0000-4000-8000-000000000040",
+          "canonicalAgreementVersion": "{{agrver.fee}}",
+          "canonicalPayloadHash": "{{agrhash.fee}}",
+          "effectiveFrom": "2026-01-01T00:00:00Z",
+          "effectiveTo": null,
+          "partyMappings": [
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000004",
+              "ledgerBookId": "{{book.manco}}",
+              "receivableAccountNodeId": "a-fee-recv",
+              "payableAccountNodeId": "a-ic-pay",
+              "revenueAccountNodeId": "a-fee-revenue",
+              "expenseAccountNodeId": "a-ic-expense"
+            },
+            {
+              "entityId": "0f000000-0000-4000-8000-000000000005",
+              "ledgerBookId": "{{book.opco}}",
+              "receivableAccountNodeId": "b-ic-recv",
+              "payableAccountNodeId": "b-fee-pay",
+              "revenueAccountNodeId": "b-ic-revenue",
+              "expenseAccountNodeId": "b-fee-expense"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "submit-profile-fee",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000054/submit",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000351",
+          "expectedVersion": 1
+        }
+      }
+    },
+    {
+      "id": "approve-profile-fee",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany-accounting-arrangements/0f000000-0000-4000-8000-000000000054/approve",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000352",
+          "expectedVersion": 2
+        }
+      },
+      "capture": {
+        "profilerev.fee": "$.revisionId"
+      }
+    },
+    {
+      "id": "loans-effective",
+      "kind": "advance-clock",
+      "to": "2026-01-01T09:00:00Z"
+    },
+    {
+      "id": "draft-drawdown-float",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/drafts",
+        "body": {
+          "draft": {
+            "journalEntryId": "0f000000-0000-4000-8000-000000000060",
+            "status": "Draft",
+            "fundProfileId": "reh-manco",
+            "ledgerBookId": "{{book.manco}}",
+            "accountingBasis": "Primary",
+            "accountingDate": "2026-01-01",
+            "periodId": "{{period.manco.01}}",
+            "entityId": "0f000000-0000-4000-8000-000000000004",
+            "fundNodeId": null,
+            "currency": "USD",
+            "memo": "Synthetic intercompany loan drawdown (float)",
+            "preparedBy": "preparer",
+            "createdAtUtc": "2026-01-01T00:00:00Z",
+            "updatedAtUtc": "2026-01-01T00:00:00Z",
+            "version": 1,
+            "lines": [
+              {
+                "lineId": "receivable",
+                "side": "Debit",
+                "amount": 500000,
+                "currency": "USD",
+                "accountPath": "Assets:Loan receivable from operating vehicle",
+                "dimensions": {
+                  "entityId": "0f000000-0000-4000-8000-000000000004",
+                  "counterpartyId": "0f000000-0000-4000-8000-000000000005",
+                  "bookId": "{{book.manco}}",
+                  "intercompanyAgreementId": "0f000000-0000-4000-8000-000000000020",
+                  "intercompanyAgreementVersion": "{{agrver.float}}",
+                  "accountingArrangementId": "0f000000-0000-4000-8000-000000000050",
+                  "accountingArrangementRevisionId": "{{profilerev.float-principal}}",
+                  "intercompanyTransactionId": "drawdown-float-20260101",
+                  "chartAccountNodeId": "a-loan-recv",
+                  "accountBindingRevisionId": "{{binding.a-loan-recv}}"
+                }
+              },
+              {
+                "lineId": "cash",
+                "side": "Credit",
+                "amount": 500000,
+                "currency": "USD",
+                "accountPath": "Assets:Cash",
+                "dimensions": {
+                  "entityId": "0f000000-0000-4000-8000-000000000004"
+                }
+              }
+            ],
+            "evidenceLinks": [
+              "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/0f000000-0000-4000-8000-000000000060/approval-posting"
+            ],
+            "validationIssues": [],
+            "tenantId": "rehearsal-tenant",
+            "companyId": "rehearsal-company"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      },
+      "capture": {
+        "ver.drawdown-float.d": "$.version"
+      }
+    },
+    {
+      "id": "submit-drawdown-float",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "0f000000-0000-4000-8000-000000000060",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/0f000000-0000-4000-8000-000000000060/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{ver.drawdown-float.d}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.drawdown-float.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-drawdown-float",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "0f000000-0000-4000-8000-000000000060",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/0f000000-0000-4000-8000-000000000060/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.drawdown-float.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.drawdown-float.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-drawdown-float",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "0f000000-0000-4000-8000-000000000060",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/0f000000-0000-4000-8000-000000000060/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.drawdown-float.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      }
+    },
+    {
+      "id": "draft-drawdown-compound",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/drafts",
+        "body": {
+          "draft": {
+            "journalEntryId": "0f000000-0000-4000-8000-000000000061",
+            "status": "Draft",
+            "fundProfileId": "reh-manco",
+            "ledgerBookId": "{{book.manco}}",
+            "accountingBasis": "Primary",
+            "accountingDate": "2026-01-01",
+            "periodId": "{{period.manco.01}}",
+            "entityId": "0f000000-0000-4000-8000-000000000004",
+            "fundNodeId": null,
+            "currency": "USD",
+            "memo": "Synthetic intercompany loan drawdown (compound)",
+            "preparedBy": "preparer",
+            "createdAtUtc": "2026-01-01T00:00:00Z",
+            "updatedAtUtc": "2026-01-01T00:00:00Z",
+            "version": 1,
+            "lines": [
+              {
+                "lineId": "receivable",
+                "side": "Debit",
+                "amount": 1000000,
+                "currency": "USD",
+                "accountPath": "Assets:Loan receivable from operating vehicle",
+                "dimensions": {
+                  "entityId": "0f000000-0000-4000-8000-000000000004",
+                  "counterpartyId": "0f000000-0000-4000-8000-000000000005",
+                  "bookId": "{{book.manco}}",
+                  "intercompanyAgreementId": "0f000000-0000-4000-8000-000000000030",
+                  "intercompanyAgreementVersion": "{{agrver.compound}}",
+                  "accountingArrangementId": "0f000000-0000-4000-8000-000000000052",
+                  "accountingArrangementRevisionId": "{{profilerev.compound-principal}}",
+                  "intercompanyTransactionId": "drawdown-compound-20260101",
+                  "chartAccountNodeId": "a-loan-recv",
+                  "accountBindingRevisionId": "{{binding.a-loan-recv}}"
+                }
+              },
+              {
+                "lineId": "cash",
+                "side": "Credit",
+                "amount": 1000000,
+                "currency": "USD",
+                "accountPath": "Assets:Cash",
+                "dimensions": {
+                  "entityId": "0f000000-0000-4000-8000-000000000004"
+                }
+              }
+            ],
+            "evidenceLinks": [
+              "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/0f000000-0000-4000-8000-000000000061/approval-posting"
+            ],
+            "validationIssues": [],
+            "tenantId": "rehearsal-tenant",
+            "companyId": "rehearsal-company"
+          },
+          "actor": "preparer",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company"
+        }
+      },
+      "capture": {
+        "ver.drawdown-compound.d": "$.version"
+      }
+    },
+    {
+      "id": "submit-drawdown-compound",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "0f000000-0000-4000-8000-000000000061",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/0f000000-0000-4000-8000-000000000061/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{ver.drawdown-compound.d}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.drawdown-compound.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-drawdown-compound",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "0f000000-0000-4000-8000-000000000061",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/0f000000-0000-4000-8000-000000000061/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.drawdown-compound.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.drawdown-compound.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-drawdown-compound",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "0f000000-0000-4000-8000-000000000061",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/0f000000-0000-4000-8000-000000000061/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.drawdown-compound.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      }
+    },
+    {
+      "id": "deliver-drawdown-counterparts",
+      "kind": "service",
+      "operation": "intercompany.deliverProposals"
+    },
+    {
+      "id": "propose-fixing",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/rate-fixings",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000070",
+          "indexReference": "SOFR-SYN",
+          "fixingDate": "2025-12-30",
+          "rateFraction": "0.0425",
+          "sourceReference": "synthetic-rate-sheet-2025-12-30",
+          "justification": "Synthetic index fixing for the January period",
+          "expectedVersion": 0
+        }
+      },
+      "capture": {
+        "fixing.id": "$.fixingId",
+        "fixing.ver": "$.version",
+        "fixing.digest": "$.pending.valueDigest"
+      }
+    },
+    {
+      "id": "self-approve-fixing-refused",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/rate-fixings/{{fixing.id}}/decisions",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000071",
+          "action": "Approve",
+          "expectedVersion": "{{fixing.ver}}",
+          "expectedValueDigest": "{{fixing.digest}}",
+          "reason": "Proposer attempts to approve own fixing"
+        }
+      },
+      "expectStatus": 409,
+      "checkpoints": [
+        "fixing-self-approval-refused"
+      ]
+    },
+    {
+      "id": "approve-fixing",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/rate-fixings/{{fixing.id}}/decisions",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000072",
+          "action": "Approve",
+          "expectedVersion": "{{fixing.ver}}",
+          "expectedValueDigest": "{{fixing.digest}}",
+          "reason": "Checked against the retained rate sheet"
+        }
+      },
+      "checkpoints": [
+        "fixing-approved-by-second-person"
+      ]
+    },
+    {
+      "id": "propose-schedule",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accrual-schedules",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000080",
+          "ledgerBookId": "{{book.manco}}",
+          "kind": "LoanInterest",
+          "profileArrangementId": "0f000000-0000-4000-8000-000000000053",
+          "principalArrangementId": "0f000000-0000-4000-8000-000000000052",
+          "reason": "Monthly interest on the compounding loan."
+        }
+      },
+      "capture": {
+        "sched.id": "$.scheduleId",
+        "sched.ver": "$.version"
+      }
+    },
+    {
+      "id": "self-approve-schedule-refused",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accrual-schedules/{{sched.id}}/decisions?ledgerBookId={{book.manco}}",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000081",
+          "action": "Approve",
+          "expectedVersion": "{{sched.ver}}",
+          "reason": "Proposer attempts to approve own schedule"
+        }
+      },
+      "expectStatus": 409,
+      "checkpoints": [
+        "schedule-self-approval-refused"
+      ]
+    },
+    {
+      "id": "approve-schedule",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accrual-schedules/{{sched.id}}/decisions?ledgerBookId={{book.manco}}",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000082",
+          "action": "Approve",
+          "expectedVersion": "{{sched.ver}}",
+          "reason": "Reviewed against the approved loan profiles"
+        }
+      },
+      "checkpoints": [
+        "schedule-active-after-second-person-approval"
+      ]
+    },
+    {
+      "id": "propose-duplicate-schedule-refused",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accrual-schedules",
+        "body": {
+          "requestId": "0f000000-0000-4000-8000-000000000083",
+          "ledgerBookId": "{{book.manco}}",
+          "kind": "LoanInterest",
+          "profileArrangementId": "0f000000-0000-4000-8000-000000000053",
+          "principalArrangementId": "0f000000-0000-4000-8000-000000000052",
+          "reason": "A second schedule for the same profile."
+        }
+      },
+      "expectStatus": 409,
+      "checkpoints": [
+        "duplicate-schedule-refused"
+      ]
+    },
+    {
+      "id": "january-complete",
+      "kind": "advance-clock",
+      "to": "2026-02-01T09:00:00Z"
+    },
+    {
+      "id": "preview-float-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accruals/preview",
+        "body": {
+          "sourceBookId": "{{book.manco}}",
+          "interestArrangementId": "0f000000-0000-4000-8000-000000000051",
+          "principalArrangementId": "0f000000-0000-4000-8000-000000000050",
+          "accrualFrom": "2026-01-01",
+          "accrualTo": "2026-02-01"
+        }
+      },
+      "capture": {
+        "float.digest": "$.evidenceDigest"
+      },
+      "checkpoints": [
+        "float-interest-computed-from-approved-terms"
+      ]
+    },
+    {
+      "id": "draft-float-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accruals/drafts",
+        "body": {
+          "accrual": {
+            "sourceBookId": "{{book.manco}}",
+            "interestArrangementId": "0f000000-0000-4000-8000-000000000051",
+            "principalArrangementId": "0f000000-0000-4000-8000-000000000050",
+            "accrualFrom": "2026-01-01",
+            "accrualTo": "2026-02-01"
+          },
+          "expectedEvidenceDigest": "{{float.digest}}"
+        }
+      },
+      "capture": {
+        "float.jid": "$.journalEntryId",
+        "float.ver": "$.version"
+      },
+      "checkpoints": [
+        "float-interest-drafted-not-posted"
+      ]
+    },
+    {
+      "id": "submit-float-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "{{float.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{float.jid}}/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{float.ver}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.float-interest.s": "$.version"
+      }
+    },
+    {
+      "id": "self-approve-float-interest-refused",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{float.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{float.jid}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "preparer",
+          "version": "{{ver.float-interest.s}}",
+          "notes": "Preparer attempts to approve own journal."
+        }
+      },
+      "expectStatus": 409
+    },
+    {
+      "id": "approve-float-interest",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{float.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{float.jid}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.float-interest.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.float-interest.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-float-interest",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{float.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{float.jid}}/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.float-interest.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      },
+      "checkpoints": [
+        "float-interest-posted-after-second-person-review"
+      ]
+    },
+    {
+      "id": "deliver-float-interest-counterpart",
+      "kind": "service",
+      "operation": "intercompany.deliverProposals",
+      "checkpoints": [
+        "float-interest-counterpart-delivered-once"
+      ]
+    },
+    {
+      "id": "read-float-interest-proposal",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/intercompany/proposals?sourceBookId={{book.manco}}"
+      },
+      "capture": {
+        "float-interest.target": "$[?source.sourceJournalId=='{{float.jid}}'].targetJournalId"
+      },
+      "checkpoints": [
+        "float-interest-proposal-drafted-at-destination"
+      ]
+    },
+    {
+      "id": "read-float-interest-counterpart-draft",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/journal-entry-workbench?fundProfileId=reh-opco&ledgerBookId={{book.opco}}"
+      },
+      "capture": {
+        "float-interest.cver": "$.drafts[?journalEntryId=='{{float-interest.target}}'].version"
+      },
+      "checkpoints": [
+        "float-interest-counterpart-awaits-destination-review"
+      ]
+    },
+    {
+      "id": "submit-float-interest-counterpart",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "{{float-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{float-interest.target}}/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{float-interest.cver}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.float-interest-counterpart.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-float-interest-counterpart",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{float-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{float-interest.target}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.float-interest-counterpart.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.float-interest-counterpart.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-float-interest-counterpart",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{float-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{float-interest.target}}/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.float-interest-counterpart.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      },
+      "checkpoints": [
+        "float-interest-counterpart-posted-by-destination"
+      ]
+    },
+    {
+      "id": "preview-fee",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/fees/preview",
+        "body": {
+          "sourceBookId": "{{book.manco}}",
+          "feeArrangementId": "0f000000-0000-4000-8000-000000000054",
+          "accrualFrom": "2026-01-01",
+          "accrualTo": "2026-02-01"
+        }
+      },
+      "capture": {
+        "fee.digest": "$.evidenceDigest"
+      },
+      "checkpoints": [
+        "fee-computed-from-declared-terms"
+      ]
+    },
+    {
+      "id": "draft-fee",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/fees/drafts",
+        "body": {
+          "accrual": {
+            "sourceBookId": "{{book.manco}}",
+            "feeArrangementId": "0f000000-0000-4000-8000-000000000054",
+            "accrualFrom": "2026-01-01",
+            "accrualTo": "2026-02-01"
+          },
+          "expectedEvidenceDigest": "{{fee.digest}}"
+        }
+      },
+      "capture": {
+        "fee.jid": "$.journalEntryId",
+        "fee.ver": "$.version"
+      },
+      "checkpoints": [
+        "fee-drafted-from-declared-roles"
+      ]
+    },
+    {
+      "id": "submit-fee",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "{{fee.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{fee.jid}}/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{fee.ver}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.fee.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-fee",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{fee.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{fee.jid}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.fee.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.fee.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-fee",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{fee.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{fee.jid}}/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.fee.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      },
+      "checkpoints": [
+        "fee-posted-after-second-person-review"
+      ]
+    },
+    {
+      "id": "deliver-fee-counterpart",
+      "kind": "service",
+      "operation": "intercompany.deliverProposals",
+      "checkpoints": [
+        "fee-counterpart-delivered-once"
+      ]
+    },
+    {
+      "id": "read-fee-proposal",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/intercompany/proposals?sourceBookId={{book.manco}}"
+      },
+      "capture": {
+        "fee.target": "$[?source.sourceJournalId=='{{fee.jid}}'].targetJournalId"
+      },
+      "checkpoints": [
+        "fee-proposal-drafted-at-destination"
+      ]
+    },
+    {
+      "id": "read-fee-counterpart-draft",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/journal-entry-workbench?fundProfileId=reh-opco&ledgerBookId={{book.opco}}"
+      },
+      "capture": {
+        "fee.cver": "$.drafts[?journalEntryId=='{{fee.target}}'].version"
+      },
+      "checkpoints": [
+        "fee-counterpart-awaits-destination-review"
+      ]
+    },
+    {
+      "id": "submit-fee-counterpart",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "{{fee.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{fee.target}}/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{fee.cver}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.fee-counterpart.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-fee-counterpart",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{fee.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{fee.target}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.fee-counterpart.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.fee-counterpart.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-fee-counterpart",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{fee.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{fee.target}}/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.fee-counterpart.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      },
+      "checkpoints": [
+        "fee-counterpart-posted-by-destination"
+      ]
+    },
+    {
+      "id": "preview-fee-again",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/fees/preview",
+        "body": {
+          "sourceBookId": "{{book.manco}}",
+          "feeArrangementId": "0f000000-0000-4000-8000-000000000054",
+          "accrualFrom": "2026-01-01",
+          "accrualTo": "2026-02-01"
+        }
+      },
+      "checkpoints": [
+        "fee-window-cannot-be-charged-twice"
+      ]
+    },
+    {
+      "id": "preview-february-compounding-too-early",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accruals/preview",
+        "body": {
+          "sourceBookId": "{{book.manco}}",
+          "interestArrangementId": "0f000000-0000-4000-8000-000000000053",
+          "principalArrangementId": "0f000000-0000-4000-8000-000000000052",
+          "accrualFrom": "2026-02-01",
+          "accrualTo": "2026-03-01"
+        }
+      },
+      "checkpoints": [
+        "compounding-refused-until-earlier-days-are-posted"
+      ]
+    },
+    {
+      "id": "run-schedule-january",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accrual-schedules/{{sched.id}}/run?ledgerBookId={{book.manco}}"
+      },
+      "capture": {
+        "january.jid": "$.windows[?accrualFrom=='2026-01-01'].draftId"
+      },
+      "checkpoints": [
+        "schedule-drafts-january"
+      ]
+    },
+    {
+      "id": "read-schedule-draft-january",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/journal-entry-workbench?fundProfileId=reh-manco&ledgerBookId={{book.manco}}"
+      },
+      "capture": {
+        "january.ver": "$.drafts[?journalEntryId=='{{january.jid}}'].version"
+      },
+      "checkpoints": [
+        "schedule-draft-january-awaits-review"
+      ]
+    },
+    {
+      "id": "run-schedule-january-again",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accrual-schedules/{{sched.id}}/run?ledgerBookId={{book.manco}}"
+      },
+      "checkpoints": [
+        "schedule-skips-existing-january-draft"
+      ]
+    },
+    {
+      "id": "submit-january-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "{{january.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{january.jid}}/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{january.ver}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.january-interest.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-january-interest",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{january.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{january.jid}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.january-interest.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.january-interest.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-january-interest",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{january.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{january.jid}}/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.january-interest.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      },
+      "checkpoints": [
+        "january-interest-posted"
+      ]
+    },
+    {
+      "id": "deliver-january-interest-counterpart",
+      "kind": "service",
+      "operation": "intercompany.deliverProposals",
+      "checkpoints": [
+        "january-interest-counterpart-delivered-once"
+      ]
+    },
+    {
+      "id": "read-january-interest-proposal",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/intercompany/proposals?sourceBookId={{book.manco}}"
+      },
+      "capture": {
+        "january-interest.target": "$[?source.sourceJournalId=='{{january.jid}}'].targetJournalId"
+      },
+      "checkpoints": [
+        "january-interest-proposal-drafted-at-destination"
+      ]
+    },
+    {
+      "id": "read-january-interest-counterpart-draft",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/journal-entry-workbench?fundProfileId=reh-opco&ledgerBookId={{book.opco}}"
+      },
+      "capture": {
+        "january-interest.cver": "$.drafts[?journalEntryId=='{{january-interest.target}}'].version"
+      },
+      "checkpoints": [
+        "january-interest-counterpart-awaits-destination-review"
+      ]
+    },
+    {
+      "id": "submit-january-interest-counterpart",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "{{january-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{january-interest.target}}/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{january-interest.cver}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.january-interest-counterpart.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-january-interest-counterpart",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{january-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{january-interest.target}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.january-interest-counterpart.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.january-interest-counterpart.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-january-interest-counterpart",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{january-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{january-interest.target}}/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.january-interest-counterpart.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      },
+      "checkpoints": [
+        "january-interest-counterpart-posted-by-destination"
+      ]
+    },
+    {
+      "id": "february-complete",
+      "kind": "advance-clock",
+      "to": "2026-03-01T09:00:00Z"
+    },
+    {
+      "id": "preview-february-compounding",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accruals/preview",
+        "body": {
+          "sourceBookId": "{{book.manco}}",
+          "interestArrangementId": "0f000000-0000-4000-8000-000000000053",
+          "principalArrangementId": "0f000000-0000-4000-8000-000000000052",
+          "accrualFrom": "2026-02-01",
+          "accrualTo": "2026-03-01"
+        }
+      },
+      "checkpoints": [
+        "february-compounds-on-posted-january-interest"
+      ]
+    },
+    {
+      "id": "run-schedule-february",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accrual-schedules/{{sched.id}}/run?ledgerBookId={{book.manco}}"
+      },
+      "capture": {
+        "february.jid": "$.windows[?accrualFrom=='2026-02-01'].draftId"
+      },
+      "checkpoints": [
+        "schedule-drafts-february"
+      ]
+    },
+    {
+      "id": "read-schedule-draft-february",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/journal-entry-workbench?fundProfileId=reh-manco&ledgerBookId={{book.manco}}"
+      },
+      "capture": {
+        "february.ver": "$.drafts[?journalEntryId=='{{february.jid}}'].version"
+      },
+      "checkpoints": [
+        "schedule-draft-february-awaits-review"
+      ]
+    },
+    {
+      "id": "run-schedule-february-again",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/intercompany/accrual-schedules/{{sched.id}}/run?ledgerBookId={{book.manco}}"
+      },
+      "checkpoints": [
+        "schedule-skips-existing-february-draft"
+      ]
+    },
+    {
+      "id": "submit-february-interest",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "{{february.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{february.jid}}/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{february.ver}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.february-interest.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-february-interest",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{february.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{february.jid}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.february-interest.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.february-interest.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-february-interest",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{february.jid}}",
+          "fundProfileId": "reh-manco",
+          "ledgerBookId": "{{book.manco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.manco}}/journal/{{february.jid}}/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.february-interest.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      },
+      "checkpoints": [
+        "february-interest-posted"
+      ]
+    },
+    {
+      "id": "deliver-february-interest-counterpart",
+      "kind": "service",
+      "operation": "intercompany.deliverProposals",
+      "checkpoints": [
+        "february-interest-counterpart-delivered-once"
+      ]
+    },
+    {
+      "id": "read-february-interest-proposal",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/intercompany/proposals?sourceBookId={{book.manco}}"
+      },
+      "capture": {
+        "february-interest.target": "$[?source.sourceJournalId=='{{february.jid}}'].targetJournalId"
+      },
+      "checkpoints": [
+        "february-interest-proposal-drafted-at-destination"
+      ]
+    },
+    {
+      "id": "read-february-interest-counterpart-draft",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/journal-entry-workbench?fundProfileId=reh-opco&ledgerBookId={{book.opco}}"
+      },
+      "capture": {
+        "february-interest.cver": "$.drafts[?journalEntryId=='{{february-interest.target}}'].version"
+      },
+      "checkpoints": [
+        "february-interest-counterpart-awaits-destination-review"
+      ]
+    },
+    {
+      "id": "submit-february-interest-counterpart",
+      "kind": "http",
+      "actor": "preparer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/submit-approval",
+        "body": {
+          "journalEntryId": "{{february-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{february-interest.target}}/approval-posting"
+          ],
+          "actor": "preparer",
+          "version": "{{february-interest.cver}}",
+          "notes": "Submitted for independent review."
+        }
+      },
+      "capture": {
+        "ver.february-interest-counterpart.s": "$.version"
+      }
+    },
+    {
+      "id": "approve-february-interest-counterpart",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{february-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{february-interest.target}}/approval-posting"
+          ],
+          "action": "Approve",
+          "actor": "reviewer",
+          "version": "{{ver.february-interest-counterpart.s}}",
+          "notes": "Approved against the retained agreement evidence."
+        }
+      },
+      "capture": {
+        "ver.february-interest-counterpart.a": "$.journalEntry.version"
+      }
+    },
+    {
+      "id": "post-february-interest-counterpart",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "POST",
+        "route": "/api/ledger/journal-entry-workbench/lifecycle-action",
+        "body": {
+          "journalEntryId": "{{february-interest.target}}",
+          "fundProfileId": "reh-opco",
+          "ledgerBookId": "{{book.opco}}",
+          "tenantId": "rehearsal-tenant",
+          "companyId": "rehearsal-company",
+          "evidenceLinks": [
+            "evidence://review-correction/tenant/rehearsal-tenant/company/rehearsal-company/book/{{book.opco}}/journal/{{february-interest.target}}/approval-posting"
+          ],
+          "action": "Post",
+          "actor": "reviewer",
+          "version": "{{ver.february-interest-counterpart.a}}",
+          "notes": "Posted the reviewed journal."
+        }
+      },
+      "checkpoints": [
+        "february-interest-counterpart-posted-by-destination"
+      ]
+    },
+    {
+      "id": "read-lender-january-journals",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/periods/{{period.manco.01}}/journal-entries"
+      },
+      "checkpoints": [
+        "lender-january-journals"
+      ]
+    },
+    {
+      "id": "read-borrower-january-journals",
+      "kind": "http",
+      "actor": "reviewer",
+      "request": {
+        "method": "GET",
+        "route": "/api/ledger/periods/{{period.opco.01}}/journal-entries"
+      },
+      "checkpoints": [
+        "borrower-january-journals"
+      ]
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "float-terms-approved-by-second-person",
+      "covers": [
+        {
+          "item": "W12-ICFLOAT-001",
+          "criteria": [
+            1
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.detail.revisions[0].terms.terms.structuredTerms.floatingIndexReference",
+          "equals": "SOFR-SYN"
+        },
+        {
+          "path": "$.detail.revisions[0].terms.terms.structuredTerms.spreadBps",
+          "equals": "125"
+        },
+        {
+          "path": "$.detail.revisions[0].terms.terms.structuredTerms.fixingLagBusinessDays",
+          "equals": "2"
+        },
+        {
+          "path": "$.detail.revisions[0].approver",
+          "equals": "reviewer"
+        },
+        {
+          "path": "$.detail.revisions[0].submitter",
+          "equals": "preparer"
+        }
+      ]
+    },
+    {
+      "id": "fee-terms-declare-per-annum-basis",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            1
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.detail.revisions[0].terms.terms.structuredTerms.fixedFeeBasis",
+          "equals": "PerAnnum"
+        },
+        {
+          "path": "$.detail.revisions[0].terms.terms.structuredTerms.dayCount",
+          "equals": "Actual365"
+        },
+        {
+          "path": "$.detail.revisions[0].terms.terms.structuredTerms.fixedFeeAmount",
+          "equals": "120000"
+        }
+      ]
+    },
+    {
+      "id": "fixing-self-approval-refused",
+      "covers": [
+        {
+          "item": "W12-ICFLOAT-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.error",
+          "exists": true
+        }
+      ]
+    },
+    {
+      "id": "fixing-approved-by-second-person",
+      "covers": [
+        {
+          "item": "W12-ICFLOAT-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.approved.rateFraction",
+          "equals": "0.0425"
+        },
+        {
+          "path": "$.approved.proposedBy",
+          "equals": "preparer"
+        },
+        {
+          "path": "$.pending",
+          "absent": true
+        },
+        {
+          "path": "$.events",
+          "count": 2
+        },
+        {
+          "path": "$.events[1].actor",
+          "equals": "reviewer"
+        },
+        {
+          "path": "$.tenantId",
+          "equals": "rehearsal-tenant"
+        }
+      ]
+    },
+    {
+      "id": "float-interest-computed-from-approved-terms",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            1
+          ]
+        },
+        {
+          "item": "W12-ICFLOAT-001",
+          "criteria": [
+            2,
+            4
+          ]
+        },
+        {
+          "item": "W9-REHEARSAL-012",
+          "criteria": [
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.computation.status",
+          "equals": "Ready"
+        },
+        {
+          "path": "$.computation.ruleVersion",
+          "equals": "intercompany-accrual-v2"
+        },
+        {
+          "path": "$.computation.amount",
+          "equals": "2368.06"
+        },
+        {
+          "path": "$.computation.slices",
+          "count": 1
+        },
+        {
+          "path": "$.computation.slices[0].principal",
+          "equals": "500000.0000000000"
+        },
+        {
+          "path": "$.computation.slices[0].annualRate",
+          "equals": "0.0550"
+        },
+        {
+          "path": "$.computation.slices[0].dayCount",
+          "equals": "ACT/360"
+        },
+        {
+          "path": "$.computation.slices[0].fixing.fixingDate",
+          "equals": "2025-12-30"
+        },
+        {
+          "path": "$.computation.slices[0].fixing.indexRate",
+          "equals": "0.0425"
+        },
+        {
+          "path": "$.computation.slices[0].fixing.spreadBps",
+          "equals": "125"
+        },
+        {
+          "path": "$.computation.slices[0].fixing.fixingId",
+          "equals": "{{fixing.id}}"
+        },
+        {
+          "path": "$.computation.slices[0].fixing.valueDigest",
+          "equals": "{{fixing.digest}}"
+        },
+        {
+          "path": "$.evidence.postingDate",
+          "equals": "2026-01-31"
+        },
+        {
+          "path": "$.evidence.functionalAmount",
+          "equals": "2368.06"
+        }
+      ]
+    },
+    {
+      "id": "float-interest-drafted-not-posted",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3,
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.status",
+          "equals": "Draft"
+        },
+        {
+          "path": "$.accountingDate",
+          "equals": "2026-01-31"
+        },
+        {
+          "path": "$.preparedBy",
+          "equals": "preparer"
+        },
+        {
+          "path": "$.lines[?dimensions.chartAccountNodeId=='a-int-recv'].side",
+          "equals": "Debit"
+        },
+        {
+          "path": "$.lines[?dimensions.chartAccountNodeId=='a-int-recv'].amount",
+          "equals": "2368.06"
+        },
+        {
+          "path": "$.lines[?dimensions.chartAccountNodeId=='a-int-income'].side",
+          "equals": "Credit"
+        },
+        {
+          "path": "$.lines[?dimensions.chartAccountNodeId=='a-int-recv'].dimensions.intercompanyAgreementVersion",
+          "equals": "1"
+        },
+        {
+          "path": "$.intercompanyAccrualEvidenceDigest",
+          "equals": "{{float.digest}}"
+        }
+      ]
+    },
+    {
+      "id": "float-interest-posted-after-second-person-review",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        },
+        {
+          "item": "W9-REHEARSAL-012",
+          "criteria": [
+            2
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.journalEntry.status",
+          "equals": "Posted"
+        },
+        {
+          "path": "$.journalEntry.preparedBy",
+          "equals": "preparer"
+        },
+        {
+          "path": "$.journalEntry.postedBy",
+          "equals": "reviewer"
+        },
+        {
+          "path": "$.postedJournal.ledgerBookId",
+          "equals": "{{book.manco}}"
+        }
+      ]
+    },
+    {
+      "id": "float-interest-counterpart-delivered-once",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.delivered",
+          "equals": "1"
+        }
+      ]
+    },
+    {
+      "id": "float-interest-proposal-drafted-at-destination",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$[?source.sourceJournalId=='{{float.jid}}'].status",
+          "equals": "Drafted"
+        },
+        {
+          "path": "$[?source.sourceJournalId=='{{float.jid}}'].targetBookId",
+          "equals": "{{book.opco}}"
+        },
+        {
+          "path": "$[?source.sourceJournalId=='{{float.jid}}'].lastError",
+          "absent": true
+        }
+      ]
+    },
+    {
+      "id": "float-interest-counterpart-awaits-destination-review",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.drafts[?journalEntryId=='{{float-interest.target}}'].status",
+          "equals": "Draft"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{float-interest.target}}'].approvedBy",
+          "absent": true
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{float-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-expense'].side",
+          "equals": "Debit"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{float-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-expense'].amount",
+          "equals": "2368.06"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{float-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-pay'].side",
+          "equals": "Credit"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{float-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-pay'].amount",
+          "equals": "2368.06"
+        }
+      ]
+    },
+    {
+      "id": "float-interest-counterpart-posted-by-destination",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.journalEntry.status",
+          "equals": "Posted"
+        },
+        {
+          "path": "$.postedJournal.ledgerBookId",
+          "equals": "{{book.opco}}"
+        }
+      ]
+    },
+    {
+      "id": "fee-computed-from-declared-terms",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            2
+          ]
+        },
+        {
+          "item": "W9-REHEARSAL-012",
+          "criteria": [
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.computation.status",
+          "equals": "Ready"
+        },
+        {
+          "path": "$.computation.ruleVersion",
+          "equals": "intercompany-fee-v1"
+        },
+        {
+          "path": "$.computation.amount",
+          "equals": "10191.78"
+        },
+        {
+          "path": "$.computation.slices",
+          "count": 1
+        },
+        {
+          "path": "$.computation.slices[0].basis",
+          "equals": "PerAnnum"
+        },
+        {
+          "path": "$.computation.slices[0].declaredFee",
+          "equals": "120000"
+        },
+        {
+          "path": "$.computation.slices[0].dayCount",
+          "equals": "ACT/365"
+        },
+        {
+          "path": "$.evidence.postingDate",
+          "equals": "2026-01-31"
+        }
+      ]
+    },
+    {
+      "id": "fee-drafted-from-declared-roles",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            3,
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.status",
+          "equals": "Draft"
+        },
+        {
+          "path": "$.lines[?dimensions.chartAccountNodeId=='a-fee-recv'].side",
+          "equals": "Debit"
+        },
+        {
+          "path": "$.lines[?dimensions.chartAccountNodeId=='a-fee-recv'].amount",
+          "equals": "10191.78"
+        },
+        {
+          "path": "$.lines[?dimensions.chartAccountNodeId=='a-fee-revenue'].side",
+          "equals": "Credit"
+        },
+        {
+          "path": "$.lines[?dimensions.chartAccountNodeId=='a-fee-revenue'].amount",
+          "equals": "10191.78"
+        }
+      ]
+    },
+    {
+      "id": "fee-posted-after-second-person-review",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.journalEntry.status",
+          "equals": "Posted"
+        },
+        {
+          "path": "$.journalEntry.postedBy",
+          "equals": "reviewer"
+        }
+      ]
+    },
+    {
+      "id": "fee-counterpart-delivered-once",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            3,
+            5
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.delivered",
+          "equals": "1"
+        }
+      ]
+    },
+    {
+      "id": "fee-proposal-drafted-at-destination",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            3,
+            5
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$[?source.sourceJournalId=='{{fee.jid}}'].status",
+          "equals": "Drafted"
+        },
+        {
+          "path": "$[?source.sourceJournalId=='{{fee.jid}}'].targetBookId",
+          "equals": "{{book.opco}}"
+        },
+        {
+          "path": "$[?source.sourceJournalId=='{{fee.jid}}'].lastError",
+          "absent": true
+        }
+      ]
+    },
+    {
+      "id": "fee-counterpart-awaits-destination-review",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            3,
+            5
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.drafts[?journalEntryId=='{{fee.target}}'].status",
+          "equals": "Draft"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{fee.target}}'].approvedBy",
+          "absent": true
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{fee.target}}'].lines[?dimensions.chartAccountNodeId=='b-fee-expense'].side",
+          "equals": "Debit"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{fee.target}}'].lines[?dimensions.chartAccountNodeId=='b-fee-expense'].amount",
+          "equals": "10191.78"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{fee.target}}'].lines[?dimensions.chartAccountNodeId=='b-fee-pay'].side",
+          "equals": "Credit"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{fee.target}}'].lines[?dimensions.chartAccountNodeId=='b-fee-pay'].amount",
+          "equals": "10191.78"
+        }
+      ]
+    },
+    {
+      "id": "fee-counterpart-posted-by-destination",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            3,
+            5
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.journalEntry.status",
+          "equals": "Posted"
+        },
+        {
+          "path": "$.postedJournal.ledgerBookId",
+          "equals": "{{book.opco}}"
+        }
+      ]
+    },
+    {
+      "id": "fee-window-cannot-be-charged-twice",
+      "covers": [
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.evidence",
+          "absent": true
+        },
+        {
+          "path": "$.draft",
+          "absent": true
+        }
+      ]
+    },
+    {
+      "id": "schedule-self-approval-refused",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            1
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.error",
+          "exists": true
+        }
+      ]
+    },
+    {
+      "id": "schedule-active-after-second-person-approval",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            1,
+            2
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.status",
+          "equals": "Active"
+        },
+        {
+          "path": "$.activeFrom",
+          "equals": "2026-01-01"
+        },
+        {
+          "path": "$.tenantId",
+          "equals": "rehearsal-tenant"
+        },
+        {
+          "path": "$.events",
+          "count": 2
+        },
+        {
+          "path": "$.events[0].actor",
+          "equals": "preparer"
+        },
+        {
+          "path": "$.events[1].actor",
+          "equals": "reviewer"
+        }
+      ]
+    },
+    {
+      "id": "duplicate-schedule-refused",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            2
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.error",
+          "exists": true
+        }
+      ]
+    },
+    {
+      "id": "compounding-refused-until-earlier-days-are-posted",
+      "covers": [
+        {
+          "item": "W12-ICCOMPOUND-001",
+          "criteria": [
+            2
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.computation.status",
+          "equals": "Unavailable"
+        },
+        {
+          "path": "$.computation.amount",
+          "absent": true
+        },
+        {
+          "path": "$.evidence",
+          "absent": true
+        },
+        {
+          "path": "$.draft",
+          "absent": true
+        }
+      ]
+    },
+    {
+      "id": "schedule-drafts-january",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.executed",
+          "equals": "true"
+        },
+        {
+          "path": "$.windows[?accrualFrom=='2026-01-01'].accrualTo",
+          "equals": "2026-02-01"
+        },
+        {
+          "path": "$.windows[?accrualFrom=='2026-01-01'].outcome",
+          "equals": "Drafted"
+        },
+        {
+          "path": "$.windows[?accrualFrom=='2026-01-01'].draftStatus",
+          "equals": "Draft"
+        }
+      ]
+    },
+    {
+      "id": "schedule-draft-january-awaits-review",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.drafts[?journalEntryId=='{{january.jid}}'].status",
+          "equals": "Draft"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january.jid}}'].preparedBy",
+          "equals": "accrual-schedule:{{sched.id}}"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january.jid}}'].approvedBy",
+          "absent": true
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january.jid}}'].lines[?dimensions.chartAccountNodeId=='a-int-recv'].amount",
+          "equals": "4305.56"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january.jid}}'].lines[?dimensions.chartAccountNodeId=='a-int-income'].amount",
+          "equals": "4305.56"
+        }
+      ]
+    },
+    {
+      "id": "schedule-skips-existing-january-draft",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.windows[?accrualFrom=='2026-01-01'].outcome",
+          "equals": "AlreadyDrafted"
+        },
+        {
+          "path": "$.windows[?accrualFrom=='2026-01-01'].draftId",
+          "equals": "{{january.jid}}"
+        }
+      ]
+    },
+    {
+      "id": "january-interest-posted",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.journalEntry.status",
+          "equals": "Posted"
+        },
+        {
+          "path": "$.journalEntry.postedBy",
+          "equals": "reviewer"
+        }
+      ]
+    },
+    {
+      "id": "january-interest-counterpart-delivered-once",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.delivered",
+          "equals": "1"
+        }
+      ]
+    },
+    {
+      "id": "january-interest-proposal-drafted-at-destination",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$[?source.sourceJournalId=='{{january.jid}}'].status",
+          "equals": "Drafted"
+        },
+        {
+          "path": "$[?source.sourceJournalId=='{{january.jid}}'].targetBookId",
+          "equals": "{{book.opco}}"
+        },
+        {
+          "path": "$[?source.sourceJournalId=='{{january.jid}}'].lastError",
+          "absent": true
+        }
+      ]
+    },
+    {
+      "id": "january-interest-counterpart-awaits-destination-review",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.drafts[?journalEntryId=='{{january-interest.target}}'].status",
+          "equals": "Draft"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january-interest.target}}'].approvedBy",
+          "absent": true
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-expense'].side",
+          "equals": "Debit"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-expense'].amount",
+          "equals": "4305.56"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-pay'].side",
+          "equals": "Credit"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{january-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-pay'].amount",
+          "equals": "4305.56"
+        }
+      ]
+    },
+    {
+      "id": "january-interest-counterpart-posted-by-destination",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.journalEntry.status",
+          "equals": "Posted"
+        },
+        {
+          "path": "$.postedJournal.ledgerBookId",
+          "equals": "{{book.opco}}"
+        }
+      ]
+    },
+    {
+      "id": "february-compounds-on-posted-january-interest",
+      "covers": [
+        {
+          "item": "W12-ICCOMPOUND-001",
+          "criteria": [
+            1,
+            3
+          ]
+        },
+        {
+          "item": "W9-REHEARSAL-012",
+          "criteria": [
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.computation.status",
+          "equals": "Ready"
+        },
+        {
+          "path": "$.computation.ruleVersion",
+          "equals": "intercompany-accrual-v3"
+        },
+        {
+          "path": "$.computation.amount",
+          "equals": "3905.63"
+        },
+        {
+          "path": "$.computation.slices[0].compoundedInterest",
+          "equals": "4305.5600000000"
+        },
+        {
+          "path": "$.computation.slices[0].principal",
+          "equals": "1000000.0000000000"
+        },
+        {
+          "path": "$.computation.slices[0].annualRate",
+          "equals": "0.05"
+        },
+        {
+          "path": "$.evidence.compounding.accruedInterest.movements",
+          "count": 1
+        },
+        {
+          "path": "$.evidence.compounding.accruedInterest.movements[0].signedAmount",
+          "equals": "4305.5600000000"
+        },
+        {
+          "path": "$.evidence.compounding.accruedInterest.movements[0].effectiveDate",
+          "equals": "2026-01-31"
+        },
+        {
+          "path": "$.evidence.compounding.accruedInterest.movements[0].journalEntryId",
+          "equals": "{{january.jid}}"
+        },
+        {
+          "path": "$.evidence.compounding.firstPrincipalDate",
+          "equals": "2026-01-01"
+        },
+        {
+          "path": "$.evidence.compounding.postedWindows",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "schedule-drafts-february",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            3
+          ]
+        },
+        {
+          "item": "W12-ICCOMPOUND-001",
+          "criteria": [
+            1
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.executed",
+          "equals": "true"
+        },
+        {
+          "path": "$.windows[?accrualFrom=='2026-02-01'].accrualTo",
+          "equals": "2026-03-01"
+        },
+        {
+          "path": "$.windows[?accrualFrom=='2026-02-01'].outcome",
+          "equals": "Drafted"
+        },
+        {
+          "path": "$.windows[?accrualFrom=='2026-02-01'].draftStatus",
+          "equals": "Draft"
+        }
+      ]
+    },
+    {
+      "id": "schedule-draft-february-awaits-review",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            3
+          ]
+        },
+        {
+          "item": "W12-ICCOMPOUND-001",
+          "criteria": [
+            1
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.drafts[?journalEntryId=='{{february.jid}}'].status",
+          "equals": "Draft"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february.jid}}'].preparedBy",
+          "equals": "accrual-schedule:{{sched.id}}"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february.jid}}'].approvedBy",
+          "absent": true
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february.jid}}'].lines[?dimensions.chartAccountNodeId=='a-int-recv'].amount",
+          "equals": "3905.63"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february.jid}}'].lines[?dimensions.chartAccountNodeId=='a-int-income'].amount",
+          "equals": "3905.63"
+        }
+      ]
+    },
+    {
+      "id": "schedule-skips-existing-february-draft",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            4
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.windows[?accrualFrom=='2026-02-01'].outcome",
+          "equals": "AlreadyDrafted"
+        },
+        {
+          "path": "$.windows[?accrualFrom=='2026-02-01'].draftId",
+          "equals": "{{february.jid}}"
+        }
+      ]
+    },
+    {
+      "id": "february-interest-posted",
+      "covers": [
+        {
+          "item": "W12-ICSCHEDULE-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.journalEntry.status",
+          "equals": "Posted"
+        },
+        {
+          "path": "$.journalEntry.postedBy",
+          "equals": "reviewer"
+        }
+      ]
+    },
+    {
+      "id": "february-interest-counterpart-delivered-once",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.delivered",
+          "equals": "1"
+        }
+      ]
+    },
+    {
+      "id": "february-interest-proposal-drafted-at-destination",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$[?source.sourceJournalId=='{{february.jid}}'].status",
+          "equals": "Drafted"
+        },
+        {
+          "path": "$[?source.sourceJournalId=='{{february.jid}}'].targetBookId",
+          "equals": "{{book.opco}}"
+        },
+        {
+          "path": "$[?source.sourceJournalId=='{{february.jid}}'].lastError",
+          "absent": true
+        }
+      ]
+    },
+    {
+      "id": "february-interest-counterpart-awaits-destination-review",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.drafts[?journalEntryId=='{{february-interest.target}}'].status",
+          "equals": "Draft"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february-interest.target}}'].approvedBy",
+          "absent": true
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-expense'].side",
+          "equals": "Debit"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-expense'].amount",
+          "equals": "3905.63"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-pay'].side",
+          "equals": "Credit"
+        },
+        {
+          "path": "$.drafts[?journalEntryId=='{{february-interest.target}}'].lines[?dimensions.chartAccountNodeId=='b-int-pay'].amount",
+          "equals": "3905.63"
+        }
+      ]
+    },
+    {
+      "id": "february-interest-counterpart-posted-by-destination",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$.journalEntry.status",
+          "equals": "Posted"
+        },
+        {
+          "path": "$.postedJournal.ledgerBookId",
+          "equals": "{{book.opco}}"
+        }
+      ]
+    },
+    {
+      "id": "lender-january-journals",
+      "covers": [
+        {
+          "item": "W9-REHEARSAL-012",
+          "criteria": [
+            2
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "id": "borrower-january-journals",
+      "covers": [
+        {
+          "item": "W12-ICACCRUAL-001",
+          "criteria": [
+            3
+          ]
+        },
+        {
+          "item": "W12-ICFEE-001",
+          "criteria": [
+            5
+          ]
+        }
+      ],
+      "assert": [
+        {
+          "path": "$",
+          "count": 3
+        }
+      ]
+    }
+  ]
+}

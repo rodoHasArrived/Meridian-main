@@ -1,3 +1,5 @@
+import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
+import type { ProviderIntegrationIdentityDecision } from "./provider-integration-identity";
 import type {
   MetricSnapshot,
   ProviderCredentialSource,
@@ -5,10 +7,12 @@ import type {
   ProviderIntegrationManifestProvenance,
   ProviderIntegrationManifestReference,
   ProviderIntegrationReplayMode,
+  SecurityMasterDeclaredExerciseOutcome,
   SecurityMasterFactorPoint,
   SecurityMasterScheduleEvent,
   SecurityMasterScheduleProvenance,
   SecurityMasterScheduleSummary,
+  SecurityMasterScheduleBlocker,
 } from "../types";
 
 export interface SecurityMasterScheduleBook {
@@ -24,6 +28,7 @@ export interface SecurityMasterScheduleBook {
   events: SecurityMasterScheduleEvent[];
   factorHistory: SecurityMasterFactorPoint[];
   provenanceHistory: SecurityMasterScheduleProvenance[];
+  declaredExercise?: SecurityMasterDeclaredExerciseOutcome | null;
 }
 
 export interface SecurityMasterLotModel {
@@ -67,6 +72,7 @@ export interface SecurityMasterOpenLot {
   isLongTerm: boolean;
   notes: string | null;
   isShort: boolean;
+  directionUnconfirmed?: boolean;
 }
 
 export interface SecurityMasterOpenLotProvenance {
@@ -116,6 +122,39 @@ export interface SecurityMasterTrustSnapshot {
   scheduleBook?: SecurityMasterScheduleBook | null;
   openLotReadModel?: SecurityMasterOpenLotReadModel | null;
   corporateActionDescriptors?: CorporateActionDescriptor[] | null;
+  governance?: SecurityMasterGovernance | null;
+  cashFlowBlocker?: SecurityMasterScheduleBlocker | null;
+  changeHistory?: SecurityMasterChangeHistoryItem[] | null;
+  /** Open source conflicts with the server's policy recommendation (the passport editor's conflict list). */
+  conflictAssessments?: SecurityMasterConflictAssessment[] | null;
+}
+
+/** Mirrors `SecurityMasterConflictAssessmentDto`. */
+export interface SecurityMasterConflictAssessment {
+  conflict: SecurityMasterConflict;
+  currentWinningValue: string | null;
+  challengerValue: string | null;
+  currentWinningSource: string;
+  challengerSource: string;
+  recommendation: "PreserveWinner" | "Challenger" | "DismissAsEquivalent" | "ManualReview" | string;
+  recommendedResolution: string;
+  recommendedWinner: string;
+  impactSeverity: "Unknown" | "None" | "Low" | "Medium" | "High" | string;
+  impactSummary: string;
+  impactDetail: string;
+  isBulkEligible: boolean;
+  bulkIneligibilityReason?: string | null;
+}
+
+/** Effective host requirements; absent means unavailable, never a Standard-profile assumption. */
+export interface SecurityMasterGovernance {
+  profile: string;
+  profileSource: string;
+  isProfileLatched: boolean;
+  requireGovernedTermAmendments: boolean;
+  requireIndependentReviewer: boolean;
+  requireIndependentProfileApprover: boolean;
+  contradictedKeys: string[];
 }
 
 export interface OperatorOverridesDto {
@@ -418,6 +457,7 @@ export type ProviderIntegrationIdentityResolutionStatus =
   | "ReviewRequired"
   | "MissingIdentifier"
   | "NotFound"
+  | "Conflict"
   | "NotConfigured";
 
 export type ProviderIntegrationPromotionReadinessStatus =
@@ -637,7 +677,6 @@ export interface ProviderIntegrationQuarantineResolutionRequest {
   syncRunId: string;
   quarantineRecordId: string;
   action: ProviderIntegrationQuarantineResolutionAction;
-  reviewedBy: string;
   reviewedAt: string;
   note?: string | null;
 }
@@ -656,7 +695,6 @@ export interface ProviderIntegrationQuarantineReplayRequest {
   connectionId: string;
   capability: ProviderIntegrationCapabilityKind;
   quarantineRecordIds: string[];
-  requestedBy: string;
   requestedAt: string;
   mode?: ProviderIntegrationReplayMode;
   targetManifestVersion?: number | null;
@@ -730,6 +768,9 @@ export interface ProviderIntegrationStagingIdentityResolutionRow {
   securityRoute?: string | null;
   securityCandidates: ProviderIntegrationIdentityCandidate[];
   issues: ProviderIntegrationValidationIssue[];
+  evidenceHash?: string | null;
+  hasIdentifierConflict?: boolean;
+  operatorResolution?: ProviderIntegrationIdentityDecision | null;
 }
 
 export interface ProviderIntegrationStagingIdentityResolutionPreview {
@@ -789,7 +830,6 @@ export interface ProviderIntegrationReconciliationHandoffRecord {
 export interface ProviderIntegrationReconciliationHandoffRequest {
   connectionId: string;
   stagingRecordIds: string[];
-  requestedBy: string;
   requestedAt: string;
   approvalEvidenceId: string;
   note?: string | null;
@@ -891,13 +931,13 @@ export interface ProviderIntegrationSyncPlan {
 export interface ProviderIntegrationRunDueSyncRequest {
   connectionId: string;
   requestedAt: string;
-  requestedBy: string;
   maxPages: number;
   pathParametersByCapability: Record<string, Record<string, string>>;
   queryParametersByCapability: Record<string, Record<string, string>>;
 }
 
 export interface ProviderIntegrationDryRunResult {
+  mappedRecordPreviews?: unknown[];
   syncRunId: string;
   rawPayloadId: string;
   capability: ProviderIntegrationCapabilityKind;
@@ -934,7 +974,6 @@ export interface ManualCsvProviderIntegrationDryRunRequest {
   capability: ProviderIntegrationCapabilityKind;
   fileName: string;
   csvContent: string;
-  requestedBy: string;
   requestedAt: string;
 }
 
@@ -946,7 +985,6 @@ export interface ProviderIntegrationRestDryRunRequest {
   endpointKey: string;
   pathParameters: Record<string, string>;
   queryParameters: Record<string, string>;
-  requestedBy: string;
   requestedAt: string;
   maxPages: number;
 }
@@ -961,7 +999,6 @@ export interface ProviderIntegrationOpenApiImportRequest {
   scopes: string[];
   capabilities: ProviderIntegrationCapabilityKind[];
   openApiDocumentJson: string;
-  importedBy: string;
   importedAt: string;
   changeReason?: string | null;
   expectedManifestReference?: ProviderIntegrationManifestReference | null;
@@ -993,7 +1030,6 @@ export interface ProviderIntegrationSchemaDriftCheckRequest {
   endpointKey: string;
   syncRunId: string;
   rawPayloadId: string;
-  checkedBy: string;
   checkedAt: string;
 }
 
@@ -1013,7 +1049,6 @@ export interface ProviderIntegrationSchemaDriftCheckResult {
 export interface ProviderIntegrationSetupSaveRequest {
   manifest: ProviderIntegrationManifest;
   connection: ProviderIntegrationConnection;
-  savedBy: string;
   savedAt: string;
   changeReason?: string | null;
   expectedManifestReference?: ProviderIntegrationManifestReference | null;
@@ -1034,7 +1069,6 @@ export interface ProviderIntegrationSetupSaveResult {
 export interface ProviderIntegrationActivationRequest {
   manifestId: string;
   connectionId: string;
-  approvedBy: string;
   approvedAt: string;
   approvalEvidenceId: string;
   changeReason?: string | null;
@@ -1052,6 +1086,11 @@ export interface ProviderIntegrationActivationResult {
   manifestReference?: ProviderIntegrationManifestReference | null;
 }
 
+export interface ProviderRoutingProposedConfig {
+  bindings?: { bindingId: string; priority?: number; enabled?: boolean }[];
+  backfillProviders?: { providerId: string; priority?: number; enabled?: boolean }[];
+}
+
 export interface ProviderRoutePreviewRequest {
   capability: string;
   workspace?: string | null;
@@ -1065,6 +1104,11 @@ export interface ProviderRoutePreviewRequest {
   market?: string | null;
   assetClass?: string | null;
   requireProductionReady?: boolean;
+  proposedConfig?: ProviderRoutingProposedConfig | null;
+  previewBackfill?: boolean;
+  granularity?: string;
+  from?: string | null;
+  to?: string | null;
 }
 
 export interface ProviderRoutePreviewCandidate {
@@ -1097,6 +1141,8 @@ export interface ProviderRoutePreviewResponse {
   policyGate: string | null;
   candidates: ProviderRoutePreviewCandidate[];
   rankedAlternatives?: ProviderRoutePreviewCandidate[] | null;
+  warnings?: string[] | null;
+  isProposed?: boolean;
 }
 
 // --- Backfill mutation types ---
@@ -1106,6 +1152,7 @@ export interface BackfillTriggerRequest {
   symbols: string[];
   from: string | null;
   to: string | null;
+  resumeFromCheckpoint?: boolean;
 }
 
 export interface BackfillTriggerResult {
@@ -1118,6 +1165,148 @@ export interface BackfillTriggerResult {
   startedUtc: string;
   completedUtc: string;
   error: string | null;
+  quotaReceipt?: BackfillQuotaReceipt | null;
+  providerProvenance?: import("./provider-provenance").ProviderProvenanceReceipt | null;
+  batchReceipts?: BackfillBatchReceipt[] | null;
+  routingAttempts?: BackfillRoutingAttempt[] | null;
+}
+
+export interface BackfillRoutingAttempt {
+  symbol: string;
+  providerId: string;
+  reason: string;
+  bars: number;
+  attempted: boolean;
+}
+
+export interface BackfillQuotaEstimate {
+  expectedRequests: number | null;
+  requestsPerWindow: number | null;
+  windowSeconds: number | null;
+  observedRemainingRequests: number | null;
+  observedAt: string | null;
+  resetAt: string | null;
+  backfillRequestsPerWindow: number | null;
+  backfillRemainingRequests: number | null;
+  reservedHeadroomPercent: number;
+  maxConcurrentRequests: number | null;
+  estimatedDurationSeconds: number | null;
+  exceedsBudget: boolean;
+  uncertainty: string;
+  quotaUnit?: string;
+  dailyLimit?: number | null;
+  dailyBackfillAllowance?: number | null;
+  observedDailyRemaining?: number | null;
+  dailyResetAt?: string | null;
+  queuedCommitment?: BackfillQuotaCommitment | null;
+  /** Modeled (never invoiced) cost under the declared pricing plan in effect at estimate time. */
+  modeledCost?: AcquisitionCostEstimate | null;
+  modeledCostUnavailableReason?: string | null;
+}
+
+/** Allowance committed by outstanding workstation jobs for the same provider in one UTC day. Estimates, not provider-confirmed usage. */
+export interface BackfillQuotaCommitment {
+  period: string;
+  outstandingJobCount: number;
+  runningJobCount: number;
+  committedUnits: number;
+  unestimatedJobCount: number;
+  dailyRemainingAfterCommitments: number | null;
+  enforced: boolean;
+  wouldBeRefused: boolean;
+  basis: string;
+}
+
+export interface AcquisitionCostEstimate {
+  providerId: string;
+  planName: string;
+  currency: string;
+  billingPeriod: string;
+  usageUnit: string;
+  verification: string;
+  sourceUrl: string | null;
+  planEffectiveFrom: string | null;
+  planEffectiveTo: string | null;
+  proposedRequests: number;
+  unitsPerRequest: number;
+  proposedUnits: number;
+  includedUnitsPerPeriod: number | null;
+  unitsUsedBeforeAcquisition: number | null;
+  usageSource: string;
+  usageAsOf: string | null;
+  includedUnitsRemaining: number | null;
+  unitsBeyondAllowanceMinimum: number;
+  unitsBeyondAllowanceMaximum: number;
+  overageAllowed: boolean;
+  fixedFeePerPeriod: number | null;
+  overageUnitPrice: number | null;
+  incrementalCharge: number | null;
+  incrementalChargeLowerBound: number;
+  incrementalChargeUpperBound: number | null;
+  unpricedUnits: number;
+  modeledPeriodTotal: number | null;
+  modeledPeriodTotalKnownPortion: number;
+  exceedsPlanAllowance: boolean;
+  mayExceedPlanAllowance: boolean;
+  isComplete: boolean;
+  assumptions: string[];
+}
+
+export interface BackfillQuotaReceipt {
+  estimate: BackfillQuotaEstimate;
+  observedProviders: string[];
+  actualRequests: number | null;
+  actualDurationSeconds: number;
+  requestVariance: number | null;
+  durationVarianceSeconds: number | null;
+  throttlingEventCount: number;
+  throttlingEvents: { provider: string; reason: string; observedAt: string; waitSeconds: number | null }[];
+  providersThatReturnedBars?: string[] | null;
+  observedModeledCost?: AcquisitionCostEstimate | null;
+}
+
+export interface BackfillProviderAlternative {
+  provider: string;
+  displayName: string;
+}
+
+export interface BackfillSubmissionRequest extends BackfillTriggerRequest {
+  executionPolicy: "queued" | "scheduled";
+  scheduledAt: string | null;
+  submissionId: string;
+  approvedAlternativeFor?: string;
+}
+
+export interface BackfillSubmissionReceipt {
+  executionId: string;
+  status: string;
+  provider: string;
+  scheduledAt: string;
+  quota: BackfillQuotaEstimate;
+}
+
+export interface BackfillBatchReceiptSummary {
+  revisionId: string;
+  requestedProvider: string;
+  servingProvider: string | null;
+  feed: string;
+  instrument: string;
+  granularity: string;
+  from: string | null;
+  to: string | null;
+  status: string;
+  rowCount: number;
+  contentHash: string;
+  calendar: string | null;
+  expectedSessionCount: number | null;
+  receivedSessionCount: number;
+  intradayCoverageStatus?: string | null;
+}
+
+export interface BackfillBatchReceipt extends Omit<BackfillBatchReceiptSummary, "expectedSessionCount" | "receivedSessionCount"> {
+  expectedSessions: string[] | null;
+  receivedSessions: string[];
+  intradayCoverage?: { status: string; completeSessions: string[] } | null;
 }
 
 export interface BackfillPreviewSymbol {
@@ -1135,8 +1324,10 @@ export interface BackfillPreviewResult {
   totalDays: number;
   estimatedTradingDays: number;
   symbols: BackfillPreviewSymbol[];
-  estimatedDurationSeconds: number;
+  estimatedDurationSeconds: number | null;
   notes: string[];
+  quota?: BackfillQuotaEstimate;
+  approvedAlternatives?: BackfillProviderAlternative[];
 }
 
 export interface BackfillProgressEntry {
@@ -1238,6 +1429,13 @@ export interface BackfillExecutionHistoryRow {
   autoRemediationLastOutcome: string | null;
   autoRemediationIdempotencyKey: string | null;
   autoRemediationSla: BackfillRemediationSla | null;
+  requestedProvider?: string | null;
+  scheduledAt?: string | null;
+  throttledUntil?: string | null;
+  submissionEstimate?: BackfillQuotaEstimate | null;
+  quotaReceipt?: BackfillQuotaReceipt | null;
+  batchReceipts?: BackfillBatchReceiptSummary[] | null;
+  routingAttempts?: BackfillRoutingAttempt[] | null;
 }
 
 export interface BackfillExecutionHistoryResponse {
@@ -1430,6 +1628,27 @@ export interface ProviderInstrumentCapabilityRow {
   declaredInstrumentTypes: string[];
   surfaces: ProviderCapabilitySurface;
   cells: ProviderInstrumentCapabilityCell[];
+  fixedIncomeTasks?: ProviderFixedIncomeTaskCapability[] | null;
+}
+
+export interface ProviderFixedIncomeTaskCapability {
+  task: string;
+  adapterSupport: "AdapterDeclared" | "Unsupported";
+  detail: string;
+  connections: ProviderFixedIncomeConnectionEvidence[];
+}
+
+export interface ProviderFixedIncomeConnectionEvidence {
+  connectionId: string;
+  displayName: string;
+  enabled: boolean;
+  configurationState: string;
+  entitlementState: string;
+  freshnessState: string;
+  verificationState: string;
+  observationAsOf: string | null;
+  verifiedAt: string | null;
+  evidence: { kind: string; detail: string; observedAt?: string | null }[];
 }
 
 export interface ProviderDiscoveryFailure {
@@ -1447,274 +1666,31 @@ export interface ProviderCapabilityMatrixResponse {
   discoveryFailures: ProviderDiscoveryFailure[];
 }
 
-// --- Corporate action inbox ---
-
-export type CorporateActionCaseStatus =
-  | "Detected"
-  | "NeedsTerms"
-  | "Disputed"
-  | "TermsConfirmed"
-  | "ElectionPending"
-  | "ElectionSubmitted"
-  | "AllocationPending"
-  | "AccountingReview"
-  | "ReadyForApproval"
-  | "Approved"
-  | "Scheduled"
-  | "Posted"
-  | "Reconciled"
-  | "Reported"
-  | "Closed"
-  | "Blocked"
-  | "Cancelled"
-  | "Superseded"
-  | "RestatementRequired";
-
-export type CorporateActionConflictState = "None" | "Open" | "Resolved" | "Waived";
-export type CorporateActionPermissionState = "Allowed" | "Denied" | "ServerChecked";
-
-export interface CorporateActionCaseScope {
-  tenantId: string;
-  companyId: string;
-  structureNodeId?: string | null;
-  fundProfileId?: string | null;
-  financialAccountId?: string | null;
-  portfolioId?: string | null;
-  custodyAccountId?: string | null;
-  ledgerBookId?: string | null;
-  periodId?: string | null;
-  accountingBasis?: string | null;
-  functionalCurrency?: string | null;
-  jurisdiction?: string | null;
-}
-
-export type CorporateActionSourceProposalState =
-  | "Observed"
-  | "ReviewRequired"
-  | "Accepted"
-  | "Rejected"
-  | "Superseded";
-
-export interface CorporateActionSourceProposalActionAvailability {
-  canAccept: boolean;
-  canReject: boolean;
-  canCompareEvidence: boolean;
-  blockers: string[];
-}
-
-/**
- * Exact compact action posture returned with CorporateActionProcessingCaseDto. This is not the
- * richer case-workspace command contract: it only describes the generic durable-case operations
- * currently exposed by the API.
- */
-export interface CorporateActionProcessingCaseActionAvailabilityDto {
-  canAddEvidence: boolean;
-  canRecordConflict: boolean;
-  canResolveConflict: boolean;
-  canManageOptions: boolean;
-  canTransition: boolean;
-  canApproveAccounting: boolean;
-  allowedTransitionTargets: string[];
-  blockers: string[];
-}
-
-export interface CorporateActionCaseSourceSnapshotDto {
-  proposedAction: CorporateAction;
-  providerIdentity: {
-    providerId: string;
-    sourceEventId: string;
-    sourceEventVersion: string;
-    observedAtUtc: string;
-    evidenceHash?: string | null;
-    evidenceReference?: string | null;
-    releaseStatus: "ReviewOnly" | "AcceptanceEligible" | string;
-  };
-  displayMetadata?: {
-    ticker: string;
-    winningSource: string;
-    agreeingSources: string[];
-    dissentingSources: string[];
-    dissentingFields?: Array<{
-      field: string;
-      candidates: Array<{
-        source: string;
-        value: unknown;
-        evidenceReference?: string | null;
-      }>;
-    }> | null;
-  } | null;
-}
-
-/** Wire contract for the top-level `cases` collection in CorporateActionDurableInboxDto. */
-export interface CorporateActionProcessingCaseDto {
-  caseId: string;
-  proposalId: string;
-  corporateActionId: string;
-  securityId: string;
-  scope: CorporateActionCaseScope;
-  state: string;
-  version: number;
-  methodologyProfileId?: string | null;
-  assignedTo?: string | null;
-  blockedReason?: string | null;
-  createdBy: string;
-  createdAtUtc: string;
-  updatedBy: string;
-  updatedAtUtc: string;
-  actionAvailability?: CorporateActionProcessingCaseActionAvailabilityDto | null;
-  sourceSnapshot?: CorporateActionCaseSourceSnapshotDto | null;
-}
-
-export interface CorporateActionCaseActionAvailability {
-  canAcceptCanonicalFact: boolean;
-  acceptCanonicalFactDisabledReason?: string | null;
-  canSubmitElection?: boolean;
-  submitElectionDisabledReason?: string | null;
-  canApproveTreatment?: boolean;
-  approveTreatmentDisabledReason?: string | null;
-  canPost?: boolean;
-  postDisabledReason?: string | null;
-}
-
-export interface CorporateActionSourceFact {
-  field: string;
-  value: string;
-  source: string;
-  agreesWithWinner: boolean;
-  observedAt?: string | null;
-  evidenceId?: string | null;
-}
-
-export interface CorporateActionEntitlementPreview {
-  scopeLabel: string;
-  recordDatePosition: string;
-  entitledQuantity: string;
-  expectedCash: string;
-  evidenceVersion: string;
-}
-
-export interface CorporateActionElectionPreview {
-  electionId?: string | null;
-  optionLabel: string;
-  quantity: string;
-  deadline?: string | null;
-  status: string;
-  evidenceId?: string | null;
-}
-
-export interface CorporateActionBasisComparison {
-  basis: string;
-  treatment: string;
-  taxability: string;
-  bookValueEffect: string;
-  gainLossRecognition: string;
-  holdingPeriodTreatment: string;
-  policyVersion?: string | null;
-  status: string;
-}
-
-export interface CorporateActionLotPreview {
-  lotId: string;
-  operation: string;
-  quantityBefore: string;
-  quantityAfter: string;
-  bookValueBefore: string;
-  bookValueAfter: string;
-  basis: string;
-}
-
-export interface CorporateActionJournalPreview {
-  lineId: string;
-  basis: string;
-  account: string;
-  debit: string;
-  credit: string;
-  currency: string;
-}
-
-export interface CorporateActionReconciliationPreview {
-  control: string;
-  expected: string;
-  actual: string;
-  variance: string;
-  status: string;
-}
-
-export interface CorporateActionCaseHistoryEntry {
-  eventId: string;
-  atUtc: string;
-  actor: string;
-  action: string;
-  fromStatus?: string | null;
-  toStatus?: string | null;
-  evidenceId?: string | null;
-}
-
-/**
- * Additive durable-case projection. The current inbox endpoint may omit this object; the browser
- * then shows the missing server-owned evidence and policy states explicitly instead of deriving
- * accounting treatment or permission locally.
- */
-export interface CorporateActionCaseProjection {
-  caseId: string;
-  proposalId: string;
-  version: number;
-  status: CorporateActionCaseStatus;
-  assignedTo?: string | null;
-  /** Null when the compact inbox case contract does not project conflict status. */
-  conflictState?: CorporateActionConflictState | null;
-  /** Null when no exact workspace-command authorization projection was returned. */
-  permissionState?: CorporateActionPermissionState | null;
-  scope: CorporateActionCaseScope;
-  receivedAt?: string | null;
-  dueAt?: string | null;
-  sourceFacts: CorporateActionSourceFact[];
-  entitlement?: CorporateActionEntitlementPreview | null;
-  elections: CorporateActionElectionPreview[];
-  basisComparisons: CorporateActionBasisComparison[];
-  lotPreview: CorporateActionLotPreview[];
-  journalPreview: CorporateActionJournalPreview[];
-  reconciliation: CorporateActionReconciliationPreview[];
-  history: CorporateActionCaseHistoryEntry[];
-  proofReferences: string[];
-  actionAvailability: CorporateActionCaseActionAvailability;
-}
-
-export interface CorporateActionProposalEntry {
-  securityId: string;
-  ticker: string;
-  actionType: string;
-  exDate: string;
-  recordDate: string | null;
-  payableDate: string | null;
-  amount: number | null;
-  currency: string | null;
-  splitFromFactor: number | null;
-  splitToFactor: number | null;
-  winningSource: string;
-  agreeingSources: string[];
-  dissentingSources: string[];
-  autoApplied: boolean;
-  /** Durable source-proposal command identity and optimistic-concurrency token. */
-  proposalId?: string | null;
-  version?: number | null;
-  proposalState?: CorporateActionSourceProposalState | null;
-  /** Exact scope selected or supplied by the server for case creation. */
-  acceptanceScope?: CorporateActionCaseScope | null;
-  /** Server-owned source-proposal command posture. */
-  actionAvailability?: CorporateActionSourceProposalActionAvailability | null;
-}
-
-export interface CorporateActionInboxResponse {
-  lastIngestAt: string | null;
-  stagedCount: number;
-  appliedLastRun: number;
-  duplicatesSkippedLastRun: number;
-  staged: CorporateActionProposalEntry[];
-  errors: string[];
-  /** Durable cases remain here after their accepted source proposal leaves `staged`. */
-  cases: CorporateActionProcessingCaseDto[];
-}
+// Keep existing direct imports compatible; declarations belong to the corporate-action inbox.
+export type {
+  CorporateActionCaseStatus,
+  CorporateActionConflictState,
+  CorporateActionPermissionState,
+  CorporateActionCaseScope,
+  CorporateActionSourceProposalState,
+  CorporateActionSourceProposalActionAvailability,
+  CorporateActionProcessingCaseActionAvailabilityDto,
+  CorporateActionCaseSourceSnapshotDto,
+  CorporateActionProcessingCaseDto,
+  CorporateActionElectionCalendar,
+  CorporateActionCaseActionAvailability,
+  CorporateActionSourceFact,
+  CorporateActionEntitlementPreview,
+  CorporateActionElectionPreview,
+  CorporateActionBasisComparison,
+  CorporateActionLotPreview,
+  CorporateActionJournalPreview,
+  CorporateActionReconciliationPreview,
+  CorporateActionCaseHistoryEntry,
+  CorporateActionCaseProjection,
+  CorporateActionProposalEntry,
+  CorporateActionInboxResponse,
+} from "./corporate-action-inbox";
 
 // --- Security master quality report (RC001 coverage gaps) ---
 
@@ -1734,6 +1710,12 @@ export interface SecurityMasterQualityReport {
   securitiesScanned: number;
   violationCount: number;
   violations: SecurityMasterQualityViolation[];
+  /**
+   * Stored rows (active and inactive) whose asset-specific terms declare no termsFormat tag —
+   * the ADR-024 decision-5 retirement gate for the payload shape rule. Absent on reports
+   * persisted before the gauge existed.
+   */
+  untaggedTermsPayloadCount?: number | null;
 }
 
 // --- Security master coverage drafts ---

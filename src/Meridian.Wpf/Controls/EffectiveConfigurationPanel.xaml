@@ -1,0 +1,110 @@
+<UserControl x:Class="Meridian.Wpf.Controls.EffectiveConfigurationPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Loaded="OnLoaded" Unloaded="OnUnloaded"
+             AutomationProperties.AutomationId="EffectiveConfigurationPanel">
+    <Border x:Name="PanelRoot" Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+        <StackPanel>
+            <TextBlock Text="Effective configuration" Style="{StaticResource CardHeaderStyle}" />
+            <TextBlock Style="{StaticResource CardDescriptionStyle}" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Text="The values the host resolves from the saved file, its environment overlay file, and environment variables. Credentials and free-form text show only whether they are set." />
+
+            <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="320" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock x:Name="SearchLabel" Text="Search settings" Style="{StaticResource FormLabelStyle}" />
+                    <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=SearchLabel}"
+                             AutomationProperties.AutomationId="EffectiveConfigurationSearch" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding SummaryText}" VerticalAlignment="Bottom" Margin="12,0,12,4"
+                           Foreground="{StaticResource ConsoleTextMutedBrush}" FontSize="12" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <Button Grid.Column="2" Content="Refresh" VerticalAlignment="Bottom" Click="OnRefreshClick"
+                        AutomationProperties.AutomationId="RefreshEffectiveConfiguration">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsBusy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </Grid>
+
+            <TextBlock Text="{Binding StatusText}" Margin="0,12,0,0" TextWrapping="Wrap"
+                       Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                       AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="EffectiveConfigurationStatus" />
+
+            <DataGrid ItemsSource="{Binding Rows}"
+                      Visibility="{Binding HasRows, Converter={StaticResource BoolToVisibility}}"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                      CanUserDeleteRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                      SelectionMode="Single" MaxHeight="520" Margin="0,8,0,0"
+                      Background="Transparent" BorderThickness="0"
+                      AutomationProperties.Name="Effective host configuration"
+                      AutomationProperties.AutomationId="EffectiveConfigurationGrid">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Section" Binding="{Binding Section}" Width="110" />
+                    <DataGridTemplateColumn Header="Setting" Width="2*" SortMemberPath="Key">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Key}" FontFamily="{DynamicResource MeridianDataFontFamily}"
+                                           TextWrapping="Wrap" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Running value" Width="2*" SortMemberPath="Value">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Value}" FontFamily="{DynamicResource MeridianDataFontFamily}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ReplacedText}" FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Source" Width="2*" SortMemberPath="SourceLabel">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SourceLabel}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding SourceOrigin}" FontSize="12" TextWrapping="Wrap"
+                                               FontFamily="{DynamicResource MeridianDataFontFamily}"
+                                               Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                    <TextBlock Text="{Binding SourceNote}" FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Takes effect" Width="*" SortMemberPath="ImpactLabel">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding ImpactLabel}" />
+                                    <TextBlock Text="Saved change pending" FontSize="12"
+                                               Foreground="{StaticResource WarningColorBrush}"
+                                               Visibility="{Binding IsPending, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <Button Content="Retry" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnRefreshClick"
+                    Style="{StaticResource GhostButtonStyle}"
+                    Visibility="{Binding CanRetry, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.AutomationId="RetryEffectiveConfiguration" />
+        </StackPanel>
+    </Border>
+</UserControl>

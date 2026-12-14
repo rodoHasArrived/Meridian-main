@@ -190,6 +190,11 @@ public sealed class DataValidator
                 }
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled validation has not found the file invalid.
+            throw;
+        }
         catch (Exception ex)
         {
             errors.Add($"Error reading file: {ex.Message}");
@@ -237,8 +242,8 @@ public sealed class DataValidator
 
         foreach (var file in files)
         {
-            if (ct.IsCancellationRequested)
-                break;
+            // A partial list would read as "these are all the files, and they were checked".
+            ct.ThrowIfCancellationRequested();
 
             _log.Debug("Validating {File}", file);
             var result = await ValidateFileAsync(file, ct);

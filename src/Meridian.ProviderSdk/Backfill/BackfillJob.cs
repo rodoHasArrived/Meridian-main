@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Backfill;
+using Meridian.ProviderSdk;
 
 namespace Meridian.Infrastructure.Adapters.Core;
 
@@ -9,6 +11,9 @@ namespace Meridian.Infrastructure.Adapters.Core;
 /// </summary>
 public sealed class BackfillJob
 {
+    public Meridian.Contracts.Operations.ProviderProvenanceReceipt? ProviderProvenance { get; set; }
+    public Meridian.Contracts.Operations.ProviderProvenanceAccess? ProvenanceAccess { get; set; }
+
     /// <summary>
     /// Unique identifier for this job.
     /// </summary>
@@ -208,6 +213,9 @@ public sealed class SymbolBackfillProgress
     /// </summary>
     public string? SuccessfulProvider { get; set; }
 
+    public Dictionary<string, long> ServedBy { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<BackfillRoutingAttempt> RoutingAttempts { get; init; } = [];
+
     /// <summary>
     /// Last error message if any.
     /// </summary>
@@ -290,6 +298,13 @@ public sealed record BackfillJobOptions
     /// Batch size for date ranges (days per request).
     /// </summary>
     public int BatchSizeDays { get; init; } = 365;
+
+    /// <summary>
+    /// Optional source requirement. When set, each request is served only by sources that satisfy
+    /// it (price basis, currency, intended use, market, pinned sources), and a request no eligible
+    /// source can serve fails instead of using an incompatible source.
+    /// </summary>
+    public HistoricalSourcePolicy? SourcePolicy { get; init; }
 }
 
 /// <summary>
@@ -434,7 +449,11 @@ public static class DataGranularityExtensions
             "1d" or "1day" or "daily" or
             "1w" or "1week" or "weekly" or
             "1month" or "monthly" => true,
-            _ => Enum.TryParse<DataGranularity>(value, ignoreCase: true, out granularity)
+            // Accept enum member names only. Enum.TryParse also accepts any integer string, so
+            // "42" would succeed with an undefined granularity and "1" would silently mean Minute5.
+            _ => char.IsAsciiLetter(normalized[0])
+                && Enum.TryParse<DataGranularity>(value.Trim(), ignoreCase: true, out granularity)
+                && Enum.IsDefined(granularity)
         };
     }
 

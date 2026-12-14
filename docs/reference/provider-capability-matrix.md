@@ -2,13 +2,17 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-31
+**Reviewed:** 2026-11-11
 
 Use this reference to identify the shared provider contracts implemented in Meridian and the
-boundaries of their runtime exposure. The matrix covers all 22 direct folders under
+boundaries of their runtime exposure. The matrix covers the 24 direct folders under
 [`src/Meridian.Infrastructure/Adapters/`](../../src/Meridian.Infrastructure/Adapters/).
 The source and test definitions were inspected at `fcd72ec33307770b3f432e48daaf22bff25c2f8f`;
 this review does not establish a successful live-provider session or operator acceptance.
+
+Alpaca's corporate-action scope was expanded on 2026-11-23 to all 16 documented Market Data
+REST families. The retained-evidence and coverage boundary is described in the
+[corporate-action coverage guide](../testing/alpaca-corporate-action-coverage.md).
 
 Evidence note: where a `complete` row rests on offline, mock, simulator, or fixture tests (no dated live run), read it as **synthetic-verified** in the [solo-developer evidence labels](../ai/solo-developer-workflow.md#provider-evidence-labels), not **live-verified**. `complete` here does not claim compatibility with the live provider; absent a recorded live run, the live status is `live-untested`.
 
@@ -23,11 +27,33 @@ Capability coverage, runtime availability, and acceptance have different evidenc
 | Can the configured host construct and use the capability? | Descriptor/module factories, [provider credentials](../operators/provider-credentials.md), and [`ProviderReadinessService`](../../src/Meridian.Ui.Shared/Services/ProviderReadinessService.cs). |
 | What validation and sign-off does a use require? | [Provider Validation Matrix](provider-validation-matrix.md) and [validation evidence schema](provider-validation-evidence-schema.md). |
 
+### Checking from the command line
+
+`Meridian --provider-capabilities` prints the same per-instrument rules the browser Data
+workspace matrix uses, joined with whether the credentials each family's adapters declare
+(`[RequiresCredential]`) are set in the environment. Filter with `--instrument-type <type>` and
+`--capability <streaming|historical|search|corporate-actions|options-chain|brokerage>`, or add
+`--json` for automation. Unknown filters fail with the list of valid values; an empty result names
+the other capabilities available for that instrument type.
+
+The command reads environment variables only. It does not inspect configuration-file values, and
+"credentials set" is never authentication, entitlement or connectivity. Use
+`--validate-credentials` and `--test-connectivity` for those. `--help providers` is generated from
+the same catalog.
+
 The registry owns family readiness labels such as `complete`, `partial`, `experimental`, and
 `template-only`; this page does not maintain a second overall readiness inventory. A completed
 implementation or passing deterministic test does not establish account entitlement, live
 connectivity, data completeness, permission to trade, or production certification. Historical
 validation packets apply to their recorded scope and run, not automatically to the reviewed commit.
+
+Alpaca options observations (Batch M) require complete native metadata/snapshot agreement, verified
+underlying class and representable simple-share deliverables. Feed selection is explicit; indicative
+quotes, delayed trades, OPRA and entitlement failures remain distinguishable. Optional observations
+stay unknown, source clocks remain separate, and incomplete populations cannot appear as empty.
+Adjusted/complex deliverables and index chains remain unsupported by this adapter. See
+[Alpaca option observations](../development/provider-implementation.md#alpaca-option-observation-integrity).
+Evidence: synthetic fixtures; live compatibility untested.
 
 ## Shared Contract Capability Matrix
 
@@ -48,16 +74,19 @@ currently enabled.
 
 | Adapter folder (provider ID) | Streaming | Historical | Search | Options | Corporate actions | Brokerage | Capability boundary |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Alpaca` (`alpaca`) | Yes | Yes | Yes | Yes | Yes | Yes | Feed, asset class, credentials, and paper/live environment are separately selected; corporate actions cover dividend/split announcements. |
+| `Alpaca` (`alpaca`) | Yes | Yes | Yes | Yes | Yes | Yes | Feed, asset class, credentials, and paper/live environment are separately selected; all 16 Market Data corporate-action families are mapped to review-only observations with bounded coverage and retained raw evidence. |
 | `AlphaVantage` (`alphavantage`) | — | Yes | Yes | — | Yes | — | Credential/enable-gated history and keyword search; adjusted-daily dividend/split projection is review-only. |
 | `Core` | — | — | — | — | — | — | Shared factories, contracts, pacing, and orchestration; not an independent provider family. |
+| `Ecb` (`ecb`) | — | — | — | — | — | — | Euro reference FX publisher for dated fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `Edgar` (`edgar`) | — | — | Yes | — | — | — | SEC company/ticker discovery; filing and Security Master ingestion use separate contracts. |
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |
 | `Finnhub` (`finnhub`) | — | Yes | Yes | — | Yes | — | Daily/intraday candles and symbol search; dividend/split endpoint projection is review-only. |
-| `Fred` (`fred`) | — | Yes | Yes | — | — | — | Economic-series observations and discovery, with module-owned factories; observations are represented as synthetic OHLC bars. |
+| `Fred` (`fred`) | — | Yes | Yes | — | — | — | Economic-series observations and discovery, with module-owned factories; legacy synthetic OHLC compatibility is not point-in-time evidence. Separate native-level date-vintage research acquisition and scoped receipts are Batch N candidates (validation pending). |
 | `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below. |
 | `NasdaqDataLink` (`nasdaq`) | — | Yes | Yes | — | Yes | — | Dataset history and exact `DATABASE/DATASET` search; review-only dividend/split projection depends on dataset fields. |
+| `NasdaqTrader` | — | — | — | — | — | — | Public symbol-directory files for Security Master reference ingest; no market-data provider capability. |
 | `NYSE` (`nyse`) | Yes | — | — | — | — | — | Shared streaming adapter plus a separate ProviderSdk compatibility data source. |
+| `NewYorkFed` (`nyfed`) | — | — | — | — | — | — | Published reference rates (for example SOFR) used for loan index fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `OpenFigi` (`openfigi`) | — | — | — | — | — | — | Catalogued identifier resolver; mapping/search uses `ISymbolResolver`, not `ISymbolSearchProvider`. |
 | `Plaid` | — | — | — | — | — | — | Financial-connectivity client and connection persistence under Plaid-specific contracts. |
 | `Polygon` (`polygon`) | Yes | Yes | Yes | Yes | — | — | Corporate actions use hosted Security Master ingestion; streaming coverage is narrower than overall family coverage. |
@@ -65,11 +94,11 @@ currently enabled.
 | `Stooq` (`stooq`) | — | Yes | — | — | — | — | End-of-day CSV history. |
 | `Synthetic` (`synthetic`) | Yes | Yes | Yes | Yes | — | — | Deterministic simulation; streaming/search are equity-only, with separate synthetic option chains and historical corporate-action evidence. |
 | `Templates` | — | — | — | — | — | — | Copy-only scaffolds excluded from runtime registration. |
-| `Tiingo` (`tiingo`) | — | Yes | Yes | — | Yes | — | Adjusted end-of-day history and utility search; `divCash`/`splitFactor` projection is review-only. |
+| `Tiingo` (`tiingo`) | — | Yes | Yes | — | Yes | — | Adjusted end-of-day history and utility search; `divCash`/`splitFactor` projection is review-only. Split evidence is the declared `splitFactor` only, never the adjusted-to-raw price ratio. |
 | `TradeStation` | — | — | — | — | — | — | Payload mappers and reconciliation evidence; no concrete shared runtime gateway. |
 | `Tradier` | — | — | — | — | — | — | Canonical mappers and reconciliation evidence; no shared options or runtime gateway implementation. |
 | `TwelveData` (`twelvedata`) | — | Yes | Yes | — | Yes | — | Daily `time_series` history and symbol search; dividend/split endpoints are review-only. |
-| `YahooFinance` (`yahoo`) | — | Yes | — | — | — | — | Historical/fallback adapter with daily and supported intraday aggregate bars; no streaming/search/on-demand corporate-action slot. |
+| `YahooFinance` (`yahoo`) | — | Yes | — | — | — | — | Historical/fallback adapter with daily and supported intraday aggregate bars; no streaming/search/on-demand corporate-action slot. Daily bars carry split and dividend evidence only from declared `events.splits`/`events.dividends`, attached to the exchange-local session. |
 
 ### Runtime activation and streaming limits
 
@@ -96,6 +125,10 @@ currently enabled.
   codes. Use [Provider Backfill Operations](../operators/provider-backfill-operations.md) for
   ordering, checkpoints, fallback, and coverage evidence. An empty result alone does not establish
   complete historical coverage or the absence of corporate actions.
+- TwelveData daily history splits long ranges into bounded overlapping date windows and merges
+  identical boundary observations. Conflicting observations or a later-window failure refuse the
+  accumulated result. Vendor error bodies distinguish credential/entitlement and quota failures
+  from supported no-data or unknown-symbol responses; an HTTP 200 alone does not establish success.
 
 ### Interfaces outside the six shared contracts
 
@@ -104,6 +137,7 @@ These implemented paths explain why a family can have useful behavior beside a *
 | Family | Separate surface and limit |
 | --- | --- |
 | EDGAR | [`EdgarReferenceDataProvider`](../../src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs) and [`EdgarSecurityMasterIngestProvider`](../../src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityMasterIngestProvider.cs) serve reference/filing and Security Master ingestion. The catalog separately declares its shared symbol-search adapter; these ingestion paths do not implement `ICorporateActionProvider`. |
+| Nasdaq Trader | [`NasdaqTraderSecurityMasterIngestProvider`](../../src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs) reads `nasdaqlisted.txt` and `otherlisted.txt` for Security Master ingest. See [Nasdaq Trader Symbol Directory](nasdaq-trader-symbol-directory.md). These files are reference data, not quotes or trades. |
 | NYSE | [`NYSEDataSource`](../../src/Meridian.Infrastructure/Adapters/NYSE/NYSEDataSource.cs) implements ProviderSdk realtime/historical contracts, including compatibility dividend/split access. It is catalogued as `CompatibilityDataSource`; its historical helper is not an `IHistoricalDataProvider`. |
 | OpenFIGI | [`OpenFigiSymbolResolver`](../../src/Meridian.Infrastructure/Adapters/OpenFigi/OpenFigiSymbolResolver.cs) is catalogued as `SymbolResolver`. Its identifier mapping and search results do not implement the shared symbol-search contract. |
 | Plaid | [`PlaidHttpClient`](../../src/Meridian.Infrastructure/Adapters/Plaid/PlaidHttpClient.cs) and [`FilePlaidConnectionRepository`](../../src/Meridian.Infrastructure/Adapters/Plaid/FilePlaidConnectionRepository.cs) implement financial-connectivity ports. Use [Plaid operations](../operators/plaid-provider-operations.md); these are not market-data or brokerage-gateway registrations. |
@@ -113,14 +147,15 @@ These implemented paths explain why a family can have useful behavior beside a *
 
 ### Corporate-action release and acceptance
 
-The six on-demand corporate-action adapters above implement dividend/split retrieval or projection;
-this does not imply support for every corporate-action type or permission to apply an observation.
+Alpaca maps all 16 documented `v1/corporate-actions` families, including multi-security allocations
+and separate capital-gain components. The other five on-demand adapters implement dividend/split
+retrieval or projection. Each adapter's coverage remains specific to its endpoint and request;
+retrieval does not authorize applying an observation.
 Their declared release statuses are:
 
 | Provider(s) | `CorporateActionProviderReleaseStatusDto` | Acceptance implication |
 | --- | --- | --- |
-| Alpaca | `AcceptanceEligible` | Eligible for the acceptance path when the required source evidence and workflow controls are satisfied; the label is not acceptance of an individual event. |
-| AlphaVantage, Finnhub, NasdaqDataLink, Tiingo, TwelveData | `ReviewOnly` | Observations remain staged for review; cross-provider agreement does not promote the provider or authorize automatic application. |
+| Alpaca, AlphaVantage, Finnhub, NasdaqDataLink, Tiingo, TwelveData | `ReviewOnly` | Observations remain staged for review; cross-provider agreement does not promote the provider or authorize automatic application. |
 
 [`CorporateActionIngestOrchestratorTests`](../../tests/Meridian.Tests/SecurityMaster/CorporateActionIngestOrchestratorTests.cs)
 checks review-only consensus staging, evidence requirements, and rejection of provider attempts to
@@ -129,11 +164,32 @@ raise their release status through command content.
 checks that acceptance fails closed for a review-only provider release. Missing credentials,
 endpoint failures, or partial responses must not be interpreted as verified absence of actions.
 
+Use `ICorporateActionProvider.FetchWithOutcomeAsync` when coverage matters. The six adapters return
+`Complete`, `Partial` or `Failed` within their supported endpoint/dataset scope, with usable
+observations and safe failure codes, actual HTTP status and retry metadata when available. Ingest
+and inbox read models expose per-provider `FetchOutcomes` and warnings for incomplete coverage.
+Legacy providers implementing only the collection API have `Unknown` coverage; an empty
+`FetchAsync` result never establishes absence of actions. Caller cancellation propagates, while
+internal timeouts remain explicit failures. These outcomes do not change release status or
+establish live verification. Synthetic regression cases are in
+[`CorporateActionFetchOutcomeTests`](../../tests/Meridian.Tests/Infrastructure/Providers/CorporateActionFetchOutcomeTests.cs)
+and [`AlpacaCorporateActionProviderTests`](../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaCorporateActionProviderTests.cs).
+
+Alpaca additionally returns the per-family coverage, processing-date interval, region and data-quality
+filter. Its incomplete/unavailable query results withhold all observations. Observed amendments retain
+native identity, family, mapping version and lossless canonical source content; the original JSON
+record and raw digest survive durable staging. REST does not provide cancellation tombstones or a
+complete mutation history. Unresolved successor identities, economic dates and cash-rate bases remain
+explicit source-review work. All families remain `ReviewOnly`, with live compatibility `live-untested`.
+
 ### Brokerage and Interactive Brokers runtime
 
 [`HostedBrokerageGatewayServiceCollectionExtensions`](../../src/Meridian/HostedBrokerageGatewayServiceCollectionExtensions.cs)
 registers Alpaca, Interactive Brokers (`ibkr`, with `ib` compatibility alias), and Robinhood gateways
-and their account/portfolio/activity synchronization surfaces. Robinhood uses a read-only adapter
+and their account/portfolio/activity synchronization surfaces. It also contains an optional
+`stocksharp` registration hook that resolves `StockSharpBrokerageGateway` by reflection. No such
+type exists in this repository, so default builds register no `stocksharp` gateway; if one were
+supplied, the hook adds no account, portfolio or activity synchronization. Robinhood uses a read-only adapter
 for synchronization; its gateway is a separate execution surface. Supported order operations still
 vary by gateway. Tradier and TradeStation remain mapper-only and unregistered, as checked by
 [`HostedBrokerageGatewayRegistrationTests`](../../tests/Meridian.Tests/Execution/HostedBrokerageGatewayRegistrationTests.cs).
@@ -145,6 +201,17 @@ IB API assembly or establish real broker connectivity. Real runtime builds requi
 Use [IB API Compatibility](interactive-brokers-api-compatibility.md) for the supported build and
 release-evidence contract, and the [IB onboarding runbook](../operators/provider-onboarding-interactive-brokers.md)
 for session and entitlement validation.
+
+### Polygon options observation admission
+
+The provider verifies the native contract identity and terms before publishing an option.
+An incomplete page walk or a quote missing a required side, size or timestamp prevents
+publication. A measured zero is distinct from an absent observation. The quote retains
+its own source times, feed labels, acquisition time and the provider request ID of its
+snapshot page when supplied in a supported format. Daily close and previous close remain
+separate from the last trade. No daily close supplies a missing trade price.
+
+The Polygon options tests use synthetic responses. Live conformance remains unverified.
 
 ## Live execution manual override routes
 
@@ -188,3 +255,14 @@ this reference for contract or interpretation changes. Retain implementation rea
 validation, and operator acceptance as separate claims. Provider quotas, licensing, and commercial
 entitlements must be checked against current provider terms and the configured account before use;
 repository pacing defaults do not establish those allowances.
+
+### Inspect a fixed-income input from the CLI
+
+Run `Meridian --provider-capabilities --fixed-income-task Terms` to compare each
+provider's adapter declaration and its supporting explanation. Use `--json` for
+automation. Passing the option without a value lists the task names. This query
+uses the same declarations as the Data workspace and includes unsupported rows,
+including financial inputs for which every provider reports unsupported.
+Account configuration, entitlement, connectivity and observation freshness are
+unchecked by this offline command. The tenant-scoped matrix supplies connection
+evidence when available.

@@ -108,6 +108,11 @@ def run_module(module_name: str, start_dir: str, verbosity: int, expected_ids: l
         # real, private file instead of appending fixture evidence to the job's report.
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             os.environ["GITHUB_STEP_SUMMARY"] = str(Path(temporary) / "summary.md")
+        # pwsh keeps its startup JIT profile in $XDG_CACHE_HOME/powershell and the .NET
+        # runtime rewrites that file in place on every exit. Concurrent modules sharing it
+        # tear the file, and later pwsh starts crash while replaying it (FileLoadException
+        # "The given assembly name was invalid" or SIGSEGV). Give each module its own cache.
+        os.environ["XDG_CACHE_HOME"] = str(Path(temporary) / "cache")
         with redirect_stdout(output), redirect_stderr(output):
             loader = unittest.TestLoader()
             suite = loader.discover(start_dir=start_dir, pattern=f"{module_name}.py")

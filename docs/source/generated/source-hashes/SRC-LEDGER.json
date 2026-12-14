@@ -1,0 +1,7 @@
+{
+  "id": "SRC-LEDGER",
+  "path": "src/Meridian.Ledger",
+  "readme": "src/Meridian.Ledger/README.md",
+  "readme_hash": "9f7b150a74899fdcfd9826044f25f58ed5ac547980c1783d524e35ffcf5b5a26",
+  "source_hash": "12159f4f2394e5f7db22957645dd66bb1d1a7aad966b23d5b25302393d795ea0"
+}

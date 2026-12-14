@@ -190,6 +190,11 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
                     Insight: CreateQualityInsight(assessment),
                     ScoredBy: "DataQualityScoringService"));
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Caller cancellation stops the report; it is not one file that failed to score.
+                throw;
+            }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to score file {File}", file);
@@ -251,6 +256,11 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
             if (lineCount == 0)
                 return 0.0;
             return Math.Clamp(1.0 - ((double)emptyLines / lineCount), 0.0, 1.0);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // An unread file has no completeness score; do not report it as empty.
+            throw;
         }
         catch
         {
@@ -328,6 +338,11 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
             var errorRate = (double)(gaps + outOfOrder) / total;
             return Math.Clamp(1.0 - (errorRate * 10), 0.0, 1.0);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // An unread file has no sequence score.
+            throw;
+        }
         catch
         {
             return 0.5; // Unknown quality
@@ -382,6 +397,11 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
 
             var total = validLines + invalidLines;
             return total > 0 ? (double)validLines / total : 0.0;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // An unread file has no format score; do not report it as malformed.
+            throw;
         }
         catch
         {

@@ -921,16 +921,16 @@ describe("Operations Continuity view model", () => {
     expect(vm.selectedDetail).toMatchObject({
       id: OPERATIONS_CONTINUITY_WORKFLOW_DETAIL_PANEL_ID,
       ariaLabel: "Operations continuity detail for 2026-05 close workflow",
-      description: "Selected close-lane evidence, gate progress, Security Master snapshot, and blocker count."
+      description: "Selected close-workstream evidence, gate progress, Security Master snapshot, and blocker count."
     });
-    expect(vm.workflowsTableCaption).toContain("Select a row to inspect close-lane gates");
+    expect(vm.workflowsTableCaption).toContain("Select a row to inspect close-workstream gates");
     expect(vm.selectedDetail?.metadata).toContainEqual({ label: "Break cases", value: "0" });
     expect(vm.selectedDetail?.metadata).toEqual(expect.arrayContaining([
       { label: "Reconciliation", value: "In Review" },
       { label: "Approval", value: "Reviewer Assigned" },
       {
         label: "Sign-off",
-        value: "Reviewer Assigned by fund-controller at May 08, 15:05 UTC: Pending final ledger validation before close sign-off."
+        value: "Reviewer Assigned by fund-controller at May 8, 2026, 15:05 UTC: Pending final ledger validation before close sign-off."
       },
       { label: "Report pack", value: "Blocked: Close workflow has unresolved ledger blockers." },
       { label: "Period lock", value: "Open until close publication" },
@@ -939,7 +939,7 @@ describe("Operations Continuity view model", () => {
     ]));
     expect(vm.gates.map((gate) => gate.label)).toEqual(["Broker intake", "Ledger posting"]);
     expect(vm.gates[0]).toMatchObject({
-      completedLabel: "May 08, 14:20 UTC by Operations user",
+      completedLabel: "May 8, 2026, 14:20 UTC by Operations user",
       completedByTechnicalLabel: "ops-user"
     });
     expect(vm.blockers[0]).toMatchObject({
@@ -952,7 +952,7 @@ describe("Operations Continuity view model", () => {
       stageLabel: "Core flow: Resolve Exceptions",
       metricCountLabel: "2/6 metrics ready",
       evidenceLabel: "1 retained evidence link",
-      requiredActionsLabel: "Complete source-backed reconciliation lanes before approval.; Publish and retain the evidence package before period close."
+      requiredActionsLabel: "Complete source-backed reconciliation workstreams before approval.; Publish and retain the evidence package before period close."
     });
     expect(vm.dashboard.metrics).toHaveLength(6);
     expect(vm.dashboard.metrics.map((metric) => metric.id)).toEqual([
@@ -974,16 +974,16 @@ describe("Operations Continuity view model", () => {
     expect(vm.dashboard.metrics[1]).toMatchObject({
       id: "match-records",
       label: "Match Records",
-      valueLabel: "6/7 lanes ready",
+      valueLabel: "6/7 workstreams ready",
       statusLabel: "Review Required",
       evidenceLabel: "1 evidence link",
-      requiredActionsLabel: "Complete source-backed reconciliation lanes before approval.",
+      requiredActionsLabel: "Complete source-backed reconciliation workstreams before approval.",
       routeHref: "/accounting/reconciliation"
     });
     expect(vm.commandSpine).toMatchObject({
       statusLabel: "Missing",
       statusTone: "blocked",
-      summaryLabel: "Core flow: Resolve Exceptions; 2/6 metrics ready; Complete source-backed reconciliation lanes before approval.; Publish and retain the evidence package before period close."
+      summaryLabel: "Core flow: Resolve Exceptions; 2/6 metrics ready; Complete source-backed reconciliation workstreams before approval.; Publish and retain the evidence package before period close."
     });
     expect(vm.commandSpine.rows.map((row) => row.id)).toEqual([
       "receive-activity",
@@ -1049,7 +1049,7 @@ describe("Operations Continuity view model", () => {
       confidenceLabel: "79% confidence",
       evidenceLabel: "No retained evidence",
       evidenceHref: null,
-      evidenceRouteLabel: "No local evidence route",
+      evidenceRouteLabel: "No local supporting record link",
       suggestedActionLabel: "Review each requested support item and assign an owner before audit release."
     });
     expect(vm.financialOperationsQueue).toMatchObject({
@@ -1076,7 +1076,7 @@ describe("Operations Continuity view model", () => {
       "command-stage:close-support"
     ]);
     expect(vm.financialOperationsQueue.items[0]).toMatchObject({
-      kindLabel: "Reconciliation lane",
+      kindLabel: "Reconciliation workstream",
       title: "MBS factor reconciliation",
       statusLabel: "Review Required",
       statusTone: "review",
@@ -1104,17 +1104,17 @@ describe("Operations Continuity view model", () => {
       title: "Ledger posting controller check",
       statusLabel: "Pending",
       ownerLabel: "fund-controller",
-      dueLabel: "May 09, 00:00 UTC",
+      dueLabel: "May 9, 2026, 00:00 UTC",
       evidenceLabel: "ledger-evidence-1",
       routeHref: "/accounting/ledger"
     });
     expect(vm.financialOperationsQueue.items[3]).toMatchObject({
       kindLabel: "Approval",
-      title: "approval-close-2026-05",
+      title: "Workflow approval",
       statusLabel: "Reviewer Assigned",
       statusTone: "review",
       ownerLabel: "Reviewer fund-controller",
-      dueLabel: "Submitted May 08, 15:05 UTC",
+      dueLabel: "Submitted May 8, 2026, 15:05 UTC",
       evidenceLabel: "1 evidence link",
       routeHref: "/accounting/approvals"
     });
@@ -1147,7 +1147,7 @@ describe("Operations Continuity view model", () => {
       statusLabel: "Reviewer Assigned",
       statusTone: "review",
       actorLabel: "Reviewer fund-controller / Operator ops-user",
-      submittedLabel: "Submitted May 08, 15:05 UTC",
+      submittedLabel: "Submitted May 8, 2026, 15:05 UTC",
       decidedLabel: "Decision pending",
       rationale: "Pending final ledger validation before close sign-off.",
       reviewer: "fund-controller",
@@ -1174,13 +1174,13 @@ describe("Operations Continuity view model", () => {
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "command-stage:match-records")).toMatchObject({
       kindLabel: "Command stage",
       title: "Match Records",
-      detail: "Run reconciliation and refresh posture; Cash, position, trade, income, MBS factor, bank, and GL reconciliation lanes are tracked from the shared workflow detail.",
+      detail: "Run reconciliation and refresh status; Cash, position, trade, income, MBS factor, bank, and GL reconciliation workstreams are tracked from the shared workflow detail.",
       statusLabel: "Review Required",
       statusTone: "review",
       ownerLabel: "Reconciliation operations",
-      dueLabel: "6/7 lanes ready",
+      dueLabel: "6/7 workstreams ready",
       evidenceLabel: "1 evidence link",
-      actionLabel: "Complete source-backed reconciliation lanes before approval.",
+      actionLabel: "Complete source-backed reconciliation workstreams before approval.",
       routeHref: "/accounting/reconciliation"
     });
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "command-stage:produce-evidence")).toMatchObject({
@@ -1212,7 +1212,7 @@ describe("Operations Continuity view model", () => {
       label: "Close package manifest",
       statusLabel: "Missing",
       statusTone: "blocked",
-      evidenceRouteLabel: "No local evidence route",
+      evidenceRouteLabel: "No local supporting record link",
       requiredActionsLabel: "Publish the close package manifest and retain the evidence hash."
     });
     expect(vm.evidencePackages[4]).toMatchObject({
@@ -1251,7 +1251,7 @@ describe("Operations Continuity view model", () => {
       acknowledgementCountLabel: "0 acknowledged",
       approvalCountLabel: "2 control approvals required",
       evidenceCountLabel: "1/1 evidence pointer",
-      dueSoonLabel: "Next due May 09, 00:00 UTC: Ledger posting controller check",
+      dueSoonLabel: "Next due May 9, 2026, 00:00 UTC: Ledger posting controller check",
       statusTone: "blocked"
     });
     expect(vm.timeline[0]).toMatchObject({
@@ -1271,7 +1271,7 @@ describe("Operations Continuity view model", () => {
       statusTone: "neutral",
       lockLabel: "Period remains open",
       closeAuditLabel: "No close audit event",
-      reopenAuditLabel: "No governed reopen recorded",
+      reopenAuditLabel: "No period reopen recorded",
       commandGuardLabel: "Close and reopen command decisions remain enforced by the shared workflow API."
     });
   });
@@ -1548,17 +1548,21 @@ describe("Operations Continuity view model", () => {
     expect(vm.breakCases).toHaveLength(1);
     expect(vm.breakCases[0]).toMatchObject({
       id: "recon-break-42",
-      caseLabel: "recon-break-42",
-      categoryLabel: "CashBalance / cash-balance-check",
+      caseLabel: "Cash Balance",
+      categoryLabel: "Reconciliation check",
+      technicalDetails: expect.arrayContaining([
+        { label: "Break ID", value: "recon-break-42" },
+        { label: "Check ID", value: "cash-balance-check" }
+      ]),
       statusLabel: "Resolved",
       statusTone: "ready",
       severityLabel: "Warning",
       severityTone: "review",
       ownerLabel: "fund-controller",
-      dueLabel: "May 09, 00:00 UTC",
-      slaLabel: "SLA Warning due May 09, 16:00 UTC",
-      escalationLabel: "Level 2 at May 08, 15:20 UTC: Aged cash variance past controller SLA",
-      varianceLabel: "Expected 125,000.25 / Actual 124,998.25 / Variance -2",
+      dueLabel: "May 9, 2026, 00:00 UTC",
+      slaLabel: "SLA Warning due May 9, 2026, 16:00 UTC",
+      escalationLabel: "Level 2 at May 8, 2026, 15:20 UTC: Aged cash variance past controller SLA",
+      varianceLabel: "Expected 125,000.25 / Actual 124,998.25 / Variance −2.00 · Unit unavailable",
       materialityLabel: "Materiality 2",
       sourceLabel: "ledger vs custodian",
       rootCauseLabel: "Root cause Broker Cash Timing",
@@ -1569,7 +1573,7 @@ describe("Operations Continuity view model", () => {
       approvalLabel: "Approval Ready For Signoff",
       blockedOutputsLabel: "Blocks Report package release, Close sign-off review",
       actionLabel: "Accept custodian statement evidence and close the reconciliation break.",
-      caseworkHref: `/accounting/exceptions?workflowId=${workflowId}&breakId=recon-break-42`,
+      caseworkHref: `/accounting/reconciliation?workflowId=${workflowId}&reconciliationBreak=recon-break-42`,
       caseworkRouteLabel: "Open casework",
       commandPostureLabel: "Resolution retained",
       commandGuardLabel: "Expected workflow version 4",
@@ -2158,9 +2162,9 @@ describe("Operations Continuity view model", () => {
       id: "bank-reconciliation",
       evidenceLabel: "1 evidence link",
       evidenceHref: null,
-      evidenceRouteLabel: "No local evidence route",
+      evidenceRouteLabel: "No local supporting record link",
       routeHref: "/accounting/reconciliation",
-      routeLabel: "Open lane"
+      routeLabel: "Open workstream"
     });
   });
 
@@ -2199,7 +2203,7 @@ describe("Operations Continuity view model", () => {
       id: "approval-close-2026-05",
       evidenceLabel: "1 evidence link",
       evidenceHref: null,
-      evidenceRouteLabel: "No local evidence route"
+      evidenceRouteLabel: "No local supporting record link"
     });
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "approval:approval-close-2026-05")).toMatchObject({
       routeHref: null,
@@ -2265,8 +2269,8 @@ describe("Operations Continuity view model", () => {
       id: "recon-break-external",
       evidenceLabel: "1 retained evidence link",
       evidenceHref: null,
-      evidenceRouteLabel: "No local evidence route",
-      caseworkHref: `/accounting/exceptions?workflowId=${workflowId}&breakId=recon-break-external`,
+      evidenceRouteLabel: "No local supporting record link",
+      caseworkHref: `/accounting/reconciliation?workflowId=${workflowId}&reconciliationBreak=recon-break-external`,
       caseworkRouteLabel: "Open casework",
       commandPostureLabel: "Assignment and escalation ready",
       commandGuardLabel: "Expected workflow version 4",
@@ -2363,11 +2367,11 @@ describe("Operations Continuity view model", () => {
     expect(vm.closeCockpit).toMatchObject({
       statusLabel: "Blocked",
       statusTone: "blocked",
-      summaryLabel: "2/5 lanes ready across 1 close workflow.",
-      scopeLabel: `Fund profile fund-alpha / Ledger book ledger-main / Fund account ${fundAccountId} / Period 2026-05 / Entity entity-master`,
+      summaryLabel: "2/5 workstreams ready across 1 close workflow.",
+      scopeLabel: "2026-05 close scope",
       readinessLabel: "Select the complete close scope and refresh shared close readiness before publishing a close package.",
-      laneCountLabel: "2 ready / 1 blocked lanes",
-      proofLaneSummaryLabel: "2/5 proof lanes ready; review NAV support, evidence package, period lock",
+      laneCountLabel: "2 ready / 1 blocked workstreams",
+      proofLaneSummaryLabel: "2/5 control workstreams ready; review NAV support, evidence package, period lock",
       blockerCountLabel: "1 close blocker",
       fundEventCountLabel: "3 fund events",
       reportOutputCountLabel: "1/2 report outputs delivered",
@@ -2402,7 +2406,11 @@ describe("Operations Continuity view model", () => {
     });
     expect(vm.closeCockpit.workflows[0]).toMatchObject({
       id: workflowId,
-      periodLabel: `${summary.periodId} / ${fundAccountId}`,
+      periodLabel: `${summary.periodId} close`,
+      technicalDetails: expect.arrayContaining([
+        { label: "Workflow ID", value: workflowId },
+        { label: "Fund account ID", value: fundAccountId }
+      ]),
       readinessLabel: "72% ready",
       readinessTone: "blocked",
       blockersLabel: "1 blocker",
@@ -2456,11 +2464,15 @@ describe("Operations Continuity view model", () => {
     expect(vm.closeCockpit.approvalHistory).toHaveLength(1);
     expect(vm.closeCockpit.approvalHistory[0]).toMatchObject({
       id: "approval-close-2026-05",
-      workflowLabel: `${summary.periodId} / ${fundAccountId}`,
+      workflowLabel: `${summary.periodId} close`,
+      technicalDetails: expect.arrayContaining([
+        { label: "Approval ID", value: "approval-close-2026-05" },
+        { label: "Fund account ID", value: fundAccountId }
+      ]),
       statusLabel: "Reviewer Assigned",
       statusTone: "review",
       actorLabel: "Reviewer fund-controller / Operator ops-user",
-      decidedLabel: "May 08, 15:05 UTC",
+      decidedLabel: "May 8, 2026, 15:05 UTC",
       evidenceLabel: "1 evidence link",
       evidenceHref: "/accounting/approvals",
       evidenceRouteLabel: "Open evidence",
@@ -2479,7 +2491,7 @@ describe("Operations Continuity view model", () => {
       routeHref: "/portfolio/nav"
     });
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "private-capital-proof-lane:nav-support")).toMatchObject({
-      kindLabel: "Private-capital proof lane",
+      kindLabel: "Private-capital control workstream",
       title: "NAV support",
       detail: "Shadow NAV support package still needs retained positions, cash, and pricing evidence.",
       statusLabel: "Review Required",
@@ -2491,7 +2503,7 @@ describe("Operations Continuity view model", () => {
       routeHref: "/portfolio/nav"
     });
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "private-capital-proof-lane:close-package")).toMatchObject({
-      kindLabel: "Private-capital proof lane",
+      kindLabel: "Private-capital control workstream",
       title: "Evidence package",
       statusLabel: "Blocked",
       statusTone: "blocked",
@@ -2501,7 +2513,7 @@ describe("Operations Continuity view model", () => {
       routeHref: "/accounting/operations-continuity"
     });
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "private-capital-proof-lane:period-lock")).toMatchObject({
-      kindLabel: "Private-capital proof lane",
+      kindLabel: "Private-capital control workstream",
       title: "Period lock evidence",
       statusLabel: "Review Required",
       statusTone: "review",
@@ -2546,12 +2558,12 @@ describe("Operations Continuity view model", () => {
     });
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "private-capital-approval:approval-close-2026-05")).toMatchObject({
       kindLabel: "Private-capital approval",
-      title: "approval-close-2026-05",
-      detail: `2026-05 / ${fundAccountId}: Pending final ledger validation before close sign-off.`,
+      title: "2026-05 close approval",
+      detail: `2026-05 close: Pending final ledger validation before close sign-off.`,
       statusLabel: "Reviewer Assigned",
       statusTone: "review",
       ownerLabel: "Reviewer fund-controller / Operator ops-user",
-      dueLabel: "May 08, 15:05 UTC",
+      dueLabel: "May 8, 2026, 15:05 UTC",
       evidenceLabel: "1 evidence link",
       actionLabel: "Complete private-capital close approval",
       routeHref: "/accounting/approvals"
@@ -2579,8 +2591,8 @@ describe("Operations Continuity view model", () => {
       statusLabel: "Blocked",
       statusTone: "blocked",
       summaryLabel: "0/1 calendar item ready; 2 open checklist items.",
-      scopeLabel: `Selected 2026-05 / ${fundAccountId}`,
-      freshnessLabel: "Generated May 10, 18:45 UTC",
+      scopeLabel: "Selected 2026-05 close",
+      freshnessLabel: "Generated May 10, 2026, 18:45 UTC",
       itemCountLabel: "1 calendar item",
       blockerCountLabel: "1 blocker",
       checklistCountLabel: "2 open checklist items",
@@ -2589,7 +2601,11 @@ describe("Operations Continuity view model", () => {
     });
     expect(vm.closeCalendar.rows[0]).toMatchObject({
       id: workflowId,
-      periodLabel: `2026-05 / ${fundAccountId}`,
+      periodLabel: "2026-05 close",
+      technicalDetails: expect.arrayContaining([
+        { label: "Workflow ID", value: workflowId },
+        { label: "Fund account ID", value: fundAccountId }
+      ]),
       statusLabel: "Ledger Posting Draft",
       statusTone: "review",
       dueLabel: "May 12, 2026",
@@ -2604,7 +2620,7 @@ describe("Operations Continuity view model", () => {
     });
     expect(vm.financialOperationsQueue.items.find((item) => item.id === `close-calendar:${workflowId}`)).toMatchObject({
       kindLabel: "Close calendar",
-      title: `2026-05 / ${fundAccountId}: Ledger posting controller check`,
+      title: `2026-05 close: Ledger posting controller check`,
       detail: "1 blocker; 2 open checklist items; 1/2 approvals complete",
       statusLabel: "72% ready",
       statusTone: "blocked",
@@ -2633,14 +2649,14 @@ describe("Operations Continuity view model", () => {
     });
 
     expect(vm.closeCalendar).toMatchObject({
-      statusLabel: "Unavailable",
+      statusLabel: "Not available",
       statusTone: "blocked",
       errorText: "Close calendar projection could not be loaded."
     });
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "close-calendar:error")).toMatchObject({
       kindLabel: "Close calendar",
-      title: `2026-05 / ${fundAccountId}: Close calendar unavailable`,
-      statusLabel: "Unavailable",
+      title: `2026-05 close: Close calendar unavailable`,
+      statusLabel: "Not available",
       statusTone: "blocked",
       ownerLabel: "Operations control",
       dueLabel: "Next due task unavailable",
@@ -2669,18 +2685,18 @@ describe("Operations Continuity view model", () => {
     expect(vm.closeCockpit).toMatchObject({
       statusLabel: "Blocked",
       statusTone: "blocked",
-      scopeLabel: `Selected ${summary.periodId} / ${fundAccountId}`,
+      scopeLabel: `Selected ${summary.periodId} close`,
       readinessLabel: "Select the complete close scope and refresh shared close readiness before publishing a close package.",
       nextActionDisabled: true,
       lanes: [],
       workflows: []
     });
     expect(vm.closeCockpit.errorText).toBe("Private-capital close cockpit could not be loaded.");
-    expect(vm.closeCockpit.lanesEmptyText).toBe("Private-capital cockpit lanes could not be loaded.");
+    expect(vm.closeCockpit.lanesEmptyText).toBe("Private-capital cockpit workstreams could not be loaded.");
     expect(vm.financialOperationsQueue.items.find((item) => item.id === "private-capital-close-cockpit:error")).toMatchObject({
       kindLabel: "Private-capital close cockpit",
-      title: `2026-05 / ${fundAccountId}: Private-capital close cockpit unavailable`,
-      statusLabel: "Unavailable",
+      title: `2026-05 close: Private-capital close cockpit unavailable`,
+      statusLabel: "Not available",
       statusTone: "blocked",
       ownerLabel: "Operations control",
       dueLabel: "Close cockpit unavailable",
@@ -2746,7 +2762,7 @@ describe("Operations Continuity view model", () => {
     });
     expect(vm.checklist[0]).toMatchObject({
       id: "close-gate-ledgerposting",
-      acknowledgementLabel: "Acknowledged by fund-controller at May 09, 15:30 UTC",
+      acknowledgementLabel: "Acknowledged by fund-controller at May 9, 2026, 15:30 UTC",
       acknowledgementCommandPostureLabel: "Acknowledgement retained",
       acknowledgementGuardLabel: "Expected workflow version 4",
       canAcknowledge: false,
@@ -2833,7 +2849,7 @@ describe("Operations Continuity view model", () => {
 
     expect(vm.selectedDetail?.metadata).toContainEqual({
       label: "Close package",
-      value: "close-package-2026-05 signed by fund-controller at May 10, 18:45 UTC"
+      value: "close-package-2026-05 signed by fund-controller at May 10, 2026, 18:45 UTC"
     });
     expect(vm.closePackage).toMatchObject({
       statusLabel: "Published",
@@ -2843,7 +2859,7 @@ describe("Operations Continuity view model", () => {
       manifestLabel: "close-package-2026-05-manifest",
       manifestHref: "/accounting/operations-continuity/79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6/close-package/close-package-2026-05-manifest",
       evidenceHashLabel: "b5f6c7d8e9a00112233445566778899aabbccddeeff00112233445566778899",
-      publishedLabel: "Published May 10, 18:45 UTC",
+      publishedLabel: "Published May 10, 2026, 18:45 UTC",
       signerLabel: "Signed by fund-controller",
       rationaleLabel: "Controller sign-off after report pack and checklist evidence were retained.",
       evidenceLabel: "1 retained evidence link",
@@ -2855,13 +2871,13 @@ describe("Operations Continuity view model", () => {
       lockLabel: "Closed period is locked",
       closeAuditLabel: "Workflow Closed f4d29af8 / closehash-pa",
       closePackageLabel: "close-package-2026-05 / b5f6c7d8e9a0",
-      reopenAuditLabel: "No governed reopen recorded",
-      commandGuardLabel: "Mutations must use the governed reopen command with incident metadata, justification, approval reference, and impact summary.",
+      reopenAuditLabel: "No period reopen recorded",
+      commandGuardLabel: "Mutations must use the period reopen command with incident metadata, justification, approval reference, and impact summary.",
       workflowId,
       expectedWorkflowVersion: 4,
       canReopenWorkflow: true,
       reopenWorkflowDisabledReason: null,
-      reopenWorkflowAriaLabel: "Reopen governed period for 2026-05"
+      reopenWorkflowAriaLabel: "Reopen period for 2026-05"
     });
     expect(vm.closeGovernance.reopenWorkflowEvidenceLinks).toEqual(expect.arrayContaining([
       expect.objectContaining({ evidenceId: "close-package-evidence-1" })
@@ -2937,14 +2953,14 @@ describe("Operations Continuity view model", () => {
 
     expect(vm.selectedDetail?.metadata).toContainEqual({
       label: "Period lock",
-      value: "Reopened by ops-admin at May 11, 13:15 UTC"
+      value: "Reopened by ops-admin at May 11, 2026, 13:15 UTC"
     });
     expect(vm.closeGovernance).toMatchObject({
       statusLabel: "Reopened",
       statusTone: "review",
       lockLabel: "Period reopened under governance",
       closeAuditLabel: "Workflow Closed f4d29af8 / closehash-pa",
-      reopenAuditLabel: "Workflow Reopened by ops-admin at May 11, 13:15 UTC / reopenhash-i",
+      reopenAuditLabel: "Workflow Reopened by ops-admin at May 11, 2026, 13:15 UTC / reopenhash-i",
       reopenIncidentLabel: "Incident incident-2026-05-close-restatement",
       reopenEvidenceLabel: "1 reopen evidence link",
       reopenRationaleLabel: "Reopened after custodian correction incident required ledger restatement.",

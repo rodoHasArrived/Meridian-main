@@ -175,6 +175,68 @@ public class ParquetConversionServiceTests : IDisposable
         result.FilesConverted.Should().Be(1);
         result.RecordsConverted.Should().Be(2);
         result.Errors.Should().Be(0);
+        result.UnparseableLinesSkipped.Should().Be(1, "a dropped source line must be reported, not silent");
+    }
+
+    [Fact]
+    public async Task ConvertCompletedDaysAsync_SourceAppendedAfterConversion_RefreshesTheStaleCopy()
+    {
+        // data-pipeline-015: an existing Parquet copy used to be skipped forever, even after a
+        // late append to its completed-day source.
+        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
+        var filePath = Path.Combine(_testDataRoot, $"QQQ.Trade.{yesterday:yyyy-MM-dd}.jsonl");
+        await File.WriteAllTextAsync(filePath, "{\"Symbol\":\"QQQ\",\"Price\":400.5,\"Size\":100}\n");
+        File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow.AddHours(-2));
+        (await _service.ConvertCompletedDaysAsync()).FilesConverted.Should().Be(1);
+        var parquetPath = Directory.GetFiles(Path.Combine(_testDataRoot, "_parquet"), "*.parquet", SearchOption.AllDirectories).Single();
+        File.SetLastWriteTimeUtc(parquetPath, DateTime.UtcNow.AddHours(-1));
+
+        await File.AppendAllTextAsync(filePath, "{\"Symbol\":\"QQQ\",\"Price\":400.6,\"Size\":50}\n");
+        File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow.AddMinutes(-30));
+
+        var refreshed = await _service.ConvertCompletedDaysAsync();
+
+        refreshed.SkippedAlreadyConverted.Should().Be(0);
+        refreshed.StaleCopiesRefreshed.Should().Be(1);
+        refreshed.RecordsConverted.Should().Be(2, "the refreshed copy holds the appended row too");
+
+        var unchanged = await _service.ConvertCompletedDaysAsync();
+        unchanged.SkippedAlreadyConverted.Should().Be(1, "a copy newer than its source is current");
+    }
+
+    [Theory]
+    [InlineData("discover")]
+    [InlineData("row-group")]
+    public async Task ConvertCompletedDaysAsync_CancelledMidFile_PublishesNothingAndRetryConvertsAllRows(string phase)
+    {
+        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
+        var records = Enumerable.Range(0, 25_000)
+            .Select(i => new { Timestamp = DateTime.UtcNow.AddDays(-1).AddMilliseconds(i).ToString("o"), Symbol = "QQQ", Price = 500.0 + i, Size = i })
+            .ToArray();
+        await CreateTestJsonlFileAsync($"QQQ.Trade.{yesterday:yyyy-MM-dd}.jsonl", records);
+
+        using var cts = new CancellationTokenSource();
+        var service = new ParquetConversionService(new StorageOptions { RootPath = _testDataRoot })
+        {
+            // Cancel at the first checkpoint of the chosen phase: mid-discovery, or after the
+            // first of three row groups has been written.
+            Checkpoint = reached => { if (reached == phase) cts.Cancel(); }
+        };
+
+        var act = () => service.ConvertCompletedDaysAsync(ct: cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        var parquetDir = Path.Combine(_testDataRoot, "_parquet");
+        (Directory.Exists(parquetDir) ? Directory.EnumerateFiles(parquetDir, "*", SearchOption.AllDirectories) : [])
+            .Should().BeEmpty("a cancelled conversion must leave neither a partial output nor a temp file");
+
+        // The next run must not treat the cancelled file as already converted.
+        service.Checkpoint = null;
+        var retry = await service.ConvertCompletedDaysAsync();
+
+        retry.SkippedAlreadyConverted.Should().Be(0);
+        retry.FilesConverted.Should().Be(1);
+        retry.RecordsConverted.Should().Be(25_000);
     }
 
     private async Task CreateTestJsonlFileAsync<T>(string fileName, T[] records)

@@ -18,8 +18,9 @@ namespace Meridian.Benchmarks;
 /// </para>
 /// <para>
 /// The AVX2 benchmark is tagged <c>[BenchmarkCategory("SIMD")]</c> and is excluded from
-/// the CI regression gate via <c>--category-exclude SIMD</c> in <c>.github/workflows/benchmark.yml</c>,
-/// because <c>ubuntu-latest</c> does not guarantee AVX2 support.
+/// the CI regression gate: <c>.github/workflows/pipeline-benchmark.yml</c> runs only
+/// <c>PipelineBudgetBenchmarks</c>, and <c>build/scripts/validate_budget.py</c> skips budgets
+/// registered with <c>RequiresSimd</c>, because hosted Linux runners do not guarantee AVX2 support.
 /// Run locally on an AVX2-capable machine to evaluate the SIMD path.
 /// </para>
 /// <para>

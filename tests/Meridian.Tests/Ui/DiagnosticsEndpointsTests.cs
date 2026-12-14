@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -15,6 +16,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Monitoring;
 using Meridian.Core.Config;
 using Meridian.Core.Performance;
+using Meridian.DataIntegration.Monitoring;
 using Meridian.Domain.Events;
 using Meridian.Domain.Models;
 using Meridian.Identity.Auth;
@@ -37,6 +39,81 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), $"meridian-diagnostics-endpoints-{Guid.NewGuid():N}");
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(650.5, false)]
+    [InlineData(650.5, true)]
+    public async Task ProviderHealth_SeparatesMeasuredLatencyAndConnectionStateFromUnavailableMetrics(double latency, bool configIsMalformed)
+    {
+        Directory.CreateDirectory(Path.Combine(_tempRoot, "_status"));
+        var configPath = Path.Combine(_tempRoot, "appsettings.json");
+        await File.WriteAllTextAsync(configPath, configIsMalformed ? "{" : """{"DataRoot":"."}""");
+        var observedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await File.WriteAllTextAsync(Path.Combine(_tempRoot, "_status", "providers.json"), JsonSerializer.Serialize(
+            new ProviderMetricsStatus(observedAt,
+                [new ProviderMetrics("alpaca", "Streaming", true, 2, 0, 3, 1, 0, 0, 1, latency, latency, latency, 1, 1, observedAt)],
+                TotalProviders: 1, HealthyProviders: 1),
+            JsonOptions));
+
+        var registry = new ProviderRegistry();
+        registry.Register(new DiagnosticProvider("alpaca", "Alpaca", new WebSocketConnectionDiagnostics(
+            ProviderName: "alpaca",
+            LifecycleState: ProviderConnectionLifecycleState.Connected,
+            WebSocketState: WebSocketState.Open,
+            IsConnected: true,
+            IsReconnecting: false,
+            ReconnectAttempts: 4,
+            LastConnectedAt: observedAt,
+            LastDisconnectedAt: null,
+            LastHeartbeatReceivedAt: observedAt,
+            LastMessageReceivedAt: observedAt,
+            LastReconnectAttemptAt: observedAt,
+            LastError: null,
+            LastFailureKind: ProviderFailureKind.TransientNetworkFailure,
+            ConnectionAge: null,
+            IdleDuration: null)));
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(registry);
+            services.AddSingleton(new UiConfigStore(configPath));
+        }, app => app.MapProviderExtendedEndpoints(JsonOptions));
+        using var client = app.GetTestClient();
+
+        using var healthResponse = await client.GetAsync(UiApiRoutes.ProviderHealth);
+        healthResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var health = JsonDocument.Parse(await healthResponse.Content.ReadAsStringAsync());
+        var provider = health.RootElement.GetProperty("providers").EnumerateArray().Should().ContainSingle().Subject;
+        provider.GetProperty("connectionState").GetString().Should().Be("connected");
+        provider.GetProperty("reconnectAttempts").GetInt32().Should().Be(4);
+        foreach (var field in new[]
+        {
+            "connectionStabilityScore", "latencyP99Ms", "latencyConsistencyScore",
+            "dataCompletenessPercent", "reconnectsLastHour", "uptimePercent", "messagesPerSecond", "errorsLastHour"
+        })
+        {
+            provider.GetProperty(field).ValueKind.Should().Be(JsonValueKind.Null);
+        }
+
+        using var dashboardResponse = await client.GetAsync(UiApiRoutes.ProvidersDashboard);
+        dashboardResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var dashboard = JsonDocument.Parse(await dashboardResponse.Content.ReadAsStringAsync());
+        var summary = dashboard.RootElement.GetProperty("providers").EnumerateArray().Should().ContainSingle().Subject;
+        if (!configIsMalformed && latency > 0)
+        {
+            provider.GetProperty("averageLatencyMs").GetDouble().Should().Be(latency);
+            provider.GetProperty("latencyObservedAt").GetDateTimeOffset().Should().Be(observedAt);
+            summary.GetProperty("latencyMs").GetString().Should().Be("650.5");
+            summary.GetProperty("trafficLight").GetString().Should().Be("yellow");
+        }
+        else
+        {
+            provider.GetProperty("averageLatencyMs").ValueKind.Should().Be(JsonValueKind.Null);
+            provider.GetProperty("latencyObservedAt").ValueKind.Should().Be(JsonValueKind.Null);
+            summary.GetProperty("latencyMs").ValueKind.Should().Be(JsonValueKind.Null);
+            summary.GetProperty("trafficLight").GetString().Should().Be("green");
+        }
+    }
 
     [Theory]
     [InlineData("GET", "/api/health/providers/interactive-brokers/diagnostics")]
@@ -131,6 +208,111 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
         var payload = root.GetRawText().ToLowerInvariant();
         payload.Should().NotContain("secret");
         payload.Should().NotContain("accountnumber");
+    }
+
+    [Fact]
+    public async Task DiagnosticBundle_GenerateListAndDownload_ReturnsTheArchiveTheHostRetained()
+    {
+        var dataRoot = Path.Combine(_tempRoot, "data");
+        Directory.CreateDirectory(Path.Combine(dataRoot, "_logs"));
+        await File.WriteAllTextAsync(
+            Path.Combine(dataRoot, "_logs", "meridian-20261207.log"),
+            "2026-12-07T08:00:00Z provider auth failed secretKey=bundle-log-secret");
+        var outputDirectory = Path.Combine(_tempRoot, "bundles");
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton(new DiagnosticBundleService(dataRoot, outputDirectory: outputDirectory)));
+        using var client = app.GetTestClient();
+
+        using var generated = await client.PostAsJsonAsync(UiApiRoutes.DiagnosticsBundle, new
+        {
+            includeLogs = true,
+            includeConfiguration = false,
+            includeMetrics = false,
+            includeEnvironmentVariables = false,
+            logDays = 7
+        });
+
+        generated.StatusCode.Should().Be(HttpStatusCode.Created, await generated.Content.ReadAsStringAsync());
+        using var receipt = JsonDocument.Parse(await generated.Content.ReadAsStringAsync());
+        var bundleId = receipt.RootElement.GetProperty("bundleId").GetString()!;
+        receipt.RootElement.GetProperty("redactionApplied").GetBoolean().Should().BeTrue();
+        receipt.RootElement.TryGetProperty("path", out _).Should().BeFalse("a host-local path is not returned to clients");
+        var files = receipt.RootElement.GetProperty("filesIncluded").EnumerateArray().Select(file => file.GetString()).ToArray();
+        files.Should().Contain(file => file!.Contains("meridian-20261207", StringComparison.Ordinal));
+        files.Should().NotContain(file => file!.Contains("environment", StringComparison.OrdinalIgnoreCase));
+        var downloadUrl = receipt.RootElement.GetProperty("downloadUrl").GetString();
+        downloadUrl.Should().Be($"/api/diagnostics/bundles/{bundleId}/download");
+
+        using var listing = JsonDocument.Parse(await client.GetStringAsync(UiApiRoutes.DiagnosticsBundles));
+        listing.RootElement.GetProperty("bundles").EnumerateArray()
+            .Select(bundle => bundle.GetProperty("bundleId").GetString())
+            .Should().ContainSingle().Which.Should().Be(bundleId);
+
+        using var download = await client.GetAsync(downloadUrl);
+        download.StatusCode.Should().Be(HttpStatusCode.OK);
+        download.Content.Headers.ContentType!.MediaType.Should().Be("application/zip");
+        await using var archiveStream = await download.Content.ReadAsStreamAsync();
+        using var archive = new System.IO.Compression.ZipArchive(archiveStream);
+        archive.Entries.Select(entry => entry.FullName).Should().Contain("manifest.json");
+        foreach (var entry in archive.Entries)
+        {
+            using var reader = new StreamReader(entry.Open());
+            (await reader.ReadToEndAsync()).Should().NotContain("bundle-log-secret");
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(31)]
+    public async Task DiagnosticBundle_Generate_RefusesALogWindowOutsideTheSupportedRange(int logDays)
+    {
+        var outputDirectory = Path.Combine(_tempRoot, "bundles");
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton(new DiagnosticBundleService(_tempRoot, outputDirectory: outputDirectory)));
+
+        using var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.DiagnosticsBundle, new { logDays });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Directory.Exists(outputDirectory).Should().BeFalse("no bundle is generated for a refused request");
+    }
+
+    [Theory]
+    [InlineData("..%2F..%2Fetc%2Fpasswd")]
+    [InlineData("diag_20261207_080000_zzz")]
+    [InlineData("diag_20261207_080000_0123456789abcdef012")]
+    public async Task DiagnosticBundle_Download_ReturnsNotFoundForUnknownOrMalformedIdentifiers(string bundleId)
+    {
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton(new DiagnosticBundleService(_tempRoot, outputDirectory: Path.Combine(_tempRoot, "bundles"))));
+
+        using var response = await app.GetTestClient().GetAsync($"/api/diagnostics/bundles/{bundleId}/download");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task DiagnosticBundle_RoutesRequireViewDiagnostics()
+    {
+        await using var app = await CreateAppAsync(services =>
+            services.AddSingleton(new DiagnosticBundleService(_tempRoot, outputDirectory: Path.Combine(_tempRoot, "bundles"))));
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-Permissions", nameof(UserPermission.ManageCredentials));
+
+        using var generate = await client.PostAsJsonAsync(UiApiRoutes.DiagnosticsBundle, new { logDays = 3 });
+        using var list = await client.GetAsync(UiApiRoutes.DiagnosticsBundles);
+
+        generate.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        list.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task DiagnosticBundle_WithoutBundleService_ReportsUnavailable()
+    {
+        await using var app = await CreateAppAsync(_ => { });
+
+        using var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.DiagnosticsBundle, new { logDays = 3 });
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
     }
 
     [Fact]

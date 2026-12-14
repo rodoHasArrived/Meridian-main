@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using FluentAssertions;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Exceptions;
 using Meridian.Infrastructure.Adapters.Tiingo;
 using Meridian.Tests.TestHelpers;
@@ -15,6 +16,178 @@ namespace Meridian.Tests.Infrastructure.Providers;
 public sealed class TiingoHistoricalDataProviderTests
 {
     private const string ApiToken = "test-tiingo-token";
+
+    [Fact]
+    public async Task CashDividendHistory_PreservesSeparateRawAndAdjustedCandles()
+    {
+        const string response = """
+            [
+              {"date":"2024-01-02T00:00:00Z","open":100,"high":110,"low":90,"close":100,"volume":1000,
+               "adjOpen":99,"adjHigh":108.9,"adjLow":89.1,"adjClose":99,"adjVolume":1000,"splitFactor":1,"divCash":0},
+              {"date":"2024-01-03T00:00:00Z","open":99,"high":100,"low":98,"close":99,"volume":1000,
+               "adjOpen":99,"adjHigh":100,"adjLow":98,"adjClose":99,"adjVolume":1000,"splitFactor":1,"divCash":1}
+            ]
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var http = new HttpClient(handler);
+        using var provider = new TiingoHistoricalDataProvider(ApiToken, http);
+
+        var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3));
+
+        bars.Should().HaveCount(2);
+        var raw = bars[0].ToHistoricalBar(preferAdjusted: false);
+        raw.PriceBasis.Should().Be(HistoricalPriceBasis.Raw);
+        (raw.Open, raw.High, raw.Low, raw.Close).Should().Be((100m, 110m, 90m, 100m));
+        var adjusted = bars[0].ToHistoricalBar(HistoricalPriceBasis.FullyAdjusted);
+        adjusted.PriceBasis.Should().Be(HistoricalPriceBasis.FullyAdjusted);
+        (adjusted.Open, adjusted.High, adjusted.Low, adjusted.Close).Should().Be((99m, 108.9m, 89.1m, 99m));
+        var splitOnly = () => bars[0].ToHistoricalBar(HistoricalPriceBasis.SplitAdjusted);
+        splitOnly.Should().Throw<InvalidOperationException>();
+        // Equal prices after the ex-date do not erase the distinction between declared bases.
+        bars[1].ToHistoricalBar(false).PriceBasis.Should().Be(HistoricalPriceBasis.Raw);
+        bars[1].ToHistoricalBar().PriceBasis.Should().Be(HistoricalPriceBasis.FullyAdjusted);
+        // A 0.99 adjusted-to-raw ratio is dividend adjustment, not a reverse split.
+        bars.Should().OnlyContain(bar => bar.SplitFactor == null);
+        bars[0].DividendAmount.Should().BeNull();
+        bars[1].DividendAmount.Should().Be(1m);
+    }
+
+    [Fact]
+    public async Task DeclaredSplit_IsPreservedEvenWhenAdjustedRatioDiffers()
+    {
+        // Split and dividend history combined: adjusted/raw is 0.49, the declared split is 2.
+        const string response = """
+            [{"date":"2024-06-10T00:00:00.000Z","open":200,"high":204,"low":198,"close":200,"volume":5000,
+              "adjOpen":98,"adjHigh":99.96,"adjLow":97.02,"adjClose":98,"adjVolume":10000,"splitFactor":2,"divCash":0.5}]
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var http = new HttpClient(handler);
+        using var provider = new TiingoHistoricalDataProvider(ApiToken, http);
+
+        var bar = (await provider.GetAdjustedDailyBarsAsync("NVDA", new DateOnly(2024, 6, 10), new DateOnly(2024, 6, 10)))
+            .Should().ContainSingle().Subject;
+
+        bar.SplitFactor.Should().Be(2m);
+        bar.DividendAmount.Should().Be(0.5m);
+    }
+
+    [Fact]
+    public async Task NeutralAndMissingCorporateActionFields_DeclareNothing()
+    {
+        const string response = """
+            [{"date":"2024-01-02T00:00:00Z","open":100,"high":101,"low":99,"close":100,"volume":10,
+              "adjOpen":90,"adjHigh":90.9,"adjLow":89.1,"adjClose":90,"adjVolume":10,"splitFactor":1,"divCash":0},
+             {"date":"2024-01-03T00:00:00Z","open":100,"high":101,"low":99,"close":100,"volume":0,
+              "adjOpen":90,"adjHigh":90.9,"adjLow":89.1,"adjClose":90}]
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var http = new HttpClient(handler);
+        using var provider = new TiingoHistoricalDataProvider(ApiToken, http);
+
+        var bars = await provider.GetAdjustedDailyBarsAsync("XOM", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3));
+
+        bars.Should().HaveCount(2);
+        bars.Should().OnlyContain(bar => bar.SplitFactor == null && bar.DividendAmount == null);
+        bars[1].Volume.Should().Be(0, "a reported zero volume is an observation, unlike a missing one");
+    }
+
+    [Theory]
+    [InlineData("""{"date":"2024-13-02T00:00:00Z","open":1,"high":1,"low":1,"close":1,"volume":1}""", "malformed session date")]
+    [InlineData("""{"date":"2024-01","open":1,"high":1,"low":1,"close":1,"volume":1}""", "malformed session date")]
+    [InlineData("""{"date":"2024-01-0299","open":1,"high":1,"low":1,"close":1,"volume":1}""", "malformed session date")]
+    [InlineData("""{"open":1,"high":1,"low":1,"close":1,"volume":1}""", "missing session date")]
+    [InlineData("""{"date":"2024-01-02T00:00:00Z","open":1,"high":1,"low":1,"close":1}""", "missing volume")]
+    [InlineData("""{"date":"2024-01-02T00:00:00Z","open":1,"high":1,"low":1,"close":1,"volume":1,"divCash":-0.1}""", "invalid dividend")]
+    [InlineData("""{"date":"2024-01-02T00:00:00Z","open":1,"high":1,"low":1,"close":1,"volume":1,"splitFactor":0}""", "invalid split")]
+    [InlineData("""{"date":"2024-01-02T00:00:00Z","open":1,"high":1,"low":1,"close":1,"volume":1,"splitFactor":-2}""", "invalid split")]
+    public async Task MalformedObservation_RejectsTheResponse(string record, string because)
+    {
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse($"[{record}]"));
+        using var http = new HttpClient(handler);
+        using var provider = new TiingoHistoricalDataProvider(ApiToken, http);
+
+        var fetch = () => provider.GetAdjustedDailyBarsAsync("AAPL", new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 31));
+
+        (await fetch.Should().ThrowAsync<DataProviderException>(because)).Which.Provider.Should().Be("tiingo");
+    }
+
+    [Fact]
+    public async Task DuplicateSession_IdenticalCollapses_ConflictingRejects()
+    {
+        const string row = """{"date":"2024-01-02T00:00:00Z","open":10,"high":11,"low":9,"close":10,"volume":100,"divCash":0.2,"splitFactor":1}""";
+        const string disagreeing = """{"date":"2024-01-02T00:00:00.000Z","open":10,"high":11,"low":9,"close":10,"volume":100,"divCash":0.25,"splitFactor":1}""";
+
+        using (var handler = new StubHttpMessageHandler(_ => JsonResponse($"[{row},{row}]")))
+        using (var http = new HttpClient(handler))
+        using (var provider = new TiingoHistoricalDataProvider(ApiToken, http))
+        {
+            var bars = await provider.GetAdjustedDailyBarsAsync("KO", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2));
+            bars.Should().ContainSingle().Which.DividendAmount.Should().Be(0.2m);
+        }
+
+        using (var handler = new StubHttpMessageHandler(_ => JsonResponse($"[{row},{disagreeing}]")))
+        using (var http = new HttpClient(handler))
+        using (var provider = new TiingoHistoricalDataProvider(ApiToken, http))
+        {
+            var fetch = () => provider.GetAdjustedDailyBarsAsync("KO", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2));
+            await fetch.Should().ThrowAsync<DataProviderException>().WithMessage("*conflicting observations*2024-01-02*");
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IncompleteHttpResponse_IsRejected(bool usePartialContentStatus)
+    {
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = JsonResponse("""[{"date":"2024-01-02T00:00:00Z","open":1,"high":1,"low":1,"close":1,"volume":1}]""");
+            if (usePartialContentStatus)
+                response.StatusCode = HttpStatusCode.PartialContent;
+            else
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 99, 1000);
+            return response;
+        });
+        using var http = new HttpClient(handler);
+        using var provider = new TiingoHistoricalDataProvider(ApiToken, http);
+
+        var fetch = () => provider.GetAdjustedDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2));
+
+        await fetch.Should().ThrowAsync<DataProviderException>().WithMessage("*incomplete HTTP response*");
+    }
+
+    [Fact]
+    public async Task CancelledFetch_PropagatesCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        });
+        using var http = new HttpClient(handler);
+        using var provider = new TiingoHistoricalDataProvider(ApiToken, http);
+
+        var fetch = () => provider.GetAdjustedDailyBarsAsync("AAPL", null, null, cts.Token);
+
+        await fetch.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task IncompleteAdjustedCandle_RefusesToBorrowRawHigh()
+    {
+        const string response = """
+            [{"date":"2024-01-02T00:00:00Z","open":100,"high":110,"low":90,"close":100,"volume":1000,
+              "adjOpen":50,"adjLow":45,"adjClose":50,"adjVolume":2000}]
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var http = new HttpClient(handler);
+        using var provider = new TiingoHistoricalDataProvider(ApiToken, http);
+
+        var fetch = () => provider.GetDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2));
+
+        await fetch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*incomplete adjusted OHLC*");
+    }
 
     private static readonly string TiingoEodResponse = """
         [
@@ -129,6 +302,8 @@ public sealed class TiingoHistoricalDataProviderTests
         bar.Low.Should().Be(185.5500m);
         bar.Close.Should().Be(187.2500m);
         bar.Volume.Should().Be(4_360_000);
+        bars.Should().OnlyContain(b => b.PriceBasis == provider.DeclaredDailyPriceBasis,
+            "source resolution relies on the declared daily basis before any request is sent");
     }
 
     [Fact]

@@ -1,10 +1,10 @@
+using Meridian.Tests.TestHelpers;
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Meridian.Core.Exceptions;
 using Meridian.Infrastructure.Adapters.NasdaqDataLink;
 using Meridian.Infrastructure.Adapters.TwelveData;
-using Moq;
-using Moq.Protected;
 using Xunit;
 
 namespace Meridian.Tests.Backfill;
@@ -25,9 +25,9 @@ public sealed class TwelveDataNasdaqProviderContractTests
     public async Task TwelveData_ParsesValidResponse_ReturnsCorrectBars()
     {
         var httpClient = CreateMockHttpClient(TwelveDataResponses.ValidAaplResponse);
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var bars = await provider.GetDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 4));
 
         bars.Should().HaveCount(3);
         bars.Should().AllSatisfy(bar =>
@@ -45,7 +45,7 @@ public sealed class TwelveDataNasdaqProviderContractTests
     public async Task TwelveData_StatusNotOk_ReturnsEmptyList()
     {
         var httpClient = CreateMockHttpClient(TwelveDataResponses.ErrorStatusResponse);
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
 
@@ -56,7 +56,7 @@ public sealed class TwelveDataNasdaqProviderContractTests
     public async Task TwelveData_EmptyValues_ReturnsEmptyList()
     {
         var httpClient = CreateMockHttpClient(TwelveDataResponses.EmptyValuesResponse);
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         var bars = await provider.GetDailyBarsAsync("UNKNOWN", null, null);
 
@@ -64,28 +64,26 @@ public sealed class TwelveDataNasdaqProviderContractTests
     }
 
     [Fact]
-    public async Task TwelveData_InvalidJson_ReturnsEmptyList()
+    public async Task TwelveData_InvalidJson_ThrowsProviderException()
     {
         var httpClient = CreateMockHttpClient("{ not valid json }}}");
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
-        // TwelveData catches JSON exceptions and returns empty, per implementation
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var request = () => provider.GetDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 4));
 
-        bars.Should().BeEmpty();
+        await request.Should().ThrowAsync<DataProviderException>();
     }
 
     [Fact]
-    public async Task TwelveData_SkipsRowsWithInvalidOhlc_WhereHighLessThanLow()
+    public async Task TwelveData_MixedInvalidOhlc_ThrowsInsteadOfReturningPartialBars()
     {
         var httpClient = CreateMockHttpClient(TwelveDataResponses.ResponseWithInvalidOhlcRow);
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var request = () => provider.GetDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 4));
 
-        // Only the valid row should be returned
-        bars.Should().HaveCount(1);
-        bars[0].SessionDate.Should().Be(new DateOnly(2024, 1, 2));
+        await request.Should().ThrowAsync<DataProviderException>(
+            "a malformed row cannot be omitted while the valid remainder is reported as complete history");
     }
 
     #endregion
@@ -98,7 +96,7 @@ public sealed class TwelveDataNasdaqProviderContractTests
     public async Task TwelveData_WithEmptySymbol_ThrowsArgumentException(string symbol)
     {
         var httpClient = CreateMockHttpClient(TwelveDataResponses.ValidAaplResponse);
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         await Assert.ThrowsAsync<ArgumentException>(() => provider.GetDailyBarsAsync(symbol, null, null));
     }
@@ -108,7 +106,7 @@ public sealed class TwelveDataNasdaqProviderContractTests
     {
         // Without an API key the provider logs a warning and returns empty rather than throwing.
         var httpClient = CreateMockHttpClient(TwelveDataResponses.ValidAaplResponse);
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: null, httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: null, httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
 
@@ -123,9 +121,9 @@ public sealed class TwelveDataNasdaqProviderContractTests
     public async Task TwelveData_BarsAreSortedByDateAscending()
     {
         var httpClient = CreateMockHttpClient(TwelveDataResponses.UnsortedResponse);
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var bars = await provider.GetDailyBarsAsync("AAPL", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 4));
 
         bars.Should().BeInAscendingOrder(b => b.SessionDate,
             "provider must return bars ordered oldest-first regardless of API response order");
@@ -135,7 +133,7 @@ public sealed class TwelveDataNasdaqProviderContractTests
     public async Task TwelveData_RespectsDateRange_ExcludesOutOfRangeBars()
     {
         var httpClient = CreateMockHttpClient(TwelveDataResponses.ValidAaplResponse);
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient, rateLimiterRegistry: TwelveDataTestBudget.Create());
         var from = new DateOnly(2024, 1, 3);
         var to = new DateOnly(2024, 1, 3);
 
@@ -152,7 +150,7 @@ public sealed class TwelveDataNasdaqProviderContractTests
     [Fact]
     public void TwelveData_HasCorrectMetadata()
     {
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key");
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         provider.Name.Should().Be("twelvedata");
         provider.DisplayName.Should().Contain("Twelve Data");
@@ -164,7 +162,7 @@ public sealed class TwelveDataNasdaqProviderContractTests
     [Fact]
     public async Task TwelveData_IsAvailableAsync_ReturnsFalseWithoutApiKey()
     {
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: null);
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: null, rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         var available = await provider.IsAvailableAsync();
 
@@ -174,7 +172,7 @@ public sealed class TwelveDataNasdaqProviderContractTests
     [Fact]
     public async Task TwelveData_IsAvailableAsync_ReturnsTrueWithApiKey()
     {
-        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key");
+        using var provider = new TwelveDataHistoricalDataProvider(apiKey: "test-key", rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         var available = await provider.IsAvailableAsync();
 
@@ -261,14 +259,14 @@ public sealed class TwelveDataNasdaqProviderContractTests
     }
 
     [Fact]
-    public async Task NasdaqDataLink_NullDataset_ReturnsEmptyList()
+    public async Task NasdaqDataLink_NullDataset_ThrowsInsteadOfReportingEmptyHistory()
     {
         var httpClient = CreateMockHttpClient(NasdaqDataLinkResponses.NullDataResponse);
         using var provider = new NasdaqDataLinkHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
 
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var fetch = () => provider.GetDailyBarsAsync("AAPL", null, null);
 
-        bars.Should().BeEmpty();
+        await fetch.Should().ThrowAsync<DataProviderException>();
     }
 
     [Fact]
@@ -302,16 +300,13 @@ public sealed class TwelveDataNasdaqProviderContractTests
     {
         // Capture the URL that was requested to verify symbol normalization.
         string? capturedUrl = null;
-        var handler = new Mock<HttpMessageHandler>();
-        handler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .Callback<HttpRequestMessage, CancellationToken>((req, _) => capturedUrl = req.RequestUri?.ToString())
-            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            capturedUrl = req.RequestUri?.ToString();
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
 
-        using var httpClient = new HttpClient(handler.Object);
+        using var httpClient = new HttpClient(handler);
         using var provider = new NasdaqDataLinkHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
 
         // BRK.B should be normalized to BRK_B for Nasdaq Data Link
@@ -388,18 +383,12 @@ public sealed class TwelveDataNasdaqProviderContractTests
         string responseContent,
         HttpStatusCode statusCode = HttpStatusCode.OK)
     {
-        var handler = new Mock<HttpMessageHandler>();
-        handler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(() => new HttpResponseMessage(statusCode)
-            {
-                Content = new StringContent(responseContent, Encoding.UTF8, "application/json")
-            });
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(statusCode)
+        {
+            Content = new StringContent(responseContent, Encoding.UTF8, "application/json")
+        });
 
-        return new HttpClient(handler.Object);
+        return new HttpClient(handler);
     }
 }
 
@@ -446,7 +435,7 @@ public static class TwelveDataResponses
     /// <summary>Two rows: one valid and one where high &lt; low (invalid OHLC).</summary>
     public const string ResponseWithInvalidOhlcRow = """
         {
-            "meta": { "symbol": "AAPL", "interval": "1day" },
+            "meta": { "symbol": "AAPL", "interval": "1day", "currency": "USD" },
             "status": "ok",
             "values": [
                 { "datetime": "2024-01-02", "open": "185.5", "high": "186.2", "low": "184.1", "close": "185.8", "volume": "45000000" },
@@ -496,6 +485,7 @@ public static class NasdaqDataLinkResponses
             "dataset": {
                 "dataset_code": "SPY",
                 "database_code": "WIKI",
+                "frequency": "daily",
                 "column_names": ["Date","Open","High","Low","Close","Volume","Ex-Dividend","Split Ratio","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
                 "data": [
                     ["2024-01-02", 472.5, 474.2, 470.1, 473.8, 85000000, 1.85, 1.0, 470.7, 472.4, 468.3, 472.0, 85000000],
@@ -511,6 +501,7 @@ public static class NasdaqDataLinkResponses
             "dataset": {
                 "dataset_code": "AAPL",
                 "database_code": "WIKI",
+                "frequency": "daily",
                 "column_names": ["Date","Open","High","Low","Close","Volume","Ex-Dividend","Split Ratio","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
                 "data": [
                     ["2024-06-10", 400.0, 410.0, 398.0, 405.0, 120000000, 0.0, 4.0, 100.0, 102.5, 99.5, 101.25, 480000000]

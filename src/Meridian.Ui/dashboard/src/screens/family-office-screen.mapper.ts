@@ -82,11 +82,18 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     displayName: overview.displayName,
     baseCurrency: overview.baseCurrency,
     asOfDate: overview.asOfDate,
+    ownershipGraph: overview.ownershipGraph,
+    publicAssets: overview.publicAssets,
+    warnings: overview.readiness.blockers,
+    ownershipSource: { graph: overview.ownershipGraph, publicAssets: overview.publicAssets, privateAssets: overview.privateAssets },
+    capitalLifecycle: { commitments: overview.capitalCommitments, activities: overview.recentCapitalActivity, asOfDate: overview.asOfDate },
+    sourceWarnings: overview.readiness.blockers,
     entities: hasRoot(entities, overview.familyOfficeId)
       ? entities
       : [buildSyntheticRoot(overview, entities, privateAssets), ...entities],
     assetClassExposures: buildAssetClassExposures(overview),
     privateAssets,
+    consolidatedNetWorth: { amount: overview.balanceSheet.netWorth, currency: overview.balanceSheet.baseCurrency },
     commitments: overview.capitalCommitments.map<FamilyOfficeCommitmentSummary>((commitment) => ({
       commitmentId: commitment.commitmentId,
       entityId: commitment.entityId,

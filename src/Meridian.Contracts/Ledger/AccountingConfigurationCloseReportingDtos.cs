@@ -28,7 +28,8 @@ public sealed record ExternalGlMappingProfileDto(
     DateTimeOffset UpdatedAtUtc,
     IReadOnlyList<DimensionMappingProfileDto> DimensionMappings,
     IReadOnlyDictionary<string, string>? AccountMappings = null,
-    AccountingCertificationStateDto CertificationState = AccountingCertificationStateDto.Draft)
+    AccountingCertificationStateDto CertificationState = AccountingCertificationStateDto.Draft,
+    ExternalGlDestination? CertifiedPostingDestination = null)
 {
     public IReadOnlyDictionary<string, string> AccountMappings { get; init; } =
         AccountMappings ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -99,6 +100,10 @@ public sealed record ExternalGlExportPackageDto(
     string? CompanyId = null,
     string? ReconciliationSnapshotHash = null)
 {
+    /// <summary>Content version of the exact mapping reviewed for this legacy export package.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MappingContentHash { get; init; }
+
     public IReadOnlyList<AccountingConfigurationValidationIssueDto> ValidationIssues { get; init; } =
         ValidationIssues ?? [];
 
@@ -854,12 +859,14 @@ public sealed record AccountingReportPackageRequestDto(
     Guid? CloseWorkflowId = null,
     string? CapitalAccountId = null,
     string? InvestorId = null,
-    decimal BeginningCapital = 0m,
-    decimal Contributions = 0m,
-    decimal Distributions = 0m,
-    decimal RealizedGainLoss = 0m,
-    decimal Nav = 0m,
-    string Currency = "USD",
+    // Financial inputs carry no defaults: an omitted or null amount or currency is missing, not
+    // 0 or USD. BuildPackageAsync rejects a request that leaves any of them out.
+    decimal? BeginningCapital = null,
+    decimal? Contributions = null,
+    decimal? Distributions = null,
+    decimal? RealizedGainLoss = null,
+    decimal? Nav = null,
+    string? Currency = null,
     string? RestatementReasonCode = null,
     string? PriorPackageId = null,
     IReadOnlyList<string>? EvidenceLinks = null,
@@ -1124,7 +1131,9 @@ public interface ICapitalAccountWorkbenchService
         string? capitalAccountId = null,
         string? investorId = null,
         string? currency = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        string? tenantId = null,
+        string? companyId = null);
 }
 
 /// <summary>

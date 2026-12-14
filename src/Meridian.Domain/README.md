@@ -6,10 +6,31 @@ module_id: SRC-DOMAIN
 path: src/Meridian.Domain
 status: active
 owner_lane: Data Confidence and Validation
-last_reviewed: 2026-07-25
+last_reviewed: 2026-11-20
 ---
 
 # src/Meridian.Domain
+
+`OptionDataCollector` keys contracts by exact strike, native option symbol and complete declared
+terms, so sub-cent strikes, different roots, multipliers and exercise styles cannot overwrite one
+another. Chain cache reads require the retained requested strike range; a narrow collection cannot
+answer a wider or unbounded read. Original source observations, receipt evidence and optional
+missing values remain attached to collected payloads and published events.
+For the same declared source/feed, source timestamps (including native nanoseconds) order the
+latest quote cache. Later receipt of an older or conflicting equal-time quote does not replace it;
+the original event is still published. Different feeds are not treated as time-comparable.
+When the BBO and its source time are unchanged, newer or newly established source-dated underlying,
+trade or open-interest evidence may replace the whole observation only when comparable evidence does not
+regress or conflict. Untimed Greeks keep their unknown source time; receipt alone never orders a
+refresh. Confirmed-empty acquisition removes only its unchanged, matching-range chain cache entry.
+
+`CanonicalStatementRow` retains optional `RelatedTransactionId`, `SecurityId`, `ReceiptAllocations`,
+`ObligationKey` and `ProjectedCashFlowId` alongside the original row identity. These fields carry
+source reversal/allocation evidence through canonical import and integrity checks; they do not
+authorize a payment or journal. Each new field omits null from JSON, preserving existing retained
+canonical-row/checkpoint hashes when metadata was absent. Missing historical links remain unknown,
+and consumers must not reconstruct them from a mutable normalized sidecar. See
+[book receipt operations](../../docs/operators/book-receipt-queue.md).
 
 Statement requests and canonical imports retain optional executed mapping fingerprints. Null is omitted from JSON to preserve legacy checkpoint hashes; absent evidence is unknown, never agreement with a current mapping catalog.
 Converting a broker import request into a statement run retains that same executed mapping proof
@@ -58,6 +79,14 @@ Use this module for domain behavior that should remain stable across providers, 
   execution venues without discarding trade-ID or venue provenance from emitted events.
   `SequenceSessionDate` scopes a provider-reset stream to its market session date; adapters own the
   timezone conversion rather than letting the collector mistake UTC midnight for a session boundary.
+- `MarketDepthCollector` marks a symbol's book stale on any depth integrity failure and rejects
+  later updates until `ResetSymbolStream`. It raises `IntegrityDetected` for the first failure and
+  for every update rejected while stale, so a recovery policy can re-request depth; a throwing
+  handler is swallowed so ingestion continues. Recent-trade limits of zero or less return empty.
+- When a trade arrives without an aggressor side, `TradeDataCollector` infers it only from a quote
+  sent by the same provider (`IQuoteStateStore.TryGetFromSource`) and stamped at or before the
+  trade, within the 250 ms freshness window; otherwise the side stays Unknown. `QuoteCollector`
+  keeps each symbol's latest quote together with the provider that sent it.
 
 ## Diagrams
 

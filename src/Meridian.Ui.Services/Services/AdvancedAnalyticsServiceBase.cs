@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Api.Quality;
 
 namespace Meridian.Ui.Services;
 
@@ -18,8 +20,11 @@ public class AdvancedAnalyticsServiceBase
         GapAnalysisOptions options,
         CancellationToken ct = default)
     {
-        var response = await ApiClientService.Instance.PostWithResponseAsync<GapAnalysisResponse>(
-            "/api/analytics/gaps", options, ct);
+        var route = UiApiRoutes.AnalyticsGaps;
+        if (!string.IsNullOrWhiteSpace(options.Symbol))
+            route = UiApiRoutes.WithQuery(route, $"symbol={Uri.EscapeDataString(options.Symbol.Trim())}");
+
+        var response = await ApiClientService.Instance.GetWithResponseAsync<AnalyticsGapsResponse>(route, ct);
 
         if (response.Success && response.Data != null)
         {
@@ -27,10 +32,12 @@ public class AdvancedAnalyticsServiceBase
             {
                 Success = true,
                 AnalysisTime = response.Data.AnalysisTime,
+                MonitoringAvailable = response.Data.MonitoringAvailable,
+                Message = response.Data.Message,
                 TotalGaps = response.Data.TotalGaps,
                 TotalGapDuration = response.Data.TotalGapDuration,
-                Gaps = response.Data.Gaps?.ToList() ?? new List<AnalyticsDataGap>(),
-                SymbolSummaries = response.Data.SymbolSummaries?.ToList() ?? new List<SymbolGapSummary>()
+                Gaps = response.Data.Gaps?.ToList() ?? new List<AnalyticsGapRow>(),
+                SymbolSummaries = response.Data.SymbolSummaries?.ToList() ?? new List<AnalyticsGapSymbolSummary>()
             };
         }
 
@@ -45,8 +52,11 @@ public class AdvancedAnalyticsServiceBase
         GapRepairOptions options,
         CancellationToken ct = default)
     {
-        var response = await ApiClientService.Instance.PostWithResponseAsync<GapRepairResponse>(
-            "/api/analytics/gaps/repair", options, ct);
+        // The repair runs a real backfill synchronously, so it uses the long-running backfill client
+        // rather than the ordinary API client and its short service timeout.
+        var apiClient = ApiClientService.Instance;
+        var response = await apiClient.PostWithResponseAsync<GapRepairResponse>(
+            "/api/analytics/gaps/repair", options, ct, apiClient.GetBackfillClient());
 
         if (response.Success && response.Data != null)
         {

@@ -3,7 +3,7 @@ using Meridian.Application.Subscriptions.Services;
 using Meridian.Contracts.Domain;
 using Meridian.Core.Subscriptions.Models;
 using Meridian.Infrastructure.Adapters.Core;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SymbolSearch;
 
@@ -14,9 +14,10 @@ public sealed class SymbolSearchCancellationTests
     {
         using var cts = new CancellationTokenSource();
         var provider = Provider();
-        provider.Setup(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns((string _, int _, CancellationToken ct) =>
+        provider.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var ct = callInfo.ArgAt<CancellationToken>(2);
                 cts.Cancel();
                 return Task.FromCanceled<IReadOnlyList<SymbolSearchResult>>(ct);
             });
@@ -31,8 +32,8 @@ public sealed class SymbolSearchCancellationTests
         using var cts = new CancellationTokenSource();
         var provider = Provider();
         var calls = 0;
-        provider.Setup(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns(() =>
+        provider.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
             {
                 if (++calls == 1)
                     cts.Cancel();
@@ -50,8 +51,8 @@ public sealed class SymbolSearchCancellationTests
     public async Task Search_CancelledRequestDoesNotReturnCachedResponse()
     {
         var provider = Provider();
-        provider.Setup(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+        provider.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([]);
         using var service = Service(provider);
         await service.SearchAsync(new("AAPL"));
         using var cts = new CancellationTokenSource();
@@ -65,9 +66,10 @@ public sealed class SymbolSearchCancellationTests
     {
         using var cts = new CancellationTokenSource();
         var provider = Provider();
-        provider.Setup(p => p.GetDetailsAsync(It.IsAny<SymbolId>(), It.IsAny<CancellationToken>()))
-            .Returns((SymbolId _, CancellationToken ct) =>
+        provider.GetDetailsAsync(Arg.Any<SymbolId>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var ct = callInfo.ArgAt<CancellationToken>(1);
                 cts.Cancel();
                 return Task.FromCanceled<SymbolDetails?>(ct);
             });
@@ -81,8 +83,9 @@ public sealed class SymbolSearchCancellationTests
     {
         using var cts = new CancellationTokenSource();
         var provider = Provider();
-        provider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) =>
+        provider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(callInfo =>
         {
+            var ct = callInfo.ArgAt<CancellationToken>(0);
             cts.Cancel();
             return Task.FromCanceled<bool>(ct);
         });
@@ -91,15 +94,15 @@ public sealed class SymbolSearchCancellationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.GetProvidersAsync(cts.Token));
     }
 
-    private static Mock<ISymbolSearchProvider> Provider()
+    private static ISymbolSearchProvider Provider()
     {
-        var provider = new Mock<ISymbolSearchProvider>();
-        provider.SetupGet(p => p.Name).Returns("test");
-        provider.SetupGet(p => p.Priority).Returns(1);
-        provider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var provider = Substitute.For<ISymbolSearchProvider>();
+        provider.Name.Returns("test");
+        provider.Priority.Returns(1);
+        provider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
         return provider;
     }
 
-    private static SymbolSearchService Service(Mock<ISymbolSearchProvider> provider)
-        => new([provider.Object], null, new MetadataEnrichmentService());
+    private static SymbolSearchService Service(ISymbolSearchProvider provider)
+        => new([provider], null, new MetadataEnrichmentService());
 }

@@ -19,6 +19,7 @@ public partial class RetentionAssurancePage : Page
     private readonly WpfServices.RetentionAssuranceService _retentionService;
     private readonly WpfServices.LoggingService _loggingService;
     private readonly RetentionAssuranceViewModel _viewModel;
+    private readonly MarketDataLifecycleWorkspace _hostLifecycle;
     private readonly ObservableCollection<LegalHoldItem> _legalHolds = new();
     private readonly ObservableCollection<AuditReportItem> _auditReports = new();
 
@@ -32,15 +33,33 @@ public partial class RetentionAssurancePage : Page
         _viewModel.CleanupCompleted += (_, _) => LoadAuditReports();
         DataContext = _viewModel;
 
+        // The host lifecycle card binds to the shared workspace, which reads the same
+        // /api/storage/lifecycle endpoints as the browser's Market-data retention safety panel.
+        _hostLifecycle = new MarketDataLifecycleWorkspace(new MarketDataLifecycleClient());
+        HostLifecycleCard.DataContext = _hostLifecycle;
+
         LegalHoldsList.ItemsSource = _legalHolds;
         AuditReportsList.ItemsSource = _auditReports;
     }
 
-    private void OnPageLoaded(object sender, RoutedEventArgs e)
+    private const string HostHoldPrefix = "host:";
+    private const string LocalHoldPrefix = "local:";
+
+    private async void OnPageLoaded(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(OnPageLoadedCoreAsync, nameof(OnPageLoaded)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task OnPageLoadedCoreAsync()
     {
         LoadConfiguration();
-        LoadLegalHolds();
         LoadAuditReports();
+        await RefreshLegalHoldsAsync();
+        await _hostLifecycle.RefreshAsync();
+    }
+
+    private async System.Threading.Tasks.Task RefreshLegalHoldsAsync()
+    {
+        await _retentionService.RefreshHostHoldsAsync();
+        LoadLegalHolds();
     }
 
     private void LoadConfiguration()
@@ -52,19 +71,39 @@ public partial class RetentionAssurancePage : Page
     {
         _legalHolds.Clear();
 
-        var holds = _retentionService.LegalHolds;
-        foreach (var hold in holds.Where(h => h.IsActive))
+        var host = _retentionService.HostHolds;
+        foreach (var hold in host.ActiveHolds)
         {
             _legalHolds.Add(new LegalHoldItem
             {
-                Id = hold.Id,
-                Name = hold.Name,
-                Reason = hold.Reason,
+                Id = HostHoldPrefix + hold.HoldId,
+                Name = hold.Reason,
+                Reason = $"Host hold · placed by {hold.PlacedBy} · {hold.DescribeScope()}",
+                SymbolsText = hold.Symbols.Count > 0 ? string.Join(", ", hold.Symbols) : "All symbols",
+                CreatedText = FormatTimestamp(hold.PlacedAtUtc.UtcDateTime)
+            });
+        }
+
+        // Holds created before holds moved to the host. They still protect local cleanup, but
+        // the host retention sweep never saw them.
+        foreach (var hold in _retentionService.LegalHolds.Where(h => h.IsActive))
+        {
+            _legalHolds.Add(new LegalHoldItem
+            {
+                Id = LocalHoldPrefix + hold.Id,
+                Name = $"{hold.Name} (this desktop only)",
+                Reason = "Not seen by the host retention sweep. Place it again here to protect the data on the host, then release this copy.",
                 SymbolsText = string.Join(", ", hold.Symbols),
                 CreatedText = FormatTimestamp(hold.CreatedAt)
             });
         }
 
+        HostHoldStatusText.Text = host.State switch
+        {
+            HostHoldRegisterState.Available => $"Host register revision {host.Register?.Revision} · {host.ActiveHolds.Count} active host hold(s).",
+            HostHoldRegisterState.NotOffered => "The host does not offer preservation holds or could not be reached. New holds cannot be placed until it does.",
+            _ => host.BlocksAllCleanup ?? "The host's holds could not be read."
+        };
         NoHoldsPanel.Visibility = _legalHolds.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -88,6 +127,9 @@ public partial class RetentionAssurancePage : Page
     }
 
     private async void CreateHold_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => CreateHold_ClickCoreAsync(sender, e), nameof(CreateHold_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task CreateHold_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         var name = HoldNameBox.Text?.Trim();
         var reason = HoldReasonBox.Text?.Trim();
@@ -111,6 +153,11 @@ public partial class RetentionAssurancePage : Page
             HoldSymbolsBox.Text = "";
             LoadLegalHolds();
         }
+        catch (InvalidOperationException ex)
+        {
+            MessageBox.Show($"The hold was not placed. {ex.Message}", "Hold not placed", MessageBoxButton.OK, MessageBoxImage.Warning);
+            await RefreshLegalHoldsAsync();
+        }
         catch (Exception ex)
         {
             _loggingService.LogError("Failed to create legal hold", ex);
@@ -119,27 +166,64 @@ public partial class RetentionAssurancePage : Page
     }
 
     private async void ReleaseHold_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => ReleaseHold_ClickCoreAsync(sender, e), nameof(ReleaseHold_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task ReleaseHold_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button && button.Tag is string holdId)
+        if (sender is not Button { Tag: string tag })
+            return;
+
+        if (tag.StartsWith(LocalHoldPrefix, StringComparison.Ordinal))
         {
-            var confirm = MessageBox.Show(
-                "Release this legal hold? Protected symbols will become eligible for cleanup.",
+            var confirmLocal = MessageBox.Show(
+                "Release this desktop-only hold? Protected symbols become eligible for cleanup on this desktop.",
                 "Confirm Release",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
-
-            if (confirm == MessageBoxResult.Yes)
+            if (confirmLocal == MessageBoxResult.Yes)
             {
-                try
-                {
-                    await _retentionService.ReleaseLegalHoldAsync(holdId);
-                    LoadLegalHolds();
-                }
-                catch (Exception ex)
-                {
-                    _loggingService.LogError("Failed to release legal hold", ex);
-                }
+                await _retentionService.ReleaseLegalHoldAsync(tag[LocalHoldPrefix.Length..]);
+                LoadLegalHolds();
             }
+
+            return;
+        }
+
+        var holdId = tag.StartsWith(HostHoldPrefix, StringComparison.Ordinal) ? tag[HostHoldPrefix.Length..] : tag;
+        var releaseReason = HoldReasonBox.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(releaseReason))
+        {
+            MessageBox.Show(
+                "Type the reason for releasing this hold in the Reason box, then click Release. The host keeps the reason with the released record.",
+                "Release reason needed",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            HoldReasonBox.Focus();
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            $"Release this host hold with the reason \"{releaseReason}\"? Data it covers becomes subject to the host's other retention checks.",
+            "Confirm Release",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            await _retentionService.ReleaseHostHoldAsync(holdId, releaseReason);
+            HoldReasonBox.Text = "";
+            LoadLegalHolds();
+        }
+        catch (InvalidOperationException ex)
+        {
+            MessageBox.Show($"The hold was not released. {ex.Message}", "Hold not released", MessageBoxButton.OK, MessageBoxImage.Warning);
+            await RefreshLegalHoldsAsync();
+        }
+        catch (Exception ex)
+        {
+            _loggingService.LogError("Failed to release legal hold", ex);
         }
     }
 

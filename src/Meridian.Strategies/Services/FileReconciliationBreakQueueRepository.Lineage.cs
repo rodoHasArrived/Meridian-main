@@ -10,7 +10,7 @@ public interface IReconciliationBreakObservationRepository
     Task ObserveCompletedRunAsync(ReconciliationCompletedRunObservation run, CancellationToken ct = default);
 }
 
-public sealed partial class FileReconciliationBreakQueueRepository : IReconciliationBreakObservationRepository
+public partial class ReconciliationBreakQueueRepository : IReconciliationBreakObservationRepository
 {
     private const string ObservationReceipt = "SourceRunObserved";
 
@@ -18,7 +18,14 @@ public sealed partial class FileReconciliationBreakQueueRepository : IReconcilia
     /// Atomically retains a successful, complete source comparison with its receipt. A cleared
     /// source observation never disposes of casework or removes a close blocker.
     /// </summary>
-    public async Task ObserveCompletedRunAsync(ReconciliationCompletedRunObservation run, CancellationToken ct = default)
+    public Task ObserveCompletedRunAsync(ReconciliationCompletedRunObservation run, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(async () =>
+        {
+            await ObserveCompletedRunOnceAsync(run, ct).ConfigureAwait(false);
+            return true;
+        }, ct);
+
+    private async Task ObserveCompletedRunOnceAsync(ReconciliationCompletedRunObservation run, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(run.Scope);
@@ -99,7 +106,7 @@ public sealed partial class FileReconciliationBreakQueueRepository : IReconcilia
                     || !Same(item.FundAccountId, scope.FundAccountId)
                     || item.LedgerBookId != scope.LedgerBookId
                     || !Same(item.AccountingPeriodId, scope.AccountingPeriodId)
-                    || !Same(item.SourceImportId, run.RunId))
+                    || (!Same(item.SourceImportId, run.RunId) && !IsStableThreeWayObservation(item, scope, observation)))
                     throw new InvalidOperationException("Source observation does not own the exact retained case scope and run.");
                 EnsureCloseScopeMutationAllowed(item, "retain source comparison");
                 var lineageId = ResolveLineageId(identityScopeId, legacyScopes, observation.SourceSubjectId, existing);
@@ -129,7 +136,8 @@ public sealed partial class FileReconciliationBreakQueueRepository : IReconcilia
                         previous is null || recurrence ? run.ObservedAt : previous.OccurrenceFirstObservedAt,
                         run.ObservedAt, run.RunId)
                     { IdentityScopeId = scope.LineageSourceIdentity is null ? null : identityScopeId };
-                    await RetainObservationAsync(item, StampComputedFields(item with { Lineage = lineage }, run.ObservedAt), run, ct).ConfigureAwait(false);
+                    var observed = CarryForwardFromActivePredecessor(item with { Lineage = lineage }, history);
+                    await RetainObservationAsync(item, StampComputedFields(observed, run.ObservedAt), run, ct).ConfigureAwait(false);
                     foreach (var prior in history.Where(prior => prior.BreakId != item.BreakId && prior.Lineage!.ClearedAt is null))
                     {
                         var refreshed = prior with
@@ -147,11 +155,20 @@ public sealed partial class FileReconciliationBreakQueueRepository : IReconcilia
                         await RetainObservationAsync(prior, StampComputedFields(refreshed with { Version = prior.Version }, run.ObservedAt), run, ct).ConfigureAwait(false);
                     }
                 }
-                foreach (var item in existing.Where(item => item.Lineage!.ClearedAt is null && item.Lineage.ComparisonScopeId == scopeId && !observedIds.Contains(item.Lineage.LineageId)))
+                var clearing = existing.Where(item => item.Lineage!.ClearedAt is null
+                    && item.Lineage.ComparisonScopeId == scopeId && !observedIds.Contains(item.Lineage.LineageId)).ToArray();
+                var regroupings = ResolveRegroupings(canonicalRun, latest, scopeId, clearing);
+                foreach (var item in clearing)
                 {
                     var next = item with
                     {
-                        Lineage = item.Lineage! with { ObservationState = "Cleared", ClearedAt = run.ObservedAt, ClearedByRunId = run.RunId },
+                        Lineage = item.Lineage! with
+                        {
+                            ObservationState = "Cleared",
+                            ClearedAt = run.ObservedAt,
+                            ClearedByRunId = run.RunId,
+                            Regrouping = regroupings.GetValueOrDefault(item.Lineage.LineageId)
+                        },
                         Version = item.Version + 1
                     };
                     await RetainObservationAsync(item, next, run, ct).ConfigureAwait(false);
@@ -172,6 +189,50 @@ public sealed partial class FileReconciliationBreakQueueRepository : IReconcilia
             }
         }
         finally { _gate.Release(); }
+    }
+
+    private Dictionary<string, ReconciliationSourceRegrouping> ResolveRegroupings(ReconciliationCompletedRunObservation run,
+        ReconciliationBreakQueueAuditEvent? latest, string scopeId, ReconciliationBreakQueueItem[] clearing)
+    {
+        var result = new Dictionary<string, ReconciliationSourceRegrouping>(StringComparer.Ordinal);
+        if (run.ConfirmedMatchGroups is not { Count: > 0 } groups || latest?.BreakId != scopeId || latest.AfterPayload is not { } payload)
+            return result;
+        var prior = JsonSerializer.Deserialize<ReconciliationCompletedRunObservation>(payload, _jsonOptions);
+        if (prior is not { Succeeded: true, CompletePopulation: true } || !HasVerifiedSourceReceipt(latest, prior)
+            || !ScopeParts(prior.Scope, prior.Scope.SourceSystem).SequenceEqual(ScopeParts(run.Scope, run.Scope.SourceSystem)))
+            return result;
+
+        var clearingById = clearing.ToDictionary(static item => item.BreakId, StringComparer.Ordinal);
+        var eligible = prior.Breaks.Where(item => clearingById.ContainsKey(item.BreakId))
+            .ToLookup(item => StatementBusinessSubject(item.SourceSubjectId), StringComparer.Ordinal);
+        var stillObserved = run.Breaks.Select(static item => item.SourceSubjectId).ToHashSet(StringComparer.Ordinal);
+        var sharedSubjects = groups.SelectMany(static group => group.SourceSubjects).GroupBy(static member => member.SourceSubjectId)
+            .Where(static subjects => subjects.Count() > 1).Select(static subjects => subjects.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            var sourceCount = group.SourceSubjects.Count;
+            var ledgerCount = group.Evidence.Match.LedgerAllocations.Count;
+            if (group.Evidence.RunId != run.RunId || group.Evidence.Match.Tier is not ("Exact" or "Tolerance")
+                || !Sha256Digest.IsWellFormed(group.Evidence.MatchArtifactSha256)
+                || !(sourceCount == 1 && ledgerCount > 1 || sourceCount > 1 && ledgerCount == 1)
+                || group.SourceSubjects.Any(member => stillObserved.Contains(member.SourceSubjectId) || sharedSubjects.Contains(member.SourceSubjectId)))
+                continue;
+            var predecessors = group.SourceSubjects.Select(member => eligible[member.SourceSubjectId].Take(2).ToArray()
+                is [var predecessor] ? predecessor : null).ToArray();
+            if (predecessors.Any(static item => item is null)
+                || predecessors.Select(item => item!.BreakId).Distinct(StringComparer.Ordinal).Count() != sourceCount)
+                continue;
+            var priorBreakIds = predecessors.Select(item => item!.BreakId).Order(StringComparer.Ordinal).ToArray();
+            var lineageIds = priorBreakIds.Select(id => clearingById[id].Lineage!.LineageId).ToArray();
+            if (lineageIds.Distinct(StringComparer.Ordinal).Count() != sourceCount)
+                continue;
+            var classification = new ReconciliationSourceRegrouping(sourceCount == 1
+                ? ReconciliationSourceRegroupingKind.Split : ReconciliationSourceRegroupingKind.Merged,
+                prior.RunId, priorBreakIds, group);
+            foreach (var lineageId in lineageIds)
+                result.Add(lineageId, classification);
+        }
+        return result;
     }
 
     private static string[] ScopeParts(ReconciliationRunObservationScope scope, string source)
@@ -277,6 +338,14 @@ public sealed partial class FileReconciliationBreakQueueRepository : IReconcilia
             == JsonSerializer.Serialize(compatibleRequest, _jsonOptions);
     }
 
+    // Statement breaks belong to one import. A three-way case belongs to a stable comparison
+    // subject across runs; each completed observation independently retains its exact run receipt.
+    // This exception never permits a different source, account/book/period or subject to claim it.
+    private static bool IsStableThreeWayObservation(ReconciliationBreakQueueItem item,
+        ReconciliationRunObservationScope scope, ReconciliationBreakObservation observation)
+        => item.SourceType == "three-way" && item.SourceSystem == "three-way" && scope.SourceSystem == "three-way"
+           && string.Equals(item.SourceReference, observation.SourceSubjectId, StringComparison.Ordinal);
+
     private bool HasVerifiedSourceReceipt(ReconciliationBreakQueueAuditEvent receipt, ReconciliationCompletedRunObservation run)
     {
         if (run.Scope is null)
@@ -318,9 +387,42 @@ public sealed partial class FileReconciliationBreakQueueRepository : IReconcilia
         await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
             Guid.NewGuid().ToString("N"), after.BreakId, "SourceBreakObserved", before.Status, after.Status,
             before.LifecycleState, after.LifecycleState, run.ObservedAt, after.AssignedTo, after.ReviewedBy, after.ResolvedBy,
-            after.Lineage!.ObservationState, BeforePayload: JsonSerializer.Serialize(before, _jsonOptions),
+            after.Lineage!.Regrouping is { } regrouping
+                ? $"{regrouping.Kind} by completed match group {regrouping.Group.MatchGroupId}."
+                : after.Lineage.ObservationState, BeforePayload: JsonSerializer.Serialize(before, _jsonOptions),
             AfterPayload: JsonSerializer.Serialize(after, _jsonOptions), CorrelationId: run.RunId,
             Source: after.SourceType), ct).ConfigureAwait(false);
+    }
+
+    // reconciliation-004: a difference that persists into the next run opens that run's own case, and the
+    // owner, team and root cause recorded on the still-open prior case used to be lost. The new case now
+    // inherits whichever of them it lacks and links to the prior case (whose comments stay there). The
+    // prior case is not superseded here: Supersede is a material action that needs a human operator, so
+    // it stays open, marked Aging, for an operator to supersede by the case it points to.
+    internal const string PredecessorLinkScheme = "reconciliation-break://";
+
+    private static ReconciliationBreakQueueItem CarryForwardFromActivePredecessor(
+        ReconciliationBreakQueueItem item,
+        IReadOnlyList<ReconciliationBreakQueueItem> history)
+    {
+        var predecessor = history.FirstOrDefault(prior => prior.BreakId != item.BreakId
+            && prior.Lineage!.ClearedAt is null
+            && prior.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview);
+        if (predecessor is null)
+            return item;
+
+        var link = PredecessorLinkScheme + predecessor.BreakId;
+        var evidence = (item.EvidenceLinks ?? []).Contains(link, StringComparer.Ordinal)
+            ? item.EvidenceLinks!
+            : [.. item.EvidenceLinks ?? [], link];
+        return item with
+        {
+            AssignedTo = string.IsNullOrWhiteSpace(item.AssignedTo) ? predecessor.AssignedTo : item.AssignedTo,
+            Team = string.IsNullOrWhiteSpace(item.Team) ? predecessor.Team : item.Team,
+            RootCauseCode = string.IsNullOrWhiteSpace(item.RootCauseCode) ? predecessor.RootCauseCode : item.RootCauseCode,
+            EvidenceLinks = evidence,
+            EvidenceCount = evidence.Count
+        };
     }
 
     private static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);

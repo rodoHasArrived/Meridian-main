@@ -3,10 +3,14 @@ import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { ProviderRoutingConnection } from "@/types";
 import type {
   ApplyProviderRuntimeCredentialRequest,
+  BrokerReportedAccountState,
   BindProviderRuntimeCredentialRequest,
   CreateOwnedProviderConnectionRequest,
   ProviderCredentialMigrationReceipt,
   ProviderCredentialMigrationRequest,
+  ProviderConnectionCapabilityReport,
+  ProviderInstitutionRelationship,
+  SetProviderConnectionInstitutionRequest,
   ProviderCredentialStoreStatus,
   ProviderRuntimeCredentialApplicationStatus,
   ProviderRuntimeCredentialBinding
@@ -56,4 +60,31 @@ export function getProviderRuntimeCredentialStatus(connectionId: string, provide
 export function applyProviderRuntimeCredential(connectionId: string, request: ApplyProviderRuntimeCredentialRequest, options: ApiRequestOptions = {}) {
   return apiPostJson<ProviderRuntimeCredentialApplicationStatus>(
     connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionRuntimeCredentialApply, connectionId), request, strict(options));
+}
+
+/** Retires a verified migration: rollback ends and the provider-wide record is released; the receipt stays in audit. */
+export function finalizeProviderCredentialMigration(connectionId: string, request: ProviderCredentialMigrationRequest, options: ApiRequestOptions = {}) {
+  return apiPostJson<ProviderCredentialMigrationReceipt>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionCredentialFinalize, connectionId), request, strict(options));
+}
+
+/** Per-capability configuration for every connection the authenticated tenant owns. Read-only. */
+export function getProviderConnectionCapabilities(options: ApiRequestOptions = {}) {
+  return apiGetJson<ProviderConnectionCapabilityReport[]>(UI_API_ROUTES.ProviderRoutingConnectionCapabilities, strict(options));
+}
+
+/** What each linked broker last reported about its account, from retained sync views. Read-only. */
+export function getBrokerReportedAccountStates(options: ApiRequestOptions = {}) {
+  return apiGetJson<BrokerReportedAccountState[]>(UI_API_ROUTES.PortfolioBrokerReportedAccounts, strict(options));
+}
+
+/** The tenant's connections grouped by the institution each one states. Read-only. */
+export function getProviderInstitutionRelationships(options: ApiRequestOptions = {}) {
+  return apiGetJson<ProviderInstitutionRelationship[]>(UI_API_ROUTES.ProviderRoutingInstitutions, strict(options));
+}
+
+/** States, corrects or clears the institution label on one owned connection. Nothing else changes. */
+export function setProviderConnectionInstitution(connectionId: string, request: SetProviderConnectionInstitutionRequest, options: ApiRequestOptions = {}) {
+  return apiPutJson<ProviderRoutingConnection>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionInstitution, connectionId), request, strict(options));
 }

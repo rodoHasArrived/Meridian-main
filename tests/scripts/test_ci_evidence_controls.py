@@ -24,7 +24,7 @@ class EvidenceControlsTests(unittest.TestCase):
     def test_missing_empty_malformed_and_stale_trx_fail_even_when_process_succeeds(self):
         runner = load('run-dotnet-ci-tests')
         for evidence in (None, '<TestRun/>', '<broken', '<TestRun><UnitTestResult outcome="NotExecuted"/></TestRun>'):
-            with self.subTest(evidence=evidence), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(evidence=evidence), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                 output = Path(tmp) / 'required'
                 output.mkdir()
                 (output / 'required-old.trx').write_text('<TestRun><UnitTestResult outcome="Passed"/></TestRun>')
@@ -40,7 +40,7 @@ class EvidenceControlsTests(unittest.TestCase):
 
     def test_trx_counts_and_identity_digest_ignore_run_guids_and_result_order(self):
         evidence = load('test_evidence')
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             file = Path(tmp) / 'slice.trx'
             rows = ['<UnitTestResult testName="first" outcome="Passed"/>', '<UnitTestResult testName="second" outcome="NotExecuted"/>']
             file.write_text('<TestRun>' + ''.join(rows) + '</TestRun>')
@@ -52,7 +52,7 @@ class EvidenceControlsTests(unittest.TestCase):
 
     def test_all_external_actions_including_subpaths_require_sha_and_version(self):
         hygiene = load('check-workflow-hygiene')
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             directory = Path(tmp)
             for ref, expected in [
                 ('org/repo/sub@v4 # v4', False),
@@ -69,6 +69,35 @@ class EvidenceControlsTests(unittest.TestCase):
                     hygiene.check_action_refs(failures)
                 self.assertEqual(not failures, expected, ref)
 
+    def test_one_action_repository_cannot_carry_two_pins(self):
+        hygiene = load('check-workflow-hygiene')
+        first, second = 'a' * 40, 'b' * 40
+        for other, expected in [(first, True), (second, False)]:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+                directory = Path(tmp)
+                (directory / 'ci.yml').write_text(f'steps:\n  - uses: org/repo@{first} # v4\n  - uses: org/other@{second} # v1\n')
+                (directory / 'action.yml').write_text(f'steps:\n  - uses: org/repo/sub@{other} # v4\n')
+                failures = []
+                with patch.object(hygiene, 'WORKFLOW_DIR', directory), patch.object(hygiene, 'LOCAL_ACTION_DIR', directory), \
+                        patch.object(hygiene, 'REPO_ROOT', directory):
+                    hygiene.check_action_pins_agree(failures)
+                self.assertEqual(not failures, expected, failures)
+
+    def test_every_job_except_a_reusable_caller_needs_a_timeout(self):
+        hygiene = load('check-workflow-hygiene')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            directory = Path(tmp)
+            (directory / 'ci.yml').write_text(
+                'on:\n  push:\njobs:\n'
+                '  bounded:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: "true"\n'
+                '  caller:\n    uses: ./.github/workflows/other.yml\n'
+                '  unbounded:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          timeout-minutes: 5\n')
+            failures = []
+            with patch.object(hygiene, 'WORKFLOW_DIR', directory), patch.object(hygiene, 'REPO_ROOT', directory):
+                hygiene.check_jobs_declare_timeouts(failures)
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("'unbounded'", failures[0])
+
     def test_untracked_or_expired_quarantine_is_rejected(self):
         runner = load('run-script-tests')
         name = 'test_ci_evidence_controls'
@@ -79,7 +108,7 @@ class EvidenceControlsTests(unittest.TestCase):
             'tracking': 'docs/engineering/ci-cd-optimization.md#script-test-quarantine',
         }
         for bad in ('reason only', {'reason': 'no owner'}, dict(valid, reviewBy='2000-01-01')):
-            with tempfile.TemporaryDirectory() as tmp:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                 file = Path(tmp) / 'quarantine.json'
                 file.write_text(json.dumps({'quarantined_modules': {name: bad}}))
                 with self.assertRaises(ValueError):
@@ -87,7 +116,7 @@ class EvidenceControlsTests(unittest.TestCase):
 
     def test_empty_quarantine_keeps_every_discovered_test(self):
         runner = load('run-script-tests')
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             file = Path(tmp) / 'quarantine.json'
             file.write_text(json.dumps({'quarantined_modules': {}}))
             quarantined = runner.load_quarantine(file)

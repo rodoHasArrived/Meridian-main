@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -96,8 +96,8 @@ public sealed class ArchiveMaintenanceEndpointsTests : IDisposable
         var service = new ScheduledArchiveMaintenanceService(
             NullLogger<ScheduledArchiveMaintenanceService>.Instance,
             manager,
-            Mock.Of<IFileMaintenanceService>(),
-            Mock.Of<ITierMigrationService>(),
+            Substitute.For<IFileMaintenanceService>(),
+            Substitute.For<ITierMigrationService>(),
             new StorageOptions { RootPath = _dataRoot });
         await using var app = await CreateAppAsync(manager, service);
         var client = app.GetTestClient();
@@ -156,8 +156,8 @@ public sealed class ArchiveMaintenanceEndpointsTests : IDisposable
         service ??= new ScheduledArchiveMaintenanceService(
             NullLogger<ScheduledArchiveMaintenanceService>.Instance,
             manager,
-            Mock.Of<IFileMaintenanceService>(),
-            Mock.Of<ITierMigrationService>(),
+            Substitute.For<IFileMaintenanceService>(),
+            Substitute.For<ITierMigrationService>(),
             new StorageOptions { RootPath = _dataRoot });
         builder.Services.AddSingleton(service);
 

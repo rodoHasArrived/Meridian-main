@@ -2,7 +2,7 @@
 
 **Owner:** Accounting and Ledger
 **Scope:** Event-backed accounting postings, durable journal writes, and audit evidence
-**Last updated:** 2026-07-28
+**Last updated:** 2026-12-07
 
 ## Purpose
 
@@ -65,6 +65,13 @@ and is not an alias for a posted journal.
   reversal, rebook, or restatement records and preserve the original source event and evidence chain.
 - Material posting commands require `HumanOperator` action origin. Reviewed automation may prepare
   draft support, but storage rejects material commands that claim assistant or automation origin.
+  One narrow exception exists: an `AuthorizedSystem` command carrying a typed automated posting grant
+  (`V_ledger_069__automated_posting_grants.sql`) may post synthetic-source execution fills,
+  commissions and fees (`execution.trade-fill`, `execution.trade-commission`,
+  `execution.trade-fee`) as `Originating` entries with `NotRequired` approval, only within the
+  grant's book, period, accounting policy and financial account, and only as account-scoped
+  USD lines at FX 1. Anything outside that scope is refused, and a human-origin command cannot claim
+  a grant (`AccountingPostingCommandValidator`). This exception does not cover real-provenance data.
 - Posting commands require a durable idempotency key. Canonical `AssetAccounting.*` commands require
   complete typed retained evidence identity, content hash, source reference, accepted reviewer,
   review time, effective date, evidence version, retention metadata, and subject scope; operator
@@ -85,6 +92,105 @@ and is not an alias for a posted journal.
 - Ledger projections are rebuildable views over durable journal facts. They may consume report-pack
   outputs, approval metadata, and evidence references, but they do not redefine posting policy or
   survive as authority when they disagree with the immutable journal.
+
+## Multi-Book Accounting and Cross-Basis Reconciliation
+
+One reporting entity may keep several ledger books over the same economic activity — for example a
+`Primary` book and a `Gaap`, `Cash`, `Tax` or `Statutory` book on the same fund-structure node. The
+basis is not a report filter: each book has its own accounting basis, functional currency, current
+accounting-policy id and version, periods, close status and postings.
+
+- **Book scope.** A journal belongs to a book only through a period that book owns. Storage rejects
+  a journal whose basis, policy id/version or functional currency differs from its retained book.
+- **Book identity is frozen once the book holds a journal.** `PostgresLedgerJournalStore.SaveLedgerBookAsync`
+  applies `LedgerBookIdentityRules` inside its save transaction. A book must declare a fund profile,
+  fund-structure node, functional currency, supported basis and policy id/version
+  (`ledger-book.identity-incomplete`; nothing is inferred). Once the book holds a retained journal, its
+  basis, functional currency, fund profile and fund-structure node (and kind) cannot change
+  (`ledger-book.identity-frozen`); a different representation is a separate book. Before the first
+  posting the identity may still be corrected. Display name and description are presentation only.
+- **Book identity history is append-only.** Every creation, pre-posting identity correction and policy
+  revision appends a row to `ledger_book_identity_revisions` (migration `V_ledger_091`, update/delete
+  refused by trigger) with the prior policy id/version and the journal count at that moment. Books that
+  existed before the migration start at a `LegacyBaseline` revision; earlier changes were never retained
+  and are not reconstructed. The history is served read-only at
+  `GET /api/ledger/books/{ledgerBookId}/identity-revisions`. Revisions record what and when, not who:
+  there is no governed book-revision command yet, and whether a policy revision needs an effective date
+  or approval record is an open policy decision.
+- **Policy revisions are forward-only.** Revising a book's policy version applies to later postings;
+  each retained journal keeps the policy id and version it was posted under, and nothing is restated.
+- **Shared economic event, separate postings.** One economic event may be posted once per book. The
+  book is the posting aggregate, so source-event and idempotency collisions are book-scoped: a replay
+  in one book has no second effect and does not suppress the other book's posting. Trade-fill
+  accounting stamps a book-scoped source event, so the execution fill is the identity both books share.
+- **Book-scoped source-event uniqueness is audited, not yet enforced.** Storage enforces source-event
+  uniqueness per posting aggregate (`ux_journal_entries_aggregate_source_event`). Governed paths use the
+  book as the aggregate; direct lending uses the loan, and today posts to one configured book. So one
+  book can hold two originating postings of the same source event under different aggregates — a
+  PostgreSQL fixture demonstrates it. Before any `(ledger_book_id, source_event_id)` index is added,
+  run the read-only audit (`ILedgerSourceEventDuplicateAudit`,
+  `GET /api/ledger/books/{ledgerBookId}/source-event-duplicates`) per book, or this query against a
+  **copy** of the database, and review every group:
+
+  ```sql
+  select p.ledger_book_id, je.source_event_id, count(*) as journals,
+         count(distinct je.aggregate_id) as aggregates,
+         count(*) filter (where je.posting_kind = 'Originating') as originating,
+         array_agg(je.journal_entry_id order by je.journal_entry_id) as journal_entry_ids
+  from ledger.journal_entries je
+  join ledger.accounting_periods p on p.period_id = je.period_id
+  where je.source_event_id is not null and p.ledger_book_id is not null
+  group by p.ledger_book_id, je.source_event_id
+  having count(*) > 1
+  order by originating desc, journals desc;
+  ```
+
+  Groups classify as `OneOriginatingWithFollowUps` (an index would need to exempt adjustments and
+  closing entries), `MultipleOriginatingAcrossAggregates` (what a book-scoped index would refuse),
+  `MultipleOriginatingOneAggregate` (should be impossible; investigate) or `NoOriginating`. The index
+  is deferred until direct lending posts to more than one book.
+- **Period isolation.** Periods are per book. Closing or reopening one book's period does not lock,
+  version or otherwise change another book's period.
+- **Cross-basis reconciliation.** `LedgerBasisReconciliation` and `LedgerBasisReconciliationService` (both in
+  `Meridian.Storage.Ledger`, served at `GET /api/ledger/books/{ledgerBookId}/basis-reconciliation?comparisonBookId=&asOf=`)
+  compare two books of one entity at a cutoff. They are read-only and require the same fund profile,
+  fund-structure node and functional currency; books of different entities are a consolidation
+  question and different currencies would need a translation policy, so both return `Incompatible`
+  instead of a number. Per account, the difference is attributed to economic events — resolved from the
+  posting's fill, then source event, then fund event — as `Measurement` (both books posted the event to
+  the account at different amounts), `Classification` (both posted the event, to different accounts) or
+  `RecognitionOrTiming` (only one book has posted it by the cutoff; the ledger cannot tell timing from
+  permanent non-recognition, so neither is assumed). Postings without an economic-event identity stay
+  an explicit unexplained residual. The books are never forced to agree. Each result records the
+  policy versions the included postings were made under and a deterministic content hash.
+- **Economic-event coverage across books.** `LedgerEconomicEventCoverage` and
+  `LedgerEconomicEventCoverageService` (in `Meridian.Storage.Ledger`, served at
+  `GET /api/ledger/economic-event-coverage?fundProfileId=&fundStructureNodeId=&asOf=&requiredBookId=…`)
+  list every economic event posted in any book of one reporting entity at a cutoff, with each
+  book-specific posting's journal, source event, posting kind and the policy id/version it was made
+  under. Event identity is resolved exactly as the basis reconciliation resolves it; postings with no
+  event identity are counted per book as unattributed. The caller may declare the books that must
+  have posted each event (`requiredBookId`, repeatable). With no declaration every event is
+  `NotEvaluated`, because a basis may legitimately never recognize an event; with one, an event that
+  any required book has not posted by the cutoff is `Incomplete`, so a posting set that committed in
+  one book and failed in another stays visible instead of passing. Coverage compares which books
+  posted, never amounts, so books in different functional currencies are covered without
+  translation. Only an *effective* posting counts (methodology `ledger-economic-event-coverage-v2`):
+  a reversal (a journal tagged `reversal.of`/`reversalOfJournalEntryId` naming a journal in the same
+  book's population) and the posting it fully reversed by the cutoff leave no effect, so a book whose
+  postings for an event were all reversed is listed in `ReversedBookIds` and is missing when
+  required; a later rebook or adjustment for the event restores coverage. The reversal is grouped
+  with its original's event even when stamped with its own source event, and each posting carries
+  `ReversalOfJournalEntryId`/`ReversedByJournalEntryId` so the chain stays visible. A reversal of a
+  journal outside the population is unattributed; two reversals of one journal are a source defect.
+  Period-close `ClosingEntry` postings finalize one book's own period, so they are counted
+  per book and never reported as an event another book missed. Dedicated consolidation books on the
+  node (`consolidation-v1`…`v4`) are left out and named in `ExcludedConsolidationBookIds`; the endpoint
+  authorizes every book of the entity before reading and refuses the whole entity if any is
+  inaccessible. Required books outside the entity are refused, a population that changes between the
+  bracketed reads is `Unavailable`, and each result carries a deterministic content hash. The ledger
+  does not retain which books an event requires; that declaration remains the caller's (for example,
+  the targets of an `AccountingBasisProjectionSetService` request), and no output is blocked on it yet.
 
 ## Instrument-to-Journal Boundary
 
@@ -199,6 +305,55 @@ retained conversion evidence before it can enter this spine; clients must not in
 | Private-capital fund-event projection | `src/Meridian.Ledger/PrivateCapitalFundEventLedgerProjector.cs` |
 | Operations Continuity candidate gate | `src/Meridian.FinancialOperations/OperationsContinuity/OperationsContinuityWorkflowService.cs` |
 | Shared instrument-to-journal proof | `src/Meridian.Ui.Shared/Services/FinancialRecordExplorerReadService.cs` |
+
+## Accounting policy and rule selection
+
+Posting services resolve an accounting policy through `IAccountingPolicyService.ResolvePolicyAsync`
+and choose a rule from its rule pack through `AccountingPolicyRuleSelector`
+(`src/Meridian.FinancialOperations/Ledger/AccountingPolicyRuleSelector.cs`). Both are deterministic
+and fail closed:
+
+- **Policy precedence:** basis, pinned id and version, effective window and every scoped dimension
+  must apply; then the most specific scope wins, then a default policy, then the latest
+  effective-from date. Policies equal on all three are **ambiguous**: resolution throws
+  `InvalidOperationException` and selects nothing. Policy-id spelling and retention order never break
+  a tie.
+- **Policy versions:** resubmitting identical content is idempotent. Replacing a retained version's
+  content remains possible by design: the authority lease serializes it against in-flight postings,
+  and retained automated-posting grants detect the divergence. Making retained versions immutable is
+  an open governance decision.
+- **Rule precedence inside a pack:** an explicit rule id (never substituted, and it must agree with
+  any requested treatment and source event type), then treatment plus source event type, then
+  treatment, then source event type. More than one rule at the deciding step is ambiguous. A
+  single-rule pack's only rule is reported as the `SinglePackDefault` catch-all, and the journal draft
+  carries an `ACCOUNTING_POLICY_RULE_DEFAULTED` info issue. Automatic posting never accepts the
+  catch-all: it needs one exact, evidence-requiring, auto-posting rule for the source event type.
+- **Inspection:** `ExplainResolutionAsync` returns the decision trace from the same evaluation:
+  every candidate, marked selected, tied, out-ranked or excluded, with reasons.
+  `GET /api/ledger/accounting-policies` and `GET /api/ledger/accounting-policies/resolution` and the
+  `explain_accounting_policy_resolution` MCP tool expose it read-only, with ledger read permission.
+  They need a `fundProfileId` and omit policies scoped to other funds. Inspection confers no posting
+  authority.
+- **Version comparison:** `AccountingPolicyVersionComparer`
+  (`src/Meridian.FinancialOperations/Ledger/AccountingPolicyVersionComparer.cs`) compares two retained
+  policy versions before a reviewer relies on the candidate. It reports policy field changes (basis,
+  scope, effective window, rule-pack version), added, removed and modified rules, whether each change
+  relaxes or tightens the approval, evidence and automatic-posting controls, and, for every source
+  event type either pack names (plus any requested), the rule `AccountingPolicyRuleSelector` would
+  select under each version and whether `RequireAutomaticPostingRule` would grant automatic posting.
+  Findings carry stable codes: `candidate-routing-ambiguous`, `candidate-duplicate-applicability`,
+  `routing-newly-unresolved` and `effective-window-tie` are critical (the candidate would refuse or
+  cannot deterministically route); `automatic-posting-granted`, `governance-relaxed`,
+  `rule-changed-without-new-version` (journal lineage records the rule version), `routes-to-catch-all`,
+  `candidate-backdated`, `effective-window-overlap` and `effective-window-gap` need review.
+  `GET /api/ledger/accounting-policies/comparison` and the `compare_accounting_policy_versions` MCP
+  tool expose it with ledger read permission; a version scoped to another fund is reported as not
+  found. The comparison activates nothing and never re-evaluates posted journals, which keep the
+  policy and rule versions they recorded.
+
+Not covered yet: the Postgres automated-posting grant store still applies its own exact-match rule
+check (the storage layer cannot reference `FinancialOperations`). The in-memory policy registry is
+not persisted.
 
 ## Validation
 

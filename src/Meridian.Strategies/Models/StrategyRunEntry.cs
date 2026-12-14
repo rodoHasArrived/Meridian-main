@@ -5,6 +5,7 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Artifacts;
 
 namespace Meridian.Strategies.Models;
 
@@ -99,6 +100,14 @@ public sealed record StrategyRunEntry(
     ExecutionRealismDescriptor? ExecutionRealism = null,
     Guid? FundAccountId = null)
 {
+    public string? StrategyArtifactId { get; init; }
+
+    public StrategyRunEntry WithStrategyArtifact(string artifactId)
+    {
+        var bound = this with { StrategyArtifactId = artifactId };
+        return bound with { InputHashSha256 = ComputeArtifactBoundInputHash(bound) };
+    }
+
     public IReadOnlyList<string> OperatorAcceptanceCriteria { get; init; } =
         OperatorAcceptanceCriteria ?? [];
 
@@ -122,6 +131,13 @@ public sealed record StrategyRunEntry(
 
     public IReadOnlyList<OperationArtifactReference> RetainedArtifacts { get; init; } =
         RetainedArtifacts ?? [];
+
+    /// <summary>Receipt retained when the result engine did not supply its own provider evidence.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProviderProvenanceReceipt? RetainedProviderProvenance { get; init; }
+
+    [JsonIgnore]
+    public ProviderProvenanceReceipt? ProviderProvenance => RetainedProviderProvenance ?? Metrics?.ProviderProvenance;
 
     /// <summary>
     /// Terminal output payloads and summaries produced by the run. Unlike <see cref="ParameterSet"/>,
@@ -158,7 +174,31 @@ public sealed record StrategyRunEntry(
     /// </summary>
     [JsonIgnore]
     public int RetainedFillCount =>
-        Math.Max(Metrics?.Fills?.Count ?? 0, GetRetainedCount(RetainedFillCountMetadataKey));
+        Math.Max(Metrics?.Fills?.Count ?? 0, GetRetainedCount(RetainedFillCountMetadataKey) ?? 0);
+
+    /// <summary>Known fill population, including measured zero, or null without fill evidence.</summary>
+    [JsonIgnore]
+    public int? ObservedFillCount
+    {
+        get
+        {
+            if (HasSummaryOnlyResult)
+                return null;
+
+            var rows = Metrics?.Fills?.Count;
+            var count = GetRetainedCount(RetainedFillCountMetadataKey);
+            if (OutputMetadata.TryGetValue("retainedDetail", out var detail) && detail == "summary")
+                return rows > count ? null : count;
+            if (!OutputMetadata.ContainsKey(RetainedFillCountMetadataKey))
+                return rows;
+
+            return rows.HasValue && rows != count ? null : count;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasSummaryOnlyResult =>
+        string.Equals(Metrics?.EngineMetadata?.ResultKind, BacktestResultKinds.SummaryOnly, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The number of journal entries the run's ledger actually posted, surviving the same retention
@@ -166,13 +206,13 @@ public sealed record StrategyRunEntry(
     /// </summary>
     [JsonIgnore]
     public int RetainedJournalEntryCount =>
-        Math.Max(Metrics?.Ledger?.JournalEntryCount ?? 0, GetRetainedCount(RetainedJournalEntryCountMetadataKey));
+        Math.Max(Metrics?.Ledger?.JournalEntryCount ?? 0, GetRetainedCount(RetainedJournalEntryCountMetadataKey) ?? 0);
 
-    private int GetRetainedCount(string key) =>
+    private int? GetRetainedCount(string key) =>
         OutputMetadata.TryGetValue(key, out var text) &&
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
             ? count
-            : 0;
+            : null;
 
     /// <summary>Creates a new run entry with a generated run ID and current timestamp.</summary>
     public static StrategyRunEntry Start(string strategyId, string strategyName, RunType runType)
@@ -357,6 +397,10 @@ public sealed record StrategyRunEntry(
         {
             EndedAt = now,
             Metrics = metrics,
+            RetainedProviderProvenance = RunType == RunType.Backtest && metrics is { ProviderProvenance: null }
+                ? ResearchProviderProvenance.Create(metrics.Request,
+                    ResearchProviderProvenance.StartFromElapsed(now, metrics.ElapsedTime), now)
+                : null,
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             LifecycleFacts = [],
             LifecycleEventAtUtc = now,
@@ -742,6 +786,19 @@ public sealed record StrategyRunEntry(
         AppendCanonical(builder, "meridian.strategy-run-input.v5");
         AppendCanonical(builder, ComputeRealismBoundInputHash(entry));
         AppendCanonical(builder, entry.FundAccountId?.ToString("D"));
+        return Sha256Digest.ComputeUtf8(builder.ToString());
+    }
+
+    public static string ComputeArtifactBoundInputHash(StrategyRunEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (!StrategyArtifact.IsValidId(entry.StrategyArtifactId))
+            throw new ArgumentException("The run references an invalid strategy artifact ID.", nameof(entry));
+
+        var builder = new StringBuilder();
+        AppendCanonical(builder, "meridian.strategy-run-input.v6");
+        AppendCanonical(builder, ComputeAccountBoundInputHash(entry));
+        AppendCanonical(builder, entry.StrategyArtifactId);
         return Sha256Digest.ComputeUtf8(builder.ToString());
     }
 

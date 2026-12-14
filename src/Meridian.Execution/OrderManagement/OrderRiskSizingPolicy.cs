@@ -20,30 +20,12 @@ internal static class OrderRiskSizingPolicy
 
     internal static decimal ResolveContractMultiplier(OrderRequest request)
     {
-        const decimal defaultOptionMultiplier = 100m;
-
-        static decimal FromContract(OptionContractIdentity? contract)
-        {
-            if (contract is null)
-            {
-                return 1m;
-            }
-
-            return decimal.TryParse(
-                contract.Multiplier,
-                NumberStyles.Number,
-                CultureInfo.InvariantCulture,
-                out var parsed) && parsed > 0m
-                ? parsed
-                : defaultOptionMultiplier;
-        }
-
-        var multiplier = FromContract(request.OptionContract);
+        var multiplier = OptionContractSizing.ResolveMultiplier(request.OptionContract);
         if (request.Legs is { Count: > 0 } legs)
         {
             foreach (var leg in legs)
             {
-                multiplier = Math.Max(multiplier, FromContract(leg.OptionContract));
+                multiplier = Math.Max(multiplier, OptionContractSizing.ResolveMultiplier(leg.OptionContract));
             }
         }
 
@@ -125,7 +107,7 @@ internal static class OrderRiskSizingPolicy
     /// Reconstructs the order the gateway would hold after <paramref name="modification"/>,
     /// so the pre-trade rules evaluate the proposed order rather than the original.
     /// </summary>
-    private static OrderRequest BuildAmendedRequest(OrderState state, OrderModification modification) => new()
+    internal static OrderRequest BuildAmendedRequest(OrderState state, OrderModification modification) => new()
     {
         Symbol = state.Symbol,
         Side = state.Side,
@@ -136,10 +118,13 @@ internal static class OrderRiskSizingPolicy
         ClientOrderId = state.OrderId,
         StrategyId = state.StrategyId,
         FundAccountId = state.FundAccountId,
+        SessionIntent = state.SessionIntent,
         Metadata = BuildAmendedSizingMetadata(state, modification),
         // Without the derivative identity the rules re-value the amended order as shares,
         // repeating the 1x mistake the multiplier above exists to prevent.
         OptionContract = state.OptionContract,
+        // The routed intent is unchanged by an amendment; without it a closing buy reads as opening.
+        PositionIntent = state.PositionIntent,
         Legs = state.Legs
     };
 

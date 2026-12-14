@@ -56,6 +56,11 @@ export interface ProviderCredentialMigrationReceipt {
   rolledBack: boolean;
   rolledBackBy?: string | null;
   rolledBackAt?: string | null;
+  /** A separate provider-wide OAuth token moved under the scope with the record and moves back on rollback. */
+  oAuthTokenTransferred?: boolean;
+  /** Set once the verified migration was finalized: rollback ends and the provider-wide record is released. */
+  finalizedBy?: string | null;
+  finalizedAt?: string | null;
 }
 
 export interface ProviderRuntimeCredentialBinding {
@@ -90,4 +95,188 @@ export interface ProviderRuntimeCredentialApplicationStatus {
   boundAt: string | null;
   appliedAt: string | null;
   detail: string;
+}
+
+/** How a connection comes to offer a capability, as the router decides it. */
+export type ProviderCapabilitySupport =
+  | "NotSupported"
+  | "DeclaredByAdapter"
+  | "AssumedFromConnectionType"
+  | "NotRequestedByTemplate"
+  | "RefusedByConnectionMode";
+
+/** Where a capability stands on a connection in Meridian's configuration. */
+export type ProviderCapabilityConfigurationState =
+  | "Configured"
+  | "NotBound"
+  | "BlockedByConnectionMode"
+  | "NeedsAccountScopedBinding"
+  | "NotProductionReady"
+  | "ConnectionDisabled"
+  | "BoundButNotSupported";
+
+export interface ProviderConnectionCapabilityRow {
+  capability: string;
+  support: ProviderCapabilitySupport;
+  state: ProviderCapabilityConfigurationState;
+  reason: string;
+  isAccountCapability: boolean;
+  /** True when using the capability sends an instruction to the institution. */
+  sendsInstructions: boolean;
+  enabledBindingCount: number;
+  accountScopedBindingCount: number;
+  safetyMode: string;
+  requiresExplicitBinding: boolean;
+  requiresProductionReady: boolean;
+  policyIsDefault: boolean;
+}
+
+export interface ProviderConnectionCertificationSummary {
+  status: string;
+  lastRunAt: string | null;
+  expiresAt: string | null;
+  expired: boolean;
+}
+
+/**
+ * What one owned connection is configured to do. Configuration only: it is not evidence of what the
+ * institution permits on the account and says nothing about whether the connection is reachable.
+ */
+export interface ProviderConnectionCapabilityReport {
+  connectionId: string;
+  displayName: string;
+  providerFamilyId: string;
+  connectionType: string;
+  connectionMode: string;
+  enabled: boolean;
+  productionReady: boolean;
+  externalAccountId: string | null;
+  /** Null when no certification was retained. */
+  certification: ProviderConnectionCertificationSummary | null;
+  capabilities: ProviderConnectionCapabilityRow[];
+  notes: string[];
+}
+
+/** What the routing policy decides about one backup a binding lists. The decision is the router's own. */
+export type ProviderInstitutionBackupOutcome =
+  | "Eligible"
+  | "FailoverNotAllowedByMode"
+  | "ExcludedByPolicyConnectionList"
+  | "ExcludedByPolicyFamilyList"
+  | "PrimaryInstitutionNotStated"
+  | "BackupInstitutionNotStated"
+  | "DifferentInstitution"
+  | "DifferentExternalAccount"
+  | "DifferentEnvironment"
+  | "DifferentOwner"
+  | "PrimaryDisabled"
+  | "PrimaryDoesNotOfferCapability"
+  | "BackupDisabled"
+  | "BackupDoesNotOfferCapability"
+  | "BackupNotProductionReady";
+
+export interface ProviderInstitutionConnection {
+  connectionId: string;
+  displayName: string;
+  providerFamilyId: string;
+  connectionType: string;
+  connectionMode: string;
+  enabled: boolean;
+  productionReady: boolean;
+  externalAccountId: string | null;
+  credentialEnvironment: string | null;
+  /** The label as stated on this connection; null when none is stated. */
+  statedInstitution: string | null;
+}
+
+/** One external account at the institution in one environment, and the connections that reach it. */
+export interface ProviderInstitutionAccount {
+  externalAccountId: string;
+  credentialEnvironment: string | null;
+  connectionIds: string[];
+}
+
+export interface ProviderInstitutionCapabilitySource {
+  connectionId: string;
+  externalAccountId: string | null;
+  support: ProviderCapabilitySupport;
+  state: ProviderCapabilityConfigurationState;
+}
+
+export interface ProviderInstitutionCapability {
+  capability: string;
+  isAccountCapability: boolean;
+  /** True when using the capability sends an instruction to the institution. */
+  sendsInstructions: boolean;
+  sources: ProviderInstitutionCapabilitySource[];
+}
+
+export interface ProviderInstitutionBackup {
+  bindingId: string;
+  capability: string;
+  primaryConnectionId: string;
+  backupConnectionId: string;
+  safetyMode: string;
+  outcome: ProviderInstitutionBackupOutcome;
+  /** True only when the backup could be selected for an unhealthy primary. */
+  wouldBeUsed: boolean;
+  reason: string;
+}
+
+/**
+ * The connections the tenant holds with one institution. An institution is only the label stated on
+ * each connection; nothing is inferred. Configuration only: it is not evidence of what the
+ * institution permits, holds or owes.
+ */
+export interface ProviderInstitutionRelationship {
+  /** Null for the group of connections that state no institution. */
+  institutionKey: string | null;
+  institutionLabel: string;
+  institutionStated: boolean;
+  labelVariants: string[];
+  connections: ProviderInstitutionConnection[];
+  externalAccounts: ProviderInstitutionAccount[];
+  capabilities: ProviderInstitutionCapability[];
+  backups: ProviderInstitutionBackup[];
+  retiredConnectionCount: number;
+  observations: string[];
+  notes: string[];
+}
+
+export interface SetProviderConnectionInstitutionRequest {
+  /** Null or blank clears the label. */
+  institutionId: string | null;
+}
+
+/**
+ * A broker's own statement about one linked account. A null member was not reported, which is never
+ * the same as "no", "none" or zero. Nothing here is Meridian's configuration or authorization.
+ */
+export interface BrokerReportedAccountState {
+  fundAccountId: string;
+  providerId: string;
+  externalAccountId: string;
+  connectionId: string | null;
+  syncedAt: string;
+  /** Null when the last sync retained no account evidence from the broker. */
+  reportedAt: string | null;
+  status: string | null;
+  marginRegime: string | null;
+  tradingBlocked: boolean | null;
+  accountBlocked: boolean | null;
+  transfersBlocked: boolean | null;
+  shortingEnabled: boolean | null;
+  optionsApprovedLevel: number | null;
+  optionsTradingLevel: number | null;
+  restrictions: string[];
+  currency: string | null;
+  cash: number | null;
+  equity: number | null;
+  buyingPower: number | null;
+  /** What is borrowed, read from the broker's loan or debit cash figure. Not buying power. */
+  marginDebit: number | null;
+  maintenanceMargin: number | null;
+  excessLiquidity: number | null;
+  isComplete: boolean;
+  completenessIssues: string[];
 }

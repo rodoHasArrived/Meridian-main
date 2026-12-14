@@ -12,11 +12,11 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task DisposalHistory_CertifiesRetainedReplacementRecipientAndOriginalCapacity()
     {
-        foreach (var scenario in new[]
+        await IndependentLedgerScenarios.RunAsync(new[]
                  {
                      "valid", "lower-boundary", "upper-boundary", "closed-recipient", "same-lot-id",
                      "security", "recipient", "book", "before-window", "after-window", "scope", "self", "quantity"
-                 })
+                 }, async scenario =>
         {
             await using var database = await LedgerPostgresTestDatabase.CreateAsync();
             var (command, lots, _) = await PrepareProceedsDisposalAsync(database, precisePrice: false, washSale: true,
@@ -90,6 +90,6 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 result.EvidenceState.Should().Be("MissingEvidence", scenario);
                 result.Disposals.Should().BeEmpty();
             }
-        }
+        });
     }
 }

@@ -1,0 +1,271 @@
+# Local Development Tools
+
+These `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
+suites without Docker, knowing which of those suites your change needs, running just the tests that
+name what you changed, finding an existing synthetic fixture, reproducing a pinned financial defect,
+keeping several tasks apart in linked worktrees, and reclaiming build output on any platform. All
+are plain Python in the existing tooling; nothing new to install.
+
+| Job | Command | Side effects |
+| --- | --- | --- |
+| Isolated test PostgreSQL | `python build/python/cli/buildctl.py dev-db up` | Creates and starts a cluster under `artifacts/dev-db/<name>/` only |
+| Export it for tests | `eval "$(python build/python/cli/buildctl.py dev-db env)"` (PowerShell: `... dev-db env --shell pwsh \| Invoke-Expression`) | Prints one command; sets nothing itself |
+| Check connection targets | `python build/python/cli/buildctl.py dev-db check` | Read-only |
+| Gated tests for a change | `python build/python/cli/buildctl.py gated-tests --base origin/main` | Read-only (runs `docker info` unless `--no-docker-probe`) |
+| Tests that name your change | `python build/python/cli/buildctl.py first-ring --from-git --explain [--run]` | Read-only; `--run` runs `buildctl test` per project |
+| Find a fixture | `python build/python/cli/buildctl.py fixtures accrual 30/360` | Read-only |
+| Reproduce a pinned defect | `python build/python/cli/buildctl.py defects SCH-DEF-007 [--run]` | Read-only; `--run` runs `buildctl test` |
+| See all task worktrees | `python build/python/cli/buildctl.py worktrees [--sizes]` | Read-only; never rewrites another worktree's index |
+| Start a task in its own worktree | `python build/python/cli/buildctl.py worktrees add ledger-fix` | Creates `claude/ledger-fix` and a worktree beside the checkout; current checkout untouched |
+| Reclaim build output | `python build/python/cli/buildctl.py clean [--execute]` | Preview by default; `--execute` deletes regenerable output only |
+
+Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
+`make defects Q=...`, `make gated-tests BASE=origin/main`, `make first-ring [BASE=origin/main] [RUN=1]`,
+`make worktrees [SIZES=1]`, `make worktree-add TOPIC=... [PREFIX=codex]`, `make clean-generated [EXECUTE=1]`.
+
+## Isolated PostgreSQL without Docker (`dev-db`)
+
+The PostgreSQL-backed suites (Security Master, ledger, direct lending, reporting and others) read a
+suite-specific variable such as `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`, then the shared
+test-only `MERIDIAN_TEST_POSTGRES_CONNECTION_STRING` (`PostgresTestServer.ResolveExternalConnectionString`),
+and otherwise start a Testcontainers container. Without Docker, or when the registry rate-limits
+image pulls, they skip or fail. `dev-db` gives them a native cluster instead:
+
+```bash
+python build/python/cli/buildctl.py dev-db up        # ~1 s once the binaries exist; safe to rerun
+eval "$(python build/python/cli/buildctl.py dev-db env)"
+python build/python/cli/buildctl.py test --project tests/Meridian.DirectLending.Tests/Meridian.DirectLending.Tests.csproj --filter "FullyQualifiedName~Postgres"
+python build/python/cli/buildctl.py dev-db down      # keeps data; `reset --yes` deletes it
+```
+
+Prerequisite: PostgreSQL 16+ server binaries (`initdb`, `pg_ctl`, `pg_isready`, `createdb`). They are
+found on `PATH`, in `--pg-bin`/`MERIDIAN_PG_BIN`, or in the usual install locations
+(`/usr/lib/postgresql/*/bin`, `C:\Program Files\PostgreSQL\*\bin`, Homebrew). When they are missing,
+`up` exits 3 with install guidance and creates nothing.
+
+Isolation rules the command enforces:
+
+- Each instance lives in `artifacts/dev-db/<name>/` (git-ignored) with an ownership marker,
+  `meridian-dev-db.json`. `down`, `reset` and `env` refuse directories without that marker, symbolic
+  links, and names outside `[a-z0-9-]`.
+- The server listens on `127.0.0.1` only, on a port derived from the checkout path and instance name
+  (55400–55999), so two worktrees do not collide. `--port` overrides it; `up` refuses a port that
+  another process already holds instead of attaching to a server it did not create.
+- Authentication is SCRAM with a random password in a `0600` file. `up` and `status` print it
+  redacted; only `env` prints it, because you asked for the command that exports it.
+- `env` exports only `MERIDIAN_TEST_POSTGRES_CONNECTION_STRING`. It never sets host variables such
+  as `MERIDIAN_LEDGER_CONNECTION_STRING`, which the application itself reads.
+- `fsync` is off: this is a disposable test cluster, not a store for anything you need to keep.
+- An interrupted first `up` leaves the marker in state `initializing`; the next `up` stops and tells
+  you to run `reset --yes`. A lock left by a killed `dev-db` process is reclaimed once its PID is gone.
+- When run as root (containers), PostgreSQL is started as the `postgres` account through `runuser`.
+
+`dev-db check` classifies every `MERIDIAN_*CONNECTION_STRING` in the environment (or the strings you
+pass) as loopback, socket or remote, prints them with passwords masked, and exits 2 if any points at
+another machine. Run it before a local test run when you are unsure what your shell exported.
+
+## Tests that name your change (`first-ring`)
+
+`recommend-validation` maps a changed file to every test project that transitively references its
+project. That is the right proof before a push, but for a file in a core library it is a dozen
+projects including the 24,000-test `Meridian.Tests`. While editing you usually want the tests that
+name what you changed first. `first-ring` prints one filtered `buildctl test` command per test
+project, and `--explain` shows why each class is selected:
+
+```text
+$ python build/python/cli/buildctl.py first-ring --changed-file src/Meridian.Ledger/AutomatedJournalApproval.cs --explain
+tests/Meridian.Tests/Meridian.Tests.csproj: 10 class(es), ~145 test(s)
+  python3 build/python/cli/buildctl.py test --project tests/Meridian.Tests/Meridian.Tests.csproj --filter 'FullyQualifiedName~...'
+    Meridian.Tests.Ledger.PeriodCloseProjectorTests  <- AutomatedJournalApproval  [tests/Meridian.Tests/Ledger/PeriodCloseProjectorTests.cs]
+    ...
+```
+
+- A test file is selected when it names a type (or F# module) declared in a changed `src/` file,
+  including fully qualified names, or when the test file itself changed. Names under eight
+  characters are not searched; the output lists them.
+- Types named by more than 60 test files (`--broad-files`) are left to the project-level checks, and
+  a project with more than 40 selected classes (`--max-classes`) runs whole. Neither drops a class
+  silently: both are reported.
+- Types no test names, and shared helpers in non-test projects (`Meridian.TestSupport`) that name a
+  changed type, are listed as warnings: tests that reach the change through them are not in the ring.
+- Runs are grouped by the project that compiles each test file, not by its directory.
+  `Meridian.Tests` removes `@(StorageCoreTestSource)` and `@(ExecutionTestSource)`, so those classes
+  are filtered in `Meridian.Storage.Tests` and `Meridian.Execution.Tests`. Explicitly linked files
+  (`<Compile Include="..\Meridian.Tests\...">`) run in every project that links them. Ownership
+  expressions the scanner cannot evaluate are reported as warnings.
+- Each command uses the same warm `--profile session:checks-...` that `recommend-validation` selects,
+  so the first ring and the project check after it share incremental build outputs. `--fresh` uses
+  isolated outputs instead.
+- `--run` runs each command in turn through `buildctl test` (same locking, profiles and TRX skip
+  summary) and stops at the first failing project. The filter shortens test execution only; the
+  project still compiles in full.
+- `recommend-validation` prints the same commands under "Fast first ring", and agent task packets
+  (`build/scripts/ai/task_context.py`) include them.
+
+A passing first ring is quick feedback, not proof. Run the `recommend-validation` project checks
+before pushing; `Meridian CI / quality-gate` and `integration-gate` remain authoritative.
+
+## Database-gated tests (`gated-tests`)
+
+About a thousand tests use attributes such as `[LedgerDatabaseFact]`, `[SecurityMasterDatabaseFact]`
+and `[FundAccountDatabaseFact]`. Without Docker or a connection string they set `Skip`, so a
+focused `buildctl test` run on a store you changed can exit 0 while the store's own tests never ran.
+`gated-tests` makes that visible:
+
+```text
+$ python build/python/cli/buildctl.py gated-tests --changed-file src/Meridian.Storage/Ledger/PostgresAccountingConfigurationStore.cs
+Environment-gated tests that reference this change:
+  Meridian.Tests.Storage.AccountingConfigurationPostgresStoreTests  [23 x LedgerDatabaseFact; SKIPS here; integration-gate suite meridian-integrations]  ...
+  Meridian.Tests.Storage.LedgerJournalStoreTests  [12 x LedgerDatabaseFact; SKIPS here; integration-gate suite meridian-integrations]  ...
+Run them (51+ test(s); filters select whole classes):
+  against a disposable PostgreSQL container, as integration-gate does:
+    python3 build/python/cli/buildctl.py integration-env run --suite meridian-integrations --filter '...'
+  or after `buildctl dev-db up` and `eval "$(python3 build/python/cli/buildctl.py dev-db env)"`:
+    python3 build/python/cli/buildctl.py test --project tests/Meridian.Tests/Meridian.Tests.csproj --filter '...'
+```
+
+- With no arguments it lists every gating attribute, its gate variables, how many of its tests a
+  hosted lane runs, and whether they would run on this machine now. `--unlaned` lists
+  database/Docker-gated tests that no hosted lane runs: `Meridian CI / quality-gate` sets
+  `MERIDIAN_DISABLE_DOCKER_TESTS=true` and filters `Category!=Integration`, and `integration-gate`
+  runs only the suites in `build/scripts/ci/integration_evidence.py`. Such a test runs only when
+  someone runs it locally with a database.
+- "References the change" is a text match: a gated test file names a type declared in a changed
+  `.cs`/`.fs` file (or a changed `.sql`/`.json` file under `src/`), including by its fully qualified
+  name, or is itself changed. A test that reaches the change only through another type is not listed.
+- `recommend-validation` (and so agent task packets) and `push-readiness` use the same analysis:
+  the first adds a coverage warning and the rehearsal commands, the second reports a `gated-tests`
+  check that is `attention` when the tests would skip on this machine.
+- `buildctl test` now also writes `buildctl-summary.trx` into its run directory, prints passed,
+  failed and skipped counts with the skip reasons grouped, and records them as `testResults` in the
+  `.ai/validation-runs/<run>.json` artifact. A run that skipped database-gated tests says so.
+- Variable names are reported; their values never are.
+
+None of this changes what the hosted gates run. `Meridian CI / integration-gate` stays the
+authoritative run of the PostgreSQL suites.
+
+## Fixture discovery (`fixtures`)
+
+Synthetic fixtures live in `tests/fixtures/*`, per-project `Fixtures/`, `TestData/` and `golden/`
+folders, and dashboard `dev-fixtures`. `fixtures` lists every set, or ranks the sets in which every
+search term appears (path, file names, README first line, `description`/`scenario`/`name` fields,
+file content), and shows which tests read each set:
+
+```text
+$ python build/python/cli/buildctl.py fixtures corporate actions dividend
+tests/fixtures/corporate-actions  (13 files)
+  scenario:  Issuer call at 101.5% of par. ...
+  read by:   tests/Meridian.Backtesting.Tests/CorporateActionGoldenAdjustmentTests.cs
+  ...
+```
+
+The index is computed on every call from the tree, so it cannot go stale and there is no generated
+file to commit. Readers are found by literal path, file name, long hyphenated stem
+(`Load("dividend-missing-prior-bar")`) or quoted path segments (`Path.Combine("fixtures", "x")`).
+"No literal reference found" means exactly that, not proof that nothing loads the set.
+
+## Known-defect reproduction (`defects`)
+
+Financial defects that are not yet fixed are pinned by characterization tests tagged
+`[Trait("Category", "KnownDefect")]`, registered in `tests/fixtures/schedules/KNOWN-DEFECTS.md` and
+`tests/fixtures/corporate-actions/golden/KNOWN-DEFECTS.md`. `defects` joins the test, the registry row
+and the fixture it loads, and prints a focused command:
+
+```text
+$ python build/python/cli/buildctl.py defects CA-DEF-001
+CA-DEF-001  Meridian.Backtesting.Tests.CorporateActionKnownDefectTests.DividendFactor_MissingPriorBar_...
+  at:       tests/Meridian.Backtesting.Tests/CorporateActionKnownDefectTests.cs:21
+  registry: tests/fixtures/corporate-actions/golden/KNOWN-DEFECTS.md
+  location: `src/Meridian.Backtesting/CorporateActionAdjustmentService.cs` (`BuildDividendFactors`)
+  target:   TARGET (Idea #2 remainder): a dividend whose ex-date precedes the first available bar ...
+  fixture:  dividend-missing-prior-bar
+  run:      python build/python/cli/buildctl.py test --project ... --filter 'FullyQualifiedName~...'
+```
+
+`--run` executes that command when the selection belongs to one test project. A pinned test passes
+while the defect is present; a fix makes it fail, and the fixing PR flips the assertion to the TARGET
+and updates the registry. These are focused reproductions, not a replacement for the test roster or
+the hosted `Meridian CI / quality-gate`.
+
+## Parallel tasks in linked worktrees (`worktrees`)
+
+Running several tasks at once (yours or agents') usually means several linked worktrees, each with
+its own `bin`/`obj`, `artifacts/bin` profile outputs, a `dev-db` cluster and maybe uncommitted work.
+`worktrees` shows them together:
+
+```text
+$ python build/python/cli/buildctl.py worktrees --sizes
+3 worktree(s); base origin/main
+
+/src/Meridian-main  [main, current]
+  main  +0/-0 vs base
+  verdict: keep - main checkout; current worktree
+
+/src/Meridian-main.worktrees/ledger-fix
+  claude/ledger-fix  +2/-14 vs base  upstream origin/claude/ledger-fix [gone]
+  dev-db: default:55731 stopped
+  `buildctl clean` would free 1.84 GB
+  verdict: review - 2 commit(s) not in origin/main; upstream branch deleted (often a merged PR)
+
+/src/Meridian-main.worktrees/old-spike
+  claude/old-spike  +0/-40 vs base
+  verdict: removable - clean, unlocked, HEAD contained in origin/main
+    to remove (you run it): git worktree remove /src/Meridian-main.worktrees/old-spike
+```
+
+- Uncommitted changes are counted with `GIT_OPTIONAL_LOCKS=0`, so listing never refreshes or locks
+  another worktree's index while a task is running there.
+- `keep` means the main or current checkout, a locked worktree, a live `buildctl` validation lock, a
+  running `dev-db` cluster (stop it with `dev-db down` there first) or conflicts. `review` means
+  uncommitted work, commits not in the base, a stale lock, or a stopped `dev-db` cluster whose data
+  `git worktree remove` would delete along with other ignored files. `removable` needs a clean tree, no
+  live lock or cluster, and HEAD contained in the base. `stale` means the directory is gone and only
+  Git's record remains.
+- The command prints `git worktree remove` / `git worktree prune` for you to run and changes
+  nothing itself. A squash-merged branch is not "contained"; the `[gone]` upstream hint is shown
+  instead, so check the PR before removing it. `git worktree remove` also deletes ignored files
+  in that worktree (local settings, logs), so look before you run it.
+- `--sizes` measures what `buildctl clean` would free in each worktree; `--json` gives the whole
+  inventory.
+
+`worktrees add <topic>` creates `claude/<topic>` (`--prefix codex`, or an exact `--branch`) from
+`origin/main` (or `main`, or `--base`) in `<parent>/<checkout>.worktrees/<topic>` (or `--path`),
+outside every tree the repository's scanners walk. It uses `--no-track`, so the first
+`git push -u origin <branch>` sets the upstream. It refuses `main`/`master`, a branch that already
+exists, and a path that is not an empty directory, and it never changes the current checkout;
+rerunning it for the worktree it created reports that worktree and changes nothing. It prints the
+hooks setting the new worktree inherits (the shared `core.hooksPath`, see [git-hooks.md](git-hooks.md))
+and the distinct `dev-db` port it will get. `--fetch` runs `git fetch origin main` first.
+
+## Reclaiming build output on any platform (`clean`)
+
+`scripts/dev/cleanup-generated.ps1` needs PowerShell, so on a Linux checkout or container without
+`pwsh` there was no supported way to reclaim `bin`/`obj` and `artifacts/bin` profile output short of
+`rm -rf`. `clean` selects the same categories, and `tests/scripts/test_buildctl_clean.py` fails if
+the two lists drift:
+
+```bash
+python build/python/cli/buildctl.py clean                     # preview, largest first
+python build/python/cli/buildctl.py clean --execute           # remove what the preview listed
+python build/python/cli/buildctl.py clean --include-node-modules --include-temp --include-logs --include-visual-studio
+```
+
+- Default: `bin`, `obj`, `TestResults`, `BenchmarkDotNet.Artifacts` outside `docs/`, `artifacts/`,
+  `.claude/` and the other skipped roots; children of `artifacts/bin`, `artifacts/obj` and
+  `artifacts/publish`; stale `*_wpftmp.csproj` files. Everything else is opt-in by flag.
+- A directory that holds any tracked file, a symbolic link, a directory that is or contains a
+  nested Git checkout (for example a worktree under `.tmp/`), and any file or directory beneath a
+  symbolic-link directory or inside a nested checkout are kept, never followed.
+  `artifacts/dev-db` (including its `postmaster.pid`), `artifacts/provider-validation` and
+  `.ai/validation-runs` are never candidates, even with `--include-logs`.
+- `--execute` takes `.ai/locks/validation.lock`, the lock `buildctl build`/`test` use, for the whole
+  plan-and-remove, so a build that starts meanwhile waits or refuses instead of losing its outputs.
+  If another run already holds it, `clean` exits 3 and deletes nothing; `buildctl validation-status`
+  shows the holder. Rerunning after a partial or interrupted removal finishes the job; exit 1 lists failures.
+- `--json` prints the plan or result. Builds and restores recreate everything it removes.
+
+## Related
+
+Git hook installation, the read-only `push-readiness` check, and `pr-overlap` (open pull requests
+touching the same `src/<Project>/` directories, and new uses of types or packages a branch removes)
+are documented in [git-hooks.md](git-hooks.md).

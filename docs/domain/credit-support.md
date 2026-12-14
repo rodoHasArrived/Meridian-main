@@ -42,7 +42,9 @@ Security Master governance log on the `OtcCollateral` stream in the same transac
 - Nothing here reaches the Ledger: a snapshot is a derived valuation record, not a ledger
   balance, and settlement does not move a balance. The operator records the resulting balance.
 - Stays apart from the workstation collateral exposure read model, a producer-fed in-memory
-  buffer keyed by counterparty spelling, which is unchanged.
+  buffer keyed by counterparty spelling and, when the producer states one, currency. That read
+  model reports a computed shortfall in money per counterparty and currency; it issues no Margin
+  Call and has no due date.
 
 ## Business Rules
 

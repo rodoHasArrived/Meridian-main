@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.FinancialOperations.Reconciliation;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Reconciliation;
 
@@ -99,6 +100,52 @@ public sealed class ReconciliationEngineServiceTests
         var goneBreak = result.Breaks.Should().ContainSingle(b => b.Label == "GONE").Subject;
         goneBreak.Category.Should().Be("missing_ledger_coverage",
             "a symbol wholly absent from the ledger is genuinely missing coverage");
+    }
+
+    [Fact]
+    public async Task RunAsync_CancelledDuringSecurityLookup_PropagatesCancellation()
+    {
+        // The per-security catch used to swallow cancellation, log a warning, and continue the
+        // run with a partial lookup as though resolution had merely failed.
+        using var cts = new CancellationTokenSource();
+        var securityMaster = Substitute.For<ISecurityMasterQueryService>();
+        securityMaster.GetByIdentifierAsync(
+                Arg.Any<SecurityIdentifierKind>(),
+                Arg.Any<string>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<DateTimeOffset?>())
+            .Returns(callInfo =>
+            {
+                var token = callInfo.ArgAt<CancellationToken>(3);
+                cts.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult<SecurityDetailDto?>(null);
+            });
+        var service = new ReconciliationEngineService(
+            securityMaster,
+            NullLogger<ReconciliationEngineService>.Instance);
+        var request = new EngineReconciliationRequest(
+            PortfolioId: "portfolio-cancel",
+            AsOf: new DateTimeOffset(2026, 3, 21, 16, 0, 0, TimeSpan.Zero),
+            PortfolioPositions: [new PortfolioPositionInput("AAPL", 100m)],
+            LedgerBalances: new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase) { ["AAPL"] = 100m },
+            SecurityIdentifiers:
+            [
+                new SecurityLookupKey(SecurityIdentifierKind.Ticker, "AAPL"),
+                new SecurityLookupKey(SecurityIdentifierKind.Ticker, "MSFT"),
+            ]);
+
+        var act = () => service.RunAsync(request, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        // No further securities are probed after cancellation.
+        _ = securityMaster.Received(1).GetByIdentifierAsync(
+            Arg.Any<SecurityIdentifierKind>(),
+            Arg.Any<string>(),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>(),
+            Arg.Any<DateTimeOffset?>());
     }
 
     private sealed class EmptySecurityMasterQueryService : ISecurityMasterQueryService

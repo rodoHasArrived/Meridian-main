@@ -12,8 +12,8 @@ using ISecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityM
 namespace Meridian.Tests.SecurityMaster;
 
 /// <summary>
-/// Golden-scenario regression sweep for <see cref="SecurityMasterLedgerBridge"/>: every
-/// fixture tagged with a ledger invariant is posted through the real bridge and checked with
+/// Golden-scenario regression sweep for <see cref="HistoricalCorporateActionLedgerFixture"/>: every
+/// fixture tagged with a ledger invariant is posted through the retired poster fixture and checked with
 /// <see cref="CorporateActionLedgerInvariants"/>. Fixtures and the known-defect registry live
 /// under tests/fixtures/corporate-actions/golden/.
 /// </summary>
@@ -77,7 +77,7 @@ public sealed class CorporateActionGoldenLedgerTests
             "the announced 0.85 event was amended and must never post");
 
         var declaration = ledger.Journal.Single(entry => entry.JournalEntryId == supersedingId);
-        var receivable = LedgerAccounts.DividendReceivable(scenario.Ticker);
+        var receivable = LedgerAccounts.DividendReceivable(LedgerSecurityKey.Unresolved(scenario.Ticker));
         declaration.Lines.Single(line => line.Account == receivable).Debit.Should().Be(880m,
             "gross = amended 0.88/share x 1000 shares");
     }
@@ -124,13 +124,13 @@ public sealed class CorporateActionGoldenLedgerTests
         var entry = ledger.Journal.Should().ContainSingle().Subject;
         entry.Lines.Single(static line => line.Account == LedgerAccounts.Cash)
             .Debit.Should().Be(712.50m);
-        entry.Lines.Single(line => line.Account == LedgerAccounts.Securities("FNPOOL1"))
+        entry.Lines.Single(line => line.Account == LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("FNPOOL1")))
             .Credit.Should().Be(712.50m);
     }
 
     // ── Wiring ────────────────────────────────────────────────────────────────
 
-    private static async Task<(GoldenCorporateActionScenario Scenario, SecurityMasterLedgerBridge Bridge, DomainLedger Ledger)>
+    private static async Task<(GoldenCorporateActionScenario Scenario, HistoricalCorporateActionLedgerFixture Bridge, DomainLedger Ledger)>
         PostScenarioAsync(string scenarioId)
     {
         var scenario = GoldenCorporateActionScenarioLoader.Load(scenarioId);
@@ -143,16 +143,17 @@ public sealed class CorporateActionGoldenLedgerTests
         return (scenario, bridge, ledger);
     }
 
-    private static (SecurityMasterLedgerBridge Bridge, ISecurityMasterQueryService QueryService) CreateBridge()
+    private static (HistoricalCorporateActionLedgerFixture Bridge, ISecurityMasterQueryService QueryService) CreateBridge()
     {
         var queryService = Substitute.For<ISecurityMasterQueryService>();
-        var bridge = new SecurityMasterLedgerBridge(queryService, NullLogger<SecurityMasterLedgerBridge>.Instance);
+        LedgerBridgeTestRecords.StubSecurityRecord(queryService);
+        var bridge = new HistoricalCorporateActionLedgerFixture(queryService, NullLogger<HistoricalCorporateActionLedgerFixture>.Instance);
         return (bridge, queryService);
     }
 
-    internal static CorporateActionLedgerPostingContext? ToPostingContext(GoldenCorporateActionScenario scenario)
+    internal static HistoricalCorporateActionPostingContext? ToPostingContext(GoldenCorporateActionScenario scenario)
         => scenario.PostingContext is { } context
-            ? new CorporateActionLedgerPostingContext(
+            ? new HistoricalCorporateActionPostingContext(
                 context.PositionQuantity, context.WithholdingTaxRate, context.FinancialAccountId)
             : null;
 }

@@ -5,7 +5,6 @@ using Meridian.Identity.Auth;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.Tests.Support;
 using Meridian.Wpf.ViewModels;
-using Moq;
 using WpfServices = Meridian.Wpf.Services;
 
 namespace Meridian.Wpf.Tests.ViewModels;
@@ -24,13 +23,11 @@ public sealed class SecurityMasterDeactivateViewModelTests
         WpfTestThread.Run(async () =>
         {
             DeactivateSecurityRequest? capturedRequest = null;
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
-            service
-                .Setup(mock => mock.DeactivateAsync(
-                    It.IsAny<DeactivateSecurityRequest>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<DeactivateSecurityRequest, CancellationToken>((request, _) => capturedRequest = request)
-                .Returns(Task.CompletedTask);
+            var service = Substitute.For<ISecurityMasterService>();
+            service.DeactivateAsync(
+                    Arg.Any<DeactivateSecurityRequest>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(Task.CompletedTask).AndDoes(callInfo => { var request = callInfo.ArgAt<DeactivateSecurityRequest>(0); capturedRequest = request; });
             var operatorContext = new MutableAuthorizationSource("security.master.owner");
             var viewModel = CreateViewModel(service, operatorContext);
 
@@ -40,7 +37,9 @@ public sealed class SecurityMasterDeactivateViewModelTests
             capturedRequest.Should().NotBeNull();
             capturedRequest!.UpdatedBy.Should().Be("security.master.owner");
             capturedRequest.SourceSystem.Should().Be("WPF-UI");
-            service.VerifyAll();
+            _ = service.Received().DeactivateAsync(
+                Arg.Any<DeactivateSecurityRequest>(),
+                Arg.Any<CancellationToken>());
         });
     }
 
@@ -49,7 +48,7 @@ public sealed class SecurityMasterDeactivateViewModelTests
     {
         WpfTestThread.Run(async () =>
         {
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
             var operatorContext = new MutableAuthorizationSource(
                 "desktop.viewer",
                 hasModifyPermission: false);
@@ -58,11 +57,9 @@ public sealed class SecurityMasterDeactivateViewModelTests
             viewModel.ConfirmCommand.CanExecute(null).Should().BeFalse();
             await viewModel.ConfirmCommand.ExecuteAsync(null);
 
-            service.Verify(
-                mock => mock.DeactivateAsync(
-                    It.IsAny<DeactivateSecurityRequest>(),
-                    It.IsAny<CancellationToken>()),
-                Times.Never);
+            _ = service.DidNotReceive().DeactivateAsync(
+                    Arg.Any<DeactivateSecurityRequest>(),
+                    Arg.Any<CancellationToken>());
         });
     }
 
@@ -71,7 +68,7 @@ public sealed class SecurityMasterDeactivateViewModelTests
     {
         WpfTestThread.Run(async () =>
         {
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
             var operatorContext = new MutableAuthorizationSource("desktop.admin");
             var viewModel = CreateViewModel(service, operatorContext);
 
@@ -81,11 +78,9 @@ public sealed class SecurityMasterDeactivateViewModelTests
             viewModel.ConfirmCommand.CanExecute(null).Should().BeFalse();
             await viewModel.ConfirmCommand.ExecuteAsync(null);
 
-            service.Verify(
-                mock => mock.DeactivateAsync(
-                    It.IsAny<DeactivateSecurityRequest>(),
-                    It.IsAny<CancellationToken>()),
-                Times.Never);
+            _ = service.DidNotReceive().DeactivateAsync(
+                    Arg.Any<DeactivateSecurityRequest>(),
+                    Arg.Any<CancellationToken>());
         });
     }
 
@@ -95,14 +90,14 @@ public sealed class SecurityMasterDeactivateViewModelTests
         WpfTestThread.Run(async () =>
         {
             // Strict with no setup: any call to the service fails the test.
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
 
             var viewModel = CreateViewModel(service, new StubMutationAuthorization(granted: false));
 
             await viewModel.ConfirmCommand.ExecuteAsync(null);
 
             viewModel.StatusText.Should().Contain("not permitted");
-            service.VerifyNoOtherCalls();
+            service.ReceivedCalls().Should().BeEmpty();
         });
     }
 
@@ -115,17 +110,17 @@ public sealed class SecurityMasterDeactivateViewModelTests
     {
         WpfTestThread.Run(async () =>
         {
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
 
             var viewModel = new SecurityMasterDeactivateViewModel(
                 WpfServices.LoggingService.Instance,
                 WpfServices.NotificationService.Instance,
-                service.Object);
+                service);
 
             await viewModel.ConfirmCommand.ExecuteAsync(null);
 
             viewModel.StatusText.Should().Contain("not permitted");
-            service.VerifyNoOtherCalls();
+            service.ReceivedCalls().Should().BeEmpty();
         });
     }
 
@@ -140,7 +135,7 @@ public sealed class SecurityMasterDeactivateViewModelTests
         WpfTestThread.Run(async () =>
         {
             // Strict with no setup: any call to the service fails the test.
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
 
             var viewModel = CreateViewModel(service, new StubMutationAuthorization(granted: true));
 
@@ -148,17 +143,17 @@ public sealed class SecurityMasterDeactivateViewModelTests
             await viewModel.ConfirmCommand.ExecuteAsync(null);
 
             viewModel.StatusText.Should().Contain("Sign in");
-            service.VerifyNoOtherCalls();
+            service.ReceivedCalls().Should().BeEmpty();
         });
     }
 
     private static SecurityMasterDeactivateViewModel CreateViewModel(
-        Mock<ISecurityMasterService> service,
+        ISecurityMasterService service,
         IDesktopAuthorizationSource operatorContext)
         => new(
             LoggingService.Instance,
             NotificationService.Instance,
-            service.Object,
+            service,
             operatorContext)
         {
             SecurityId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
@@ -168,12 +163,12 @@ public sealed class SecurityMasterDeactivateViewModelTests
         };
 
     private static SecurityMasterDeactivateViewModel CreateViewModel(
-        Mock<ISecurityMasterService> service,
+        ISecurityMasterService service,
         WpfServices.IDesktopMutationAuthorization mutationAuthorization)
         => new(
             WpfServices.LoggingService.Instance,
             WpfServices.NotificationService.Instance,
-            service.Object,
+            service,
             mutationAuthorization: mutationAuthorization)
         {
             SecurityName = "Apple Inc.",

@@ -83,15 +83,21 @@ public partial class DataQualityPage : Page
     }
 
     private async void CompareProviders_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => CompareProviders_ClickCoreAsync(sender, e), nameof(CompareProviders_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task CompareProviders_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (sender is Button button && button.Tag is string symbol)
         {
             var comparison = await _viewModel.GetProviderComparisonAsync(symbol);
-            ShowProviderComparisonInspector(comparison.Symbol, comparison.Providers);
+            ShowProviderComparisonInspector(comparison);
         }
     }
 
     private async void CompareSelectedProvider_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => CompareSelectedProvider_ClickCoreAsync(sender, e), nameof(CompareSelectedProvider_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task CompareSelectedProvider_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (_viewModel.SelectedSymbolQuality is not { Symbol.Length: > 0 } selected)
         {
@@ -99,7 +105,7 @@ public partial class DataQualityPage : Page
         }
 
         var comparison = await _viewModel.GetProviderComparisonAsync(selected.Symbol);
-        ShowProviderComparisonInspector(comparison.Symbol, comparison.Providers);
+        ShowProviderComparisonInspector(comparison);
     }
 
     private void SymbolFilter_TextChanged(object sender, TextChangedEventArgs e)
@@ -145,6 +151,9 @@ public partial class DataQualityPage : Page
     }
 
     private async void AcknowledgeAlert_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => AcknowledgeAlert_ClickCoreAsync(sender, e), nameof(AcknowledgeAlert_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task AcknowledgeAlert_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (sender is Button button && button.Tag is string alertId)
         {
@@ -152,15 +161,16 @@ public partial class DataQualityPage : Page
         }
     }
 
-    private async void AcknowledgeAll_Click(object sender, RoutedEventArgs e) => await _viewModel.AcknowledgeAllAlertsAsync();
+    private async void AcknowledgeAll_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => AcknowledgeAll_ClickCoreAsync(sender, e), nameof(AcknowledgeAll_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task AcknowledgeAll_ClickCoreAsync(object sender, RoutedEventArgs e)
+        => await _viewModel.AcknowledgeAllAlertsAsync();
 
     private void OnCommandBarCommandInvoked(object sender, WorkspaceCommandInvokedEventArgs e)
     {
         switch (e.Command.Id)
         {
-            case "Refresh":
-                _ = _viewModel.RefreshAsync();
-                break;
             case "RunQualityCheck":
                 ShowQualityCheckPanel();
                 break;
@@ -177,6 +187,9 @@ public partial class DataQualityPage : Page
     }
 
     private async void InteractionPrimaryAction_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => InteractionPrimaryAction_ClickCoreAsync(sender, e), nameof(InteractionPrimaryAction_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task InteractionPrimaryAction_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         switch (_interactionMode)
         {
@@ -295,7 +308,6 @@ public partial class DataQualityPage : Page
         {
             PrimaryCommands =
             [
-                new WorkspaceCommandItem { Id = "Refresh", Label = "Refresh", Description = "Refresh data quality metrics.", Glyph = "\uE72C", Tone = WorkspaceTone.Primary },
                 new WorkspaceCommandItem { Id = "RunQualityCheck", Label = "Run quality check", Description = "Run a quality check for a symbol or file path.", Glyph = "\uE9D5" }
             ],
             SecondaryCommands =
@@ -332,15 +344,22 @@ public partial class DataQualityPage : Page
         WorkspaceInteractionPanel.Visibility = Visibility.Visible;
     }
 
-    private void ShowProviderComparisonInspector(string symbol, IReadOnlyList<DataQualityProviderComparisonItem> providers)
+    private void ShowProviderComparisonInspector(DataQualityProviderComparisonPresentation comparison)
     {
         _interactionMode = InteractionMode.ShowComparison;
-        var lines = providers.Select(p => $"{p.Name}: {p.CompletenessText}, {p.LatencyText}, {p.FreshnessText}, {p.Status}").ToArray();
-        InteractionTitleText.Text = $"Provider comparison · {symbol}";
-        InteractionBodyText.Text = "Comparison details are shown inline so operators can keep context while reviewing symbols.";
+        var lines = comparison.Providers
+            .Select(p => $"{p.Name}: {p.ObservationsText}, {p.ObservedRangeText}, {p.IntervalsText}, last {p.FreshnessText}")
+            .Concat(comparison.Disagreements.Select(d =>
+                $"{d.ObservedAtText} · {d.Field} · {d.ValuesText} · difference {d.DifferenceText} · {d.ToleranceText} · {d.Severity}"))
+            .ToArray();
+        InteractionTitleText.Text = $"Source agreement · {comparison.Symbol} · {comparison.StatusText}";
+        InteractionBodyText.Text = string.Join(
+            Environment.NewLine,
+            new[] { comparison.ScopeText, comparison.ExplanationText, comparison.MethodText }
+                .Where(text => !string.IsNullOrWhiteSpace(text)));
         InteractionItemsList.ItemsSource = lines;
         InteractionInputBox.Visibility = Visibility.Collapsed;
-        InteractionItemsList.Visibility = Visibility.Visible;
+        InteractionItemsList.Visibility = lines.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         InteractionPrimaryActionButton.Content = "Close";
         InteractionSecondaryActionButton.Content = "Dismiss";
         WorkspaceInteractionPanel.Visibility = Visibility.Visible;

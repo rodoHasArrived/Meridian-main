@@ -111,6 +111,9 @@ public sealed class PostgresFundAccountServiceContractTests : FundAccountService
     public Task IngestBankStatementAsync_TransactionFeedBatches_AreAdditiveAndSupersedeByLineIdentity() => IngestBankStatementAsync_TransactionFeedBatches_AreAdditiveAndSupersedeByLineIdentity_Core();
 
     [FundAccountDatabaseFact]
+    public Task IngestBankStatementAsync_ReplayingRetractedFeedDelivery_PreservesLaterEvidence() => IngestBankStatementAsync_ReplayingRetractedFeedDelivery_PreservesLaterEvidence_Core();
+
+    [FundAccountDatabaseFact]
     public Task IngestBankStatementAsync_TransactionFeedRedelivery_MovesItsHeaderDate() => IngestBankStatementAsync_TransactionFeedRedelivery_MovesItsHeaderDate_Core();
 
     [FundAccountDatabaseFact]
@@ -221,4 +224,16 @@ public sealed class PostgresFundAccountServiceContractTests : FundAccountService
     [FundAccountDatabaseFact]
     public Task Reconciliation_BatchedReadsKeepExactAccountScopeAndRetainedHistory()
         => Reconciliation_BatchedReadsKeepExactAccountScopeAndRetainedHistory_Core();
+
+    [FundAccountDatabaseFact]
+    public Task ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings()
+        => ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings_Core();
+
+    [FundAccountDatabaseFact]
+    public Task GetCustodianPositionsAsync_CurrentRevisionPreservesExactDateAccountAndRetryScope()
+        => GetCustodianPositionsAsync_CurrentRevisionPreservesExactDateAccountAndRetryScope_Core();
+
+    [FundAccountDatabaseFact]
+    public Task ReconcileAccountAsync_InvalidCanonicalFullStateCannotFallbackToLegacyHoldings()
+        => ReconcileAccountAsync_InvalidCanonicalFullStateCannotFallbackToLegacyHoldings_Core();
 }

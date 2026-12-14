@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Storage;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -11,7 +11,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
 {
     private readonly string _tempDir;
     private readonly StorageOptions _options;
-    private readonly Mock<ILogger<DataQualityScoringService>> _loggerMock;
+    private readonly ILogger<DataQualityScoringService> _loggerMock;
     private readonly DataQualityScoringService _service;
 
     public DataQualityScoringServiceTests()
@@ -25,8 +25,8 @@ public sealed class DataQualityScoringServiceTests : IDisposable
             NamingConvention = FileNamingConvention.BySymbol
         };
 
-        _loggerMock = new Mock<ILogger<DataQualityScoringService>>();
-        _service = new DataQualityScoringService(_options, _loggerMock.Object);
+        _loggerMock = Substitute.For<ILogger<DataQualityScoringService>>();
+        _service = new DataQualityScoringService(_options, _loggerMock);
     }
 
     public void Dispose()
@@ -65,6 +65,24 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         result.Dimensions.Should().ContainKey("format_quality");
         result.Dimensions["completeness"].Should().Be(1.0);
         result.Dimensions["format_quality"].Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task ScoreFileAsync_WhenCallerCancels_ThrowsInsteadOfScoringTheFileAsEmpty()
+    {
+        var dir = Path.Combine(_tempDir, "AAPL", "Trade");
+        Directory.CreateDirectory(dir);
+        var filePath = Path.Combine(dir, "2024-01-16.jsonl");
+        await File.WriteAllLinesAsync(
+            filePath,
+            ["{\"Timestamp\":\"2024-01-16T10:00:00Z\",\"Symbol\":\"AAPL\",\"Price\":150.01,\"Size\":100,\"Sequence\":1}"]);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var score = () => _service.ScoreFileAsync(filePath, cts.Token);
+
+        // Before the fix a cancelled read scored completeness and format as 0.0.
+        await score.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -109,7 +127,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
             RootPath = _tempDir,
             NamingConvention = FileNamingConvention.BySource
         };
-        var service = new DataQualityScoringService(options, _loggerMock.Object);
+        var service = new DataQualityScoringService(options, _loggerMock);
 
         // Alpaca: 100 valid lines
         var alpacaLines = Enumerable.Range(1, 100)
@@ -163,7 +181,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         ]);
 
         var metadata = new RecordingMetadataTagService();
-        var service = new DataQualityScoringService(_options, _loggerMock.Object, metadataService: metadata);
+        var service = new DataQualityScoringService(_options, _loggerMock, metadataService: metadata);
 
         var assessment = await service.ScoreFileAsync(filePath);
 
@@ -191,7 +209,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         }
 
         var metadata = new RecordingMetadataTagService();
-        var service = new DataQualityScoringService(_options, _loggerMock.Object, metadataService: metadata);
+        var service = new DataQualityScoringService(_options, _loggerMock, metadataService: metadata);
 
         var report = await service.GenerateReportAsync();
 

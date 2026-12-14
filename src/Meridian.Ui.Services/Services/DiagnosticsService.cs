@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -181,34 +182,31 @@ public sealed class DiagnosticsService
         DiagnosticBundleOptions options,
         CancellationToken ct = default)
     {
-        var response = await _apiClient.PostWithResponseAsync<DiagnosticBundleResponse>(
-            UiApiRoutes.DiagnosticsBundle,
-            new
-            {
-                includeLogs = options.IncludeLogs,
-                includeConfig = options.IncludeConfig,
-                includeMetrics = options.IncludeMetrics,
-                includeSampleData = options.IncludeSampleData,
-                logDays = options.LogDays,
-                redactSecrets = options.RedactSecrets
-            },
-            ct);
+        ArgumentNullException.ThrowIfNull(options);
+        var response = await new DiagnosticBundleApiClient(_apiClient).GenerateAsync(
+            new DiagnosticBundleRequest(
+                IncludeLogs: options.IncludeLogs,
+                IncludeConfiguration: options.IncludeConfig,
+                IncludeMetrics: options.IncludeMetrics,
+                LogDays: options.LogDays),
+            ct).ConfigureAwait(false);
 
-        if (response.Success && response.Data != null)
+        if (response.Success && response.Data is { Success: true } receipt)
         {
             return new DiagnosticBundleResult
             {
                 Success = true,
-                BundlePath = response.Data.BundlePath,
-                FileSizeBytes = response.Data.FileSizeBytes,
-                IncludedFiles = response.Data.IncludedFiles?.ToList() ?? new List<string>()
+                BundleId = receipt.BundleId,
+                BundlePath = receipt.DownloadUrl,
+                FileSizeBytes = receipt.SizeBytes,
+                IncludedFiles = receipt.FilesIncluded.ToList()
             };
         }
 
         return new DiagnosticBundleResult
         {
             Success = false,
-            Error = response.ErrorMessage ?? "Failed to generate diagnostic bundle"
+            Error = response.ErrorMessage ?? response.Data?.Message ?? "Failed to generate diagnostic bundle"
         };
     }
 
@@ -509,9 +507,7 @@ public sealed class DiagnosticBundleOptions
     public bool IncludeLogs { get; set; } = true;
     public bool IncludeConfig { get; set; } = true;
     public bool IncludeMetrics { get; set; } = true;
-    public bool IncludeSampleData { get; set; } = false;
     public int LogDays { get; set; } = 7;
-    public bool RedactSecrets { get; set; } = true;
 }
 
 /// <summary>
@@ -521,6 +517,9 @@ public sealed class DiagnosticBundleResult
 {
     public bool Success { get; set; }
     public string? Error { get; set; }
+    public string? BundleId { get; set; }
+
+    /// <summary>Host route that downloads the generated archive.</summary>
     public string? BundlePath { get; set; }
     public long FileSizeBytes { get; set; }
     public List<string> IncludedFiles { get; set; } = new();
@@ -625,13 +624,6 @@ public sealed class ConfigStatusResponse
 /// <summary>
 /// Carries API diagnostic bundle location, size, and included files.
 /// </summary>
-public sealed class DiagnosticBundleResponse
-{
-    public string? BundlePath { get; set; }
-    public long FileSizeBytes { get; set; }
-    public string[]? IncludedFiles { get; set; }
-}
-
 // Quick Check
 /// <summary>
 /// Reports a quick diagnostic check's success, overall status, and component findings.

@@ -2,11 +2,9 @@ namespace Meridian.FinancialOperations.Reconciliation;
 
 /// <summary>
 /// Matches normalized broker statement positions, cash balances, and transactions against
-/// Meridian's internal portfolio, cash, and ledger views using deterministic staged rules. Pair
-/// selection routes through <see cref="ReconciliationMatchKernel.SelectDeterministicAssignment{TPair}"/>
-/// with side-qualified member keys, and transactions additionally get bounded one-to-many /
-/// many-to-one split matching over the kernel's split search, so identical populations produce
-/// identical results regardless of input enumeration order.
+/// Meridian's internal portfolio, cash, and ledger views using deterministic staged rules.
+/// Transaction matching uses retained external IDs before evaluating unique economic pairs
+/// and bounded one-to-many or many-to-one settlement groups.
 /// </summary>
 public sealed partial class StatementMatchingEngine
 {
@@ -53,6 +51,8 @@ public sealed partial class StatementMatchingEngine
             request.InternalPositions,
             matchedStatements,
             matchedInternal,
+            PositionIdentityPartition,
+            PositionIdentityPartition,
             (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
                 && statement.Quantity == internalPosition.Quantity
                 && OptionalMarketValueEquals(statement.MarketValue, internalPosition.MarketValue)
@@ -80,6 +80,8 @@ public sealed partial class StatementMatchingEngine
                 request.InternalPositions,
                 matchedStatements,
                 matchedInternal,
+                PositionIdentityPartition,
+                PositionIdentityPartition,
                 (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
                     && Abs(statement.Quantity - internalPosition.Quantity) <= tolerance.PositionQuantity
                     && OptionalMarketValueWithinTolerance(statement.MarketValue, internalPosition.MarketValue, tolerance.PositionMarketValue),
@@ -101,6 +103,8 @@ public sealed partial class StatementMatchingEngine
             request.InternalPositions,
             matchedStatements,
             matchedInternal,
+            static statement => Partition(statement.Account, statement.SecurityId),
+            static internalPosition => Partition(internalPosition.Account, internalPosition.SecurityId),
             (statement, internalPosition) => SameText(statement.Account, internalPosition.Account) && SameText(statement.SecurityId, internalPosition.SecurityId),
             (statement, internalPosition) => PositionVariance(statement, internalPosition).LargestAbsoluteAmount + Math.Abs(statement.AsOfDate.DayNumber - internalPosition.AsOfDate.DayNumber),
             (statement, internalPosition) => CreatePositionResult(
@@ -128,6 +132,8 @@ public sealed partial class StatementMatchingEngine
             request.InternalCashBalances,
             matchedStatements,
             matchedInternal,
+            CashIdentityPartition,
+            CashIdentityPartition,
             (statement, internalCash) => SameCashIdentity(statement, internalCash) && statement.EndingBalance == internalCash.Balance,
             static (_, _) => 0m,
             (statement, internalCash) => CreateCashResult(
@@ -152,6 +158,8 @@ public sealed partial class StatementMatchingEngine
                 request.InternalCashBalances,
                 matchedStatements,
                 matchedInternal,
+                CashIdentityPartition,
+                CashIdentityPartition,
                 (statement, internalCash) => SameCashIdentity(statement, internalCash)
                     && Abs(statement.EndingBalance - internalCash.Balance) <= tolerance.CashBalance,
                 static (statement, internalCash) => Abs(statement.EndingBalance - internalCash.Balance),
@@ -172,6 +180,8 @@ public sealed partial class StatementMatchingEngine
             request.InternalCashBalances,
             matchedStatements,
             matchedInternal,
+            CashIdentityPartition,
+            CashIdentityPartition,
             SameCashIdentity,
             (statement, internalCash) => Abs(statement.EndingBalance - internalCash.Balance),
             (statement, internalCash) => CreateCashResult(
@@ -194,38 +204,17 @@ public sealed partial class StatementMatchingEngine
         var matchedInternal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tolerance = request.ToleranceProfile;
 
-        MatchStage(
-            request.StatementTransactions,
-            request.InternalLedgerTransactions,
-            matchedStatements,
-            matchedInternal,
-            (statement, internalTransaction) => HasSameExternalTransactionId(statement, internalTransaction)
-                && SameTransactionIdentity(statement, internalTransaction)
-                && statement.Quantity == internalTransaction.Quantity
-                && statement.NetAmount == internalTransaction.NetAmount
-                && (tolerance.Rules is null || OptionalPriceEquals(TransactionPrice(statement), TransactionPrice(internalTransaction))),
-            static (_, _) => 0m,
-            (statement, internalTransaction) => CreateTransactionResult(
-                statement,
-                internalTransaction,
-                StatementMatchTier.Exact,
-                1.00m,
-                [TransactionExternalIdRuleId],
-                TransactionVariance(statement, internalTransaction),
-                TransactionTolerance(tolerance),
-                "Exact transaction match on external transaction ID and transaction details."),
-            results);
+        RecordTransactionsOutsideStatementWindow(request, matchedStatements, matchedInternal, results);
+        MatchExternalTransactionIds(request, matchedStatements, matchedInternal, results);
 
-        MatchStage(
-            request.StatementTransactions,
-            request.InternalLedgerTransactions,
+        MatchUniqueTransactionPairs(
+            request,
             matchedStatements,
             matchedInternal,
             (statement, internalTransaction) => SameTransactionIdentity(statement, internalTransaction)
                 && statement.Quantity == internalTransaction.Quantity
                 && statement.NetAmount == internalTransaction.NetAmount
                 && (tolerance.Rules is null || OptionalPriceEquals(TransactionPrice(statement), TransactionPrice(internalTransaction))),
-            static (_, _) => 0m,
             (statement, internalTransaction) => CreateTransactionResult(
                 statement,
                 internalTransaction,
@@ -253,15 +242,13 @@ public sealed partial class StatementMatchingEngine
         }
         else
         {
-            MatchStage(
-                request.StatementTransactions,
-                request.InternalLedgerTransactions,
+            MatchUniqueTransactionPairs(
+                request,
                 matchedStatements,
                 matchedInternal,
                 (statement, internalTransaction) => SameTransactionIdentity(statement, internalTransaction)
                     && Abs(statement.Quantity - internalTransaction.Quantity) <= tolerance.TransactionQuantity
                     && Abs(statement.NetAmount - internalTransaction.NetAmount) <= tolerance.TransactionNetAmount,
-                static (statement, internalTransaction) => TransactionVariance(statement, internalTransaction).LargestAbsoluteAmount,
                 (statement, internalTransaction) => CreateTransactionResult(
                     statement,
                     internalTransaction,
@@ -275,17 +262,11 @@ public sealed partial class StatementMatchingEngine
             MatchTransactionSplits(request, matchedStatements, matchedInternal, tolerance, results);
         }
 
-        MatchBestCandidate(
-            request.StatementTransactions,
-            request.InternalLedgerTransactions,
+        MatchUniqueTransactionPairs(
+            request,
             matchedStatements,
             matchedInternal,
-            (statement, internalTransaction) => SameText(statement.Account, internalTransaction.Account)
-                && SameText(statement.TransactionType, internalTransaction.TransactionType)
-                && SameTransactionInstrumentAndCurrency(statement, internalTransaction)
-                && Math.Abs(statement.TradeDate.DayNumber - internalTransaction.TradeDate.DayNumber) <= tolerance.CandidateDateWindowDays,
-            (statement, internalTransaction) => TransactionVariance(statement, internalTransaction).LargestAbsoluteAmount
-                + Math.Abs(statement.SettlementDate.DayNumber - internalTransaction.SettlementDate.DayNumber),
+            (statement, internalTransaction) => Math.Abs(statement.TradeDate.DayNumber - internalTransaction.TradeDate.DayNumber) <= tolerance.CandidateDateWindowDays,
             (statement, internalTransaction) => CreateTransactionResult(
                 statement,
                 internalTransaction,
@@ -306,11 +287,19 @@ public sealed partial class StatementMatchingEngine
     /// assignment, so selection depends only on the population contents, never on the order either
     /// side happens to be enumerated in.
     /// </summary>
+    /// <remarks>
+    /// Each statement is tested only against internal items in its own <see cref="MatchPartition"/>.
+    /// The partition must be implied by <paramref name="isMatch"/> (every admissible pair shares
+    /// one), so this skips only pairs the predicate would reject. Buckets keep input order, so the
+    /// collected pairs are exactly the full cross-product scan's pairs, in the same sequence.
+    /// </remarks>
     private static void MatchStage<TStatement, TInternal>(
         IReadOnlyList<TStatement> statements,
         IReadOnlyList<TInternal> internalItems,
         HashSet<string> matchedStatements,
         HashSet<string> matchedInternal,
+        Func<TStatement, MatchPartition> statementPartition,
+        Func<TInternal, MatchPartition> internalPartition,
         Func<TStatement, TInternal, bool> isMatch,
         Func<TStatement, TInternal, decimal> scorePair,
         Func<TStatement, TInternal, StatementMatchResult> createResult,
@@ -319,14 +308,16 @@ public sealed partial class StatementMatchingEngine
         where TInternal : class, IStatementMatchItem
     {
         var pairs = new List<(TStatement Statement, TInternal Internal, decimal Score)>();
+        var internalByPartition = PartitionUnmatched(internalItems, matchedInternal, internalPartition);
         foreach (var statement in statements)
         {
-            if (matchedStatements.Contains(statement.MatchId))
+            if (matchedStatements.Contains(statement.MatchId)
+                || !internalByPartition.TryGetValue(statementPartition(statement), out var partitionItems))
                 continue;
 
-            foreach (var internalItem in internalItems)
+            foreach (var internalItem in partitionItems)
             {
-                if (matchedInternal.Contains(internalItem.MatchId) || !isMatch(statement, internalItem))
+                if (!isMatch(statement, internalItem))
                     continue;
 
                 pairs.Add((statement, internalItem, scorePair(statement, internalItem)));
@@ -354,6 +345,8 @@ public sealed partial class StatementMatchingEngine
         IReadOnlyList<TInternal> internalItems,
         HashSet<string> matchedStatements,
         HashSet<string> matchedInternal,
+        Func<TStatement, MatchPartition> statementPartition,
+        Func<TInternal, MatchPartition> internalPartition,
         Func<TStatement, TInternal, bool> isCandidate,
         Func<TStatement, TInternal, decimal> scoreCandidate,
         Func<TStatement, TInternal, StatementMatchResult> createResult,
@@ -365,6 +358,8 @@ public sealed partial class StatementMatchingEngine
             internalItems,
             matchedStatements,
             matchedInternal,
+            statementPartition,
+            internalPartition,
             isCandidate,
             scoreCandidate,
             createResult,
@@ -392,14 +387,20 @@ public sealed partial class StatementMatchingEngine
         TransactionToleranceRule? rule = null,
         bool exact = false)
     {
+        var candidates = new List<TransactionSplit>();
+        // Every rule, with or without one, requires the same trade date and the same split identity
+        // apart from settlement date, so each anchor only searches its own partition. The matched
+        // sets do not change until AssignTransactionSplits, so the partitions stay current.
+        var internalByPartition = PartitionUnmatched(request.InternalLedgerTransactions, matchedInternal, SplitIdentityPartition);
+        var statementsByPartition = PartitionUnmatched(request.StatementTransactions, matchedStatements, SplitIdentityPartition);
+
         // Statement-anchored: one statement movement settled internally as several ledger legs.
         foreach (var statement in request.StatementTransactions
             .Where(item => !matchedStatements.Contains(((IStatementMatchItem)item).MatchId))
             .OrderBy(static item => item.TransactionId, StringComparer.Ordinal))
         {
             var legs = CollectSplitPool(
-                request.InternalLedgerTransactions,
-                matchedInternal,
+                internalByPartition.GetValueOrDefault(SplitIdentityPartition(statement)),
                 internalTransaction => SameSplitIdentity(statement, internalTransaction, rule),
                 static internalTransaction => internalTransaction.TransactionId);
             if (!TryMatchSplit(
@@ -413,20 +414,17 @@ public sealed partial class StatementMatchingEngine
                 out var selectedLegs,
                 out var amountVariance,
                 out var quantityVariance,
+                out var ambiguous,
                 accept: subset => rule is null || AllowsTransaction(rule,
                     subset.Sum(static leg => leg.NetAmount), statement.NetAmount, TimeSpan.Zero,
                     SplitPrice(subset, static leg => leg.Quantity, TransactionPrice), TransactionPrice(statement))))
             {
+                if (ambiguous)
+                    candidates.Add(new([statement], legs, null));
                 continue;
             }
 
-            matchedStatements.Add(((IStatementMatchItem)statement).MatchId);
-            foreach (var leg in selectedLegs)
-            {
-                matchedInternal.Add(((IStatementMatchItem)leg).MatchId);
-            }
-
-            results.Add(new StatementMatchResult(
+            var result = new StatementMatchResult(
                 StatementMatchKind.Transaction,
                 rule is null ? (amountVariance == 0m && quantityVariance == 0m ? StatementMatchTier.Exact : StatementMatchTier.Tolerance)
                     : exact ? StatementMatchTier.Exact : StatementMatchTier.Tolerance,
@@ -438,8 +436,11 @@ public sealed partial class StatementMatchingEngine
                 TransactionTolerance(tolerance),
                 $"Statement transaction settled as {selectedLegs.Count} internal ledger legs sharing account, instrument and currency, dates, and type within configured tolerances.")
             {
-                InternalEvidenceReferences = selectedLegs.Select(static leg => leg.EvidenceReference).ToArray()
-            });
+                InternalEvidenceReferences = selectedLegs.Select(static leg => leg.EvidenceReference).ToArray(),
+                BrokerRecords = [statement],
+                InternalRecords = selectedLegs
+            };
+            candidates.Add(new([statement], selectedLegs, result));
         }
 
         // Internal-anchored mirror: one internal posting the custodian reports as several rows.
@@ -448,8 +449,7 @@ public sealed partial class StatementMatchingEngine
             .OrderBy(static item => item.TransactionId, StringComparer.Ordinal))
         {
             var legs = CollectSplitPool(
-                request.StatementTransactions,
-                matchedStatements,
+                statementsByPartition.GetValueOrDefault(SplitIdentityPartition(internalTransaction)),
                 statement => SameSplitIdentity(statement, internalTransaction, rule),
                 static statement => statement.TransactionId);
             if (!TryMatchSplit(
@@ -463,21 +463,18 @@ public sealed partial class StatementMatchingEngine
                 out var selectedLegs,
                 out var amountVariance,
                 out var quantityVariance,
+                out var ambiguous,
                 accept: subset => rule is null || AllowsTransaction(rule,
                     internalTransaction.NetAmount, subset.Sum(static leg => leg.NetAmount), TimeSpan.Zero,
                     TransactionPrice(internalTransaction), SplitPrice(subset, static leg => leg.Quantity, TransactionPrice))))
             {
+                if (ambiguous)
+                    candidates.Add(new(legs, [internalTransaction], null));
                 continue;
             }
 
-            matchedInternal.Add(((IStatementMatchItem)internalTransaction).MatchId);
-            foreach (var leg in selectedLegs)
-            {
-                matchedStatements.Add(((IStatementMatchItem)leg).MatchId);
-            }
-
             // Variance keeps the statement-minus-internal convention of the pair stages.
-            results.Add(new StatementMatchResult(
+            var result = new StatementMatchResult(
                 StatementMatchKind.Transaction,
                 rule is null ? (amountVariance == 0m && quantityVariance == 0m ? StatementMatchTier.Exact : StatementMatchTier.Tolerance)
                     : exact ? StatementMatchTier.Exact : StatementMatchTier.Tolerance,
@@ -489,27 +486,37 @@ public sealed partial class StatementMatchingEngine
                 TransactionTolerance(tolerance),
                 $"Internal ledger transaction reported by the custodian as {selectedLegs.Count} statement rows sharing account, instrument and currency, dates, and type within configured tolerances.")
             {
-                BrokerEvidenceReferences = selectedLegs.Select(static leg => leg.EvidenceReference).ToArray()
-            });
+                BrokerEvidenceReferences = selectedLegs.Select(static leg => leg.EvidenceReference).ToArray(),
+                BrokerRecords = selectedLegs,
+                InternalRecords = [internalTransaction]
+            };
+            candidates.Add(new(selectedLegs, [internalTransaction], result));
         }
+
+        AssignTransactionSplits(candidates, matchedStatements, matchedInternal, results);
     }
 
     /// <summary>
     /// Collects the identity-partitioned, still-unmatched candidate legs for one split anchor in a
     /// deterministic order. A duplicated raw id keeps only its deterministically-first record,
-    /// because the kernel maps legs back by id.
+    /// because the kernel maps legs back by id. <paramref name="partition"/> holds the anchor's
+    /// still-unmatched partition members in input order, or null when it has none.
     /// </summary>
     private static IReadOnlyList<TLeg> CollectSplitPool<TLeg>(
-        IReadOnlyList<TLeg> population,
-        HashSet<string> matchedKeys,
+        List<TLeg>? partition,
         Func<TLeg, bool> sharesIdentity,
         Func<TLeg, string> legId)
         where TLeg : class, IStatementMatchItem
     {
+        if (partition is null)
+        {
+            return [];
+        }
+
         var pool = new List<TLeg>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var leg in population
-            .Where(item => !matchedKeys.Contains(item.MatchId) && sharesIdentity(item))
+        foreach (var leg in partition
+            .Where(sharesIdentity)
             .OrderBy(legId, StringComparer.Ordinal)
             .ThenBy(static item => item.EvidenceReference, StringComparer.Ordinal))
         {
@@ -533,19 +540,21 @@ public sealed partial class StatementMatchingEngine
         out IReadOnlyList<TLeg> selectedLegs,
         out decimal amountVariance,
         out decimal quantityVariance,
+        out bool ambiguous,
         Func<IReadOnlyList<TLeg>, bool>? accept = null)
         where TLeg : class
     {
         selectedLegs = [];
         amountVariance = 0m;
         quantityVariance = 0m;
+        ambiguous = false;
         if (legs.Count < 2)
         {
             return false;
         }
 
         var legById = legs.ToDictionary(legId, StringComparer.Ordinal);
-        if (!ReconciliationMatchKernel.TryFindSplit(
+        if (!ReconciliationMatchKernel.TryFindUniqueSplit(
             anchorNetAmount,
             legs.Select(leg => new ReconciliationMatchKernel.SplitCandidate(legId(leg), legNetAmount(leg))).ToArray(),
             tolerance.TransactionNetAmount,
@@ -553,7 +562,8 @@ public sealed partial class StatementMatchingEngine
             accept: subset => Abs(anchorQuantity - subset.Sum(leg => legQuantity(legById[leg.Id]))) <= tolerance.TransactionQuantity
                 && (accept is null || accept(subset.Select(leg => legById[leg.Id]).ToArray())),
             out var kernelLegs,
-            out var residual))
+            out var residual,
+            out ambiguous))
         {
             return false;
         }
@@ -606,7 +616,8 @@ public sealed partial class StatementMatchingEngine
                 null,
                 new StatementMatchVariance(Quantity: statement.Quantity, MarketValue: statement.MarketValue),
                 new StatementMatchTolerance(tolerance.PositionQuantity, tolerance.PositionMarketValue),
-                "Broker statement position did not match any internal portfolio position."));
+                "Broker statement position did not match any internal portfolio position.")
+            { BrokerRecords = [statement] });
         }
 
         // Statement rows surface in retained-import order; internal records arrive in provider
@@ -625,7 +636,8 @@ public sealed partial class StatementMatchingEngine
                 internalItem.EvidenceReference,
                 new StatementMatchVariance(Quantity: -internalItem.Quantity, MarketValue: internalItem.MarketValue is null ? null : -internalItem.MarketValue),
                 new StatementMatchTolerance(tolerance.PositionQuantity, tolerance.PositionMarketValue),
-                "Internal portfolio position did not match any broker statement position."));
+                "Internal portfolio position did not match any broker statement position.")
+            { InternalRecords = [internalItem] });
         }
     }
 
@@ -648,7 +660,8 @@ public sealed partial class StatementMatchingEngine
                 null,
                 new StatementMatchVariance(Amount: statement.EndingBalance),
                 new StatementMatchTolerance(Amount: tolerance.CashBalance),
-                "Broker statement cash balance did not match any internal cash balance."));
+                "Broker statement cash balance did not match any internal cash balance.")
+            { BrokerRecords = [statement] });
         }
 
         foreach (var internalItem in internalItems
@@ -664,7 +677,8 @@ public sealed partial class StatementMatchingEngine
                 internalItem.EvidenceReference,
                 new StatementMatchVariance(Amount: -internalItem.Balance),
                 new StatementMatchTolerance(Amount: tolerance.CashBalance),
-                "Internal cash balance did not match any broker statement cash balance."));
+                "Internal cash balance did not match any broker statement cash balance.")
+            { InternalRecords = [internalItem] });
         }
     }
 
@@ -687,7 +701,8 @@ public sealed partial class StatementMatchingEngine
                 null,
                 new StatementMatchVariance(Quantity: statement.Quantity, Amount: statement.NetAmount),
                 TransactionTolerance(tolerance),
-                "Broker statement transaction did not match any internal ledger transaction."));
+                "Broker statement transaction did not match any internal ledger transaction.")
+            { BrokerRecords = [statement] });
         }
 
         foreach (var internalItem in internalItems
@@ -703,7 +718,8 @@ public sealed partial class StatementMatchingEngine
                 internalItem.EvidenceReference,
                 new StatementMatchVariance(Quantity: -internalItem.Quantity, Amount: -internalItem.NetAmount),
                 TransactionTolerance(tolerance),
-                "Internal ledger transaction did not match any broker statement transaction."));
+                "Internal ledger transaction did not match any broker statement transaction.")
+            { InternalRecords = [internalItem] });
         }
     }
 
@@ -724,7 +740,8 @@ public sealed partial class StatementMatchingEngine
             internalPosition.EvidenceReference,
             variance,
             tolerance,
-            explanation);
+            explanation)
+        { BrokerRecords = [statement], InternalRecords = [internalPosition] };
 
     private static StatementMatchResult CreateCashResult(
         NormalizedStatementCashBalance statement,
@@ -743,7 +760,8 @@ public sealed partial class StatementMatchingEngine
             internalCash.EvidenceReference,
             variance,
             tolerance,
-            explanation);
+            explanation)
+        { BrokerRecords = [statement], InternalRecords = [internalCash] };
 
     private static StatementMatchResult CreateTransactionResult(
         NormalizedStatementTransaction statement,
@@ -762,7 +780,8 @@ public sealed partial class StatementMatchingEngine
             internalTransaction.EvidenceReference,
             variance,
             tolerance,
-            explanation);
+            explanation)
+        { BrokerRecords = [statement], InternalRecords = [internalTransaction] };
 
     private static bool SamePositionIdentity(NormalizedStatementPosition statement, InternalPortfolioPosition internalPosition) =>
         SameText(statement.Account, internalPosition.Account)
@@ -792,10 +811,6 @@ public sealed partial class StatementMatchingEngine
 
         return SameNullableText(statement.Currency, internalTransaction.Currency);
     }
-
-    private static bool HasSameExternalTransactionId(NormalizedStatementTransaction statement, InternalLedgerTransaction internalTransaction) =>
-        !string.IsNullOrWhiteSpace(statement.ExternalTransactionId)
-        && SameNullableText(statement.ExternalTransactionId, internalTransaction.ExternalTransactionId);
 
     private static bool OptionalMarketValueEquals(decimal? statementMarketValue, decimal? internalMarketValue) =>
         statementMarketValue is null || internalMarketValue is null || statementMarketValue == internalMarketValue;
@@ -867,7 +882,12 @@ public sealed record StatementMatchingRequest(
     IReadOnlyList<InternalPortfolioPosition> InternalPositions,
     IReadOnlyList<InternalCashBalance> InternalCashBalances,
     IReadOnlyList<InternalLedgerTransaction> InternalLedgerTransactions,
-    StatementMatchingToleranceProfile ToleranceProfile);
+    StatementMatchingToleranceProfile ToleranceProfile)
+{
+    /// <summary>The authorized inclusive trade-date window of the retained statement run.</summary>
+    public DateOnly? StatementPeriodStart { get; init; }
+    public DateOnly? StatementPeriodEnd { get; init; }
+}
 
 public sealed record StatementMatchingToleranceProfile(
     decimal PositionQuantity,
@@ -915,6 +935,8 @@ public sealed record NormalizedStatementCashBalance(
     DateOnly AsOfDate,
     bool IsForStatementPeriodEnd = true) : IStatementMatchItem
 {
+    internal string? ComparisonCurrency { get; init; }
+
     string IStatementMatchItem.MatchId => CashBalanceId;
 }
 
@@ -949,6 +971,14 @@ public sealed record InternalPortfolioPosition(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
+    /// <summary>
+    /// Meridian's accrued interest receivable for the holding (absolute, in the run's base currency),
+    /// when the internal book carries one. Null means the book states no accrued interest; a
+    /// custodian row that states accrued interest against such a holding is a break, not a match.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AccruedInterest { get; init; }
+
     string IStatementMatchItem.MatchId => PositionId;
 }
 
@@ -960,6 +990,8 @@ public sealed record InternalCashBalance(
     string EvidenceReference,
     DateOnly AsOfDate) : IStatementMatchItem
 {
+    internal string? ComparisonCurrency { get; init; }
+
     string IStatementMatchItem.MatchId => CashBalanceId;
 }
 
@@ -995,6 +1027,15 @@ public sealed record StatementMatchResult(
     StatementMatchTolerance Tolerance,
     string Explanation)
 {
+    // The evidence reference identifies the underlying statement or journal. A journal can supply
+    // several distinct match operands, such as a separate transaction record for each currency leg.
+    internal IReadOnlyList<IStatementMatchItem> BrokerRecords { get; init; } = [];
+    internal IReadOnlyList<IStatementMatchItem> InternalRecords { get; init; } = [];
+
+    /// <summary>A specific review condition, when the match tier alone cannot describe the break.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BreakCode { get; init; }
+
     /// <summary>
     /// Every broker-side member of a many-to-one split group. Null for pair and unmatched results,
     /// whose only broker member is <see cref="BrokerEvidenceReference"/>.

@@ -13,10 +13,11 @@ using Meridian.Identity;
 using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Wpf.Services;
+using Meridian.Wpf.Models;
 using Meridian.Wpf.Tests.Services;
 using Meridian.Wpf.Tests.Support;
 using Meridian.Wpf.ViewModels;
-using Moq;
+using Microsoft.Extensions.Logging.Abstractions;
 using ISmQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 using ISmService = Meridian.Contracts.SecurityMaster.ISecurityMasterService;
 
@@ -39,15 +40,15 @@ public sealed class SecurityMasterViewModelTests
 
         WpfTestThread.Run(async () =>
         {
-            var backfillService = new Mock<ITradingParametersBackfillService>(MockBehavior.Strict);
-            var importService = new Mock<ISecurityMasterImportService>(MockBehavior.Strict);
-            var securityService = new Mock<ISmService>(MockBehavior.Strict);
+            var backfillService = Substitute.For<ITradingParametersBackfillService>();
+            var importService = Substitute.For<ISecurityMasterImportService>();
+            var securityService = Substitute.For<ISmService>();
             using var viewModel = CreateViewModel(
                 CreateNavigationService(),
                 new StubWorkstationSecurityMasterApiClient(),
-                backfillService: backfillService.Object,
-                importService: importService.Object,
-                securityService: securityService.Object,
+                backfillService: backfillService,
+                importService: importService,
+                securityService: securityService,
                 authenticationSession: session);
             viewModel.SelectedSecurity = CreateTrustSnapshot(
                 Guid.Parse("0a4b8d7d-1a15-4ea5-a08a-cfb0eec243f8")).Security;
@@ -60,11 +61,9 @@ public sealed class SecurityMasterViewModelTests
 
             await viewModel.BackfillTradingParamsCommand.ExecuteAsync(null);
 
-            backfillService.Verify(
-                service => service.BackfillAllAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
-                Times.Never);
-            securityService.VerifyNoOtherCalls();
-            importService.VerifyNoOtherCalls();
+            _ = backfillService.DidNotReceive().BackfillAllAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+            securityService.ReceivedCalls().Should().BeEmpty();
+            importService.ReceivedCalls().Should().BeEmpty();
         });
     }
 
@@ -82,11 +81,11 @@ public sealed class SecurityMasterViewModelTests
 
         WpfTestThread.Run(async () =>
         {
-            var backfillService = new Mock<ITradingParametersBackfillService>(MockBehavior.Strict);
+            var backfillService = Substitute.For<ITradingParametersBackfillService>();
             using var viewModel = CreateViewModel(
                 CreateNavigationService(),
                 new StubWorkstationSecurityMasterApiClient(),
-                backfillService: backfillService.Object,
+                backfillService: backfillService,
                 authenticationSession: session);
             viewModel.SelectedSecurity = CreateTrustSnapshot(
                 Guid.Parse("8cd49d68-cf0e-47d4-85ef-d8ac9a14fbe2")).Security;
@@ -106,9 +105,7 @@ public sealed class SecurityMasterViewModelTests
 
             await viewModel.BackfillTradingParamsCommand.ExecuteAsync(null);
 
-            backfillService.Verify(
-                service => service.BackfillAllAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
-                Times.Never);
+            _ = backfillService.DidNotReceive().BackfillAllAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         });
     }
 
@@ -126,14 +123,13 @@ public sealed class SecurityMasterViewModelTests
 
         WpfTestThread.Run(async () =>
         {
-            var backfillService = new Mock<ITradingParametersBackfillService>(MockBehavior.Strict);
-            backfillService
-                .Setup(service => service.BackfillAllAsync("backfill-operator", It.IsAny<CancellationToken>()))
+            var backfillService = Substitute.For<ITradingParametersBackfillService>();
+            backfillService.BackfillAllAsync("backfill-operator", Arg.Any<CancellationToken>())
                 .Returns(Task.CompletedTask);
             using var viewModel = CreateViewModel(
                 CreateNavigationService(),
                 new StubWorkstationSecurityMasterApiClient(),
-                backfillService: backfillService.Object,
+                backfillService: backfillService,
                 authenticationSession: session);
             viewModel.SelectedSecurity = CreateTrustSnapshot(
                 Guid.Parse("5f0f7c9e-4a83-45cf-a6ce-2f0d0f5a7b31")).Security;
@@ -151,14 +147,91 @@ public sealed class SecurityMasterViewModelTests
 
             // The strict mock's exact-actor setup doubles as the attribution assertion: the
             // operator who pressed the button, not the automation, reaches the service.
-            backfillService.Verify(
-                service => service.BackfillAllAsync("backfill-operator", It.IsAny<CancellationToken>()),
-                Times.Once);
+            _ = backfillService.Received(1).BackfillAllAsync("backfill-operator", Arg.Any<CancellationToken>());
         });
+    }
+
+    /// <summary>
+    /// Reads the whole <c>SecurityMasterViewModel</c> partial class (the primary file and its
+    /// <c>SecurityMasterViewModel.*.cs</c> partials) so source assertions do not depend on which
+    /// partial file owns a member.
+    /// </summary>
+    private static string ReadSecurityMasterViewModelSource()
+    {
+        var primary = RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.cs");
+        var directory = Path.GetDirectoryName(primary)!;
+        var partials = Directory.GetFiles(directory, "SecurityMasterViewModel.*.cs")
+            .OrderBy(path => path, StringComparer.Ordinal);
+        return string.Join("\n", new[] { primary }.Concat(partials).Select(File.ReadAllText));
     }
 
     private static string BackfillOnlyUsersJson()
         => $$"""[{"username":"backfill-operator","passwordHash":"{{PasswordHashing.HashPassword("pw")}}","role":"ReadOnly","permissions":["ViewSecurityMaster","TriggerBackfill"]}]""";
+
+    [Theory]
+    [InlineData(".json", "{", 0, "Import file refused")]
+    [InlineData(".csv", "Ticker,Name,AssetClass,Currency\nSYN,Synthetic equity,Equity, ", 1, "Currency")]
+    public void ImportSelectedFile_DisplaysRejectedInputAndFinalRowCount(
+        string extension, string content, int countedRows, string diagnostic)
+    {
+        using var env = new DesktopAuthenticationSessionTests.EnvironmentVariableScope()
+            .Set("MDC_USERS", DesktopAuthenticationSessionTests.HashedDesktopAdminUsersJson())
+            .Set("MDC_USERNAME", null)
+            .Set("MDC_PASSWORD_HASH", null)
+            .Set("MDC_AUTH_MODE", null)
+            .Set("MDC_ANONYMOUS_ROLE", null);
+        var session = DesktopAuthenticationSessionTests.CreateSession("Production");
+        session.SignIn("desktop-admin", "pw").Succeeded.Should().BeTrue();
+        WpfTestThread.Run(async () =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var path = Path.Combine(Path.GetTempPath(), $"securities-{Guid.NewGuid():N}{extension}");
+            var securityService = Substitute.For<ISmService>();
+            var importer = new SecurityMasterImportService(securityService, new SecurityMasterCsvParser(),
+                NullLogger<SecurityMasterImportService>.Instance);
+            using var viewModel = CreateViewModel(CreateNavigationService(), new StubWorkstationSecurityMasterApiClient(),
+                importService: importer, authenticationSession: session);
+            try
+            {
+                await File.WriteAllTextAsync(path, content, timeout.Token);
+                await viewModel.ImportSelectedFileAsync(path, timeout.Token);
+
+                viewModel.IsImportResultVisible.Should().BeTrue();
+                viewModel.ImportTotal.Should().Be(countedRows);
+                viewModel.ImportProcessed.Should().Be(countedRows);
+                viewModel.ImportFailed.Should().Be(countedRows);
+                viewModel.ImportResultSummary.Should().Contain(diagnostic);
+                await securityService.DidNotReceive().CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>());
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        });
+    }
+
+    [Fact]
+    public void RefreshWorkflowCommand_FileRefused_DisplaysFileDiagnostic()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            const string reason = "Expected an array of securities.";
+            var client = new StubSecurityMasterOperatorWorkflowClient(new SecurityMasterIngestStatusResponse
+            {
+                LastCompleted = new SecurityMasterCompletedImportStatusResponse
+                {
+                    FileError = reason,
+                    FileExtension = ".json",
+                    ErrorCount = 1,
+                    CompletedAtUtc = new DateTimeOffset(2026, 4, 16, 14, 5, 0, TimeSpan.Zero)
+                }
+            }, []);
+            using var viewModel = CreateViewModel(CreateNavigationService(), new StubWorkstationSecurityMasterApiClient(), client);
+
+            await WaitForConditionAsync(() => viewModel.ImportSessionText.Contains(reason, StringComparison.Ordinal));
+            viewModel.RuntimeStatusDetail.Should().Contain("Last ingest refused");
+        });
+    }
 
     [Fact]
     public void RefreshWorkflowCommand_LoadsIngestStatus_AndResolvesConflictQueue()
@@ -201,26 +274,24 @@ public sealed class SecurityMasterViewModelTests
                         Status: "Open")
                 ]);
 
-            var queryService = new Mock<ISmQueryService>();
-            queryService
-                .Setup(service => service.GetCorporateActionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([]);
-            queryService
-                .Setup(service => service.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid securityId, CancellationToken _) => CreateSecurityDetail(securityId));
+            var queryService = Substitute.For<ISmQueryService>();
+            queryService.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns([]);
+            queryService.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var securityId = callInfo.ArgAt<Guid>(0); return CreateSecurityDetail(securityId); });
 
             using var viewModel = new SecurityMasterViewModel(
                 LoggingService.Instance,
                 NotificationService.Instance,
-                Mock.Of<ITradingParametersBackfillService>(),
-                Mock.Of<ISecurityMasterImportService>(),
+                Substitute.For<ITradingParametersBackfillService>(),
+                Substitute.For<ISecurityMasterImportService>(),
                 new StubSecurityMasterRuntimeStatus(),
                 workflowClient,
                 new StubWorkstationSecurityMasterApiClient(),
                 CreateFundContextService(),
                 navigation,
-                queryService.Object,
-                Mock.Of<ISmService>());
+                queryService,
+                Substitute.For<ISmService>());
 
             await WaitForConditionAsync(() =>
                 viewModel.OpenConflictCount == 1 &&
@@ -279,23 +350,22 @@ public sealed class SecurityMasterViewModelTests
                         Status: "Open")
                 ]);
 
-            var queryService = new Mock<ISmQueryService>();
-            queryService
-                .Setup(service => service.GetCorporateActionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([]);
+            var queryService = Substitute.For<ISmQueryService>();
+            queryService.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns([]);
 
             using var viewModel = new SecurityMasterViewModel(
                 LoggingService.Instance,
                 NotificationService.Instance,
-                Mock.Of<ITradingParametersBackfillService>(),
-                Mock.Of<ISecurityMasterImportService>(),
+                Substitute.For<ITradingParametersBackfillService>(),
+                Substitute.For<ISecurityMasterImportService>(),
                 new StubSecurityMasterRuntimeStatus(),
                 workflowClient,
                 new StubWorkstationSecurityMasterApiClient(),
                 CreateFundContextService(),
                 navigation,
-                queryService.Object,
-                Mock.Of<ISmService>());
+                queryService,
+                Substitute.For<ISmService>());
 
             await WaitForConditionAsync(() => viewModel.OpenConflictCount == 1);
 
@@ -319,8 +389,8 @@ public sealed class SecurityMasterViewModelTests
             using var viewModel = new SecurityMasterViewModel(
                 LoggingService.Instance,
                 NotificationService.Instance,
-                Mock.Of<ITradingParametersBackfillService>(),
-                Mock.Of<ISecurityMasterImportService>(),
+                Substitute.For<ITradingParametersBackfillService>(),
+                Substitute.For<ISecurityMasterImportService>(),
                 new StubSecurityMasterRuntimeStatus(),
                 new StubSecurityMasterOperatorWorkflowClient(new SecurityMasterIngestStatusResponse
                 {
@@ -329,8 +399,8 @@ public sealed class SecurityMasterViewModelTests
                 new StubWorkstationSecurityMasterApiClient(),
                 CreateFundContextService(),
                 navigation,
-                Mock.Of<ISmQueryService>(),
-                Mock.Of<ISmService>());
+                Substitute.For<ISmQueryService>(),
+                Substitute.For<ISmService>());
 
             viewModel.OpenFundReportPackCommand.Execute(null);
 
@@ -353,8 +423,8 @@ public sealed class SecurityMasterViewModelTests
             using var viewModel = new SecurityMasterViewModel(
                 LoggingService.Instance,
                 NotificationService.Instance,
-                Mock.Of<ITradingParametersBackfillService>(),
-                Mock.Of<ISecurityMasterImportService>(),
+                Substitute.For<ITradingParametersBackfillService>(),
+                Substitute.For<ISecurityMasterImportService>(),
                 new StubSecurityMasterRuntimeStatus(
                     isAvailable: false,
                     availabilityDescription: "Security Master is not configured for this workstation."),
@@ -365,8 +435,8 @@ public sealed class SecurityMasterViewModelTests
                 new StubWorkstationSecurityMasterApiClient(),
                 CreateFundContextService(),
                 navigation,
-                Mock.Of<ISmQueryService>(),
-                Mock.Of<ISmService>());
+                Substitute.For<ISmQueryService>(),
+                Substitute.For<ISmService>());
 
             viewModel.SearchQuery = "AAPL";
 
@@ -545,7 +615,7 @@ public sealed class SecurityMasterViewModelTests
     public void SecurityMasterPageSource_BindsSearchRecoveryAction()
     {
         var xaml = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\Views\SecurityMasterPage.xaml"));
-        var viewModel = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.cs"));
+        var viewModel = ReadSecurityMasterViewModelSource();
 
         xaml.Should().Contain("SecurityMasterClearSearchButton");
         xaml.Should().Contain("SecurityMasterSearchButton");
@@ -575,7 +645,7 @@ public sealed class SecurityMasterViewModelTests
     [Fact]
     public void SecurityMasterWorkflowSection_ShouldOwnImportPollingAndBadgeStateWithAdapterBindings()
     {
-        var viewModel = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.cs"));
+        var viewModel = ReadSecurityMasterViewModelSource();
         var sections = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.Sections.cs"));
 
         sections.Should().Contain("internal sealed class SecurityMasterWorkflowSectionViewModel");
@@ -599,7 +669,7 @@ public sealed class SecurityMasterViewModelTests
     [Fact]
     public void SecurityMasterSearchSection_ShouldOwnSearchFilterAndRecoveryStateWithAdapterBindings()
     {
-        var viewModel = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.cs"));
+        var viewModel = ReadSecurityMasterViewModelSource();
         var sections = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.Sections.cs"));
 
         sections.Should().Contain("public string SearchQuery { get; set; } = string.Empty;");
@@ -624,7 +694,7 @@ public sealed class SecurityMasterViewModelTests
     [Fact]
     public void SecurityMasterPrintSection_ShouldOwnCorporateActionFormStateWithAdapterBindings()
     {
-        var viewModel = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.cs"));
+        var viewModel = ReadSecurityMasterViewModelSource();
         var sections = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.Sections.cs"));
 
         sections.Should().Contain("public bool IsRecordCorpActionVisible { get; set; }");
@@ -980,6 +1050,44 @@ public sealed class SecurityMasterViewModelTests
     }
 
     [Fact]
+    public void LoadSelectedTrustSnapshotAsync_ShouldShowTypedScheduleBlockersAndEffectiveGovernance()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var navigation = NavigationService.Instance;
+            navigation.ResetForTests();
+            navigation.Initialize(new Frame());
+            var securityId = Guid.Parse("abababab-1111-1111-1111-111111111111");
+            var snapshot = CreateTrustSnapshot(securityId);
+            snapshot = snapshot with
+            {
+                ScheduleBook = snapshot.ScheduleBook! with
+                {
+                    DeclaredExercise = new SecurityMasterDeclaredExerciseOutcomeDto(
+                        SecurityMasterDeclaredExerciseStatus.Blocked, new DateOnly(2026, 11, 11), 7, 0,
+                        [new("CalendarUnavailable", "The declared calendar is unavailable.")],
+                        ["Refresh calendar evidence."])
+                },
+                Governance = new SecurityMasterGovernanceDto("Institutional", "Latched", true, true, true, true,
+                    ["SecurityMasterWorkbench:GovernanceProfile"]),
+                CashFlowBlocker = new SecurityMasterScheduleBlockerDto("NegativeInterestUnsupported", "Signed interest is unsupported.")
+            };
+            var snapshotClient = new StubWorkstationSecurityMasterApiClient { SnapshotFactory = (_, _) => snapshot };
+            using var viewModel = CreateViewModel(navigation, snapshotClient);
+            await viewModel.LoadSelectedTrustSnapshotAsync(securityId);
+
+            viewModel.ScheduleBookFields.Should().Contain(new SecurityMasterPresentationField("Declared call/put schedule", "Blocked"));
+            viewModel.ScheduleBookFields.Should().Contain(new SecurityMasterPresentationField("Cash-flow calculation blocker: NegativeInterestUnsupported", "Signed interest is unsupported."));
+            viewModel.ScheduleBookFields.Should().Contain(new SecurityMasterPresentationField("Schedule security version", "7"));
+            viewModel.ScheduleBookFields.Should().Contain(new SecurityMasterPresentationField("Schedule blocker: CalendarUnavailable", "The declared calendar is unavailable."));
+            viewModel.ScheduleBookFields.Should().Contain(new SecurityMasterPresentationField("Schedule diagnostic", "Refresh calendar evidence."));
+            viewModel.ScheduleBookFields.Should().Contain(new SecurityMasterPresentationField("Effective governance", "Institutional"));
+            viewModel.ScheduleBookFields.Should().Contain(field => field.Label == "Governance latch" && field.Value.Contains("until the host restarts"));
+            viewModel.ScheduleBookFields.Should().Contain(field => field.Label == "Ignored configuration" && field.Value.Contains("SecurityMasterWorkbench:GovernanceProfile"));
+        });
+    }
+
+    [Fact]
     public void LoadSelectedTrustSnapshotAsync_ShouldNotCountInformationalValidationIssuesAsAdvisory()
     {
         WpfTestThread.Run(async () =>
@@ -1146,7 +1254,7 @@ public sealed class SecurityMasterViewModelTests
     public void SecurityMasterPageSource_BindsScheduleBookAndOpenLotReadModel()
     {
         var xaml = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\Views\SecurityMasterPage.xaml"));
-        var viewModel = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SecurityMasterViewModel.cs"));
+        var viewModel = ReadSecurityMasterViewModelSource();
 
         xaml.Should().Contain("SecurityMasterScheduleBookPanel");
         xaml.Should().Contain("SecurityMasterOpenLotReadModelPanel");
@@ -1162,9 +1270,11 @@ public sealed class SecurityMasterViewModelTests
         xaml.Should().Contain("{Binding OpenLotReadModelStatusText}");
         xaml.Should().Contain("ItemsSource=\"{Binding ScheduleBookEvents}\"");
         xaml.Should().Contain("ItemsSource=\"{Binding OpenLotRows}\"");
-        xaml.Should().Contain("Header=\"Short\" Binding=\"{Binding IsShort}\"");
+        xaml.Should().Contain("Header=\"Direction\" Binding=\"{Binding DirectionLabel}\"");
         viewModel.Should().Contain("ObservableCollection<SecurityValidationIssueDto> ValidationIssues");
-        viewModel.Should().Contain("ObservableCollection<SecurityMasterChangeHistoryItemDto> ChangeHistoryItems");
+        viewModel.Should().Contain("ObservableCollection<SecurityMasterChangeHistoryRow> ChangeHistoryItems");
+        xaml.Should().Contain("Header=\"Valid from\" Binding=\"{Binding ValidFromText}\"");
+        xaml.Should().Contain("Header=\"Valid to\" Binding=\"{Binding ValidToText}\"");
         viewModel.Should().Contain("ObservableCollection<SecurityMasterScheduleEventDto> ScheduleBookEvents");
         viewModel.Should().Contain("ObservableCollection<SecurityMasterOpenLotDto> OpenLotRows");
         viewModel.Should().Contain("PopulateValidationPresentation(snapshot);");
@@ -1626,7 +1736,7 @@ public sealed class SecurityMasterViewModelTests
             // signs in — signing in raises no other signal the view model could observe.
             // Open mutation dialogs gate on the same session, so their commands must
             // refresh with the parent's.
-            var editService = new Mock<ISmService>().Object;
+            var editService = Substitute.For<ISmService>();
             viewModel.EditVm = SecurityMasterEditViewModel.CreateNew(
                 LoggingService.Instance,
                 NotificationService.Instance,
@@ -1713,25 +1823,23 @@ public sealed class SecurityMasterViewModelTests
         NavigationService navigation,
         StubWorkstationSecurityMasterApiClient snapshotClient,
         StubSecurityMasterOperatorWorkflowClient? workflowClient = null,
-        Mock<ISmQueryService>? queryService = null,
+        ISmQueryService? queryService = null,
         ITradingParametersBackfillService? backfillService = null,
         ISecurityMasterImportService? importService = null,
         ISmService? securityService = null,
         DesktopAuthenticationSession? authenticationSession = null)
     {
-        queryService ??= new Mock<ISmQueryService>();
-        queryService
-            .Setup(service => service.GetCorporateActionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        queryService
-            .Setup(service => service.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid securityId, CancellationToken _) => CreateSecurityDetail(securityId));
+        queryService ??= Substitute.For<ISmQueryService>();
+        queryService.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns([]);
+        queryService.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var securityId = callInfo.ArgAt<Guid>(0); return CreateSecurityDetail(securityId); });
 
         return new SecurityMasterViewModel(
             LoggingService.Instance,
             NotificationService.Instance,
-            backfillService ?? Mock.Of<ITradingParametersBackfillService>(),
-            importService ?? Mock.Of<ISecurityMasterImportService>(),
+            backfillService ?? Substitute.For<ITradingParametersBackfillService>(),
+            importService ?? Substitute.For<ISecurityMasterImportService>(),
             new StubSecurityMasterRuntimeStatus(),
             workflowClient ?? new StubSecurityMasterOperatorWorkflowClient(new SecurityMasterIngestStatusResponse
             {
@@ -1740,8 +1848,8 @@ public sealed class SecurityMasterViewModelTests
             snapshotClient,
             CreateFundContextService(),
             navigation,
-            queryService.Object,
-            securityService ?? Mock.Of<ISmService>(),
+            queryService,
+            securityService ?? Substitute.For<ISmService>(),
             authenticationSession);
     }
 
@@ -2487,6 +2595,9 @@ public sealed class SecurityMasterViewModelTests
 
         // Passport Workbench governed-write methods are not exercised by these tests.
         public Task<ApiResponse<SecurityMasterEditResultDto>> UpdateFieldAsync(Guid securityId, UpdateSecurityFieldRequest request, CancellationToken ct = default)
+            => Task.FromResult(ApiResponse<SecurityMasterEditResultDto>.Fail("not supported in stub", 501));
+
+        public Task<ApiResponse<SecurityMasterEditResultDto>> ProposeHistoricalIdentifierWindowAsync(Guid securityId, ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default)
             => Task.FromResult(ApiResponse<SecurityMasterEditResultDto>.Fail("not supported in stub", 501));
 
         public Task<ApiResponse<SecurityMasterConflictResolutionDto>> ResolveConflictAsync(Guid securityId, ResolveSourceConflictRequest request, CancellationToken ct = default)

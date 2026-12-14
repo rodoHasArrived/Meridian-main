@@ -41,14 +41,10 @@
   <ItemGroup>
     <!-- Resilience and Retry -->
     <PackageReference Include="Polly" />
-    <PackageReference Include="Polly.Extensions" />
 
     <!-- HttpClientFactory -->
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Microsoft.Extensions.Http.Polly" />
-
-    <!-- WebSocket -->
-    <PackageReference Include="Websocket.Client" />
 
     <!-- Reactive Extensions -->
     <PackageReference Include="System.Reactive" />
@@ -60,11 +56,7 @@
     <!-- Logging -->
     <PackageReference Include="Serilog" />
 
-    <!-- Validation -->
-    <PackageReference Include="FluentValidation" />
-
     <!-- Performance -->
-    <PackageReference Include="Microsoft.Extensions.ObjectPool" />
     <PackageReference Include="SSH.NET" Condition="'$(EnableSftp)' == 'true'" />
 
   </ItemGroup>

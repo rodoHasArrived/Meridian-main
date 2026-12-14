@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-09-28
+**Reviewed:** 2026-12-08
 
 This inventory describes the current `docs/` tree. It is deliberately compact: use it to decide
 which folder owns a document, whether the folder is canonical or supporting, and which remaining
@@ -16,7 +16,8 @@ lanes are transitional. Detailed rebuild history is preserved in the
 - `transitional`: a compatibility or migration lane retained because active tools, tests, or links
   still depend on it.
 - `generated`: content owned by registry data or automation; edit the input or generator.
-- `archived`: historical or superseded material under `archive/docs/`.
+- `archived`: no in-tree archive exists since 2026-11-25. Removed material is retained by git
+  history and commit-pinned links; historical ADRs still cited by source live in `docs/adr/historical/`.
 
 ## Current Folder Map
 
@@ -45,7 +46,6 @@ lanes are transitional. Detailed rebuild history is preserved in the
 | `docs/status/` | supporting / generated | [Status](status/README.md) | Automation-owned reports plus compatibility artifacts still consumed by tooling. |
 | `docs/testing/` | supporting | [Testing](testing/README.md) | Scenario-specific acceptance and release-gate references. |
 | `docs/operations/` | transitional | [Compatibility index](operations/README.md) | Legacy paths retained only where tests, monitoring, or active links still consume them. |
-| `docs/plans/` | transitional | [Plans index](plans/README.md) | Redirect stubs only, kept because tooling or the brainstorm ledger reads their paths. Plans live in `docs/engineering/blueprints/`, `docs/engineering/plans/`, and `docs/product/plans/`, all listed in the [Plans and Blueprints Register](engineering/blueprints/README.md). |
 
 ## Current Project-State Sources
 
@@ -71,7 +71,8 @@ same release commit.
 - File every plan or blueprint in its home folder and add a row to the
   [Plans and Blueprints Register](engineering/blueprints/README.md).
 - Do not hand-edit generated roadmap, source, status, screenshot, or repository-structure outputs.
-- Archive superseded material under the matching `archive/docs/<bucket>/` index and update links.
+- Retire superseded material by keeping it in place with a status note and replacement link, or by
+  deleting it with explicit approval and linking a commit-pinned permalink. Do not recreate `archive/`.
 - Use repository-relative paths in committed documentation; machine-specific checkout paths belong
   in local instructions, not portable docs.
 
@@ -79,11 +80,8 @@ same release commit.
 
 1. Retire `docs/operations/` only after monitoring registries, route-consistency tests, and active
    links no longer require its compatibility paths.
-2. Remove each remaining `docs/plans/` redirect stub once nothing reads its path; do not
-   bulk-move tool inputs.
-3. Continue adding lifecycle metadata to touched hand-authored documents rather than formatting the
-   entire tree in one churn-heavy pass.
-4. Run the structure validator and link checker after every folder move.
+2. Add lifecycle metadata as hand-authored documents are updated.
+3. Run the structure validator and link checker after every folder move.
 
 ## Historical Rebuild Evidence
 

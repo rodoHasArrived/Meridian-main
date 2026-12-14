@@ -20,28 +20,20 @@ on:
       - 'src/Meridian.Domain/**'
       - 'Directory.*.props'
       - 'global.json'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/pipeline-benchmark.yml'
-      - 'benchmarks/**'
-      - 'build/config/testing/pipeline-benchmark-profile.json'
-      - 'build/scripts/ci/benchmark-pipeline.py'
-      - 'build/scripts/validate_budget.py'
-      - 'src/Meridian.Application/Pipeline/**'
-      - 'src/Meridian.Storage/Archival/**'
-      - 'src/Meridian.Core/Serialization/**'
-      - 'src/Meridian.Contracts/**'
-      - 'src/Meridian.Domain/**'
-      - 'Directory.*.props'
-      - 'global.json'
+  # Main is validated nightly rather than on every merge: a burst of merges otherwise
+  # starts and cancels this workflow on each push, holding shared runners for no result.
+  schedule:
+    - cron: "29 4 * * *"
 
 permissions:
   contents: read
 
+# A newer push to a pull request supersedes the benchmark of its previous head, which can
+# otherwise hold a runner for the whole job on a commit nobody will merge. Nightly and
+# manual runs still run to completion.
 concurrency:
   group: pipeline-benchmark-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pipeline-budget:
@@ -58,12 +50,29 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+      - name: Derive exact benchmark SDK configuration
+        id: benchmark-sdk
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+
+          # Keep the repository version as the source of truth, but retain the fixed
+          # benchmark profile: setup-dotnet v6 honors latestMinor roll-forward.
+          config = json.loads(Path('global.json').read_text(encoding='utf-8'))
+          config['sdk']['rollForward'] = 'disable'
+          destination = Path(os.environ['RUNNER_TEMP']) / 'pipeline-global.json'
+          destination.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
+              output.write(f'global-json-file={destination}\n')
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         env:
-          # global.json permits SDK roll-forward; isolate this lane from preinstalled SDKs.
+          # Isolate the exact SDK/runtime from preinstalled SDKs on the runner.
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/pipeline-dotnet
         with:
-          dotnet-version: '10.0.100'
+          global-json-file: ${{ steps.benchmark-sdk.outputs.global-json-file }}
+          skip-lts-prepass: true
       - name: Install validator test dependency
         run: python -m pip install pytest==8.4.2
       - name: Prove harness and validator failure propagation

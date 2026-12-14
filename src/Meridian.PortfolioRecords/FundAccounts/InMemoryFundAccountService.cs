@@ -358,13 +358,29 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             request.SourceFormat,
             request.Lines.Count,
             DateTimeOffset.UtcNow,
-            request.LoadedBy);
+            request.LoadedBy,
+            request.Authority,
+            BondHoldingNormalization.ContentHash(request));
 
         (long Version, string Json)? snapshot = null;
         lock (_gate)
         {
             var stored = RequireAccountLocked(request.AccountId);
             EnsureAllowed(stored.Summary, "ingest-custodian-statement", request.IsBackfill, allowSuspended: true);
+            var retained = stored.CustodianBatches.FirstOrDefault(b => b.BatchId == batch.BatchId);
+            if (retained is not null)
+            {
+                if (retained.ContentSha256 != batch.ContentSha256)
+                    throw new InvalidOperationException("Custodian batch identity already retains different content.");
+                return retained;
+            }
+            if (request.Authority?.SupersedesBatchId is { } predecessor
+                && !stored.CustodianBatches.Any(b => b.BatchId == predecessor && b.AsOfDate == batch.AsOfDate
+                    && b.Authority is { } prior && prior.Revision < request.Authority.Revision))
+                throw new InvalidOperationException("Superseded statement must belong to this account/date and have an earlier revision.");
+            if (_accounts.Values.SelectMany(a => a.CustodianPositions)
+                .Any(p => p.BatchId != batch.BatchId && request.Lines.Any(l => l.LineId == p.LineId)))
+                throw new InvalidOperationException("A custodian line identity cannot be reused by another batch.");
             stored.CustodianBatches.Add(batch);
             UpsertCustodianPositions(stored.CustodianPositions, request.Lines);
             snapshot = CaptureSnapshotLocked();
@@ -390,42 +406,87 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             DateTimeOffset.UtcNow,
             request.LoadedBy,
             request.StatementRevision,
-            request.IsTransactionFeed ? true : null);
+            request.IsTransactionFeed ? true : null,
+            FundAccountStatementValidation.FeedReceipt(request));
 
         (long Version, string Json)? snapshot = null;
         lock (_gate)
         {
             var stored = RequireAccountLocked(request.AccountId);
             EnsureAllowed(stored.Summary, "ingest-bank-statement", request.IsBackfill, allowSuspended: true);
-            var retained = stored.BankBatches.FirstOrDefault(existing => existing.BatchId == batch.BatchId);
-            // A feed batch's membership can shrink when a later delivery supersedes one of its transactions,
-            // and its header date is delivery metadata that moves when a redelivery re-dates a transaction.
-            if (retained is not null && (!request.IsTransactionFeed && retained.StatementDate != batch.StatementDate
-                || (retained.StatementRevision ?? 1) != batch.StatementRevision || retained.BankName != batch.BankName
-                || (retained.IsTransactionFeed ?? false) != request.IsTransactionFeed
-                || !request.IsTransactionFeed && (retained.LineCount != batch.LineCount
-                    || !stored.BankLines.Where(line => line.BatchId == batch.BatchId).Select(line => line.LineId).ToHashSet()
-                        .SetEquals(request.Lines.Select(line => line.LineId)))))
-            {
-                throw new InvalidOperationException("A retained bank statement's authority cannot change; use a new batch and revision.");
-            }
-            UpsertBankStatementLines(stored.BankLines, FundAccountStatementValidation.RetainAuthority(request));
-            if (retained is null)
-            {
-                stored.BankBatches.Add(batch);
-            }
-            else if (request.IsTransactionFeed && retained.StatementDate != batch.StatementDate)
-            {
-                stored.BankBatches[stored.BankBatches.IndexOf(retained)] = retained with
-                {
-                    StatementDate = batch.StatementDate,
-                    LineCount = batch.LineCount
-                };
-            }
+            batch = ApplyBankStatement(stored, request, batch);
             snapshot = CaptureSnapshotLocked();
         }
 
         await PersistSnapshotAsync(snapshot, ct).ConfigureAwait(false);
+        return batch;
+    }
+
+    private static BankStatementBatchDto ApplyBankStatement(
+        StoredAccount stored, IngestBankStatementRequest request, BankStatementBatchDto batch)
+    {
+        var retained = stored.BankBatches.FirstOrDefault(existing => existing.BatchId == batch.BatchId);
+        if (retained is not null && (batch.FeedDelivery is not null || retained.FeedDelivery is not null))
+        {
+            if (retained.FeedDelivery?.ContentSha256 != batch.FeedDelivery?.ContentSha256)
+                throw new InvalidOperationException("A retained feed delivery cannot change.");
+            return retained;
+        }
+        // A feed batch's membership can shrink when a later delivery supersedes one of its transactions,
+        // and its header date is delivery metadata that moves when a redelivery re-dates a transaction.
+        if (retained is not null && (!request.IsTransactionFeed && retained.StatementDate != batch.StatementDate
+            || (retained.StatementRevision ?? 1) != batch.StatementRevision || retained.BankName != batch.BankName
+            || (retained.IsTransactionFeed ?? false) != request.IsTransactionFeed
+            || !request.IsTransactionFeed && (retained.LineCount != batch.LineCount
+                || !stored.BankLines.Where(line => line.BatchId == batch.BatchId).Select(line => line.LineId).ToHashSet()
+                    .SetEquals(request.Lines.Select(line => line.LineId)))))
+        {
+            throw new InvalidOperationException("A retained bank statement's authority cannot change; use a new batch and revision.");
+        }
+        var incoming = FundAccountStatementValidation.RetainAuthority(request);
+        if (request.IsTransactionFeed)
+        {
+            var batches = stored.BankBatches.ToDictionary(existing => existing.BatchId);
+            var incomingIds = incoming.Select(line => line.LineId).ToHashSet();
+            var removalIds = batch.FeedDelivery?.RemovedLineIds.ToHashSet();
+            var previous = new List<BankStatementLineDto>();
+            foreach (var line in stored.BankLines)
+            {
+                if (!incomingIds.Contains(line.LineId) && removalIds?.Contains(line.LineId) != true)
+                    continue;
+                if (!batches.TryGetValue(line.BatchId, out var owner) || owner.IsTransactionFeed != true
+                    || owner.BankName != batch.BankName || owner.FeedDelivery is not null && batch.FeedDelivery is null)
+                {
+                    if (incomingIds.Contains(line.LineId))
+                        throw new InvalidOperationException("A feed cannot replace a line belonging to another source.");
+                    continue;
+                }
+                previous.Add(line);
+            }
+            UpsertBankStatementLines(stored.BankLines, incoming);
+            if (batch.FeedDelivery is { } receipt)
+            {
+                var removed = previous.Where(line => removalIds!.Contains(line.LineId)).Select(line => line.LineId).ToHashSet();
+                stored.BankLines.RemoveAll(line => removed.Contains(line.LineId));
+                batch = batch with { FeedDelivery = receipt with { SupersededLines = previous } };
+            }
+        }
+        else
+        {
+            UpsertBankStatementLines(stored.BankLines, incoming);
+        }
+        if (retained is null)
+        {
+            stored.BankBatches.Add(batch);
+        }
+        else if (request.IsTransactionFeed && retained.StatementDate != batch.StatementDate)
+        {
+            stored.BankBatches[stored.BankBatches.IndexOf(retained)] = retained with
+            {
+                StatementDate = batch.StatementDate,
+                LineCount = batch.LineCount
+            };
+        }
         return batch;
     }
 
@@ -465,8 +526,22 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             var results = stored.CustodianPositions
                 .Where(p => p.AsOfDate == asOfDate)
                 .ToList();
+            var batches = stored.CustodianBatches.Where(b => b.AsOfDate == asOfDate).ToArray();
+            var current = AccountReconciliationChecks.SelectCustodianState(accountId, asOfDate, results, batches);
+            return Task.FromResult(current.Positions);
+        }
+    }
 
-            return Task.FromResult<IReadOnlyList<CustodianPositionLineDto>>(results);
+    public Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(Guid accountId, DateOnly asOf,
+        DateTimeOffset? knownAt = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (!_accounts.TryGetValue(accountId, out var stored))
+                return Task.FromResult<CustodianHoldingSnapshotDto?>(null);
+            return Task.FromResult(CustodianHoldingSnapshotSelector.Select(accountId, asOf, knownAt,
+                stored.CustodianBatches, stored.CustodianPositions));
         }
     }
 
@@ -523,6 +598,11 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
                 .Where(b => b.AsOfDate == request.AsOfDate)
                 .ToList();
 
+            var custodianState = AccountReconciliationChecks.SelectCustodianState(request.AccountId,
+                request.AsOfDate, positions, custodianBatches);
+            positions = custodianState.Positions.ToList();
+            custodianBatches = custodianState.Batches.ToList();
+
             bankLines = BankStatementClosingBalanceAuthority.ForStatementDate(BankLinesWithAuthority(stored), request.AsOfDate)
                 .ToList();
         }
@@ -569,14 +649,14 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         List<CustodianPositionLineDto> existing,
         IReadOnlyList<CustodianPositionLineDto> incoming)
     {
-        var index = existing.ToDictionary(
-            static line => BuildCustodianDedupKey(line),
-            static line => line,
-            StringComparer.OrdinalIgnoreCase);
+        // A security may recur in successive full statements (or in distinct source rows).
+        // Retain every immutable line identity so knowledge-cutoff replay can reconstruct the
+        // earlier batch rather than losing its membership when a correction is ingested.
+        var index = existing.ToDictionary(static line => line.LineId);
 
         foreach (var line in incoming)
         {
-            index[BuildCustodianDedupKey(line)] = line;
+            index[line.LineId] = line;
         }
 
         existing.Clear();
@@ -631,9 +711,6 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             }
             : line);
     }
-
-    private static string BuildCustodianDedupKey(CustodianPositionLineDto line)
-        => $"{line.AccountId:N}|{line.AsOfDate:yyyyMMdd}|{line.IdentifierType}|{line.Identifier}".ToUpperInvariant();
 
     public Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(
         Guid accountId, CancellationToken ct = default)
@@ -1434,7 +1511,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
 
     private void LoadState()
     {
-        if (_persistencePath is null || !File.Exists(_persistencePath))
+        if (_persistencePath is null)
         {
             return;
         }
@@ -1443,22 +1520,34 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         {
             var json = File.ReadAllText(_persistencePath);
             var state = JsonSerializer.Deserialize<PersistedState>(json, JsonOptions);
-            if (state is null)
+            if (state is null || state.Version != 1 || state.Accounts is null)
             {
-                return;
+                throw new InvalidDataException("The fund-account snapshot is empty or has an unsupported format.");
             }
 
             foreach (var account in state.Accounts)
             {
-                _accounts[account.Summary.AccountId] = NormalizeStoredAccount(account);
+                if (account?.Summary is null || !_accounts.TryAdd(account.Summary.AccountId, NormalizeStoredAccount(account)))
+                {
+                    throw new InvalidDataException("The fund-account snapshot contains missing or duplicate account records.");
+                }
             }
 
             _stateVersion = 1;
             _persistedVersion = 1;
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Preserve startup availability for malformed or missing local snapshots.
+            // A new local store has no snapshot yet.
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        {
+            Serilog.Log.ForContext<InMemoryFundAccountService>().Error(ex,
+                "Cannot load fund-account snapshot {PersistencePath}; startup refused and the file left unchanged",
+                _persistencePath);
+            throw new InvalidDataException(
+                $"Cannot load fund-account snapshot '{_persistencePath}'. Restore or repair it before restarting; the file has been left unchanged.",
+                ex);
         }
     }
 
@@ -1476,19 +1565,6 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             SyncHistory = account.SyncHistory ?? [],
             MarginSnapshots = account.MarginSnapshots ?? []
         };
-        // Match the exact historical line and whole-delivery identities, as guarded SQL migration 008
-        // does. Name-only, incomplete or ambiguous evidence remains a statement requiring review.
-        var legacyFeeds = normalized.BankBatches
-            .Where(batch => normalized.BankBatches.Count(candidate => candidate.BatchId == batch.BatchId) == 1
-                && LegacyPlaidTransactionFeedBackfill.CanUpgrade(batch, normalized.BankLines, normalized.Summary.AccountId))
-            .Select(static batch => batch.BatchId)
-            .ToHashSet();
-        for (var i = 0; i < normalized.BankBatches.Count; i++)
-            if (legacyFeeds.Contains(normalized.BankBatches[i].BatchId))
-                normalized.BankBatches[i] = normalized.BankBatches[i] with { IsTransactionFeed = true };
-        for (var i = 0; i < normalized.BankLines.Count; i++)
-            if (legacyFeeds.Contains(normalized.BankLines[i].BatchId))
-                normalized.BankLines[i] = normalized.BankLines[i] with { IsTransactionFeed = true };
         var history = new List<AccountReconciliationResultDto>();
         foreach (var run in normalized.ReconciliationRuns.OrderBy(run => run.RequestedAt))
         {

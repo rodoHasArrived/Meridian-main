@@ -2,9 +2,9 @@
 
 # `security_master` schema
 
-- Relations: 127
-- Functions/procedures: 11
-- Triggers: 23
+- Relations: 150
+- Functions/procedures: 20
+- Triggers: 48
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -33,6 +33,7 @@ erDiagram
         numeric_18_8_ annual_rate_applied
         timestamp_with_time_zone recorded_at
         numeric_24_8_ pik_interest_amount
+        boolean pik_capitalization_deferred
     }
     security_master_bond_accrual_convention_projection {
         uuid security_id PK,FK
@@ -99,6 +100,85 @@ erDiagram
         numeric_28_10_ premium_amount
         text primary_identifier_value
         bigint version
+    }
+    security_master_cash_dividend_attestation_declaration_history {
+        text tenant_id PK
+        text company_id PK
+        uuid declaration_id
+        bigint revision PK
+        uuid ledger_book_id
+        timestamp_with_time_zone recorded_at
+        jsonb payload
+        character_64_ payload_hash
+    }
+    security_master_cash_dividend_attestation_declarations {
+        text tenant_id PK
+        text company_id PK
+        uuid declaration_id
+        bigint revision
+        uuid ledger_book_id
+        boolean enabled
+        text principal_id
+        jsonb payload
+        character_64_ payload_hash
+    }
+    security_master_cash_dividend_attestation_event_aliases {
+        text tenant_id PK
+        text company_id PK
+        text provider_id PK
+        text source_event_id PK
+        text source_event_version
+        character_64_ source_evidence_hash
+        text related_event_key
+        timestamp_with_time_zone recorded_at
+    }
+    security_master_cash_dividend_attestation_postings {
+        uuid posting_id PK
+        uuid attestation_id FK
+        uuid case_id FK
+        uuid projection_id FK
+        text tenant_id
+        text company_id
+        uuid ledger_book_id
+        uuid period_id
+        uuid journal_entry_id
+        timestamp_with_time_zone posted_at
+        jsonb payload
+        character_64_ payload_hash
+    }
+    security_master_cash_dividend_attestation_reservations {
+        uuid reservation_id PK
+        text tenant_id
+        text company_id
+        uuid ledger_book_id
+        uuid case_id FK
+        text posting_idempotency_key
+        text related_event_key
+        date budget_month
+        numeric_38_18_ gross_usd
+        numeric whole_event_gross_usd
+        character_64_ economic_fingerprint
+        timestamp_with_time_zone reserved_at
+    }
+    security_master_cash_dividend_attestations {
+        uuid attestation_id PK
+        uuid case_id FK
+        uuid projection_id FK
+        uuid reservation_id FK
+        text tenant_id
+        text company_id
+        uuid ledger_book_id
+        uuid declaration_id
+        bigint declaration_revision
+        bigint bound_case_version
+        text attested_by
+        timestamp_with_time_zone attested_at
+        jsonb payload
+        character_64_ payload_hash
+        jsonb projection_payload
+        character_64_ projection_hash
+        timestamp_with_time_zone voided_at
+        text voided_by
     }
     security_master_cash_sweep_projection {
         uuid security_id PK
@@ -457,6 +537,18 @@ erDiagram
         text primary_identifier_value
         bigint version
     }
+    security_master_custom_asset_profile_field_projection {
+        uuid security_id PK
+        text custom_profile_id
+        integer profile_version
+        text field_key PK
+        text value_kind
+        text text_value
+        numeric numeric_value
+        boolean boolean_value
+        jsonb raw_value
+        bigint version
+    }
     security_master_data_vendor_entitlements {
         uuid entitlement_id PK
         text vendor_name
@@ -674,6 +766,39 @@ erDiagram
     security_master_loan_event_position_seq {
         text catalogued_object
     }
+    security_master_loan_index_fixing {
+        uuid fixing_id PK
+        text index_name
+        date observation_date
+        integer revision
+        numeric_24_10_ declared_value
+        text declared_unit
+        numeric_18_10_ rate_fraction
+        text source_ref
+        timestamp_with_time_zone recorded_at
+        text recorded_by
+    }
+    security_master_loan_pik_capitalization_projection {
+        uuid loan_id PK
+        date capitalization_date PK
+        date period_start
+        date period_end
+        numeric_24_8_ amount
+        timestamp_with_time_zone recorded_at
+    }
+    security_master_loan_rate_reset_projection {
+        uuid loan_id PK
+        date effective_date PK
+        text reset_kind
+        text index_name
+        date fixing_observation_date
+        numeric_18_10_ observed_rate
+        numeric_18_6_ spread_bps
+        numeric_18_10_ all_in_rate
+        text source_ref
+        uuid fixing_id
+        integer fixing_revision
+    }
     security_master_loan_servicing_projection {
         uuid loan_id PK
         bigint aggregate_version
@@ -691,6 +816,10 @@ erDiagram
         date last_payment_date
         bigint servicing_revision
         timestamp_with_time_zone updated_at
+        numeric_24_2_ prepaid_interest
+        numeric_24_2_ unapplied_cash
+        numeric_24_8_ pik_interest_accrued_unpaid
+        date last_pik_capitalization_date
     }
     security_master_loan_snapshot {
         uuid loan_id PK
@@ -736,6 +865,8 @@ erDiagram
         numeric_18_8_ effective_rate_floor
         numeric_18_8_ effective_rate_cap
         numeric_18_8_ prepayment_penalty_rate
+        jsonb pik_capitalization_json
+        jsonb rate_reset_schedule_json
     }
     security_master_money_market_fund_projection {
         uuid security_id PK
@@ -836,11 +967,11 @@ erDiagram
         uuid collateral_agreement_id PK
         uuid master_agreement_id FK
         text currency
-        numeric_28_10_ threshold_ours
-        numeric_28_10_ threshold_theirs
-        numeric_28_10_ minimum_transfer_amount
-        numeric_28_10_ independent_amount
-        numeric_28_10_ rounding_amount
+        numeric threshold_ours
+        numeric threshold_theirs
+        numeric minimum_transfer_amount
+        numeric independent_amount
+        numeric rounding_amount
         text valuation_frequency
         jsonb eligible_collateral
         date effective_date
@@ -858,10 +989,10 @@ erDiagram
         text eligible_collateral_description
         uuid security_id FK
         text currency
-        numeric_28_10_ quantity
-        numeric_28_10_ unit_value
-        numeric_28_10_ valued_amount
-        numeric_28_10_ haircut_percent
+        numeric quantity
+        numeric unit_value
+        numeric valued_amount
+        numeric haircut_percent
         date valued_as_of
         text reference
         text notes
@@ -886,7 +1017,7 @@ erDiagram
         uuid netting_set_id FK
         text external_trade_id
         text direction
-        numeric_28_10_ notional
+        numeric notional
         text notional_currency
         date trade_date
         date effective_date
@@ -909,9 +1040,9 @@ erDiagram
         text netting_basis
         text status
         text provenance
-        numeric_28_10_ net_exposure
-        numeric_28_10_ gross_positive
-        numeric_28_10_ gross_negative
+        numeric net_exposure
+        numeric gross_positive
+        numeric gross_negative
         jsonb payload
         integer payload_version
         text payload_sha256
@@ -926,14 +1057,14 @@ erDiagram
         text movement_kind
         text mover
         text currency
-        numeric_28_10_ amount_called
-        numeric_28_10_ amount_agreed
+        numeric amount_called
+        numeric amount_agreed
         text status
         date issued_on
         date due_on
         text dispute_reason
         date settled_on
-        numeric_28_10_ settled_amount
+        numeric settled_amount
         text notes
         bigint version
         text updated_by
@@ -1115,6 +1246,7 @@ erDiagram
         text[] notes
         timestamp_with_time_zone created_at
         uuid projected_cash_flow_id
+        jsonb evidence_json
     }
     security_master_reconciliation_run {
         uuid reconciliation_run_id PK
@@ -1123,6 +1255,7 @@ erDiagram
         timestamp_with_time_zone requested_at
         timestamp_with_time_zone completed_at
         text status
+        jsonb evidence_json
     }
     security_master_repo_projection {
         uuid security_id PK
@@ -1255,6 +1388,7 @@ erDiagram
         text description
         text created_by
         timestamp_with_time_zone created_at
+        text rate_policy
     }
     security_master_security_events {
         bigint global_sequence PK
@@ -1272,6 +1406,16 @@ erDiagram
     }
     security_master_security_events_global_sequence_seq {
         text catalogued_object
+    }
+    security_master_security_factor_observations {
+        uuid observation_id PK
+        uuid security_id
+        date effective_date
+        numeric_20_12_ factor
+        text source
+        text evidence_ref
+        timestamp_with_time_zone recorded_at
+        text recorded_by
     }
     security_master_security_field_provenance {
         uuid security_id PK
@@ -1298,6 +1442,25 @@ erDiagram
     security_master_security_governance_events_global_sequence_seq {
         text catalogued_object
     }
+    security_master_security_identifier_revisions {
+        uuid security_id PK,FK
+        text identifier_kind PK
+        text identifier_value PK
+        timestamp_with_time_zone valid_from PK
+        integer revision PK
+        text change_kind
+        text normalized_identifier_value
+        text provider
+        text normalized_provider
+        boolean is_primary
+        timestamp_with_time_zone valid_to
+        text source
+        numeric_5_4_ confidence
+        boolean manual_override
+        text recorded_by
+        timestamp_with_time_zone recorded_at
+        timestamp_with_time_zone history_available_from
+    }
     security_master_security_identifiers {
         uuid security_id PK,FK
         text identifier_kind PK
@@ -1311,6 +1474,18 @@ erDiagram
         boolean manual_override
         text normalized_identifier_value
         text normalized_provider
+    }
+    security_master_security_master_change_outbox {
+        uuid change_id PK
+        uuid security_id
+        bigint stream_version
+        text event_type
+        text actor
+        timestamp_with_time_zone recorded_at
+        jsonb restatement_decision
+        text claimed_by
+        timestamp_with_time_zone claimed_at
+        timestamp_with_time_zone processed_at
     }
     security_master_security_master_conflicts {
         uuid conflict_id PK
@@ -1327,6 +1502,39 @@ erDiagram
         text resolved_by
         text resolved_reason
         timestamp_with_time_zone resolved_at
+        text policy_winner_source
+        text policy_rule
+        boolean is_policy_deviation
+    }
+    security_master_security_master_exception_cases {
+        uuid case_id PK
+        text case_key
+        text category
+        text rule_code
+        uuid security_id
+        text severity
+        text title
+        text detail
+        text status
+        text assignee
+        timestamp_with_time_zone opened_at
+        timestamp_with_time_zone last_seen_at
+        timestamp_with_time_zone sla_due_at
+        timestamp_with_time_zone closed_at
+        text closed_reason
+    }
+    security_master_security_master_held_amendments {
+        uuid held_amendment_id PK
+        uuid security_id
+        text source_system
+        jsonb request_json
+        text[] dominated_field_paths
+        uuid[] conflict_ids
+        bigint held_at_version
+        timestamp_with_time_zone held_at
+        text status
+        text closed_by
+        timestamp_with_time_zone closed_at
     }
     security_master_security_master_quality_reports {
         bigint id PK
@@ -1335,6 +1543,13 @@ erDiagram
     }
     security_master_security_master_quality_reports_id_seq {
         text catalogued_object
+    }
+    security_master_security_master_redirects {
+        uuid retired_security_id PK
+        uuid survivor_security_id
+        timestamp_with_time_zone merged_at
+        text merged_by
+        text reason
     }
     security_master_security_master_revisions {
         uuid revision_id PK
@@ -1350,6 +1565,16 @@ erDiagram
         text fund_profile_id
         text field_value
         boolean field_value_recorded
+        bigint base_version
+        text field_base_value
+        boolean field_base_recorded
+        text drafted_by
+        text submitted_by
+        uuid repair_batch_id
+        text repair_evidence_id
+        text repair_evidence_sha256
+        text reviewed_impact_receipt_id
+        bigint reviewed_canonical_version
     }
     security_master_security_master_terms_capability_floor {
         boolean singleton PK
@@ -1394,6 +1619,20 @@ erDiagram
         text updated_by
         timestamp_with_time_zone recorded_at
     }
+    security_master_security_rate_repair_batches {
+        uuid batch_id PK
+        text tenant_id
+        text company_id
+        text command_sha256
+        text created_by
+        timestamp_with_time_zone created_at
+        jsonb manifest_json
+    }
+    security_master_security_rate_repair_state {
+        uuid batch_id PK,FK
+        bigint version
+        jsonb state_json
+    }
     security_master_security_raw_prices {
         uuid security_id PK,FK
         text source_id PK
@@ -1402,6 +1641,8 @@ erDiagram
         text recorded_by
         timestamp_with_time_zone recorded_at
         text price_unit
+        jsonb quotation_evidence
+        numeric price_exact
     }
     security_master_security_snapshots {
         uuid security_id PK
@@ -1440,6 +1681,62 @@ erDiagram
         date next_due_date
         numeric_24_2_ next_due_amount
         text delinquency_status
+        jsonb raw_payload
+        timestamp_with_time_zone created_at
+    }
+    security_master_servicer_remittance_cash {
+        uuid cash_transaction_id
+        uuid loan_id
+        text transaction_type
+        date effective_date
+        date transaction_date
+        date settlement_date
+        numeric_24_2_ amount
+        text currency
+        text counterparty
+        text external_ref
+        uuid source_event_id
+        timestamp_with_time_zone recorded_at
+        timestamp_with_time_zone voided_at
+    }
+    security_master_servicer_remittance_claim {
+        uuid owner_id PK
+        uuid attempt_id
+        uuid command_id
+        uuid loan_id
+        jsonb fence
+    }
+    security_master_servicer_remittance_receipt {
+        uuid owner_id PK
+        uuid attempt_id
+        uuid command_id
+        uuid loan_id
+        uuid event_id FK
+        text intent_hash
+        jsonb fence
+        timestamp_with_time_zone committed_at
+    }
+    security_master_servicer_remittance_state {
+        boolean singleton PK
+        bigint version
+        json state_json
+    }
+    security_master_servicer_remittance_transaction_line {
+        uuid servicer_transaction_line_id
+        uuid servicer_report_batch_id
+        uuid loan_id
+        text servicer_transaction_id
+        text transaction_type
+        date effective_date
+        date transaction_date
+        date settlement_date
+        numeric_24_2_ gross_amount
+        numeric_24_2_ principal_amount
+        numeric_24_2_ interest_amount
+        numeric_24_2_ fee_amount
+        numeric_24_2_ penalty_amount
+        text currency
+        text external_ref
         jsonb raw_payload
         timestamp_with_time_zone created_at
     }
@@ -1685,12 +1982,19 @@ erDiagram
         text primary_identifier_value
         bigint version
     }
+    security_master_cash_dividend_attestation_reservations ||--o{ security_master_cash_dividend_attestations : "cash_dividend_attestations_reservation_id_fkey"
+    security_master_cash_dividend_attestations ||--o{ security_master_cash_dividend_attestation_postings : "cash_dividend_attestation_postings_attestation_id_fkey"
     security_master_cash_transaction ||--o{ security_master_payment_allocation : "payment_allocation_cash_transaction_id_fkey"
     security_master_cash_transaction ||--o{ security_master_reconciliation_result : "reconciliation_result_cash_transaction_id_fkey"
     security_master_commitment_guarantee_projection ||--o{ security_master_commitment_guarantee_covenant_projection : "commitment_guarantee_covenant_projection_security_id_fkey"
     security_master_corporate_action_case_accounting_approvals ||--o{ security_master_corporate_action_case_accounting_postings : "corporate_action_case_accounting_postings_approval_id_fkey"
+    security_master_corporate_action_case_accounting_projections ||--o{ security_master_cash_dividend_attestation_postings : "cash_dividend_attestation_postings_projection_id_fkey"
+    security_master_corporate_action_case_accounting_projections ||--o{ security_master_cash_dividend_attestations : "cash_dividend_attestations_projection_id_fkey"
     security_master_corporate_action_case_accounting_projections ||--o{ security_master_corporate_action_case_accounting_approvals : "corporate_action_case_accounting_approvals_projection_id_fkey"
     security_master_corporate_action_case_accounting_projections ||--o{ security_master_corporate_action_case_accounting_postings : "corporate_action_case_accounting_postings_projection_id_fkey"
+    security_master_corporate_action_processing_cases ||--o{ security_master_cash_dividend_attestation_postings : "cash_dividend_attestation_postings_case_id_fkey"
+    security_master_corporate_action_processing_cases ||--o{ security_master_cash_dividend_attestation_reservations : "cash_dividend_attestation_reservations_case_id_fkey"
+    security_master_corporate_action_processing_cases ||--o{ security_master_cash_dividend_attestations : "cash_dividend_attestations_case_id_fkey"
     security_master_corporate_action_processing_cases ||--o{ security_master_corporate_action_case_accounting_approvals : "corporate_action_case_accounting_approvals_case_id_fkey"
     security_master_corporate_action_processing_cases ||--o{ security_master_corporate_action_case_accounting_postings : "corporate_action_case_accounting_postings_case_id_fkey"
     security_master_corporate_action_processing_cases ||--o{ security_master_corporate_action_case_accounting_projections : "corporate_action_case_accounting_projections_case_id_fkey"
@@ -1726,6 +2030,7 @@ erDiagram
     security_master_loan_event ||--o{ security_master_journal_entry : "journal_entry_source_event_id_fkey"
     security_master_loan_event ||--o{ security_master_payment_allocation : "payment_allocation_source_event_id_fkey"
     security_master_loan_event ||--o{ security_master_projection_run : "projection_run_trigger_event_id_fkey"
+    security_master_loan_event ||--o{ security_master_servicer_remittance_receipt : "servicer_remittance_receipt_event_id_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_alias_projection : "option_alias_projection_contract_symbol_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_lifecycle_projection : "option_lifecycle_projection_contract_symbol_fkey"
     security_master_option_contract_projection ||--o{ security_master_option_series_projection : "option_series_projection_contract_symbol_fkey"
@@ -1763,6 +2068,7 @@ erDiagram
     security_master_securities ||--o{ security_master_security_alias_revisions : "security_alias_revisions_security_id_fkey"
     security_master_securities ||--o{ security_master_security_aliases : "security_aliases_security_id_fkey"
     security_master_securities ||--o{ security_master_security_cashflow_source_assignments : "security_cashflow_source_assignments_security_id_fkey"
+    security_master_securities ||--o{ security_master_security_identifier_revisions : "security_identifier_revisions_security_id_fkey"
     security_master_securities ||--o{ security_master_security_identifiers : "security_identifiers_security_id_fkey"
     security_master_securities ||--o{ security_master_security_operator_overrides : "security_operator_overrides_security_id_fkey"
     security_master_securities ||--o{ security_master_security_price_selection_receipts : "security_price_selection_receipts_security_id_fkey"
@@ -1773,6 +2079,7 @@ erDiagram
     security_master_security_close_price_snapshots ||--o{ security_master_security_close_price_approvals : "security_close_price_approvals_snapshot_id_fkey"
     security_master_security_close_price_snapshots ||--o{ security_master_security_close_price_snapshots : "security_close_price_snapshot_corrects_snapshot_id_account_fkey"
     security_master_security_curves ||--o{ security_master_security_curve_versions : "security_curve_versions_curve_id_fkey"
+    security_master_security_rate_repair_batches ||--o{ security_master_security_rate_repair_state : "security_rate_repair_state_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_position_report_line : "servicer_position_report_line_servicer_report_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_statement_import_batch : "servicer_statement_import_batch_servicer_report_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_transaction_report_line : "servicer_transaction_report_line_servicer_report_batch_id_fkey"
@@ -1786,12 +2093,18 @@ erDiagram
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
 | `accounting_period_lock` | table | 10 | `ledger_basis`, `period_start_date`, `period_end_date` | 0 | 1 | - |
-| `accrual_entry_projection` | table | 9 | `accrual_entry_id` | 0 | 2 | - |
+| `accrual_entry_projection` | table | 10 | `accrual_entry_id` | 0 | 2 | - |
 | `bond_accrual_convention_projection` | table | 9 | `security_id` | 1 | 1 | - |
 | `bond_issuer_projection` | table | 8 | `security_id` | 1 | 2 | - |
 | `bond_lifecycle_projection` | table | 13 | `security_id` | 1 | 1 | - |
 | `bond_projection` | table | 11 | `security_id` | 1 | 2 | - |
 | `cap_floor_projection` | table | 15 | `security_id` | 0 | 3 | Relational projection of CapFloor asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
+| `cash_dividend_attestation_declaration_history` | table | 8 | `tenant_id`, `company_id`, `revision` | 0 | 1 | - |
+| `cash_dividend_attestation_declarations` | table | 9 | `tenant_id`, `company_id` | 0 | 2 | - |
+| `cash_dividend_attestation_event_aliases` | table | 8 | `tenant_id`, `company_id`, `provider_id`, `source_event_id` | 0 | 1 | - |
+| `cash_dividend_attestation_postings` | table | 12 | `posting_id` | 3 | 5 | - |
+| `cash_dividend_attestation_reservations` | table | 12 | `reservation_id` | 1 | 4 | - |
+| `cash_dividend_attestations` | table | 18 | `attestation_id` | 3 | 2 | - |
 | `cash_sweep_projection` | table | 10 | `security_id` | 0 | 1 | Relational projection of CashSweep asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `cash_transaction` | table | 13 | `cash_transaction_id` | 2 | 5 | - |
 | `certificate_of_deposit_projection` | table | 10 | `security_id` | 0 | 3 | - |
@@ -1815,6 +2128,7 @@ erDiagram
 | `corporate_actions` | table | 22 | `corp_act_id` | 2 | 5 | - |
 | `credit_default_swap_projection` | table | 19 | `security_id` | 0 | 3 | Relational projection of CreditDefaultSwap asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `crypto_projection` | table | 7 | `security_id` | 0 | 3 | - |
+| `custom_asset_profile_field_projection` | table | 10 | `security_id`, `field_key` | 0 | 3 | Profile-keyed projection of CustomAsset profileFields: one row per field key, keyed by (security_id, field_key). Additive read model over securities.asset_specific_terms. |
 | `data_vendor_entitlements` | table | 21 | `entitlement_id` | 0 | 4 | - |
 | `deposit_projection` | table | 11 | `security_id` | 0 | 3 | - |
 | `direct_lending_schema_migrations` | table | 3 | `filename` | 0 | 1 | - |
@@ -1834,10 +2148,13 @@ erDiagram
 | `loan_event` | table | 14 | `event_id` | 0 | 6 | - |
 | `loan_event_event_position_seq` | sequence | 0 | - | 0 | 0 | - |
 | `loan_event_position_seq` | sequence | 0 | - | 0 | 0 | - |
-| `loan_servicing_projection` | table | 16 | `loan_id` | 0 | 1 | - |
+| `loan_index_fixing` | table | 10 | `fixing_id` | 0 | 2 | Observed benchmark fixings for scheduled direct-lending rate resets; insert-only, highest revision per (index_name, observation_date) is effective. |
+| `loan_pik_capitalization_projection` | table | 6 | `loan_id`, `capitalization_date` | 0 | 1 | PIK capitalizations moving accrued PIK interest into direct-loan principal; rebuilt from loan_state servicing on every save. |
+| `loan_rate_reset_projection` | table | 11 | `loan_id`, `effective_date` | 0 | 1 | Applied manual and scheduled rate resets for direct loans with a reset schedule; rebuilt from loan_state servicing on every save. |
+| `loan_servicing_projection` | table | 20 | `loan_id` | 0 | 1 | - |
 | `loan_snapshot` | table | 5 | `loan_id`, `aggregate_version` | 0 | 2 | - |
 | `loan_state` | table | 6 | `loan_id` | 0 | 1 | - |
-| `loan_terms_version` | table | 28 | `loan_id`, `terms_version` | 0 | 2 | - |
+| `loan_terms_version` | table | 30 | `loan_id`, `terms_version` | 0 | 2 | - |
 | `money_market_fund_projection` | table | 9 | `security_id` | 0 | 3 | - |
 | `ndf_projection` | table | 13 | `security_id` | 0 | 3 | Relational projection of NonDeliverableForward asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `operations_workflow_audit` | table | 28 | `audit_id` | 0 | 5 | - |
@@ -1864,8 +2181,8 @@ erDiagram
 | `read_model_checkpoint` | table | 6 | `projection_name` | 0 | 1 | - |
 | `real_estate_holding_projection` | table | 12 | `security_id` | 0 | 2 | Relational projection of RealEstateHolding terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `reconciliation_exception` | table | 9 | `exception_id` | 1 | 2 | - |
-| `reconciliation_result` | table | 16 | `reconciliation_result_id` | 4 | 2 | - |
-| `reconciliation_run` | table | 6 | `reconciliation_run_id` | 2 | 1 | - |
+| `reconciliation_result` | table | 17 | `reconciliation_result_id` | 4 | 2 | - |
+| `reconciliation_run` | table | 7 | `reconciliation_run_id` | 2 | 1 | - |
 | `repo_projection` | table | 11 | `security_id` | 0 | 3 | Relational projection of Repo asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `schema_migrations` | table | 4 | `filename` | 0 | 1 | - |
 | `securities` | table | 23 | `security_id` | 0 | 6 | - |
@@ -1875,27 +2192,40 @@ erDiagram
 | `security_close_price_approvals` | table | 4 | `snapshot_id` | 1 | 1 | Immutable independent review receipt bound to the exact close price snapshot SHA-256. |
 | `security_close_price_snapshots` | table | 9 | `snapshot_id` | 1 | 4 | Immutable exact account/book/date price-set versions retaining selected receipts, quote units, overrides, source rows and blockers. |
 | `security_curve_versions` | table | 12 | `curve_version_id` | 1 | 5 | Append-only, immutable published versions of a stored curve: economic as-of, knowledge time, actor, dated points and a canonical content hash. |
-| `security_curves` | table | 12 | `curve_id` | 0 | 3 | Write-once identity of a stored market curve (discount, forward or inflation): key, kind, currency, index, tenor, day count, interpolation and source. |
+| `security_curves` | table | 13 | `curve_id` | 0 | 3 | Write-once identity of a stored market curve (discount, forward or inflation): key, kind, currency, index, tenor, day count, interpolation and source. |
 | `security_events` | table | 12 | `global_sequence` | 0 | 4 | - |
 | `security_events_global_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
+| `security_factor_observations` | table | 8 | `observation_id` | 0 | 2 | Review C3: append-only pool-factor observations; a restatement is a later row for the same effective date. |
 | `security_field_provenance` | table | 10 | `security_id`, `field_path`, `origin` | 0 | 2 | - |
 | `security_governance_events` | table | 8 | `global_sequence` | 0 | 3 | Append-only log of Security Master governance writes (operator overrides, alias changes, projection rebuilds, declared underlying-graph links, stored curves, OTC exposure snapshots, collateral balances and margin calls), written in the same transaction as the state change. |
 | `security_governance_events_global_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
+| `security_identifier_revisions` | table | 17 | `security_id`, `identifier_kind`, `identifier_value`, `valid_from`, `revision` | 1 | 2 | Append-only recorded history of security_identifiers rows. Each projection replacement appends Added/Amended/Expired/Removed revisions in the same transaction; recorded-as-of reads select the latest revision per row identity at or before the cutoff. Pre-migration rows are Baseline revisions available only from history_available_from. |
 | `security_identifiers` | table | 12 | `security_id`, `identifier_kind`, `identifier_value`, `valid_from` | 1 | 3 | - |
-| `security_master_conflicts` | table | 14 | `conflict_id` | 0 | 2 | - |
+| `security_master_change_outbox` | table | 10 | `change_id` | 0 | 3 | - |
+| `security_master_conflicts` | table | 17 | `conflict_id` | 0 | 3 | - |
+| `security_master_exception_cases` | table | 15 | `case_id` | 0 | 3 | Review D2: deployment-global Security Master exception cases, one open case per rule and subject. |
+| `security_master_held_amendments` | table | 11 | `held_amendment_id` | 0 | 2 | - |
 | `security_master_quality_reports` | table | 3 | `id` | 0 | 2 | - |
 | `security_master_quality_reports_id_seq` | sequence | 0 | - | 0 | 0 | - |
-| `security_master_revisions` | table | 13 | `revision_id` | 0 | 2 | - |
+| `security_master_redirects` | table | 5 | `retired_security_id` | 0 | 2 | - |
+| `security_master_revisions` | table | 23 | `revision_id` | 0 | 2 | - |
 | `security_master_terms_capability_floor` | table | 6 | `singleton` | 0 | 1 | One reviewed minimum declared-mapping/kernel capability floor for configured Security Master writers. Empty during 5b-1; activated only after the fleet inventory and data gates, before 5b-2. Server and WPF writer startup refuse unknown/newer active floors. Does not enable declared terms or authorize deployment. |
 | `security_operator_overrides` | table | 9 | `security_id` | 1 | 1 | - |
 | `security_price_selection_receipts` | table | 6 | `receipt_id` | 1 | 2 | Immutable golden-copy evaluation result, exact hierarchy snapshot, and quote comparisons; scoped receipt replay is the reproducibility authority. |
 | `security_pricing_hierarchy` | table | 6 | `security_id`, `account_id` | 1 | 2 | - |
 | `security_pricing_hierarchy_history` | table | 6 | `security_id`, `account_id`, `as_of` | 1 | 1 | Dated account-specific pricing hierarchy evidence, retaining source priorities, effective timestamp, author, and recording timestamp for historical price selection. |
-| `security_raw_prices` | table | 7 | `security_id`, `source_id`, `price_as_of` | 1 | 2 | - |
+| `security_rate_repair_batches` | table | 7 | `batch_id` | 0 | 2 | Immutable rate-unit repair manifest retaining the exact selected roster, base versions, declared interpretation and evidence scope for an authenticated batch. |
+| `security_rate_repair_state` | table | 3 | `batch_id` | 1 | 1 | Versioned compare-and-swap progress for a frozen repair batch, retaining each record draft, workflow, impact receipt and explicit item outcome while manifest authority remains immutable. |
+| `security_raw_prices` | table | 9 | `security_id`, `source_id`, `price_as_of` | 1 | 2 | - |
 | `security_snapshots` | table | 4 | `security_id` | 0 | 1 | - |
 | `security_underlying_links` | table | 12 | `link_id` | 1 | 3 | The underlying graph: one edge per row from an instrument to the security or named reference it depends on, in a stated role, with its validity window. Derived rows follow the terms; declared rows are governed through the graph API. |
 | `security_workbench_generations` | table | 2 | `security_id` | 0 | 1 | - |
 | `servicer_position_report_line` | table | 14 | `servicer_report_line_id` | 2 | 2 | - |
+| `servicer_remittance_cash` | view | 13 | - | 0 | 0 | - |
+| `servicer_remittance_claim` | table | 5 | `owner_id` | 0 | 3 | Currently authorized servicing attempts, replaced under the same version lock as remittance history. |
+| `servicer_remittance_receipt` | table | 8 | `owner_id` | 1 | 4 | Immutable remittance owner to committed loan event linkage, unique across all facilities and aliases. |
+| `servicer_remittance_state` | table | 3 | `singleton` | 0 | 1 | Versioned servicer history covering scoped aliases, accepted revisions, deliveries, reviews, mappings and attempts. |
+| `servicer_remittance_transaction_line` | view | 17 | - | 0 | 0 | - |
 | `servicer_report_batch` | table | 12 | `servicer_report_batch_id` | 0 | 1 | - |
 | `servicer_statement_apply_audit` | table | 13 | `servicer_statement_apply_id` | 1 | 2 | - |
 | `servicer_statement_import_batch` | table | 22 | `servicer_statement_batch_id` | 1 | 2 | - |

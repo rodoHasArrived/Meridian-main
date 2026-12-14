@@ -1,0 +1,229 @@
+using FluentAssertions;
+using Meridian.Contracts.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation;
+using Xunit;
+
+namespace Meridian.Tests.Reconciliation;
+
+public sealed class StatementToleranceProfileStoreTests : IDisposable
+{
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("meridian-tolerance-store-");
+    private DateTimeOffset _now = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
+
+    public void Dispose() => _root.Delete(recursive: true);
+
+    private StatementToleranceProfileStore Store() => new(_root.FullName, () => _now);
+
+    private static StatementToleranceRulesDto Rules(decimal cash = 1m, decimal days = 1m, decimal quantity = 0.0001m) => new(
+        [new StatementCashToleranceRuleDto("cash", cash, null, days)],
+        [new StatementPositionToleranceRuleDto("position", quantity, 0m, 0m)],
+        [new StatementTransactionToleranceRuleDto("transaction", cash, days, 0m)]);
+
+    private string LegacyPath => Path.Combine(_root.FullName, "reconciliation", "tolerance-profiles.json");
+
+    private void WriteLegacy(string json)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(LegacyPath)!);
+        File.WriteAllText(LegacyPath, json);
+    }
+
+    [Fact]
+    public async Task NewHost_ResolvesTheBuiltInDefaultExactly()
+    {
+        var store = Store();
+
+        var catalog = await store.GetCatalogAsync();
+        var resolved = await store.GetProfileAsync(StatementToleranceProfile.DefaultProfileId);
+
+        catalog.Profiles.Should().ContainSingle().Which.IsBuiltIn.Should().BeTrue();
+        catalog.CompatibilityNotes.Should().BeEmpty();
+        resolved.Should().BeEquivalentTo(StatementToleranceProfile.Default,
+            "the built-in five-minute settlement window must round-trip exactly so recorded run fingerprints do not change");
+        resolved.CashRules[0].SettlementDateTolerance.Should().Be(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public async Task CreateAndRevise_KeepEveryVersionAndApplyTheCurrentOneWithoutRestart()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 5m), "Custodian rounds to whole dollars"), "controller");
+
+        _now = _now.AddHours(1);
+        var revised = await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 2m), "Tighten after review"), "controller");
+
+        revised.Current.Version.Should().Be(2);
+        revised.History.Select(static version => version.Version).Should().Equal(2, 1);
+        (await store.GetProfileAsync("custody-cash")).CashRules[0].AbsoluteCashTolerance.Should().Be(2m);
+        (await store.GetVersionAsync("custody-cash", 1))!.Rules.CashRules[0].AbsoluteCashTolerance.Should().Be(5m,
+            "a run that recorded version 1 keeps meaning the thresholds it was matched with");
+
+        var reopened = Store();
+        (await reopened.GetProfileAsync("custody-cash")).Version.Should().Be(2, "revisions survive a restart");
+        (await reopened.GetAuditAsync()).Select(static entry => entry.Action).Should().Equal("Revised", "Created");
+    }
+
+    [Fact]
+    public async Task ConcurrentEdit_IsRefusedAsStale()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 5m), "Start"), "a");
+        await store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(1, Rules(cash: 4m), "First editor"), "a");
+
+        var second = () => store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(1, Rules(cash: 3m), "Second editor"), "b");
+
+        (await second.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("stale_version");
+        (await store.GetProfileAsync("custody-cash")).CashRules[0].AbsoluteCashTolerance.Should().Be(4m);
+    }
+
+    [Fact]
+    public async Task Loosening_RequiresExplicitConfirmation()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 1m), "Start"), "a");
+
+        var unconfirmed = () => store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(1, Rules(cash: 50m), "Too many breaks"), "a");
+        (await unconfirmed.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("loosening_not_acknowledged");
+
+        var confirmed = await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 50m), "Too many breaks", AcknowledgeLoosening: true), "a");
+        confirmed.Current.Version.Should().Be(2);
+
+        var tightened = await store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(2, Rules(cash: 10m), "Narrow again"), "a");
+        tightened.Current.Version.Should().Be(3, "narrowing needs no confirmation");
+    }
+
+    [Theory]
+    [InlineData(-0.01, 1, "cannot be negative")]
+    [InlineData(1, 45, "at most 31 days")]
+    public async Task InvalidUnits_AreRejectedBeforeAnyRunUsesThem(double cash, double days, string expected)
+    {
+        var store = Store();
+
+        var create = () => store.CreateAsync(new CreateStatementToleranceProfileRequest("bad-units", Rules(cash: (decimal)cash, days: (decimal)days), "Test"), "a");
+
+        var failure = (await create.Should().ThrowAsync<StatementToleranceProfileException>()).Which;
+        failure.Code.Should().Be("invalid_rules");
+        failure.Message.Should().Contain(expected);
+        var lookup = async () => await store.GetProfileAsync("bad-units");
+        await lookup.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
+    public void EmptyCategory_IsRefusedBecauseItsRowsWouldNeverMatch()
+    {
+        var problems = StatementToleranceProfileStore.ValidateRules(Rules() with { PositionRules = [] });
+
+        problems.Should().ContainSingle().Which.Should().Contain("position");
+    }
+
+    [Fact]
+    public async Task Preview_ReportsDirectionScheduleAndRetainedRunReachWithoutSaving()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 1m, days: 1m), "Start"), "a");
+
+        var preview = await store.PreviewAsync("custody-cash", Rules(cash: 5m, days: 0m),
+            [new("sched-1", "custody-cash", true), new("sched-2", "CUSTODY-CASH", false), new("sched-3", "statement-default", true)],
+            ["custody-cash", "custody-cash", "", null, "other"]);
+
+        preview.Loosens.Should().BeTrue();
+        preview.ProposedVersion.Should().Be(2);
+        preview.Changes.Should().Contain(change => change.Category == "Cash" && change.Setting == "absoluteCashTolerance"
+            && change.Before == 1m && change.After == 5m && change.Direction == "Looser");
+        preview.Changes.Should().Contain(change => change.Setting == "settlementDateToleranceDays" && change.Direction == "Tighter");
+        preview.AffectedScheduleIds.Should().Equal("sched-1", "sched-2");
+        preview.RetainedImportCount.Should().Be(2);
+        preview.Consequences.Should().Contain(line => line.Contains("keeps the version recorded on its run"));
+        preview.NotEstablished.Should().Contain(line => line.Contains("not re-matched"));
+        (await store.GetProfileAsync("custody-cash")).Version.Should().Be(1, "a preview saves nothing");
+    }
+
+    [Fact]
+    public async Task Preview_ForANewIdCountsSchedulesThatFailToday()
+    {
+        var store = Store();
+
+        var preview = await store.PreviewAsync("prime-broker", Rules(), [new("sched-9", "prime-broker", true)], []);
+
+        preview.IsNewProfile.Should().BeTrue();
+        preview.Loosens.Should().BeFalse();
+        preview.Changes.Should().OnlyContain(change => change.Direction == "Added");
+        preview.Consequences.Should().Contain(line => line.Contains("fail today"));
+    }
+
+    [Fact]
+    public async Task LegacyFile_IsImportedAtItsDeclaredVersionAndUnsupportedFieldsAreReported()
+    {
+        WriteLegacy("""
+            {
+              "profiles": [
+                {
+                  "profileId": "statement-loose", "version": 3, "marketValueBps": 4,
+                  "cashRules": [ { "ruleId": "c1", "absoluteCashTolerance": 1.00, "basisPointCashTolerance": null, "settlementDateToleranceDays": 5 } ],
+                  "positionRules": [ { "ruleId": "p1", "quantityTolerance": 0.0001, "marketValueTolerance": 0, "priceTolerance": 0 } ],
+                  "transactionRules": [ { "ruleId": "t1", "absoluteCashTolerance": -1.00, "settlementDateToleranceDays": 5, "priceTolerance": 0 } ]
+                }
+              ]
+            }
+            """);
+        var store = Store();
+
+        var loose = await store.GetProfileAsync("statement-loose");
+        var catalog = await store.GetCatalogAsync();
+
+        loose.Version.Should().Be(3, "runs that recorded version 3 must resolve to the same thresholds");
+        loose.CashRules[0].SettlementDateTolerance.Should().Be(TimeSpan.FromDays(5));
+        catalog.Profiles.Single(profile => profile.ProfileId == "statement-loose").Current.Origin
+            .Should().Be(StatementToleranceProfileOrigins.ImportedFromLegacyFile);
+        catalog.CompatibilityNotes.Should().Contain(note => note.Contains("marketValueBps"));
+        catalog.CompatibilityNotes.Should().Contain(note => note.Contains("cannot be negative"));
+
+        var next = await store.ReviseAsync("statement-loose",
+            new ReviseStatementToleranceProfileRequest(3, Rules(cash: 1m, days: 5m), "Correct negative amount", AcknowledgeLoosening: true), "controller");
+        next.Current.Version.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task LegacyFile_EditedAfterImport_IsReportedRatherThanSilentlyApplied()
+    {
+        WriteLegacy("""{ "profiles": [] }""");
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(), "Start"), "a");
+
+        WriteLegacy("""{ "profiles": [ { "profileId": "custody-cash", "version": 9, "cashRules": [], "positionRules": [], "transactionRules": [] } ] }""");
+
+        (await store.GetProfileAsync("custody-cash")).Version.Should().Be(1);
+        (await store.GetCatalogAsync()).CompatibilityNotes.Should().Contain(note => note.Contains("no longer apply"));
+    }
+
+    [Fact]
+    public async Task NewerSchema_IsRefusedAndLeftUntouched()
+    {
+        var path = Path.Combine(_root.FullName, "reconciliation", "tolerance-profile-store.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const string future = """{ "schemaVersion": 2, "profiles": [ { "profileId": "x", "isBuiltIn": false, "versions": [] } ], "audit": [] }""";
+        File.WriteAllText(path, future);
+        var store = Store();
+
+        var read = () => store.GetCatalogAsync();
+
+        (await read.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("unsupported_schema");
+        File.ReadAllText(path).Should().Be(future);
+    }
+
+    [Fact]
+    public async Task UnknownStoreFields_AreKeptWhenSavedAndReported()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(), "Start"), "a");
+        var path = Path.Combine(_root.FullName, "reconciliation", "tolerance-profile-store.json");
+        var json = File.ReadAllText(path);
+        File.WriteAllText(path, json.TrimEnd().TrimEnd('}') + """, "reviewPolicy": { "required": true } }""");
+
+        await store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(1, Rules(quantity: 0m), "Exact quantity"), "a");
+
+        File.ReadAllText(path).Should().Contain("reviewPolicy");
+        (await store.GetCatalogAsync()).CompatibilityNotes.Should().Contain(note => note.Contains("reviewPolicy"));
+    }
+}

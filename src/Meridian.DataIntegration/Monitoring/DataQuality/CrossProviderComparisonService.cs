@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Meridian.Core.Config;
 using Meridian.Core.Logging;
 using Serilog;
 
@@ -12,6 +13,8 @@ public sealed class CrossProviderComparisonService : IDisposable
     private readonly ILogger _log = LoggingSetup.ForContext<CrossProviderComparisonService>();
     private readonly ConcurrentDictionary<string, ProviderDataTracker> _providerData = new();
     private readonly CrossProviderConfig _config;
+    private readonly Func<string, string?>? _assetClassResolver;
+    private volatile CrossProviderTolerancePolicy _policy;
     private readonly Timer _cleanupTimer;
     private volatile bool _isDisposed;
 
@@ -20,15 +23,45 @@ public sealed class CrossProviderComparisonService : IDisposable
     /// </summary>
     public event Action<ProviderDiscrepancy>? OnDiscrepancyDetected;
 
-    public CrossProviderComparisonService(CrossProviderConfig? config = null)
+    public CrossProviderComparisonService(
+        CrossProviderConfig? config = null,
+        CrossProviderTolerancePolicy? policy = null,
+        Func<string, string?>? assetClassResolver = null)
     {
         _config = config ?? CrossProviderConfig.Default;
+        _policy = policy ?? _config.ToPolicy();
+        _assetClassResolver = assetClassResolver;
         _cleanupTimer = new Timer(CleanupOldData, null,
             TimeSpan.FromHours(1), TimeSpan.FromHours(1));
 
         _log.Information("CrossProviderComparisonService initialized with {PriceThreshold}% price threshold",
             _config.PriceDiscrepancyThresholdPercent);
     }
+
+    /// <summary>Comparison window and retention settings this monitor was created with.</summary>
+    public CrossProviderConfig Config => _config;
+
+    /// <summary>The tolerance policy currently used for new comparisons.</summary>
+    public CrossProviderTolerancePolicy Policy => _policy;
+
+    /// <summary>
+    /// Replaces the tolerance policy. Takes effect for the next recorded event; already recorded
+    /// discrepancies are kept as they were classified.
+    /// </summary>
+    public void UpdatePolicy(CrossProviderTolerancePolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        policy.Validate();
+        _policy = policy;
+        _log.Information(
+            "Cross-provider tolerances updated: price {PricePercent}%, quote {QuotePercent}%, volume {VolumePercent}% ({VolumeMode}), {OverrideCount} asset-class overrides",
+            policy.PriceTolerancePercent, policy.QuoteTolerancePercent, policy.VolumeTolerancePercent,
+            policy.VolumeMode, policy.AssetClassOverrides?.Count ?? 0);
+    }
+
+    /// <summary>Resolves the live or proposed policy against this monitor's symbol lookup.</summary>
+    public CrossProviderToleranceResolution ResolvePolicy(string symbol, CrossProviderTolerancePolicy? proposed = null)
+        => CrossProviderToleranceResolver.Resolve(symbol, proposed ?? _policy, _assetClassResolver);
 
     /// <summary>
     /// Records a trade event from a provider for comparison.
@@ -106,7 +139,10 @@ public sealed class CrossProviderComparisonService : IDisposable
             Discrepancies: discrepancies,
             RecommendedProvider: recommended,
             ComparedAt: DateTimeOffset.UtcNow
-        );
+        )
+        {
+            ComparisonCount = tracker.GetComparisonCount(date)
+        };
     }
 
     /// <summary>
@@ -150,8 +186,11 @@ public sealed class CrossProviderComparisonService : IDisposable
     /// </summary>
     public ProviderComparisonStatistics GetStatistics()
     {
+        // Informational discrepancies (volume in Informational mode) stay visible in discrepancy
+        // lists but are not alerts, so they are excluded from the statistics' alert counts.
         var allDiscrepancies = _providerData.Values
             .SelectMany(t => t.GetRecentDiscrepancies(1000))
+            .Where(d => !d.IsInformational)
             .ToList();
 
         var providerCounts = _providerData.Values
@@ -184,6 +223,9 @@ public sealed class CrossProviderComparisonService : IDisposable
         if (recentData.Count < 2)
             return;
 
+        var resolution = ResolvePolicy(tracker.Symbol);
+        var tolerances = resolution.Tolerances;
+
         var providers = recentData.Keys.ToList();
         for (int i = 0; i < providers.Count - 1; i++)
         {
@@ -195,6 +237,8 @@ public sealed class CrossProviderComparisonService : IDisposable
                 if (p1Data.Count == 0 || p2Data.Count == 0)
                     continue;
 
+                tracker.RecordComparison(timestamp);
+
                 var latestP1 = p1Data[^1];
                 var latestP2 = p2Data[^1];
 
@@ -204,7 +248,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var priceDiff = Math.Abs(latestP1.Price - latestP2.Price);
                     var priceDiffPercent = priceDiff / Math.Max(latestP1.Price, latestP2.Price) * 100;
 
-                    if ((double)priceDiffPercent > _config.PriceDiscrepancyThresholdPercent)
+                    if ((double)priceDiffPercent > tolerances.PriceTolerancePercent)
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -216,20 +260,26 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Value2: latestP2.Price.ToString("F4"),
                             Difference: (double)priceDiff,
                             Severity: ClassifyDiscrepancySeverity(priceDiffPercent)
-                        );
+                        )
+                        {
+                            PolicyResolution = resolution,
+                            RelativeDifferencePercent = priceDiffPercent
+                        };
 
                         tracker.RecordDiscrepancy(discrepancy);
                         RaiseDiscrepancyEvent(discrepancy);
                     }
                 }
 
-                if (latestP1.Volume > 0 && latestP2.Volume > 0)
+                if (tolerances.VolumeMode != CrossProviderVolumeMode.Off &&
+                    latestP1.Volume > 0 && latestP2.Volume > 0)
                 {
                     var volumeDiff = Math.Abs(latestP1.Volume - latestP2.Volume);
                     var volumeDiffPercent = volumeDiff / Math.Max(latestP1.Volume, latestP2.Volume) * 100;
 
-                    if ((double)volumeDiffPercent > _config.VolumeDiscrepancyThresholdPercent)
+                    if ((double)volumeDiffPercent > tolerances.VolumeTolerancePercent)
                     {
+                        var informational = tolerances.VolumeMode == CrossProviderVolumeMode.Informational;
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
                             DiscrepancyType: "VolumeDifference",
@@ -239,8 +289,13 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Value1: latestP1.Volume.ToString("F4"),
                             Value2: latestP2.Volume.ToString("F4"),
                             Difference: (double)volumeDiff,
-                            Severity: ClassifyDiscrepancySeverity(volumeDiffPercent)
-                        );
+                            Severity: informational ? DiscrepancySeverity.Low : ClassifyDiscrepancySeverity(volumeDiffPercent)
+                        )
+                        {
+                            IsInformational = informational,
+                            PolicyResolution = resolution,
+                            RelativeDifferencePercent = volumeDiffPercent
+                        };
 
                         tracker.RecordDiscrepancy(discrepancy);
                         RaiseDiscrepancyEvent(discrepancy);
@@ -256,6 +311,9 @@ public sealed class CrossProviderComparisonService : IDisposable
         if (recentQuotes.Count < 2)
             return;
 
+        var resolution = ResolvePolicy(tracker.Symbol);
+        var tolerances = resolution.Tolerances;
+
         var providers = recentQuotes.Keys.ToList();
         for (int i = 0; i < providers.Count - 1; i++)
         {
@@ -267,6 +325,8 @@ public sealed class CrossProviderComparisonService : IDisposable
                 if (q1List.Count == 0 || q2List.Count == 0)
                     continue;
 
+                tracker.RecordComparison(timestamp);
+
                 var q1 = q1List[^1];
                 var q2 = q2List[^1];
 
@@ -276,7 +336,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var bidDiff = Math.Abs(q1.BidPrice - q2.BidPrice);
                     var bidDiffPercent = bidDiff / Math.Max(q1.BidPrice, q2.BidPrice) * 100;
 
-                    if ((double)bidDiffPercent > _config.QuoteDiscrepancyThresholdPercent)
+                    if ((double)bidDiffPercent > tolerances.QuoteTolerancePercent)
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -288,7 +348,11 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Value2: q2.BidPrice.ToString("F4"),
                             Difference: (double)bidDiff,
                             Severity: ClassifyDiscrepancySeverity(bidDiffPercent)
-                        );
+                        )
+                        {
+                            PolicyResolution = resolution,
+                            RelativeDifferencePercent = bidDiffPercent
+                        };
 
                         tracker.RecordDiscrepancy(discrepancy);
                         RaiseDiscrepancyEvent(discrepancy);
@@ -300,7 +364,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var askDiff = Math.Abs(q1.AskPrice - q2.AskPrice);
                     var askDiffPercent = askDiff / Math.Max(q1.AskPrice, q2.AskPrice) * 100;
 
-                    if ((double)askDiffPercent > _config.QuoteDiscrepancyThresholdPercent)
+                    if ((double)askDiffPercent > tolerances.QuoteTolerancePercent)
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -312,7 +376,11 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Value2: q2.AskPrice.ToString("F4"),
                             Difference: (double)askDiff,
                             Severity: ClassifyDiscrepancySeverity(askDiffPercent)
-                        );
+                        )
+                        {
+                            PolicyResolution = resolution,
+                            RelativeDifferencePercent = askDiffPercent
+                        };
 
                         tracker.RecordDiscrepancy(discrepancy);
                         RaiseDiscrepancyEvent(discrepancy);
@@ -409,12 +477,15 @@ public sealed class CrossProviderComparisonService : IDisposable
         private readonly Dictionary<string, List<ProviderDataPoint>> _dataByProvider = new();
         private readonly Dictionary<string, List<QuoteDataPoint>> _quotesByProvider = new();
         private readonly List<ProviderDiscrepancy> _discrepancies = new();
+        private readonly Dictionary<DateOnly, int> _comparisonsByUtcDate = new();
 
         public ProviderDataTracker(string symbol, string eventType)
         {
             _symbol = symbol;
             _eventType = eventType;
         }
+
+        public string Symbol => _symbol;
 
         public void RecordEvent(string provider, DateTimeOffset timestamp, decimal price, decimal volume, long? sequence)
         {
@@ -467,6 +538,23 @@ public sealed class CrossProviderComparisonService : IDisposable
             }
         }
 
+        public void RecordComparison(DateTimeOffset timestamp)
+        {
+            var date = DateOnly.FromDateTime(timestamp.UtcDateTime);
+            lock (_lock)
+            {
+                _comparisonsByUtcDate[date] = _comparisonsByUtcDate.GetValueOrDefault(date) + 1;
+            }
+        }
+
+        public int GetComparisonCount(DateOnly date)
+        {
+            lock (_lock)
+            {
+                return _comparisonsByUtcDate.GetValueOrDefault(date);
+            }
+        }
+
         public IReadOnlyList<string> GetProviders()
         {
             lock (_lock)
@@ -505,9 +593,18 @@ public sealed class CrossProviderComparisonService : IDisposable
             {
                 var summaries = new List<ProviderDataSummary>();
 
-                foreach (var (provider, data) in _dataByProvider)
+                // A tracker holds either trades or quotes (the key includes the event type), so
+                // quote trackers must be summarized from their quote observations.
+                var observationsByProvider = _dataByProvider
+                    .Select(kvp => (Provider: kvp.Key, Timestamps: kvp.Value.Select(d => d.Timestamp)))
+                    .Concat(_quotesByProvider.Select(kvp => (Provider: kvp.Key, Timestamps: kvp.Value.Select(q => q.Timestamp))));
+
+                foreach (var (provider, timestamps) in observationsByProvider)
                 {
-                    var dateData = data.Where(d => DateOnly.FromDateTime(d.Timestamp.UtcDateTime) == date).ToList();
+                    var dateData = timestamps
+                        .Where(t => DateOnly.FromDateTime(t.UtcDateTime) == date)
+                        .Select(t => new { Timestamp = t })
+                        .ToList();
                     if (dateData.Count == 0)
                         continue;
 
@@ -580,6 +677,12 @@ public sealed class CrossProviderComparisonService : IDisposable
                 }
 
                 _discrepancies.RemoveAll(d => d.Timestamp < cutoff);
+
+                var cutoffDate = DateOnly.FromDateTime(cutoff.UtcDateTime);
+                foreach (var date in _comparisonsByUtcDate.Keys.Where(d => d < cutoffDate).ToList())
+                {
+                    _comparisonsByUtcDate.Remove(date);
+                }
             }
         }
     }
@@ -612,6 +715,12 @@ public sealed record CrossProviderConfig
     public int RetentionDays { get; init; } = 7;
 
     public static CrossProviderConfig Default => new();
+
+    /// <summary>The equivalent tolerance policy for these thresholds (volume alerts, no overrides).</summary>
+    public CrossProviderTolerancePolicy ToPolicy() => new(
+        PriceTolerancePercent: PriceDiscrepancyThresholdPercent,
+        QuoteTolerancePercent: QuoteDiscrepancyThresholdPercent,
+        VolumeTolerancePercent: VolumeDiscrepancyThresholdPercent);
 }
 
 /// <summary>

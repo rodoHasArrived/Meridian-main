@@ -83,7 +83,8 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
 
     private async Task PreviewAsync(bool refresh)
     {
-        if (Busy) return;
+        if (Busy)
+            return;
         Reset();
         var revision = _revision;
         Busy = true;
@@ -97,7 +98,8 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
             var assumptions = JsonSerializer.Deserialize<JsonElement>(Assumptions);
             var response = await _client.PostWithResponseAsync<JsonObject>(UiApiRoutes.WorkstationDecisionStudy,
                 new { fundAccountId = _account, assumptions, refresh });
-            if (revision != _revision || _endpoint != _client.Configuration) return;
+            if (revision != _revision || _endpoint != _client.Configuration)
+                return;
             if (!response.Success || response.Data?["portfolio"] is not JsonObject portfolio)
             {
                 Summary = response.ErrorMessage ?? "Check the account link, reconciliation and study inputs.";
@@ -129,7 +131,8 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException or TaskCanceledException)
         {
-            if (revision == _revision) Summary = "Check JSON assumptions and the authenticated broker connection.";
+            if (revision == _revision)
+                Summary = "Check JSON assumptions and the authenticated broker connection.";
         }
         finally { Busy = false; }
     }
@@ -139,7 +142,8 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
     [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
-        if (!CanConfirm() || _review is not { } review) return;
+        if (!CanConfirm() || _review is not { } review)
+            return;
         Reset();
         var revision = _revision;
         if (_endpoint != _client.Configuration || !DateTimeOffset.TryParse(review["expires"]?.ToString(),
@@ -152,8 +156,13 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
         try
         {
             var response = await _client.PostWithResponseAsync<JsonObject>(UiApiRoutes.WorkstationDecisionStudyConfirm,
-                new { fundAccountId = _account, reviewId = review["id"]!.ToString(),
-                    evidenceVersion = review["evidenceVersion"]!.ToString(), confirmMarketBuy = true });
+                new
+                {
+                    fundAccountId = _account,
+                    reviewId = review["id"]!.ToString(),
+                    evidenceVersion = review["evidenceVersion"]!.ToString(),
+                    confirmMarketBuy = true
+                });
             if (revision == _revision)
                 Summary = response.Success && response.Data is { } result
                     ? $"{result["status"]} · {result["message"]}"
@@ -161,7 +170,8 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException or TaskCanceledException)
         {
-            if (revision == _revision) Summary = "Check orders and approvals before retrying.";
+            if (revision == _revision)
+                Summary = "Check orders and approvals before retrying.";
         }
         finally { Busy = false; }
     }

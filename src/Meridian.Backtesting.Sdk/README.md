@@ -6,16 +6,234 @@ module_id: SRC-BACKTESTING-SDK
 path: src/Meridian.Backtesting.Sdk
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-10-15
+last_reviewed: 2026-12-11
 ---
 
 # src/Meridian.Backtesting.Sdk
+
+The composed strategy records when an expression evaluates a reference-data constant.
+Instrument-level overrides take precedence. Strategy Builder uses this distinction to
+retain which versioned preferred or convertible terms the engine evaluated.
+
+`PortfolioSnapshot.AccountingPositions` optionally retains one atomic native paper accounting
+receipt. It carries exact signed quantities and monetary basis with their account, security,
+unit, multiplier, currency and retained run attribution; it never manufactures simulation lots
+from quoted average prices. The snapshot timestamp is the captured economic population cut.
+Null means unavailable or legacy coverage, while an authorized captured empty partition is an
+empty list. Existing backtest open-lot receipts continue through their original path.
+
+`BacktestEngineMetadata` carries optional `FinancingCoverageStatus` and nullable
+`RunAttributedMarginInterest` as init properties, preserving its existing constructor. An explicit
+`Unavailable` status means the decimal metric is a compatibility placeholder and financing/gross
+P&L comparisons require review; `Available` with actual `0` represents a measured zero. The nullable
+actual is serialized even under null-omission settings. Legacy declarations remain unassessed,
+and native normalization preserves declared financing coverage instead of inventing it.
+
+Options-overwrite candidates preserve delta, open-interest and volume availability separately from numeric values. Required missing measurements and nonfinite delta are refused by preview filters; an absent provider delta cannot become an eligible zero-delta contract. Spread and contract-multiplier facts remain inspectable.
 
 `CanonicalOpenLotAdapter` now compares explicit simulation and retained canonical direction.
 Matching positive-quantity short lots may bind after the same identity/date/basis checks;
 opposite directions cannot net. Existing governed successor-component checks remain mandatory.
 Binding does not grant posting authority or infer short-sale tax character.
 
+
+## Strategy definitions
+
+`Strategies/Composed` runs a strategy described as data. A `StrategyDefinition` names the
+instruments, derives daily series from them, and lists what acts on those series;
+`ComposedStrategy` compiles and runs it, and `StrategyDefinitionJson` reads and writes it as JSON.
+
+```json
+{
+  "name": "Dip buyer",
+  "instruments": [ { "alias": "X", "symbol": "XYZ" } ],
+  "parameters": { "lookback": 20 },
+  "series": [ { "name": "z", "expression": "zscore(X.close, lookback, lookback)" } ],
+  "rules": [ {
+    "name": "buy_dip",
+    "entry": "z < -2",
+    "filters": [ { "reason": "no_volume", "require": "X.traded" } ],
+    "notional": "0.5 * portfolio_value",
+    "legs": [ { "instrument": "X", "side": "buy" } ],
+    "exits": [
+      { "reason": "reverted", "when": "z > 0" },
+      { "reason": "time", "when": "holding_days >= 10" },
+      { "reason": "stop", "when": "trade_return <= -0.05" }
+    ]
+  } ],
+  "halts": [ { "reason": "daily_loss", "when": "daily_return < -0.015", "resumeAfterDays": 1 } ]
+}
+```
+
+What a definition can contain:
+
+- **Instruments** with an alias and optional constants, read as `A.close`, `A.dollar_volume`,
+  `A.traded`, `A.position_value`, `A.coupon`.
+- **Parameters**: named numbers usable in any expression.
+- **Series**: daily values evaluated in order. Functions that remember earlier days (rolling
+  statistics, indicators) are allowed only here, so each advances exactly once per trading day.
+- **Base allocations**: long-held positions bought once before anything else trades.
+- **Trade rules**: an entry condition, ordered filters with a journalled reason, a dollar size,
+  buy and sell legs, ordered exits that may read `holding_days` and `trade_return`, a cooldown,
+  and market or limit order styles. A rule with a sell leg and a buy leg is a self-funding
+  rotation.
+- **Rebalances**: target weights (each an expression) applied when a condition holds, no more
+  often than an interval, ignoring differences inside a tolerance.
+- **Halts**: conditions such as a daily loss or drawdown limit that stop new positions for a
+  number of days or for the rest of the run, optionally closing open trades.
+- `allowShort` lets a sell leg open a short that the trade's exit buys back.
+
+How it is put together:
+
+| Piece | Role |
+| --- | --- |
+| `StrategyExtensions` | The vocabulary: functions, instrument fields, variables. `CreateDefault()` holds the built-ins; `Register(...)` adds more without touching the engine. |
+| `ScalarStrategyFunction` / `StatefulStrategyFunction` | The two kinds of function. A stateful one supplies an `IStatefulStrategyFunctionInstance` per place it is written. |
+| `StrategyExpression` | Grammar and binding. `if`, `coalesce`, `is_null` and the operators are the only fixed parts. |
+| `StrategyDefinitionValidator` | Returns every error and warning with a path such as `rules[0].exits[1].when`, without running anything. |
+| `StrategyBuilderCatalog` | Describes the vocabulary as data for a builder UI. |
+| `ComposedStrategy` | The runtime. `Journal` records every series value and decision per trading day; `JournalToCsv()` exports it. `Trades` and `TradeStatistics` are the trade ledger; `DataQuality` describes the inputs. |
+
+Built-in functions include `mean`, `stdev`, `zscore`, `median`, `sum`, `highest`, `lowest`,
+`count`, `percent_rank`, `slope`, `half_life`, `lag`, `change`, `pct_change`, `corr`, `beta`, `ema`,
+`rsi`, `atr`, `cross_above`, `cross_below`, `days_since`, and common math. Variables include
+`portfolio_value`, `cash`, `daily_return`, `drawdown`, and calendar parts.
+
+**Reference data.** A definition can be compiled with a `StrategyReferenceData`: recorded terms
+and dividend history per instrument, normally supplied from the Security Master by
+`StrategyBuilderReferenceService`. Recorded constants are read as `A.dividend_rate`, recorded
+dates as a day count (`A.days_to_call`, negative once passed), and dividend history through
+`A.last_dividend`, `A.days_since_ex_dividend`, `A.trailing_dividend` and `A.dividend_yield`, which
+only use distributions already ex on the day being evaluated. A constant declared on the
+instrument overrides the recorded one of the same name (with a warning when they differ). A
+recognised reference name with nothing on record reads as missing and raises a warning, so a
+definition written against the Security Master still loads where one is not configured.
+`StrategyDefinitionExamples.PreferredPairRotationFromReferenceData()` is the rotation with no
+typed-in coupons.
+
+**Trade ledger.** `Trades` holds one record per trade a rule opened: entry and exit dates, the
+exit reason, what each leg filled, commissions, and `RelativePnl`, the gain or loss against not
+having traded (net cash flow plus the value of any shares the trade left the portfolio long or
+short of where it started). It is final once the trade's closing orders have filled and marked at
+the latest close before that. Dividends received or forgone while a trade was open are not in it.
+`TradeStatistics` summarises closed trades: win rate, average and median return on notional,
+holding period, and a split by exit reason.
+
+**Leg balancing.** A rule with `balanceLegs` places its buy orders only as its sells fill, and
+sizes them by what those fills raised, using the day's bar when it has arrived. A thin sell leg
+then limits the whole trade instead of the buy leg filling in full out of idle cash.
+
+**Data quality.** `DataQuality` reports, per instrument, the days with a bar, days whose price
+was carried forward, days too stale to use, zero-volume days, and the share of closes on a whole
+cent. A year in which under 40% of at least 40 closes are whole cents is flagged as probably
+back-adjusted, because as-traded US prices are quoted in cents. To count a cross-instrument
+observation only when every leg traded that day, set `data.requireFreshPrices`: an instrument's
+price fields and its dividend yield are then missing on a day it prints no bar, so rolling
+windows hold only days every leg traded, while positions are still valued and sized at the
+carried price.
+
+A value that cannot be computed is missing: it never triggers an entry or exit and never
+satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap discards every
+rolling window.
+
+Limits: daily bars only, market or limit orders decided at the close and filled from the next
+bar, and no option legs. `StrategyDefinitionExamples` holds three starting points; tests hold the
+preferred rotation definition to the same orders and fills as the hand-written class below.
+
+The workstation exposes definitions through `src/Meridian.Backtesting/StrategyBuilder`
+(scoped storage and research backtests) and the `/api/workstation/strategy/builder/*` routes.
+Definitions are research artifacts: they are not connected to paper or live promotion.
+
+## Preferred pair rotation
+
+`Strategies/PreferredRotation/PreferredPairRotationStrategy` is a long-only yield-spread rotation
+between two preferred shares of one issuer (defaults: `PCG-PA` / `PCG-PB`). It holds both legs as a
+base position and, when the 30-trading-day z-score of the current-yield spread passes ±2.0, moves a
+slice from the rich leg into the cheap one; it unwinds inside ±0.5, after 15 trading days, or at a
+−2.5% pair-level stop. Entries are blocked while the window is warming up, when the spread
+deviation is outside 15–80bp, on a day either leg prints no volume, and after a price gap longer
+than three trading days (which also discards the window). Rotation size is capped at
+`ParticipationRate × min(median daily dollar volume of each leg) × TargetFillDays`.
+
+- Windows and the holding clock count trading days on which a leg printed a bar; `OnDayEnd` calls
+  for weekends and holidays are ignored.
+- `Journal` holds one `PairRotationObservation` per trading day: prices, spread, rolling mean and
+  deviation, z-score, the action taken, and the filter or exit reason.
+- `RollingWindowStatistics` is the reusable rolling mean / sample deviation / z-score helper.
+- `PreferredDividendSchedule.Create` generates fixed-coupon `AssetEvent`s. It is a schedule, not a
+  record of payments: pass the suspension dates for issuers that stopped paying.
+- Orders are good-til-cancelled market orders decided at the close and filled from the next bar.
+  Both legs are ordered together, so the gap between signal and fill is absorbed by the cash left
+  outside `BaseInvestedFraction`.
+
+Run it on raw (unadjusted) bars with `AdjustForCorporateActions: false`, explicit `AssetEvents`,
+`MaxParticipationRate` set (for example `0.10`), and `DelistingPolicy.Hold` or a longer
+`DelistingGraceDays`, because thin preferreds have multi-day gaps that the default grace period
+treats as a delisting. Daily history for symbols no provider covers is loaded with
+`--import-bars-csv` (see [`docs/HELP.md`](../../docs/HELP.md)). The put-hedge layer of the source
+strategy is not modelled: the engine does not hold option positions.
+
+## Preferred liquidity ladder
+
+`Strategies/PreferredLiquidity/PreferredLiquidityHarvestingStrategy` (`preferred-liquidity-harvesting-v1`)
+is a cash-funded ladder in one preferred share (default `PCG-PA`). Defaults describe one $10,000
+strategy: a $3,000 core position, a $3,000 trading budget spread over four resting limit buys
+($750 each, 1% apart starting 1% below the reference), and a $4,000 protected reserve.
+
+- **Capital.** Every buy is admitted by `LadderCapitalGate`, which runs the shared
+  `SleeveCapitalReservationPlanner` (`Meridian.Contracts.FundStructure`) with a core and a trading
+  sleeve. A sleeve's remaining budget is its budget less the fee-inclusive cost of the lots it
+  holds, so a lower market price frees nothing; working buys count as existing reservations until
+  the engine reports them ended; available cash is settled cash above the reserve. Each rung is
+  granted or refused whole, and refusals are journaled with the planner's outcome.
+- **Lots.** Each buy fill becomes a `TradingLot` linked to its rung, order, fill and portfolio lot.
+  Its exit is one good-til-cancelled limit sell that nominates that lot (`OrderRequest.TargetLotId`)
+  at `cost per share × (1 + target) / (1 − cost rate)`, rounded up to the tick: the target return
+  is net of costs on both sides. A partial buy produces a lot and exit for the shares bought. If
+  the nominated lot is no longer held, the exit is not placed and `ExitBlocked` is recorded. Core
+  lots are tracked separately and never nominated; `RequestReclassifyToCore` moves a trading lot
+  into the core as a recorded decision.
+- **Rungs.** Limits are taken below the prior close or a rolling median, widened by
+  `InventoryStepUpBps` per trading lot held, rounded down to the tick, and sized in whole shares
+  including the buy-side cost. An untouched rung is repriced after `RepriceAfterSessions`; a rung
+  whose lot has exited is placed again after `ReplenishCooldownSessions`, funded only by settled
+  cash.
+- **Pauses.** Buying stops and working buys are cancelled on a stale price, an equity drawdown from
+  the high-water mark, or a five- or twenty-session decline; exits keep working. `Paused` and
+  `Resumed` are journaled with the condition.
+- **Ages.** Each trading lot keeps weekday sessions held and bars observed separately, so a data gap
+  cannot make old inventory look young; `LotAgingReview` is recorded at `LotAgingReviewSessions`.
+- **Attribution.** `Attribute(price)` splits the result into core unrealized, trading realized
+  (net of both commissions), open trading inventory, and commissions. Ending equity equals starting
+  equity plus that price result plus dividends.
+
+Run it with `PreferredLiquidityHarvestingParameters.RequiredAccountRules()` (no margin, no shorts,
+`SpecificId` lots with `RequireNominatedLot`, T+1 settlement, buys from settled cash),
+`MaxParticipationRate` set so the rungs share each bar's volume, a commission model matching
+`CostRate` (for example `CommissionKind.Percentage`, `CommissionRate: 25`, `CommissionMinimum: 0`),
+raw bars, and dividends from canonical corporate actions or `PreferredDividendSchedule`.
+
+`ReferencePrice` chooses the rung anchor. `PriorClose` and `RollingMedian` use PCG-A's own closes.
+`RequiredYield` prices PCG-A at `AnnualDividendPerShare / RequiredYield` (1.50 / 7.5% = $20).
+`RelativeValue` prices it at `D_A / (y_B + Δŷ)`, where `y_B` is the reference security's current
+yield on `ReferenceAnnualDividendPerShare` and `Δŷ` is the mean PCG-A − PCG-B yield spread over the
+last `RelativeValueWindowSessions` sessions on which both printed; it waits for
+`RelativeValueMinimumObservations`. The dividend inputs are governed forward assumptions, not
+trailing payments, so catch-up payments never move them, and the perpetual-yield formula does not
+describe a security whose dividends are suspended. When `AnchorAtOrBelowMarket` is set the anchor
+never exceeds the last close. Every valuation, including an unavailable one and its reason, is kept
+in `Valuations`. Under `RelativeValue`, a reference that has not printed for more than
+`MaxReferenceStaleDays` pauses buying with `reference_stale` (working rungs are cancelled, exits keep
+working) and clears the spread window; it is never read as a zero spread. `InventorySizeStepDown`
+shrinks each new rung by that fraction per held trading lot.
+
+`PreferredLadderStudy.RunAsync` (in `Meridian.Backtesting.Research`) runs `cash`, `core-only` and the
+three ladder variants on one request, so data, dividends, costs, participation and account rules
+are identical, and reports for each row whether ending equity equals starting equity plus price
+results, dividends and cash interest. Chronological holdouts can pass a ladder factory to the
+existing `WalkForwardService`. Limits of this version: daily-bar fills with no queue model; paper
+execution and execution markouts are later work. It is not registered as a strategy-builder
+template.
 
 ## Shared close and lot convergence
 
@@ -38,9 +256,37 @@ This layer should expose stable backtesting integration seams without owning run
 
 ## Important workflows
 
+### Shared SMA decision contract
+
+`Strategies/MovingAverageCrossoverStrategy` is the versioned long-only equity reference shared with the live adapter. `IBacktestOrderTerminationObserver` releases pending intent after a terminal outcome without complete execution. Explicit bar input is required for controlled parity evidence; historical and broker fills can still differ. See [execution workflows](../../docs/engineering/execution-workflows.md).
+
 Use this module when a backtesting contract must be shared across runtime and strategy code.
 
 ## API / contract notes
+
+- `BacktestInputCoverage.SourceMix` retains counts of replayed bars by effective symbol and observed
+  source. `ToResolvedRealismDescriptor()` includes the optional `SourceMixHash` for completed-run
+  identity. Canonical serialization omits this field when replay evidence is unavailable.
+- `BacktestRequest.CorporateActionMode` is an additive init-only option. `Legacy` preserves the
+  existing stored/manual action paths and fingerprints. `RawPricesWithCanonicalEvents` bypasses
+  those mapped paths and uses frozen canonical USD equity dividend/split terms, with ex-date
+  receivables and pay-date settlement. It cannot be combined with explicit `PopulateAssetEventsFromSecurityMaster`.
+  Snapshot `DividendReceivable` and result `CanonicalCorporateActions` are init-only additions;
+  existing positional constructors and deconstruction shapes remain unchanged. Completed-run
+  recording uses `ToResolvedRealismDescriptor()` to include the source snapshot hash.
+- `BacktestRequest.ApplyStoredCorporateActions` defaults to true. Hosts with Security Master
+  queries capture confirmed actions as `AssetEvents` automatically and replay raw prices; set it
+  false for reviewed manual economics or legacy adjusted-price research. Its new execution-realism
+  descriptor field is nullable so descriptors retained before this option preserve their original
+  canonical hashes; newly created descriptors always include the selected setting.
+
+- `BacktestResult.LedgerIntegrityBreaks` retains native day-end accounting differences without
+  changing its positional constructor. Set `BacktestRequest.FailOnLedgerIntegrityBreak` to stop
+  on the first failing day; the exception carries its differences. External imported results have
+  no implied reconciliation coverage merely because their difference collection is empty.
+- `AssetEventCashFlow.BasisReturned` retains return-of-capital basis relief separately from income,
+  so cash receipt does not overstate realized income. Negative capital-return events are refused
+  before mutation because a reversal requires the original lot-level basis and excess-gain facts.
 
 - `BacktestRequest.OrderBookQueueAheadFraction` configures queue-aware order-book replay. The
   default `0` preserves immediate visible-depth fills; positive values infer that a fraction of
@@ -58,9 +304,11 @@ Use this module when a backtesting contract must be shared across runtime and st
   `"NaN"` on read, preserving unavailable IRR without substituting a measured zero return.
   `ProfitFactor` preserves positive infinity for gains with no losses, and `SortinoRatio` preserves
   positive infinity when the native return series has no downside. These valid outcomes round-trip
-  as `"Infinity"` through SDK JSON, durable history and HTTP projections. Named floating-point
-  handling is scoped to these three properties; Sharpe, Calmar and win rate retain strict numeric
-  serialization. Native formulas do not define infinite values for those other metrics.
+  as `"Infinity"` through SDK JSON, durable history and HTTP projections. Live summary results
+  without authoritative closed-trade evidence emit JSON `null` for unavailable profit factor and
+  win rate, preserving NaN internally rather than reporting measured zeros. Win rate still rejects
+  infinite outcomes; Sharpe and Calmar retain strict numeric serialization. Native formulas do not
+  define infinite values for those other metrics.
 - `OpenLot.IsShort` is an optional init-only direction flag that preserves the existing positional
   constructor and deconstruction shapes. Lot quantities stay positive; directed short lots calculate unrealized P&L as
   `(entryPrice - currentPrice) * quantity` and retain that direction when exposed through position
@@ -81,6 +329,11 @@ Use this module when a backtesting contract must be shared across runtime and st
   basis components carry unrelieved `EntryCommission`, while
   `AssetEventCashFlow.EntryCommissionDisposed` retains fees relieved by fractional disposals.
   These init-only additions preserve constructor and deconstruction compatibility.
+
+- `BacktestRequest.PopulateAssetEventsFromSecurityMaster` (default `false`) asks the engine to
+  build dividend and split `AssetEvents` from confirmed Security Master corporate actions when the
+  request supplies none. It is valid only with `AdjustForCorporateActions = false`, and when it
+  takes effect it is part of `ExecutionRealismDescriptor` and so of the run's input hash.
 
 ## Unitized lots
 
@@ -125,3 +378,10 @@ Keep SDK changes backward-compatible unless the roadmap explicitly accepts a bre
 
 - `docs/architecture/module-map.md`
 - `docs/source/generated/source-module-index.md`
+
+New bound-ledger simulations retain nullable functional currency on account/portfolio snapshots
+and open lots, and the resolved canonical security ID on each open lot. The declarations come from
+the existing ledger policy and historical security resolver. Absent fields in old serialized results
+stay unknown. Processed asset-event cash-flow receipts additionally retain versioned native unit,
+multiplier and currency, including zero-cash splits; a scheduled event alone is not application
+proof for quantity reconciliation.

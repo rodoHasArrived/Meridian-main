@@ -84,6 +84,11 @@ public sealed class IngestionJobService : IEtlIngestionJobCoordinator, IDisposab
                     loaded++;
                 }
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // A cancelled load must not finish quietly with this job missing.
+                throw;
+            }
             catch (Exception ex)
             {
                 _log.Warning(ex, "Failed to load job from {File}", file);
@@ -397,6 +402,11 @@ public sealed class IngestionJobService : IEtlIngestionJobCoordinator, IDisposab
             // Atomic write (temp + fsync + rename) so a crash mid-write cannot leave a
             // truncated job_*.json that LoadJobsAsync would silently drop, losing job state.
             await AtomicFileWriter.WriteAsync(filePath, json, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled write is not persisted; do not let the caller report the change as saved.
+            throw;
         }
         catch (Exception ex)
         {

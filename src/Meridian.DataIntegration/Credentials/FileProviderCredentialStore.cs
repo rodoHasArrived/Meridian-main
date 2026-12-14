@@ -13,7 +13,7 @@ using static Meridian.Contracts.Text.TextPrimitives;
 namespace Meridian.DataIntegration.Credentials;
 
 /// <summary>Persists protected provider credentials and scoped OAuth tokens in the local credential vault.</summary>
-public sealed partial class FileProviderCredentialStore : IScopedProviderCredentialStore, ILegacyProviderCredentialImporter, IScopedOAuthTokenVault, IProviderCredentialOwnershipMigration
+public sealed partial class FileProviderCredentialStore : IScopedProviderCredentialStore, IScopedOAuthTokenVault, IProviderCredentialOwnershipMigration
 {
     private static readonly ILogger Log = LoggingSetup.ForContext<FileProviderCredentialStore>();
 
@@ -124,7 +124,7 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
                     return ToReadResult(descriptor, localRecord, ProviderCredentialSourceDto.LocalEncryptedStore);
                 }
                 if (scope is null && vault.OwnershipMigrations.Values.Any(migration =>
-                    migration.ProviderId == descriptor.ProviderId && !migration.RolledBack))
+                    migration.ProviderId == descriptor.ProviderId && migration.IsActive))
                     return null;
             }
         }
@@ -181,7 +181,7 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
             var vault = await LoadVaultAsync(ct).ConfigureAwait(false);
             vault.Providers.TryGetValue(storageKey, out var existing);
             if (scope is null && vault.OwnershipMigrations.Values.Any(migration =>
-                migration.ProviderId == descriptor.ProviderId && !migration.RolledBack))
+                migration.ProviderId == descriptor.ProviderId && migration.IsActive))
                 throw new ProviderCredentialConflictException();
             if (existing is not null)
                 ValidateRecordScope(existing, scope);
@@ -207,7 +207,7 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
             vault.Providers[storageKey] = updated;
             // A replacement must durably invalidate the original migration's rollback authority.
             var invalidateMigrationRollback = scope is not null && vault.OwnershipMigrations.Values.Any(migration =>
-                !migration.RolledBack && migration.ProviderId == descriptor.ProviderId && migration.Scope == scope);
+                migration.IsActive && migration.ProviderId == descriptor.ProviderId && migration.Scope == scope);
             var auditLine = BuildAuditLine(
                 descriptor,
                 "save",
@@ -289,82 +289,6 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
         };
     }
 
-    /// <summary>Imports one validated legacy snapshot without replacing retained vault records.</summary>
-    public async Task ImportLegacyAsync(IReadOnlyList<ProviderCredentialSaveRequest> requests, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(requests);
-        // Validate the entire input before any durable mutation, including providers already present.
-        var prepared = requests.Select(request =>
-        {
-            ArgumentNullException.ThrowIfNull(request);
-            var descriptor = RequireDescriptor(request.ProviderId);
-            return (Descriptor: descriptor, Request: request,
-                Fields: NormalizeCredentialFields(descriptor, request.Credentials));
-        }).GroupBy(item => item.Descriptor.ProviderId, StringComparer.OrdinalIgnoreCase)
-            .Select(group =>
-            {
-                var first = group.First();
-                var fields = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-                string? environment = null;
-                foreach (var item in group)
-                {
-                    var candidateEnvironment = NormalizeOptional(item.Request.Environment);
-                    if (candidateEnvironment is not null)
-                    {
-                        candidateEnvironment = item.Descriptor.NormalizeEnvironment(candidateEnvironment);
-                        if (environment is not null && !environment.Equals(candidateEnvironment, StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidOperationException("Legacy provider aliases contain conflicting environments.");
-                        environment = candidateEnvironment;
-                    }
-                    foreach (var (key, value) in item.Fields)
-                    {
-                        var normalized = NormalizeOptional(value);
-                        if (normalized is null)
-                            continue;
-                        if (fields.TryGetValue(key, out var existing) && !string.Equals(existing, normalized, StringComparison.Ordinal))
-                            throw new InvalidOperationException("Legacy provider aliases contain conflicting credential fields.");
-                        fields[key] = normalized;
-                    }
-                }
-                return (first.Descriptor, Request: first.Request with { Environment = environment }, Fields: fields);
-            }).ToArray();
-
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            using var vaultLock = await AcquireVaultLockAsync(ct).ConfigureAwait(false);
-            var vault = await LoadVaultAsync(ct).ConfigureAwait(false);
-            foreach (var item in prepared)
-            {
-                // The marker survives deletion and is committed with the first import. Audit
-                // retries must never interpret an operator deletion as a missing legacy import.
-                if (!vault.LegacyImportedProviderIds.Add(item.Descriptor.ProviderId))
-                    continue;
-                if (vault.Providers.ContainsKey(item.Descriptor.ProviderId))
-                    continue;
-                var record = CreateUpdatedRecord(item.Descriptor, item.Request, item.Fields, null, DateTimeOffset.UtcNow);
-                vault.Providers.Add(item.Descriptor.ProviderId, record);
-            }
-
-            // A successful import acknowledges that the plaintext source may be erased.
-            // Refresh both encrypted generations even on retry after an audit failure.
-            await WriteVaultAsync(vault, ct, retainCurrentGenerationAsBackup: true).ConfigureAwait(false);
-            // Record every attempted provider, including retries after an audit-write failure.
-            // The sidecar is retained until all these audit appends succeed.
-            foreach (var item in prepared)
-            {
-                vault.Providers.TryGetValue(item.Descriptor.ProviderId, out var record);
-                await AppendAuditAsync(item.Descriptor, "legacy-import-or-preserve", "credential-vault-migration",
-                    BuildStatus(item.Descriptor, record is null ? null : ToReadResult(item.Descriptor, record, ProviderCredentialSourceDto.LocalEncryptedStore)),
-                    record is null ? [] : record.Fields.Keys.OrderBy(static field => field, StringComparer.OrdinalIgnoreCase).ToArray(), ct).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
     public async Task<IReadOnlyDictionary<string, OAuthToken>> ReadScopedOAuthTokensAsync(ProviderCredentialScope scope, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -442,6 +366,8 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
                 vault.OAuthTokens.Remove(providerName);
                 vault.LegacyImportedOAuthProviders.Add(providerName);
             }
+            else if (IsOAuthTokenTransferred(vault, providerName))
+                throw TransferredOAuthTokenConflict(providerName);
             else
                 vault.OAuthTokens[providerName] = token;
             // Rotation can invalidate the previous refresh token at the provider immediately.
@@ -459,37 +385,6 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
         finally { _gate.Release(); }
     }
 
-    public async Task ImportOAuthTokensAsync(IReadOnlyDictionary<string, OAuthToken> tokens, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(tokens);
-        foreach (var pair in tokens)
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(pair.Key);
-            ArgumentNullException.ThrowIfNull(pair.Value);
-        }
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            using var vaultLock = await AcquireVaultLockAsync(ct).ConfigureAwait(false);
-            var vault = await LoadVaultAsync(ct).ConfigureAwait(false);
-            foreach (var pair in tokens)
-            {
-                if (!vault.LegacyImportedOAuthProviders.Add(pair.Key))
-                    continue;
-                vault.OAuthTokens.TryAdd(pair.Key, pair.Value);
-            }
-            // A successful import acknowledges that the plaintext source may be erased.
-            // Refresh both encrypted generations even on retry after an audit failure.
-            await WriteVaultAsync(vault, ct, retainCurrentGenerationAsBackup: true).ConfigureAwait(false);
-            foreach (var provider in tokens.Keys)
-                await AppendOAuthAuditAsync(provider, "oauth-import-or-preserve", ct).ConfigureAwait(false);
-        }
-        finally { _gate.Release(); }
-    }
-
-    private Task AppendOAuthAuditAsync(string providerName, string action, CancellationToken ct, ProviderCredentialScope? scope = null)
-        => AppendAuditLineAsync(BuildOAuthAuditLine(providerName, action, scope), ct);
-
     private static string BuildOAuthAuditLine(string providerName, string action, ProviderCredentialScope? scope)
         => JsonSerializer.Serialize(new { Timestamp = DateTimeOffset.UtcNow, ProviderId = providerName, Action = action, Scope = scope }, JsonOptions);
 
@@ -502,7 +397,7 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
     // the audit append is durable. An orphaned journal is therefore an unambiguous marker: the
     // mutation committed and its audit is owed. The journal is replayed by the next mutation and by
     // ReplayPendingAuditAsync at host start. Audit records never contain secrets, so neither does
-    // the journal. Legacy imports keep their own retry-by-sidecar contract and do not journal.
+    // the journal.
 
     /// <summary>
     /// Runs <paramref name="writeVault"/> with the audit record journaled ahead of it in two phases.
@@ -541,7 +436,7 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
         check = check with { PublicationId = operationId };
         var entry = PendingAuditEntry.Intent(providerId, action, check, auditLine);
         journal.Add(entry);
-        await WritePendingAuditAsync(journal, ct).ConfigureAwait(false);
+        await WritePendingAuditAsync(journal, ct, beforeVaultWrite: true).ConfigureAwait(false);
 
         try
         {
@@ -810,13 +705,14 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
         return lines.Where(static line => !string.IsNullOrWhiteSpace(line)).Select(PendingAuditEntry.Parse).ToList();
     }
 
-    private async Task WritePendingAuditAsync(List<PendingAuditEntry> entries, CancellationToken ct)
+    private async Task WritePendingAuditAsync(List<PendingAuditEntry> entries, CancellationToken ct, bool beforeVaultWrite = false)
     {
         if (entries.Count == 0)
         {
             if (File.Exists(_pendingAuditPath))
             {
                 File.Delete(_pendingAuditPath);
+                // Best effort: the journal is already cleared; replay deduplicates by operation id.
                 await AtomicFileWriter.SyncDirectoryAsync(_directoryPath, CancellationToken.None).ConfigureAwait(false);
             }
             return;
@@ -825,7 +721,12 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
         var created = !File.Exists(_pendingAuditPath);
         var content = string.Join("\n", entries.Select(static entry => entry.Serialize())) + "\n";
         await AtomicFileWriter.WriteAsync(_pendingAuditPath, content, ct).ConfigureAwait(false);
-        if (created)
+        // Strict before the vault write, even for an existing journal, so a retry confirms an earlier
+        // attempt's entry (replay discards an unproven intent). Best effort afterwards: a journal
+        // failure after the vault write is a deferred audit, never a failed mutation.
+        if (beforeVaultWrite)
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(_directoryPath, CancellationToken.None).ConfigureAwait(false);
+        else if (created)
             await AtomicFileWriter.SyncDirectoryAsync(_directoryPath, CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -861,6 +762,7 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
             "oauth-delete" => !vault.OAuthTokens.ContainsKey(Key),
             "scoped-oauth-save" => vault.ScopedOAuthTokens.TryGetValue(Key, out var scoped) && scoped.Token is not null && DigestMatches(scoped.Token),
             "scoped-oauth-delete" => !vault.ScopedOAuthTokens.ContainsKey(Key),
+            "ownership-finalize" => vault.OwnershipMigrations.TryGetValue(Key, out var finalized) && finalized.FinalizedAt is not null,
             _ => false
         };
 
@@ -996,6 +898,7 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
         await stream.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), ct).ConfigureAwait(false);
         await stream.FlushAsync(ct).ConfigureAwait(false);
         stream.Flush(flushToDisk: true);
+        // Best effort: the record is appended, and a throw would make replay append it twice.
         if (created)
             await AtomicFileWriter.SyncDirectoryAsync(_directoryPath, CancellationToken.None).ConfigureAwait(false);
     }
@@ -1867,16 +1770,6 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
             // Encryption still protects the vault payload; hiding the local key is best effort.
         }
     }
-
-    private Task AppendAuditAsync(
-        ProviderCredentialCatalogEntry descriptor,
-        string action,
-        string? actor,
-        ProviderCredentialStoreStatus status,
-        IReadOnlyList<string> fields,
-        CancellationToken ct,
-        ProviderCredentialScope? scope = null)
-        => AppendAuditLineAsync(BuildAuditLine(descriptor, action, actor, status, fields, scope), ct);
 
     private static string BuildAuditLine(
         ProviderCredentialCatalogEntry descriptor,

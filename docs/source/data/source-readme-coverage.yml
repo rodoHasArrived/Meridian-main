@@ -49,6 +49,11 @@ modules:
     readme: src/Meridian.Infrastructure/README.md
     status: covered
     last_reviewed: 2026-05-20
+  - module_id: SRC-STORAGE-ACCOUNTING
+    path: src/Meridian.Storage.Accounting
+    readme: src/Meridian.Storage.Accounting/README.md
+    status: covered
+    last_reviewed: 2026-11-12
   - module_id: SRC-STORAGE
     path: src/Meridian.Storage
     readme: src/Meridian.Storage/README.md
@@ -64,6 +69,11 @@ modules:
     readme: src/Meridian.Execution.Sdk/README.md
     status: covered
     last_reviewed: 2026-05-20
+  - module_id: SRC-CONNECTIVITY-FIX
+    path: src/Meridian.Connectivity.Fix
+    readme: src/Meridian.Connectivity.Fix/README.md
+    status: covered
+    last_reviewed: 2026-12-08
   - module_id: SRC-RISK
     path: src/Meridian.Risk
     readme: src/Meridian.Risk/README.md
@@ -114,6 +124,11 @@ modules:
     readme: src/Meridian.QuantScript/README.md
     status: covered
     last_reviewed: 2026-05-20
+  - module_id: SRC-OPTIMIZATION
+    path: src/Meridian.Optimization
+    readme: src/Meridian.Optimization/README.md
+    status: covered
+    last_reviewed: 2026-12-07
   - module_id: SRC-MCP
     path: src/Meridian.Mcp
     readme: src/Meridian.Mcp/README.md
@@ -169,6 +184,11 @@ modules:
     readme: src/Meridian.Audit/README.md
     status: covered
     last_reviewed: 2026-06-04
+  - module_id: SRC-REPORTING-READMODELS
+    path: src/Meridian.Reporting.ReadModels
+    readme: src/Meridian.Reporting.ReadModels/README.md
+    status: covered
+    last_reviewed: 2026-11-12
   - module_id: SRC-DESIGN-REPORTING
     path: src/Meridian.Reporting
     readme: src/Meridian.Reporting/README.md

@@ -2,7 +2,7 @@
 
 **Status:** active guidance  
 **Owner:** core-team  
-**Reviewed:** 2026-10-30
+**Reviewed:** 2026-11-25
 
 ## Definition
 
@@ -19,6 +19,8 @@ A Security represents a financial instrument, investable asset, or fund interest
 
 - A Security must have stable identity separate from provider-specific symbols.
 - Provider symbols, CUSIPs, ISINs, tickers, and local IDs are identifiers for matching, not the canonical security itself.
+- Per-security ledger accounts (holdings, short payables, dividend and interest receivables) are keyed by SecurityId; the ticker is a display attribute, so a ticker rename keeps one account history (decision 2026-11-25).
+- Identity-only bulk onboarding requires the source to supply the instrument currency. Existing revisions retain their recorded currency until an authorized correction.
 - Security type drives required attributes, valuation rules, and reporting treatment.
 - Security master changes that affect accounting or reconciliation require retained evidence and review state.
 
@@ -45,10 +47,23 @@ An absent coupon or fixing is unresolved economics, distinct from contractual ze
 per-100 schedule is analysis only until actual principal/notional is retained. Bills and discount
 commercial paper pay principal rather than coupon interest; carrying-value accretion is separate.
 
+The legacy multi-leg projection carries amounts without a currency, so it refuses legs in different
+currencies with the typed blocker `MixedCurrencyLegs` instead of netting them: no net schedule and
+no per-leg schedules are produced, and nothing posts. A leg that declares no currency is read in
+the security's currency; no FX conversion is inferred. A calculation receipt retained before this
+refusal existed still replays the calculation it captured.
+
 Price-selection receipts retain an immutable result, hierarchy and comparison snapshot under
 security/account identity. Replay by receipt preserves what was actually evaluated even when a
 transaction with an earlier recorded timestamp commits later. Timestamp cutoffs alone are
 eligibility predicates, not durable certification or a commit-consistent snapshot.
+
+Bond quotation evidence also declares clean/dirty basis, per-100 or currency-per-unit convention,
+bid/ask/evaluated status and settlement facts. Analytics can consume an immutable retained receipt
+instead of a manually copied price; incompatible, stale or incomplete evidence blocks calculation.
+Imported holdings retain original face, factor, accrued interest and consideration basis alongside
+provider value, normalized value and variance. Import identity preview resolves every supplied
+identifier and retains an operator's conflict decision against the exact matching evidence.
 
 `GetRecordedByIdentifierAsOfAsync` applies that same timestamp limitation to retained Security
 Master event state and alias revisions. Its recorded cutoff filters stored timestamps; the separate
@@ -57,6 +72,30 @@ precede lock acquisition and commit. A later commit can therefore change a repea
 same cutoffs. Imported alias baselines also have a migration availability eligibility boundary;
 earlier alias contents remain unknown. This identifier API retains no evaluation receipt and makes
 no claim about which transactions were visible at a historical cutoff.
+
+## Asset detail terms and market comparison
+
+Full term reads expose one canonical stream version, its economic window, a content fingerprint,
+matching source metadata and the exact original term JSON. The fingerprint identifies read inputs;
+it is not a retained transaction-visibility receipt or edit authority. Schema metadata does not
+replace unknown, nested or read-ahead properties. Explicit zero/false, missing, null, invalid and
+ambiguous values remain distinct. Undeclared rate/price/currency units are never inferred. Shared
+schema, envelope-version and dated-schedule rules still define compatibility.
+
+Market comparison reads bind an owned book, financial account, security, position, date and
+retained economic-state ID/version. The server resolves economic operands and registered models;
+a client cannot submit quantities or prices as authoritative values. Security terms are read from
+retained dated evidence and checked against their economic window. Golden-copy price receipts are
+replayed in their account scope; stale, missing or contradictory evidence blocks amounts.
+
+The supported unit/share holder adapter uses explicit currency-per-unit quotes without a contract
+multiplier. Original-face DCF uses the existing factor/cash-flow kernel once and reports dirty
+market value; it withholds comparison without a declared compatible carrying/accrual basis.
+Contract, notional, currency-amount, commitment, short and liability conventions require their
+proven dedicated adapters. No FX translation is inferred. The displayed unrealized comparison is
+market value minus retained carrying amount, not realized, total-return or tax-cost P/L, and
+retained position projections do not establish posted ledger balances. A `KnownAt` assertion is
+refused because this projection does not certify historical transaction visibility.
 
 ## Governed edit concurrency
 
@@ -174,10 +213,111 @@ lot conventions and pack membership are held in parity by `SecurityAssetClassReg
 `SecurityAssetClassOperationalWiringTests` extends that guard through actual readiness rows and aliases.
 
 Readiness definitions, depth targets, profile identities and classification keywords are owned by
-`SecurityAssetPackRegistry`. Every catalog class receives a row. A new class without a specialized
+`SecurityAssetPackRegistry`. A class covered by more than one built-in pack, claimed or planned, is
+listed in `DeclaredSharedCoverage` with its reason; `ValidateAll()` reports any other built-in
+overlap. Every catalog class receives a row. A new class without a specialized
 operational profile stays `ReviewRequired`, including after provider evidence is retained; adding a
 class never silently removes it from readiness. Broad operational vocabulary is scoped to readiness,
 while canonical aliases are shared through the asset catalog. MBS, ABS, CLO and CMBS evidence belongs
 only to StructuredCredit. Profile metadata, including nested fields, cannot contradict the registered
 profile's canonical class. Custom profile documents still require explicit typed-term integration to
 produce contractual schedules; a readiness row alone does not supply that integration.
+
+## Structured-note valuation accounting
+
+StructuredNote uses fair value through profit or loss, as decided on 2026-11-11. Its catalog
+declaration selects `structured-note-fvtpl-v1` in the existing daily valuation route. Quantity is
+face value; raw cost and market quotes use the class's percentage-of-par convention through
+`LotQuantity`, so 1,000 face at 101 is worth 1,010. The journal recognizes only the change from
+the retained monetary carrying value, with unrealized gain in revenue or unrealized loss in
+expense. It does not repeat cumulative gains on subsequent valuation dates.
+
+The existing valuation freshness policy, canonical Security Master identity, retained mark and
+carrying-value evidence, period controls, draft submission, independent approval and posting
+lifecycle remain authoritative. The draft retains its template version and treatment; retries
+use the same mark fingerprint and corrected marks produce a new reviewable draft. Missing or
+stale marks cannot produce a draft. StructuredNote remains outside the coupon/accrual accounting
+event slice, so its FixedIncome taxonomy cannot authorize bond accruals or amortization.
+
+## CertificateOfDeposit reviewed accrual anchors and retained terms
+
+CertificateOfDeposit terms version 6 adds optional `issueDate`, `principal` and `paymentFrequency`.
+They are versioned scalars: a record stamped below 6 neither decodes nor writes them, an unrelated
+amendment cannot activate older-stamp residue, and a reviewed replacement stamped at 6 (or an
+explicit clear) is the only activation path. The class's module registers the
+`fixed-bullet-actual365-v1` recurring accrual policy; Bond and StructuredCredit keep their existing
+policy and version-5 calculation evidence. See
+[recurring journals](recurring-journal.md#declared-certificateofdeposit-accrual-profile).
+
+Calculation replay uses an explicit frozen retained-terms reader for historical packets that predate
+format declarations. It classifies only the verified retained view and preserves original receipt
+bytes and hashes. Current-state reads and new captures require the declared format; malformed or
+unsupported declarations remain refusals, retained as blocked receipts with no cash events.
+
+## Retained review impact
+
+Impact previews bind a draft's exact base and proposed terms to typed before/after calculation
+evidence, conservative candidate books and known periods. Unavailable evidence remains unavailable.
+`LotImpactUnverified` explicitly prevents exact live-lot or cross-fund impact claims, and released
+report dependencies are recorded as unavailable until a report-lineage query is supplied. Approval
+and publication recheck the retained dependency fingerprint; stale approved evidence requires a
+fresh draft and workflow. PostgreSQL participants share a short, broad dependency guard and
+canonical publication joins the ambient mutation. Dispatch occurs after commit. This bounded path
+does not make every historical downstream handler transactional.
+
+An individual passport draft freezes an explicitly selected fund profile; server authorization
+establishes tenant/company ownership. The browser requires the retained content-hash receipt for that
+security/revision/fund to be loaded and inspected before approve or publish. A displayed identifier
+alone does not establish inspection, and the server still rechecks canonical/dependency authority.
+
+## Governed rate-unit repairs
+
+Scalar rate-unit repair freezes exact security IDs/base versions, source field/schema, rate role,
+chosen unit and evidence applicability. Vendor/class/issuer filters help discovery but do not prove
+a common interpretation. The retained numeric scalar never changes. Every selected item receives
+its own governed revision and subject-addressed workflow; the authenticated maker, submitter and
+independent assigned reviewer remain distinct authority facts. Explicit publication and resumable
+per-item outcomes preserve conflicts instead of extending an approval to changed records. Bond's
+coupon structure still uses the full schedule migration path. Discovery is a bounded live scan;
+projection gaps and changed overlapping rows cannot become zero missing records or a complete catalog.
+See [operator repairs and evidence](../operators/security-master-repairs-and-evidence.md).
+
+## Pool factor review and recovery
+
+Use the deployment-global Security Master API under `/api/security-master/{securityId}`.
+Read operations require ViewSecurityMaster or ModifySecurityMaster. Recording and recovery
+require ModifySecurityMaster. A review case never authorizes or posts an accounting correction.
+
+1. Record a reported factor with `POST /factor-observations`. Provide `effectiveDate`, `factor`,
+   `source` and optional `evidenceRef`. A factor is a fraction in [0, 1] with up to 12 decimal
+   places. Zero is explicit. Omitting the factor or date fails validation. Each submission appends
+   evidence, even when the value is unchanged. A different factor for the same effective date
+   requires one review case for that new observation ID.
+2. If recording returns HTTP 202 with `caseStatus` of `Unconfirmed`, keep the returned
+   `observation.observationId`. **Do not repeat the append.** If the response was lost or the
+   operation was cancelled, inspect the retained rows first. Match the effective date, source,
+   factor, actor and evidence reference. Escalate ambiguous matches.
+3. Inspect `GET /factor-observations/recovery?take=50`. Each page identifies previous observations,
+   prior factors, case IDs, status and deadlines. Page size is 1–100. Resume with the returned
+   `nextStartId` as the inclusive `startId`, or inspect a known ID with `?startId={observationId}&take=1`.
+   A foreign or absent anchor returns 404. `missingCases` counts only this page. Read to the end
+   and repeat after concurrent writes or a case-store outage. A page is a live diagnostic snapshot.
+4. For `Missing`, send an empty `POST /factor-observations/recovery/{observationId}`. Recheck the
+   same ID. `Opened` creates just the missing case. `AlreadyRecorded` preserves existing evidence,
+   assignment, review status and deadlines, including closed cases. `NotRequired` means the first
+   observation or an unchanged value. A failed recovery can be repeated safely. The two-day SLA
+   starts at the original recording, so delayed recovery can produce an overdue case immediately.
+5. Review `GET /factor-history` for current terms and effective corporate actions. Each
+   `reconciliation` entry compares same-date candidates. A signed difference is the candidate
+   minus the selected factor. The latest recorded observation takes precedence, then the
+   post-paydown factor, declared schedule and dated scalar. Compare paydowns on pay date or,
+   if absent, ex-date. The action ID and observation lineage identify the evidence.
+   For a reported 0.861, a 0.880 paydown and a 0.900 schedule differ by +0.019 and +0.039.
+   These are factor units, not cash amounts. `SingleSource` cannot establish agreement.
+   Conflicts without a schedule still appear here. The narrower terms-drift report is unchanged.
+
+A latest observation can supersede an earlier report from another provider. The history view
+does not establish provider consensus or reconstruct historical terms. Use retained calculation
+receipts for replay. Inspect the applicable holdings, payments and accounting period independently.
+Recovery is operator-triggered. Coordinate writer upgrades before relying on serialization, because
+older writers do not acquire the observation lock. The in-memory store cannot survive process loss.

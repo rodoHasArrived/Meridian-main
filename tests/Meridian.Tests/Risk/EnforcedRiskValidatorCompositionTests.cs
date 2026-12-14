@@ -5,7 +5,7 @@ using Meridian.Risk;
 using Meridian.Risk.Rules;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Risk;
 
@@ -29,17 +29,16 @@ public sealed class EnforcedRiskValidatorCompositionTests
         decimal realisedPnl,
         decimal unrealisedPnl)
     {
-        var portfolio = new Mock<IPortfolioState>();
-        portfolio.SetupGet(p => p.PortfolioValue).Returns(portfolioValue);
-        portfolio.SetupGet(p => p.RealisedPnl).Returns(realisedPnl);
-        portfolio.SetupGet(p => p.UnrealisedPnl).Returns(unrealisedPnl);
+        var portfolio = Substitute.For<IPortfolioState>();
+        portfolio.PortfolioValue.Returns(portfolioValue);
+        portfolio.RealisedPnl.Returns(realisedPnl);
+        portfolio.UnrealisedPnl.Returns(unrealisedPnl);
         // Status builders read the position book; an unstubbed member would return null.
-        portfolio.SetupGet(p => p.Positions).Returns(
-            new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase));
+        portfolio.Positions.Returns(new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase));
 
-        var services = new Mock<IServiceProvider>();
-        services.Setup(s => s.GetService(typeof(IPortfolioState))).Returns(portfolio.Object);
-        return services.Object;
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(IPortfolioState)).Returns(portfolio);
+        return services;
     }
 
     private static RiskRuleRuntimeService CreateRuntime(IServiceProvider services)
@@ -51,6 +50,48 @@ public sealed class EnforcedRiskValidatorCompositionTests
             NullLogger<RiskRuleRuntimeService>.Instance,
             new RiskRuleRuntimeOptions(snapshotPath));
     }
+
+    /// <summary>Mutable book so a test can move the portfolio between evaluations.</summary>
+    private sealed class MutableBook
+    {
+        public decimal Value { get; set; }
+        public decimal RealisedPnl { get; set; }
+        public decimal UnrealisedPnl { get; set; }
+
+        public void Set(decimal value, decimal pnl)
+        {
+            Value = value;
+            RealisedPnl = pnl;
+            UnrealisedPnl = 0m;
+        }
+    }
+
+    private static IServiceProvider ServicesWithBook(MutableBook book, object? auditTrail = null)
+    {
+        var portfolio = Substitute.For<IPortfolioState>();
+        portfolio.PortfolioValue.Returns(_ => book.Value);
+        portfolio.RealisedPnl.Returns(_ => book.RealisedPnl);
+        portfolio.UnrealisedPnl.Returns(_ => book.UnrealisedPnl);
+        portfolio.Positions.Returns(new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase));
+
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(IPortfolioState)).Returns(portfolio);
+        if (auditTrail is not null)
+        {
+            services.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService)).Returns(auditTrail);
+        }
+
+        return services;
+    }
+
+    private static string NewSnapshotDirectory() =>
+        Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"risk-hwm-{Guid.NewGuid():N}");
+
+    private static RiskRuleRuntimeService CreateRuntimeIn(IServiceProvider services, string directory) =>
+        new(
+            services,
+            NullLogger<RiskRuleRuntimeService>.Instance,
+            new RiskRuleRuntimeOptions(Path.Combine(directory, "risk-rules.json")));
 
     private static CompositeRiskValidator CreateEnforcedValidator(
         RiskRuleRuntimeService runtime,
@@ -119,14 +160,14 @@ public sealed class EnforcedRiskValidatorCompositionTests
     [Fact]
     public async Task PositionLimitRule_WithNoConfiguredLimit_Approves()
     {
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPosition(It.IsAny<string>())).Returns(new PositionState
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPosition(Arg.Any<string>()).Returns(new PositionState
         {
             Symbol = "AAPL",
             Quantity = 1_000_000m,
         });
         var rule = new PositionLimitRule(
-            tracker.Object,
+            tracker,
             () => null,
             NullLogger<PositionLimitRule>.Instance);
 
@@ -138,14 +179,14 @@ public sealed class EnforcedRiskValidatorCompositionTests
     [Fact]
     public async Task PositionLimitRule_WithOperatorLimitExceeded_Rejects()
     {
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPosition("AAPL")).Returns(new PositionState
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPosition("AAPL").Returns(new PositionState
         {
             Symbol = "AAPL",
             Quantity = 95m,
         });
         var rule = new PositionLimitRule(
-            tracker.Object,
+            tracker,
             () => 100m,
             NullLogger<PositionLimitRule>.Instance);
 
@@ -158,15 +199,14 @@ public sealed class EnforcedRiskValidatorCompositionTests
     public async Task ValidateOrderAsync_WithExtraRule_ComposesHostContributedRules()
     {
         var runtime = CreateRuntime(ServicesWithPortfolio(100_000m, 2_000m, 0m));
-        var extraRule = new Mock<IRiskRule>();
-        extraRule.SetupGet(r => r.RuleName).Returns("HostRule");
+        var extraRule = Substitute.For<IRiskRule>();
+        extraRule.RuleName.Returns("HostRule");
         // Moq returns the enum default (Info, flag-only) for unstubbed members; a blocking
         // host rule declares Error severity like the IRiskRule interface default.
-        extraRule.SetupGet(r => r.Severity).Returns(RiskRuleSeverity.Error);
-        extraRule
-            .Setup(r => r.EvaluateAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Meridian.Execution.RiskValidationResult.Rejected("host rule rejected"));
-        var validator = CreateEnforcedValidator(runtime, extraRule.Object);
+        extraRule.Severity.Returns(RiskRuleSeverity.Error);
+        extraRule.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Meridian.Execution.RiskValidationResult.Rejected("host rule rejected"));
+        var validator = CreateEnforcedValidator(runtime, extraRule);
 
         var result = await validator.ValidateOrderAsync(CreateBuyOrder());
 
@@ -248,10 +288,10 @@ public sealed class EnforcedRiskValidatorCompositionTests
             CorrelationId: null,
             Message: "Gross exposure limit: projected 150000.00 exceeds 100000.00 ceiling"));
 
-        var services = new Mock<IServiceProvider>();
-        services.Setup(s => s.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService)))
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService))
             .Returns(auditTrail);
-        var runtime = CreateRuntime(services.Object);
+        var runtime = CreateRuntime(services);
 
         var statuses = await runtime.GetAllStatusesAsync();
         var gross = statuses.Single(status => status.RuleName == "GrossExposure");
@@ -284,10 +324,10 @@ public sealed class EnforcedRiskValidatorCompositionTests
             CorrelationId: null,
             Message: "Gross exposure limit: projected 150000.00 exceeds 100000.00 ceiling"));
 
-        var services = new Mock<IServiceProvider>();
-        services.Setup(s => s.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService)))
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService))
             .Returns(auditTrail);
-        var runtime = CreateRuntime(services.Object);
+        var runtime = CreateRuntime(services);
 
         var gross = (await runtime.GetAllStatusesAsync()).Single(status => status.RuleName == "GrossExposure");
 
@@ -324,5 +364,222 @@ public sealed class EnforcedRiskValidatorCompositionTests
         {
             File.Delete(root);
         }
+    }
+
+    [Fact]
+    public async Task ValidateOrderAsync_UpTwentyPercentThenDownTwentyFromPeak_TripsTheBreaker()
+    {
+        // 100k rallies to 120k, then falls 20% from that peak to 96k. Against starting capital
+        // that is only -4%, which the inception-based formula approved under the default 5%
+        // limit. Measured from the peak it is -20%.
+        var book = new MutableBook();
+        book.Set(120_000m, 20_000m);
+        var runtime = CreateRuntimeIn(ServicesWithBook(book), NewSnapshotDirectory());
+        var validator = CreateEnforcedValidator(runtime);
+
+        (await validator.ValidateOrderAsync(CreateBuyOrder())).IsApproved.Should().BeTrue();
+
+        book.Set(96_000m, -4_000m);
+        var result = await validator.ValidateOrderAsync(CreateBuyOrder());
+
+        result.IsApproved.Should().BeFalse("a 20% fall from the peak breaches a 5% drawdown limit");
+        result.RejectReason.Should().Contain("Drawdown circuit breaker").And.Contain("-20.00%");
+    }
+
+    [Fact]
+    public async Task ValidateOrderAsync_HighWaterMarkSurvivesRestart()
+    {
+        var directory = NewSnapshotDirectory();
+        var book = new MutableBook();
+        book.Set(120_000m, 20_000m);
+        var first = CreateRuntimeIn(ServicesWithBook(book), directory);
+        first.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue();
+
+        // A fresh process that never saw the peak must still measure from it.
+        book.Set(110_000m, 10_000m);
+        var restarted = CreateRuntimeIn(ServicesWithBook(book), directory);
+        var validator = CreateEnforcedValidator(restarted);
+
+        restarted.DrawdownPeakCumulativePnl.Should().Be(20_000m);
+        var result = await validator.ValidateOrderAsync(CreateBuyOrder());
+        result.IsApproved.Should().BeFalse("120k to 110k is an 8.33% drawdown from the persisted peak");
+    }
+
+    [Fact]
+    public async Task ValidateOrderAsync_DrawdownFromPeakJustInsideTheLimit_Approves()
+    {
+        var book = new MutableBook();
+        book.Set(120_000m, 20_000m);
+        var runtime = CreateRuntimeIn(ServicesWithBook(book), NewSnapshotDirectory());
+        runtime.EvaluateDrawdownGuardrail();
+
+        // 4.9% below the 120k peak.
+        book.Set(114_120m, 14_120m);
+        var result = await CreateEnforcedValidator(runtime).ValidateOrderAsync(CreateBuyOrder());
+
+        result.IsApproved.Should().BeTrue("a 4.9% drawdown from peak is inside the 5% limit");
+    }
+
+    [Fact]
+    public void EvaluateDrawdownGuardrail_DepositDoesNotMoveTheMeasuredDrawdown()
+    {
+        var book = new MutableBook();
+        book.Set(120_000m, 20_000m);
+        var runtime = CreateRuntimeIn(ServicesWithBook(book), NewSnapshotDirectory());
+        runtime.EvaluateDrawdownGuardrail();
+
+        // A 50k deposit lifts value without P&L; the peak, held in P&L terms, is unchanged and
+        // the book is still at its peak.
+        book.Set(170_000m, 20_000m);
+
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue();
+        runtime.DrawdownPeakCumulativePnl.Should().Be(20_000m);
+    }
+
+    [Fact]
+    public async Task UpdateConfigAsync_ResetWithoutReason_IsRefused()
+    {
+        var book = new MutableBook();
+        book.Set(100_000m, 0m);
+        var runtime = CreateRuntimeIn(ServicesWithBook(book), NewSnapshotDirectory());
+
+        var act = () => runtime.UpdateConfigAsync(
+            "DrawdownCircuitBreaker",
+            new RiskRuleConfigUpdateRequest(ResetDrawdownHighWaterMark: true),
+            actor: "risk-desk");
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task UpdateConfigAsync_ResetWithReason_ClearsThePeakAndIsAudited()
+    {
+        var directory = NewSnapshotDirectory();
+        await using var auditTrail = new Meridian.Execution.Services.ExecutionAuditTrailService(
+            new Meridian.Execution.Services.ExecutionAuditTrailOptions(Path.Combine(directory, "audit")),
+            NullLogger<Meridian.Execution.Services.ExecutionAuditTrailService>.Instance);
+        var book = new MutableBook();
+        book.Set(120_000m, 20_000m);
+        var runtime = CreateRuntimeIn(ServicesWithBook(book, auditTrail), directory);
+        runtime.EvaluateDrawdownGuardrail();
+
+        // The paper book is reset and recapitalised at 150k: against the old peak it reads in
+        // drawdown, and the dashboard flags the baseline change without clearing the peak.
+        book.Set(150_000m, 0m);
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeFalse();
+        var status = (await runtime.GetAllStatusesAsync()).Single(s => s.RuleName == "DrawdownCircuitBreaker");
+        status.Summary.Should().Contain("Capital baseline has changed");
+        runtime.DrawdownPeakCumulativePnl.Should().Be(20_000m, "a baseline change alone never clears the peak");
+
+        await runtime.UpdateConfigAsync(
+            "DrawdownCircuitBreaker",
+            new RiskRuleConfigUpdateRequest(Reason: "paper book reset", ResetDrawdownHighWaterMark: true),
+            actor: "risk-desk");
+
+        runtime.DrawdownPeakCumulativePnl.Should().Be(0m);
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue();
+        runtime.GetConfig("DrawdownCircuitBreaker")!.MaxDrawdownPercent.Should().Be(5m, "a reset leaves the threshold alone");
+
+        var entries = await auditTrail.GetRecentAsync(50);
+        entries.Should().Contain(entry => entry.Action == "DrawdownHighWaterMarkReset"
+            && entry.Actor == "risk-desk"
+            && entry.Reason == "paper book reset");
+
+        // The reset is durable.
+        CreateRuntimeIn(ServicesWithBook(book), directory).DrawdownPeakCumulativePnl.Should().Be(0m);
+    }
+
+    [Fact]
+    public void Constructor_WithCorruptHighWaterMark_FailsClosed()
+    {
+        var directory = NewSnapshotDirectory();
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "risk-rules.drawdown-hwm.json"), "{ not json");
+
+        var act = () => CreateRuntimeIn(ServicesWithPortfolio(100_000m, 0m, 0m), directory);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*high-water mark*");
+    }
+
+    private static (IServiceProvider Services, MutableBook Book) ServicesWithBrokerageBook()
+    {
+        // The live brokerage projection reports realised P&L as zero and P&L only on open
+        // positions, so its reported P&L falls when a winning position is closed.
+        var book = new MutableBook();
+        var portfolio = Substitute.For<INonCumulativePnlPortfolioState>();
+        portfolio.PortfolioValue.Returns(_ => book.Value);
+        portfolio.RealisedPnl.Returns(0m);
+        portfolio.UnrealisedPnl.Returns(_ => book.UnrealisedPnl);
+        portfolio.Positions.Returns(new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase));
+
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(IPortfolioState)).Returns(portfolio);
+        return (services, book);
+    }
+
+    [Fact]
+    public void EvaluateDrawdownGuardrail_BrokerageClosingAWinner_IsNotADrawdown()
+    {
+        var (services, book) = ServicesWithBrokerageBook();
+        var runtime = CreateRuntimeIn(services, NewSnapshotDirectory());
+
+        book.Value = 100_000m;
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue("the first equity observed is the anchor");
+
+        book.Value = 120_000m;
+        book.UnrealisedPnl = 20_000m;
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue();
+
+        // Closing the winner keeps equity at 120k but drops open-position P&L to zero. Measured
+        // on that P&L it would read a 14.29% drawdown; measured on equity it is none.
+        book.UnrealisedPnl = 0m;
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue("equity has not fallen from its peak");
+
+        // A real fall in equity from the 120k peak still trips.
+        book.Value = 110_000m;
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeFalse("120k to 110k is an 8.33% drawdown from peak equity");
+    }
+
+    [Fact]
+    public void EvaluateDrawdownGuardrail_BrokerageEquityAnchorSurvivesRestart()
+    {
+        var directory = NewSnapshotDirectory();
+        var (services, book) = ServicesWithBrokerageBook();
+        book.Value = 100_000m;
+        CreateRuntimeIn(services, directory).EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue();
+
+        // Restarting with equity 6% below the persisted anchor must not re-anchor at 94k.
+        book.Value = 94_000m;
+        CreateRuntimeIn(services, directory).EvaluateDrawdownGuardrail().IsApproved.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Constructor_WithIncompleteHighWaterMark_FailsClosed()
+    {
+        var directory = NewSnapshotDirectory();
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "risk-rules.drawdown-hwm.json"), "{}");
+
+        var act = () => CreateRuntimeIn(ServicesWithPortfolio(100_000m, 0m, 0m), directory);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*high-water mark*");
+    }
+
+    [Fact]
+    public async Task UpdateConfigAsync_ResetCombinedWithThresholdChange_IsRefusedAndChangesNothing()
+    {
+        var book = new MutableBook();
+        book.Set(120_000m, 20_000m);
+        var runtime = CreateRuntimeIn(ServicesWithBook(book), NewSnapshotDirectory());
+        runtime.EvaluateDrawdownGuardrail();
+
+        var act = () => runtime.UpdateConfigAsync(
+            "DrawdownCircuitBreaker",
+            new RiskRuleConfigUpdateRequest(MaxDrawdownPercent: 3m, Reason: "retune", ResetDrawdownHighWaterMark: true),
+            actor: "risk-desk");
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+        runtime.DrawdownPeakCumulativePnl.Should().Be(20_000m);
+        runtime.GetConfig("DrawdownCircuitBreaker")!.MaxDrawdownPercent.Should().Be(5m);
     }
 }

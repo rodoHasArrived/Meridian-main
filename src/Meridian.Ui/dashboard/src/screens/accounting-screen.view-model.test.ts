@@ -875,7 +875,7 @@ describe("accounting-screen view model", () => {
 
     expect(buildAccountingTaskMode("/accounting")).toMatchObject({
       id: "close-cockpit",
-      label: "Close Cockpit",
+      label: "Accounting today",
       href: "/accounting",
       workstream: "ledger"
     });
@@ -893,7 +893,7 @@ describe("accounting-screen view model", () => {
     });
     expect(buildAccountingTaskMode("/accounting/journal-entries")).toMatchObject({
       id: "journal-entry",
-      label: "Journal Entry",
+      label: "Journal entries",
       href: "/accounting/journal-entries",
       workstream: "journal-entries"
     });
@@ -938,7 +938,7 @@ describe("accounting-screen view model", () => {
       titleId: "reporting-workspace-loading-title",
       detailId: "reporting-workspace-loading-detail",
       title: "Loading Reporting",
-      detail: "Waiting for report-pack, governed export, and approval summaries from workspace data.",
+      detail: "Waiting for report-pack, export, and approval summaries from workspace data.",
       workstreamLabel: "Reporting"
     });
   });
@@ -963,14 +963,33 @@ describe("accounting-screen view model", () => {
       statusLabel: "Variance review",
       statusTone: "danger",
       ariaLabel: "Cash-flow evidence for Reporting packet context at /reporting",
-      statusAriaLabel: "Cash-flow status Variance review. Net variance -$250."
+      statusAriaLabel: "Cash-flow status Variance review. Net variance -250.00."
     });
     expect(state.rows).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: "portfolio-cash", value: "$120,000", tone: "default" }),
-      expect.objectContaining({ id: "net-variance", value: "-$250", tone: "danger", ariaLabel: "Net variance: -$250" }),
+      expect.objectContaining({ id: "portfolio-cash", value: "120,000.00", tone: "default" }),
+      expect.objectContaining({ id: "net-variance", value: "-250.00", tone: "danger", ariaLabel: "Net variance: -250.00" }),
       expect.objectContaining({ id: "variance-runs", value: "2", tone: "danger", ariaLabel: "Runs with variance: 2" })
     ]));
     expect(state.statusAnnouncement).toBe("Variance review: Cash-flow coverage is available for 4 runs; 2 runs need variance review.");
+  });
+
+  it("shows unmeasured financing as unavailable rather than a measured zero", () => {
+    const cashFlow: AccountingCashFlowSummary = {
+      totalCash: 120000,
+      totalLedgerCash: 120000,
+      netVariance: 0,
+      totalFinancing: null,
+      runsWithCashSignals: 2,
+      runsWithCashVariance: 0,
+      tone: "success",
+      summary: "Cash-flow coverage is aligned across 2 runs."
+    };
+
+    const state = buildAccountingCashFlowViewState(cashFlow, "/accounting", "ledger");
+
+    expect(state.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "financing", value: "Not available", ariaLabel: "Financing: Not available" })
+    ]));
   });
 
   it("derives pending cash-flow state when workspace data is unavailable", () => {
@@ -1031,8 +1050,9 @@ describe("accounting-screen view model", () => {
       tableAriaLabel: "Tolerance profile health by reconciliation route",
       selectedProfileId: "profile-cash",
       refreshCommand: {
-        label: "Refresh calibration",
-        ariaLabel: "Refresh calibration summary",
+        visible: false,
+        label: "Retry calibration summary",
+        ariaLabel: "Retry calibration summary load",
         disabled: false,
         disabledReason: null
       }
@@ -1047,7 +1067,7 @@ describe("accounting-screen view model", () => {
     ]);
     expect(state.profileRows[0].ariaLabel).toContain("profile-cash");
     expect(state.profileRows[0]).toMatchObject({
-      maxToleranceBandLabel: "$250",
+      maxToleranceBandLabel: "250.00",
       totalBreakCount: 8,
       inReviewBreakCount: 3,
       signedOffCount: 4,
@@ -1062,7 +1082,7 @@ describe("accounting-screen view model", () => {
       ariaLabel: "Tolerance profile detail for profile-cash"
     });
     expect(state.selectedProfile?.fields).toEqual(expect.arrayContaining([
-      { label: "Tolerance band", value: "$250" },
+      { label: "Tolerance band", value: "250.00" },
       { label: "Pending sign-off", value: "3" },
       { label: "Last updated", value: "2026-05-09" }
     ]));
@@ -1127,7 +1147,7 @@ describe("accounting-screen view model", () => {
       statusTone: "warning"
     });
     expect(selected.selectedProfile?.fields).toEqual(expect.arrayContaining([
-      { label: "Tolerance band", value: "$125" }
+      { label: "Tolerance band", value: "125.00" }
     ]));
 
     const fallback = buildCalibrationSummaryViewState(summary, false, null, "missing-profile");
@@ -1137,12 +1157,14 @@ describe("accounting-screen view model", () => {
 
   it("derives calibration refresh command states for loading and retry recovery", () => {
     expect(buildCalibrationSummaryViewState(null, true, null).refreshCommand).toEqual({
-      label: "Refreshing...",
-      ariaLabel: "Calibration summary refresh is already running",
+      visible: false,
+      label: "Loading...",
+      ariaLabel: "Calibration summary is already loading",
       disabled: true,
-      disabledReason: "Calibration summary refresh is already running."
+      disabledReason: "Calibration summary is already loading."
     });
     expect(buildCalibrationSummaryViewState(null, false, "Calibration API offline").refreshCommand).toEqual({
+      visible: true,
       label: "Retry calibration summary",
       ariaLabel: "Retry calibration summary load",
       disabled: false,
@@ -1403,7 +1425,7 @@ describe("accounting-screen view model", () => {
     expect(result.current.transactionLabView.statusText).toContain("Expected accounting projection");
     expect(result.current.transactionLabView.statusText).toContain("no journal has been posted");
     expect(result.current.transactionLabView.journalLineCountLabel).toBe("2 lines");
-    expect(result.current.transactionLabView.ledgerImpactLabel).toBe("$0");
+    expect(result.current.transactionLabView.ledgerImpactLabel).toBe("$0.00");
     expect(result.current.transactionLabView.reconciliationLabel).toBe("ProjectedForReconciliation");
     expect(result.current.transactionLabView.evidenceLabel).toBe("2 evidence items");
     expect(result.current.transactionLabView.impactRows).toEqual([
@@ -1554,10 +1576,10 @@ describe("accounting-screen view model", () => {
       policyLabel: "legacy-v1/legacy-v1",
       dimensionLabel: "Fund: fund-alpha / Entity: entity-alpha / Sleeve: sleeve-credit +3",
       dimensionDetailLabel: "Fund: fund-alpha | Entity: entity-alpha | Sleeve: sleeve-credit | Cost center: ops-close | External class: private-fund | External department: finance",
-      balanceLabel: "$120,500",
+      balanceLabel: "120,500 (currency unavailable)",
       balanceTone: "success",
       entryCountLabel: "12",
-      ariaLabel: "Cash Asset. Primary basis. Policy legacy-v1/legacy-v1. Dimensions Fund: fund-alpha / Entity: entity-alpha / Sleeve: sleeve-credit +3. Balance $120,500. 12 entries",
+      ariaLabel: "Cash Asset. Primary basis. Policy legacy-v1/legacy-v1. Dimensions Fund: fund-alpha / Entity: entity-alpha / Sleeve: sleeve-credit +3. Balance 120,500 (currency unavailable). 12 entries",
       selectAriaLabel: "Inspect trial-balance account Cash for Asset",
       detailPanelId: "trial-balance-account-detail",
       isExpanded: true
@@ -1584,8 +1606,10 @@ describe("accounting-screen view model", () => {
     expect(state.selectedDetail?.ledgerLines).toEqual([
       expect.objectContaining({
         journalEntryId: "je-cash-1",
-        debitLabel: "$120,500",
-        creditLabel: "$0",
+        debitLabel: "120,500 (currency unavailable)",
+        // The credit side is not applicable to a debit-balance line, so it is blank rather than $0.
+        creditLabel: "",
+        ariaLabel: "Cash journal je-cash-1. Debit 120,500 (currency unavailable). Balance 120,500 (currency unavailable). Source evidence.",
         evidenceLabel: "Source evidence",
         evidenceHref: "/accounting/audit?sourceEventId=evt-cash-1",
         approvalHref: "/accounting/approvals?approvalId=approval-cash-1"
@@ -1603,7 +1627,7 @@ describe("accounting-screen view model", () => {
       expect.objectContaining({ label: "Approval evidence", href: "/accounting/approvals?approvalId=approval-cash-1" })
     ]));
     expect(state.rows[1]).toMatchObject({
-      balanceLabel: "-$500",
+      balanceLabel: "-500 (currency unavailable)",
       balanceTone: "danger",
       isExpanded: false
     });
@@ -1696,12 +1720,12 @@ describe("accounting-screen view model", () => {
     });
     expect(state.rows[0]).toMatchObject({
       rowId: "journal-cash-1",
-      timestampLabel: "Jun 30, 14:30 UTC",
-      amountLabel: "$120,500 debit / $120,500 credit",
+      timestampLabel: "Jun 30, 2026, 14:30 UTC",
+      amountLabel: "120,500 (currency unavailable) debit / 120,500 (currency unavailable) credit",
       lineCountLabel: "2 lines",
       dimensionLabel: "Fund: fund-alpha / Entity: entity-alpha / Sleeve: sleeve-credit +2",
       dimensionDetailLabel: "Fund: fund-alpha | Entity: entity-alpha | Sleeve: sleeve-credit | Cost center: ops-close | External class: private-fund",
-      ariaLabel: "Journal journal-cash-1. Cash close journal. $120,500 debit / $120,500 credit. 2 lines. Dimensions Fund: fund-alpha / Entity: entity-alpha / Sleeve: sleeve-credit +2"
+      ariaLabel: "Journal journal-cash-1. Cash close journal. 120,500 (currency unavailable) debit / 120,500 (currency unavailable) credit. 2 lines. Dimensions Fund: fund-alpha / Entity: entity-alpha / Sleeve: sleeve-credit +2"
     });
     expect(state.rows[1]).toMatchObject({
       rowId: "journal-unscoped",
@@ -1846,9 +1870,11 @@ describe("accounting-screen view model", () => {
     expect(state.basisBridge.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({
         accountLabel: "Cash",
-        primaryBalanceLabel: "$120,500",
-        comparisonBalanceLabel: "$119,500",
-        varianceLabel: "-$1,000",
+        comparison: "compared",
+        variance: -1000,
+        primaryBalanceLabel: "120,500.00",
+        comparisonBalanceLabel: "119,500.00",
+        varianceLabel: "-1,000.00",
         varianceTone: "danger",
         sourceLabel: "Source event-42 / Rule direct-lending.daily-accrual"
       })
@@ -1995,7 +2021,7 @@ describe("accounting-screen view model", () => {
     });
     expect(state.selectedDetail?.fields).toEqual(expect.arrayContaining([
       { label: "Amount or ratio", value: "4:1 split", tone: "default" },
-      { label: "Pay date", value: "—", tone: "warning" }
+      { label: "Pay date", value: "Not available", tone: "warning" }
     ]));
   });
 
@@ -2085,6 +2111,15 @@ describe("accounting-screen view model", () => {
     expect(corporateActionsState.errorDetails).toEqual(trialBalanceState.errorDetails);
   });
 
+  it.each([
+    ["Put", "Holder put"],
+    ["CallNoticeDeadline", "Issuer call notice deadline"],
+    ["PutNoticeDeadline", "Holder put notice deadline"]
+  ])("labels declared schedule event %s for operators", (eventType, label) => {
+    const rows = buildSecurityScheduleRows(cashFlowSchedules.map((row) => ({ ...row, eventType })));
+    expect(rows[0].eventTypeLabel).toBe(label);
+  });
+
   it("derives cash-flow and factor schedule rows with selected detail state", () => {
     const rows = buildSecurityScheduleRows(cashFlowSchedules, "sched-1-paydown");
     const state = buildSecuritySchedulesViewState({
@@ -2102,7 +2137,7 @@ describe("accounting-screen view model", () => {
       expectedAmountLabel: "126,250 USD",
       actualAmountLabel: "124,900 USD",
       varianceLabel: "-1,350 USD",
-      factorLabel: "1.000000 -> 0.900000",
+      factorLabel: "1.000000 → 0.900000",
       postingStatusLabel: "Variance review",
       postingStatusTone: "danger",
       selectAriaLabel: "Inspect schedule event Paydown for sec-1 on Nov 15, 2026",
@@ -2131,7 +2166,7 @@ describe("accounting-screen view model", () => {
       { label: "Expected", value: "126,250 USD" },
       { label: "Actual", value: "124,900 USD", tone: "default" },
       { label: "Variance", value: "-1,350 USD", tone: "danger" },
-      { label: "Factor", value: "1.000000 -> 0.900000" }
+      { label: "Factor", value: "1.000000 → 0.900000" }
     ]));
   });
 
@@ -2211,17 +2246,38 @@ describe("accounting-screen view model", () => {
     ]));
   });
 
+  it("keeps a repeated lot ID tied to the selected strategy run after rows reorder", () => {
+    const readModel = securityTrustSnapshot.openLotReadModel!;
+    const first = readModel.lots[0];
+    const second = { ...first, runId: "run-73", sourceRecordId: "run-73-lot-1" };
+    const initialRows = buildSecurityOpenLotRows({ ...readModel, lots: [first, second] });
+    expect(initialRows.map(row => row.isExpanded)).toEqual([true, false]);
+    expect(initialRows[0].rowId).not.toBe(initialRows[1].rowId);
+    expect(initialRows[0].selectAriaLabel).not.toBe(initialRows[1].selectAriaLabel);
+    for (const lots of [[first, second], [second, first]]) {
+      const selected = buildSecurityOpenLotReadModelViewState({
+        securityId: first.securityId,
+        readModel: { ...readModel, lots },
+        selectedRowId: initialRows[1].rowId
+      });
+      expect(selected.rows.filter(row => row.isExpanded).map(row => row.runId)).toEqual(["run-73"]);
+      expect(selected.selectedDetail?.fields).toContainEqual({ label: "Run", value: "run-73" });
+      expect(selected.selectedDetail?.fields).toContainEqual({ label: "Source", value: "ledger · run-73-lot-1" });
+    }
+  });
+
   it("derives open-lot read-model rows, detail, and empty/error states", () => {
     const readModel = securityTrustSnapshot.openLotReadModel ?? null;
-    const rows = buildSecurityOpenLotRows(readModel, "lot-1");
+    const selection = JSON.stringify(["run-42", "portfolio-alpha", "lot-1"]);
+    const rows = buildSecurityOpenLotRows(readModel, selection);
     const state = buildSecurityOpenLotReadModelViewState({
       securityId: "sec-1",
       readModel,
-      selectedRowId: "lot-1"
+      selectedRowId: selection
     });
 
     expect(rows[0]).toMatchObject({
-      rowId: "lot-1",
+      rowId: selection,
       tradeDateLabel: "Apr 20, 2026",
       settleDateLabel: "Apr 22, 2026",
       directionLabel: "Long",
@@ -2235,9 +2291,9 @@ describe("accounting-screen view model", () => {
       isExpanded: true
     });
     expect(state).toMatchObject({
-      title: "Open lot read model",
-      tableLabel: "Open lot read model for sec-1",
-      selectedRowId: "lot-1",
+      title: "Open lot summary",
+      tableLabel: "Open lot summary for sec-1",
+      selectedRowId: selection,
       hasRows: true,
       statusAnnouncement: "1 open lot loaded for sec-1."
     });
@@ -2258,7 +2314,7 @@ describe("accounting-screen view model", () => {
     const shortState = buildSecurityOpenLotReadModelViewState({
       securityId: "sec-1",
       readModel: shortReadModel,
-      selectedRowId: "lot-1"
+      selectedRowId: selection
     });
     expect(shortState.rows[0]).toMatchObject({
       directionLabel: "Short",
@@ -2266,14 +2322,21 @@ describe("accounting-screen view model", () => {
     });
     expect(shortState.selectedDetail?.fields).toContainEqual({ label: "Direction", value: "Short" });
 
+    const unknownState = buildSecurityOpenLotReadModelViewState({
+      securityId: "sec-1",
+      readModel: readModel && { ...readModel, lots: readModel.lots.map(lot => ({ ...lot, directionUnconfirmed: true })) },
+      selectedRowId: selection
+    });
+    expect(unknownState.selectedDetail?.fields).toContainEqual({ label: "Direction", value: "Unknown" });
+
     expect(buildSecurityOpenLotReadModelViewState({
       securityId: "sec-1",
       readModel: null,
       selectedRowId: null,
       loading: true
     })).toMatchObject({
-      loadingText: "Loading open lot read model...",
-      statusAnnouncement: "Loading open lot read model for sec-1."
+      loadingText: "Loading open lot summary...",
+      statusAnnouncement: "Loading open lot summary for sec-1."
     });
     expect(buildSecurityOpenLotReadModelViewState({
       securityId: "sec-1",
@@ -2283,7 +2346,7 @@ describe("accounting-screen view model", () => {
     })).toMatchObject({
       errorText: "Trust snapshot offline",
       errorDetails: [],
-      statusAnnouncement: "Open lot read model error: Trust snapshot offline"
+      statusAnnouncement: "Open lot summary error: Trust snapshot offline"
     });
   });
 
@@ -2335,7 +2398,7 @@ describe("accounting-screen view model", () => {
         value: "Ready: 1 active provider evidence row retained on the passport. Evidence 2; blockers 0.",
         tone: "success"
       },
-      { label: "Operations handoff", value: "1 enabled / 1 total handoff(s).", tone: "success" },
+      { label: "Operations next steps", value: "1 enabled / 1 total next step(s).", tone: "success" },
       {
         label: "Operations workbench",
         value: "Ready: Security Master operations workbench is ready for downstream portfolio, accounting, reconciliation, close, and reporting use.",
@@ -2416,7 +2479,7 @@ describe("accounting-screen view model", () => {
     });
     expect(view.fields).toEqual(expect.arrayContaining([
       { label: "Display name", value: "Apple Inc." },
-      { label: "Trust", value: "Trust posture is unavailable.", tone: "default" },
+      { label: "Trust", value: "Trust status is unavailable.", tone: "default" },
       { label: "Identifiers", value: "Identifier summary is unavailable." },
       { label: "Usage", value: "Downstream usage is unavailable." }
     ]));
@@ -2653,8 +2716,9 @@ describe("accounting-screen view model", () => {
     expect(countOpenSecurityConflicts(conflicts)).toBe(1);
     expect(countOpenSecurityConflicts(null)).toBe(0);
     expect(buildSecurityConflictRefreshCommand(false, null)).toEqual({
-      label: "Refresh conflicts",
-      ariaLabel: "Refresh Security Master identifier conflicts",
+      visible: false,
+      label: "Retry conflicts",
+      ariaLabel: "Retry loading Security Master identifier conflicts",
       disabled: false,
       disabledReason: null,
       busy: false,
@@ -2663,19 +2727,22 @@ describe("accounting-screen view model", () => {
       feedbackText: null
     });
     expect(buildSecurityConflictRefreshCommand(true, null)).toMatchObject({
-      label: "Refreshing...",
+      visible: false,
+      label: "Retrying...",
       disabled: true,
       disabledReason: "Identifier conflicts are already loading.",
       busy: true,
-      busyLabel: "Refreshing..."
+      busyLabel: "Retrying..."
     });
     expect(buildSecurityConflictRefreshCommand(false, "Provider offline")).toMatchObject({
+      visible: true,
       label: "Retry conflicts",
       ariaLabel: "Retry loading Security Master identifier conflicts"
     });
     expect(buildSecurityConflictRefreshCommand(false, null, "conflict-1")).toMatchObject({
-      label: "Refresh conflicts",
-      ariaLabel: "Refresh disabled while identifier conflict conflict-1 is resolving",
+      visible: false,
+      label: "Retry conflicts",
+      ariaLabel: "Retry disabled while identifier conflict conflict-1 is resolving",
       disabled: true,
       disabledReason: "Wait until identifier conflict conflict-1 finishes resolving before refreshing the conflict queue.",
       busy: false,
@@ -2902,6 +2969,7 @@ describe("accounting-screen view model", () => {
       "Meridian service returned 503. Open diagnostics for technical details."
     ]);
     expect(result.current.conflictRefreshCommand).toMatchObject({
+      visible: true,
       label: "Retry conflicts",
       disabled: false
     });
@@ -2912,7 +2980,7 @@ describe("accounting-screen view model", () => {
     });
 
     await waitFor(() => expect(result.current.conflictRefreshCommand).toMatchObject({
-      label: "Refreshing...",
+      label: "Retrying...",
       disabled: true,
       busy: true
     }));
@@ -2925,7 +2993,7 @@ describe("accounting-screen view model", () => {
     expect(result.current.conflictsErrorText).toBeNull();
     expect(result.current.conflictRows).toHaveLength(2);
     expect(result.current.conflictRefreshCommand).toMatchObject({
-      label: "Refresh conflicts",
+      visible: false,
       disabled: false
     });
   });
@@ -2958,13 +3026,13 @@ describe("accounting-screen view model", () => {
     });
     expect(state?.aliases[0]).toMatchObject({
       rowId: "alias-alias-1",
-      providerLabel: "—",
+      providerLabel: "Not available",
       enabledLabel: "Enabled",
       enabledBadgeVariant: "success",
       validRangeLabel: "Jan 1, 2025 – active",
       createdLabel: "Jan 1, 2025",
       reasonText: "Market data source mapping",
-      ariaLabel: "ProviderSymbol AAPL.OQ, Enabled, scope Collector, provider —, valid Jan 1, 2025 – active"
+      ariaLabel: "ProviderSymbol AAPL.OQ, Enabled, scope Collector, provider Not available, valid Jan 1, 2025 – active"
     });
   });
 
@@ -2976,8 +3044,8 @@ describe("accounting-screen view model", () => {
       statusTone: "warning",
       isOpen: true,
       isResolving: true,
-      providerASummary: "Bloomberg -> security sec-1",
-      providerBSummary: "Refinitiv -> security sec-2",
+      providerASummary: "Bloomberg → security sec-1",
+      providerBSummary: "Refinitiv → security sec-2",
       detectedLabel: "Detected Jan 1, 2026",
       fieldLabel: "CUSIP identifier",
       resolutionStatusText: "Resolving identifier conflict conflict-1."
@@ -3172,5 +3240,91 @@ describe("accounting-screen view model", () => {
       tone: "danger",
       role: "alert"
     });
+  });
+});
+
+describe("authoritative Security Master ladder selection", () => {
+  it("loads economics outside search results without changing the query or filtered rows", async () => {
+    const bond: SecurityMasterEntry = {
+      ...securityResult,
+      securityId: "33333333-3333-3333-3333-333333333333",
+      displayName: "European issuer 3.5% 2032",
+      classification: { ...securityResult.classification, assetClass: "Bond", primaryIdentifierKind: "Isin", primaryIdentifierValue: "DE0001234567" },
+      economicDefinition: { ...securityResult.economicDefinition, currency: "EUR" }
+    };
+    const detail = deferred<SecurityMasterEntry>();
+    const getDetail = vi.fn().mockReturnValue(detail.promise);
+    const services = createSecurityMasterServices({ getDetail });
+    const drillInServices = createSecurityMasterDrillInServices();
+    const { result } = renderHook(() => useSecurityMasterViewModel(true, services, drillInServices, 0));
+    act(() => result.current.updateQuery("existing filter"));
+    await waitFor(() => expect(services.search).toHaveBeenCalledWith("existing filter"));
+    act(() => { void result.current.selectSecurity(bond.securityId); });
+    expect(getDetail).toHaveBeenCalledWith(bond.securityId);
+    expect(result.current.detailLoading).toBe(true);
+    expect(result.current.referenceDataWorkbenchView.loadingText).not.toBeNull();
+    expect(drillInServices.getReferenceDataCoverage).not.toHaveBeenCalled();
+    await act(async () => detail.resolve(bond));
+    await waitFor(() => expect(drillInServices.getReferenceDataCoverage).toHaveBeenCalledTimes(1));
+    expect(drillInServices.getReferenceDataCoverage).toHaveBeenCalledWith(expect.objectContaining({
+      securityId: bond.securityId,
+      currency: "EUR",
+      primaryIdentifierKind: "Isin",
+      primaryIdentifierValue: "DE0001234567",
+      issuerName: "European issuer 3.5% 2032",
+      underlyingSymbol: "DE000123"
+    }));
+    expect(result.current.selectedEntry).toEqual(bond);
+    expect(result.current.results).toEqual([]);
+    expect(result.current.query).toBe("existing filter");
+  });
+
+  it("ignores an older selection response and refuses mismatched authoritative economics", async () => {
+    const earlier = deferred<SecurityMasterEntry>();
+    const getDetail = vi.fn().mockImplementation((id: string) => id === "earlier" ? earlier.promise : Promise.resolve({ ...securityResult, securityId: "latest" }));
+    const services = createSecurityMasterServices({ getDetail });
+    const drillInServices = createSecurityMasterDrillInServices();
+    const { result } = renderHook(() => useSecurityMasterViewModel(true, services, drillInServices, 0));
+    act(() => { void result.current.selectSecurity("earlier"); });
+    await act(() => result.current.selectSecurity("latest"));
+    await act(async () => earlier.resolve({ ...securityResult, securityId: "earlier" }));
+    expect(result.current.selectedEntry?.securityId).toBe("latest");
+    expect(drillInServices.getReferenceDataCoverage).toHaveBeenCalledTimes(1);
+    expect(drillInServices.getReferenceDataCoverage).toHaveBeenCalledWith(expect.objectContaining({ securityId: "latest", primaryIdentifierValue: "AAPL" }));
+    await act(() => result.current.selectSecurity("mismatched"));
+    expect(result.current.selectedEntry).toBeNull();
+    expect(result.current.detailErrorText).toContain("different security");
+    expect(result.current.referenceDataWorkbenchView.errorText).toContain("different security");
+    expect(drillInServices.getReferenceDataCoverage).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not substitute search-row context when authoritative detail fails", async () => {
+    const services = createSecurityMasterServices({
+      search: vi.fn().mockResolvedValue([securityResult]),
+      getDetail: vi.fn().mockRejectedValue(new Error("Retained terms unavailable."))
+    });
+    const drillInServices = createSecurityMasterDrillInServices();
+    const { result } = renderHook(() => useSecurityMasterViewModel(true, services, drillInServices, 0));
+    act(() => result.current.updateQuery("AAPL"));
+    await waitFor(() => expect(result.current.results).toEqual([securityResult]));
+    await act(() => result.current.selectSecurity(securityResult.securityId));
+    expect(drillInServices.getReferenceDataCoverage).not.toHaveBeenCalled();
+    expect(result.current.referenceDataWorkbenchView.errorText).toBe("Retained terms unavailable.");
+    expect(result.current.referenceDataWorkbenchView.loadingText).toBeNull();
+  });
+
+  it("retains exact search-row context for callers without a full-detail loader", async () => {
+    const services = createSecurityMasterServices({ search: vi.fn().mockResolvedValue([securityResult]) });
+    const drillInServices = createSecurityMasterDrillInServices();
+    const { result } = renderHook(() => useSecurityMasterViewModel(true, services, drillInServices, 0));
+    act(() => result.current.updateQuery("AAPL"));
+    await waitFor(() => expect(result.current.results).toEqual([securityResult]));
+    await act(() => result.current.selectSecurity(securityResult.securityId));
+    expect(drillInServices.getReferenceDataCoverage).toHaveBeenCalledWith(expect.objectContaining({
+      securityId: securityResult.securityId,
+      primaryIdentifierValue: "AAPL",
+      issuerName: "Apple Inc.",
+      currency: "USD"
+    }));
   });
 });

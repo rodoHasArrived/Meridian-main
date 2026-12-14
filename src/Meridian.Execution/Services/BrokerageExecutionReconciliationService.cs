@@ -77,13 +77,17 @@ public sealed class BrokerageExecutionReconciliationService
                 : pendingAmendment is not null && gateway is IBrokerageOrderAmendmentRecoveryGateway amendmentRecovery
                     ? await amendmentRecovery.GetAmendmentForRecoveryAsync(order.OrderId, order, pendingAmendment, ct).ConfigureAwait(false)
                     : recoveryGateway is null ? null
+                    // A broker that does not link replacements cannot be followed from the client
+                    // reference; it is read by the broker identities retained with the dispatch.
+                    : recoveryGateway is IBrokerageChainOrderRecoveryGateway chainRecovery
+                        ? await RecoverByRetainedChainAsync(chainRecovery, orderManager, order, ct).ConfigureAwait(false)
                     : await recoveryGateway.GetOrderForRecoveryAsync(order.OrderId, ct).ConfigureAwait(false);
             if (report is null)
             {
                 // A terminal local order is absent from both open books, so a missing lookup
                 // cannot be represented by open-order discrepancies. Keep synchronization
                 // explicitly blocked until the broker can prove its cumulative executions.
-                if (order.Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected or OrderStatus.Filled)
+                if (OrderStatusFacts.IsTerminal(order.Status))
                     throw new InvalidDataException("Broker could not verify a retained terminal order; late-fill recovery remains unresolved.");
                 continue;
             }
@@ -125,6 +129,13 @@ public sealed class BrokerageExecutionReconciliationService
 
             await orderManager.ReconcileRecoveryOrderAsync(report, ct).ConfigureAwait(false);
         }
+    }
+
+    private static Task<ExecutionReport?> RecoverByRetainedChainAsync(
+        IBrokerageChainOrderRecoveryGateway gateway, OrderManagementSystem orderManager, OrderState order, CancellationToken ct)
+    {
+        var (activeBrokerOrderId, priorChainBrokerOrderIds) = orderManager.GetBrokerOrderChainForRecovery(order.OrderId);
+        return gateway.GetOrderForRecoveryAsync(order.OrderId, order, activeBrokerOrderId, priorChainBrokerOrderIds, ct);
     }
 
     public Task<BrokerageExecutionReconciliationReport> ReconcileOpenOrdersAsync(

@@ -248,7 +248,7 @@ public sealed partial class ReportPackRunReadService
         var portfolioCuts = BuildPortfolioReportingCuts(workflowRecords);
         var livePortfolioViews = BuildPortfolioReportingLiveViews(portfolioCuts);
         var crossFundConsolidations = BuildCrossFundConsolidations(portfolioCuts);
-        var pnlSlices = BuildPortfolioReportingPnlSlices(portfolioCuts);
+        var pnlSlices = BuildPortfolioReportingPnlSlices(portfolioCuts, BuildPriorReportedPnl(workflowRecords));
         var analyticsRows = BuildPortfolioReportingAnalyticsRows(portfolioCuts);
         var reportWriterDatasetSources = BuildReportWriterDatasetSources(
             portfolioCuts,
@@ -399,12 +399,13 @@ public sealed partial class ReportPackRunReadService
         IReadOnlyList<ReportPackWorkflowRecordDto> workflowRecords)
     {
         var cuts = new List<PortfolioReportingCutDto>();
-        foreach (var group in workflowRecords
-                     .Where(static record => record.LineProvenance is { Count: > 0 })
-                     .GroupBy(static record => string.IsNullOrWhiteSpace(record.FundProfileId) ? "unknown-fund" : record.FundProfileId.Trim(), StringComparer.OrdinalIgnoreCase)
+        // Only the latest published or restated version of each report counts, and only the latest
+        // reported period: drafts, superseded versions and earlier periods are not added in.
+        foreach (var group in SelectReportedRecords(workflowRecords)
+                     .GroupBy(FundKey, StringComparer.OrdinalIgnoreCase)
                      .OrderBy(static group => group.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var records = group
+            var records = SplitReportedPeriods(group.ToArray()).Current
                 .OrderByDescending(static record => record.UpdatedAt)
                 .ThenBy(static record => record.ReportId)
                 .ToArray();
@@ -435,8 +436,12 @@ public sealed partial class ReportPackRunReadService
             }
 
             var shadowNav = SumSources(sources, PortfolioLineMetric.ShadowNav);
-            var reportedNav = SumSources(sources, PortfolioLineMetric.ReportedNav);
-            var shadowNavVariance = reportedNav == 0m ? 0m : shadowNav - reportedNav;
+            // A variance needs both sides. With no retained reported-NAV line the variance is
+            // unavailable, not zero: reporting 0 would read as "shadow NAV reconciles" for a cut
+            // nobody reconciled. A reported NAV that is genuinely zero is still compared.
+            decimal? shadowNavVariance = sources.Any(static source => source.Metric == PortfolioLineMetric.ReportedNav)
+                ? shadowNav - SumSources(sources, PortfolioLineMetric.ReportedNav)
+                : null;
             var asOf = records.Max(static record => record.UpdatedAt);
             var evidenceRoute = sources
                 .Select(static source => source.Line.FinancialRecordHref)
@@ -547,7 +552,11 @@ public sealed partial class ReportPackRunReadService
                 PendingSettlement: portfolioCuts.Sum(static cut => cut.PendingSettlement),
                 TotalPnl: portfolioCuts.Sum(static cut => cut.TotalPnl),
                 ShadowNav: portfolioCuts.Sum(static cut => cut.ShadowNav),
-                ShadowNavVariance: portfolioCuts.Sum(static cut => cut.ShadowNavVariance),
+                // One cut without a reported NAV leaves the consolidated variance unknown; summing
+                // the others would present a partial variance as the whole.
+                ShadowNavVariance: portfolioCuts.All(static cut => cut.ShadowNavVariance.HasValue)
+                    ? portfolioCuts.Sum(static cut => cut.ShadowNavVariance!.Value)
+                    : null,
                 SourceCount: portfolioCuts.Sum(static cut => cut.SourceCount),
                 AsOf: asOf,
                 Route: "/api/workstation/reporting",
@@ -557,8 +566,9 @@ public sealed partial class ReportPackRunReadService
         ];
     }
 
-    private static IReadOnlyList<PortfolioReportingPnlSliceDto> BuildPortfolioReportingPnlSlices(
-        IReadOnlyList<PortfolioReportingCutDto> portfolioCuts)
+    internal static IReadOnlyList<PortfolioReportingPnlSliceDto> BuildPortfolioReportingPnlSlices(
+        IReadOnlyList<PortfolioReportingCutDto> portfolioCuts,
+        (decimal TotalPnl, int SourceCount, IReadOnlyList<string> Periods) prior)
     {
         if (portfolioCuts.Count == 0)
         {
@@ -573,10 +583,10 @@ public sealed partial class ReportPackRunReadService
         var sourceCount = portfolioCuts.Sum(static cut => cut.SourceCount);
         return
         [
-            BuildPortfolioReportingPnlSlice(PortfolioReportingPnlSlicePeriodDto.Daily, endDate, endDate, realizedPnl, unrealizedPnl, totalPnl, sourceCount, asOf),
-            BuildPortfolioReportingPnlSlice(PortfolioReportingPnlSlicePeriodDto.Weekly, endDate.AddDays(-6), endDate, realizedPnl, unrealizedPnl, totalPnl, sourceCount, asOf),
-            BuildPortfolioReportingPnlSlice(PortfolioReportingPnlSlicePeriodDto.Monthly, new DateOnly(endDate.Year, endDate.Month, 1), endDate, realizedPnl, unrealizedPnl, totalPnl, sourceCount, asOf),
-            BuildPortfolioReportingPnlSlice(PortfolioReportingPnlSlicePeriodDto.Yearly, new DateOnly(endDate.Year, 1, 1), endDate, realizedPnl, unrealizedPnl, totalPnl, sourceCount, asOf)
+            BuildPortfolioReportingPnlSlice(PortfolioReportingPnlSlicePeriodDto.Daily, endDate, endDate, realizedPnl, unrealizedPnl, totalPnl, sourceCount, asOf, prior),
+            BuildPortfolioReportingPnlSlice(PortfolioReportingPnlSlicePeriodDto.Weekly, endDate.AddDays(-6), endDate, realizedPnl, unrealizedPnl, totalPnl, sourceCount, asOf, prior),
+            BuildPortfolioReportingPnlSlice(PortfolioReportingPnlSlicePeriodDto.Monthly, new DateOnly(endDate.Year, endDate.Month, 1), endDate, realizedPnl, unrealizedPnl, totalPnl, sourceCount, asOf, prior),
+            BuildPortfolioReportingPnlSlice(PortfolioReportingPnlSlicePeriodDto.Yearly, new DateOnly(endDate.Year, 1, 1), endDate, realizedPnl, unrealizedPnl, totalPnl, sourceCount, asOf, prior)
         ];
     }
 
@@ -588,7 +598,8 @@ public sealed partial class ReportPackRunReadService
         decimal unrealizedPnl,
         decimal totalPnl,
         int sourceCount,
-        DateTimeOffset asOf) =>
+        DateTimeOffset asOf,
+        (decimal TotalPnl, int SourceCount, IReadOnlyList<string> Periods) prior) =>
         new(
             SliceId: $"reporting-pnl:{period.ToString().ToLowerInvariant()}:{endDate:yyyyMMdd}",
             Period: period,
@@ -599,14 +610,20 @@ public sealed partial class ReportPackRunReadService
             RealizedPnl: realizedPnl,
             UnrealizedPnl: unrealizedPnl,
             TotalPnl: totalPnl,
-            PriorTotalPnl: 0m,
-            PnlChange: totalPnl,
+            // The baseline is the previous published report period; with none, prior is zero and the
+            // readiness text and the "no-prior" tag say there is nothing to compare with.
+            PriorTotalPnl: prior.SourceCount > 0 ? prior.TotalPnl : 0m,
+            PnlChange: PeriodChange.Change(totalPnl, prior.SourceCount > 0 ? prior.TotalPnl : 0m),
             SourceCount: sourceCount,
             AsOf: asOf,
             Route: "/api/workstation/reporting",
-            ReadinessSummary: $"Retained {period} P&L slice is derived from {sourceCount} report-pack portfolio provenance line(s).",
-            Tags: ["retained-report-pack", "portfolio-reporting", period.ToString()],
-            VersionStamp: $"pnl-slice:{period}:{asOf.UtcDateTime:yyyyMMddHHmmss}");
+            ReadinessSummary: prior.SourceCount > 0
+                ? $"Retained {period} P&L slice is derived from {sourceCount} published report-pack portfolio provenance line(s), compared with the previous published period ({string.Join(", ", prior.Periods)}, {prior.SourceCount} line(s))."
+                : $"Retained {period} P&L slice is derived from {sourceCount} published report-pack portfolio provenance line(s). No prior published report version is available for comparison.",
+            Tags: prior.SourceCount > 0
+                ? ["retained-report-pack", "portfolio-reporting", period.ToString()]
+                : ["retained-report-pack", "portfolio-reporting", period.ToString(), "no-prior"],
+            VersionStamp: $"pnl-slice:{period}:{asOf.UtcDateTime:yyyyMMddHHmmss}:prior-{prior.SourceCount}");
 
     internal static IReadOnlyList<PortfolioReportingAnalyticsRowDto> BuildPortfolioReportingAnalyticsRows(
         IReadOnlyList<PortfolioReportingCutDto> portfolioCuts)
@@ -1322,6 +1339,10 @@ public sealed partial class ReportPackRunReadService
 
     private static string FormatStructuredDecimal(decimal value) =>
         value.ToString("0.####", CultureInfo.InvariantCulture);
+
+    /// <summary>An unavailable value exports as an empty cell, never as 0.</summary>
+    private static string FormatStructuredDecimal(decimal? value) =>
+        value is { } known ? FormatStructuredDecimal(known) : "";
 
     private static string? FormatStructuredDateTime(DateTimeOffset? value) =>
         value?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
@@ -3020,7 +3041,8 @@ public sealed partial class ReportPackRunReadService
             || !string.Equals(parameters.PeriodId, scope.PeriodId, StringComparison.Ordinal)
             || !string.Equals(parameters.Scope.FundProfileId, scope.FundId, StringComparison.Ordinal)
             || !string.Equals(ResolveBoundLedgerBookId(parameters), scope.BookId, StringComparison.Ordinal)
-            || !string.Equals(parameters.AccountingBasis.ToString(), source.AccountingBasis, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(parameters.AccountingBasis == ReportingAccountingBasisDto.Management
+                ? "Primary" : parameters.AccountingBasis.ToString(), source.AccountingBasis, StringComparison.OrdinalIgnoreCase)
             || !Equals(readiness.ResolvedTemplate, template)
             || readiness.ResolvedParameters.AsOfDate != parameters.AsOfDate
             || !string.Equals(readiness.ResolvedParameters.PeriodId, parameters.PeriodId, StringComparison.Ordinal)

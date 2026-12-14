@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Owner:** Core Team
-**Reviewed:** 2026-10-30 (product-objective alignment; source ownership retained)
+**Reviewed:** 2026-11-30
 
 This map gives maintainers a quick layer-oriented view of Meridian.
 
@@ -27,24 +27,29 @@ flowchart LR
   Supervisor -->|owns process and readiness| Host
   Supervisor --> Database["Dedicated PostgreSQL"]
   Supervisor -->|opens after verified readiness| Web
-  Host["Meridian host and CLI"] --> Application["Application workflows"]
+  Host["Meridian host and CLI"] --> UiShared["Shared workstation endpoints and read models (Ui.Shared)"]
+  Host --> Application["Application workflows"]
+  UiShared --> Application
+  UiShared --> Execution["Execution and risk"]
+  UiShared --> Reporting["Reporting and report packs"]
+  UiShared --> Strategies["Strategies, backtesting and QuantScript"]
   Application --> Domain["Domain events and models"]
   Application --> Storage["Storage and WAL"]
   Application --> Providers["Provider adapters"]
-  Application --> Execution["Execution and risk"]
   Application --> Ledger["Ledger and accounting records"]
   Application --> FinancialOperations["Financial Operations workflows"]
   Application --> Instruments["Instrument economics and projections"]
   Application --> ReferenceData["Reference-data catalogs and classification"]
-  Application --> Reporting["Reporting and report packs"]
   Application --> Identity["Identity and scoped access"]
-  Application --> UiServices["UI services and shared endpoints"]
-  Ledger --> UiServices
-  Reporting --> UiServices
-  Identity --> UiServices
-  UiServices --> Web["Browser workstation"]
-  UiServices --> Wpf["WPF desktop shell"]
+  Web["Browser workstation"] -->|HTTP API| Host
+  Wpf["WPF desktop shell"] --> UiServices["Shared UI services and API client (Ui.Services)"]
+  UiServices --> UiShared
 ```
+
+Arrows show who calls or composes whom. They match the compile-time project references
+(re-checked 2026-12-08): `Meridian.Application` references no Execution, Risk, Strategies,
+Reporting or UI project; those are reached through `Meridian.Ui.Shared` and the host. See
+[Layer Boundary Rules](layer-boundaries.md#dependency-graph) for the full reference list.
 
 ## Layer Responsibilities
 
@@ -55,17 +60,32 @@ flowchart LR
 | Application | `src/Meridian.Application` | Coordinate workflows; keep UI and provider specifics out |
 | Domain/Core/Contracts | `src/Meridian.Domain`, `src/Meridian.Core`, `src/Meridian.Contracts` | Keep business and contract types UI-independent, including workstation, private-capital, reporting, and identity payloads consumed by multiple surfaces |
 | Providers/Infrastructure | `src/Meridian.Infrastructure*`, `src/Meridian.ProviderSdk` | Isolate external API integration behind provider contracts |
-| Storage | `src/Meridian.Storage` | Preserve WAL and atomic-write durability expectations |
-| Execution/Risk | `src/Meridian.Execution*`, `src/Meridian.Risk` | Own order lifecycle and broker gateways, paper/live controls, execution recovery, and pre-trade validation within their published contracts |
-| Accounting and Ledger | `src/Meridian.Ledger`, `src/Meridian.FSharp.Ledger` | Own ledger behavior, private-capital fund-event reconstruction, capital-account subledger impact, treasury ledger metadata, and accounting-record boundaries |
+| Storage | `src/Meridian.Storage`, `src/Meridian.Storage.Accounting` | Preserve WAL and atomic-write durability expectations |
+| Execution/Risk | `src/Meridian.Execution*`, `src/Meridian.Risk`, `src/Meridian.Connectivity.Fix` | Own order lifecycle and broker gateways, paper/live controls, execution recovery, and pre-trade validation within their published contracts; `Connectivity.Fix` is a read-only QuickFIX/n drop copy that references only `Execution.Sdk` and never sends application messages |
+| Accounting and Ledger | `src/Meridian.Ledger`, `src/Meridian.FSharp.Ledger` (F# kernels for other domains: `src/Meridian.FSharp`, `src/Meridian.FSharp.Trading`, `src/Meridian.FSharp.DirectLending.Aggregates`) | Own ledger behavior, private-capital fund-event reconstruction, capital-account subledger impact, treasury ledger metadata, and accounting-record boundaries |
 | Financial Operations | `src/Meridian.FinancialOperations` | Own close, reconciliation, accounting-basis workflows, and preparation of governed ledger instructions |
 | Instruments | `src/Meridian.Instruments` | Own instrument economics, Security Master-keyed Asset Operations, cash-flow projections, and factor-paydown projections |
 | Reference Data | `src/Meridian.ReferenceData` | Own asset-class/instrument-kind mapping, profile catalog contracts, and seeded approved asset-profile templates |
-| Reporting | `src/Meridian.Reporting` | Own governed report-pack behavior, report-writer grids, filters, formulas, lineage, publication, restatement, and report-generation semantics |
+| Reporting | `src/Meridian.Reporting` | Own template-governance lifecycle and access policy, governed report-pack behavior, report-writer grids, filters, formulas, lineage, publication, restatement, and report-generation semantics |
+| Reporting read models | `src/Meridian.Reporting.ReadModels` | Own leaf reporting and journal-backed readers over Contracts, Ledger, Reporting, and Storage.Accounting, with no UI, host, or provider implementation reference |
 | Identity and Access | `src/Meridian.Identity` | Own sessions, role profiles, scoped access, fund/account traversal authorization, and company-scoped user account/profile state |
-| Strategy/Backtesting | `src/Meridian.Strategies`, `src/Meridian.Backtesting*`, `src/Meridian.QuantScript` | Keep strategy definitions, validation, run evidence, promotion, replay, and supported scripting reusable outside UI |
-| UI Shared | `src/Meridian.Ui.Services`, `src/Meridian.Ui.Shared` | Own workstation DTO projection and endpoint/read-model support for accounting configuration, private-capital drill-through, report packs, auth/session adapters, and shared browser/WPF workflows |
+| Design modules | `src/Meridian.Audit`, `src/Meridian.Documents`, `src/Meridian.Entities`, `src/Meridian.PortfolioRecords`, `src/Meridian.Workflow`, `src/Meridian.DataIntegration`, `src/Meridian.Platform` | Physical bounded-context projects required by [design module conformance](design-module-conformance.md): audit evidence and hashes; retained documents and Evidence Vault quotas; organizations, funds, and entity hierarchy; portfolio records, holdings, and statement intake; workflow definitions and runbooks; scoped provider credentials and external GL wiring; and per-execution lease coordination. Each references only Contracts, Core, Storage, and a few named peers, never UI or host projects |
+| Strategy/Backtesting | `src/Meridian.Strategies`, `src/Meridian.Backtesting*`, `src/Meridian.QuantScript`, `src/Meridian.QuantScript.Worker`, `src/Meridian.ProcessIsolation`, `src/Meridian.Optimization` | Keep strategy definitions, validation, run evidence, promotion, replay, and supported scripting reusable outside UI; the worker runs QuantScript in an isolated process whose tree `ProcessIsolation` bounds; `Optimization` wraps the HiGHS solver with explicit outcomes and independent verification and references no storage, ledger, or execution project |
+| MCP and tooling | `src/Meridian.Mcp`, `src/Meridian.IbApi.SmokeStub` | Expose MCP tools, prompts, and resources without mixing MCP mechanics into application or UI code; the smoke stub stands in for the Interactive Brokers API in the adapter smoke build only |
+| UI Shared | `src/Meridian.Ui.Services`, `src/Meridian.Ui.Shared`, `src/Meridian.Workstation.Abstractions` | Own workstation DTO projection and endpoint/read-model support for accounting configuration, private-capital drill-through, report packs, auth/session adapters, and shared browser/WPF workflows |
 | UI Surfaces | `src/Meridian.Ui/dashboard`, `src/Meridian.Wpf` | Keep views thin; put state, labels, disabled reasons, and commands in view models |
+
+## Feature composition and workflow projections
+
+`ServiceCompositionRoot` pairs market-data registration modules with activation predicates in one
+ordered plan. Host presets and custom flags select entries without changing the plan's order;
+configuration, coordination, storage, and ledger remain unconditional. Production composition and
+startup guards run after registration.
+
+Within Financial Operations, `OperationsContinuityWorkflowService` owns governed transitions and
+persistence coordination. Its internal `OperationsReviewedAutomationProjection` builds reviewed-
+automation guidance and artifact DTOs from workflow state and evidence. The projection performs no
+writes and grants no posting, approval, publication, or close authority.
 
 ## Boundary Checks
 
@@ -90,6 +110,10 @@ flowchart LR
   operator route calls it yet; composition does not establish workstation activation.
 - Design tokens and shared UI patterns should come from the Meridian Design
   System or local shared dashboard primitives, not one-off screen styling.
+- A namespace does not always name its owning project. `src/Meridian.ProviderSdk` declares 29
+  files in `Meridian.Infrastructure.*` namespaces, kept because plugin discovery and compiled
+  provider plugins bind to those full type names; see the change rules in
+  `src/Meridian.ProviderSdk/README.md`. Find a type's owner by its file path, not its namespace.
 
 ## OMS Runtime Ownership and Lifecycle
 
@@ -171,9 +195,11 @@ accounting into a competing source of truth:
 - `src/Meridian.FinancialOperations` owns accounting-close, reconciliation, accounting-record, approval, casework, and close-workflow semantics that coordinate ledger evidence into operational records.
 - `src/Meridian.Reporting` renders governed report packs and no-code report-writer grids with saved filters, formulas, filtered-input counts, and lineage.
 - `src/Meridian.Ui.Shared` adapts those source-owned services into endpoint/read-model support for the browser workstation and WPF shell.
+- `src/Meridian.Workstation.Abstractions` holds the ASP.NET-free seams (workstation DTOs, the tenant-context interface, shared JSON contexts) that domain services and the WPF host use without the web stack; see `docs/engineering/plans/ui-shared-decomposition-plan.md`.
 - External GL and provider systems remain evidence inputs where configured; Meridian-owned ledger records, retained evidence, approvals, and report outputs are the operational record surface.
 - Storage journal records, UI projections, report-pack links, and workflow records are intentionally separate persistence or presentation surfaces. They may carry source-owned identifiers, evidence links, state labels, and DTO snapshots, but they must not redefine posting rules, trial-balance math, close-readiness gates, reconciliation classifications, or accounting approval semantics outside `src/Meridian.Ledger` and `src/Meridian.FinancialOperations`.
-- New accounting-like models outside the ledger or Financial Operations owners must be projection-, persistence-, reporting-, or workflow-specific, named for that role, and covered by the `AccountingSemanticBoundaryTests` allowlist so reviewers can distinguish intentional boundary surfaces from duplicated accounting semantics.
+- Stated exception: `src/Meridian.Storage/Ledger/AccountingPostingCommandValidator.cs` enforces posting-command integrity at the durable append boundary, and it stays in Storage on purpose. `PostgresLedgerJournalStore` and `GovernedLedgerPostingTarget` call it before appending, so the checks run even when a caller bypasses Financial Operations. It validates the store's own write envelope (`LedgerJournalEntryWrite`): command identity and idempotency, reviewer approval state, data provenance, asset-accounting evidence, correction lineage, book context, and line dimensions. Its inputs are `Meridian.Contracts` DTOs and `Meridian.Ledger` types, and it refuses with `LedgerValidationException`. It is a fail-closed guard, not a second owner of accounting semantics: journal construction, balancing, policy selection, and approval workflow stay in `src/Meridian.Ledger` and `src/Meridian.FinancialOperations`, and new posting rules belong there first. See `event-accounting-architecture.md` ("Durable write validation").
+- New accounting-like models outside the ledger or Financial Operations owners must be projection-, persistence-, reporting-, or workflow-specific, and named for that role, so reviewers can distinguish intentional boundary surfaces from duplicated accounting semantics. `tests/Meridian.Tests/Architecture/AccountingSemanticsBoundaryTests.cs` enforces one such boundary today (private-capital semantic builders must not be defined in `src/Meridian.Ui.Shared`); it is a deny-list for that case, not a general allowlist, so extend it when a new boundary needs a test.
 
 The [strategy, order, and execution dictionary](../domain/strategy-order-execution.md) defines the
 shared business meanings. Current run/account/readiness admission and runtime-isolation limits
@@ -225,3 +251,13 @@ Dated factors absorb principal through their evidence date; later completed prin
 payments reduce the balance. Future-dated scalar factors do not price an earlier date,
 and an undated current factor is not reduced twice. This calculation is separate from
 posting a lot-factor paydown and does not activate its operator route.
+
+## Review boundary extraction
+
+Storage primitives no longer reference Ledger or Reporting. `Meridian.Storage.Accounting` owns
+business PostgreSQL adapters and composes those owners with Storage. Risk references execution SDK
+authorities; concrete controls, approval queues and audit services are supplied by the host. Risk
+also references Storage for the write-once hypothetical stress-run store (`Risk/Scenarios`); its
+account baselines come from the host through `IMarginStressBaselineSource`.
+Strategies and FinancialOperations do not reference the provider Infrastructure assembly.
+See [review boundary extractions](review-boundary-extractions.md) for source and binary compatibility.

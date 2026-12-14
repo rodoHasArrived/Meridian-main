@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-31
+**Reviewed:** 2026-12-08
 
 Start here for Meridian's product direction, delivery evidence, and release-readiness questions.
 This page routes stakeholders to the owning document; it does not maintain a second status tracker.
@@ -17,6 +17,7 @@ for every strategy or order-management capability.
 | Your question | Start here |
 | --- | --- |
 | What is Meridian for, and who does it serve? | [Meridian Design Document](meridian-design-document.md) |
+| What can I try, and what does the workflow demonstrate? | [Common Workflows](../start/common-workflows.md) and the [Validation and Evidence Map](../testing/validation-evidence-map.md) |
 | What has been delivered, accepted, or planned? | [Generated Roadmap Summary](../roadmap/generated/ROADMAP_SUMMARY.md) and [Roadmap Register](../roadmap/generated/roadmap-register.md) |
 | What blocks a production release? | [Implementation and Readiness Tracker](implementation-todo-list.md) |
 | What should we work on next? | [Roadmap registry](../roadmap/README.md) first; the latest [next-work determination](plans/README.md#next-work-determinations) is a dated snapshot only |
@@ -25,6 +26,18 @@ for every strategy or order-management capability.
 | Where is a technical plan or blueprint? | [Plans and Blueprints Register](../engineering/blueprints/README.md) |
 | What evidence is needed before expanding scope? | [Deferred Expansion Boundaries](deferred-expansion-boundaries.md) |
 | How do I operate or deploy the product? | [Operators](../operators/README.md) |
+
+## Folder Layout
+
+| Location | Contents |
+| --- | --- |
+| `docs/product/` (top level) | Canonical sources only: this page, the [design document](meridian-design-document.md), the [readiness tracker](implementation-todo-list.md), [deferred expansion boundaries](deferred-expansion-boundaries.md), and the [review history index](review-history.md) |
+| [`plans/`](plans/README.md) | Delivery plans, priority slates, remediation plans, and next-work determinations |
+| `reviews/` | Dated program, product, and strategy reviews; `reviews/financial-connectivity/` holds the external financial connectivity review series |
+| `brainstorms/` | Dated brainstorm and ideation inputs |
+| `history/` | Acceptance, closure, attestation, and production-readiness records |
+
+All dated documents are indexed in [Review History](review-history.md) or the [Product Plans index](plans/README.md).
 
 ## Current Project Snapshot
 
@@ -68,9 +81,9 @@ Use the source that owns the question:
 
 - Describe a capability as closed or done only when its roadmap row and supporting evidence agree.
 - Describe work as planned only when the registry records that state.
-- Keep four states distinct: implemented behavior, verification on synthetic data (development
-  verification), operator acceptance, and production certification. Development verification does not
-  wait on operator acceptance or production certification, and does not imply either.
+- Record implementation, scoped development verification, independent review, operator acceptance
+  and production certification as distinct evidence. Use the exact commit, environment and workflow
+  population when making a verification or acceptance claim.
 - In prose, the [solo-developer completion vocabulary](../ai/solo-developer-workflow.md#completion-vocabulary)
   (Planned, In progress, Verified for a stated scope, Released) is communication guidance only; roadmap
   statuses are unchanged. For providers, say `synthetic-verified`, `live-verified`, `live-untested`, or

@@ -1,0 +1,125 @@
+using System.Text.Json;
+using Meridian.Application.SecurityMaster.CashFlow;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.CashFlows.Arrangements;
+using Meridian.Identity.Auth;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Meridian.Ui.Shared.Endpoints;
+
+/// <summary>
+/// The financial arrangement builder: list supported templates, preview a hypothetical arrangement,
+/// compare alternatives, preview an amendment, project hypothetical calls, list required fixings and
+/// exchange complete calculation evidence. Every call
+/// is a calculation only — no server record, security or loan is created, and no ledger, cash or order
+/// effect follows. The analyst can retain an exported packet as a file and reproduce its economics.
+/// </summary>
+public static class FinancialArrangementEndpoints
+{
+    public static void MapFinancialArrangementEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
+    {
+        var group = app.MapGroup("").WithTags("FinancialArrangements");
+
+        group.MapGet(UiApiRoutes.FinancialArrangementTemplates, ([FromServices] IFinancialArrangementWorkbenchService service)
+                => Results.Json(service.ListTemplates(), jsonOptions))
+            .WithName("ListFinancialArrangementTemplates")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .Produces<IReadOnlyList<FinancialArrangementTemplateDescriptor>>();
+
+        group.MapPost(UiApiRoutes.FinancialArrangementPreview, async (FinancialArrangementPreviewRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null)
+                    return Results.BadRequest("An arrangement definition is required.");
+                return Results.Json(await service.PreviewAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("PreviewFinancialArrangement")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementPreview>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementComparison, async (FinancialArrangementComparisonRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Alternatives is null)
+                    return Results.BadRequest("Alternatives to compare are required.");
+                return Results.Json(await service.CompareAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("CompareFinancialArrangements")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementComparison>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementAmendmentPreview, (FinancialArrangementAmendmentRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service) =>
+            {
+                if (request?.Original is null || request.Amendment is null)
+                    return Results.BadRequest("An original arrangement and an amendment are required.");
+                return Results.Json(service.PreviewAmendment(request), jsonOptions);
+            })
+            .WithName("PreviewFinancialArrangementAmendment")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementAmendmentPreview>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementEvidenceExport, (JsonElement request,
+                [FromServices] IFinancialArrangementWorkbenchService service, HttpContext context, CancellationToken ct) =>
+            EndpointHelpers.GuardAsync(async () =>
+            {
+                ct.ThrowIfCancellationRequested();
+                var admitted = FinancialArrangementEvidence.ReadRequest(request);
+                var packageJson = await service.ExportEvidenceAsync(admitted, ct).ConfigureAwait(false);
+                return Results.Text(packageJson, "application/json");
+            }, "The arrangement evidence could not be exported.",
+                mapException: ex => ex is ArgumentException or InvalidOperationException or OverflowException or JsonException
+                    ? Results.BadRequest(EndpointHelpers.RefusalDetail(ex)) : null,
+                context: context))
+            .WithName("ExportFinancialArrangementEvidence")
+            .Accepts<FinancialArrangementPreviewRequest>("application/json")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementEvidencePacket>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementEvidenceReplay, (FinancialArrangementEvidenceReplayRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, HttpContext context, CancellationToken ct) =>
+            EndpointHelpers.GuardAsync(() =>
+            {
+                if (string.IsNullOrWhiteSpace(request?.PackageJson))
+                    return Task.FromResult<IResult>(Results.BadRequest("An arrangement evidence package is required."));
+                var replay = service.ReplayEvidence(request.PackageJson, ct);
+                // Keep decimal operands as exact strings for browser inspection; the original packet
+                // itself is always transported and downloaded without a JavaScript number round-trip.
+                return Task.FromResult<IResult>(Results.Text(FinancialArrangementEvidence.SerializeReplay(replay), "application/json"));
+            }, "The arrangement evidence could not be replayed.", context: context))
+            .WithName("ReplayFinancialArrangementEvidence")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementEvidenceReplay>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementCallScenarios, (ArrangementCallScenarioRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null)
+                    return Results.BadRequest("An arrangement definition is required.");
+                return Results.Json(service.CallScenarios(request, ct), jsonOptions);
+            })
+            .WithName("PreviewFinancialArrangementCallScenarios")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementCallScenarios>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementFixingRequirements, async (FinancialArrangementPreviewRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null)
+                    return Results.BadRequest("An arrangement definition is required.");
+                return Results.Json(await service.FixingRequirementsAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("ListFinancialArrangementFixingRequirements")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementFixingInventory>().Produces(StatusCodes.Status400BadRequest);
+    }
+}

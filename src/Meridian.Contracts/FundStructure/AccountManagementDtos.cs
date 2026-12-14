@@ -33,7 +33,9 @@ public sealed record CustodianPositionLineDto(
     string? SecurityName,
     string? AssetClass,
     bool IsShort,
-    decimal? CostBasis = null);
+    decimal? CostBasis = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SecurityId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BondHoldingEconomicsDto? Bond = null);
 
 /// <summary>A single transaction line from a bank statement.</summary>
 public sealed record BankStatementLineDto(
@@ -56,6 +58,10 @@ public sealed record BankStatementLineDto(
     public DateOnly StatementDate => StatementAsOfDate ?? ValueDate;
 
     public decimal? RunningBalance => ClosingBalance;
+
+    /// <summary>Whether the common bank-line projection can retain this amount exactly (numeric(24,6)).</summary>
+    public static bool CanRetainAmount(decimal amount) =>
+        amount is > -1_000_000_000_000_000_000m and < 1_000_000_000_000_000_000m && decimal.Round(amount, 6) == amount;
 }
 
 /// <summary>Request to record an account balance snapshot.</summary>
@@ -84,7 +90,8 @@ public sealed record IngestCustodianStatementRequest(
     string? Notes,
     IReadOnlyList<CustodianPositionLineDto> Lines,
     string LoadedBy,
-    bool IsBackfill = false);
+    bool IsBackfill = false,
+    CustodianStatementAuthorityDto? Authority = null);
 
 /// <summary>Request to ingest a bank statement.</summary>
 public sealed record IngestBankStatementRequest(
@@ -97,7 +104,8 @@ public sealed record IngestBankStatementRequest(
     string LoadedBy,
     bool IsBackfill = false,
     int StatementRevision = 1,
-    bool IsTransactionFeed = false);
+    bool IsTransactionFeed = false,
+    [property: JsonIgnore] IReadOnlyList<Guid>? RemovedFeedLineIds = null);
 
 
 public sealed record CustodianStatementBatchDto(
@@ -108,7 +116,9 @@ public sealed record CustodianStatementBatchDto(
     string SourceFormat,
     int LineCount,
     DateTimeOffset IngestedAt,
-    string LoadedBy);
+    string LoadedBy,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CustodianStatementAuthorityDto? Authority = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ContentSha256 = null);
 
 /// Metadata for a bank statement batch that was ingested.
 public sealed record BankStatementBatchDto(
@@ -120,7 +130,14 @@ public sealed record BankStatementBatchDto(
     DateTimeOffset IngestedAt,
     string LoadedBy,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StatementRevision = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsTransactionFeed = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsTransactionFeed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BankFeedDeliveryReceiptDto? FeedDelivery = null);
+
+/// <summary>Immutable delivery identity and retractions for a replayable transaction-feed window.</summary>
+public sealed record BankFeedDeliveryReceiptDto(
+    string ContentSha256,
+    IReadOnlyList<Guid> RemovedLineIds,
+    IReadOnlyList<BankStatementLineDto>? SupersededLines = null);
 
 /// Header record for an account-level reconciliation run.
 public sealed record AccountReconciliationRunDto(

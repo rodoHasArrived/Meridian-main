@@ -1,3 +1,5 @@
+using Meridian.Core.Config;
+using DataSourceType = Meridian.Infrastructure.DataSources.DataSourceType;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -6,6 +8,8 @@ using Meridian.Core.Logging;
 using Meridian.Core.Subscriptions.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Http;
+using Meridian.Infrastructure.Contracts;
+using Meridian.Infrastructure.DataSources;
 using Serilog;
 
 namespace Meridian.Infrastructure.Adapters.OpenFigi;
@@ -15,16 +19,17 @@ namespace Meridian.Infrastructure.Adapters.OpenFigi;
 /// Provides mapping between tickers, ISINs, CUSIPs, SEDOLs and FIGI identifiers.
 /// Free tier: 25 requests/minute, 250 identifiers per request.
 /// </summary>
+[DataSource("openfigi", "OpenFIGI", DataSourceType.Reference, DataSourceCategory.Free)]
+[RequiresCredential("OPENFIGI_API_KEY", EnvironmentVariables = new[] { "OPENFIGI_API_KEY" }, DisplayName = "API Key")]
 public sealed class OpenFigiClient : IDisposable
 {
     private const string BaseUrl = "https://api.openfigi.com/v3";
     private const int MaxIdentifiersPerRequest = 100; // Conservative limit (max is 100 for unauthenticated)
-    private const int MaxRequestsPerMinute = 25;
 
     private readonly HttpClient _http;
     private readonly RateLimiter _rateLimiter;
     private readonly ILogger _log;
-    private readonly string? _apiKey;
+    private readonly OpenFigiRequestCredentials _credentials;
     private bool _disposed;
 
     public string Name => "openfigi";
@@ -36,22 +41,28 @@ public sealed class OpenFigiClient : IDisposable
     /// <param name="apiKey">Optional API key for higher rate limits. Set OPENFIGI_API_KEY env var or pass directly.</param>
     /// <param name="httpClient">Optional HTTP client for testing.</param>
     /// <param name="log">Optional logger.</param>
-    public OpenFigiClient(string? apiKey = null, HttpClient? httpClient = null, ILogger? log = null)
+    public OpenFigiClient(string? apiKey = null, HttpClient? httpClient = null, ILogger? log = null,
+        IProviderCredentialResolver? credentialResolver = null,
+        OpenFigiConfig? options = null)
     {
         _log = log ?? LoggingSetup.ForContext<OpenFigiClient>();
-        _apiKey = apiKey ?? Environment.GetEnvironmentVariable("OPENFIGI_API_KEY");
+        _credentials = new OpenFigiRequestCredentials(apiKey, credentialResolver, useEnvironmentFallback: true);
 
         // TD-10: Use HttpClientFactory instead of creating new HttpClient instances
         _http = httpClient ?? HttpClientFactoryProvider.CreateClient(HttpClientNames.OpenFigi);
         _http.DefaultRequestHeaders.Add("User-Agent", "Meridian/1.0");
 
-        if (!string.IsNullOrEmpty(_apiKey))
-        {
-            _http.DefaultRequestHeaders.Add("X-OPENFIGI-APIKEY", _apiKey);
-        }
-
         // Rate limit: 25/min unauthenticated, higher with API key
-        var maxRequests = string.IsNullOrEmpty(_apiKey) ? MaxRequestsPerMinute : 250;
+        var tier = BackfillProviderCatalog.GetTier("openfigi", options?.TierId ?? "free");
+        var configured = options?.RateLimitPerMinute ?? tier.RateLimitPerMinute!.Value;
+        if (configured < 1 || configured > tier.RateLimitPerMinute)
+            throw new ArgumentOutOfRangeException(nameof(options), "OpenFIGI limit exceeds the selected tier ceiling.");
+        // A dynamically resolved credential can disappear or change. Preserve the unauthenticated
+        // ceiling until request-time credential authority can supply a different limiter.
+        var safeCeiling = credentialResolver is not null || string.IsNullOrEmpty(apiKey)
+            ? BackfillProviderCatalog.GetTier("openfigi", "free").RateLimitPerMinute!.Value
+            : tier.RateLimitPerMinute!.Value;
+        var maxRequests = Math.Min(configured, safeCeiling);
         _rateLimiter = new RateLimiter(maxRequests, TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(100), _log);
     }
 
@@ -65,6 +76,11 @@ public sealed class OpenFigiClient : IDisposable
             // Simple availability check with a known ticker
             var results = await LookupByTickerAsync("AAPL", ct: ct).ConfigureAwait(false);
             return results.Count > 0;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
         }
         catch
         {
@@ -102,7 +118,7 @@ public sealed class OpenFigiClient : IDisposable
     /// </summary>
     public async Task<IReadOnlyList<FigiMapping>> LookupByIsinAsync(
         string isin,
-        string? marketSector = "Equity",
+        string? marketSector = null,
         CancellationToken ct = default)
     {
         var request = new OpenFigiMappingRequest
@@ -121,7 +137,7 @@ public sealed class OpenFigiClient : IDisposable
     /// </summary>
     public async Task<IReadOnlyList<FigiMapping>> LookupByCusipAsync(
         string cusip,
-        string? marketSector = "Equity",
+        string? marketSector = null,
         CancellationToken ct = default)
     {
         var request = new OpenFigiMappingRequest
@@ -134,6 +150,32 @@ public sealed class OpenFigiClient : IDisposable
         var results = await MappingRequestAsync(new[] { request }, ct).ConfigureAwait(false);
         return results.FirstOrDefault() ?? Array.Empty<FigiMapping>();
     }
+
+    /// <summary>
+    /// Discovers a bond by durable identifier without an implicit equity/corporate filter.
+    /// Competing FIGIs remain candidates; response order never resolves an ambiguity.
+    /// </summary>
+    public async Task<BondFigiLookupResult> LookupBondIdentifierAsync(
+        string identifier, string identifierType, string? marketSector = null, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
+        ArgumentException.ThrowIfNullOrWhiteSpace(identifierType);
+        var type = identifierType.Trim().ToUpperInvariant();
+        if (type is not ("ISIN" or "CUSIP"))
+            throw new ArgumentException("Bond discovery requires an ISIN or CUSIP.", nameof(identifierType));
+        if (marketSector is not null && !IsBondSector(marketSector))
+            throw new ArgumentException("The requested market sector is not a supported bond sector.", nameof(marketSector));
+        var results = type == "ISIN"
+            ? await LookupByIsinAsync(identifier.Trim(), marketSector, ct).ConfigureAwait(false)
+            : await LookupByCusipAsync(identifier.Trim(), marketSector, ct).ConfigureAwait(false);
+        var candidates = results.Where(mapping => IsBondSector(mapping.MarketSector)
+                && (marketSector is null || string.Equals(mapping.MarketSector, marketSector, StringComparison.OrdinalIgnoreCase)))
+            .Distinct().OrderBy(mapping => mapping.Figi, StringComparer.Ordinal).ToArray();
+        return new BondFigiLookupResult(identifier.Trim().ToUpperInvariant(), type, candidates);
+    }
+
+    private static bool IsBondSector(string? sector)
+        => sector?.Trim().ToUpperInvariant() is "GOVT" or "CORP" or "MTGE" or "MUNI";
 
     /// <summary>
     /// Lookup FIGI mappings by SEDOL.
@@ -222,11 +264,8 @@ public sealed class OpenFigiClient : IDisposable
 
         try
         {
-            using var response = await _http.PostAsJsonAsync(
-                $"{BaseUrl}/filter",
-                filterRequest,
-                new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull },
-                ct).ConfigureAwait(false);
+            using var request = await _credentials.CreateRequestAsync($"{BaseUrl}/filter", filterRequest, ct).ConfigureAwait(false);
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -247,7 +286,7 @@ public sealed class OpenFigiClient : IDisposable
                 .Take(limit)
                 .ToList();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _log.Error(ex, "OpenFIGI search failed for query {Query}", query);
             return Array.Empty<FigiMapping>();
@@ -284,9 +323,10 @@ public sealed class OpenFigiClient : IDisposable
         return resultList.Select(r =>
         {
             var exchangeCode = NormalizeOpenFigiExchangeCode(r.Exchange) ?? string.Empty;
-            if (figiMappings.TryGetValue((r.Symbol.ToUpperInvariant(), exchangeCode), out var mappings) && mappings.Count > 0)
+            if (string.IsNullOrWhiteSpace(r.Figi) &&
+                figiMappings.TryGetValue((r.Symbol.ToUpperInvariant(), exchangeCode), out var mappings) &&
+                UniqueListing(mappings, NormalizeOpenFigiExchangeCode(r.Exchange), r.AssetType) is { } best)
             {
-                var best = ChooseBestMapping(mappings, exchangeCode);
                 return r with
                 {
                     Figi = best.Figi,
@@ -296,6 +336,37 @@ public sealed class OpenFigiClient : IDisposable
             return r;
         }).ToList();
     }
+
+    public async Task<FigiMapping?> ResolveUniqueListingAsync(
+        string ticker, string? exchange, string? assetType, CancellationToken ct = default)
+    {
+        var exchangeCode = NormalizeOpenFigiExchangeCode(exchange);
+        var mappings = await LookupByTickerAsync(ticker, exchangeCode, marketSector: null, ct: ct)
+            .ConfigureAwait(false);
+        return UniqueListing(mappings, exchangeCode, assetType);
+    }
+
+    private static FigiMapping? UniqueListing(
+        IEnumerable<FigiMapping> mappings, string? exchangeCode, string? assetType)
+    {
+        var asset = NormalizeSecurityType(assetType);
+        var matches = mappings
+            .Where(mapping => !string.IsNullOrWhiteSpace(mapping.Figi) &&
+                (exchangeCode is null || NormalizeOpenFigiExchangeCode(mapping.ExchangeCode) == exchangeCode) &&
+                (asset is null || NormalizeSecurityType(mapping.SecurityType) == asset))
+            .DistinctBy(mapping => mapping.Figi, StringComparer.OrdinalIgnoreCase)
+            .Take(2)
+            .ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    private static string? NormalizeSecurityType(string? assetType)
+        => assetType?.Trim().ToUpperInvariant() switch
+        {
+            "STOCK" or "COMMON STOCK" or "EQUITY" or "CS" => "STOCK",
+            "" => null,
+            var normalized => normalized
+        };
 
     private async Task<IReadOnlyList<IReadOnlyList<FigiMapping>>> MappingRequestAsync(
         IReadOnlyList<OpenFigiMappingRequest> requests,
@@ -312,11 +383,8 @@ public sealed class OpenFigiClient : IDisposable
 
         try
         {
-            using var response = await _http.PostAsJsonAsync(
-                $"{BaseUrl}/mapping",
-                requests,
-                new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull },
-                ct).ConfigureAwait(false);
+            using var request = await _credentials.CreateRequestAsync($"{BaseUrl}/mapping", requests, ct).ConfigureAwait(false);
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -382,9 +450,6 @@ public sealed class OpenFigiClient : IDisposable
             SecurityDescription: item.SecurityDescription
         );
     }
-
-    private static FigiMapping ChooseBestMapping(IReadOnlyList<FigiMapping> mappings, string? preferredExchangeCode)
-        => OrderMappingsForPreference(mappings, preferredExchangeCode).First();
 
     private static List<FigiMapping> OrderMappingsForPreference(
         IEnumerable<FigiMapping> mappings,

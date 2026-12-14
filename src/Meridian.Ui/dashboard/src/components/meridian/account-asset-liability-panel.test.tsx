@@ -1,0 +1,163 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AccountAssetLiabilityPanel } from "./account-asset-liability-panel";
+import type { AssetLiabilityAnalysisResult } from "@/types/asset-liability.types";
+
+const profile = { profileId: "synthetic", name: "Synthetic obligations", version: "v1", source: "synthetic fixture", assumptions: [], flows: [
+  { flowId: "jan", paymentDate: "2027-01-20", currency: "USD", amount: "50000", basis: "Contractual", category: "Scheduled payment" }
+] };
+const result: AssetLiabilityAnalysisResult = {
+  runId: "alm-1", methodologyVersion: "alm-analysis-v1", scope: { tenantId: "t", companyId: "c", accountId: "account", bookId: "book", baseCurrency: "USD" },
+  context: { asOf: "2027-01-01T00:00:00Z", settlementDate: "2027-01-01", knownAt: "2027-01-01T00:00:00Z" }, analysisStart: "2027-01-01", horizonEnd: "2027-02-28",
+  holdingsBatchId: "batch", holdingsContentHash: "hash", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1", liabilityProfileContentSha256: "abc",
+  liabilityDiscount: null, assets: [], liabilities: [],
+  ladders: [{ currency: "USD", openingLiquidity: "10000", firstShortfallBucketEnd: "2027-01-31", largestShortfall: "20000", closingLiquidity: "20000", liabilityFlowsBeyondHorizon: 0, isComplete: true, issues: [], buckets: [
+    { start: "2027-01-01", end: "2027-01-31", assetContractualReceipts: "20000", assetForecastReceipts: "0", knownLiabilityPayments: "50000", unavailableLiabilityFlows: 0, netFlow: "-30000", closingLiquidity: "-20000", belowMinimum: true },
+    { start: "2027-02-01", end: "2027-02-28", assetContractualReceipts: "80000", assetForecastReceipts: "0", knownLiabilityPayments: "40000", unavailableLiabilityFlows: 0, netFlow: "40000", closingLiquidity: "20000", belowMinimum: false }
+  ] }],
+  economicPositions: [{ currency: "USD", assetValue: null, liabilityValue: null, surplus: null, fundingRatio: null, assetDv01: null, liabilityDv01: null, netDv01: null, assetDuration: null, liabilityDuration: null, durationGap: null, firstOrderSurplusChange: null, scenarios: [], isComplete: false, issues: [] }],
+  immunization: [{ currency: "USD", condition: "Every interim payment funded", status: "NotMet", detail: "Liquidity first falls below the reserve in the bucket ending 2027-01-31." }],
+  limitations: ["Economic values are modeled present values; they are not book values."], issues: ["No liability discount basis was selected."], isComplete: false, generatedAt: "2027-01-01T00:00:00Z"
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("AccountAssetLiabilityPanel", () => {
+  it("posts the exact borrower definition and displays the projected liability components", async () => {
+    const rawDefinition = '{"templateId":"fixed-rate-bullet","perspective":"Borrower","principal":100000.0000000000123456789}';
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(JSON.stringify({
+      ...result,
+      arrangementLiability: { definitionHash: "definition-hash", profile: {
+        ...profile, flows: [{ ...profile.flows[0], basis: "Projected", category: "Fee", amount: "1000" }]
+      } }
+    }), { headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" />);
+    fireEvent.change(screen.getByLabelText("Liability source"), { target: { value: "arrangement" } });
+    fireEvent.change(screen.getByLabelText("Arrangement definition JSON"), { target: { value: rawDefinition } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+
+    await screen.findByText("Projected borrower payments");
+    expect(fetch).toHaveBeenCalledWith("/api/ledger/books/book/accounts/account/asset-liability", expect.objectContaining({
+      body: expect.stringContaining(`"arrangementDefinition":${rawDefinition}`)
+    }));
+    expect(fetch.mock.calls[0][1]?.body).toContain('"liabilities":null');
+    expect(screen.getByText("Fee")).toBeTruthy();
+    expect(screen.getByText(/Definition definition-hash/)).toBeTruthy();
+  });
+
+  it("sends the supplied profile with an explicit flat discount assumption and shows the interim shortfall", async () => {
+    const analyze = vi.fn(async () => result);
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText(/Settled opening liquidity JSON/), { target: { value: '[{"currency":"USD","amount":"10000","source":"statement"}]' } });
+    fireEvent.change(screen.getByLabelText("Or flat annual rate assumption"), { target: { value: "0.04" } });
+    fireEvent.change(screen.getByLabelText("Assumption currency"), { target: { value: "usd" } });
+    fireEvent.change(screen.getByLabelText("Assumption label"), { target: { value: "Synthetic 4% liability rate" } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+    await screen.findByRole("region", { name: "Asset-liability analysis result" });
+    expect(analyze).toHaveBeenCalledWith("book", "account", expect.objectContaining({
+      liabilities: profile, horizonEnd: "2027-02-28", buckets: "Monthly",
+      liabilityDiscount: { flatAnnualEffectiveRate: "0.04", currency: "USD", assumptionLabel: "Synthetic 4% liability rate" },
+      context: expect.objectContaining({ asOf: "2027-01-01T00:00:00Z", settlementDate: "2027-01-01" })
+    }), expect.any(Object));
+    expect(screen.getByText(/first shortfall in bucket ending 2027-01-31/)).toBeTruthy();
+    expect(screen.getByText("Not met")).toBeTruthy();
+    expect(screen.getByText(/unavailable values are not treated as zero/)).toBeTruthy();
+  });
+
+  it("shows the dated reserve breach even when the bucket closes above reserve", async () => {
+    const ladder = result.ladders[0];
+    const recovered = {
+      ...ladder, firstShortfallDate: "2027-01-20", largestShortfall: "40000", closingLiquidity: "10000",
+      buckets: [{ ...ladder.buckets[0], assetContractualReceipts: "50000", netFlow: "0", closingLiquidity: "10000", belowMinimum: false }]
+    };
+    const analyze = vi.fn(async () => ({ ...result, methodologyVersion: "alm-analysis-v2", ladders: [recovered] }));
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-01-31" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+    const caption = await screen.findByText(/first end-of-day shortfall on 2027-01-20/);
+    expect(caption.textContent).toContain("largest known modeled shortfall 40,000 USD");
+    expect(caption.textContent).toContain("Same-day receipts and payments are netted");
+  });
+
+  it("sends key-rate tenors and a reinvestment assumption and shows both beside the contractual ladder", async () => {
+    const ladder = result.ladders[0];
+    const v3 = {
+      ...result, methodologyVersion: "alm-analysis-v3",
+      economicPositions: [{ ...result.economicPositions[0], keyRates: [
+        { tenor: "2Y", date: "2029-01-01", assetDv01: "300", liabilityDv01: "0", netDv01: "300" },
+        { tenor: "10Y", date: "2037-01-01", assetDv01: "0", liabilityDv01: "600", netDv01: "-600" }
+      ] }],
+      ladders: [{
+        ...ladder,
+        buckets: ladder.buckets.map((b, index) => ({ ...b, reinvestmentIncome: index === 0 ? "0" : "5", reinvestedClosingLiquidity: index === 0 ? "-20000" : "20005" })),
+        reinvestment: { label: "Synthetic 3% assumption", annualEffectiveRate: "0.03", reinvestmentIncome: "5", closingLiquidity: "20005", firstShortfallDate: "2027-01-20", largestShortfall: "20000", fundingDependsOnReinvestment: false }
+      }]
+    };
+    const analyze = vi.fn(async () => v3);
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.change(screen.getByLabelText("Key-rate tenors (years)"), { target: { value: "2, 10" } });
+    fireEvent.change(screen.getByLabelText(/Optional reinvestment assumptions JSON/), { target: { value: '[{"currency":"USD","annualEffectiveRate":"0.03","label":"Synthetic 3% assumption"}]' } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+    await screen.findByRole("region", { name: "Asset-liability analysis result" });
+    expect(analyze).toHaveBeenCalledWith("book", "account", expect.objectContaining({
+      keyRateTenorsYears: [2, 10],
+      reinvestment: [{ currency: "USD", annualEffectiveRate: "0.03", label: "Synthetic 3% assumption" }]
+    }), expect.any(Object));
+    expect(screen.getByText(/Key-rate DV01 profile/)).toBeTruthy();
+    expect(screen.getByText("10Y")).toBeTruthy();
+    expect(screen.getByText("-600")).toBeTruthy();
+    expect(screen.getByText("Closing with reinvestment")).toBeTruthy();
+    expect(screen.getByText(/Hypothetical reinvestment at 0.03 \(Synthetic 3% assumption\)/).textContent).toContain("First shortfall on this path 2027-01-20");
+  });
+
+  it("rejects malformed key-rate tenors before calling the server", async () => {
+    const analyze = vi.fn(async () => result);
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.change(screen.getByLabelText("Key-rate tenors (years)"), { target: { value: "2y, 10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("whole years");
+    expect(analyze).not.toHaveBeenCalled();
+  });
+
+  it("refuses an ambiguous discount basis before calling the server", async () => {
+    const analyze = vi.fn(async () => result);
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText("Liability discount curve ID"), { target: { value: "curve" } });
+    fireEvent.change(screen.getByLabelText("Retained curve version ID"), { target: { value: "version" } });
+    fireEvent.change(screen.getByLabelText("Or flat annual rate assumption"), { target: { value: "0.04" } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("not both");
+    expect(analyze).not.toHaveBeenCalled();
+  });
+
+  it("lists retained runs, reopens one and compares it with another", async () => {
+    const list = vi.fn(async () => [{ runId: "alm-1", generatedAt: "2027-01-01T00:00:00Z", analysisStart: "2027-01-01", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1", liabilityProfileContentSha256: "abc", isComplete: true, currencies: [{ currency: "USD", surplus: "200000", fundingRatio: "1.2", netDv01: "-200", firstShortfallBucketEnd: null, largestShortfall: null }] }]);
+    const load = vi.fn(async () => ({ request: { context: result.context } as never, result }));
+    const compare = vi.fn(async () => ({ baseRunId: "alm-1", compareRunId: "alm-2", holdingsChanged: false, liabilityProfileChanged: true, discountBasisChanged: false, economicDateChanged: false, currencies: [{ currency: "USD", surplusBase: "200000", surplusCompare: "150000", surplusChange: "-50000", fundingRatioBase: "1.2", fundingRatioCompare: "1.14", netDv01Base: null, netDv01Compare: null, largestShortfallBase: null, largestShortfallCompare: null }], notes: ["Liability profile synthetic was revised (v1 → v2); the earlier run keeps its original projection."] }));
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" list={list} load={load} compare={compare} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained analyses" }));
+    await screen.findByRole("region", { name: "Retained asset-liability analyses" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByRole("region", { name: "Asset-liability analysis result" });
+    expect(load).toHaveBeenCalledWith("book", "account", "alm-1", expect.any(Object));
+    fireEvent.change(screen.getByLabelText("Compare with retained run ID"), { target: { value: "alm-2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Compare retained runs" }));
+    const region = await screen.findByRole("region", { name: "Asset-liability run comparison" });
+    expect(compare).toHaveBeenCalledWith("book", "account", "alm-1", "alm-2", expect.any(Object));
+    expect(region.textContent).toContain("liability profile yes");
+    expect(region.textContent).toContain("largest shortfall No amount reported → No amount reported");
+    expect(region.textContent).toContain("keeps its original projection");
+  });
+});

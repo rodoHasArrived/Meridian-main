@@ -49,6 +49,53 @@ public enum ProviderSafetyMode : byte
 }
 
 /// <summary>
+/// Orders safety modes by strictness and decides when a binding override may change a policy mode.
+/// </summary>
+public static class ProviderSafetyModes
+{
+    /// <summary>
+    /// Relative strictness. <see cref="ProviderSafetyMode.SameInstitutionOnly"/> may activate a
+    /// configured backup that reaches the same account at the same institution, so it is stricter
+    /// than <see cref="ProviderSafetyMode.HealthAwareFailover"/> and less strict than
+    /// <see cref="ProviderSafetyMode.NoAutomaticFailover"/>, which never activates a backup.
+    /// </summary>
+    public static int Strictness(ProviderSafetyMode mode) => mode switch
+    {
+        ProviderSafetyMode.HealthAwareFailover => 0,
+        ProviderSafetyMode.SameInstitutionOnly => 1,
+        ProviderSafetyMode.NoAutomaticFailover => 2,
+        ProviderSafetyMode.ManualApprovalRequired => 3,
+        ProviderSafetyMode.ResearchOnly => 4,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown provider safety mode.")
+    };
+
+    /// <summary>True when the mode may select a configured backup for an unhealthy primary.</summary>
+    public static bool AllowsAutomaticFailover(ProviderSafetyMode mode)
+        => mode is ProviderSafetyMode.HealthAwareFailover or ProviderSafetyMode.SameInstitutionOnly;
+
+    /// <summary>Capabilities that act on, or report for, a specific account.</summary>
+    public static bool IsAccountCapability(ProviderCapabilityKind capability)
+        => capability is ProviderCapabilityKind.OrderExecution or
+            ProviderCapabilityKind.ExecutionHistory or
+            ProviderCapabilityKind.AccountBalances or
+            ProviderCapabilityKind.AccountPositions or
+            ProviderCapabilityKind.CashTransactions or
+            ProviderCapabilityKind.BankStatements or
+            ProviderCapabilityKind.PnLStream;
+
+    /// <summary>
+    /// True when <paramref name="overrideMode"/> may replace <paramref name="policyMode"/> for
+    /// <paramref name="capability"/>. An override may always tighten; for account capabilities it may
+    /// never relax the policy.
+    /// </summary>
+    public static bool IsOverrideAllowed(
+        ProviderCapabilityKind capability,
+        ProviderSafetyMode policyMode,
+        ProviderSafetyMode overrideMode)
+        => !IsAccountCapability(capability) || Strictness(overrideMode) >= Strictness(policyMode);
+}
+
+/// <summary>
 /// High-level relationship type for a provider connection.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ProviderConnectionType>))]
@@ -220,9 +267,33 @@ public sealed record ProviderSafetyPolicy(
     IReadOnlyList<string>? AllowedFailoverConnectionIds = null,
     IReadOnlyList<string>? AllowedProviderFamilies = null)
 {
+    /// <summary>
+    /// Returns the built-in policy for a capability. Only capabilities listed as read-only
+    /// market or reference data fail over automatically; every other capability, including any
+    /// kind added later without an explicit entry here, fails closed (no automatic failover and
+    /// an explicit binding required) so a new account, financing, or transfer capability is never
+    /// silently routed to a different connection.
+    /// </summary>
     public static ProviderSafetyPolicy DefaultFor(ProviderCapabilityKind capability)
         => capability switch
         {
+            ProviderCapabilityKind.RealtimeMarketData or
+            ProviderCapabilityKind.HistoricalBars or
+            ProviderCapabilityKind.HistoricalTrades or
+            ProviderCapabilityKind.HistoricalQuotes or
+            ProviderCapabilityKind.SymbolSearch or
+            ProviderCapabilityKind.ReferenceData or
+            ProviderCapabilityKind.SecurityMasterSeed or
+            ProviderCapabilityKind.CorporateActions or
+            ProviderCapabilityKind.OptionsChain or
+            ProviderCapabilityKind.FactorSchedule or
+            ProviderCapabilityKind.TradingCalendar or
+            ProviderCapabilityKind.News or
+            ProviderCapabilityKind.Scanner or
+            ProviderCapabilityKind.MarketRules or
+            ProviderCapabilityKind.InstrumentDiscovery
+                => new ProviderSafetyPolicy(capability, ProviderSafetyMode.HealthAwareFailover),
+
             ProviderCapabilityKind.OrderExecution or
             ProviderCapabilityKind.ExecutionHistory or
             ProviderCapabilityKind.AccountBalances or
@@ -242,20 +313,31 @@ public sealed record ProviderSafetyPolicy(
                     ProviderSafetyMode.SameInstitutionOnly,
                     RequireExplicitBinding: true),
 
-            _ => new ProviderSafetyPolicy(capability, ProviderSafetyMode.HealthAwareFailover)
+            _ => new ProviderSafetyPolicy(
+                capability,
+                ProviderSafetyMode.NoAutomaticFailover,
+                RequireExplicitBinding: true)
         };
 }
 
 /// <summary>
 /// Health snapshot for a provider connection.
 /// </summary>
+/// <remarks>
+/// A null <see cref="Score"/> means the health is unknown: no telemetry establishes it. Unknown
+/// health is never reported as a perfect score; consumers treat it as neutral and surface it.
+/// </remarks>
 public sealed record ProviderConnectionHealthSnapshot(
     string ConnectionId,
     string ProviderFamilyId,
     bool IsHealthy = true,
     string Status = "unknown",
-    double Score = 100.0,
-    DateTimeOffset? CheckedAt = null);
+    double? Score = 100.0,
+    DateTimeOffset? CheckedAt = null)
+{
+    /// <summary>True when telemetry measured this connection's health.</summary>
+    public bool IsKnown => Score is not null;
+}
 
 /// <summary>
 /// One candidate routing decision.
@@ -276,7 +358,16 @@ public sealed record ProviderRouteDecision(
     double LatencyScore = 0,
     double DataQualityScore = 0,
     double CoverageScore = 0,
-    double PolicyGateScore = 0);
+    double PolicyGateScore = 0,
+    string? FailoverForConnectionId = null)
+{
+    /// <summary>
+    /// True for a backup that exists only to stand in for <see cref="FailoverForConnectionId"/> at the
+    /// same institution. It is never selected while that primary is healthy.
+    /// </summary>
+    public bool IsSameInstitutionStandby
+        => FailoverForConnectionId is not null && SafetyMode == ProviderSafetyMode.SameInstitutionOnly;
+}
 
 /// <summary>
 /// Full route evaluation result including skipped candidates.
@@ -308,11 +399,48 @@ public sealed record ProviderTrustSnapshot(
 /// <summary>
 /// Result of connection validation or certification probes.
 /// </summary>
+/// <remarks>
+/// <see cref="Outcome"/> says whether the vendor was actually contacted with this connection's
+/// credentials. A result that does not state an outcome is never treated as verified: a successful
+/// one is <see cref="ProviderVerificationOutcome.Unverified"/>, an unsuccessful one Failed.
+/// </remarks>
 public sealed record ProviderConnectionTestResult(
     bool Success,
     IReadOnlyList<string> Checks,
     DateTimeOffset TestedAt,
-    string Status = "unknown");
+    string Status = "unknown",
+    ProviderVerificationOutcome? Outcome = null)
+{
+    public ProviderVerificationOutcome VerificationOutcome
+        => Outcome ?? (Success ? ProviderVerificationOutcome.Unverified : ProviderVerificationOutcome.Failed);
+
+    /// <summary>The vendor was contacted with this connection's credentials and the check passed.</summary>
+    public static ProviderConnectionTestResult Verified(IReadOnlyList<string> checks, DateTimeOffset testedAt)
+        => new(true, checks, testedAt, "verified", ProviderVerificationOutcome.Verified);
+
+    /// <summary>Nothing contradicts the configuration, but no vendor contact proved it.</summary>
+    public static ProviderConnectionTestResult Unverified(IReadOnlyList<string> checks, DateTimeOffset testedAt)
+        => new(false, checks, testedAt, "unverified", ProviderVerificationOutcome.Unverified);
+
+    /// <summary>The vendor check ran and failed, or the connection cannot be checked as configured.</summary>
+    public static ProviderConnectionTestResult Failed(IReadOnlyList<string> checks, DateTimeOffset testedAt)
+        => new(false, checks, testedAt, "failed", ProviderVerificationOutcome.Failed);
+}
+
+/// <summary>
+/// Whether a connection test contacted the vendor with the connection's own credentials.
+/// </summary>
+public enum ProviderVerificationOutcome
+{
+    /// <summary>The vendor confirmed the connection's credentials.</summary>
+    Verified,
+
+    /// <summary>No vendor contact was made, so nothing is proven either way.</summary>
+    Unverified,
+
+    /// <summary>The vendor check failed or could not run with this connection's credentials.</summary>
+    Failed
+}
 
 /// <summary>
 /// Result returned by an explicit certification run.
@@ -322,4 +450,10 @@ public sealed record ProviderCertificationRunResult(
     bool Success,
     string Status,
     IReadOnlyList<string> Checks,
-    DateTimeOffset RanAt);
+    DateTimeOffset RanAt,
+    ProviderVerificationOutcome? Outcome = null)
+{
+    /// <inheritdoc cref="ProviderConnectionTestResult.VerificationOutcome"/>
+    public ProviderVerificationOutcome VerificationOutcome
+        => Outcome ?? (Success ? ProviderVerificationOutcome.Unverified : ProviderVerificationOutcome.Failed);
+}

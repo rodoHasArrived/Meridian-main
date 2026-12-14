@@ -1,18 +1,28 @@
 import { Link2 } from "lucide-react";
+import { carryScopeToSharedView, type AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { copyTextToClipboard } from "@/lib/csv";
 
+/** Links preserve the destination selectors and the other dimensions the sender retained. */
+export function buildShareableLink(href: string, operatingScope: AppShellOperatingScopeInput | undefined): string {
+  if (!operatingScope) {
+    return href;
+  }
+  const url = new URL(href);
+  carryScopeToSharedView(url, operatingScope);
+  return url.toString();
+}
+
 /**
- * Copies the current browser URL so an operator can hand a teammate this exact
- * view. Scope, symbol, task mode, and any `view` state param are already
- * URL-borne, so the address itself is the shareable artifact.
+ * Copies a link to this exact view: the URL (task mode, `view` table state, route scope) plus
+ * the rest of the operator's scope, so a teammate opening it sees what the sender saw.
  */
-export function CopyLinkButton() {
+export function CopyLinkButton({ operatingScope }: { operatingScope?: AppShellOperatingScopeInput } = {}) {
   const toast = useToast();
 
   const handleCopy = async () => {
-    const copied = await copyTextToClipboard(window.location.href);
+    const copied = await copyTextToClipboard(buildShareableLink(window.location.href, operatingScope));
     if (copied) {
       toast.success("Link copied", "Paste it to share this exact view.");
     } else {

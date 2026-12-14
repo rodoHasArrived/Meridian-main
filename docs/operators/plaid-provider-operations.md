@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-06-01
+**Reviewed:** 2026-12-13
 
 Plaid is Meridian's governed bank and financial-account provider family for cash balances,
 depository transactions, account verification evidence, investment evidence, and sandbox-gated
@@ -16,7 +16,8 @@ Use Plaid for:
 - Recording bank balance snapshots into fund-account evidence.
 - Importing depository transactions as bank statement lines for reconciliation.
 - Retaining identity/auth verification status as masked account evidence.
-- Reading investment holdings and transactions as provider evidence, not ledger postings.
+- Reading investment holdings and transactions to check that Plaid returns them. Meridian counts
+  them and keeps nothing; see [Investment holdings](#investment-holdings).
 - Testing Plaid transfer authorization and creation in Sandbox or Development only.
 
 Plaid does not make ledger postings authoritative. Accounting entries still require Meridian
@@ -100,28 +101,125 @@ access token, and the resulting access token remains in `IProviderCredentialStor
 
 After Link exchange, run item sync from the shared Plaid endpoint flow.
 
-- Balance sync records `RecordAccountBalanceSnapshotRequest` evidence with Plaid source/freshness
-  metadata.
-- Transaction sync uses Plaid cursor state and imports added/modified transactions as
-  `BankStatementLineDto` batches.
-- Removed transactions are observed through the sync result and must be handled idempotently by the
-  reconciliation workflow.
-- Investment sync records provider evidence counts and must not post ledger entries automatically.
+- Balance sync records a current deposit balance only when Plaid reports a `depository` account,
+  the response Item and account IDs match the link exactly, and the currency is recognized and
+  matches the active Meridian bank account. The amount must fit the fund-account store without
+  rounding. A reported zero or negative amount is retained. Available funds, credit and loan
+  balances, and investment account value carry different meanings and do not enter bank cash history
+  through this flow. The snapshot uses the UTC date of the provider read. It does not establish a
+  statement closing date or spendable liquidity.
+- Transaction sync reads every page from the last committed item cursor. It retains the complete
+  update and its external-to-Meridian account bindings before applying any bank lines. Added and
+  modified booked transactions replace the matching feed observation. Removed transactions retract
+  only matching feed rows in that account. Pending activity stays in the retained provider update
+  and is excluded from booked cash movements. The required bank-line value-date field uses the
+  booking date as its feed fallback. Plaid authorization dates remain in the retained observation;
+  the feed does not establish a separate settlement date. Full statements and journals keep their own authority.
+- Investment sync reads holdings and recent investment transactions and returns how many it read.
+  It stores nothing and posts nothing. See [Investment holdings](#investment-holdings).
 - Identity/auth sync updates account verification status without showing full account or routing
   numbers.
 
 Webhooks enqueue lightweight item events only. Operators should expect workers or manual sync to
 poll Plaid APIs after webhook receipt; duplicate and out-of-order webhooks are safe.
 
+### Checking balance sync results
+
+`POST /api/plaid/items/{itemId}/sync` populates `balanceOutcomes` when balance sync is requested and
+fund-account storage is available. Each outcome identifies a mapped Meridian account and the
+admission result. A successful HTTP response can include both `Recorded` and skipped accounts.
+`balanceSnapshotsRecorded` counts only new snapshots that were saved. Skipped observations leave
+existing snapshots intact. A balance-only sync leaves the transaction cursor intact and advances
+the Item's last sync time only when at least one balance was saved.
+
+| Status | Operator action |
+| --- | --- |
+| `NoObservation` | Check whether Plaid returned the selected account and whether the saved Item mapping is still correct. |
+| `DuplicateObservation` or `AmbiguousMapping` | Check for duplicate results or competing linked Plaid accounts targeting the same Meridian bank account, including across environments. |
+| `MissingCurrentBalance` or `MissingOrUnsupportedCurrency` | Check product coverage and use a bank statement when the feed cannot supply a usable balance. |
+| `CurrencyMismatch` or `UnsupportedAccountType` | Review the mapping and account product. Route non-deposit observations through their appropriate workflow. |
+| `AccountUnavailable` | Check that the mapped Meridian bank account is active and belongs to the expected entity. |
+| `UnrepresentableBalance` | Investigate the source amount before submitting alternate evidence. |
+
+This behavior is covered using synthetic Plaid HTTP responses. Live institution availability and
+entitlements remain unverified by these tests. [Plaid account balance schema](https://plaid.com/docs/api/accounts/#account-balance-schema)
+
+### Reviewing a bank balance against a statement
+
+- In the browser workstation, select one bank fund account in the operating scope, open
+  **Portfolio → Cash ladder**, and choose **Review bank balance**.
+- In the desktop workstation, open **Fund Operations → Banking**, select a bank account, and
+  choose **Review bank balance**.
+
+The review shows the retained amount, source, observation date, snapshot reference, and recording
+time. It also shows the selected statement's closing amount, currency, header date, batch, and
+revision when retained. A prior UTC date or a cached Plaid balance is stale. When the same date
+and currency can be established, Meridian subtracts the final statement closing balance from a
+validated, uncached production Plaid deposit balance. The provider observation can be intraday.
+Earlier running balances, legacy observations, manually entered snapshots, test-environment Plaid
+balances, and competing statements can leave the difference unavailable. The review is read-only
+and leaves reconciliation runs intact.
+
+### Recovering an incomplete transaction sync
+
+Check the Plaid item list for `transactionsSyncIncomplete` and the Plaid provider readiness
+diagnostic. An active read sets this flag before fetching. An interrupted attempt leaves it set
+until a transaction sync succeeds. A successful balance or identity read cannot clear it.
+If a Plaid account in the update has no Meridian binding, repair the mapping before retrying.
+
+Repeat the same item sync with transactions enabled. A fetch interrupted before the terminal page
+starts again at the previous committed cursor. An interruption after staging reuses the retained
+pages and bindings, even if the remote feed has since changed. Each account delivery is atomic and
+replayable. During recovery a completed account delivery may already appear in that account's
+bank lines while the item as a whole is incomplete. Only a successful commit publishes the next
+cursor. The submitted account bindings must still match when replaying. Polling before Plaid has
+transactions available leaves the item incomplete.
+
+For a transaction-only retry, use the existing authenticated operator session and selected item:
+
+```powershell
+$itemPath = [Uri]::EscapeDataString($itemId)
+$body = @{ itemId = $itemId; syncTransactions = $true; syncBalances = $false; syncInvestments = $false; syncIdentity = $false }
+Invoke-RestMethod "$meridianBaseUrl/api/plaid/items/$itemPath/sync" -Method Post -WebSession $operatorSession -ContentType "application/json" -Body ($body | ConvertTo-Json)
+```
+
+The booked-line count can be zero for a successful removal-only update. Inspect the item checkpoint
+and affected account lines to distinguish it from an interrupted update. Use one application writer
+for the local JSON fund-account store. Workers using PostgreSQL must share the same Plaid data root
+and file-lock semantics. Apply fund-account migration 011 before running the new sync against
+PostgreSQL; existing batches require no data conversion.
+
+Treat the Plaid data directory, fund-account storage and backups as financial records. The retained
+windows contain account identifiers, amounts, transaction descriptions and opaque cursors. Restore
+the file repository and fund-account store from a consistent backup. Replaying does not transfer
+funds, submit a payment or automatically adjust the ledger.
+
 ## Transfer Guardrails
 
 Plaid transfer creation remains blocked unless all of these are true:
 
 - `PlaidOptions.EnableTransfers` is true.
-- The environment is Sandbox or Development, or production has explicit live-transfer readiness
-  enabled.
+- The stored Plaid credential environment matches the configured Plaid environment. Every guard
+  uses the credential's environment, because that is where the request is sent. A mismatch, or an
+  unrecognised stored environment, refuses the transfer.
+- That environment is Sandbox or Development, or it is production with explicit live-transfer
+  readiness enabled.
+- The linked item was created in the same environment, is `Linked`, and owns the requested account.
+  The account is bound to the payment's entity.
+- Plaid identity sync has recorded the account holder's name. Meridian sends that name as
+  `user.legal_name`; it never sends the operator's name.
 - Meridian can verify an approved payment workflow for the requested entity, currency, and amount.
+- The payment has no earlier `Authorized`, `Created`, or `Uncertain` transfer record. `Rejected` and
+  `Blocked` attempts do not count.
 - Plaid transfer authorization returns approved before transfer creation.
+
+Each authorization carries the idempotency key `meridian-pay-{paymentId}`. Before calling
+`/transfer/create`, Meridian appends an `Authorized` record to `plaid/transfers.jsonl`. If
+`/transfer/create` throws, times out, or is cancelled, the payment is recorded as `Uncertain` and the
+route returns HTTP 502.
+
+Meridian never retries an `Uncertain` transfer. Reconcile the authorization against Plaid transfer
+events before taking any further action for that payment.
 
 Never enable live transfers from configuration alone. Production transfer readiness requires
 separate treasury, compliance, and operational sign-off before `EnableLiveTransfers` is allowed.
@@ -151,6 +249,37 @@ in terminal 2, then inspect the linked items and accounts:
 Invoke-RestMethod "$meridianBaseUrl/api/plaid/items" -WebSession $operatorSession
 Invoke-RestMethod "$meridianBaseUrl/api/plaid/accounts" -WebSession $operatorSession
 ```
+
+## Investment holdings
+
+Investment sync is **on by default**. Each item sync asks for it unless the request sets
+`syncInvestments` to `false`. Turn it off for a host with `Plaid:DisableInvestments=true` or
+`PLAID_DISABLE_INVESTMENTS=true`. The value must parse as a boolean (`true`, any case); any other
+value, such as `1` or `yes`, leaves investment sync on. When it
+is off, link tokens and institution search no longer request the investments product. A sync that
+still asks for investments gets the warning "Plaid investment sync is disabled by Meridian
+configuration."
+
+When it runs, a sync:
+
+1. calls Plaid `/investments/holdings/get`;
+2. calls `/investments/transactions/get` for the last 90 days (UTC), without paging;
+3. returns `investmentHoldingsRecorded` and `investmentTransactionsRecorded` in the sync result.
+
+**Despite their names, those fields count rows read in this call. Nothing is recorded.** Meridian
+keeps no holdings, prices or investment transactions from Plaid. It writes no ledger entry and no
+Security Master record, and no route or screen lists Plaid holdings. Meridian reads only these
+fields: Plaid security ID, ticker, name, quantity, institution value and currency (defaulting to
+USD). It does not read cost basis, price, CUSIP or ISIN. Each holding's `AsOf` is the time Meridian
+read it, not a price date.
+
+Use investment sync only to confirm that an item returns investment data. To value or reconcile
+investment positions, use a brokerage or custodian source:
+[Brokerage and Bank Account Sync](brokerage-account-sync.md) or statement import.
+
+Balances and transactions are written before the investment call. If the investment call then
+fails, the sync returns `502`, but the balance and transaction updates have already been kept.
+Check the item checkpoint before retrying.
 
 ## Expected results and recovery
 

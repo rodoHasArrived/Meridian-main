@@ -14,6 +14,16 @@
     <Copyright>Copyright 2024 Meridian Team</Copyright>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+
+    <!-- Generate minimal-API request delegates at compile time. Building ~1,600 endpoints at
+         runtime compiled every handler on each host's first request (~5.7 s per host, paid once
+         per production start and once per endpoint test host). Generated endpoints keep the same
+         routes, binding, accepts/produces/authorization metadata and OpenAPI document. Endpoints
+         whose request type is private to its endpoint class cannot be generated; the generator
+         reports RDG012 and falls back to runtime generation for them, which is the supported
+         behavior, so that diagnostic is not actionable here. -->
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+    <NoWarn>$(NoWarn);RDG012</NoWarn>
   </PropertyGroup>
 
   <!-- Web/ASP.NET Core dependencies for endpoint mapping -->
@@ -23,13 +33,14 @@
 
   <!-- Package dependencies -->
   <ItemGroup>
-    <PackageReference Include="Serilog" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
   </ItemGroup>
 
   <!-- Project references -->
   <ItemGroup>
+    <ProjectReference Include="../Meridian.Reporting.ReadModels/Meridian.Reporting.ReadModels.csproj" />
+    <ProjectReference Include="../Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
     <ProjectReference Include="..\Meridian.Application\Meridian.Application.csproj" />
     <ProjectReference Include="..\Meridian.Audit\Meridian.Audit.csproj" />
@@ -53,5 +64,7 @@
     <ProjectReference Include="..\Meridian.Storage\Meridian.Storage.csproj" />
     <ProjectReference Include="..\Meridian.ProviderSdk\Meridian.ProviderSdk.csproj" />
     <ProjectReference Include="..\Meridian.Strategies\Meridian.Strategies.csproj" />
+    <ProjectReference Include="..\Meridian.Workstation.Abstractions\Meridian.Workstation.Abstractions.csproj" />
   </ItemGroup>
+
 </Project>

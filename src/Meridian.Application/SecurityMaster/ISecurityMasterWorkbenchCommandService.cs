@@ -20,6 +20,34 @@ public interface ISecurityMasterWorkbenchCommandService
         UpdateSecurityFieldRequest request, CancellationToken ct = default);
 
     /// <summary>
+    /// Stages a historical identifier window (kind, value, provider, ValidFrom, ValidTo) with its
+    /// Evidence Vault reference and justification as a Draft revision. It follows the same
+    /// submit → approve → publish lifecycle as a field edit, always with an independent reviewer,
+    /// and publish applies it as a governed amendment that keeps the proposed ValidFrom. Bulk
+    /// imports cannot backdate identifiers; this is the governed path for windows before ingest.
+    /// </summary>
+    Task<SecurityMasterEditResultDto> ProposeHistoricalIdentifierWindowAsync(
+        ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stages an identifier change (a ticker rename or CUSIP change: old value closed at
+    /// <c>EffectiveAt</c>, new value opened there with the same primacy) as a Draft revision. It
+    /// follows the submit → approve → publish lifecycle with an independent reviewer, and publish
+    /// applies it as a governed amendment that keeps the <c>SecurityId</c>. Corporate actions that
+    /// announce a symbol change create these proposals; they are never applied automatically.
+    /// </summary>
+    Task<SecurityMasterEditResultDto> ProposeIdentifierChangeAsync(
+        ProposeSecurityIdentifierChangeRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stages a new security as a governed creation draft (Security Master review Priority 3). The terms
+    /// are validated as the create would validate them; the draft follows the submit → approve → publish
+    /// lifecycle, and publish creates the security.
+    /// </summary>
+    Task<SecurityMasterEditResultDto> ProposeSecurityCreationAsync(
+        ProposeSecurityCreationRequest request, CancellationToken ct = default);
+
+    /// <summary>
     /// Records an operator's resolution of a source conflict. The conflict-authority policy computes
     /// the default winner; if the operator's choice diverges, the deviation must be acknowledged and
     /// is retained as the audited artifact.

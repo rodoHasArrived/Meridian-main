@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
   DATA_WORKSTATION_SCREEN_ROUTES,
@@ -214,6 +215,14 @@ describe("workspace metadata", () => {
       ["data", "Available"],
       ["settings", "Setup"]
     ]);
+  });
+
+  it("names a sidebar destination that is a view of a shared route by its view", () => {
+    expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"), "?view=options&symbol=XYZ"))
+      .toBe("Options screening");
+    expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"), "?view=watchlist"))
+      .toBe("Market Data");
+    expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"))).toBe("Market Data");
   });
 
   it("resolves route breadcrumb labels from the centralized workstation route registry", () => {

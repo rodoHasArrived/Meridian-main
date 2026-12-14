@@ -7,7 +7,7 @@ using Meridian.Storage.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Application.Composition;
@@ -38,8 +38,8 @@ public sealed class MaintenanceFeatureRegistrationTests
             using var scheduler = new ScheduledArchiveMaintenanceService(
                 NullLogger<ScheduledArchiveMaintenanceService>.Instance,
                 manager,
-                Mock.Of<IFileMaintenanceService>(),
-                Mock.Of<ITierMigrationService>(),
+                Substitute.For<IFileMaintenanceService>(),
+                Substitute.For<ITierMigrationService>(),
                 new StorageOptions { RootPath = root });
             using var provider = new ServiceCollection()
                 .AddSingleton(scheduler)

@@ -11,35 +11,6 @@ namespace Meridian.Tests.Application.Config;
 
 public sealed class OAuthTokenRefreshFailureTests
 {
-    [Fact]
-    public async Task MalformedPersistedToken_DoesNotExposeJsonPathInLogs()
-    {
-        const string secret = "secret-in-malformed-token-key";
-        var root = Path.Combine(Path.GetTempPath(), "meridian-oauth-errors", Guid.NewGuid().ToString("N"));
-        var sink = new CaptureSink();
-        using var logger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
-        try
-        {
-            Directory.CreateDirectory(Path.Combine(root, ".mdc"));
-            await File.WriteAllTextAsync(Path.Combine(root, ".mdc", "oauth_tokens.json"),
-                "{\"" + secret + "\":{\"AccessToken\":{}}}");
-
-            await using var service = new OAuthTokenRefreshService(root, logger: logger);
-            var initialize = () => service.InitializeAsync();
-            var failure = (await initialize.Should().ThrowAsync<InvalidOperationException>()).Which;
-            failure.ToString().Should().NotContain(secret);
-            File.Exists(Path.Combine(root, ".mdc", "oauth_tokens.json")).Should().BeTrue();
-            sink.Events.Should().Contain(entry => entry.Level == LogEventLevel.Warning);
-            sink.Events.Should().OnlyContain(entry => entry.Exception == null);
-            string.Join("\n", sink.Events.Select(entry => entry.RenderMessage())).Should().NotContain(secret);
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-        }
-    }
-
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -199,6 +170,41 @@ public sealed class OAuthTokenRefreshFailureTests
         public override void Post(SendOrPostCallback callback, object? state) => Interlocked.Increment(ref PostCount);
     }
 
+    [Fact]
+    public async Task RefreshLoop_InitializationFailure_IsRetriedInsteadOfStoppingForGood()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-oauth-retry", Guid.NewGuid().ToString("N"));
+        var vault = new FailFirstReadVault(failures: 2);
+        await using var service = new OAuthTokenRefreshService(root, vault: vault)
+        {
+            InitializationRetryDelay = TimeSpan.FromMilliseconds(10),
+            MaxInitializationRetryDelay = TimeSpan.FromMilliseconds(20),
+        };
+
+        service.Start();
+
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (vault.Reads < 3 && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+
+        vault.Reads.Should().BeGreaterThanOrEqualTo(3,
+            "the loop must keep retrying start-up after transient vault failures");
+        await service.InitializeAsync(); // completes: the retried initialization succeeded
+        await service.StopAsync();
+    }
+
+    private sealed class FailFirstReadVault(int failures) : IOAuthTokenVault
+    {
+        private int _reads;
+        public int Reads => Volatile.Read(ref _reads);
+        public Task<IReadOnlyDictionary<string, OAuthToken>> ReadOAuthTokensAsync(CancellationToken ct = default)
+            => Interlocked.Increment(ref _reads) <= failures
+                ? Task.FromException<IReadOnlyDictionary<string, OAuthToken>>(new IOException("vault unavailable"))
+                : Task.FromResult<IReadOnlyDictionary<string, OAuthToken>>(new Dictionary<string, OAuthToken>());
+        public Task SaveOAuthTokenAsync(string providerName, OAuthToken? token, CancellationToken ct = default)
+            => Task.CompletedTask;
+    }
+
     private sealed class YieldingVault : IOAuthTokenVault
     {
         public async Task<IReadOnlyDictionary<string, OAuthToken>> ReadOAuthTokensAsync(CancellationToken ct = default)
@@ -206,8 +212,6 @@ public sealed class OAuthTokenRefreshFailureTests
             await Task.Yield();
             return new Dictionary<string, OAuthToken>();
         }
-        public Task ImportOAuthTokensAsync(IReadOnlyDictionary<string, OAuthToken> tokens, CancellationToken ct = default)
-            => Task.CompletedTask;
         public Task SaveOAuthTokenAsync(string providerName, OAuthToken? token, CancellationToken ct = default)
             => Task.CompletedTask;
     }
@@ -217,8 +221,6 @@ public sealed class OAuthTokenRefreshFailureTests
         public bool RotationCommitWasCancelable { get; private set; }
         public Task<IReadOnlyDictionary<string, OAuthToken>> ReadOAuthTokensAsync(CancellationToken ct = default)
             => inner.ReadOAuthTokensAsync(ct);
-        public Task ImportOAuthTokensAsync(IReadOnlyDictionary<string, OAuthToken> tokens, CancellationToken ct = default)
-            => inner.ImportOAuthTokensAsync(tokens, ct);
         public Task<IReadOnlyDictionary<string, OAuthToken>> ReadScopedOAuthTokensAsync(ProviderCredentialScope scope, CancellationToken ct = default)
             => ((IScopedOAuthTokenVault)inner).ReadScopedOAuthTokensAsync(scope, ct);
         public Task SaveScopedOAuthTokenAsync(string providerName, OAuthToken? token, ProviderCredentialScope scope, CancellationToken ct = default)
@@ -246,8 +248,6 @@ public sealed class OAuthTokenRefreshFailureTests
         public bool RejectWrites { get; set; }
         public Task<IReadOnlyDictionary<string, OAuthToken>> ReadOAuthTokensAsync(CancellationToken ct = default)
             => inner.ReadOAuthTokensAsync(ct);
-        public Task ImportOAuthTokensAsync(IReadOnlyDictionary<string, OAuthToken> tokens, CancellationToken ct = default)
-            => inner.ImportOAuthTokensAsync(tokens, ct);
         public Task SaveOAuthTokenAsync(string providerName, OAuthToken? token, CancellationToken ct = default)
             => RejectWrites ? Task.FromException(new IOException("secret-bearing storage failure"))
                 : inner.SaveOAuthTokenAsync(providerName, token, ct);

@@ -529,6 +529,11 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
               and function_schema.nspname = @schema
               and not trigger_row.tgisinternal
               and trigger_row.tgenabled in ('O', 'A')
+            -- OFFSET 0 keeps this subquery from being flattened into the outer join, so the
+            -- definition is deparsed only for rows already filtered to @schema. Flattened, the
+            -- planner deparses same-named objects in every schema first, and another schema's
+            -- concurrent DROP or lock then fails or blocks this probe.
+            offset 0
         ) existing
           on existing.trigger_name = required.trigger_name
          and existing.table_name = required.table_name
@@ -660,6 +665,8 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
             join pg_catalog.pg_namespace target_schema
               on target_schema.oid = target_table.relnamespace
             where target_schema.nspname = @schema
+            -- OFFSET 0: deparse only constraints already filtered to @schema (see triggers above).
+            offset 0
         ) existing
           on existing.table_name = required.table_name
          and existing.constraint_name = required.constraint_name

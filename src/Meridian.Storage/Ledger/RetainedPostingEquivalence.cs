@@ -27,6 +27,10 @@ namespace Meridian.Storage.Ledger;
 /// </summary>
 public static class RetainedPostingEquivalence
 {
+    /// <summary>Compares amounts at the precision retained in PostgreSQL journal lines.</summary>
+    public static bool AccountingAmountsMatch(decimal retained, decimal candidate)
+        => LedgerRetainedValueComparison.AmountsMatch(retained, candidate);
+
     /// <summary>Compares accounting instants at the PostgreSQL schema's retained precision.</summary>
     public static bool AccountingTimestampsMatch(DateTimeOffset retained, DateTimeOffset candidate)
         => LedgerRetainedValueComparison.TimestampsMatch(retained, candidate);
@@ -101,7 +105,9 @@ public static class RetainedPostingEquivalence
             // Name and Symbol compared ordinally. A line whose account differs only in casing
             // therefore lands in a different balance bucket, so the type's own equality is the
             // authority here rather than the trimmed case-insensitive helper used for free text.
-            if (retainedLine.Account != candidateLine.Account)
+            // Retained journals keep their keys: a pre-SecurityId ticker-keyed line is equivalent to its
+            // rebuilt SecurityId-keyed form (Security Master review F2).
+            if (!LedgerSecurityKeyMigration.IsRetainedEquivalent(candidateLine.Account, retainedLine.Account))
                 return Differs($"line {index} account", out difference);
 
             if (!AmountsMatch(retainedLine.Debit, candidateLine.Debit)
@@ -111,6 +117,10 @@ public static class RetainedPostingEquivalence
             }
             if (!string.Equals(retainedLine.Description, candidateLine.Description, StringComparison.Ordinal))
                 return Differs($"line {index} description", out difference);
+            if (!string.Equals(retainedLine.Memo, candidateLine.Memo, StringComparison.Ordinal))
+                return Differs($"line {index} memo", out difference);
+            if (!ChartReferencesMatch(retainedLine, candidateLine))
+                return Differs($"line {index} chart account", out difference);
             if (!DimensionsMatch(retainedLine.Dimensions, candidateLine.Dimensions))
                 return Differs($"line {index} dimensions", out difference);
             // Transaction currency, functional currency, both transaction-side amounts, and the
@@ -154,6 +164,8 @@ public static class RetainedPostingEquivalence
     {
         var retained = retainedEntry.Metadata.Normalize();
         var candidate = candidateEntry.Metadata.Normalize();
+        if (retained.PreparerAttestation != candidate.PreparerAttestation)
+            return "native preparer attestation";
         if (!TextMatches(retained.ActivityType, candidate.ActivityType))
             return "activity type";
         if (!TextMatches(retained.Symbol, candidate.Symbol))
@@ -207,6 +219,8 @@ public static class RetainedPostingEquivalence
     /// </summary>
     private static bool IsRebuildableTag(string key)
         => !key.StartsWith("lineDimensions.", StringComparison.OrdinalIgnoreCase)
+           // The append boundary adds this immutable decision receipt after command review.
+           && !string.Equals(key, "controls.eligibility", StringComparison.OrdinalIgnoreCase)
            && !string.Equals(key, "approvalState", StringComparison.OrdinalIgnoreCase)
            && !string.Equals(key, "approvalId", StringComparison.OrdinalIgnoreCase)
            && !string.Equals(
@@ -279,7 +293,7 @@ public static class RetainedPostingEquivalence
     /// member: two structurally identical dimension sets built from separate requests would
     /// otherwise compare unequal and report a conflict for an exact replay.
     /// </summary>
-    private static bool DimensionsMatch(LedgerLineDimensionSet? retained, LedgerLineDimensionSet? candidate)
+    internal static bool DimensionsMatch(LedgerLineDimensionSet? retained, LedgerLineDimensionSet? candidate)
     {
         if (retained is null || candidate is null)
             return retained is null && candidate is null;
@@ -292,6 +306,8 @@ public static class RetainedPostingEquivalence
             && TextMatches(retained.CapitalAccountId, candidate.CapitalAccountId)
             && retained.InstrumentId == candidate.InstrumentId
             && retained.PositionId == candidate.PositionId
+            && retained.IntercompanyAgreementId == candidate.IntercompanyAgreementId
+            && retained.IntercompanyAgreementVersion == candidate.IntercompanyAgreementVersion
             && TextMatches(retained.TaxLotId, candidate.TaxLotId)
             && TextMatches(retained.CostCenterId, candidate.CostCenterId)
             && TextMatches(retained.CounterpartyId, candidate.CounterpartyId)
@@ -302,6 +318,11 @@ public static class RetainedPostingEquivalence
             && TextMatches(retained.CustomerId, candidate.CustomerId)
             && TextMatches(retained.VendorId, candidate.VendorId)
             && TextMatches(retained.ProjectId, candidate.ProjectId)
+            && TextMatches(retained.AccountingArrangementId, candidate.AccountingArrangementId)
+            && TextMatches(retained.AccountingArrangementRevisionId, candidate.AccountingArrangementRevisionId)
+            && TextMatches(retained.ChartAccountNodeId, candidate.ChartAccountNodeId)
+            && TextMatches(retained.AccountBindingRevisionId, candidate.AccountBindingRevisionId)
+            && TextMatches(retained.IntercompanyTransactionId, candidate.IntercompanyTransactionId)
             && ExternalDimensionsMatch(retained.ExternalGlDimensions, candidate.ExternalGlDimensions);
     }
 

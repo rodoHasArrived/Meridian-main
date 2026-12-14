@@ -104,6 +104,8 @@ public sealed class StrategyRunDrillInTests
         summary.Should().NotBeNull();
         summary!.RunId.Should().Be("fills-run-1");
         summary.TotalFills.Should().Be(4);
+        summary.FillRowsRetained.Should().BeTrue();
+        summary.RetainedFillCount.Should().Be(4);
         summary.Fills.Should().HaveCount(4);
         summary.Fills.Should().BeInAscendingOrder(static f => f.FilledAt);
     }
@@ -147,6 +149,8 @@ public sealed class StrategyRunDrillInTests
         summary!.TotalFills.Should().Be(0);
         summary.Fills.Should().BeEmpty();
         summary.TotalCommissions.Should().Be(0m);
+        summary.FillRowsRetained.Should().BeTrue("a run that never filled has nothing to drop");
+        summary.RetainedFillCount.Should().Be(0);
     }
 
     // -----------------------------------------------------------------------

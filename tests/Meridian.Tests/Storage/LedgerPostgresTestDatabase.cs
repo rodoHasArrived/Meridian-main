@@ -33,18 +33,24 @@ internal sealed partial class LedgerPostgresTestDatabase : IAsyncDisposable
 
     public string CreateSchemaName(string prefix) => _server.CreateSchemaName(prefix);
 
+    /// <summary>Whether this database is a pre-migrated template clone rather than a fresh schema.</summary>
+    public bool ClonedFromTemplate => _server.ClonedFromTemplate;
+
     public PostgresAccountingConfigurationStore AccountingConfigurationStore { get; }
 
     public PostgresOperationsContinuityStore OperationsStore { get; }
 
     public static async Task<LedgerPostgresTestDatabase> CreateAsync(CancellationToken ct = default)
     {
-        var server = await PostgresTestServer.CreateAsync(ConnectionStringVariable, ct: ct)
+        // A template clone arrives with every ledger-family schema migrated; otherwise this
+        // falls back to a fresh per-test schema migrated below.
+        var server = await PostgresTestServer.CreateFromTemplateAsync(
+                ConnectionStringVariable, LedgerTestTemplate.Template, ct: ct)
             .ConfigureAwait(false);
         var options = new LedgerJournalStoreOptions
         {
             ConnectionString = server.ConnectionString,
-            SchemaName = server.CreateSchemaName("ledger")
+            SchemaName = server.ClonedFromTemplate ? LedgerTestTemplate.LedgerSchema : server.CreateSchemaName("ledger")
         };
 
         var database = new LedgerPostgresTestDatabase(server, options);

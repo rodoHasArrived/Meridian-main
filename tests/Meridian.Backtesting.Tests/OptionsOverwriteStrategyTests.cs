@@ -491,6 +491,19 @@ public sealed class OptionsOverwriteStrategyTests
             metrics.MaxDrawdownPct.Should().BeApproximately(0.0, 1e-6);
         }
 
+        [Fact]
+        public void Calculate_NegativeFinalEquity_RetainsDrawdownWithAnnualizedRiskUnavailable()
+        {
+            var date = new DateOnly(2024, 1, 2);
+            var metrics = OptionsOverwriteMetricsCalculator.Calculate([], [(date, 100m, 100m),
+                (date.AddDays(1), -20m, 100m)], 0.04);
+
+            metrics.HasAnnualizedRisk.Should().BeFalse();
+            metrics.MaxDrawdown.Should().Be(120m);
+            metrics.MaxDrawdownPct.Should().BeApproximately(1.2, 1e-10);
+            metrics.EquityCurve[^1].StrategyEquity.Should().Be(-20m);
+        }
+
         // ---- helper ----
         private static List<(DateOnly, decimal, decimal)> BuildEquityCurve(
             decimal startEquity, int days, double dailyReturnRate)

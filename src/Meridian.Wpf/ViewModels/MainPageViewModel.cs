@@ -131,6 +131,10 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
         ToggleSecondaryWorkflowSummariesCommand = new RelayCommand(ToggleSecondaryWorkflowSummaries, () => HasSecondaryWorkflowSummaries);
 
         _navigationService.Navigated += OnNavigated;
+        if (_navigationService is Meridian.Wpf.Services.NavigationService pageAvailabilitySource)
+        {
+            pageAvailabilitySource.PageAvailabilityChanged += OnPageAvailabilityChanged;
+        }
         _fixtureModeDetector.ModeChanged += OnFixtureModeChanged;
         _fundContextService.ActiveFundProfileChanged += OnActiveFundProfileChanged;
         _settingsConfigurationService.DesktopShellPreferencesChanged += OnDesktopShellPreferencesChanged;
@@ -537,7 +541,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
         get => _commandPalette.Query;
         set
         {
-            if (_commandPalette.SetQuery(value, CurrentWorkspace, _navigationService.GetRegisteredPages()))
+            if (_commandPalette.SetQuery(value, CurrentWorkspace, AvailablePalettePages()))
             {
                 RaiseCommandPalettePropertiesChanged();
             }
@@ -728,6 +732,10 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
 
         CancelAndDisposeOperatingContextSelection(selectionCts);
         _navigationService.Navigated -= OnNavigated;
+        if (_navigationService is Meridian.Wpf.Services.NavigationService pageAvailabilitySource)
+        {
+            pageAvailabilitySource.PageAvailabilityChanged -= OnPageAvailabilityChanged;
+        }
         _fixtureModeDetector.ModeChanged -= OnFixtureModeChanged;
         _fundContextService.ActiveFundProfileChanged -= OnActiveFundProfileChanged;
         _settingsConfigurationService.DesktopShellPreferencesChanged -= OnDesktopShellPreferencesChanged;
@@ -764,7 +772,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     private bool IsCurrentWorkspace(string workspaceId)
         => string.Equals(_currentWorkspace, workspaceId, StringComparison.OrdinalIgnoreCase);
 
-    private void OnNavigated(object? sender, NavigationEventArgs e)
+    internal void OnNavigated(object? sender, NavigationEventArgs e)
     {
         _suppressNavigation = true;
         try
@@ -809,6 +817,14 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
             RequestShellRefresh();
         });
     }
+
+    private void OnPageAvailabilityChanged(object? sender, EventArgs e)
+        => DispatchToUi(() =>
+        {
+            RefreshShellNavigation();
+            RefreshCommandPalettePages();
+            RefreshRecentPages();
+        });
 
     private void OnDesktopShellPreferencesChanged(object? sender, DesktopShellPreferences preferences)
     {
@@ -981,9 +997,12 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
             : targetPageTag);
     }
 
+    private IEnumerable<string> AvailablePalettePages()
+        => _navigationService.GetRegisteredPages().Where(_navigationService.IsPageAvailable);
+
     private void ShowCommandPalette()
     {
-        _commandPalette.Show(CurrentWorkspace, _navigationService.GetRegisteredPages());
+        _commandPalette.Show(CurrentWorkspace, AvailablePalettePages());
         RaiseCommandPalettePropertiesChanged();
     }
 
@@ -1037,10 +1056,27 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
         SyncNavigationState();
     }
 
+    /// <summary>Test seam for the content the shell refresh reloads; defaults to the navigation frame.</summary>
+    internal Func<object?>? ActivePageContentAccessor { get; set; }
+
+    /// <summary>Supplied by the shell view: the content of visible split panes other than the active one.</summary>
+    internal Func<IEnumerable<object?>>? OtherVisiblePaneContentsAccessor { get; set; }
+
     private void RefreshCurrentPage()
     {
         UpdateShellRefreshStamp();
-        NavigateToWithWorkspaceScope(CurrentPageTag);
+        var content = ActivePageContentAccessor is { } accessor
+            ? accessor()
+            : _wpfNavigationService?.GetActivePageContent(CurrentPageTag);
+        if (!PageRefreshResolver.TryRefreshInPlace(content))
+        {
+            // No reload command: rebuild the page, as before. This adds a Back entry.
+            NavigateToWithWorkspaceScope(CurrentPageTag);
+        }
+
+        // Inactive split panes reload in place when they can; they are never re-navigated.
+        PageRefreshResolver.RefreshAllInPlace(OtherVisiblePaneContentsAccessor?.Invoke());
+
         RequestShellRefresh();
     }
 
@@ -1137,7 +1173,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     private void RefreshShellNavigation()
     {
         var workspacePages = ShellNavigationCatalog.GetPagesForWorkspace(_currentWorkspace)
-            .Where(page => _navigationService.IsPageRegistered(page.PageTag))
+            .Where(page => _navigationService.IsPageAvailable(page.PageTag))
             .ToArray();
 
         ReplaceCollection(
@@ -1164,7 +1200,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
         ReplaceCollection(
             _navigationSection.RelatedWorkflowNavItems,
             ShellNavigationCatalog.GetRelatedPages(CurrentPageTag)
-                .Where(page => _navigationService.IsPageRegistered(page.PageTag))
+                .Where(page => _navigationService.IsPageAvailable(page.PageTag))
                 .Where(page => !string.Equals(page.PageTag, CurrentPageTag, StringComparison.OrdinalIgnoreCase))
                 .Select(page => ToNavigationItem(page, includeVisibilityLabel: true))
                 .ToArray());
@@ -1176,7 +1212,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
 
     private void RefreshCommandPalettePages()
     {
-        _commandPalette.Refresh(CurrentWorkspace, _navigationService.GetRegisteredPages());
+        _commandPalette.Refresh(CurrentWorkspace, AvailablePalettePages());
         RaiseCommandPalettePropertiesChanged();
     }
 
@@ -1184,7 +1220,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     {
         var recent = _navigationService.GetBreadcrumbs()
             .Select(entry => entry.PageTag)
-            .Where(pageTag => !string.IsNullOrWhiteSpace(pageTag))
+            .Where(pageTag => !string.IsNullOrWhiteSpace(pageTag) && _navigationService.IsPageAvailable(pageTag))
             .Where(pageTag => string.Equals(InferWorkspaceFromPage(pageTag), CurrentWorkspace, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(pageTag => !string.Equals(pageTag, CurrentPageTag, StringComparison.OrdinalIgnoreCase))
@@ -1779,7 +1815,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
         var hasOperatingContext = _operatingContextService?.CurrentContext is not null || _fundContextService.CurrentFundProfile is not null;
         var blocker = hasOperatingContext
             ? new WorkflowBlockerSummary("fallback", "Fallback summary", "Shared workflow guidance is using deterministic fallback text.", WorkspaceTone.Info, false)
-            : new WorkflowBlockerSummary("choose-context", "No operating context selected", "Choose a context to unlock workflow guidance.", WorkspaceTone.Warning, true);
+            : new WorkflowBlockerSummary("choose-context", Meridian.Wpf.Copy.WorkspaceCopyCatalog.Scope.NoneSelected, "Choose a context to unlock workflow guidance.", WorkspaceTone.Warning, true);
 
         return ShellNavigationCatalog.Workspaces
             .Select(workspace => new WorkspaceWorkflowSummary(
@@ -1831,7 +1867,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
             WorkspaceTitle = CurrentPageTitle,
             WorkspaceSubtitle = CurrentPageSubtitle,
             PrimaryScopeLabel = "Operating Context",
-            AsOfValue = _shellLastUpdatedAt.ToLocalTime().ToString("MMM dd yyyy HH:mm"),
+            AsOfValue = FormatHelpers.FormatDisplayTimestamp(_shellLastUpdatedAt),
             ReviewStateLabel = "Layout",
             ReviewStateValue = CurrentModeName,
             ReviewStateTone = SelectedWindowMode == BoundedWindowMode.WorkbenchPreset
@@ -1903,7 +1939,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
     {
         var scopeValue = ActiveFundVisibility == Visibility.Visible
             ? $"{ActiveFundName} · {ActiveFundSubtitle}"
-            : "No operating context selected";
+            : Meridian.Wpf.Copy.WorkspaceCopyCatalog.Scope.NoneSelected;
 
         return new WorkspaceShellContext
         {
@@ -1969,7 +2005,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
             return $"Updated {(int)Math.Max(1, Math.Floor(age.TotalMinutes))}m ago";
         }
 
-        return $"Updated {updatedAt.ToLocalTime():MMM dd HH:mm}";
+        return $"Updated {FormatHelpers.FormatDisplayTimestamp(updatedAt)}";
     }
 
     private static OperatorWorkItemDto? GetPrimaryOperatorWorkItem(OperatorInboxDto? inbox)

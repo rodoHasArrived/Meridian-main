@@ -1,0 +1,194 @@
+// Read models for the strategy intervention preview (Trading) and the research comparison (Strategy).
+
+/** "observed" holds rows, "observed-empty" is a measured zero, "unavailable" is unknown and never zero. */
+export type StrategyInterventionReadState = "observed" | "observed-empty" | "unavailable";
+
+export interface StrategyInterventionOrder {
+  orderId: string;
+  symbol: string;
+  side: string;
+  type: string;
+  quantity: number;
+  filledQuantity: number;
+  remainingQuantity: number;
+  limitPrice: number | null;
+  stopPrice: number | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface StrategyInterventionEffect {
+  code: string;
+  applies: "will" | "will-not" | "blocks";
+  text: string;
+}
+
+export interface StrategyInterventionPreview {
+  strategyId: string;
+  action: "pause" | "stop";
+  observedAt: string;
+  status: string;
+  runId: string | null;
+  runMode: "Paper" | "Live" | "Backtest" | null;
+  commandAccepted: boolean;
+  commandRefusal: string | null;
+  workingOrders: {
+    state: StrategyInterventionReadState;
+    count: number | null;
+    partiallyFilledCount: number | null;
+    withheldCount: number | null;
+    otherRunCount: number | null;
+    orders: StrategyInterventionOrder[];
+    detail: string;
+  };
+  positions: {
+    state: StrategyInterventionReadState;
+    count: number | null;
+    rowsWithheld: boolean;
+    positions: Array<{ symbol: string; quantity: number }>;
+    detail: string;
+  };
+  authorization: {
+    state: "not-applicable" | "unavailable" | "Active" | "Blocked" | "Expired" | "Revoked";
+    detail: string;
+  };
+  effects: StrategyInterventionEffect[];
+  warnings: string[];
+  /** The run's orders held for risk approval. Absent from a service that predates the reading. */
+  approvalQueue?: StrategyInterventionApprovalQueue | null;
+}
+
+export interface StrategyInterventionHeldOrder {
+  clientOrderId: string | null;
+  symbol: string;
+  side: string;
+  type: string;
+  quantity: number;
+  limitPrice: number | null;
+  /** PendingApproval, Approved or BeingSent. */
+  status: string;
+  reason: string;
+  parkedAt: string;
+}
+
+/** Orders the risk gate holds for the current run. They are not in the order book. */
+export interface StrategyInterventionApprovalQueue {
+  state: StrategyInterventionReadState;
+  count: number | null;
+  awaitingDecisionCount: number | null;
+  approvedNotSentCount: number | null;
+  /** Orders whose approved release is in progress; they can no longer be withdrawn. */
+  beingSentCount: number | null;
+  withheldCount: number | null;
+  otherRunCount: number | null;
+  orders: StrategyInterventionHeldOrder[];
+  detail: string;
+}
+
+export type StrategyRunResearchComparisonStatus =
+  | "compared"
+  | "not-a-deployed-run"
+  | "no-research-run"
+  | "observed-result-unavailable"
+  | "research-result-unavailable";
+
+export type StrategyRunBehaviourUnit = "per-day" | "fraction-of-capital-per-day" | "currency" | "bps" | "fraction";
+
+export type StrategyRunBehaviourReading =
+  | "within-range"
+  | "above-range"
+  | "below-range"
+  | "small-sample"
+  | "not-judged"
+  | "unavailable";
+
+export interface StrategyRunBehaviourWindow {
+  from: string;
+  to: string;
+  weekdays: number;
+  initialCapital: number;
+  fillCount: number | null;
+  tradedNotional: number | null;
+}
+
+export interface StrategyRunBehaviourMeasure {
+  code: string;
+  label: string;
+  unit: StrategyRunBehaviourUnit;
+  research: number | null;
+  observed: number | null;
+  /** Observed divided by research. */
+  ratio: number | null;
+  /** Lowest observed value read as within range, in the measure's unit. */
+  lowerBound: number | null;
+  /** Highest observed value read as within range, in the measure's unit. */
+  upperBound: number | null;
+  reading: StrategyRunBehaviourReading;
+  detail: string;
+}
+
+export interface StrategyRunResearchComparison {
+  runId: string;
+  runMode: string;
+  researchRunId: string | null;
+  status: StrategyRunResearchComparisonStatus;
+  summary: string;
+  observed: StrategyRunBehaviourWindow | null;
+  research: StrategyRunBehaviourWindow | null;
+  observedStrategyArtifactId: string | null;
+  researchStrategyArtifactId: string | null;
+  sameStrategyVersion: boolean | null;
+  measures: StrategyRunBehaviourMeasure[];
+  notes: string[];
+  method: string;
+}
+
+export type StrategyRevisionEvidenceStanding =
+  | "same-version"
+  | "same-inputs-resaved"
+  | "to-produce-again"
+  | "held-by-both"
+  | "held-by-target-only"
+  | "not-held"
+  | "unavailable";
+
+export interface StrategyRevisionEvidenceItem {
+  runId: string;
+  promotionId: string | null;
+  recordedAt: string;
+  detail: string;
+  /** Present state of a live authorization; null for every other kind. */
+  state: string | null;
+}
+
+export interface StrategyRevisionEvidenceLine {
+  kind: string;
+  label: string;
+  standing: StrategyRevisionEvidenceStanding;
+  /** Null when the source could not be read. Unknown is never shown as zero. */
+  baseCount: number | null;
+  targetCount: number | null;
+  base: StrategyRevisionEvidenceItem[];
+  target: StrategyRevisionEvidenceItem[];
+  detail: string;
+}
+
+export interface StrategyRevisionAssessment {
+  runId: string;
+  status: "compared" | "unversioned" | "no-comparison";
+  baseArtifactId: string | null;
+  baseLabel: string;
+  targetArtifactId: string | null;
+  targetLabel: string;
+  isIdentical: boolean;
+  approvalReusable: boolean;
+  summary: string;
+  changedInputs: string[];
+  evidence: StrategyRevisionEvidenceLine[];
+  unattributedRunCount: number | null;
+  otherVersionRunCount: number | null;
+  /** Approvals that could not be assigned to a version in the caller's scope; null when the history was not read. */
+  unassignedApprovalCount: number | null;
+  notes: string[];
+  authorityStatement: string;
+}

@@ -1,7 +1,9 @@
 <Page x:Class="Meridian.Wpf.Views.SettingsPage"
+        FontFamily="{DynamicResource MeridianBodyFontFamily}"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:controls="clr-namespace:Meridian.Wpf.Controls"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       mc:Ignorable="d"
       d:DesignHeight="900" d:DesignWidth="1200"
@@ -38,6 +40,8 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+
+                <controls:ConfigurationChangeBanner />
 
                 <Border Style="{StaticResource CardStyle}"
                         Margin="0,0,0,16"
@@ -123,9 +127,23 @@
                                                                    Margin="0,3,0,0" />
                                                         <TextBlock Text="{Binding CapabilityKey}"
                                                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                                                   FontFamily="Cascadia Code, Consolas, monospace"
+                                                                   FontFamily="{DynamicResource MeridianDataFontFamily}"
                                                                    FontSize="11"
                                                                    Margin="0,5,0,0" />
+                                                        <TextBlock Text="{Binding EnforcementGap}"
+                                                                   Visibility="{Binding HasEnforcementGap, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                                                   TextWrapping="Wrap"
+                                                                   FontSize="11"
+                                                                   Margin="0,5,0,0"
+                                                                   AutomationProperties.AutomationId="SettingsCapabilityEnforcementGap" />
+                                                        <TextBlock Text="{Binding SetupDependency}"
+                                                                   Visibility="{Binding HasSetupDependency, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                   Foreground="{StaticResource ConsoleTextMutedBrush}"
+                                                                   TextWrapping="Wrap"
+                                                                   FontSize="11"
+                                                                   Margin="0,3,0,0"
+                                                                   AutomationProperties.AutomationId="SettingsCapabilitySetupDependency" />
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="1"
                                                                 Orientation="Horizontal"
@@ -147,6 +165,14 @@
                                 </ItemsControl>
                             </StackPanel>
                         </Border>
+                    </TabItem>
+                    <TabItem Header="Effective Configuration"
+                             AutomationProperties.AutomationId="SettingsEffectiveConfigurationTab">
+                        <controls:EffectiveConfigurationPanel />
+                    </TabItem>
+                    <TabItem Header="Backtest Costs"
+                             AutomationProperties.AutomationId="SettingsBacktestCostsTab">
+                        <controls:CostAndFillPresetsPanel />
                     </TabItem>
                     <TabItem Header="Operations Control"
                              AutomationProperties.AutomationId="SettingsOperationsControlTab">
@@ -371,7 +397,7 @@
                                                                            Margin="8,1,0,0" />
                                                             </StackPanel>
                                                             <TextBlock Text="{Binding ProfileId}"
-                                                                       FontFamily="Cascadia Code, Consolas, monospace"
+                                                                       FontFamily="{DynamicResource MeridianDataFontFamily}"
                                                                        FontSize="11"
                                                                        Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                                        TextWrapping="Wrap" />
@@ -523,7 +549,7 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding}"
-                                                           FontFamily="Cascadia Code, Consolas, monospace"
+                                                           FontFamily="{DynamicResource MeridianDataFontFamily}"
                                                            FontSize="11"
                                                            Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                            TextWrapping="Wrap"
@@ -841,7 +867,7 @@
                                 CornerRadius="12"
                                 Padding="12">
                             <TextBlock x:Name="StoragePreviewText"
-                                       FontFamily="Cascadia Code, Consolas, monospace"
+                                       FontFamily="{DynamicResource MeridianDataFontFamily}"
                                        FontSize="12"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                        Text="{Binding StoragePreviewText}"
@@ -855,58 +881,6 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Configuration Profiles -->
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                            <TextBlock Text="{StaticResource IconSave}"
-                                       FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                       FontSize="20"
-                                       Foreground="{StaticResource InfoColorBrush}"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Text="Configuration Profiles"
-                                       Style="{StaticResource CardHeaderStyle}"
-                                       Margin="8,0,0,0" />
-                        </StackPanel>
-
-                        <TextBlock Text="Switch between pre-configured settings for different workflows."
-                                   Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,12" />
-
-                        <ItemsControl x:Name="ProfilesList" ItemsSource="{Binding Profiles}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Columns="3" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Margin="0,0,8,8"
-                                            Command="{Binding DataContext.SelectProfileCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                            CommandParameter="{Binding Id}"
-                                            Tag="{Binding Id}"
-                                            HorizontalContentAlignment="Stretch">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                                <Setter Property="Padding" Value="12,10" />
-                                                <Setter Property="HorizontalAlignment" Value="Stretch" />
-                                            </Style>
-                                        </Button.Style>
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Name}"
-                                                       FontWeight="SemiBold" FontSize="13" />
-                                            <TextBlock Text="{Binding Description}"
-                                                       TextWrapping="Wrap" FontSize="11"
-                                                       Foreground="{StaticResource ConsoleTextMutedBrush}" />
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
-
                 <!-- Appearance -->
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
                     <StackPanel>
@@ -914,14 +888,10 @@
 
                         <StackPanel Margin="0,0,0,12">
                             <TextBlock Text="App Theme" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
-                            <ComboBox x:Name="ThemeCombo"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      SelectedIndex="{Binding ThemeIndex, Mode=TwoWay}"
-                                      SelectionChanged="ThemeCombo_SelectionChanged">
-                                <ComboBoxItem Content="Use system setting" Tag="Default" IsSelected="True" />
-                                <ComboBoxItem Content="Light" Tag="Light" />
-                                <ComboBoxItem Content="Dark" Tag="Dark" />
-                            </ComboBox>
+                            <!-- The desktop ships one light palette, so no theme choice is offered. -->
+                            <TextBlock Text="Light. The desktop workstation has one theme."
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                       TextWrapping="Wrap" />
                         </StackPanel>
 
                         <StackPanel Margin="0,0,0,12">
@@ -972,7 +942,7 @@
                         </StackPanel>
 
                         <CheckBox x:Name="NotificationsEnabledToggle"
-                                  Content="Enable Windows Notifications"
+                                  Content="Show pop-up notifications"
                                   IsChecked="{Binding IsNotificationsEnabled, Mode=TwoWay}"
                                   Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                   Margin="0,0,0,16" />
@@ -984,15 +954,15 @@
                                        Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                        Margin="0,0,0,8" />
 
-                            <CheckBox x:Name="NotifyConnectionCheck" Content="Connection status changes" IsChecked="True"
+                            <CheckBox x:Name="NotifyConnectionCheck" Content="Connection status changes" IsChecked="{Binding NotifyConnectionStatus, Mode=TwoWay}"
                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,0,4" />
-                            <CheckBox x:Name="NotifyErrorCheck" Content="Errors and warnings" IsChecked="True"
+                            <CheckBox x:Name="NotifyErrorCheck" Content="Errors and warnings" IsChecked="{Binding NotifyErrors, Mode=TwoWay}"
                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,0,4" />
-                            <CheckBox x:Name="NotifyBackfillCheck" Content="Backfill completion" IsChecked="True"
+                            <CheckBox x:Name="NotifyBackfillCheck" Content="Backfill completion" IsChecked="{Binding NotifyBackfillComplete, Mode=TwoWay}"
                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,0,4" />
-                            <CheckBox x:Name="NotifyDataGapsCheck" Content="Data gaps detected" IsChecked="True"
+                            <CheckBox x:Name="NotifyDataGapsCheck" Content="Data gaps detected" IsChecked="{Binding NotifyDataGaps, Mode=TwoWay}"
                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,0,4" />
-                            <CheckBox x:Name="NotifyStorageCheck" Content="Storage warnings (low space)" IsChecked="True"
+                            <CheckBox x:Name="NotifyStorageCheck" Content="Storage warnings (low space)" IsChecked="{Binding NotifyStorageWarnings, Mode=TwoWay}"
                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,0,12" />
 
                             <StackPanel Margin="0,0,0,12">
@@ -1005,9 +975,39 @@
                             </StackPanel>
                         </StackPanel>
 
+                        <StackPanel x:Name="QuietHoursPanel" Margin="0,0,0,12"
+                                    Opacity="{Binding NotificationsPanelOpacity}">
+                            <CheckBox x:Name="QuietHoursEnabledCheck"
+                                      Content="Hold pop-ups during quiet hours"
+                                      IsChecked="{Binding IsQuietHoursEnabled, Mode=TwoWay}"
+                                      Foreground="{StaticResource ConsoleTextPrimaryBrush}"
+                                      Margin="0,0,0,8" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <TextBlock Text="From" Style="{StaticResource FormLabelStyle}"
+                                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox x:Name="QuietHoursStartBox" Width="64"
+                                         AutomationProperties.Name="Quiet hours start, 24-hour HH:mm"
+                                         Text="{Binding QuietHoursStart, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+                                <TextBlock Text="to" Style="{StaticResource FormLabelStyle}"
+                                           VerticalAlignment="Center" Margin="8,0,8,0" />
+                                <TextBox x:Name="QuietHoursEndBox" Width="64"
+                                         AutomationProperties.Name="Quiet hours end, 24-hour HH:mm"
+                                         Text="{Binding QuietHoursEnd, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding QuietHoursZoneText}"
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding QuietHoursError}"
+                                       Foreground="{StaticResource ErrorColorBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+
                         <Button Content="Send Test Notification"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Command="{Binding SendTestNotificationCommand}" />
+                        <TextBlock Text="{Binding TestNotificationStatus}"
+                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                   TextWrapping="Wrap" Margin="0,8,0,0" />
                     </StackPanel>
                 </Border>
 
@@ -1045,7 +1045,8 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Stored Credentials -->
+                <!-- Stored Credentials: status comes from the credential vault card above; testing,
+                     rotation and removal live on the Credential Management page. -->
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
@@ -1059,92 +1060,16 @@
                                        Margin="8,0,0,0" />
                         </StackPanel>
 
-                        <!-- Info Banner -->
-                        <Border Background="{StaticResource InfoColorBrush}"
-                                Opacity="0.15"
-                                CornerRadius="6"
-                                Padding="12"
-                                Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="Windows Credential Manager"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource InfoColorBrush}" />
-                                <TextBlock Text="All API keys and credentials are securely stored in Windows Credential Manager, not in config files."
-                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
-
-                        <TextBlock Text="Stored credentials for this application:"
-                                   Style="{StaticResource FormLabelStyle}"
-                                   Margin="0,0,0,8" />
-
-                        <ListView x:Name="StoredCredentialsList"
-                                  ItemsSource="{Binding StoredCredentials}"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  MaxHeight="300">
-                            <ListView.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Background="{StaticResource ConsoleBackgroundMediumBrush}"
-                                            CornerRadius="8"
-                                            Padding="12"
-                                            Margin="0,4">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-
-                                            <Ellipse Grid.Column="0" Width="12" Height="12"
-                                                     VerticalAlignment="Center"
-                                                     Fill="{Binding TestStatusColor}" />
-
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0">
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                                                <TextBlock Text="{Binding Status}"
-                                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                                           FontSize="12" />
-                                            </StackPanel>
-
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                                <Button Content="Test"
-                                                        Style="{StaticResource SecondaryButtonStyle}"
-                                                        Command="{Binding DataContext.TestCredentialCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                        CommandParameter="{Binding Resource}"
-                                                        Margin="0,0,8,0" />
-                                                <Button Style="{StaticResource GhostButtonStyle}"
-                                                        Command="{Binding DataContext.RemoveCredentialCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                        CommandParameter="{Binding Name}">
-                                                    <TextBlock Text="{StaticResource IconDelete}"
-                                                               FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                                               FontSize="14" />
-                                                </Button>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-
-                        <TextBlock x:Name="NoCredentialsText"
-                                   Text="No credentials stored."
-                                   Visibility="{Binding NoCredentialsVisibility}"
+                        <TextBlock Text="The Credential Vault list shows each provider's stored-credential state and its last real test result. Test, rotate, or remove credentials on the Credential Management page."
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                   Margin="0,8,0,0" />
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,12" />
 
-                        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                            <Button Content="Test All Credentials"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    Command="{Binding TestAllCredentialsCommand}"
-                                    Margin="0,0,8,0" />
-                            <Button Content="Clear All Credentials"
-                                    Style="{StaticResource GhostButtonStyle}"
-                                    Command="{Binding ClearAllCredentialsCommand}" />
-                        </StackPanel>
+                        <Button Content="Manage Credentials"
+                                HorizontalAlignment="Left"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ManageCredentialsCommand}"
+                                AutomationProperties.Name="Open Credential Management" />
                     </StackPanel>
                 </Border>
 
@@ -1157,7 +1082,7 @@
                             <TextBlock Text="Configuration File Path" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
                             <TextBlock x:Name="ConfigPathText"
                                        Text="{Binding ConfigPath}"
-                                       FontFamily="Cascadia Code, Consolas, monospace"
+                                       FontFamily="{DynamicResource MeridianDataFontFamily}"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
@@ -1299,31 +1224,31 @@
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Ctrl+F"
-                                           FontFamily="Cascadia Code, Consolas" FontWeight="SemiBold"
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" FontWeight="SemiBold"
                                            Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,4" />
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="Search symbols"
                                            Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="12,4,0,4" />
 
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Ctrl+R"
-                                           FontFamily="Cascadia Code, Consolas" FontWeight="SemiBold"
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" FontWeight="SemiBold"
                                            Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,4" />
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="Run backfill"
                                            Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="12,4,0,4" />
 
                                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Ctrl+S"
-                                           FontFamily="Cascadia Code, Consolas" FontWeight="SemiBold"
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" FontWeight="SemiBold"
                                            Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,4" />
                                 <TextBlock Grid.Row="2" Grid.Column="1" Text="Start collector"
                                            Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="12,4,0,4" />
 
                                 <TextBlock Grid.Row="3" Grid.Column="0" Text="F5"
-                                           FontFamily="Cascadia Code, Consolas" FontWeight="SemiBold"
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" FontWeight="SemiBold"
                                            Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,4" />
                                 <TextBlock Grid.Row="3" Grid.Column="1" Text="Refresh status"
                                            Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="12,4,0,4" />
 
                                 <TextBlock Grid.Row="4" Grid.Column="0" Text="Ctrl+,"
-                                           FontFamily="Cascadia Code, Consolas" FontWeight="SemiBold"
+                                           FontFamily="{DynamicResource MeridianDataFontFamily}" FontWeight="SemiBold"
                                            Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,4" />
                                 <TextBlock Grid.Row="4" Grid.Column="1" Text="Open settings"
                                            Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="12,4,0,4" />
@@ -1408,7 +1333,7 @@
                                            Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
                             </StackPanel>
 
-                            <TextBlock Grid.Row="4" Grid.Column="0" Text="Last Sync"
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="Last Data Received"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,4" />
                             <TextBlock x:Name="LastSyncText" Grid.Row="4" Grid.Column="1" Text="{Binding LastSyncText}"
                                        FontWeight="SemiBold"
@@ -1513,7 +1438,7 @@
                                                     Padding="6,2"
                                                     HorizontalAlignment="Left">
                                                 <TextBlock Text="{Binding KeyGesture}"
-                                                           FontFamily="Consolas, Courier New, monospace"
+                                                           FontFamily="{DynamicResource MeridianDataFontFamily}"
                                                            FontSize="12"
                                                            FontWeight="SemiBold"
                                                            Foreground="{StaticResource InfoColorBrush}" />

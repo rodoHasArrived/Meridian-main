@@ -30,7 +30,7 @@ export async function loadScreenshotScenarioModule(dashboardDir) {
  */
 export function createScreenshotApiResolver(module, fixtureRoutes, { scenarioId, strict = false } = {}) {
   const scenario = module.getScenario(scenarioId ?? "accounting.normal");
-  const runtime = module.createScenarioRuntime(scenario, { strict });
+  const runtime = module.createScenarioRuntime(scenario, { strict, explicitOnly: false });
   return {
     scenario,
     resolve(url, method = "GET") {
@@ -38,12 +38,21 @@ export function createScreenshotApiResolver(module, fixtureRoutes, { scenarioId,
       const hasScenarioOverride = scenario.responses.some((route) =>
         new URL(route.path, "http://meridian.local").pathname === pathname
       );
-      if (scenarioId || hasScenarioOverride) {
+      // Precedence: the scenario's own routes, then the screenshot fixture for this exact path,
+      // then (for a selected scenario) its generic dev-fixture fallback. Consulting the generic
+      // fallback first made every route outside the scenario render the bare dev fixtures instead
+      // of the screenshot fixtures its readiness texts are written against, so a scenario capture
+      // of such a route (e.g. Journal Entries) could never become ready.
+      if (hasScenarioOverride) {
         const response = module.resolveScenarioResponse(scenario, url, method);
         if (response) return response;
       }
-      if (method.toUpperCase() === "GET" && Object.hasOwn(fixtureRoutes, pathname)) {
+      if (!hasScenarioOverride && method.toUpperCase() === "GET" && Object.hasOwn(fixtureRoutes, pathname)) {
         return { status: 200, body: fixtureRoutes[pathname] };
+      }
+      if (scenarioId) {
+        const response = module.resolveScenarioResponse(scenario, url, method);
+        if (response) return response;
       }
       // This also resolves explicitly registered shared supporting fixtures.
       // Strict runtimes retain unexpected requests even when the UI catches them.
@@ -59,8 +68,15 @@ export function createScreenshotApiResolver(module, fixtureRoutes, { scenarioId,
 /** Add the URL selector and readiness contract for the requested scenario. */
 export function scenarioCapture(capture, scenario, module) {
   const url = new URL(capture.path, "http://meridian.local");
+  const preview = new URL(scenario.previewPath, "http://meridian.local");
+  const isPreviewRoute = url.pathname === preview.pathname;
+  if (isPreviewRoute) {
+    for (const [key, value] of preview.searchParams) url.searchParams.set(key, value);
+  }
   url.searchParams.set("scenario", scenario.id);
-  const sharedResponse = module.resolveScenarioResponse(scenario, "/api/workstation/accounting");
+  // Authentication can precede the workspace request in an accounting scenario.
+  const sharedResponse = scenario.responses.find((route) => route.path === "/api/workstation/accounting")?.response
+    ?? scenario.responses[0]?.response;
   const payload = sharedResponse?.body;
   const fallbackTexts = sharedResponse?.status >= 400
     ? [payload?.detail ?? payload?.title]
@@ -69,9 +85,8 @@ export function scenarioCapture(capture, scenario, module) {
       : ["Reconciliation run", "Reconciliation break queue", payload?.breakQueue?.[0]?.strategyName, payload?.breakQueue?.[0]?.reason];
   // Scenario readiness describes its preview route. Other routes (for example the
   // Approval Inbox) have their own headings, payload rows and selector checks.
-  const isPreviewRoute = url.pathname === new URL(scenario.previewPath, "http://meridian.local").pathname;
   const populated = sharedResponse?.status < 400 && !scenario.id.endsWith(".empty");
-  const captureTexts = isPreviewRoute && !populated ? [] : capture.waitForTexts ?? [];
+  const captureTexts = isPreviewRoute && (!populated || scenario.replaceCaptureTexts) ? [] : capture.waitForTexts ?? [];
   const previewTexts = scenario.waitForTexts ?? fallbackTexts.filter(Boolean);
   return {
     ...capture,

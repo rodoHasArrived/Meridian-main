@@ -1,8 +1,15 @@
 using Meridian.Contracts.Workstation;
+using Meridian.Core.ReferenceData;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.Ui.Shared.Services;
+
+/// <summary>
+/// Who a retained margin snapshot belongs to: the fund account its statement was imported for
+/// (null when the evidence predates that record) and the snapshot's provider and external account.
+/// </summary>
+public sealed record MarginEvidenceOwner(string? FundAccountId, string ProviderId, string AccountId);
 
 /// <summary>
 /// Builds the multi-account margin operator view from retained connector evidence. Provider
@@ -14,7 +21,17 @@ public sealed class MarginControlCenterReadService(
 {
     private static readonly TimeSpan MaximumCertificationAge = TimeSpan.FromHours(72);
 
-    public async Task<MarginControlCenterDto> GetAsync(CancellationToken ct = default)
+    /// <param name="isAccountVisible">
+    /// Restricts the view to retained account snapshots the caller may see. It receives the fund
+    /// account the evidence was imported for (null for evidence retained before that was
+    /// recorded) with the snapshot's provider and external account id. Endpoints scope by the
+    /// importing fund account, not by account id alone, because an external account id is only
+    /// unique within its provider. <c>null</c> shows every retained account and is for trusted
+    /// in-process callers only.
+    /// </param>
+    public async Task<MarginControlCenterDto> GetAsync(
+        Func<MarginEvidenceOwner, bool>? isAccountVisible = null,
+        CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
         var artifacts = await evidenceReader.ListAsync(ct).ConfigureAwait(false);
@@ -22,6 +39,11 @@ public sealed class MarginControlCenterReadService(
         var latestAccounts = artifacts
             .SelectMany(envelope => (envelope.Artifact.AccountSnapshots ?? [])
                 .Select(snapshot => new AccountEvidence(envelope, snapshot)))
+            .Where(item => isAccountVisible is null
+                || isAccountVisible(new MarginEvidenceOwner(
+                    item.Envelope.Artifact.FundAccountId,
+                    item.Snapshot.ProviderId,
+                    item.Snapshot.AccountId)))
             .GroupBy(static item => $"{item.Snapshot.ProviderId}\u001f{item.Snapshot.AccountId}", StringComparer.OrdinalIgnoreCase)
             .Select(static group => group.OrderByDescending(item => item.Envelope.Artifact.RetainedAtUtc).First())
             .OrderBy(static item => item.Snapshot.ProviderId, StringComparer.OrdinalIgnoreCase)
@@ -29,18 +51,21 @@ public sealed class MarginControlCenterReadService(
             .ToArray();
 
         var accounts = latestAccounts.Select(item => BuildAccount(item, now, certifications)).ToArray();
-        var primes = accounts
-            .GroupBy(static account => account.ProviderId, StringComparer.OrdinalIgnoreCase)
-            .Select(static group => new MarginControlPrimeSummaryDto(
-                ProviderId: group.Key,
-                AccountCount: group.Count(),
-                TotalEquity: group.Sum(static account => account.Equity),
-                ProviderMaintenanceMargin: SumNullable(group.Select(static account => account.ProviderMaintenanceMargin)),
-                ProviderExcessLiquidity: SumNullable(group.Select(static account => account.ProviderExcessLiquidity)),
-                CriticalAccountCount: group.Count(static account => account.RiskLevel == "Critical")))
-            .OrderBy(static prime => prime.ProviderId, StringComparer.OrdinalIgnoreCase)
+        var providerGroups = accounts.ToLookup(static account => account.ProviderId, StringComparer.OrdinalIgnoreCase);
+        var primes = providerGroups
+            .SelectMany(provider => provider
+                .GroupBy(static account => CurrencyCodeCatalog.TryNormalizeRecognized(account.Currency, out var currency) ? currency : null)
+                .OrderBy(static group => group.Key, StringComparer.Ordinal)
+                .Select(group => new MarginControlPrimeSummaryDto(
+                    ProviderId: provider.Key,
+                    AccountCount: group.Count(),
+                    TotalEquity: group.Key is null ? null : group.Sum(static account => account.Equity),
+                    ProviderMaintenanceMargin: group.Key is null ? null : SumComplete(group.Select(static account => account.ProviderMaintenanceMargin)),
+                    ProviderExcessLiquidity: group.Key is null ? null : SumComplete(group.Select(static account => account.ProviderExcessLiquidity)),
+                    CriticalAccountCount: group.Count(static account => account.RiskLevel == "Critical"),
+                    Currency: group.Key)))
             .ToArray();
-        var alerts = accounts.SelectMany(BuildAlerts)
+        var alerts = accounts.SelectMany(account => BuildAlerts(account).Concat(MarginBorrowFinancing.BuildAlerts(account)))
             .OrderBy(static alert => AlertRank(alert.Severity))
             .ThenBy(static alert => alert.ProviderId, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static alert => alert.AccountId, StringComparer.OrdinalIgnoreCase)
@@ -51,7 +76,7 @@ public sealed class MarginControlCenterReadService(
             Accounts: accounts,
             PrimeSummaries: primes,
             Alerts: alerts,
-            ProviderCount: primes.Length,
+            ProviderCount: providerGroups.Count,
             AccountCount: accounts.Length,
             ProvisionalAccountCount: accounts.Count(static account => account.SnapshotPhase == "IntradayProvisional"),
             EndOfDayCertificationCandidateCount: accounts.Count(static account => account.CertificationState == "AwaitingOperatorCertification"),
@@ -66,6 +91,7 @@ public sealed class MarginControlCenterReadService(
     public async Task<MarginCertificationResultDto> CertifyAsync(
         MarginCertificationRequestDto request,
         string actor,
+        Func<MarginEvidenceOwner, bool>? isAccountVisible = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -76,7 +102,7 @@ public sealed class MarginControlCenterReadService(
         if (string.IsNullOrWhiteSpace(request.Note))
             throw new InvalidDataException("A certification note is required.");
 
-        var center = await GetAsync(ct).ConfigureAwait(false);
+        var center = await GetAsync(isAccountVisible, ct).ConfigureAwait(false);
         var account = center.Accounts.FirstOrDefault(item =>
             string.Equals(item.ProviderId, request.ProviderId, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(item.AccountId, request.AccountId, StringComparison.OrdinalIgnoreCase));
@@ -151,14 +177,22 @@ public sealed class MarginControlCenterReadService(
             : endOfDay
                 ? "AwaitingOperatorCertification"
                 : "ProvisionalIntraday";
+        var borrowFinancing = MarginBorrowFinancing.Build(snapshot, records, borrowPositions);
         var riskLevel = ResolveRiskLevel(snapshot, activityComplete, evidenceStale);
+        // A due recall needs attention but is not a provider margin deficit, so it raises a Normal
+        // account to Warning and leaves Critical (which blocks certification) to the provider's own figures.
+        if (riskLevel == "Normal" && borrowFinancing?.RecallsAndUnavailable.Any(static recall => recall.Urgency == "Due") == true)
+            riskLevel = "Warning";
 
         var positionContributions = records
             .GroupBy(static record => record.Symbol, StringComparer.OrdinalIgnoreCase)
             .Select(group => BuildPositionContribution(
                 group.Key,
                 group.Sum(static record => record.Quantity),
-                group.Sum(static record => record.CashAmount),
+                // A row without a reported value is valued at quantity x price, as the shadow
+                // requirement does; a row with neither stays zero and the stress model treats it as unvalued.
+                group.Sum(static record => record.CashAmount != 0m ? record.CashAmount : record.Quantity * record.Price),
+                ResolvePositionCurrency(group),
                 snapshot.MarginRegime,
                 borrowPositions.FirstOrDefault(position => string.Equals(position.Symbol, group.Key, StringComparison.OrdinalIgnoreCase)),
                 taxLots.Count(lot => string.Equals(lot.Symbol, group.Key, StringComparison.OrdinalIgnoreCase)),
@@ -200,7 +234,8 @@ public sealed class MarginControlCenterReadService(
             EvidencePath: item.Envelope.RelativePath,
             CertifiedBy: certification?.CertifiedBy,
             CertifiedAtUtc: certification?.CertifiedAtUtc,
-            CertificationNote: certification?.Note);
+            CertificationNote: certification?.Note,
+            BorrowFinancing: borrowFinancing);
     }
 
     private static ShadowRequirement BuildShadow(
@@ -246,6 +281,7 @@ public sealed class MarginControlCenterReadService(
         string symbol,
         decimal quantity,
         decimal marketValue,
+        string? currency,
         BrokerageMarginRegime regime,
         BrokerageBorrowPositionSnapshotDto? borrow,
         int taxLotCount,
@@ -270,7 +306,24 @@ public sealed class MarginControlCenterReadService(
             TaxLotCount: taxLotCount,
             OptionLifecycleEventCount: optionCount,
             SecurityId: null,
-            SecurityMasterSource: "ProviderStatementSymbolUnresolved");
+            SecurityMasterSource: "ProviderStatementSymbolUnresolved",
+            Currency: currency);
+    }
+
+    private static string? ResolvePositionCurrency(IEnumerable<StatementCanonicalRecord> records)
+    {
+        var currencies = records
+            .Select(static record => record.Currency?.Trim().ToUpperInvariant())
+            .Where(static currency => !string.IsNullOrEmpty(currency))
+            .Distinct(StringComparer.Ordinal)
+            .Take(2)
+            .ToArray();
+        return currencies.Length switch
+        {
+            0 => null,
+            1 => currencies[0],
+            _ => MarginPositionCurrencies.Mixed
+        };
     }
 
     private static string ResolveRiskLevel(
@@ -278,7 +331,7 @@ public sealed class MarginControlCenterReadService(
         bool? activityComplete,
         bool evidenceStale)
     {
-        if (snapshot.AccountBlocked || snapshot.TradingBlocked || snapshot.ExcessLiquidity < 0m)
+        if (snapshot.AccountBlocked || snapshot.TradingBlocked == true || snapshot.ExcessLiquidity < 0m)
             return "Critical";
         if (evidenceStale || activityComplete == false || snapshot.TransfersBlocked ||
             snapshot.ExcessLiquidity is { } excess && snapshot.Equity > 0m && excess <= snapshot.Equity * 0.10m)
@@ -329,10 +382,17 @@ public sealed class MarginControlCenterReadService(
         }
     }
 
-    private static decimal? SumNullable(IEnumerable<decimal?> values)
+    private static decimal? SumComplete(IEnumerable<decimal?> values)
     {
-        var materialized = values.Where(static value => value.HasValue).Select(static value => value!.Value).ToArray();
-        return materialized.Length == 0 ? null : materialized.Sum();
+        decimal total = 0;
+        foreach (var value in values)
+        {
+            if (!value.HasValue)
+                return null;
+            total += value.Value;
+        }
+
+        return total;
     }
 
     private static int AlertRank(string severity) => severity switch

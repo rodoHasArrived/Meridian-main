@@ -32,6 +32,8 @@ The six capability columns mean implementations of the shared streaming, histori
 | [Alpaca](#alpaca) | `alpaca` | partial | Yes | Yes | Yes | Yes | Yes | Yes |
 | [AlphaVantage](#alphavantage) | `alphavantage` | partial | No | Yes | Yes | No | Yes | No |
 | [Core](#core) | n/a | complete | No | No | No | No | No | No |
+| [Declarative](#declarative) | n/a | experimental | No | No | No | No | No | No |
+| [Ecb](#ecb) | n/a | partial | No | No | No | No | No | No |
 | [Edgar](#edgar) | `edgar` | partial | No | No | Yes | No | No | No |
 | [Failover](#failover) | n/a | complete | No | No | No | No | No | No |
 | [Finnhub](#finnhub) | `finnhub` | partial | No | Yes | Yes | No | Yes | No |
@@ -39,6 +41,8 @@ The six capability columns mean implementations of the shared streaming, histori
 | [InteractiveBrokers](#interactivebrokers) | `ibkr` | partial | Yes | Yes | No | No | No | Yes |
 | [NYSE](#nyse) | `nyse` | partial | Yes | No | No | No | No | No |
 | [NasdaqDataLink](#nasdaqdatalink) | `nasdaq` | partial | No | Yes | Yes | No | Yes | No |
+| [NasdaqTrader](#nasdaqtrader) | n/a | partial | No | No | No | No | No | No |
+| [NewYorkFed](#newyorkfed) | n/a | partial | No | No | No | No | No | No |
 | [OpenFigi](#openfigi) | `openfigi` | partial | No | No | No | No | No | No |
 | [Plaid](#plaid) | `plaid` | partial | No | No | No | No | No | No |
 | [Polygon](#polygon) | `polygon` | partial | Yes | Yes | Yes | Yes | No | No |
@@ -68,9 +72,12 @@ The six capability columns mean implementations of the shared streaming, histori
 
 - The historical default is 200 requests/minute; actual quotas and IEX/SIP or indicative/OPRA access depend on the configured plan.
 - Unit and fixture evidence does not establish live execution acceptance; brokerage use remains subject to shared execution governance.
+- Paper-environment REST evidence exists for brokerage orders, recovery, portfolio synchronization, symbol search, option contract discovery and the activity statement, and market-data REST evidence for option chain snapshots and quotes. The trade-update stream, market-data streaming and the live environment remain live-untested.
+- Option chain snapshots and quotes depend on the underlying's latest trade; when the market-data API has none for the underlying, no chain or quote is produced.
+- The order manager classifies every Alpaca route, paper included, as live routing; a paper order needs the same brokerage configuration, run id and readiness approval as a live one.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
-**Degradation / fail-closed behavior:** Missing credentials prevent credential-gated backfill/search activation. Asset-stream routing fails closed when the requested feed has no usable entitlement; diagnostics preserve the selected feed and entitlement. REST and trade-update errors remain observable. Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty action collections; empty results must not be treated as verified absence of actions. Cancellation propagates. Streaming readiness waits for authentication and full subscription acknowledgments; rejected or timed-out subscription changes invalidate readiness, while transient control errors remain retryable. Automatic correction/cancel channels are limited to requested trades; permanent request errors stop retries. Final subscription-reference removal sends an explicit upstream unsubscribe.
+**Degradation / fail-closed behavior:** Missing credentials prevent credential-gated backfill/search activation. Asset-stream routing fails closed when the requested feed has no usable entitlement; diagnostics preserve the selected feed and entitlement. REST and trade-update errors remain observable. Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty action collections; empty results must not be treated as verified absence of actions. Corporate-action ingest reads the fetch outcome instead, which reports missing credentials or a failed first page as unavailable and a failed later page, repeated page token or page-limit overrun as incomplete. Malformed populations and partial HTTP responses are refused; ingest records noncomplete outcomes as errors and withholds their observations. The adapter remains review-only. Cancellation propagates. Option contract discovery and chain snapshots return nothing rather than a partial chain when a page fails or paging does not terminate. Asset search and contract discovery follow the selected credential record's Trading API host, then ALPACA_TRADING_ENVIRONMENT; with neither, a paper key ID goes to paper and anything else stays on the live host. Streaming readiness waits for authentication and full subscription acknowledgments; rejected or timed-out subscription changes invalidate readiness, while transient control errors remain retryable. Automatic correction/cancel channels are limited to requested trades; permanent request errors stop retries. Final subscription-reference removal sends an explicit upstream unsubscribe.
 
 **Implementation types:**
 
@@ -96,7 +103,11 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [AlpacaSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/AlpacaSymbolSearchProviderTests.cs`)
 - Test: [AlpacaCorporateActionProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaCorporateActionProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/AlpacaCorporateActionProviderTests.cs`)
 - Test: [AlpacaBrokerageGatewayTests](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaBrokerageGatewayTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/AlpacaBrokerageGatewayTests.cs`)
-- Source: [AlpacaOptionsChainProvider](../../../src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaOptionsChainProvider.cs) (`src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaOptionsChainProvider.cs`)
+- Test: [AlpacaOptionsChainProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaOptionsChainProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/AlpacaOptionsChainProviderTests.cs`)
+- Test: [AlpacaPaperSandboxTests](../../../tests/Meridian.Tests/Integration/AlpacaPaperSandboxTests.cs) (`tests/Meridian.Tests/Integration/AlpacaPaperSandboxTests.cs`)
+- Test: [AlpacaPaperSandboxReferenceDataTests](../../../tests/Meridian.Tests/Integration/AlpacaPaperSandboxReferenceDataTests.cs) (`tests/Meridian.Tests/Integration/AlpacaPaperSandboxReferenceDataTests.cs`)
+- Test: [AlpacaPaperSandboxOrderLifecycleTests](../../../tests/Meridian.Tests/Integration/AlpacaPaperSandboxOrderLifecycleTests.cs) (`tests/Meridian.Tests/Integration/AlpacaPaperSandboxOrderLifecycleTests.cs`)
+- Test: [AlpacaOptionsMarketDataSandboxTests](../../../tests/Meridian.Tests/Integration/AlpacaOptionsMarketDataSandboxTests.cs) (`tests/Meridian.Tests/Integration/AlpacaOptionsMarketDataSandboxTests.cs`)
 
 ## AlphaVantage
 
@@ -116,7 +127,7 @@ The six capability columns mean implementations of the shared streaming, histori
 - Provider Note/Information payloads can represent quota exhaustion even when HTTP succeeds.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
-**Degradation / fail-closed behavior:** Absent credentials or absent opt-in skip historical/search construction. Missing direct-call credentials fail; quota responses become RateLimitException. Corporate-action fetches distinguish rate limits from empty/failure results and propagate cancellation. Missing credentials and non-rate-limit fetch failures can return empty action collections; an empty collection is not verified absence of actions.
+**Degradation / fail-closed behavior:** Absent credentials or absent opt-in skip historical/search construction. Missing direct-call credentials fail; historical quota responses become RateLimitException. Corporate-action FetchWithOutcomeAsync distinguishes complete supported adjusted-daily coverage from missing credentials, HTTP or provider refusals, quota exhaustion, malformed responses or records, and internal timeouts. Its legacy FetchAsync collection preserves typed rate-limit exceptions but cannot establish coverage. Caller cancellation propagates, and observations remain review-only.
 
 **Implementation types:**
 
@@ -171,6 +182,73 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [CompositeProviderStaleDataTests](../../../tests/Meridian.Tests/Infrastructure/Providers/CompositeProviderStaleDataTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/CompositeProviderStaleDataTests.cs`)
 - Test: [ProviderRateLimitTrackerTests](../../../tests/Meridian.Tests/Infrastructure/Providers/ProviderRateLimitTrackerTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/ProviderRateLimitTrackerTests.cs`)
 - Test: [ProviderCapabilityDescriptorCatalogTests](../../../tests/Meridian.Tests/Providers/ProviderCapabilityDescriptorCatalogTests.cs) (`tests/Meridian.Tests/Providers/ProviderCapabilityDescriptorCatalogTests.cs`)
+
+## Declarative
+
+**Owner:** Data Confidence and Validation
+
+**Next action:** Persist acquisition evidence and definition revisions, then converge with ProviderIntegrationManifest templates before adding capabilities beyond daily bars.
+
+**Aliases:** None.
+
+**Credentials:** Each configured instance names a secret reference resolved at activation (default MERIDIAN_CONNECTOR_SECRET__<REFERENCE>); definitions never contain credentials.
+
+**Optional SDK:** None; definitions are data executed by the shared HTTP provider base.
+
+**Risks and external dependencies:**
+
+- Each instance's financial meaning is only as accurate as its declared price basis, currency and timestamp semantics.
+- Schema version 1 covers daily historical bars over REST/JSON only; acquisition evidence is held in memory, not persisted.
+- Vendor terms, entitlements and quotas must be checked by the operator for each configured instance.
+
+**Degradation / fail-closed behavior:** Rows with missing, non-numeric, inconsistent, foreign-instrument or foreign-currency values are rejected with reason codes rather than coerced; a non-empty response with no admissible row fails so composite routing tries another provider. Requests are host-confined, never follow redirects and are bounded by timeout, size, page, budget and concurrency limits.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [ProviderFactory](../../../src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs) (`src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.cs`)
+- [DeclarativeConnectorRuntime](../../../src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs) (`src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeConnectorRuntime.cs`)
+
+**Targeted evidence:**
+
+- Test: [DeclarativeHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeHistoricalDataProviderTests.cs`)
+- Test: [DeclarativeConnectorRegistrationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorRegistrationTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorRegistrationTests.cs`)
+- Test: [DeclarativeConnectorDocumentTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorDocumentTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeConnectorDocumentTests.cs`)
+
+## Ecb
+
+**Owner:** Data Confidence and Validation
+
+**Next action:** Retain raw publisher responses as evidence and decide which approved rate set treasury conversion uses.
+
+**Aliases:** None.
+
+**Credentials:** None; the publisher's public reference-rate service needs no account or key.
+
+**Optional SDK:** None; implemented using the repository HTTP client and shared .NET contracts.
+
+**Risks and external dependencies:**
+
+- Reference fixings are set once per TARGET business day and are not tradable or accounting rates until an operator approves them.
+- Exercised against synthetic responses only; the publisher's format can change without notice.
+
+**Degradation / fail-closed behavior:** A response with a wrong series, a duplicate date or a malformed value is rejected whole. A date the publisher did not fix is absent and never carried forward. A failed read surfaces as a conflict and records nothing.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [ReferenceRateServiceRegistration](../../../src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs) (`src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs`)
+
+**Targeted evidence:**
+
+- Test: [PublicReferenceRateSourceTests](../../../tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs`)
+- Source: [EcbReferenceFxSource](../../../src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs) (`src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs`)
 
 ## Edgar
 
@@ -257,7 +335,7 @@ The six capability columns mean implementations of the shared streaming, histori
 - Dividend/split and historical endpoints may have entitlement and coverage restrictions independent of symbol discovery.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
-**Degradation / fail-closed behavior:** Credential-gated construction skips missing keys; direct history calls reject missing keys. Rate limits are surfaced by the shared HTTP boundary; unavailable or malformed provider data does not become fabricated bars. Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty action collections; empty results must not be treated as verified absence of actions. Cancellation propagates.
+**Degradation / fail-closed behavior:** Credential-gated construction skips missing keys; direct history calls reject missing keys. Rate limits are surfaced by the shared HTTP boundary; unavailable or malformed provider data does not become fabricated bars. Corporate-action FetchWithOutcomeAsync separates complete, failed and partial dividend/split endpoint coverage, retaining usable observations alongside failure evidence when one endpoint fails. Missing credentials, authorization or quota refusals, invalid responses or records, and internal timeouts cannot imply absence of actions. The legacy collection cannot establish coverage. Caller cancellation propagates, and observations remain review-only.
 
 **Implementation types:**
 
@@ -280,7 +358,7 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Owner:** Data Confidence and Validation
 
-**Next action:** Retain configured-series evidence including observation gaps and revision interpretation before operational use.
+**Next action:** Validate Batch N fixtures, live vintage response semantics, owned connector revision enforcement, native desktop research, discovery qualification and complete generated outputs before operational use.
 
 **Aliases:** `fred-symbols`
 
@@ -292,6 +370,9 @@ The six capability columns mean implementations of the shared streaming, histori
 
 - Local historical/search pacing is 120 requests/minute.
 - Economic series are not exchange-traded price bars; release timing, revisions and missing observations require downstream interpretation.
+- Batch N introduces native-level vintage research and immutable scoped receipts bound to an owned runtime credential generation. Legacy synthetic bars are not point-in-time evidence; vintage dates are not publication timestamps or contractual fixing authority.
+- Incomplete economic admissions disqualify existing universe and signal scans. Composed research artifacts remain ineligible for paper or live activation.
+- Historical metadata changes and unsupported transformations are refused. Live conformance and regression execution for the Batch N candidate remain outstanding.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
 **Degradation / fail-closed behavior:** Absent opt-in or credentials prevents factory activation; direct history calls reject missing keys. HTTP 429 is a structured rate limit; invalid JSON fails rather than becoming usable data. Search returns economic series IDs.
@@ -310,6 +391,9 @@ The six capability columns mean implementations of the shared streaming, histori
 
 - Test: [FredHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/FredHistoricalDataProviderTests.cs`)
 - Test: [FredSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/FredSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/FredSymbolSearchProviderTests.cs`)
+- Test: [FredEconomicDatasetTests](../../../tests/Meridian.Tests/Infrastructure/Providers/FredEconomicDatasetTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/FredEconomicDatasetTests.cs`)
+- Test: [FredEconomicDatasetStoreTests](../../../tests/Meridian.Tests/Storage/FredEconomicDatasetStoreTests.cs) (`tests/Meridian.Tests/Storage/FredEconomicDatasetStoreTests.cs`)
+- Test: [ComposedStrategyEconomicInputsTests](../../../tests/Meridian.Backtesting.Tests/ComposedStrategyEconomicInputsTests.cs) (`tests/Meridian.Backtesting.Tests/ComposedStrategyEconomicInputsTests.cs`)
 
 ## InteractiveBrokers
 
@@ -409,7 +493,7 @@ The six capability columns mean implementations of the shared streaming, histori
 - The default WIKI dataset is legacy; exact DATABASE/DATASET identity, freshness and licensing must be validated for the selected database.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
-**Degradation / fail-closed behavior:** Limited history can be constructed without a key; search is skipped without credentials. Search preserves exact dataset codes to avoid ticker ambiguity. Dataset dividend/split extraction does not imply coverage beyond the selected dataset. Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty action collections; empty results must not be treated as verified absence of actions. Cancellation propagates.
+**Degradation / fail-closed behavior:** Limited history can be constructed without a key; search is skipped without credentials. Search preserves exact dataset codes to avoid ticker ambiguity. Dataset dividend/split extraction does not imply coverage beyond the selected dataset. Corporate-action FetchWithOutcomeAsync distinguishes complete supported dataset coverage from HTTP refusals, malformed datasets or rows, missing action columns, and internal timeouts. The optional-key policy is unchanged; neither a failed fetch nor the legacy collection establishes absence of actions. Caller cancellation propagates, and observations remain review-only.
 
 **Implementation types:**
 
@@ -427,6 +511,71 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [NasdaqDataLinkHistoricalDataProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkHistoricalDataProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkHistoricalDataProviderTests.cs`)
 - Test: [NasdaqDataLinkSymbolSearchProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkSymbolSearchProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkSymbolSearchProviderTests.cs`)
 - Test: [NasdaqDataLinkCorporateActionProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkCorporateActionProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqDataLinkCorporateActionProviderTests.cs`)
+
+## NasdaqTrader
+
+**Owner:** Data Confidence and Validation
+
+**Next action:** Review classifier accuracy against each directory refresh and add a scheduled ingest once preferred coverage is confirmed.
+
+**Aliases:** None.
+
+**Credentials:** No credentials; the public symbol-directory files are downloaded over HTTPS.
+
+**Optional SDK:** None; implemented using the repository HTTP client and shared .NET contracts.
+
+**Risks and external dependencies:**
+
+- Instrument kind is classified from the directory security name; results are proposals for Security Master review, not prospectus terms.
+- The directories are reference data only; preferred-share quotes and trades still require an equity market-data provider.
+
+**Degradation / fail-closed behavior:** A non-success response or a file without its File Creation Time trailer fails the run before any write, so a truncated listing universe is never ingested. Already-mastered securities are skipped and per-row failures are reported without stopping the run.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [SecurityMasterCommands](../../../src/Meridian.Application/Commands/SecurityMasterCommands.cs) (`src/Meridian.Application/Commands/SecurityMasterCommands.cs`)
+
+**Targeted evidence:**
+
+- Test: [NasdaqTraderSecurityMasterIngestProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/NasdaqTraderSecurityMasterIngestProviderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/NasdaqTraderSecurityMasterIngestProviderTests.cs`)
+- Test: [NasdaqTraderIngestCreateValidationTests](../../../tests/Meridian.Tests/SecurityMaster/NasdaqTraderIngestCreateValidationTests.cs) (`tests/Meridian.Tests/SecurityMaster/NasdaqTraderIngestCreateValidationTests.cs`)
+- Source: [NasdaqTraderSecurityMasterIngestProvider](../../../src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs) (`src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs`)
+
+## NewYorkFed
+
+**Owner:** Data Confidence and Validation
+
+**Next action:** Retain raw publisher responses as evidence and surface resets whose fixing is still unrecorded.
+
+**Aliases:** None.
+
+**Credentials:** None; the publisher's public reference-rate service needs no account or key.
+
+**Optional SDK:** None; implemented using the repository HTTP client and shared .NET contracts.
+
+**Risks and external dependencies:**
+
+- Rates are published the business day after the day they apply to; implements the typed rate observation contract only, not market-data capability contracts.
+- Exercised against synthetic responses only; the publisher's format can change without notice.
+
+**Degradation / fail-closed behavior:** A response with a wrong series, a duplicate date or a malformed value is rejected whole. A date the publisher did not fix is absent and never carried forward. A failed read surfaces as a conflict and records nothing.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [ReferenceRateServiceRegistration](../../../src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs) (`src/Meridian.Ui.Shared/Services/ReferenceRateServiceRegistration.cs`)
+
+**Targeted evidence:**
+
+- Test: [PublicReferenceRateSourceTests](../../../tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/PublicReferenceRateSourceTests.cs`)
+- Source: [NewYorkFedReferenceRateProvider](../../../src/Meridian.Infrastructure/Adapters/NewYorkFed/NewYorkFedReferenceRateProvider.cs) (`src/Meridian.Infrastructure/Adapters/NewYorkFed/NewYorkFedReferenceRateProvider.cs`)
 
 ## OpenFigi
 
@@ -709,7 +858,7 @@ The six capability columns mean implementations of the shared streaming, histori
 - Adjusted-EOD dividend/split coverage and endpoint availability are vendor-dependent.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
-**Degradation / fail-closed behavior:** Missing tokens skip credential-gated construction and direct history calls reject missing tokens. Search skips malformed or inactive rows, filters client-side, and preserves shared error/rate-limit handling. Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty action collections; empty results must not be treated as verified absence of actions. Cancellation propagates.
+**Degradation / fail-closed behavior:** Missing tokens skip credential-gated construction and direct history calls reject missing tokens. Search skips malformed or inactive rows, filters client-side, and preserves shared error/rate-limit handling. Corporate-action FetchWithOutcomeAsync distinguishes complete supported adjusted-EOD coverage from missing credentials, HTTP refusals, malformed responses or records, and internal timeouts. Partial results retain usable observations and explicit failure evidence; the legacy collection cannot establish coverage. Caller cancellation propagates, and observations remain review-only.
 
 **Implementation types:**
 
@@ -813,7 +962,7 @@ The six capability columns mean implementations of the shared streaming, histori
 - Corporate-action entitlement is separate from basic history/search; symbol filters are applied client-side.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
-**Degradation / fail-closed behavior:** Missing credentials skip history/search construction. Vendor status/error payloads are handled explicitly; paid endpoint refusal cannot establish absence of corporate actions. Corporate-action failures remain logged and cancellation propagates. Corporate-action HTTP failures and non-cancellation exceptions are logged and return empty action collections; empty results must not be treated as verified absence of actions. Cancellation propagates.
+**Degradation / fail-closed behavior:** Missing credentials skip history/search construction. Daily history classifies HTTP-200 vendor error payloads into credential or entitlement refusal, structured quota failure, supported no-data or unknown- symbol outcomes, and other provider failures. Long date ranges use bounded overlapping daily windows, merge identical boundary observations and reject conflicts; no collected history is returned if a later window fails. Corporate-action FetchWithOutcomeAsync separates complete, failed and partial dividend/split endpoint coverage, retaining usable observations alongside failure evidence. Missing credentials, paid- endpoint refusals, quota errors, malformed responses or records, and internal timeouts cannot establish absence of actions; the legacy collection cannot establish coverage. Caller cancellation propagates, and observations remain review-only.
 
 **Implementation types:**
 

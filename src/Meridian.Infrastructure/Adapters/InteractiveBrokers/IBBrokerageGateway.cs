@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Pipeline;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
@@ -354,8 +355,9 @@ public sealed partial class IBBrokerageGateway :
     /// <inheritdoc />
     public async Task<AccountInfo> GetAccountInfoAsync(CancellationToken ct = default)
     {
-        var accounts = await GetAccountSummariesAsync(ct).ConfigureAwait(false);
-        return accounts.Count switch
+        var accounts = (await GetAccountSummariesAsync(ct).ConfigureAwait(false))
+            .Select(static summary => summary.Info).ToArray();
+        return accounts.Length switch
         {
             1 => accounts[0],
             0 => throw new InvalidOperationException("IB returned no account summaries."),
@@ -364,7 +366,7 @@ public sealed partial class IBBrokerageGateway :
         };
     }
 
-    private async Task<IReadOnlyList<AccountInfo>> GetAccountSummariesAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<IbAccountSummary>> GetAccountSummariesAsync(CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureConnected();
@@ -462,6 +464,7 @@ public sealed partial class IBBrokerageGateway :
     {
         var accounts = await GetAccountSummariesAsync(ct).ConfigureAwait(false);
         return accounts
+            .Select(static summary => summary.Info)
             .Select(account => new BrokerageExternalAccountDto(
                 ProviderId,
                 account.AccountId,
@@ -489,13 +492,27 @@ public sealed partial class IBBrokerageGateway :
         await Task.WhenAll(accountsTask, positionsTask).ConfigureAwait(false);
 
         var accounts = await accountsTask.ConfigureAwait(false);
-        var account = accounts.FirstOrDefault(candidate =>
-            string.Equals(candidate.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase));
-        if (account is null)
+        var summary = accounts.FirstOrDefault(candidate =>
+            string.Equals(candidate.Info.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase));
+        if (summary is null)
         {
             throw new InvalidOperationException(
                 $"IB account '{externalAccountId}' was not present in the account-summary response.");
         }
+
+        var account = summary.Info;
+        // The balance contract has no "unknown", so an unreported figure still travels as zero, as it
+        // always has on this path. It is named here so no reader takes that zero for the broker's
+        // statement, and no account evidence is produced from it.
+        var gaps = new List<string>();
+        if (summary.Cash is null)
+            gaps.Add("Broker cash (TotalCashValue) was not reported; the cash figure is a placeholder, not a balance.");
+        if (summary.Equity is null)
+            gaps.Add("Broker equity (NetLiquidation) was not reported; the equity figure is a placeholder, not a balance.");
+        if (summary.BuyingPower is null)
+            gaps.Add("Broker buying power was not reported; the buying-power figure is a placeholder, not a balance.");
+        if (summary.Currency is null)
+            gaps.Add("Broker base currency was not reported; USD is assumed.");
 
         var positions = (await positionsTask.ConfigureAwait(false))
             .Where(position =>
@@ -514,7 +531,10 @@ public sealed partial class IBBrokerageGateway :
                     ["gatewayId"] = GatewayId,
                     ["executionMode"] = ExecutionMode.ToString()
                 }),
-            new BrokerageBalanceSnapshotDto(account.Cash, account.Equity, account.BuyingPower, account.Currency),
+            // Negative reported base cash is a debit. Otherwise the debit is unknown, not zero: a
+            // multi-currency account can owe in another currency while base cash is positive.
+            new BrokerageBalanceSnapshotDto(account.Cash, account.Equity, account.BuyingPower, account.Currency,
+                MarginBalance: summary.Cash is < 0m and { } debit ? -debit : null),
             positions.Select(position => new BrokeragePositionSnapshotDto(
                 position.Position.Symbol,
                 position.Position.Quantity,
@@ -526,8 +546,26 @@ public sealed partial class IBBrokerageGateway :
                 position.Position.Description,
                 position.Position.PositionId,
                 position.Currency ?? account.Currency,
-                position.Position.Metadata)).ToArray(),
-            DateTimeOffset.UtcNow);
+                position.Position.Metadata)
+            {
+                AccruedInterest = position.Position.AccruedInterest,
+                ValuationBasis = position.Position.ValuationBasis
+            }).ToArray(),
+            DateTimeOffset.UtcNow,
+            // Account evidence exists only when every headline figure was reported.
+            AccountSnapshot: summary is { Cash: { } cash, Equity: { } equity, BuyingPower: { } buyingPower, Currency: { } currency }
+                ? BuildAccountSnapshot(summary, cash, equity, buyingPower, currency)
+                : null,
+            // Position callbacks carry average cost and no market price, so this snapshot never
+            // certifies a complete valuation even when every balance was reported.
+            IsComplete: false,
+            CompletenessIssues:
+            [
+                .. gaps,
+                positions.Length == 0
+                    ? "Interactive Brokers does not certify this read as a complete portfolio."
+                    : "Positions are valued at average cost; Interactive Brokers position callbacks carry no market price."
+            ]);
     }
 
     /// <inheritdoc />
@@ -916,7 +954,8 @@ public sealed partial class IBBrokerageGateway :
                 UnrealizedPnl = 0m,
                 AssetClass = IBCanonicalPayloadMapper.MapAssetClass(update.SecurityType, update.Metadata),
                 Metadata = update.Metadata,
-                AccruedInterest = accruedInterest
+                AccruedInterest = accruedInterest,
+                ValuationBasis = BrokeragePositionValuationBasis.CostDerived
             });
     }
 
@@ -998,10 +1037,10 @@ public sealed partial class IBBrokerageGateway :
 
         if (latest?.OrderStatus == OrderStatus.Filled)
             status = OrderStatus.Filled;
-        else if (latest is not null && IsTerminalOrderStatus(latest.OrderStatus) && !IsTerminalOrderStatus(status))
+        else if (latest is not null && OrderStatusFacts.IsTerminal(latest.OrderStatus) && !OrderStatusFacts.IsTerminal(status))
             status = latest.OrderStatus;
         else if (latest?.OrderStatus == OrderStatus.PendingCancel && pending?.Kind == PendingOrderOperationKind.Cancel &&
-            !IsTerminalOrderStatus(status))
+            !OrderStatusFacts.IsTerminal(status))
             status = OrderStatus.PendingCancel;
         else if (status == OrderStatus.Accepted && Math.Max(update.FilledQuantity, latest?.FilledQuantity ?? 0m) > 0m)
             status = OrderStatus.PartiallyFilled;
@@ -1033,13 +1072,13 @@ public sealed partial class IBBrokerageGateway :
             CreatedAt = context?.CreatedAt ?? update.ReceivedAt
         };
 
-        if (IsTerminalOrderStatus(status))
+        if (OrderStatusFacts.IsTerminal(status))
             _openOrders.TryRemove(gatewayOrderId, out _);
         else
             _openOrders[gatewayOrderId] = brokerOrder;
         if (_openOrdersSnapshotBuffer is { } snapshot)
         {
-            if (IsTerminalOrderStatus(status))
+            if (OrderStatusFacts.IsTerminal(status))
                 snapshot.TryRemove(gatewayOrderId, out _);
             else
                 snapshot[gatewayOrderId] = brokerOrder;
@@ -1062,7 +1101,7 @@ public sealed partial class IBBrokerageGateway :
         if (!amendmentConfirmed && pending?.Kind == PendingOrderOperationKind.Cancel)
         {
             // openOrder can also deliver the terminal state while cancellation is pending.
-            if (IsTerminalOrderStatus(status))
+            if (OrderStatusFacts.IsTerminal(status))
                 OnOrderStatusReceived(sender, new IBOrderStatusUpdate(gatewayOrderId, update.Status,
                     brokerOrder.FilledQuantity, Math.Max(update.Quantity - brokerOrder.FilledQuantity, 0m),
                     0d, 0d, 0L, _client.ClientId, null, update.RejectReason, update.ReceivedAt));
@@ -1070,7 +1109,7 @@ public sealed partial class IBBrokerageGateway :
         }
         if (amendment is not null && !amendmentConfirmed)
         {
-            if (IsTerminalOrderStatus(status))
+            if (OrderStatusFacts.IsTerminal(status))
                 OnOrderStatusReceived(sender, new IBOrderStatusUpdate(gatewayOrderId, update.Status,
                     brokerOrder.FilledQuantity, Math.Max(update.Quantity - brokerOrder.FilledQuantity, 0m),
                     0d, 0d, 0L, _client.ClientId, null, update.RejectReason, update.ReceivedAt));
@@ -1095,7 +1134,7 @@ public sealed partial class IBBrokerageGateway :
         if (amendmentConfirmed)
         {
             CompleteAmendment(gatewayOrderId, amendment!, report);
-            if (pending?.Kind == PendingOrderOperationKind.Cancel && IsTerminalOrderStatus(status))
+            if (pending?.Kind == PendingOrderOperationKind.Cancel && OrderStatusFacts.IsTerminal(status))
                 OnOrderStatusReceived(sender, new IBOrderStatusUpdate(gatewayOrderId, status.ToString(),
                     brokerOrder.FilledQuantity, Math.Max(update.Quantity - brokerOrder.FilledQuantity, 0m),
                     0d, 0d, 0L, _client.ClientId, null, null, update.ReceivedAt));
@@ -1110,9 +1149,6 @@ public sealed partial class IBBrokerageGateway :
         => update.Quantity == proposed.Quantity &&
             (update.LimitPrice is > 0 ? (decimal)update.LimitPrice.Value : null) == proposed.LimitPrice &&
             (update.StopPrice is > 0 ? (decimal)update.StopPrice.Value : null) == proposed.StopPrice;
-
-    private static bool IsTerminalOrderStatus(OrderStatus status)
-        => status is OrderStatus.Cancelled or OrderStatus.Filled or OrderStatus.Rejected or OrderStatus.Expired;
 
     private void OnOpenOrdersCompleted(object? sender, EventArgs e)
     {
@@ -1162,10 +1198,10 @@ public sealed partial class IBBrokerageGateway :
         // Late working callbacks must not revive an already completed order.
         if (latest?.OrderStatus == OrderStatus.Filled)
             orderStatus = OrderStatus.Filled;
-        else if (latest is not null && IsTerminalOrderStatus(latest.OrderStatus) && !IsTerminalOrderStatus(orderStatus))
+        else if (latest is not null && OrderStatusFacts.IsTerminal(latest.OrderStatus) && !OrderStatusFacts.IsTerminal(orderStatus))
             orderStatus = latest.OrderStatus;
         else if (latest?.OrderStatus == OrderStatus.PendingCancel && pending?.Kind == PendingOrderOperationKind.Cancel &&
-            !IsTerminalOrderStatus(orderStatus))
+            !OrderStatusFacts.IsTerminal(orderStatus))
             orderStatus = OrderStatus.PendingCancel;
 
         // The live open-order entry of a stale recovered id is the earlier session's; the new
@@ -1178,7 +1214,7 @@ public sealed partial class IBBrokerageGateway :
             openOrder = null;
             if (_openOrdersSnapshotBuffer is { } currentSnapshot && currentSnapshot.TryGetValue(gatewayOrderId, out var row))
             {
-                if (IsTerminalOrderStatus(orderStatus))
+                if (OrderStatusFacts.IsTerminal(orderStatus))
                     currentSnapshot.TryRemove(gatewayOrderId, out _);
                 else
                     currentSnapshot[gatewayOrderId] = row with { FilledQuantity = filled, Status = orderStatus };
@@ -1187,13 +1223,13 @@ public sealed partial class IBBrokerageGateway :
         if (openOrder is not null)
         {
             var refreshed = openOrder with { FilledQuantity = filled, Status = orderStatus };
-            if (IsTerminalOrderStatus(orderStatus))
+            if (OrderStatusFacts.IsTerminal(orderStatus))
                 _openOrders.TryRemove(gatewayOrderId, out _);
             else
                 _openOrders[gatewayOrderId] = refreshed;
             if (_openOrdersSnapshotBuffer is { } snapshot)
             {
-                if (IsTerminalOrderStatus(orderStatus))
+                if (OrderStatusFacts.IsTerminal(orderStatus))
                     snapshot.TryRemove(gatewayOrderId, out _);
                 else
                     snapshot[gatewayOrderId] = refreshed;
@@ -1253,7 +1289,7 @@ public sealed partial class IBBrokerageGateway :
 
         // PendingCancel/Submitted and partial fills are progress, not confirmation of a cancel.
         // A status-only callback cannot confirm amended quantity or price either.
-        if (IsTerminalOrderStatus(orderStatus) && pending?.Kind != PendingOrderOperationKind.Modify)
+        if (OrderStatusFacts.IsTerminal(orderStatus) && pending?.Kind != PendingOrderOperationKind.Modify)
         {
             CompletePendingOrderOperation(gatewayOrderId, report);
         }
@@ -1330,7 +1366,14 @@ public sealed partial class IBBrokerageGateway :
             staleFill ? latest!.FillPriceIsCumulativeAverage : update.AveragePrice > 0) with
         {
             BrokerAccountId = string.IsNullOrWhiteSpace(update.Account)
-                ? CurrentBrokerAccount(gatewayOrderId, callbackEpoch) : update.Account.Trim()
+                ? CurrentBrokerAccount(gatewayOrderId, callbackEpoch) : update.Account.Trim(),
+            // The broker's execution id becomes the fill's canonical identity. A stale re-delivery
+            // reports the order's latest cumulative state rather than this execution, so it is not
+            // labelled with this execution's id. LastFillQuantity stays unset on purpose: it would
+            // let a restarted host adopt and book this fill for an order it no longer tracks, which
+            // is only safe for a stream deduplicated durably by broker event id, and IB executions
+            // are not.
+            ExecutionId = staleFill || string.IsNullOrWhiteSpace(update.ExecutionId) ? null : update.ExecutionId.Trim()
         };
 
         if (_openOrders.TryGetValue(gatewayOrderId, out var openOrder))
@@ -1451,7 +1494,7 @@ public sealed partial class IBBrokerageGateway :
         var status = latest?.OrderStatus ?? pending.PreviousStatus;
         if (status == OrderStatus.PendingCancel && pending.Kind == PendingOrderOperationKind.Cancel)
             status = pending.PreviousStatus == OrderStatus.PendingCancel ? OrderStatus.Accepted : pending.PreviousStatus;
-        if (!IsTerminalOrderStatus(status) && status != OrderStatus.PendingCancel)
+        if (!OrderStatusFacts.IsTerminal(status) && status != OrderStatus.PendingCancel)
             status = filled > 0m ? OrderStatus.PartiallyFilled : status;
         if (orderQuantity > 0m && filled >= orderQuantity)
             status = OrderStatus.Filled;
@@ -1462,7 +1505,7 @@ public sealed partial class IBBrokerageGateway :
             status, context, context.Symbol, context.Side, orderQuantity, filled,
             averageFillPrice ?? latest?.FillPrice, null, reason, null, DateTimeOffset.UtcNow,
             averageFillPrice.HasValue || latest?.FillPriceIsCumulativeAverage == true);
-        if (IsTerminalOrderStatus(status))
+        if (OrderStatusFacts.IsTerminal(status))
         {
             _openOrders.TryRemove(gatewayOrderId, out _);
             _openOrdersSnapshotBuffer?.TryRemove(gatewayOrderId, out _);
@@ -1601,14 +1644,14 @@ public sealed partial class IBBrokerageGateway :
             Uri.EscapeDataString(value?.Trim().ToUpperInvariant() ?? string.Empty)));
     }
 
-    private static OptionContractIdentity? TryParseOptionContract(IReadOnlyDictionary<string, string>? metadata)
+    internal static OptionContractIdentity? TryParseOptionContract(IReadOnlyDictionary<string, string>? metadata)
     {
         if (metadata is null)
             return null;
 
         var secType = GetMetadata(metadata, "sec_type");
-        if (!string.Equals(secType, "OPT", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(secType, "FOP", StringComparison.OrdinalIgnoreCase))
+        if (!ProviderAssetClassCodeCatalog.IsCodeIgnoreCase(
+                secType, SecurityAssetClassNames.Option, ProviderAssetClassCodeProviders.InteractiveBrokers))
         {
             return null;
         }
@@ -1742,112 +1785,6 @@ public sealed partial class IBBrokerageGateway :
         string AccountId,
         string? Currency,
         BrokerPosition Position);
-
-    private sealed class AccountSummaryCollector
-    {
-        private readonly ConcurrentDictionary<string, AccountSummaryState> _accounts =
-            new(StringComparer.OrdinalIgnoreCase);
-        private readonly bool _paper;
-
-        public AccountSummaryCollector(bool paper)
-        {
-            _paper = paper;
-            Completion = new TaskCompletionSource<IReadOnlyList<AccountInfo>>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-
-        public TaskCompletionSource<IReadOnlyList<AccountInfo>> Completion { get; }
-
-        public void Apply(IBAccountSummaryUpdate update)
-        {
-            if (string.IsNullOrWhiteSpace(update.Account))
-                return;
-
-            var accountId = update.Account.Trim();
-            _accounts
-                .GetOrAdd(accountId, id => new AccountSummaryState(id, _paper))
-                .Apply(update);
-        }
-
-        public void TryComplete()
-        {
-            Completion.TrySetResult(
-                _accounts.Values
-                    .Select(static account => account.ToAccountInfo())
-                    .OrderBy(static account => account.AccountId, StringComparer.OrdinalIgnoreCase)
-                    .ToArray());
-        }
-    }
-
-    private sealed class AccountSummaryState
-    {
-        private readonly object _sync = new();
-        private readonly string _accountId;
-        private readonly bool _paper;
-        private decimal? _equity;
-        private decimal? _cash;
-        private decimal? _buyingPower;
-        private string? _currency;
-        private DateTimeOffset _retrievedAt;
-
-        public AccountSummaryState(string accountId, bool paper)
-        {
-            _accountId = accountId;
-            _paper = paper;
-        }
-
-        public void Apply(IBAccountSummaryUpdate update)
-        {
-            lock (_sync)
-            {
-                if (update.ReceivedAt > _retrievedAt)
-                    _retrievedAt = update.ReceivedAt;
-
-                if (string.Equals(update.Tag, "Currency", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!string.IsNullOrWhiteSpace(update.Value))
-                        _currency = update.Value.Trim();
-                    return;
-                }
-
-                if (!string.IsNullOrWhiteSpace(update.Currency))
-                    _currency = update.Currency.Trim();
-
-                if (!decimal.TryParse(
-                        update.Value,
-                        NumberStyles.Number | NumberStyles.AllowExponent,
-                        CultureInfo.InvariantCulture,
-                        out var numericValue))
-                {
-                    return;
-                }
-
-                if (string.Equals(update.Tag, "NetLiquidation", StringComparison.OrdinalIgnoreCase))
-                    _equity = numericValue;
-                else if (string.Equals(update.Tag, "TotalCashValue", StringComparison.OrdinalIgnoreCase))
-                    _cash = numericValue;
-                else if (string.Equals(update.Tag, "BuyingPower", StringComparison.OrdinalIgnoreCase))
-                    _buyingPower = numericValue;
-            }
-        }
-
-        public AccountInfo ToAccountInfo()
-        {
-            lock (_sync)
-            {
-                return new AccountInfo
-                {
-                    AccountId = _accountId,
-                    Equity = _equity ?? 0m,
-                    Cash = _cash ?? 0m,
-                    BuyingPower = _buyingPower ?? 0m,
-                    Currency = _currency ?? "USD",
-                    Status = _paper ? "paper" : "active",
-                    RetrievedAt = _retrievedAt == default ? DateTimeOffset.UtcNow : _retrievedAt
-                };
-            }
-        }
-    }
 
     private sealed class UnsupportedIBBrokerageClient : IIBBrokerageClient
     {

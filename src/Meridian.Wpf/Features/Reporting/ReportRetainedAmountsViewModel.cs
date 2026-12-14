@@ -75,7 +75,8 @@ public sealed class ReportRetainedAmountsViewModel : BindableBase
         try
         {
             var response = await _client.GetAmountsAsync(run.RunId, read.Token);
-            if (revision != _revision || read.IsCancellationRequested) return;
+            if (revision != _revision || read.IsCancellationRequested)
+                return;
             if (!response.Success || response.Data is not { } amounts)
                 throw new InvalidOperationException("The authorized retained report catalogue is unavailable.");
             if (amounts.Any(item => item is null || item.Scope != scope || !Sha256Digest.IsCanonical(item.AmountId)
@@ -89,7 +90,8 @@ public sealed class ReportRetainedAmountsViewModel : BindableBase
                 || item.LedgerEntryIds.Distinct().Count() != item.LedgerEntryIds.Count)
                 || amounts.Select(item => item.AmountId).Distinct(StringComparer.Ordinal).Count() != amounts.Length)
                 throw new InvalidOperationException("Retained amount identity, scope or checkpoint does not match the selected report.");
-            foreach (var amount in amounts) Rows.Add(new(amount));
+            foreach (var amount in amounts)
+                Rows.Add(new(amount));
             StatusText = amounts.Length == 0 ? "Review required: this report has no retained amount bindings; recertify legacy runs."
                 : amounts.Any(amount => amount.ProofAvailable is not true)
                     ? "Retained balances loaded. Supporting proof requires ledger report access."
@@ -109,15 +111,21 @@ public sealed class ReportRetainedAmountsViewModel : BindableBase
             return Task.CompletedTask;
         }
         var binding = row.Binding;
+        // Only a server-issued reference for this exact subject addresses the Number Passport.
+        var passport = binding.AmountPassport is { } reference && reference.Identity.SubjectId == binding.SubjectId
+            ? reference : null;
         return ProofDrawer.OpenReportAsync(new(binding.SubjectId!, scope!, binding.Amount, binding.Currency,
-            binding.Label, binding.JournalEntryIds, binding.LedgerEntryIds));
+            binding.Label, binding.JournalEntryIds, binding.LedgerEntryIds, passport));
     }
 
     private void Invalidate()
     {
         _revision++;
-        _read?.Cancel(); _read = null;
-        ProofDrawer.Close(); Rows.Clear(); IsLoading = false;
+        _read?.Cancel();
+        _read = null;
+        ProofDrawer.Close();
+        Rows.Clear();
+        IsLoading = false;
     }
 
     private static bool TryScope(GovernedReportingRunDto run, out LedgerAmountScopeDto? scope)
@@ -126,7 +134,8 @@ public sealed class ReportRetainedAmountsViewModel : BindableBase
         if (run.Scope is null || string.IsNullOrWhiteSpace(run.RunId) || string.IsNullOrWhiteSpace(run.Scope.TenantId)
             || string.IsNullOrWhiteSpace(run.Scope.CompanyId) || string.IsNullOrWhiteSpace(run.Scope.FundId)
             || !Guid.TryParse(run.Scope.BookId, out var book) || book == Guid.Empty
-            || !Guid.TryParse(run.Scope.PeriodId, out var period) || period == Guid.Empty) return false;
+            || !Guid.TryParse(run.Scope.PeriodId, out var period) || period == Guid.Empty)
+            return false;
         scope = new(run.Scope.TenantId, run.Scope.CompanyId, run.Scope.FundId, book, period);
         return true;
     }

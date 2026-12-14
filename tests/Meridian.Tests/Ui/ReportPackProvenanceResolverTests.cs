@@ -56,13 +56,60 @@ public sealed class ReportPackProvenanceResolverTests
         var ledger = new Meridian.Ledger.Ledger();
         ledger.PostLines(AsOf, "Buy 100 AAPL @ 150",
         [
-            (LedgerAccounts.Securities("AAPL"), 15_000m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL")), 15_000m, 0m),
             (LedgerAccounts.Cash, 0m, 15_000m)
         ]);
 
         ReportPackProvenanceResolver
             .ResolveDerivedToken([Run(provenanceToken: "real")], ledger.GetJournalEntries(new LedgerQuery()))
             .Should().BeNull();
+    }
+
+    [Fact]
+    public void ResolveDerivedToken_JournalEntries_UsesRetainedPostingProvenance()
+    {
+        // The accounting posting boundary retains a non-real command's mark as the "dataProvenance"
+        // journal tag (uppercase label). A pack resting on that posting must inherit the mark even
+        // when it cites only real runs and no valuation entry.
+        var token = ReportPackProvenanceResolver.ResolveDerivedToken(
+            [Run(provenanceToken: "real")],
+            PostedEntries(postingProvenanceTag: "SEEDED"));
+
+        token.Should().Be("seeded");
+    }
+
+    [Fact]
+    public void ResolveDerivedToken_JournalEntries_RealPostingProvenanceStaysReal()
+    {
+        ReportPackProvenanceResolver
+            .ResolveDerivedToken([Run(provenanceToken: "real")], PostedEntries(postingProvenanceTag: "real"))
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public void ResolveDerivedToken_JournalEntries_UnrecognizedPostingProvenanceDegradesToSimulated()
+    {
+        ReportPackProvenanceResolver
+            .ResolveDerivedToken([Run(provenanceToken: "real")], PostedEntries(postingProvenanceTag: "unknown-origin"))
+            .Should().Be("simulated");
+    }
+
+    private static IReadOnlyList<JournalEntry> PostedEntries(string postingProvenanceTag)
+    {
+        var ledger = new Meridian.Ledger.Ledger();
+        ledger.PostLines(
+            AsOf,
+            "Capital subscription",
+            [
+                (LedgerAccounts.Cash, 100m, 0m),
+                (LedgerAccounts.CapitalAccount, 0m, 100m)
+            ],
+            new JournalEntryMetadata(Tags: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["dataProvenance"] = postingProvenanceTag
+            }));
+
+        return ledger.GetJournalEntries(new LedgerQuery());
     }
 
     private static IReadOnlyList<JournalEntry> ValuationEntries(DataProvenance provenance)
@@ -72,7 +119,7 @@ public sealed class ReportPackProvenanceResolverTests
             AsOf,
             "Daily fair-value mark for AAPL",
             [
-                (LedgerAccounts.Securities("AAPL"), 1_000m, 0m),
+                (LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL")), 1_000m, 0m),
                 (LedgerAccounts.UnrealizedGain, 0m, 1_000m)
             ],
             new JournalEntryMetadata(

@@ -1,8 +1,8 @@
 # Meridian — Architecture Reference
 
-**Last Updated:** 2026-03-21
+**Last Updated:** 2026-12-13
 
-> **Last verified:** 2026-03-16 | **Refresh:** `python3 build/scripts/ai-repo-updater.py audit`
+> **Last verified:** 2026-12-13 | **Refresh:** `python3 build/scripts/ai-repo-updater.py audit`
 >
 > Read this file when you need deep context on project structure, dependency rules, or specific subsystem design to give accurate review feedback. For current statistics, provider list, and key abstraction file paths, see [`../_shared/project-context.md`](../../_shared/project-context.md) which is the single authoritative source.
 
@@ -25,128 +25,67 @@
 
 ## 1. Project Overview
 
-Meridian is a .NET 10 fund-management and trading-platform application with F# domain models, provider-backed market data, historical backfill, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. The active operator UI is the browser workstation under `src/Meridian.Ui/dashboard/`; WPF product/UI work is deferred until explicitly reactivated and retained for compatibility, validation, and maintenance. Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`. **UWP was fully removed.**
+Meridian is a .NET 10 fund-management and trading-platform application with F# domain models, provider-backed market data, historical backfill, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. Operator UI work runs across two active, co-equal lanes: the browser workstation under `src/Meridian.Ui/dashboard/` and the WPF desktop workstation under `src/Meridian.Wpf/`, whose current focus is web-UI parity (`W8-WPF-PARITY-001`). Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`. **UWP was fully removed.**
 
 **Performance contract**: millisecond-accurate timestamping of market events. UI work must never starve the data pipeline.
 
-**Scale**: 779 source files (769 C#, 14 F#), 266 test files (~4,135 test methods across 4 test projects), 163 documentation files.
+**Scale**: do not quote file or test counts from this reference. Use the generated sources listed in Section 2, which are rebuilt from the tree.
 
 ---
 
 ## 2. Solution Layout
 
-```
-Meridian.sln
-├── .claude/                             # AI assistant settings
-├── .github/                             # CI/CD workflows (17), Dependabot, AI prompts
-├── benchmarks/
-│   └── Meridian.Benchmarks/  # BenchmarkDotNet performance benchmarks
-├── build/                               # Build tooling (Python, Node.js, .NET generators)
-├── config/                              # Configuration files (appsettings.json, samples)
-├── deploy/                              # Docker, systemd, monitoring configs
-├── docs/                                # 104 documentation files
-│   ├── adr/                             # Architecture Decision Records
-│   ├── ai/                              # AI assistant guides (F#, providers, storage, testing)
-│   ├── architecture/                    # System architecture, C4 diagrams, domains
-│   ├── development/                     # GitHub Actions docs, dev guides
-│   ├── getting-started/                 # Setup guides
-│   ├── integrations/                    # Lean engine integration
-│   └── operations/                      # Operator runbook, production deploy
-├── src/
-│   ├── Meridian/             # Core application (entry point)
-│   │   ├── Domain/                      # Business logic, collectors, events, models
-│   │   │   ├── Collectors/              # Provider-specific collector implementations
-│   │   │   ├── Events/                  # Market event types, integrity events
-│   │   │   └── Models/                  # Trade, Quote, Bar, OrderBook, etc.
-│   │   ├── Infrastructure/              # Provider implementations
-│   │   │   ├── Alpaca/                  # Alpaca WebSocket + REST
-│   │   │   ├── InteractiveBrokers/      # IB Gateway TWS integration
-│   │   │   ├── NYSE/                    # NYSE direct feed
-│   │   │   ├── Polygon/                 # Polygon aggregates + streaming
-│   │   │   ├── StockSharp/              # Multi-exchange connectors
-│   │   │   └── Storage/                 # JSONL, Parquet, WAL implementations
-│   │   ├── Application/                 # Startup, config, DI, services
-│   │   └── Integrations/
-│   │       └── Lean/                    # QuantConnect Lean backtesting integration
-│   │
-│   ├── Meridian.FSharp/      # F# domain models
-│   │                                    # Discriminated unions, record types for
-│   │                                    # type-safe market data representation
-│   │
-│   ├── Meridian.Contracts/   # Shared DTOs and contracts (LEAF project)
-│   │                                    # IMarketDataClient, IStorageSink, etc.
-│   │                                    # NO upstream dependencies allowed
-│   │
-│   ├── Meridian.ProviderSdk/ # Provider SDK interfaces & base classes
-│   │                                    # Rate limit tracking, reconnection helpers
-│   │                                    # Depends on Contracts only
-│   │
-│   ├── Meridian.Ui/          # Browser workstation host and static assets
-│   │
-│   ├── Meridian.Ui.Shared/   # Shared UI endpoint handlers
-│   │                                    # Must be platform-neutral (no WPF/UWP APIs)
-│   │
-│   ├── Meridian.Ui.Services/ # Shared UI service abstractions
-│   │                                    # CollectorService, status, backfill logic
-│   │                                    # Must be platform-neutral
-│   │
-│   ├── Meridian.Wpf/         # Deferred WPF desktop shell retained for compatibility
-│   │   ├── App.xaml / App.xaml.cs
-│   │   ├── Views/                       # XAML pages and windows
-│   │   │   ├── DashboardPage.xaml(.cs)
-│   │   │   ├── SettingsPage.xaml(.cs)
-│   │   │   └── SymbolsPage.xaml(.cs)
-│   │   ├── ViewModels/
-│   │   │   ├── BindableBase.cs          # INotifyPropertyChanged base
-│   │   │   ├── RelayCommand.cs          # ICommand implementation
-│   │   │   └── [Domain]ViewModel.cs
-│   │   └── Services/                    # WPF-specific service wrappers
-│   │
-│
-├── tests/                               # 266 test files, ~4,135 test methods
-│   ├── Meridian.Tests/       # Main test project (unit + integration)
-│   ├── Meridian.FSharp.Tests/# F# domain tests
-│   ├── Meridian.Wpf.Tests/   # WPF service tests (Windows only, 324 tests)
-│   └── Meridian.Ui.Tests/    # UI service tests (Windows only, 927 tests)
-│
-├── CLAUDE.md                            # Main AI assistant guide
-├── Directory.Build.props                # Shared build properties
-├── Directory.Packages.props             # Central package management
-├── Makefile                             # Build automation (96 targets)
-├── global.json                          # SDK version pinning
-└── Meridian.sln
-```
+This reference no longer embeds a repository tree. Hand-maintained trees here drifted badly (an
+earlier copy described `src/Meridian/Domain/` and `src/Meridian/Infrastructure/` folders and about
+ten projects; the solution now has more than forty `src/` projects). Use the maintained sources:
+
+| Need | Source |
+|---|---|
+| Project list, layer ownership and allowed references | [`docs/architecture/module-map.md`](../../../../docs/architecture/module-map.md) |
+| Repository map | [`docs/architecture/project-structure.md`](../../../../docs/architecture/project-structure.md) |
+| Subsystem routing and entrypoints | [`docs/ai/generated/repo-navigation.md`](../../../../docs/ai/generated/repo-navigation.md) |
+| Per-module owner, README and narrowest validation command | [`docs/source/data/source-modules.yml`](../../../../docs/source/data/source-modules.yml) |
+
+Review-relevant anchors that stay stable:
+
+- `src/Meridian/` is the host entry point; `src/Meridian.Ui/dashboard/` is the browser workstation
+  source and `src/Meridian.Ui/` has no project file.
+- `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/` are the shared, platform-neutral UI
+  service and endpoint layers consumed by both the browser host and `src/Meridian.Wpf/`.
+- `src/Meridian.Contracts/` is the leaf contract project; `src/Meridian.ProviderSdk/` depends on
+  Contracts only.
+- Tests live in one project per area under `tests/` (for example `tests/Meridian.Tests/`,
+  `tests/Meridian.Wpf.Tests/`, `tests/Meridian.FSharp.Tests/`). Use
+  `python build/python/cli/buildctl.py recommend-validation` to pick the project for a change.
 
 ---
 
 ## 3. Dependency Graph
 
-**Allowed:**
-```
-Wpf host       → Ui.Services, Contracts, Core.Models
-ViewModels     → Ui.Services, Contracts, Core.Models
-Ui.Services    → Contracts, Core.Models, Pipeline
-Ui.Shared      → Ui.Services, Contracts (platform-neutral only)
-Pipeline       → Contracts, Infrastructure
-ProviderSdk    → Contracts (only)
-FSharp         → Contracts (only)
-Contracts      → nothing (leaf project)
-Infrastructure → Contracts, ProviderSdk
-Web host       → Ui.Services, Ui.Shared, Contracts
-```
+Do not review against a remembered graph. The project references change, and a stale list makes
+valid references look like violations. Check the edge under review against these sources:
 
-**Forbidden (review violations to flag):**
+- `docs/architecture/layer-boundaries.md` and `docs/architecture/module-map.md` — the allowed
+  directions and layer ownership.
+- The `<ProjectReference>` items in the changed project's `.csproj` / `.fsproj` — what is
+  referenced today.
+- `tests/Meridian.Tests/Architecture/` — the enforced project-reference and namespace rules.
+
+Facts that are stable enough to state here:
+
+- `Meridian.Contracts` is the leaf project; it references no other Meridian project.
+- `Meridian.ProviderSdk` references `Meridian.Contracts` only.
+- `Meridian.Ui.Services` references `Meridian.Ui.Shared`, not the reverse.
+- The F# projects reference more than Contracts (`Meridian.FSharp` also references Identity and
+  the Execution and Backtesting SDKs), so "F# depends on Contracts only" is not a rule.
+
+**Still review violations to flag:**
 ```
-Ui.Services    → Wpf host types         (reverse dependency)
-Ui.Services    → Uwp host types         (reverse dependency)
-Ui.Shared      → WPF-only APIs          (platform leak)
-Ui.Shared      → UWP/WinRT APIs         (platform leak — UWP is legacy)
-Wpf            ↔ Web                    (host-to-host coupling)
-Wpf            ↔ Uwp                   (host-to-host coupling)
-Core/Contracts → Infrastructure         (dependency inversion violation)
-ProviderSdk    → anything except Contracts  (keep SDK thin)
-FSharp         → anything except Contracts  (domain models are pure)
-Any shared proj → UWP-specific APIs     (UWP is deprecated for new dev)
+Ui.Services / Ui.Shared → Wpf host types or WPF-only APIs  (reverse dependency, platform leak)
+Any shared project      → WinRT (Windows.*) APIs           (UWP was removed)
+Wpf                     ↔ Web host                         (host-to-host coupling)
+Contracts               → any other Meridian project       (Contracts is the leaf)
+ProviderSdk             → anything except Contracts        (keep the SDK thin)
 ```
 
 ---
@@ -155,29 +94,36 @@ Any shared proj → UWP-specific APIs     (UWP is deprecated for new dev)
 
 ### IMarketDataClient
 ```csharp
-public interface IMarketDataClient : IAsyncDisposable
+// src/Meridian.ProviderSdk/IMarketDataClient.cs (abridged; read the file for the full contract)
+public interface IMarketDataClient : IProviderMetadata, IAsyncDisposable
 {
     Task ConnectAsync(CancellationToken ct = default);
-    Task SubscribeAsync(IEnumerable<string> symbols, CancellationToken ct = default);
-    IAsyncEnumerable<MarketEvent> StreamEventsAsync(CancellationToken ct = default);
+    Task DisconnectAsync(CancellationToken ct = default);
+    int SubscribeMarketDepth(SymbolConfig cfg);
+    void UnsubscribeMarketDepth(int subscriptionId);
+    int SubscribeTrades(SymbolConfig cfg);
+    void UnsubscribeTrades(int subscriptionId);
 }
 ```
+There is no `SubscribeAsync` or `StreamEventsAsync`; providers publish events through the collectors
+they are given, not by returning an `IAsyncEnumerable`.
 
 ### IStorageSink
 ```csharp
+// src/Meridian.Storage/Interfaces/IStorageSink.cs (abridged)
 public interface IStorageSink : IAsyncDisposable
 {
-    ValueTask WriteAsync(MarketEvent evt, CancellationToken ct = default);
+    ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default);
     Task FlushAsync(CancellationToken ct = default);
 }
 ```
 
 ### EventPipeline
 The central coordinator. Uses `System.Threading.Channels.BoundedChannel<T>` internally.
-- Default capacity: 50,000 events
-- Backpressure policy: `BoundedChannelFullMode.DropOldest`
+- Default capacity: 100,000 events (constructor default; `EventPipelinePolicy` presets override it)
+- Backpressure comes from `EventPipelinePolicy`. Durable streaming uses `Wait` and the default policy uses `DropOldest`.
 - Batch flush: configurable size + timeout
-- WAL: written before in-memory queue, flushed on shutdown
+- The consumer flushes the WAL before writing the batch to storage.
 
 ### BindableBase
 ```csharp
@@ -221,12 +167,12 @@ public class RelayCommand : ICommand
 ```
 Provider(s)  →  IMarketDataClient
                      │
-                     ▼ (IAsyncEnumerable<MarketEvent>)
-              EventPipeline.IngestLoop
+                     ▼ (collectors publish MarketEvent)
+                EventPipeline
                      │
-          BoundedChannel<MarketEvent>  ←── backpressure (50K capacity, DropOldest)
+          BoundedChannel<MarketEvent>  ←── backpressure (policy capacity and full mode)
                      │
-              BatchFlushLoop
+             batched consumer
                      │
             ┌────────┴────────┐
             ▼                 ▼
@@ -258,14 +204,11 @@ Provider(s)  →  IMarketDataClient
 | Brush/resource caching | View static field |
 | Service DI | ViewModel constructor, not Page constructor |
 
-### DashboardPage — Known Technical Debt
+### DashboardPage
 
-The primary refactoring target. Current violations:
-- Event rate calculation (`_previousPublished` diff) in code-behind
-- `DispatcherTimer` managed in code-behind
-- 5 service dependencies injected into the Page constructor
-- `DashboardActivityItem` / `SymbolPerformanceItem` defined inside the Page class
-- Direct element writes: `PublishedCount.Text = FormatNumber(status.Published)`
+The DashboardPage code-behind violations this section used to list (event-rate calculation,
+`DispatcherTimer`, direct element writes) were extracted into its view model; the code-behind now
+only wires navigation. Treat any reintroduction of those patterns as a review finding.
 
 ### ViewModel Extraction Pattern
 
@@ -317,12 +260,11 @@ public class DashboardViewModel : BindableBase
 All providers implement `IMarketDataClient` from the `ProviderSdk` project. Key requirements:
 
 ```csharp
-public class AlpacaClient : IMarketDataClient
+public sealed class AlpacaMarketDataClient : IMarketDataClient
 {
     // Must handle reconnection on WebSocket disconnect
-    // Must respect CancellationToken in all methods
+    // Must respect CancellationToken in all async methods
     // Must use ProviderRateLimitTracker for API throttling
-    // StreamEventsAsync must yield via IAsyncEnumerable (ADR-004)
     // DisposeAsync must: cancel CTS, flush, dispose WebSocket/HTTP clients
 }
 ```
@@ -330,7 +272,7 @@ public class AlpacaClient : IMarketDataClient
 ### Backfill Architecture
 
 ```
-BackfillOrchestrator
+BackfillCoordinator (src/Meridian.Application/Backfill/)
     │
     ├── ProviderPriority config (appsettings.json)
     │   e.g., ["alpaca", "polygon", "tiingo", "yahoo"]
@@ -358,7 +300,6 @@ The project supports `--watch-config` for live configuration changes:
 - Symbol subscriptions can be added/removed without restart
 - Use `IOptionsMonitor<T>` for settings that change at runtime
 - `IOptions<T>` is cached at startup — only use for truly static settings
-- ADR-021: UI refresh interval is configurable via `IOptions<UiSettings>`
 
 ---
 
@@ -376,21 +317,14 @@ The project supports `--watch-config` for live configuration changes:
 
 ## 9. Testing Architecture
 
-**85 test files** across unit and integration test projects.
-
 ### Test Organization
-```
-tests/
-├── Unit/                    # Fast, isolated tests
-│   ├── Pipeline/            # Channel, batching, backpressure tests
-│   ├── Providers/           # Mock provider behavior tests
-│   ├── Storage/             # Serialization, file format tests
-│   ├── ViewModels/          # ViewModel state + command tests
-│   └── Domain/              # Model validation, event type tests
-└── Integration/             # Slower, may need external resources
-    ├── Provider/            # Real API endpoint tests (require keys)
-    └── Pipeline/            # End-to-end pipeline tests
-```
+
+Tests are organized as one xUnit project per area under `tests/`, with subject folders inside each
+project (for example `tests/Meridian.Tests/Ledger/`, `tests/Meridian.Tests/Execution/`,
+`tests/Meridian.Tests/Ui/`). PostgreSQL-backed tests use the `*DatabaseFact` attributes and skip
+when Docker is unavailable; real-provider sandbox tests are opt-in through environment variables.
+See [`docs/ai/claude/CLAUDE.testing.md`](../../../../docs/ai/claude/CLAUDE.testing.md) for the
+current roster and conventions.
 
 ### Test Conventions
 - Framework: xUnit (C#), expecto or xUnit (F#)
@@ -420,7 +354,7 @@ tests/
 | Prefer `Span<T>` / `Memory<T>` | For buffer slicing and parsing |
 | JSON source generators | `[JsonSerializable(typeof(T))]` — no reflection serialization |
 | Hot reload settings | `IOptionsMonitor<T>` for runtime-changeable settings |
-| UWP code | Legacy only — no new features, no WinRT in shared projects |
+| WinRT / UWP | UWP was removed. Flag any `Windows.*` WinRT namespace or `#if WINDOWS_UWP` block |
 
 ### Domain Model Naming (Financial Instrument / Security Master Layer)
 
@@ -460,13 +394,15 @@ tests/
 | ADR-001 | Provider abstraction via `IMarketDataClient` and `IHistoricalDataProvider` interfaces |
 | ADR-004 | Async streaming via `IAsyncEnumerable<T>` for all market data feeds |
 | ADR-006 | Domain events: sealed record wrapper with static factories |
-| ADR-007 | WAL + pipeline durability: write WAL before in-memory enqueue; `AtomicFileWriter` for all sink writes |
-| ADR-008 | JSONL + Parquet simultaneous writes via `CompositeSink` |
-| ADR-009 | F# type-safe domain with C# interop via `FSharpOption<T>` and generated interop layer |
-| ADR-013 | All internal queues must use `BoundedChannel` with `DropOldest` policy via `EventPipelinePolicy.*.CreateChannel<T>()` |
+| ADR-007 | WAL + pipeline durability: flush the WAL before sink writes; `AtomicFileWriter` for all sink writes |
+| ADR-013 | Use bounded channels with the appropriate full mode from `EventPipelinePolicy` |
 | ADR-014 | JSON serialization uses source generators (`[JsonSerializable]` on `MarketDataJsonContext`) — no reflection |
-| ADR-017 | WPF layer must not contain business logic; all logic goes in `Ui.Services` or `Core` |
-| ADR-021 | UI refresh interval is configurable via `IOptions<UiSettings>` — no hardcoded timers |
+| ADR-017 | Modular operational monolith: one deployable host with explicit module boundaries |
+| ADR-021 | Verified operation outcomes and case history |
+
+ADR-001 to ADR-016 live in `docs/adr/historical/`; ADR-017 onward in `docs/adr/`. The historical
+numbering has gaps (only eleven of the first sixteen records are kept), so read the record before
+citing it in a finding. `check-ai-inventory.py` fails on a cited number that has no record.
 
 ---
 
@@ -490,16 +426,12 @@ await _atomicWriter.WriteAsync(path, async stream =>
 
 ### WAL Write Ordering
 
-The WAL entry MUST be written (and flushed) BEFORE the event is enqueued into the bounded channel:
-
-```csharp
-// CORRECT order — WAL first, then channel
-await _wal.WriteAsync(evt, ct);          // step 1: durable
-await _wal.FlushAsync(ct);               // step 2: fsync
-await _channel.Writer.WriteAsync(evt, ct); // step 3: in-memory
-```
-
-Reversing steps 1 and 3 means events are lost on crash between enqueue and WAL write.
+A successful publish admits an event to the in-memory queue. A crash before the
+consumer flushes the WAL can lose queued events. In `EventPipeline`, check that
+the consumer validates and reserves the batch, appends and flushes the WAL,
+appends and flushes the sink, commits and flushes deduplication state, then
+commits the WAL. Recovery can replay an event after the sink flush and before
+the deduplication commit.
 
 ### Shutdown Flush Ordering
 
@@ -522,7 +454,7 @@ Skipping step 4 or 5 causes in-flight event loss on graceful shutdown.
 
 ### IFlushable Contract
 
-All `IStorageSink` implementations must implement `IFlushable` (from `Core/Services/IFlushable.cs`):
+All `IStorageSink` implementations must implement `IFlushable` (from `src/Meridian.Core/Services/IFlushable.cs`):
 
 ```csharp
 public interface IFlushable

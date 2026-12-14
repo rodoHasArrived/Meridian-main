@@ -342,32 +342,4 @@ public sealed class FatFingerRule : IRiskRule
             ? decimal.MaxValue
             : quantity * largestRatio;
     }
-
-    /// <summary>
-    /// Whether this order shape carries any price this rule can measure at all. A package never
-    /// does — its prices belong to the combination, not to the top-level symbol. Auction limits
-    /// are included because they carry a routed price, but take the explicit unmeasurable path
-    /// until an auction-appropriate reference exists. See the type remarks for each order shape.
-    /// </summary>
-    private static bool IsPriceLimbApplicable(OrderRequest request) =>
-        request.Legs is null or { Count: 0 }
-        && request.Type is OrderType.Limit or OrderType.StopMarket or OrderType.StopLimit
-            or OrderType.LimitOnOpen or OrderType.LimitOnClose;
-
-    /// <summary>Order types whose <see cref="OrderRequest.StopPrice"/> is a fixed trigger.</summary>
-    private static bool HasMeasurableTrigger(OrderRequest request) =>
-        request.Type is OrderType.StopMarket or OrderType.StopLimit;
-
-    /// <summary>Order types whose <see cref="OrderRequest.LimitPrice"/> is an operator-entered limit.</summary>
-    private static bool HasMeasurableLimit(OrderRequest request) =>
-        request.Type is OrderType.Limit or OrderType.StopLimit
-            or OrderType.LimitOnOpen or OrderType.LimitOnClose;
-
-    /// <summary>
-    /// The side whose aggressive direction is the mirror of this one's. A stop trigger is
-    /// wrong-side in exactly the direction a limit of the same side would be passive, so the
-    /// mirrored side lets both limbs share one orientation calculation.
-    /// </summary>
-    private static OrderSide Mirror(OrderSide side) =>
-        side is OrderSide.Buy ? OrderSide.Sell : OrderSide.Buy;
 }

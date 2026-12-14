@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import ast
+import importlib.util
 import json
 import re
 import sys
@@ -27,6 +29,12 @@ REQUIRED_SECTIONS = (
     "## Output Standards",
 )
 SCRIPT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*\.py$")
+HELPER = CODEX_SKILLS / "_shared" / "scripts" / "simple_skill_eval_runner.py"
+SPEC = importlib.util.spec_from_file_location("skill_package_eval_contract", HELPER)
+assert SPEC and SPEC.loader
+EVAL_CONTRACT = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = EVAL_CONTRACT
+SPEC.loader.exec_module(EVAL_CONTRACT)
 
 
 @dataclass(frozen=True)
@@ -72,6 +80,46 @@ def require_file(findings: list[Finding], path: Path, label: str) -> bool:
 
 def contains(path: Path, marker: str) -> bool:
     return path.is_file() and marker in read_text(path)
+
+
+def validate_eval_files(skill_dir: Path, findings: list[Finding]) -> None:
+    """Read fixture contracts without running a command or promoting a baseline."""
+    eval_path = skill_dir / "evals" / "evals.json"
+    if not eval_path.is_file():
+        return
+    try:
+        payload = EVAL_CONTRACT.strict_json(read_text(eval_path))
+        cases = EVAL_CONTRACT.validate_cases(payload, skill_dir.name, require_commands=False)
+    except (OSError, ValueError) as exc:
+        findings.append(Finding("error", repo_relative(eval_path), f"Invalid eval fixture: {exc}"))
+        return
+    baseline_path = skill_dir / "evals" / "benchmark_baseline.json"
+    if not baseline_path.is_file():
+        return
+    try:
+        # Assurance has a separate trace-check rate contract; do not reinterpret it
+        # as a deterministic status baseline or require a new behavioral score.
+        if all("deterministic_command" in case for case in cases):
+            EVAL_CONTRACT.load_baseline(skill_dir, cases)
+        else:
+            baseline = EVAL_CONTRACT.strict_json(read_text(baseline_path))
+            if not isinstance(baseline, dict) or baseline.get("skill_name", skill_dir.name) != skill_dir.name:
+                raise ValueError("baseline must identify the same skill")
+            entries = baseline.get("baselines")
+            if not isinstance(entries, list):
+                raise ValueError("baselines must be a list")
+            known_ids = {case["id"] for case in cases}
+            seen_ids: set[int] = set()
+            for entry in entries:
+                if (not isinstance(entry, dict) or type(entry.get("eval_id")) is not int
+                        or entry["eval_id"] not in known_ids or entry["eval_id"] in seen_ids):
+                    raise ValueError("baseline entries need unique known eval_id values")
+                seen_ids.add(entry["eval_id"])
+                rate = entry.get("accepted_pass_rate")
+                if not EVAL_CONTRACT.finite_number(rate) or not 0 <= rate <= 1:
+                    raise ValueError("accepted_pass_rate must be a finite number between 0 and 1")
+    except (OSError, ValueError) as exc:
+        findings.append(Finding("error", repo_relative(baseline_path), f"Invalid eval baseline: {exc}"))
 
 
 def validate_skill(skill_dir: Path) -> dict[str, object]:
@@ -124,6 +172,13 @@ def validate_skill(skill_dir: Path) -> dict[str, object]:
     for script in scripts:
         if not SCRIPT_NAME_RE.fullmatch(script.name):
             findings.append(Finding("warning", repo_relative(script), "Python script should use lowercase snake_case."))
+        try:
+            # Let Python honor a UTF-8 BOM or declared source encoding just as execution does.
+            ast.parse(script.read_bytes(), filename=repo_relative(script))
+        except (OSError, SyntaxError) as exc:
+            findings.append(Finding("error", repo_relative(script), f"Invalid Python script: {exc}"))
+
+    validate_eval_files(skill_dir, findings)
 
     for path, label in (
         (CODEX_CONFIG, ".codex/config.toml"),

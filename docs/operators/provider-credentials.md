@@ -2,7 +2,7 @@
 title: Provider Credential Operations
 status: active
 owner: core-team
-reviewed: 2026-06-02
+reviewed: 2026-12-13
 audience: operators
 ---
 
@@ -33,6 +33,12 @@ its complete credential set; missing fields are not silently filled from another
 environment or configuration. Environment fallback is a Development/Test or explicitly enabled
 migration path and is disabled by default for packaged/customer builds. See
 [environment controls](../reference/environment-variables.md).
+
+Production and packaged/customer workstation compositions require an explicitly owned connection
+for credential-bearing providers, including providers with no previous owner. Provider-wide setup,
+legacy module credentials and execution paths that cannot carry a trusted owner refuse access;
+unassigned records remain available only for explicit ownership migration. Provider-wide readiness
+does not inherit those records. Unflagged development retains the legacy compatibility paths.
 
 Desktop initial setup and Backfill open **Manage owned credentials** in Settings. Select an existing
 connection explicitly before saving, rotating, verifying or removing credentials. These entry points
@@ -97,14 +103,36 @@ credential editing still selects an already-owned connection.
    stopped while reconstructing provider instances through the lifecycle supervisor. Verify the
    selected connection's actual provider account and environment before an operator releases activity.
    Binding and vault scope identify the intended owner; neither proves which upstream account a secret
-   reaches. Editing credentials does not hot-activate an already running collector.
+   reaches. Editing credentials does not hot-activate an already running collector. The retained
+   selection pins the exact tenant, connection, external account and environment, with a unique
+   selection identity. Deleting and recreating a connection ID for another account or environment
+   requires explicit rebinding. Older selections without these pins also refuse credential reads
+   until this bind command is repeated; the host never infers account ownership during upgrade.
 4. `GET .../runtime-credentials/status?providerId=alpaca` reports whether that binding has reached
    running provider instances of this host: a binding changed after host start is `pendingRestart`
    until it is applied or the host is deliberately restarted. `POST .../runtime-credentials/apply`
    asks the host's registered applier to recycle the provider's instances under the binding; the
    default host registers no in-process recycle and reports the binding as still pending. Both
    workstations show this state beside the bind action ("Check running instances", "Apply to running
-   instances"). Nothing activates hot.
+   instances"). An apply result for an earlier selection cannot mark a newer selection as applied,
+   even if the operator selects the original account again while application is in progress.
+   Production changes to a bound selection, credentials, or connection first require host authority
+   to stop new dispatches, drain in-flight work and dispose every instance holding the selected keys.
+   The default host cannot prove that boundary: it returns `ProviderCredentialMaintenanceRequired`
+   before changing credentials or ownership. Stop the installed host and perform reviewed offline
+   credential maintenance before restarting. A custom applier may acknowledge a change only after
+   its stop/drain operation succeeds. Cancellation or failure leaves the application state pending;
+   conditional provider-owned OAuth refresh may still retain its exact returned generation while
+   an in-flight request drains. Nothing activates hot.
+5. A separate provider-wide OAuth token (access and refresh token) moves under the owned scope with
+   the record during `.../credentials/migrate` and moves back on rollback; the receipt records
+   `oAuthTokenTransferred`. The moved token is unverified like the record. Two provider-wide tokens
+   for one provider, or a token already held by the target scope, refuse the migration.
+6. After the owned record has been verified successfully under its new ownership,
+   `POST .../credentials/finalize` with the migration identity retires the migration: rollback ends,
+   the provider-wide record is released for new saves, and the receipt stays in the audit trail with
+   `finalizedBy`/`finalizedAt`. Finalize is idempotent and refuses unverified, failed-verification or
+   rolled-back migrations. Both workstations offer "Finalize migration" beside rollback.
 
 The host revalidates the selected tenant, connection, provider, enabled state, account and environment
 before reading secrets. Owned providers without an explicit selection block construction; missing
@@ -118,12 +146,34 @@ Missing authoritative configuration blocks credential access. Restore the review
 including ownership markers and runtime selections, before retrying; an empty replacement config is
 not a recovery procedure. A dangling runtime selection also blocks legacy setup and credential commands.
 
+### Connection retirement
+
+Deleting a connection retires it. The connection leaves routing, bindings, certification and (where
+explicit ownership is required) runtime selections exactly as deletion did, but its configuration
+record moves to `providerConnections.retiredConnections` with `retiredAt`, `retiredBy`, `enabled: false`,
+`productionReady: false` and no credential reference. Its provider family, tenant, external account and
+credential environment are kept so provenance receipts and accounting destinations still resolve to
+the relationship they recorded:
+
+- A retired connection ID cannot be re-enabled, changed or reused, in any letter case. Create a new
+  connection instead.
+- A backfill clone whose receipt names a retired connection stays `Unavailable` and says the
+  connection was retired, rather than reporting a generic configuration change.
+- A QuickBooks posting that selects a retired connection fails with a "connection was retired" error
+  for the owning tenant.
+- Retirement does not delete vault secrets. Remove them first with the scoped credential `DELETE`
+  route so a retired connection holds no credentials.
+
 Default QuickBooks, Xero and NetSuite accounting import adapters are legacy-only. Once their provider
 family requires ownership, they report a disabled runtime and refuse credential access, including
 after rollback. Their import requests do not yet select a tenant-authorized connection. Explicit
 selected-connection verification remains available, but successful verification does not enable these
 default import adapters. Tenant-aware accounting import selection and its independent review remain
 rollout prerequisites. Separate OAuth-token runtime cutover also requires provider-specific evidence.
+QuickBooks journal posting uses the scoped vault connection pinned in its
+[book policy](external-gl-providers.md#set-the-book-policy). Posting rechecks the retained realm
+and environment and rotates credentials in that exact connection.
+
 The default Plaid workstation runtime is also legacy-only: owned families refuse link, item and transfer
 credential access before provider calls or fallback to configured options. A tenant-authorized Plaid
 item/connection runtime is required before that family can resume activity under owned credentials.
@@ -209,9 +259,229 @@ Use canonical provider-scoped routes for new tooling and operator automation:
 | `/api/providers/{providerId}/credentials?connectionId={connectionId}` | `PUT` | Save credentials for the selected owned connection. |
 | `/api/providers/{providerId}/credentials?connectionId={connectionId}` | `DELETE` | Remove credentials only from the selected owned connection. |
 | `/api/providers/{providerId}/verify?connectionId={connectionId}` | `POST` | Verify the selected connection's current credential generation. |
+| `/api/providers/{providerId}/verify-draft?connectionId={connectionId}` | `POST` | Test the proposed credentials for the selected connection before saving. |
 
 Omit `connectionId` only for an entirely legacy provider family. Compatibility routes under
 `/api/credentials/*` do not bypass ownership requirements and should not be used for new automation.
+
+In provider setup, **Test** checks the draft for Alpaca, Polygon, Tiingo, or Finnhub. It leaves the
+saved credential and its verification history intact. Choose **Save anyway** when setting up an
+offline connection. The saved-credential panel shows the vault's rotation date beginning 14 days
+before it is due. Re-verify the saved connection to retain verification evidence.
+
+The legacy `/api/providers/{providerId}/test-connection` route saves any credentials supplied in
+its request. Use `verify-draft` to check unsaved fields.
+
+The Alpaca equity feed selector verifies recent SIP trades with the selected owned runtime
+connection before saving SIP. Feed changes take effect when the host restarts.
+
+### Create a connection from a template
+
+Use a connection template to create a **new** owned connection with reviewed settings. Credential
+editing for an existing connection still starts from the explicit connection selection above.
+
+- **Browser:** **Data > Providers > Add provider** opens the template catalog.
+- **WPF:** the **Add Provider** wizard starts with the same tenant-owned catalog.
+
+Both clients call the shared `/api/provider-routing/templates` routes, which require
+`ManageCredentials`, `ManageProviders`, and `ModifyConfig` and a server-resolved tenant.
+
+1. Choose a template. Built-ins cover paper brokerage (Alpaca paper), historical equities (Tiingo),
+   options chains (Polygon), reference data (OpenFIGI), and research-only backfill (Stooq).
+2. Review the settings, required capabilities, expected data semantics, suggested binding priority,
+   and verification checklist. If the template changes after review, setup refuses to continue;
+   reload and review again.
+3. Open the scoped credential vault and enter credentials. Enter the provider account identity when
+   the template requires one; it belongs to this connection only. The draft stays out of the
+   connection inventory until it is saved.
+4. Run **Test**. Alpaca verifies the account; Tiingo, Polygon, and OpenFIGI request a sample with the
+   draft's credentials. Credential-free providers and adapters without scoped verification report
+   what their setup check covers. Saving requires a passing test of the current credentials.
+5. Save the connection, then complete the remaining checklist items. Activation and routing
+   bindings are separate operator actions; saving from a template does not activate either.
+
+Discard an abandoned setup from the dialog. Drafts expire after 24 hours, and the operator's next
+setup removes their expired drafts and the matching vault records.
+
+**Manage connection templates** imports and exports template JSON (schema version 1, up to 100
+templates, 64 KB maximum). Import validates the whole file before changing the library and reports
+each incompatible field. **Save as template** copies an owned connection's portable settings and
+binding recommendation; it requires a new template name and a portable scope and never copies
+secrets. See [provider connection templates](../../src/Meridian.Ui.Shared/README.md#provider-connection-templates)
+for the contract detail.
+
+## Certification and production readiness
+
+Certification sets `ProductionReady` only when the vendor confirmed the connection's own scoped
+credentials. Each run records one of three outcomes:
+
+| Outcome | Meaning | `ProductionReady` | Expires |
+| --- | --- | --- | --- |
+| `Verified` | The vendor accepted this connection's credentials. | true | 30 days |
+| `Unverified` | No vendor contact proved the connection: a streaming-only family, a family without a connection-scoped verifier, or a family-level availability probe. | false | 7 days |
+| `Failed` | The vendor check failed, or the credentials are missing or have no owner. | false | 7 days |
+
+Connection-scoped verification currently covers Alpaca (account probe), Tiingo, Polygon and
+OpenFIGI (sample request), and accounting providers that bind a verifier to the connection, such as
+QuickBooks. Every other family certifies as `Unverified`.
+
+Most connections that used to show "ready" will therefore show "unverified". That is the honest
+state, not a regression. Routes that require production readiness need a `Verified` connection; by
+default these are `OrderExecution` and `BankStatements`.
+
+Other changes in the same release:
+
+- The connection API no longer accepts a caller-supplied `ProductionReady`.
+- Legacy `DataSources` entries are never production ready.
+- Unknown health is reported as unknown (no score) instead of a perfect 100. Trust snapshots show
+  "Health is unknown" and "Unverified" signals.
+
+A binding's `SafetyModeOverride` may tighten an account capability's policy but never relax it.
+Account capabilities are order execution, execution history, balances, positions, cash
+transactions, bank statements, and P&L streams. Routing ignores a relaxing override saved before
+this rule existed and records that in the decision reasons. Enum fields that do not name a defined
+member, including numeric strings, are rejected instead of falling back to a default.
+
+## What a connection is set up to do
+
+One connection can carry several capabilities that are used separately: a brokerage connection may
+serve balances and positions while order execution is not set up, or not allowed. In the browser,
+open **Settings**, select an owned connection in the provider's credential editor, and open **What
+this connection is set up to do**. The same report is at
+`GET /api/provider-routing/connection-capabilities` (requires credential-management permission; it
+lists only the signed-in tenant's connections).
+
+Each row is one capability:
+
+| Status | Meaning |
+| --- | --- |
+| Set up | An enabled binding sends the capability to this connection and nothing in configuration blocks it. |
+| No binding | The connection offers the capability but no enabled binding selects it, so it is never used for it. |
+| Not routed: connection mode | Order execution on a `ReadOnly` or `Research` connection. Routing does not select it. |
+| Needs an account-specific binding | The capability's policy requires a binding for one account and the bindings here are wider, so a request for an account is not routed. |
+| Not routed: not production ready | The capability's policy requires a production-ready connection and this one is not. |
+| Binding skipped | A binding names a capability the connection does not offer. |
+| Connection disabled | Nothing is routed to a disabled connection. |
+
+**Offered because** says where the capability comes from. *Registered by the provider adapter*
+means the provider's code declares it. *Assumed from the connection type* means only the type
+(brokerage, bank, custodian) implies it; nothing has checked that this provider offers it.
+
+The report describes Meridian's configuration. It does not show what the institution has granted
+the account (for example options approval or margin), and it does not show whether the connection
+is reachable; use the route preview and certification for those. A status describes routing. It is
+not the order gateway's own control, and a "Set up" row still applies only to requests inside its
+binding's scope.
+
+### What the broker reports
+
+For a brokerage connection the panel also shows **What the broker reports for linked accounts**:
+the broker's own statement from the last sync of each fund account linked through the connection.
+It lists the account status, margin type, trading, account and transfer blocks, short selling,
+options level, restrictions, cash, buying power, margin debit, maintenance margin and excess
+liquidity, with the time the broker was read. The same data is at
+`GET /api/portfolio/broker-reported-accounts` (requires trade-view permission and a company scope;
+it lists only fund accounts the caller may see).
+
+- **Not reported** means the broker did not say. It never means no, none or zero. Interactive
+  Brokers' account summary carries no account status, margin type, trading, account or transfer
+  blocks, short-selling permission or options level, so those read "Not reported" for an
+  Interactive Brokers account.
+- **Margin debit** is what the broker's figures show is borrowed. For Alpaca, a single-currency
+  account, it is the debit cash balance, and zero when cash is not negative. For Interactive Brokers
+  it is the net debit of the base-currency cash figure; when that figure is a net credit the debit
+  reads "Not reported", because a net credit can hide a debit in another currency. Buying power is
+  shown separately and is never treated as cash or as debt.
+- After a failed read the last good report stays, with the time the broker was actually read.
+- A link made before a sync recorded this shows "no account report retained" until the account
+  syncs again.
+- The broker's statement is shown beside Meridian's configuration and is not merged with it. A
+  capability can be set up in Meridian while the broker reports the account as blocked, and the
+  reverse.
+
+**Behaviour change:** a brokerage connection in `ReadOnly` or `Research` mode no longer produces an
+order-execution route, including in route previews and as a failover target. Its balances,
+positions, execution history and reconciliation feed are unaffected. A connection that should take
+orders must be in `Paper` or `Live` mode. Setup from a paper, sandbox, live or production
+environment already selects those modes; a brokerage connection created with no environment is
+`ReadOnly`.
+
+## Institutions and same-institution backups
+
+One institution is often reached through more than one connection: a trading gateway and a
+statement service, a paper login and a live login, or two accounts. Meridian treats connections as
+one institution only when you state the same institution on each of them. It never infers this
+from the provider, the display name or the account number.
+
+In the browser, open **Settings**, select an owned connection in the provider's credential editor,
+and open **Institution and related connections**. The same view is at
+`GET /api/provider-routing/institutions` (requires credential-management permission; it lists only
+the signed-in tenant's connections). It shows:
+
+- the institution the connection states, and the other connections that state it;
+- each account reached there, once, with the connections that reach it;
+- which connection provides each capability, and which capabilities send instructions;
+- for every backup a binding lists, whether routing would use it and why not.
+
+To state or correct the institution, type it in the **Institution** field and choose **Save
+institution**; clear the field to remove it. This changes the label only (the account, credentials,
+mode and bindings are untouched) and needs credential, provider and configuration administration.
+The API is `PUT /api/provider-routing/connections/{connectionId}/institution`. Case and spacing are
+ignored when labels are compared; any other difference ("IBKR" and "Interactive Brokers") is a
+different institution. A retired connection keeps the label it was retired with.
+
+### What `SameInstitutionOnly` does
+
+`SameInstitutionOnly` is the default policy for reconciliation feeds and can be configured for
+other capabilities. When the primary connection is unreachable, routing uses a backup listed on
+the binding only if all of these hold:
+
+| Check | Why |
+| --- | --- |
+| Both connections state the same institution | A backup at another institution is another counterparty's data. |
+| Both name the same external account, or neither names one | Otherwise the answer would describe a different account. Account identifiers are compared exactly. |
+| Neither is paper while the other is live, and their credential environments match. If only one states an environment they do not match; if neither does, a paper connection matches only another paper connection | Simulated and production evidence are never substituted for each other. |
+| Both belong to the same tenant | One owner's connection never stands in for another's. |
+
+A backup that fails a check is not used, and the route preview names the check under skipped
+candidates. If no backup qualifies, an unreachable primary is not routed at all. A backup is used
+only while its primary is unreachable: it does not take over because the primary is not production
+ready or is waiting for approval.
+
+Before this release `SameInstitutionOnly` behaved exactly like `NoAutomaticFailover`: no backup was
+ever used. If a binding under this mode lists backups, check the view above to see which of them
+now qualify. `SameInstitutionOnly` is weaker than `NoAutomaticFailover`, so a binding can no longer
+use it to override a `NoAutomaticFailover` policy on an account capability; an override saved
+earlier is ignored and the decision reasons say so.
+
+The view also marks a backup as not used when its primary is disabled or does not offer the
+capability, when the backup is disabled or does not offer it, and when the policy requires a
+production-ready connection that the backup is not.
+
+Routing for a signed-in tenant does not yet observe that tenant's connection health: the default
+host reports it as unknown, which routing treats as reachable. On that host a tenant's route never
+fails over, so "used when the primary is unreachable" describes the policy. A route with no tenant,
+or a host with an ownership-aware health source, does fail over.
+
+The view is Meridian's configuration. It is not evidence of what the institution permits, holds or
+owes, and it reports no balance, exposure or health.
+
+## Custom REST sources and paging
+
+A REST integration manifest states how each endpoint pages. Runs follow cursor paging only: the
+endpoint must declare both where the next cursor is in the response and which query parameter sends
+it back. A run is refused, before any request is sent, when an endpoint declares page-number, offset
+or next-URL paging, or cursor paging with either half missing. Earlier, such an endpoint was read to
+its first page and the result was treated as the whole population.
+
+Runs captured from such an endpoint before this change no longer count as complete source evidence,
+so they cannot be promoted or activated; fetch again after correcting the manifest. Declare `None`
+only when a response is never paged.
+
+Meridian cannot tell how a source really pages. An endpoint that declares cursor paging against a
+source that pages some other way returns no cursor, is read to its first page, and reads as complete.
+Imported OpenAPI definitions and the built-in templates declare cursor paging by default, so check
+the paging declaration against the provider's documentation before relying on a custom REST source.
 
 ## Quick credential validation checklist
 
@@ -293,6 +563,53 @@ investment evidence, and sandbox transfer testing. Operator setup and sync behav
 
 Production Plaid credentials do not imply live transfer approval. Live transfers require a separate
 readiness flag plus treasury and compliance sign-off before transfer creation is allowed.
+
+## Provider-integration actor audit
+
+Before PR rodoHasArrived/Meridian-main#3754, the provider-integration routes stored the actor the
+client sent: `approvedBy`, `savedBy`, `importedBy`, `requestedBy`, `checkedBy`, `reviewedBy`. The
+browser sent the workstation session's desk label ("Meridian Operator" or "<strategy> Desk") or a
+Settings placeholder ("settings-operator", "settings-screen"). The routes now record the signed-in
+operator, but records written earlier may not name a person. That includes the activation approver
+on a manifest version.
+
+These records are not backfilled:
+
+- **No source:** nothing else recorded who made those requests.
+- **Pinned digests:** `approvedBy` is part of each immutable manifest version's `contentDigest`.
+  Rewriting it would break the references that readiness reviews and connections pin to.
+
+List them with the read-only audit. It reads the file store under `<data root>/_integrations`
+(including tenant partitions) and never writes:
+
+```bash
+python3 build/scripts/audit_provider_integration_actors.py --data-root <storage root> --format json
+```
+
+- Add `--extra-label "<label>"` for any custom session display name the host used.
+- `--fail-on-findings` exits 1 when anything is flagged.
+- Each finding names the file, the field's JSON path, the stored value, why it was flagged, and the
+  nearest timestamp.
+
+To keep the finding with the data, flag the records in place from **Settings → Provider management
+(advanced) → Unverified actors → Scan for unverified actors**, or by calling the API:
+
+- `POST /api/workstation/provider-integrations/actor-flags/scan`, which needs provider configure
+  permission. Its optional body is `{ "extraLabels": [...] }`.
+- `GET /api/workstation/provider-integrations/actor-flags` returns the flags.
+
+The scan covers the signed-in tenant's partition and applies the same rules as the script. For each
+finding it appends an "actor unverified" flag beside the record, under the store's `actor-flags`
+category:
+
+- **Never rewritten:** the flagged record keeps its content and digest.
+- **Append-only:** a flag is never changed or removed, and re-running the scan adds only new findings.
+- **Attributed:** each flag records the signed-in operator who ran the scan.
+
+Records outside tenant partitions (the legacy store root) are covered by the script only.
+
+Treat a flagged approval or review as unattributed. Re-approve or re-review it through the
+governed flow if the decision still matters; the new version records the signed-in operator.
 
 ## Legacy links moved into canonical lane
 

@@ -6,10 +6,56 @@ module_id: SRC-BACKTESTING
 path: src/Meridian.Backtesting
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-10-30
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Backtesting
+
+When retaining backtest journals, use a fresh scope for each batch or walk-forward invocation.
+Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
+`/walk-forward-training/<window index>` for the training batch and
+`/walk-forward-test/<window index>` for the out-of-sample run. Each child writes its own journal.
+
+Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
+and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
+position quantity and carrying basis unchanged; the entitlement remains fixed through later sales.
+
+Simulated security buys, disposals, short sales/covers, return of capital and fractional
+corporate-action settlements retain producer-supplied investing cash-flow attribution when
+their journals are first posted. Reported cash flows therefore use the actual cash movement;
+carrying-basis relief and realized gain/loss do not become separate operating cash flows.
+
+With short selling disabled, `SimulatedPortfolio` rejects any sell that would leave the position net short, including a sell larger than the current long (long 100, sell 150); it previously rejected only sells from a flat or short position.
+
+A refused fill throws `FillRejectedException` before any portfolio state changes (short selling
+or margin not permitted, or a fill canonical raw-price replay cannot represent, such as a short).
+The engine and delisting monitor discard only those fills and continue the run. Any other failure
+while applying a fill may leave the portfolio partly updated, so it ends the run instead.
+
+An annualised return too large for `decimal` (a 25% one-day gain compounds past it) is reported capped at 1e12 instead of aborting the metrics build. Walk-forward stitched out-of-sample total and annualised returns use the same cap.
+
+`MarketImpactFillModel` fills an all-or-none order completely or not at all; a limit order whose later slices cross the limit no longer returns a partial fill when partial fills are disallowed.
+
+XIRR is computed from investor-boundary flows only (initial capital out, terminal equity in); internal trade, commission and dividend flows are already inside equity. A loss of 100% or more reports an annualised return of -100% instead of aborting the metrics build.
+
+`MarketImpactFillModel` leaves an order working on a zero-volume bar (no traded liquidity) and caps
+square-root impact at `MaxImpactFraction` (50%), so a thin bar can no longer drive a sell fill price
+to zero or below.
+
+Reducing an OCO sibling after the other leg fills keeps the sibling's own filled shares in its
+total `Quantity`, so a partly filled bracket exit keeps working the full remaining position instead
+of losing the already-filled amount a second time.
+
+## Source-sensitive research
+
+Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)
+for monitor failures and replay coverage. Preserve the ticker alongside identity, check
+revisions and include the requested warm-up when assessing a frozen population.
+
+`StrategyBuilderResearchService.ProviderSensitivityAsync` compares actual source-restricted
+replays. `StrategyBuilderProviderImpact` separates equity and simulated fills from terminal
+agreement. Both the response and revision-bound advisory review use those measurements.
+See the [study methodology and upgrade notes](../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 
 ## Purpose
 
@@ -32,6 +78,13 @@ identity fallback, while hosts can compose the narrow services independently.
 The original aggregate-query constructor remains available with its original CLR signature and
 optional arguments for existing compiled callers.
 
+`AddMeridianBacktesting` composes `CorporateActionAdjustmentService` from the corporate-action
+query and resolver when no adjustment service is registered, retaining adjusted-price support
+across browser, CLI and WPF hosts. Identity and corporate-action queries also enable the broader
+automatic portfolio-event source. The factory retains `SecurityMasterAssetEventSource` as the
+narrow explicit opt-in compatibility source; request policy selects one population path before
+replay. An unavailable Security Master remains visible in the run's bias disclosure.
+
 ## Key folders and files
 
 - `Meridian.Backtesting.csproj` - backtesting runtime project boundary.
@@ -43,15 +96,53 @@ optional arguments for existing compiled callers.
   SDK backtest results.
 - `BacktestPreflightService.cs` - backtest-scoped preflight checks for date range, replay-data
   coverage, execution-model compatibility, and optional Security Master validation.
-- Runtime and replay implementation files for historical simulation.
+- `Engine/` - `BacktestEngine`, the multi-symbol merge, contingent orders, delisting and universe
+  discovery.
+- `FillModels/` - `IFillModel` with bar-midpoint, market-impact and order-book fill models and the
+  shared order fill rules.
+- `Portfolio/` - `SimulatedPortfolio` and commission models.
+- `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
+- `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
+  strategy-builder routes.
+- `WalkForward/` - `WalkForwardService`.
+- `Plugins/` - `StrategyPluginLoader` for strategy plugins.
+- `Portfolio/BrokerFees/` - broker commission schedules ported from QuantConnect LEAN (Apache-2.0,
+  modified; provenance in each file header) behind `IBrokerFeeSchedule`, plus
+  `BrokerFeeScheduleCommissionModel` for single-currency cash equities.
+- `Interop/` - engine-neutral `EngineScenario`, normalized `EngineRunResult`, the independent
+  `ReferenceScenarioCalculator`, `CrossEngineReconciler`, `EngineRunManifest`,
+  `NativeScenarioRunner` and the isolated `NautilusWorkerClient` (worker in
+  `tools/interop/nautilus_worker.py`). Market and good-til-cancelled limit,
+  stop-market and stop-limit orders are supported; each run declares its bar-level
+  `LimitFillConventions` / `StopFillConventions` values, which include LEAN's `EquityFillModel`
+  limit and stop rules ported in `LeanEquityLimitFillRule.cs` and `LeanEquityStopFillRule.cs`
+  (Apache-2.0, modified). `BarLiquidityConventions` names how much of a market order a bar absorbs
+  (native participation cap, NautilusTrader's last-print rule) so volume effects are declared and
+  attributed rather than unexplained. Limit and stop-market orders may be day orders and limit
+  orders immediate-or-cancel; `TimeInForceConventions` names how each engine reads them, including
+  LEAN's `DayTimeInForce` expiry ported in `LeanDayTimeInForceRule.cs` (Apache-2.0, modified).
+  Results are simulation observations and never post to the ledger. See
+  `docs/integrations/external-engine-interop.md`.
 
 ## Important workflows
 
+`BacktestEngine` notifies `IBacktestOrderTerminationObserver` when filled, cancelled, expired or
+rejected pending orders are retired, allowing the shared strategy to release pending intent.
+See the [shared SMA contract](../Meridian.Backtesting.Sdk/README.md#shared-sma-decision-contract).
+
+`SecurityTradePostingProjector` supplies the shared long/short trade and commission line
+projection from the simulator's exact lot facts. The simulator attaches investing attribution
+before posting each projected trade; commissions retain their separate operating cash flow.
+Lot selection, corporate-action basis relief and day-end integrity comparisons remain simulation
+responsibilities, without reconstructing carrying value from rounded quotes or realized P&L.
+
 The native engine resolves lot denomination from each available Security Master definition
 before replay. Fund definitions retain `Units` and equities retain `Shares`, both with multiplier
-1. Definitions requiring face, notional, commitment, currency, or contract pricing are refused
-until a compatible pricing model exists; replay cannot silently apply equity calculations to
-them. Legacy runs without a resolved security definition explicitly retain the symbol-only
+1. Bond definitions carry `FaceValue` lots with multiplier 1: quantity is face and prices stay a
+percentage of par, so cash, market value and P&L divide by 100 once (100,000 face at 101.25 moves
+$101,250). Backtests do not model accrued interest. Definitions requiring notional, commitment,
+currency, or contract pricing, or a face multiplier other than 1, are refused until a compatible
+pricing model exists; replay cannot silently apply equity calculations to them. Legacy runs without a resolved security definition explicitly retain the symbol-only
 equity assumption. Lot snapshots require explicit units and positive multipliers.
 
 Long sales and short covers use Ledger's `LotBasisRelief` allocator over the shared decimal
@@ -59,6 +150,14 @@ consumption walk. Composite lots supply their exact retained component basis; fu
 reconstructs that basis from a rounded entry quote. FIFO/LIFO/HIFO ordering and the simulation's
 SpecificId-to-FIFO fallback are preserved. This calculation convergence does not manufacture
 canonical SecurityIds or acquisition FX, authorize short posting, or replace retained Ledger lots.
+
+`SimulatedPortfolio` resolves posting accounts through the shared `IChartOfAccounts` and
+`StandardChartOfAccounts` role registry, retaining existing account identities and brokerage/symbol
+scopes for capital, fills, financing, income, and corporate actions. Fill and commission journal
+lines consume the shared `SecurityTradePostingProjector` with each leg's exact relieved basis or
+short proceeds; simulation keeps its descriptions, activity types, and fill/order references.
+The simulator retains short-payable accounting; it does not migrate historical execution journals
+that record short positions as credits to Securities.
 
 Principal-paydown position adjustments consume Instruments `FactorPaydownProjectionService`, reduce
 total basis by the projected monetary principal, and then recompute per-unit basis. The historical
@@ -78,6 +177,53 @@ history and one Security Master query snapshot, and execute from that captured w
 sharing a source is captured before any of those plans is prepared. `BacktestRequest.To` is the economic cutoff for
 effective actions; it is not a transaction-time Security Master revision boundary. Only confirmed
 (or legacy confirmed-by-default), non-cancelled actions effective by that cutoff are eligible.
+
+Historical price adjustments require an explicit `HistoricalPriceBasis.Raw` declaration before
+any source close can enter a dividend factor or split calculation. Active plans reject adjusted
+and unknown inputs, including legacy `IsAdjusted=false` rows. Output declares `SplitAdjusted`,
+`DividendAdjusted`, or `FullyAdjusted` for the complete history, including rows whose adjustment
+factor is one. Identity plans preserve the input basis. Captured-plan lookup and content hashes
+include precise basis declarations; legacy unknown-basis hash bytes remain unchanged. The existing
+missing-prior-close dividend limitation remains a raw, unchanged series rather than an invented
+adjusted observation.
+
+Generic research replay requires one consistent historical price basis per effective symbol and
+rejects a changed basis before consuming the mixed bar. An Unknown-only series remains available
+for generic research, but cannot enter the raw-only accounting or adjustment paths above.
+
+`BacktestRequest.CorporateActionMode` defaults to `Legacy`, preserving the existing automatic stored
+action, explicit population, adjusted-price and supplied `AssetEvents` paths and their experiment identities.
+Opt-in `RawPricesWithCanonicalEvents` bypasses both mapped-action sources and cannot be combined with
+explicit `PopulateAssetEventsFromSecurityMaster`. It captures and validates the entire replay before
+strategy initialization: only historical
+bars explicitly stamped `PriceBasis=Raw` are accepted. Adjusted, unknown-basis, and non-bar tape
+are rejected; this mode bypasses `AdjustForCorporateActions` rather than adjusting prices twice.
+It requires active mastered USD equities, fully funded long positions, and canonical cash dividends
+and splits. Manual `AssetEvents` are limited to fees. Other action treatments and splits producing
+fractional account-level entitlements fail explicitly.
+Pending orders crossing a split are refused; v1 does not infer broker order adjustment rules.
+
+Raw-mode dividends freeze held shares before ex-date trading, recognize receivable and income,
+and settle the frozen amount on pay date even after the shares are sold. Outstanding receivables
+are included in account/portfolio equity and snapshots without becoming spendable cash. Splits
+preserve aggregate basis and value; same-day splits precede dividend entitlement, whose terms
+are per post-split share. Missing dividend pay dates or non-USD/invalid terms are refused.
+
+`BacktestResult.CanonicalCorporateActions` retains one immutable effective-through action snapshot
+and content hash, with canonical source IDs and Security Master versions. Duplicate identical IDs
+collapse, conflicting duplicates fail, and amended/cancelled chains use the effective-state fold.
+`ToResolvedRealismDescriptor()` includes the snapshot hash for completed experiment identity;
+legacy descriptors omit the new fields. All existing positional constructors and deconstruction
+shapes are preserved through additive init-only properties. Agreeing economic observations retain
+their source IDs in the snapshot and execute only once; conflicting same-date/type terms and multiple
+same-day transformations are refused under the existing source policy. The snapshot provides repeatable
+source evidence, not transaction-time proof of the announcements known historically. No live or durable accounting
+book is posted by this simulation mode.
+
+Native replay counts the historical and aggregate bars it consumes by effective symbol and stamped
+source after filtering inputs and deduplicating verified rows. The input coverage retains counts and
+verified batch revisions. The resolved realism descriptor includes a stable digest of the source
+counts when bars were replayed.
 
 Portfolio asset events fan out to every brokerage account holding the source symbol. Whole-unit
 transformations apportion successor shares through exact FIFO entitlements. Fractional entitlements
@@ -119,6 +265,14 @@ authenticated tenant/company scope. Count, value-length, and aggregate budgets a
 Vault I/O. The shared store, replay, run detail, review packet, and Trading readiness path preserve
 that scope and evidence lineage.
 
+Covered Call review, shared run comparisons, and new promotion evaluation use the same equity
+series. Each point adds the modeled short-call mark and realized P&L to the native day-end
+underlying equity, with performance anchored to actual initial capital. Native account positions,
+fills, cash flows, and journals retain their underlying-only scope. Provider provenance describes
+the current-chain approximation where applicable. A Covered Call result needs a retained modeled
+option outcome and a usable performance series for a new promotion assessment. Historical
+results and recorded promotion decisions remain readable under their original evidence.
+
 Acceptance text remains a review requirement until the governed Backtest-to-Paper promotion path
 records an approved decision with operator, timestamp, audit reference, all four canonical Paper
 checklist ids, keyed evidence that exactly matches the source run, and an exact retained Paper child
@@ -133,7 +287,312 @@ strategy formulation and validation are planned under `W13-STRAT-001`, with shar
 tracked by `PRD-106`; the scope decision does not close these implementation or acceptance gaps.
 See the [expanded objectives](../../docs/product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives).
 
+### Order cancellation
+
+`IBacktestContext.CancelOrder` and `CancelContingentOrders` stop an order whether it was placed
+during the current event or is already working in the engine: a cancelled order cannot fill on a
+later event. A cancellation requested while an event is being dispatched does not pre-empt the
+fills that same event produces, because the order traded during the bar before the strategy saw
+its close; one requested at day end takes effect before the next event. A strategy implementing
+`IBacktestOrderTerminationObserver` is told when a cancelled order ends. (Earlier, only orders the engine had not yet picked up were removed, so the unfilled
+remainder of a participation-capped order kept trading after the strategy cancelled it.)
+
+### Strategy builder
+
+`StrategyBuilder/` serves strategies described as data (see the Backtesting SDK README for the
+definition model) to the workstation:
+
+- `StrategyDefinitionStore` keeps one JSON file per definition under
+  `{dataRoot}/strategies/builder/`, partitioned by a hash of tenant and company. A revision is
+  the hash of the definition; overwriting or deleting needs the revision the change started
+  from, so a concurrent edit is refused rather than lost. Drafts with errors can be saved.
+- `StrategyBuilderBacktestService` validates a definition, replays stored daily bars through
+  `ComposedStrategy`, and returns a summary, the equity curve, fills, and the journal of
+  decisions. Supplying cash events (preferred dividends, for example) runs on unadjusted prices
+  so income is not counted twice. A symbol with no stored bars is reported by name.
+- Every backtest of a definition with trade rules also runs a baseline: the same definition with
+  those rules switched off (base allocation, rebalances and halts kept), over the same window
+  with the same costs. The response carries the baseline's summary and equity curve, an
+  attribution (net result, baseline result, the rules' contribution, the closed trades' own gain
+  or loss, cash-event income and commissions for both), the trade ledger with its statistics,
+  and the data-quality report, whose warnings are added to the run's warnings.
+- `StrategyBuilderReferenceService` is the builder's use of the Security Master. For each
+  instrument it resolves the ticker as of a date and reads identity, asset class and equity
+  classification, currency, issuer, venue, identifiers, preferred and convertible terms, tick and
+  lot size, dividend schedule, credit rating and confirmed corporate actions. From that it
+  produces reference data for the engine, a card per instrument for the UI, and findings: unknown
+  or inactive instruments, a non-USD currency, an asset class the engine cannot hold (an error),
+  and corporate actions the engine cannot apply. Terms are read as they stand today because the
+  Security Master keeps no history for them, and a warning says so. With no Security Master
+  configured it degrades to a single warning.
+- Corporate actions in a builder backtest come from one of three sources, chosen per request:
+  the Security Master's confirmed actions applied to positions and cash on unadjusted prices
+  (the default, with any supplied cash events added), supplied cash events only, or back-adjusted
+  prices with nothing credited. `requireSecurityMaster` refuses a run with an unknown instrument.
+  On unadjusted prices, a run is refused when the engine applied a split or other share-count
+  change to an instrument the definition trades: the engine rescales the position, but trade
+  rules, rolling series, the trade ledger and dividend fields still read pre-split quantities and
+  closes, so a 2:1 split would read as a 50% loss and fire false exits. The refusal names the
+  symbol and date; run that window on adjusted prices or choose one that does not span the
+  change. A definition made only of base allocations (no rules, series, rebalances or halts)
+  reads none of that state and still runs.
+- `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
+  request properties rejected. The endpoints use it for both directions instead of the host's
+  serializer options.
+- Every backtest response also carries a signal breakdown: per rule, how many entry signals
+  traded and how many each filter turned away. With `includeDailySeries` it adds every series
+  value and every instrument close for every trading day, in columns, for charting.
+- Every backtest also reports a trade significance check (standard error, t-statistic and a
+  seeded bootstrap interval for the average trade return, with a plain verdict and a warning
+  under 30 closed trades) and, when `regimeSeries` names a series, closed trades split by whether that series was above zero on
+  the day each was entered.
+- `StrategyBuilderResearchService` runs studies made of builder backtests, each with the same
+  baseline, trade ledger and data checks as a single run:
+  - **Sweep** (`/sweep`): every combination of values for the definition's named parameters
+    (at most 200), ranked by an objective. The default objective is the rule contribution, the
+    net result less the rules-off baseline. The response also carries two pieces of evidence
+    about the best run:
+    - `selection` discounts its Sharpe ratio for the number of runs it was chosen from
+      (`SelectionBiasStatistics`, after Bailey and López de Prado's deflated Sharpe ratio). It
+      reports the Sharpe ratio expected from the best of that many runs with no edge and the
+      probability that the best run's is above it. Sharpe ratios here use returns between
+      weekday closes, less the rules-off baseline's return when the definition has trade rules
+      (so a base holding's own return is not credited to the rules), with no risk-free deduction, because the simulator carries equity across
+      weekends unchanged and those days are not observations; they therefore differ from the
+      headline Sharpe ratio. The runs are treated as independent, which overstates the level
+      for related parameter values. A request may declare `priorTrials`, runs already made on
+      the same data, since the service keeps no record of earlier studies. When a requirement
+      is not met (fewer than 30 returns, one run, no spread across runs) the status says why
+      and no figure is returned. A sweep whose probability is below 95% adds a warning.
+    - `stability` lists the runs one grid step from the best along each parameter and the
+      weakest of them as a share of the best objective. A neighbour at or below zero adds a
+      warning.
+
+    Both describe the sample only. Neither is a forecast, a statement that the research is
+    statistically valid, or an input to promotion.
+  - **Walk-forward** (`/walk-forward`): picks the best combination on each training period and
+    scores it on the period after it, then totals the out-of-sample results. Each period starts
+    cold, so short periods understate how often rules trade. Training requires an observed day.
+    The two objective means use matched periods. The current study and saved research share
+    `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
+    sealed dataset identity when applicable, and the result with each test omitted. See
+    [reading walk-forward evidence](../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence).
+  - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
+    the interpolated level at which the rule contribution reaches zero.
+  - **Data sources** (`/provider-sensitivity`): the same run once per stored source, each on that
+    source's bars alone (`StrategyBuilderResearchService.ProviderSensitivityAsync`). A first run
+    on every stored bar finds which sources the instruments' bars came from. A source that holds
+    no bars for one of the instruments is reported as `IncompleteCoverage` and not run; no other
+    source's bars are substituted. Each pair of sources that ran is compared: per instrument, the
+    days both have, the days their closes differ by more than `priceToleranceBasisPoints`
+    (default 10, measured against the average of the two closes), the days only one has, and the
+    widest difference with its date and both closes; the trades only one run entered, each with
+    what the two sources' bars show on the entry day (`PriceDisputedThatDay`,
+    `BarMissingThatDay`, or `EarlierDifference` when no same-day discrepancy was flagged); and whether net
+    P&L or the rule contribution changes sign. `agreement` is `Identical`,
+    `SameTradesDifferentResult` or `DifferentTrades`. Only closes are compared, so a difference
+    in a day's open, high, low or volume shows up in the result and not in the disputed-day
+    count. Sources that hold different days are named in a warning, since
+    their runs then cover different histories. Two sources that agree can share the same error. At most six sources are compared;
+    `sources` names which. When the unrestricted replay succeeds but the selection exceeds
+    the limit or names an absent source, the refusal also carries `storedSources`. Clients can
+    offer those names for a new request. The service checks availability again on every run.
+    An empty restriction remains invalid and omission requests all sources.
+  - **Periods** (`/periods`): one run split by calendar month, quarter or year
+    (`PortfolioStudyStatistics.SplitByPeriod`). Each period reports its change in value, the
+    rules-off baseline's change, the difference (what the rules added), its return, the largest
+    fall inside it and the trades that closed in it. The periods add up to the run's result.
+    `concentration` names the best and worst period, the result without the best one and the
+    best one's share of what the gaining periods made; a result that is at or below zero
+    without its best period adds a warning. Periods are judged on rule contribution, or on net
+    result when the definition has no trade rules or its rules-off run did not complete. A
+    period counts as partial when no instrument had bars for more than a week of it at either
+    end (four days for a month). The run's own warnings are repeated. The best period is picked in hindsight, so removing it shows
+    dependence, not an expectation.
+  - **Combination** (`/combination`): two to eight sleeves, each a builder backtest request
+    whose starting cash is the capital given to it, over one shared window. Each sleeve runs on
+    its own; the combined value on a day is the sum of the sleeves' values. No cash moves
+    between sleeves, nothing is rebalanced back to the starting split and no orders are netted.
+    The response gives each sleeve's share of capital, of net result (only when the combination
+    gained and no sleeve lost) and of risk (the
+    covariance of its daily contribution with the combined return over the combined variance;
+    the shares add to one), the correlation of every pair's weekday returns, the combined
+    volatility against the sleeves' own, each weighted by the share of the combined value it made
+    up day to day (`diversificationRatio`),
+    and the combined drawdown against the sum of the sleeves' own (`drawdownOverlap`). Symbols
+    more than one sleeve names are listed with the shares one sleeve bought while another sold
+    on the same day. Each sleeve's orders are held to the participation cap on its own, so
+    sleeves trading one instrument can together exceed it; the response warns when instruments
+    are shared. If any sleeve cannot run, nothing is combined. Each
+    sleeve's own warnings are repeated under its label. The study describes the past of
+    sleeves that never shared cash; it is not an allocation instruction, proposes no orders and
+    grants no authority to trade.
+- A builder backtest response lists `dataSources`: per instrument, how many replayed bars came
+  from each stored source (from the engine's `BacktestInputCoverage.SourceMix`). An instrument
+  whose bars came from more than one source adds a warning, because providers can disagree on a
+  day's prices and a signal near a change of source may reflect the change, not the market.
+- `StrategyBuilderScanService` tries one definition on many instruments, each evaluation going
+  through the same backtest path as a single run (at most 300 candidates):
+  - **Universe scan** (`/scan/universe`): backtests the definition on each candidate and ranks
+    them by an objective, with each candidate's data coverage. Candidates are listed explicitly
+    (a symbol per instrument alias) or generated from symbols: every symbol for a one-instrument
+    definition, every unordered pair for a two-instrument one. `allStoredSymbols` uses every
+    symbol with stored daily bars in the window (`/scan/symbols` lists them).
+  - **Signal scan** (`/scan/signals`): replays a lookback ending on a date and reports, per
+    candidate, each series' latest value and whether each rule entered, was blocked (and why),
+    is in a trade, or is quiet on the candidate's latest bar.
+  - **Pair statistics** (`/scan/pairs`): for each pair, the spread's latest value, mean,
+    deviation, z-score and mean-reversion half-life over a window, the correlation of daily
+    returns, the share of days both traded, and each leg's median dollar volume. The spread is
+    an expression over `A` and `B` (default `log(A.close / B.close)`).
+- `StrategyBuilderSavedScanStore` keeps signal scans for rerunning (`/saved-scans`,
+  `/saved-scans/{scanId}`, `/saved-scans/{scanId}/run?asOf=`), per tenant and company, at most
+  100. Each run records which rules were signalling on which candidates, and the next run
+  reports the signals that are new and those that have ended. Runs are on demand: nothing
+  runs a saved scan unattended.
+- `StrategyBuilderDividendStore` keeps cash dividends imported per symbol from CSV (a date column
+  and an amount-per-share column) under `{dataRoot}/strategies/builder/dividends/`
+  (`/dividends`, `/dividends/{symbol}`). An import replaces the symbol's history. A backtest
+  uses it for an instrument only when the Security Master records no distributions for it and
+  the request carries no cash events for its symbol: the payments are credited as cash and feed
+  the dividend fields (`dividend_yield` and the like), so a yield comes from what was paid.
+  Cash events in the request feed those fields the same way. `useStoredDividends: false` turns
+  the lookup off.
+
+A backtest request may carry `barSources`: only bars stored from the named sources are replayed
+(`BacktestRequest.BarSources`; names match without regard to case, and a bar with no recorded
+source is `UNKNOWN`). The run is refused, and nothing substituted, when those sources hold no bars
+for an instrument. Without it every stored bar is replayed, so a session stored from two sources is
+replayed twice: orders can fill against either copy and the copy read last sets the close. A
+backtest now says so, per instrument, with the number of repeated sessions.
+
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,scan/*,saved-scans,dividends}`.
+Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
+running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
+trade.
+- `AddMeridianStrategyBuilder` registers the builder's services; the workstation host calls it
+  with its data-root resolver.
+- `StrategyBuilderEvidenceService` and `StrategyBuilderEvidenceStore` keep research for a saved
+  definition under `{dataRoot}/strategies/builder-research/`, partitioned like the definitions
+  (`/definitions/{definitionId}/research` and below):
+  - A **thesis** (`PUT …/research/thesis`): why the strategy should earn a return, where the
+    return should come from, and the result that would mean the idea is wrong. Rewriting it adds
+    a version; earlier ones are kept.
+  - A retained single-backtest record carries `backtest.securityTermInputs` for four direct
+    Security Master fields the primary strategy evaluated: preferred dividend rate and redemption
+    price, and convertible conversion ratio and price. Each receipt keeps the security ID, source
+    projection version, field path, exact decimal text and numeric operand used by the engine.
+    An empty list means the run evaluated none of the supported recorded fields. Null or omitted
+    means coverage is unknown. A definition override or a short-circuited expression does not
+    count as a read. The projection was read for this research run and can postdate its simulated
+    period. These facts establish input use without attributing a trade or return to the field.
+  - **Evidence** (`POST …/research/evidence`): the service loads the saved definition, refuses
+    (409) unless it is the revision the request names, runs a backtest, walk-forward study, cost
+    study, sweep or source comparison on it (`kind`: `Backtest`, `WalkForward`,
+    `CostSensitivity`, `Sweep`, `SourceAgreement`), and keeps the result with the window, capital
+    and costs used and a snapshot of the definition. A request that carries its own definition is
+    refused, so nothing a caller computed can be filed as evidence. A study that produced no
+    result over any trading day is refused. A `SourceAgreement` record is the data-sources study
+    above run on the saved revision, with the request's optional `priceToleranceBasisPoints` and
+    `sources`. It keeps each source's status, net result, total return, trade counts and rule
+    contribution, and for each pair the agreement, the trade counts, the differences, the two
+    sign flags and the shared, disputed and one-sided days summed over the instruments
+    (`StrategyBuilderSourceEvidence`); the per-trade and per-instrument lists are not kept, and
+    the study's warnings stay on the record. A comparison the study refuses (an unknown source,
+    a tolerance out of range) is not kept. One that ran on a single stored source is kept,
+    because that is what the data showed. Records are written once under names that are never reused; nothing edits or deletes
+    them, and overwriting or deleting the saved definition leaves them in place. A record whose
+    snapshot no longer hashes to its revision is counted as unreadable and not read.
+  - A **re-run** (`POST …/research/evidence/{evidenceId}/reproduce`) runs a retained backtest
+    again on its own snapshot and assumptions and records whether the daily equity and fills
+    were the same. A different result means something the run reads has changed (stored bars,
+    dividends, corporate actions, Security Master records or the engine); the comparison cannot
+    say which.
+  - The **readiness review** (`GET …/research`) lists what is retained for the revision now
+    saved. Mandatory lines: a runnable definition, a thesis, a backtest, a walk-forward study
+    and a cost study. Advisory lines: what the trade rules added over the baseline, the variants
+    tried, data findings the run reported, assumptions that flatter the result (zero costs,
+    uncapped volume, income supplied with the request), whether the result depends on the data
+    source (`source-agreement`), and whether the backtest has been re-run. The source line is
+    satisfied when at least two sources ran, every stored source was compared, none failed, and
+    every pair made the same trades, on a day both hold and at least one trade, with no change
+    of sign in the net result or in what the rules added. It needs review when fewer than two
+    sources ran (one source is a comparison that could not be made, not agreement), when a
+    stored source was not compared or not run, when a pair made different trades, shares no day
+    or made no trade, or when a sign differs or is unknown. A comparison that needs review
+    still needs it once it is older than the age limit. Its detail gives the trades only one source made, the disputed days of the
+    shared days and the difference in net result, and says that only closes are compared and
+    that agreement does not show either source is correct. A definition without trade rules is
+    read on its net result. Evidence
+    older than `maxEvidenceAgeDays` (default 90) or a backtest whose re-run diverged is stale.
+    Evidence counts only when it was run on a definition that trades the same: the economic
+    fingerprint is the revision hash with the name, description and version label left out, so
+    a relabel keeps the evidence and any other change supersedes it, with the differences
+    listed (`StrategyDefinitionChanges`). The outcome is `EvidenceIncomplete` (mandatory
+    evidence missing or stale), `FindingsToReview` (retained and current, with something a
+    person must judge, such as rules that did not beat the baseline or a break-even inside the
+    slippage the backtest assumed) or `EvidenceComplete`. There is no score.
+
+  The review is a reading of retained research. It is not an approval, is not an input to
+  promotion, and grants no authority to trade.
+
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,scan/*,saved-scans,dividends}`
+and `/api/workstation/strategy/builder/definitions/{definitionId}/research[/thesis|/evidence[/{evidenceId}[/reproduce]]]`.
+Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends,
+running backtests or studies, and recording a thesis, evidence or a re-run need
+`ManageStrategies`. A builder backtest or study on its own is research that records nothing;
+recording evidence keeps the result. Neither grants authority to trade.
+
 ## Execution realism and result trustworthiness
+
+- `SecurityMasterBacktestAssetEventSource` connects the existing provider ingest/proposal pipeline
+  to native portfolio replay. `ApplyStoredCorporateActions` defaults to true when the host has
+  Security Master query services, unless explicit compatibility mode is selected below. Only
+  confirmed, effective, non-cancelled revisions become automatic events. Identical economics are
+  deduplicated and conflicting instructions fail before
+  replay. Stored splits, USD dividends, return of capital, mergers and ticker changes are supported.
+  Successor securities are followed after mergers, and later actions use the successor ticker.
+  Unsupported action types, missing successor terms, non-USD cash and ambiguous same-day successor
+  ordering require reviewed manual events with automatic loading disabled.
+- `PopulateAssetEventsFromSecurityMaster = true` selects the explicit compatibility path instead
+  of broad automatic loading. A supplied `AssetEvents` list, including an empty list, takes
+  precedence. Without that list, the path requires `AdjustForCorporateActions = false` and a
+  configured source. Its `SecurityMasterAssetEventSource` maps confirmed cash distributions and
+  share splits; it does not map mergers, spin-offs or other position transformations. Selecting
+  this path never also calls the broad source.
+- Portfolio action accounting requires explicitly raw prices, including when explicit `AssetEvents` are
+  supplied. Adjusted and unknown-basis bars are refused for an event-bearing replay so splits and cash cannot
+  be counted twice. Stored dividends credit ex-date holders on the ex-date; payable-date settlement
+  is not modeled. This economic replay uses currently retained confirmed Security Master revisions
+  and makes no historical transaction-visibility claim. Provider proposals still require the
+  existing ingest acceptance workflow; backtests never approve provider observations.
+
+Every native day-end snapshot reconciles as-of trial balance, per-account cash, long lot basis,
+short proceeds, and transfer clearing balances. Differences remain on
+`BacktestResult.LedgerIntegrityBreaks`; `BacktestRequest.FailOnLedgerIntegrityBreak` aborts with
+inspectable `LedgerIntegrityException.Breaks`. A run that completes with differences logs a warning
+and adds a `ledger-integrity-break` Warning item to its bias disclosure, so every surface that shows
+the result also shows that its books did not reconcile. Comparisons use the shared ledger balance tolerance
+and include residual accounts for closed positions. Return-of-capital distributions reduce each
+long lot/component's exact basis to zero before recognizing excess gain. `BasisReturned` stays
+separate from income in cash-flow evidence and symbol attribution; short payments remain expenses.
+
+Financing accrues on every calendar date using ACT/365 fixed. Margin interest is charged on the
+debit carried into the day; short rebates and borrow fees then update that debit, so a fee that
+overdraws an account bears interest from the next day and a rebate that repays it stops interest.
+The short rebate (`FinancialAccountRules.AnnualShortRebateRate`, legacy
+`BacktestRequest.AnnualShortRebateRate`) defaults to 0. Most accounts earn nothing on short-sale
+proceeds, and the earlier 2% default credited every short position. A negative account rate
+charges a general borrow fee. `BacktestRequest.ShortBorrowFeeRates` sets an annual fee per symbol
+(hard-to-borrow names), charged net of the account rebate and posted as one `ShortRebateCashFlow`
+with the net rate (negative for a charge). Symbol fees are part of the realism fingerprint. A run
+that held short positions carries a `short-financing` bias-disclosure item. It is a Caution when a
+net rebate was credited or any short had no net financing payment, and Info when all shorts incurred fees. Sharpe, Sortino, rolling replay
+metrics, and stitched walk-forward metrics use the same 365-observation annualization because
+the native snapshot series includes weekends. Trade cash flows contain only consideration;
+commission cash flows carry fees separately, and their sum reconciles to the cash movement.
+Fill models apply fixed, minimum, and maximum commissions cumulatively per order across all
+accepted partial fills rather than charging each execution as a new order.
 
 - `BacktestRequest.FillTiming` defaults to `NextBar`: an order can only fill against events
   strictly later than the event that generated it, eliminating same-bar look-ahead. Under
@@ -157,6 +616,56 @@ See the [expanded objectives](../../docs/product/implementation-todo-list.md#exp
   set by a configurable objective, evaluates it once on the adjacent unseen test window, and stitches
   the test windows into aggregate OOS metrics with train-vs-test degradation reporting.
 
+### Cost and fill presets
+
+`CostAndFillSettings` (in `Meridian.Backtesting.Sdk`) is the part of a `BacktestRequest` that a
+named host preset governs: commission type, rate, minimum and maximum, slippage, market-impact
+coefficient, volume cap, fill timing, and limit/stop fill conservatism. The fill model and
+corporate-action handling stay with each launch route. `ApplyTo` copies the settings onto a
+request; `Validate` refuses negative costs, a maximum below the minimum, slippage above 10,000 bps,
+and a volume cap outside 0–1.
+
+The host stores presets in `CostAndFillPresetStore` (`{dataRoot}/strategy-presets/cost-and-fill.json`,
+atomic writes). A new host starts with the built-in **Default US equities** preset, equal to the
+request defaults (5 bps slippage; $0.005 per share, $1 minimum, uncapped). Every change adds an
+immutable version or moves the default, requires a reason, records the actor in the audit list,
+and refuses a stale `ExpectedVersion`. Earlier versions are never rewritten, so a run that recorded
+a version keeps meaning the same settings. Presets are host policy, never per-user preferences:
+`GET /api/strategies/cost-and-fill-presets` needs strategy access; creating, revising and changing the
+default need `ModifyConfig`.
+
+Designer backtests resolve the chosen preset (or the host default) and record `costPresetId`,
+`costPresetName` and `costPresetVersion` in the run's parameters; run detail shows them on the
+assumptions card. Designer runs therefore include the default preset's costs, where they were
+previously fixed at 0 bps slippage. QuantScript, WPF backtests and paper sessions do not use presets
+yet. Paper sessions charge from the host's `PaperTrading:Costs` options and record the resolved rates
+on each session (see `src/Meridian.Execution/README.md`).
+
+In the browser workstation, **Settings → Backtest Costs** (`/settings/backtest-costs`) lists the
+presets, shows each one's settings and full version history, and lets a config editor create a
+preset, save a new version (with a reason, against the version they saw; a concurrent save is
+refused and the list reloads), or make another preset the host default. The Designer's backtest
+form has a **Cost and fill preset** picker: leaving it on the host default sends no preset, so the
+server resolves the default at run time; choosing a preset sends its id.
+
+The WPF desktop has the same editor on **Settings → Backtest Costs** (`CostAndFillPresetsPanel`),
+calling the same API. Its labels, validation and error text come from
+`CostAndFillPresetPresentation` in `Meridian.Ui.Services`, which the browser's
+`settings-cost-and-fill-presets.form.ts` mirrors. The WPF Backtest page still runs with the request
+defaults and does not record a preset.
+
+### Retained sweep comparison identity
+
+Studio sweep records retain each run's parameter values while a versioned experiment fingerprint
+excludes point values and includes invariant window, universe, native request and cost configuration.
+The native request uses source-generated JSON with the existing `sweep-v2` serializer contract;
+property names, enum representation, decimal scale and dictionary order retain their hash semantics.
+Read models additionally separate strategy, engine, dataset, feed and mode. Legacy fingerprints remain
+exploratory and are not heuristically merged. Objective rankings honor the named supported metric;
+unknown objectives do not substitute final equity. Returned parameter coordinates support the browser
+sensitivity grid, with explicit history-limit and absent expected-grid warnings. This is retained-run
+analysis, not a new supported host sweep-launch workflow or promotion authorization.
+
 ## API / contract notes
 
 - Drawdown currency and percentage maxima are tracked independently, including the decline from
@@ -168,6 +677,48 @@ See the [expanded objectives](../../docs/product/implementation-todo-list.md#exp
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. A value of `0` preserves the historical full-fill behavior; positive values
   leave oversized market-impact orders working across bars when partial fills are allowed.
+  The cap is one budget per bar and symbol, shared by every working order in that symbol:
+  `floor(bar volume × rate)` shares in total, buys and sells together (`Engine/ParticipationBudget.cs`).
+  Orders draw on it in a fixed priority: orders without a limit price first, then buys before
+  sells, then price priority (highest buy limit, lowest sell limit), then submission time, then
+  placement order. Four resting buys under a 2% cap on a 1,000-share bar therefore fill at most
+  20 shares together. Before this, each order was capped on its own, so several resting orders
+  could each take the whole cap; runs with more than one capped order in a symbol now report
+  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model. A capped
+  market (day) order's remainder expires at the session end (see the interop assessment §5c).
+- `OrderRequest.TargetLotId` nominates the open lot a closing sell may relieve; the engine stamps
+  it on every fill of the order. With `LotSelectionMethod.SpecificId` the nominated lot is
+  relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the
+  fill when that lot is missing or holds less than the quantity sold, instead of falling back to
+  FIFO, so inventory a strategy keeps separately (a core holding) cannot be sold by mistake.
+- `FinancialAccountRules.SettlementDays` and `BuysRequireSettledCash` model a cash account. Sale
+  proceeds (net of commission) enter cash at once but stay in
+  `FinancialAccountSnapshot.UnsettledProceeds` until the given number of weekdays after the trade
+  date (exchange holidays are not modelled); `SettledCash` excludes them. With
+  `BuysRequireSettledCash`, a buy whose cost plus commission exceeds settled cash is refused. The
+  defaults (0 days, off) keep immediate settlement. These rules, when set, are part of the run's
+  account-financing fingerprint.
+- The bar-based fill models honour time-in-force the same way the order-book model does. An
+  `ImmediateOrCancel` or `FillOrKill` order is resolved on the first bar it is executable: IOC keeps
+  what filled and cancels the remainder, FOK fills completely or is cancelled with no fill, and
+  neither stays working on later bars. An order with `AllowPartialFills = false` never ends
+  partially filled, including when market-impact slices are skipped for crossing the limit price.
+  The replay engine acts on that result: an order the fill model cancels, and an immediate order
+  whose generated fills the account rejected, is removed from the pending set and cannot fill on a
+  later event. This applies to every fill model, including the order-book model.
+- On the order-book model, a `FillOrKill` order is checked against the total executable depth
+  (within its limit, after queue-ahead): when the levels together cover it, it sweeps them level by
+  level and fills completely, even if no single level could take all of it; otherwise it is
+  cancelled with no fill. Before this, such an order was killed unless the best executable level
+  alone covered it, so backtests with order-book execution and multi-level FOK orders now report
+  fills they previously did not. A resting order with `AllowPartialFills = false` still fills only
+  from a single level.
+- Order rules shared by the fill models have one owner each under `FillModels/`.
+  `BarOrderPricing` decides whether an order triggers on a bar and its price before slippage or
+  impact (midpoint, conservative limit and stop rules) for both bar models. `OrderFillRules` holds
+  what a triggered stop executes as and tick rounding. `BarTimeInForce` holds the time-in-force
+  outcomes for all three models. Each model keeps what is its own: slippage (spread-aware on the
+  bar-midpoint model, flat on market impact), impact slicing, volume caps and book-depth walking.
 - `MeridianNativeBacktestStudioEngine` stamps native engine output through
   `CanonicalBacktestResultNormalizer.FromNative`, matching the metadata contract used by
   QuantConnect Lean imports.
@@ -232,6 +783,8 @@ dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedN
 dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --logger "console;verbosity=normal"
 dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --filter "FullyQualifiedName~BacktestPreflightServiceTests|FullyQualifiedName~MeridianNativeBacktestStudioEngineTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~BacktestStudioRunOrchestratorTests" --logger "console;verbosity=normal"
+# External engine interop; set MERIDIAN_NAUTILUS_PYTHON to also exercise the real NautilusTrader engine
+dotnet test tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --filter "FullyQualifiedName~Meridian.Backtesting.Tests.Interop" --logger "console;verbosity=normal"
 ```
 
 ## Change rules
@@ -242,3 +795,7 @@ Keep backtesting deterministic and separate from live broker actions.
 
 - `docs/source/generated/source-roadmap-traceability.md`
 - [`archive/docs/plans/waves-2-4-operator-readiness-addendum.md`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/waves-2-4-operator-readiness-addendum.md)
+
+## Retained input-quality snapshots
+
+Replayed prices retain repair and range-level quality facts from the existing verified backfill batch receipt. The receipt address includes optional quality evidence before rows are stamped; legacy absent evidence retains its previous hash. Equal-time duplicate rows pin a deterministic verified revision before strategy execution, so file enumeration order cannot select a different quality assessment for identical prices. Later unverified marks do not inherit an earlier bar's repair claim. The quality assessment range, calculation time and threshold remain inspectable; missing or out-of-range assessments stay unknown. `BacktestInputQualityEvidenceTests` covers the capture boundary.

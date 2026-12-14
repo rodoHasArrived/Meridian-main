@@ -6,6 +6,34 @@ namespace Meridian.Execution.Sdk;
 /// </summary>
 public static class ExecutionOrderMetadataPolicy
 {
+    /// <summary>
+    /// Client-supplied reason the operator gave for a manual order. It is recorded with the order
+    /// request (journal, audit, a parked escalation) and never read as order authority.
+    /// </summary>
+    public const string OperatorRationaleKey = "operatorRationale";
+
+    /// <summary>Longest operator rationale the submit endpoint accepts.</summary>
+    public const int OperatorRationaleMaxLength = 1000;
+
+    /// <summary>The trimmed operator rationale in <paramref name="metadata"/>, or null when absent or blank.</summary>
+    public static string? ReadOperatorRationale(IReadOnlyDictionary<string, string>? metadata)
+    {
+        if (metadata is null)
+        {
+            return null;
+        }
+
+        foreach (var (key, value) in metadata)
+        {
+            if (string.Equals(key, OperatorRationaleKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            }
+        }
+
+        return null;
+    }
+
     private static readonly string[] ClientRejectedKeys =
     [
         "broker_account_id",
@@ -28,7 +56,18 @@ public static class ExecutionOrderMetadataPolicy
         // path may stamp the retained submitter. A caller-supplied value would bind an
         // escalation's segregation-of-duties identity to someone other than the real
         // submitter, letting the submitter approve their own escalation.
-        "riskSubmitter"
+        "riskSubmitter",
+        // Run and session identity is server-owned order authority. The OMS reads "runId" to bind
+        // a live order to a promoted strategy run (the readiness gate approves when it equals the
+        // promotion's target run), so a client-supplied value would let a manual ticket borrow a
+        // strategy's live authority. Only server-side callers (LiveStrategyRunSession, paper
+        // sessions) may stamp these. "orderOrigin" is reserved for the typed order-origin field.
+        // See docs/engineering/blueprints/governed-order-command-boundary-blueprint.md (Phase 0).
+        "runId",
+        "run_id",
+        "sessionId",
+        "session_id",
+        "orderOrigin"
     ];
 
     private static readonly string[] ServerOwnedRoutingKeys =

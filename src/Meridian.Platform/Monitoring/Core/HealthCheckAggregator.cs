@@ -54,6 +54,7 @@ public sealed class HealthCheckAggregator : IHealthCheckAggregator
     /// <inheritdoc/>
     public async Task<AggregatedHealthReport> CheckAllAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var sw = Stopwatch.StartNew();
         var providers = _providers.Values.ToList();
 
@@ -69,6 +70,7 @@ public sealed class HealthCheckAggregator : IHealthCheckAggregator
         // Run all health checks in parallel with timeout
         var tasks = providers.Select(p => RunHealthCheckAsync(p, ct)).ToList();
         var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
 
         sw.Stop();
 
@@ -88,6 +90,7 @@ public sealed class HealthCheckAggregator : IHealthCheckAggregator
     /// <inheritdoc/>
     public async Task<HealthCheckResult?> CheckAsync(string componentName, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (!_providers.TryGetValue(componentName, out var provider))
             return null;
 
@@ -97,18 +100,22 @@ public sealed class HealthCheckAggregator : IHealthCheckAggregator
     private async Task<HealthCheckResult> RunHealthCheckAsync(IHealthCheckProvider provider, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(_checkTimeout);
-
-            var result = await provider.CheckHealthAsync(cts.Token).ConfigureAwait(false);
+            linked.CancelAfter(_checkTimeout);
+            var result = await provider.CheckHealthAsync(linked.Token).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             sw.Stop();
 
             return result with { Duration = sw.Elapsed };
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
             sw.Stop();
             _log.LogWarning("Health check timed out for {ComponentName}", provider.ComponentName);

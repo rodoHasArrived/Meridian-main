@@ -35,6 +35,18 @@ def _registry_root(temp_dir: str, sequence_line: str | None) -> Path:
     """Clone the real registries into a temp root, optionally injecting a sequence on one item."""
     root = Path(temp_dir)
     shutil.copytree(ROOT / "docs" / "roadmap" / "data", root / "docs" / "roadmap" / "data")
+    shutil.copytree(ROOT / "docs/roadmap/snapshots", root / "docs/roadmap/snapshots")
+    shutil.copytree(ROOT / "docs/product/history", root / "docs/product/history")
+    readiness = common.load_data(ROOT / "docs/roadmap/data/production-readiness.yml")
+    for item in readiness["items"]:
+        for link in item["evidence_links"]:
+            if "://" in link:
+                continue
+            source = ROOT / link.split("#", 1)[0]
+            target = root / link.split("#", 1)[0]
+            if source.is_file() and not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(source, target)
     (root / "docs" / "source" / "data").mkdir(parents=True)
     shutil.copy(
         ROOT / "docs" / "source" / "data" / "source-modules.yml",
@@ -87,7 +99,7 @@ class RoadmapSourceDocsTests(unittest.TestCase):
         self.assertEqual([], [finding for finding in scan_todos.validate(ROOT) if finding.severity == "error"])
 
     def test_valid_sequence_passes_registry_validation(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             root = _registry_root(temp_dir, "    sequence: 3\n")
             errors = [finding for finding in validate_roadmap.validate(root) if finding.severity == "error"]
 
@@ -99,7 +111,7 @@ class RoadmapSourceDocsTests(unittest.TestCase):
         # generated view against its adopted rank while CI reported the data valid.
         for declared in ("0", "-2", "abc", "1.5", "true"):
             with self.subTest(sequence=declared):
-                with tempfile.TemporaryDirectory() as temp_dir:
+                with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
                     root = _registry_root(temp_dir, f"    sequence: {declared}\n")
                     errors = [finding for finding in validate_roadmap.validate(root) if finding.severity == "error"]
 
@@ -112,7 +124,7 @@ class RoadmapSourceDocsTests(unittest.TestCase):
         # The sort key parses the wave from the identifier while the diagram labels with the
         # declared `wave`, so a mismatch would place an item among one wave's work while
         # presenting it as another's.
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             root = _registry_root(temp_dir, None)
             items_path = root / "docs" / "roadmap" / "data" / "roadmap-items.yml"
             text = items_path.read_text(encoding="utf-8")
@@ -153,7 +165,7 @@ class RoadmapSourceDocsTests(unittest.TestCase):
         self.assertEqual("A\n<!-- begin -->\nnew\n<!-- end -->\nB\n", updated)
 
     def test_missing_source_readme_front_matter_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             root = Path(temp_dir)
             (root / "docs/source/data").mkdir(parents=True)
             (root / "src/Example").mkdir(parents=True)
@@ -207,7 +219,7 @@ modules:
         self.assertIn("TODO-SRC-UI-DASHBOARD-001", checklist)
 
     def test_sync_source_readmes_creates_missing_readme_from_registry(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             root = Path(temp_dir)
             (root / "docs/source/data").mkdir(parents=True)
             (root / "src/Example").mkdir(parents=True)
@@ -246,7 +258,7 @@ modules:
         self.assertIn("### End-user value", content)
 
     def test_tree_readme_sync_respects_ignore_patterns(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             root = Path(temp_dir)
             (root / "docs/source/data").mkdir(parents=True)
             (root / "src/Example/Feature").mkdir(parents=True)
@@ -302,7 +314,7 @@ modules:
         self.assertIn("SRC-UI-DASHBOARD", module_ids)
 
     def test_doc_hash_manifest_narrow_write_preserves_unselected_modules(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             root = Path(temp_dir)
             (root / "docs/source/data").mkdir(parents=True)
             (root / "docs/source/generated").mkdir(parents=True)
@@ -347,15 +359,17 @@ modules:
                 encoding="utf-8",
             )
             baseline = doc_hashes.build_manifest(root)
-            manifest_path = root / "docs/source/generated/source-hash-manifest.json"
-            manifest_path.write_text(common.json.dumps(baseline, indent=2, sort_keys=True), encoding="utf-8")
+            manifest_path = root / "docs/source/generated/source-hashes"
+            doc_hashes.write_manifest_directory(manifest_path, baseline)
+            before = {child.name: child.read_bytes() for child in manifest_path.iterdir()}
 
             (root / "src/ExampleA/ExampleA.cs").write_text("namespace ExampleA;\npublic sealed class NewType {}\n", encoding="utf-8")
             (root / "src/ExampleB/ExampleB.cs").write_text("namespace ExampleB;\npublic sealed class UnreviewedType {}\n", encoding="utf-8")
             actual = doc_hashes.build_manifest(root)
 
             changed, refreshed = doc_hashes.refresh_source_hash_manifest(root, actual, ["SRC-EXAMPLE-A"])
-            updated = common.json.loads(manifest_path.read_text(encoding="utf-8"))
+            updated = doc_hashes.load_reviewed_manifest(root)
+            after = {child.name: child.read_bytes() for child in manifest_path.iterdir()}
             updated_by_id = {entry["id"]: entry for entry in updated["modules"]}
             baseline_by_id = {entry["id"]: entry for entry in baseline["modules"]}
             actual_by_id = {entry["id"]: entry for entry in actual["modules"]}
@@ -364,9 +378,13 @@ modules:
         self.assertEqual(1, refreshed)
         self.assertEqual(actual_by_id["SRC-EXAMPLE-A"]["source_hash"], updated_by_id["SRC-EXAMPLE-A"]["source_hash"])
         self.assertEqual(baseline_by_id["SRC-EXAMPLE-B"]["source_hash"], updated_by_id["SRC-EXAMPLE-B"]["source_hash"])
+        # Only the reviewed module's own file changes, so concurrent reviews of
+        # other modules cannot conflict with this one in Git.
+        self.assertEqual(sorted(before), sorted(after))
+        self.assertEqual(["SRC-EXAMPLE-A.json"], sorted(name for name in after if after[name] != before[name]))
 
     def test_stale_doc_marker_reports_source_hash_drift(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             root = Path(temp_dir)
             (root / "docs/source/data").mkdir(parents=True)
             (root / "docs/source/generated").mkdir(parents=True)
@@ -412,10 +430,7 @@ modules:
                 encoding="utf-8",
             )
             baseline = doc_hashes.build_manifest(root)
-            (root / "docs/source/generated/source-hash-manifest.json").write_text(
-                common.json.dumps(baseline, indent=2, sort_keys=True) if hasattr(common, "json") else __import__("json").dumps(baseline, indent=2, sort_keys=True),
-                encoding="utf-8",
-            )
+            doc_hashes.write_manifest_directory(root / "docs/source/generated/source-hashes", baseline)
             (root / "src/Example/Example.cs").write_text("namespace Example;\npublic sealed class ExampleType {}\n", encoding="utf-8")
 
             report = mark_stale.build_stale_report(root)

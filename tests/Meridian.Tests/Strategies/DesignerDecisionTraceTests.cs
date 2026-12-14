@@ -1,0 +1,288 @@
+using FluentAssertions;
+using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.RuleEvaluation;
+using Meridian.Contracts.Workstation;
+using Meridian.Ledger;
+using Meridian.Strategies.Live.Designer;
+using Meridian.Strategies.Services;
+using Xunit;
+
+namespace Meridian.Tests.Strategies;
+
+/// <summary>
+/// SF1: a Designer run records why it traded. One decision record per change of decision, each
+/// naming the cells that passed or failed, the values they saw, the sizing, and the order it
+/// caused.
+/// </summary>
+public sealed class DesignerDecisionTraceTests
+{
+    private const string DocumentId = "strategy-design-trace";
+
+    [Fact]
+    public void Threshold_crossing_run_records_exactly_one_decision_per_crossing()
+    {
+        // The live field catalog has no moving average, so the crossover is a price crossing a
+        // fixed level. Four crossings: up, down, up, down. Bars between crossings re-evaluate the
+        // gate without changing the answer and must not add records.
+        var strategy = Activate(Document("PRICE > 100", FixedShares(10)));
+        var ctx = new TraceContext("SPY", portfolioValue: 100_000m);
+        strategy.Initialize(ctx);
+
+        decimal[] closes = [95m, 98m, 101m, 103m, 99m, 97m, 102m, 104m, 96m];
+        for (var day = 0; day < closes.Length; day++)
+        {
+            ctx.CurrentTime = new DateTimeOffset(2026, 1, 1, 21, 0, 0, TimeSpan.Zero).AddDays(day);
+            strategy.OnBar(Bar("SPY", closes[day], day), ctx);
+            ctx.FillWorkingOrders(strategy);
+        }
+
+        var traces = ((IStrategyDecisionTraceSource)strategy).DecisionTraces;
+        traces.Select(static trace => trace.Decision.Score).Should().Equal(
+            StrategyDecisionOutcome.Enter,
+            StrategyDecisionOutcome.Exit,
+            StrategyDecisionOutcome.Enter,
+            StrategyDecisionOutcome.Exit);
+        traces.Select(static trace => trace.Decision.Trace.EvaluatedAt.Day).Should().Equal(3, 5, 7, 9);
+        traces.Select(static trace => trace.IntendedQuantity).Should().Equal(10L, -10L, 10L, -10L);
+        traces.Select(static trace => trace.OrderId).Should().Equal(ctx.OrderIds.Cast<Guid?>(),
+            "every decision submitted exactly one order and is linked to it");
+        traces.Select(static trace => trace.SignalId).Should().OnlyHaveUniqueItems();
+        traces.Should().OnlyContain(trace => trace.Input.SubjectId == "SPY" && trace.Input.Context == DocumentId);
+    }
+
+    [Fact]
+    public void Entry_record_explains_the_gate_values_and_sizing()
+    {
+        var strategy = Activate(Document("PRICE > 100", PercentAum("0.02")));
+        var ctx = new TraceContext("SPY", portfolioValue: 100_000m);
+        strategy.Initialize(ctx);
+
+        strategy.OnBar(Bar("SPY", 50m, 0), ctx);
+        strategy.OnBar(Bar("SPY", 101.2m, 1), ctx);
+
+        var entry = ((IStrategyDecisionTraceSource)strategy).DecisionTraces.Should().ContainSingle().Subject;
+        entry.Decision.Score.Should().Be(StrategyDecisionOutcome.Enter);
+        entry.ReferencePrice.Should().Be(101.2m);
+        entry.IntendedQuantity.Should().Be(19L, "floor(2% of 100,000 / 101.2) = 19");
+
+        var gate = entry.Decision.Reasons.Should().ContainSingle(reason => reason.RuleId == "price-gate").Subject;
+        gate.ReasonCode.Should().Be("ENTRY_GATE_PASSED");
+        gate.HumanExplanation.Should().Contain("`PRICE > 100`").And.Contain("passed").And.Contain("PRICE=101.2");
+        gate.EvidenceRefs.Should().Equal("PRICE=101.2");
+
+        var sizing = entry.Decision.Reasons.Should().ContainSingle(reason => reason.RuleId == "buy-equities").Subject;
+        sizing.ReasonCode.Should().Be("SIZED");
+        sizing.HumanExplanation.Should().Contain("2% of equity 100000 at 101.2").And.Contain("19 share(s) long");
+
+        entry.Decision.Trace.SchemaVersion.Should().Be(DesignerDecisionRecorder.SchemaVersion);
+        entry.Decision.Trace.CorrelationId.Should().Be(entry.SignalId.ToString("N"));
+    }
+
+    [Fact]
+    public void Exit_record_names_the_failing_gate()
+    {
+        var strategy = Activate(Document("PRICE > 100", FixedShares(10)));
+        var ctx = new TraceContext("SPY", portfolioValue: 100_000m);
+        strategy.Initialize(ctx);
+
+        strategy.OnBar(Bar("SPY", 101m, 0), ctx);
+        ctx.FillWorkingOrders(strategy);
+        strategy.OnBar(Bar("SPY", 99.5m, 1), ctx);
+
+        var exit = ((IStrategyDecisionTraceSource)strategy).DecisionTraces[^1];
+        exit.Decision.Score.Should().Be(StrategyDecisionOutcome.Exit);
+        exit.Decision.Reasons.Should().ContainSingle(reason =>
+            reason.ReasonCode == "ENTRY_GATE_FAILED" && reason.HumanExplanation.Contains("PRICE=99.5"));
+        exit.OrderId.Should().Be(ctx.OrderIds[^1]);
+    }
+
+    [Fact]
+    public void A_symbol_that_never_passes_its_gate_records_nothing()
+    {
+        var strategy = Activate(Document("PRICE > 100", FixedShares(10)));
+        var ctx = new TraceContext("SPY", portfolioValue: 100_000m);
+        strategy.Initialize(ctx);
+
+        for (var day = 0; day < 20; day++)
+        {
+            strategy.OnBar(Bar("SPY", 90m + day * 0.1m, day), ctx);
+        }
+
+        ((IStrategyDecisionTraceSource)strategy).DecisionTraces.Should().BeEmpty(
+            "the baseline is 'not a target', so a decision that never changes is never written");
+    }
+
+    [Fact]
+    public void Entry_declined_by_projected_risk_guard_records_why_no_order_was_sent()
+    {
+        var document = Document("PRICE > 100", FixedShares(500)) is var baseDocument
+            ? baseDocument with
+            {
+                Cells =
+                [
+                    .. baseDocument.Cells,
+                    new StrategyDesignCell(
+                        "weight-cap", "Weight cap", "governance", "risk", "PORTFOLIO_WEIGHT <= 0.10", ["PORTFOLIO_WEIGHT"])
+                ]
+            }
+            : throw new InvalidOperationException();
+        var strategy = Activate(document);
+        var ctx = new TraceContext("SPY", portfolioValue: 100_000m);
+        strategy.Initialize(ctx);
+
+        strategy.OnBar(Bar("SPY", 101m, 0), ctx);
+
+        ctx.OrderIds.Should().BeEmpty("500 x 101 is 50% of the portfolio, over the 10% guard");
+        var entry = ((IStrategyDecisionTraceSource)strategy).DecisionTraces.Should().ContainSingle().Subject;
+        entry.OrderId.Should().BeNull();
+        entry.Decision.Reasons.Should().Contain(reason =>
+            reason.ReasonCode == "RISK_GUARD_PROJECTED_BREACH" && reason.HumanExplanation.Contains("0.505"));
+    }
+
+    private static IBacktestStrategy Activate(StrategyDesignDocument document)
+    {
+        var service = new StrategyDesignService();
+        var normalized = service.Normalize(document);
+        DesignerStrategyPlan.TryCompile(normalized, service.Validate(normalized), out var plan, out var failure)
+            .Should().BeTrue(failure);
+        return new DesignerDocumentStrategy(plan!);
+    }
+
+    private static IReadOnlyDictionary<string, string> FixedShares(int shares) => new Dictionary<string, string>
+    {
+        ["instrument"] = "Equity",
+        ["direction"] = "Buy",
+        ["sizingMethod"] = "FixedShares",
+        ["sizingValue"] = shares.ToString(System.Globalization.CultureInfo.InvariantCulture)
+    };
+
+    private static IReadOnlyDictionary<string, string> PercentAum(string fraction) => new Dictionary<string, string>
+    {
+        ["instrument"] = "Equity",
+        ["direction"] = "Buy",
+        ["sizingMethod"] = "PercentAUM",
+        ["sizingValue"] = fraction
+    };
+
+    private static StrategyDesignDocument Document(string gateSource, IReadOnlyDictionary<string, string> trade) => new(
+        DocumentId,
+        "Trace design",
+        "Designer document used by the SF1 decision-trace tests.",
+        "1",
+        "provider-bars/equities/daily",
+        ["SPY"],
+        [
+            new StrategyDesignCell("price-gate", "Price gate", "visual", "universe", gateSource, ["PRICE"]),
+            new StrategyDesignCell("buy-equities", "Buy equities", "trade", "trade", "execute buy order", [], trade),
+            new StrategyDesignCell("risk-guard", "Risk guard", "governance", "control", "attach run trace", [])
+        ],
+        [],
+        null,
+        DateTimeOffset.UnixEpoch,
+        DateTimeOffset.UnixEpoch);
+
+    private static HistoricalBar Bar(string symbol, decimal close, int day) =>
+        new(symbol, new DateOnly(2026, 1, 1).AddDays(day), close, close, close, close, 1_000L, "test", 0L, null);
+
+    /// <summary>
+    /// Context whose positions follow the fills the test applies, so the strategy's ownership
+    /// check sees its own inventory.
+    /// </summary>
+    private sealed class TraceContext(string symbol, decimal portfolioValue) : IBacktestContext
+    {
+        private readonly Dictionary<string, Position> _positions = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<(Guid OrderId, string Symbol, long Quantity)> _working = [];
+
+        public List<Guid> OrderIds { get; } = [];
+
+        public IReadOnlySet<string> Universe { get; } = new HashSet<string>([symbol], StringComparer.OrdinalIgnoreCase);
+
+        public DateTimeOffset CurrentTime { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public DateOnly CurrentDate => DateOnly.FromDateTime(CurrentTime.UtcDateTime);
+
+        public decimal Cash => portfolioValue;
+
+        public decimal PortfolioValue => portfolioValue;
+
+        public IReadOnlyDictionary<string, Position> Positions => _positions;
+
+        public IReadOnlyDictionary<string, FinancialAccountSnapshot> Accounts { get; } =
+            new Dictionary<string, FinancialAccountSnapshot>();
+
+        public IReadOnlyLedger Ledger => throw new NotSupportedException();
+
+        public void FillWorkingOrders(IBacktestStrategy strategy)
+        {
+            foreach (var (orderId, orderSymbol, quantity) in _working.ToArray())
+            {
+                _positions.TryGetValue(orderSymbol, out var existing);
+                var updated = (existing?.Quantity ?? 0L) + quantity;
+                if (updated == 0L)
+                {
+                    _positions.Remove(orderSymbol);
+                }
+                else
+                {
+                    _positions[orderSymbol] = new Position(orderSymbol, updated, 100m, 0m, 0m);
+                }
+
+                strategy.OnOrderFill(
+                    new FillEvent(Guid.NewGuid(), orderId, orderSymbol, quantity, 100m, 0m, CurrentTime),
+                    this);
+            }
+
+            _working.Clear();
+        }
+
+        public decimal? GetLastPrice(string requested) => null;
+
+        public Guid PlaceMarketOrder(string orderSymbol, long quantity)
+        {
+            var orderId = Guid.NewGuid();
+            OrderIds.Add(orderId);
+            _working.Add((orderId, orderSymbol, quantity));
+            return orderId;
+        }
+
+        public Guid PlaceMarketOrder(string orderSymbol, long quantity, string accountId) =>
+            PlaceMarketOrder(orderSymbol, quantity);
+
+        public Guid PlaceOrder(OrderRequest request) => throw new NotSupportedException();
+
+        public Guid PlaceBracketOrder(BracketOrderRequest request) => throw new NotSupportedException();
+
+        public Guid PlaceLimitOrder(string s, long q, decimal l) => throw new NotSupportedException();
+
+        public Guid PlaceLimitOrder(string s, long q, decimal l, string a) => throw new NotSupportedException();
+
+        public Guid PlaceStopMarketOrder(string s, long q, decimal p) => throw new NotSupportedException();
+
+        public Guid PlaceStopMarketOrder(string s, long q, decimal p, string a) => throw new NotSupportedException();
+
+        public Guid PlaceStopLimitOrder(string s, long q, decimal p, decimal l) => throw new NotSupportedException();
+
+        public Guid PlaceStopLimitOrder(string s, long q, decimal p, decimal l, string a) =>
+            throw new NotSupportedException();
+
+        public void CancelOrder(Guid orderId)
+        {
+        }
+
+        public void CancelContingentOrders(Guid parentOrderId)
+        {
+        }
+
+        public Task<OptionChainSnapshot?> GetOptionChainAsync(
+            string underlyingSymbol,
+            DateOnly expiration,
+            int? strikeRange = null,
+            CancellationToken ct = default) => Task.FromResult<OptionChainSnapshot?>(null);
+
+        public Task<DateOnly?> GetNearestExpirationAsync(
+            string underlyingSymbol,
+            int minDte = 0,
+            CancellationToken ct = default) => Task.FromResult<DateOnly?>(null);
+    }
+}

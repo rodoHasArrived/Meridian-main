@@ -11,7 +11,7 @@ namespace Meridian.Tests.Ledger;
 /// factor, and corporate-action basis adjustments into cost-basis relief.
 /// </summary>
 [Trait("Category", "Unit")]
-public sealed class LedgerTaxLotBasisAdjusterTests
+public sealed partial class LedgerTaxLotBasisAdjusterTests
 {
     private static readonly Guid SecurityId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000010");
     private static readonly Guid OtherSecurityId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000020");
@@ -184,7 +184,7 @@ public sealed class LedgerTaxLotBasisAdjusterTests
     [Fact]
     public void Project_WithSplitAdjustment_RelievesAgainstSplitAdjustedLots()
     {
-        var account = LedgerAccounts.Securities("AAPL", "broker-1");
+        var account = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"), "broker-1");
         var input = new LedgerTaxLotReliefInput(
             account,
             new DateOnly(2026, 3, 1),
@@ -213,7 +213,7 @@ public sealed class LedgerTaxLotBasisAdjusterTests
     [Fact]
     public void Project_WithFactorPaydown_ReducesRelievableBasis()
     {
-        var account = LedgerAccounts.Securities("MBS1", "broker-2");
+        var account = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("MBS1"), "broker-2");
         var input = new LedgerTaxLotReliefInput(
             account,
             new DateOnly(2026, 6, 30),
@@ -236,7 +236,7 @@ public sealed class LedgerTaxLotBasisAdjusterTests
     [Fact]
     public void Project_WhenAdjustedQuantityIsInsufficient_Throws()
     {
-        var account = LedgerAccounts.Securities("MBS1", "broker-2");
+        var account = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("MBS1"), "broker-2");
         var input = new LedgerTaxLotReliefInput(
             account,
             new DateOnly(2026, 6, 30),

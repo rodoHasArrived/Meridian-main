@@ -192,6 +192,7 @@ REQUIRED OPTIONS:
     --statement-source-path <path>             Source file or directory path
     --statement-broker <broker>                Broker schema for canonical import (samplebroker)
     --statement-date <yyyy-MM-dd>              Statement date for canonical import
+    --statement-selector <selector>            Select a camt.053 statement listed by --statement-validate
 
 EXAMPLES:
     Meridian --statement-validate --statement-source-kind local --statement-source-path ./statements/ibkr-jan.csv
@@ -341,6 +342,12 @@ FIRST-TIME SETUP:
     --quickstart            Auto-detect, validate, and configure (fastest)
     --wizard                Interactive configuration wizard (step-by-step)
     --auto-config           Auto-configure from environment variables
+    --setup-readiness       Which capabilities this installation can run and what to configure next
+                            (--setup-profile <id>, --setup-capabilities <id,id>, --json); read-only
+    --feature-capabilities  Which workstation feature switches are on, which surfaces honour them, and
+                            the setup readiness each feature depends on (--json); read-only
+    --provider-capabilities Provider capabilities by instrument type, with credential presence
+                            Use --fixed-income-task <task> for adapter declarations by financial input.
     --detect-providers      Show available providers and their status
     --generate-config       Generate a config template
     --generate-config-schema Generate JSON Schema for appsettings.json
@@ -429,13 +436,13 @@ COMMANDS:
     --check-schemas         Check stored data schema compatibility
     --fund-tenant-backfill  Review/apply retained fund tenant evidence (--action preview|apply)
     --wal-repair            Scan WAL files for corruption and rewrite only valid records
+                            (every workload; --workload collector|backfill for one)
     --simulate-feed         Emit a synthetic event for smoke testing
     --selftest              Run comprehensive system self-tests
     --dry-run               Full validation without starting collection
     --check-config          Config-only validation (alias for --dry-run --offline)
     --dry-run --offline     Validation without network connectivity checks
     --validate-credentials  Validate all configured API credentials
-    --recommend-providers   Scored provider recommendation report
 
 SCHEMA VALIDATION:
     --validate-schemas      Run schema check during startup
@@ -458,53 +465,64 @@ EXAMPLES:
 ");
     }
 
-    private static void ShowProvidersHelp()
+    private static void ShowProvidersHelp() => Console.Write(BuildProvidersHelp());
+
+    /// <summary>
+    /// Provider help is generated from the provider capability catalog so it lists exactly the
+    /// families and surfaces this build implements, instead of a hand-maintained copy.
+    /// </summary>
+    internal static string BuildProvidersHelp()
     {
-        Console.WriteLine(@"
-DATA PROVIDERS
-══════════════
+        var report = ProviderRouting.ProviderCapabilityReportBuilder.Build(static _ => null);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine();
+        sb.AppendLine("DATA PROVIDERS");
+        sb.AppendLine("══════════════");
+        sb.AppendLine();
+        sb.AppendLine("Provider families implemented in this build, by capability.");
 
-Streaming (real-time) and historical data providers.
+        foreach (var surface in Enum.GetValues<ProviderRouting.ProviderCapabilitySurface>())
+        {
+            var providers = report.Providers
+                .Where(provider => provider.Surfaces.Any(item => item.Surface == surface))
+                .ToArray();
+            if (providers.Length == 0)
+                continue;
 
-STREAMING PROVIDERS:
-    alpaca          WebSocket streaming, trades + quotes
-    polygon         WebSocket streaming, trades + quotes + depth
-    ib              Interactive Brokers TWS/Gateway, full L2
-    nyse            NYSE hybrid streaming + historical
+            sb.AppendLine();
+            sb.AppendLine($"{ProviderCapabilitiesCommand.FormatSurface(surface).ToUpperInvariant()}:");
+            foreach (var provider in providers)
+            {
+                var types = provider.Surfaces.First(item => item.Surface == surface).InstrumentTypes;
+                var credentials = provider.Credentials.Any(credential => credential.RequiredFor.Contains(surface))
+                    ? "API credentials"
+                    : "no API key";
+                sb.AppendLine($"    {provider.ProviderId,-14}  {provider.DisplayName} ({credentials}): {string.Join(", ", types)}");
+            }
+        }
 
-HISTORICAL (BACKFILL) PROVIDERS:
-    stooq           Free daily bars, no API key needed
-    yahoo           Free daily + intraday bars (1m, 5m, 15m, 30m, 1h, 4h synthetic)
-    tiingo          Free tier: 500 req/hour
-    finnhub         Free tier: 60 req/min
-    alphavantage    Free tier: 5 req/min
-    alpaca          200 req/min (account required)
-    polygon         Varies by plan
-    nasdaq          Nasdaq Data Link
-    ib              IB historical data (pacing rules)
-
-SYMBOL SEARCH PROVIDERS:
-    alpaca          US equities + crypto
-    finnhub         US + international exchanges
-    polygon         US equities
-    openfigi        Global identifier mapping
+        sb.AppendLine(@"
 FAILOVER:
     The system supports automatic provider failover. Configure failover
     rules via the web API at /api/failover/config.
 
 DETECTION:
+    --provider-capabilities Capabilities by instrument type, with credential presence
+                            Use --fixed-income-task <task> for adapter declarations by financial input.
+                            (--instrument-type <type>, --capability <name>, --json)
     --detect-providers      Show available providers and their status
     --validate-credentials  Validate all configured API keys
     --test-connectivity     Test connections to all providers
 ");
+        return sb.ToString();
     }
 
     internal static void ShowHelp()
     {
         Console.WriteLine(@"
 ╔══════════════════════════════════════════════════════════════════════╗
-║                    Meridian v1.0                        ║
-║          Real-time and historical market data collection             ║
+║                            Meridian v1.0                             ║
+║   Market data, research, governed trading and investment accounting  ║
 ╚══════════════════════════════════════════════════════════════════════╝
 
 USAGE:
@@ -518,11 +536,14 @@ HELP TOPICS:
     --help package        Data packaging and import/export
     --help diagnostics    Diagnostics and troubleshooting
     --help providers      Data provider information
+    --help security-master Security Master bulk ingest and conflict resolution
+    --help runbooks       Runbook preset create/list/run commands
+    --help statements     Statement import/validation/reconciliation
     --help ledger         Ledger-compatible text journal reports
     --help demo           One-command seeded demo workspace
 
 MODES:
-    --mode <desktop|headless> Unified deployment mode selector
+    --mode <workstation|desktop|headless> Deployment mode (installed builds use workstation)
     --decision-study <file>  Evaluate advisory scenarios from JSON offline
     --seed-demo             Seed a durable ""Seeded"" demo workspace and open the workstation
     --reset-demo            Delete the isolated demo workspace only (guarded)
@@ -531,11 +552,14 @@ MODES:
     --package               Create a portable data package
     ledger -f <file> <report> Read a Ledger-compatible journal and run a report
     --import-package <path> Import a package into storage
+    --import-bars-csv <path> Import daily OHLCV bars from a CSV file (needs --import-bars-symbol)
     --list-package <path>   List contents of a package
     --validate-package <path> Validate a package
     --selftest              Run system self-tests
     --validate-config       Validate configuration without starting
-    --dry-run               Comprehensive validation without starting (QW-93)
+    --dry-run               Validate startup or preview WAL repair or a runbook.
+                            Security Master previews require ingest services that
+                            the standalone CLI does not register.
     --check-config          Alias for --dry-run --offline (config validation only, no network)
     --help, -h              Show this help message
 
@@ -557,7 +581,6 @@ DIAGNOSTICS & TROUBLESHOOTING:
     --error-codes           Show error code reference guide
     --check-schemas         Check stored data schema compatibility
     --simulate-feed         Emit a synthetic depth/trade event for smoke testing
-    --recommend-providers   Print a scored provider recommendation report and exit
 
 SCHEMA VALIDATION OPTIONS:
     --validate-schemas      Run schema check during startup
@@ -597,6 +620,17 @@ BACKFILL OPTIONS:
     --backfill-to <date>            End date (YYYY-MM-DD)
     --backfill-granularity <value>  Daily, Hourly, 1Min, 5Min, 15Min, 30Min, 4Hour
     --resume                        Resume interrupted backfill from last checkpoint
+
+CSV BAR IMPORT OPTIONS:
+    --import-bars-csv <path>            CSV with a header row: date, close (open/high/low/volume optional)
+    --import-bars-symbol <symbol>       Symbol to store the bars under (e.g., PCG-PA)
+    --import-bars-price-basis <basis>   raw, split-adjusted, dividend-adjusted, fully-adjusted, unknown (default)
+    --import-bars-source <name>         Source label recorded on each bar (default: csv-import)
+    --import-bars-data-root <path>      Destination data root (default: configured DataRoot)
+    --import-bars-preview               Compare the file with stored bars (new/identical/revised); writes nothing
+    --import-bars-append                Add only sessions the store lacks (needs --import-bars-plan-hash)
+    --import-bars-plan-hash <hash>      Plan hash printed by --import-bars-preview for the same file and options
+    --import-bars-new-sessions-only     Allow appending when stored sessions were revised (revisions kept, not applied)
 
 PACKAGING OPTIONS:
     --package-name <name>           Package name (default: market-data-YYYYMMDD)
@@ -750,21 +784,24 @@ CONFIGURATION:
       Copy appsettings.sample.json to appsettings.json and customize.
 
 DATA PROVIDERS:
-    - Interactive Brokers (IB): Level 2 market depth + trades
-    - Alpaca: Real-time trades and quotes via WebSocket
-    - Polygon: Real-time and historical data (coming soon)
+    Streaming: Alpaca, Polygon, Interactive Brokers (IB), NYSE
+    Backfill:  Stooq, Yahoo, Tiingo, Finnhub, Alpha Vantage, Alpaca, Polygon,
+               Nasdaq Data Link, IB, and more
+    Run --help providers for the full list, or see
+    docs/reference/provider-capability-matrix.md.
 
 DOCUMENTATION:
     For detailed documentation, see:
-    - HELP.md                    - Complete user guide
-    - README.md                  - Project overview
-    - docs/CONFIGURATION.md      - Configuration reference
-    - docs/GETTING_STARTED.md    - Setup guide
-    - docs/TROUBLESHOOTING.md    - Common issues
+    - docs/HELP.md                            - Complete user guide
+    - README.md                               - Project overview
+    - docs/start/README.md                    - Setup guide
+    - docs/reference/appsettings-schema.md    - Configuration reference
+    - docs/reference/environment-variables.md - Environment variables
+    - docs/HELP.md (Troubleshooting section)  - Common issues
 
 SUPPORT:
-    Report issues: https://github.com/rodoHasArrived/Test/issues
-    Documentation: ./HELP.md
+    Report issues: https://github.com/rodoHasArrived/Meridian-main/issues
+    Documentation: docs/HELP.md
 
 ╔══════════════════════════════════════════════════════════════════════╗
 ║  FIRST SETUP:  Run: ./Meridian --setup                    ║
@@ -790,8 +827,8 @@ BULK INGEST:
                                       to be configured.
 
     Supported formats:
-      .csv   Header row + data rows. See docs/providers/security-master-guide.md
-             for the expected column names.
+      .csv   Header row + data rows. The expected column names are defined in
+             src/Meridian.Application/SecurityMaster/SecurityMasterCsvParser.cs.
       .json  Array of CreateSecurityRequest objects.
 
     Examples:
@@ -821,7 +858,8 @@ ENVIRONMENT VARIABLES:
     MERIDIAN_SECURITY_MASTER_SCHEMA              Schema name (default: security_master)
 
 DOCUMENTATION:
-    docs/providers/security-master-guide.md
+    docs/architecture/security-master-identifier-conflict-detection.md
+    docs/reference/api-reference.md
 ");
     }
 }

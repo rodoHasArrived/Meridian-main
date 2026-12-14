@@ -23,7 +23,6 @@ messages:
       - `CLAUDE.md`
       - `.codex/skills/_shared/project-context.md`
       - `docs/ai/generated/repo-navigation.md`
-      - `archive/docs/plans/trading-workstation-migration-blueprint.md`
       - `src/Meridian.Wpf/App.xaml`
       - `src/Meridian.Wpf/Views/MainPage.xaml`
       - `src/Meridian.Wpf/ViewModels/MainPageViewModel.cs`
@@ -120,7 +119,7 @@ messages:
         and `DiagnosticsPage`
       - `ui_kits/security_master*.html`: `SecurityMasterPage`, `ShellNavigationCatalog.Accounting.cs`,
         and `SecurityMasterEndpoints.cs` if new data is required
-      - `ui_kits/plottool_workstation.html`: `ChartingPage`, `ScatterAnalysisPage`,
+      - `ui_kits/plottool_workstation.html`: `ChartingPage`,
         `QuantScriptPage`, `BacktestPage`, and Strategy shell links
 
       ## Required Workflow

@@ -7,6 +7,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrations;
 using Meridian.Identity.Auth;
 using Meridian.Storage.Integrations;
+using Meridian.Tests.Application.Integrations;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using IntegrationProviderConnectionDto = Meridian.Contracts.Integrations.ProviderConnectionDto;
@@ -38,12 +39,18 @@ public sealed partial class WorkstationEndpointsTests
                 "template-manual-csv-upload-v1",
                 "template-custodian-positions-v1",
                 "template-brokerage-transactions-v1",
-                "template-fixed-income-security-master-v1");
+                "template-fixed-income-security-master-v1",
+                "template-fixed-income-security-master-v2");
             templates.Should().Contain(template =>
                 template.ManifestId == "template-manual-csv-upload-v1" &&
                 template.IntegrationType == IntegrationTypeDto.ManualUpload &&
                 template.Capabilities.Contains(ProviderCapabilityKindDto.Positions) &&
                 template.Capabilities.Contains(ProviderCapabilityKindDto.Transactions));
+            templates.Should().ContainSingle(template =>
+                template.ManifestId == "template-fixed-income-security-master-v2" &&
+                template.IntegrationType == IntegrationTypeDto.ManualUpload &&
+                template.Capabilities.Contains(ProviderCapabilityKindDto.SecurityReferenceData) &&
+                template.Capabilities.Contains(ProviderCapabilityKindDto.Holdings));
         }
         finally
         {
@@ -103,6 +110,8 @@ public sealed partial class WorkstationEndpointsTests
             result.Should().NotBeNull();
             result!.Imported.Should().BeTrue();
             result.Manifest.IntegrationType.Should().Be(IntegrationTypeDto.OpenApiRest);
+            // The request names another importer; the manifest records the session actor.
+            result.Manifest.CreatedBy.Should().Be("ops-user");
             result.Manifest.Endpoints.Should().Contain(endpoint =>
                 endpoint.Capability == ProviderCapabilityKindDto.Positions &&
                 endpoint.Response.RecordsPath == "$.positions");
@@ -190,6 +199,8 @@ public sealed partial class WorkstationEndpointsTests
             (await tenantStore.GetConnectionAsync(request.Connection.ConnectionId))!.UpdatedAt.Should()
                 .Be(DateTimeOffset.Parse("2026-06-16T15:00:00Z"));
             (await store.GetManifestAsync(request.Manifest.ManifestId)).Should().BeNull();
+            // The request names another owner; the connection records the session actor.
+            (await tenantStore.GetConnectionAsync(request.Connection.ConnectionId))!.OwnerUserId.Should().Be("ops-user");
             var originalManifest = (await tenantStore.GetManifestAsync(request.Manifest.ManifestId))!;
             var editRequest = request with
             {
@@ -247,7 +258,7 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
-    public async Task MapWorkstationEndpoints_ProviderIntegrationSetupSave_ReturnsValidationProblemWithFieldErrors()
+    public async Task MapWorkstationEndpoints_ProviderIntegrationSetupSave_ReturnsValidationProblemWithFieldErrors_AndIgnoresClientSavedBy()
     {
         var testRoot = CreateProviderIntegrationTestRoot();
         try
@@ -273,7 +284,8 @@ public sealed partial class WorkstationEndpointsTests
             problem.RootElement.GetProperty("title").GetString().Should()
                 .Be("Provider integration setup draft failed validation.");
             var errors = problem.RootElement.GetProperty("errors");
-            errors.TryGetProperty("savedBy", out _).Should().BeTrue();
+            // SavedBy comes from the authenticated session, so a blank body value is not an error.
+            errors.TryGetProperty("savedBy", out _).Should().BeFalse();
             errors.TryGetProperty("connection.credentialSecretRef", out _).Should().BeTrue();
             (await DefaultProviderIntegrationTenantStore(store).GetManifestAsync(request.Manifest.ManifestId)).Should().BeNull();
         }
@@ -727,8 +739,10 @@ public sealed partial class WorkstationEndpointsTests
             review!.ConnectionId.Should().Be("connection-alpha");
             review.SyncRunIds.Should().ContainSingle().Which.Should().Be("sync-run-new");
             review.TotalStagedRecords.Should().Be(1);
-            review.ReadyForReconciliationCount.Should().Be(1);
-            review.WarningRecordCount.Should().Be(0);
+            review.ReadyForReconciliationCount.Should().Be(0);
+            review.WarningRecordCount.Should().Be(1);
+            review.WarningGroups.Should().Contain(issue => issue.IssueCode == "source.run.incomplete" &&
+                issue.Severity == ProviderIntegrationIssueSeverityDto.Critical);
             review.CapabilitySummaries.Should().ContainSingle(summary =>
                 summary.Capability == ProviderCapabilityKindDto.Positions &&
                 summary.RecordCount == 1);
@@ -909,6 +923,8 @@ public sealed partial class WorkstationEndpointsTests
             handoff.Records.Should().ContainSingle(record =>
                 record.StagingRecordId == "staging-ready" &&
                 record.PromotionTarget == "reconciliation-staging");
+            // The request names another requester; the handoff records the session actor.
+            handoff.Records.Should().OnlyContain(record => record.RequestedBy == "ops-user");
             history.Should().NotBeNull();
             history!.TotalRecords.Should().Be(1);
             history.HandoffCount.Should().Be(1);
@@ -1017,6 +1033,8 @@ public sealed partial class WorkstationEndpointsTests
             result.Decision.Action.Should().Be(ProviderIntegrationQuarantineResolutionActionDto.ReplayAfterMappingChange);
             decisions.Should().ContainSingle()
                 .Which.QuarantineRecordId.Should().Be(request.QuarantineRecordId);
+            // The request names another reviewer; the decision records the session actor.
+            decisions.Single().ReviewedBy.Should().Be("ops-user");
         }
         finally
         {
@@ -1444,6 +1462,7 @@ public sealed partial class WorkstationEndpointsTests
             var connection = CreateProviderIntegrationActivationConnection(manifest);
             await tenantStore.SaveManifestAsync(manifest);
             await tenantStore.SaveConnectionAsync(connection);
+            await ProviderIntegrationCompletionFixture.RetainEmptySourceAsync(tenantStore, manifest, connection);
             await using var app = await CreateAppAsync(
                 services => RegisterProviderIntegrationEndpointServices(services, store),
                 currentUserPermissions: UserPermission.ManageProviders);
@@ -1461,9 +1480,13 @@ public sealed partial class WorkstationEndpointsTests
             result.ManifestState.Should().Be(ProviderIntegrationActivationStateDto.Active);
             result.ConnectionState.Should().Be(ProviderIntegrationActivationStateDto.Active);
             (await tenantStore.GetManifestAsync(manifest.ManifestId))!.State.Should().Be(ProviderIntegrationActivationStateDto.Active);
+            // The request names another approver; the active manifest records the session actor.
+            (await tenantStore.GetManifestAsync(manifest.ManifestId))!.ApprovedBy.Should().Be("ops-user");
             (await tenantStore.GetConnectionAsync(connection.ConnectionId))!.ApprovalEvidenceId.Should().Be("approval-evidence-endpoint-1");
             var activeManifest = (await tenantStore.GetManifestAsync(manifest.ManifestId))!;
             activeManifest.ManifestVersion.Should().Be(manifest.ManifestVersion + 1);
+            activeManifest.ApprovedBy.Should().Be("ops-user",
+                "the approver is the authenticated operator, not the approvedBy the client sent (approver@example.com)");
             result.ManifestReference.Should().Be(ProviderIntegrationManifestIdentity.Create(activeManifest));
             (await tenantStore.GetManifestVersionAsync(manifest.ManifestId, manifest.ManifestVersion))
                 .Should().BeEquivalentTo(manifest);
@@ -1543,6 +1566,45 @@ public sealed partial class WorkstationEndpointsTests
 
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await tenantStore.GetManifestAsync(manifest.ManifestId))!.State.Should().Be(ProviderIntegrationActivationStateDto.DryRunPassed);
+        }
+        finally
+        {
+            DeleteProviderIntegrationTestRoot(testRoot);
+        }
+    }
+
+    [Theory]
+    [InlineData("/api/workstation/provider-integrations/import/openapi")]
+    [InlineData("/api/workstation/provider-integrations/setup")]
+    [InlineData("/api/workstation/provider-integrations/dry-runs/manual-csv")]
+    [InlineData("/api/workstation/provider-integrations/dry-runs/rest")]
+    [InlineData("/api/workstation/provider-integrations/activate")]
+    [InlineData("/api/workstation/provider-integrations/connections/connection-alpha/sync/run-due")]
+    [InlineData("/api/workstation/provider-integrations/schema-drift/check")]
+    [InlineData("/api/workstation/provider-integrations/reconciliation/handoff")]
+    [InlineData("/api/workstation/provider-integrations/quarantine/resolve")]
+    [InlineData("/api/workstation/provider-integrations/quarantine/replay")]
+    public async Task MapWorkstationEndpoints_ProviderIntegrationActorRoutes_RejectBodyActorWithoutSessionActor(string route)
+    {
+        // These routes record an importer, saver, owner, requester, checker, reviewer or approver.
+        // With permissions but no authenticated actor, a body-supplied actor must not be accepted.
+        var testRoot = CreateProviderIntegrationTestRoot();
+        try
+        {
+            var store = new FileProviderIntegrationManifestStore(testRoot);
+            await using var app = await CreateAppAsync(
+                services => RegisterProviderIntegrationEndpointServices(services, store),
+                currentUserPermissions: UserPermission.ManageProviders,
+                currentUserName: string.Empty);
+
+            var response = await app.GetTestClient().PostAsync(
+                route,
+                new StringContent(
+                    """{"connectionId":"connection-alpha","requestedBy":"Meridian Operator","importedBy":"Meridian Operator","savedBy":"Meridian Operator","checkedBy":"Meridian Operator","reviewedBy":"Meridian Operator","approvedBy":"Meridian Operator"}""",
+                    System.Text.Encoding.UTF8,
+                    "application/json"));
+
+            response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
         finally
         {
@@ -1662,6 +1724,7 @@ public sealed partial class WorkstationEndpointsTests
         services.AddSingleton<ProviderIntegrationReconciliationHandoffService>();
         services.AddSingleton<ProviderIntegrationQuarantineReviewService>();
         services.AddSingleton<ProviderIntegrationQuarantineReplayService>();
+        services.AddSingleton<ProviderIntegrationActorFlagService>();
     }
 
     private static async Task<FileProviderIntegrationManifestStore> CreateSeededProviderIntegrationStoreAsync(string testRoot)
@@ -1719,7 +1782,7 @@ public sealed partial class WorkstationEndpointsTests
         var connection = CreateProviderIntegrationEndpointConnection(manifest);
         await tenantStore.SaveManifestAsync(manifest).ConfigureAwait(false);
         await tenantStore.SaveConnectionAsync(connection).ConfigureAwait(false);
-        await tenantStore.SaveSyncRunAsync(CreateProviderIntegrationEndpointSyncRun(
+        var run = CreateProviderIntegrationEndpointSyncRun(
             "sync-run-ready",
             manifest,
             connection,
@@ -1728,13 +1791,15 @@ public sealed partial class WorkstationEndpointsTests
             received: 1,
             accepted: 1,
             quarantined: 0,
-            issues: [])).ConfigureAwait(false);
+            issues: []);
+        await tenantStore.SaveSyncRunAsync(run).ConfigureAwait(false);
+        await SaveProviderIntegrationEndpointRawAsync(tenantStore, run).ConfigureAwait(false);
         await tenantStore.SaveStagingRecordAsync(new IntegrationStagingRecordDto(
             "staging-ready",
             "sync-run-ready",
             connection.ConnectionId,
             ProviderCapabilityKindDto.Positions,
-            "payload-ready",
+            run.RawPayloadId!,
             "source-ready",
             $"{connection.ConnectionId}:Positions:source-ready",
             ProviderIntegrationEndpointJson("""{"providerAccountId":"A-100","internalAccountId":"internal-account-100","security":{"internalSecurityId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"},"quantity":100,"asOf":"2026-06-16"}"""),
@@ -1751,6 +1816,7 @@ public sealed partial class WorkstationEndpointsTests
         int quarantineCount)
     {
         await store.SaveSyncRunAsync(syncRun).ConfigureAwait(false);
+        await SaveProviderIntegrationEndpointRawAsync(store, syncRun).ConfigureAwait(false);
         for (var index = 0; index < stagingCount; index++)
         {
             await store.SaveStagingRecordAsync(
@@ -1783,6 +1849,16 @@ public sealed partial class WorkstationEndpointsTests
                     syncRun.StartedAt)).ConfigureAwait(false);
         }
     }
+
+    private static Task SaveProviderIntegrationEndpointRawAsync(IProviderIntegrationManifestStore store, ProviderIntegrationSyncRunDto run)
+        => store.SaveRawPayloadAsync(new(run.RawPayloadId!, run.ProviderId, run.ConnectionId, run.Capability,
+            run.EndpointKey, run.SyncRunId, run.StartedAt, new Dictionary<string, string> { ["statusCode"] = "200" },
+            JsonSerializer.SerializeToElement(new { positions = Enumerable.Range(0, run.RecordsReceived).Select(index => new { source_id = $"source-{index}", account_id = "A-100", quantity = 100, as_of = "2026-06-16" }).ToArray() }),
+            $"{run.ManifestId}:v{run.ManifestReference!.ManifestVersion}", ProviderIntegrationProcessingStatusDto.Received)
+        {
+            ManifestReference = run.ManifestReference,
+            OriginalManifestReference = run.OriginalManifestReference
+        });
 
     private static ProviderIntegrationSyncRunDto CreateProviderIntegrationEndpointSyncRun(
         string syncRunId,

@@ -17,6 +17,32 @@ tooling remain visible, so running schema validation does not change the publish
 
 ## Core Scripts
 
+### Source-backed reference documentation
+
+These renderers maintain the public C# declaration catalog, the marked HTTP declaration block in
+`docs/reference/api-reference.md`, and the sample configuration reference. They extract source
+shapes and provenance rather than inferring runtime behavior or readiness.
+
+```bash
+python3 build/scripts/docs/render-public-type-reference.py
+python3 build/scripts/docs/render-endpoint-reference.py
+python3 build/scripts/docs/render-route-authorization-reference.py
+python3 build/scripts/docs/generate-configuration-reference.py
+python3 build/scripts/docs/generate-coverage.py --summary
+```
+
+Each renderer supports `--check`, which reports missing or stale output without writing files.
+The documentation automation `quick`, `core`, and `full` profiles run these drift checks.
+`build/scripts/run-maintained-generation.py --docs-only` runs all three producers before the
+core profile, so generated references and the coverage report converge together.
+`render-route-authorization-reference.py` owns the marked route table in
+`docs/reference/reconciliation-api-authorization.md`: it follows the live registration method,
+resolves `UiApiRoutes` constants, and records declared permissions, the built-in roles that satisfy
+them (from `RolePermissions.cs`), declared responses and refusal codes visible in source. Add a
+`Surface` entry to extend it to another API family. Source API pages
+are generator-owned; the HTTP renderer may change only its marked block. Handwritten API guidance
+and the nightly test-coverage suffix retain their existing protection.
+
 ### validate-docs-structure.py
 
 Checks top-level folder ownership, folder indexes, and lifecycle metadata. Run from the
@@ -26,6 +52,10 @@ repository root; neither command writes documentation:
 python3 build/scripts/docs/validate-docs-structure.py --summary
 python3 build/scripts/docs/validate-docs-structure.py --top-level operators --summary
 ```
+
+`--summary` condenses lifecycle warnings into counts by kind and folder plus the first ten;
+omit it to list every warning. Errors, exit codes, `--strict` and `--github-actions` output are
+the same in both modes.
 
 `Status`, `Owner`, and `Reviewed` must be in opening YAML front matter or the opening Markdown
 title/metadata block. YAML keys are case-insensitive and use the pinned PyYAML dependency in
@@ -147,10 +177,19 @@ python3 build/scripts/docs/scan-source-todos.py --summary
 ### validate-doc-hashes.py
 
 Validates hash alignment for generated roadmap/source manifests and registered source modules. The
-hash manifest records source-tree hashes plus README hashes for each registered module, so code
+reviewed baseline in `docs/source/generated/source-hashes/` stores one file per registered module
+(plus a shared `_manifest.json` schema header) with its source-tree and README hashes, so code
 changes can intentionally fail the check until documentation has been reviewed and the manifest is
-refreshed. Use `--write-module` when only specific stale modules have been reviewed; reserve the
+refreshed. Because each module has its own file, branches that review different modules do not
+conflict in Git. Use `--write-module` when only specific stale modules have been reviewed; reserve the
 broad `--write` refresh for a full accepted-baseline review.
+
+Dependency-only bumps (for example Dependabot) do not drift the source hash: `package-lock.json` is
+excluded, and `package.json` is fingerprinted with registry version ranges masked in
+`dependencies`, `devDependencies`, `optionalDependencies`, and `overrides`. Package names,
+`file:`/git/URL/workspace specifiers, npm alias targets, `peerDependencies`, scripts, engines, and
+every other field still participate. Malformed or duplicate-key `package.json` falls back to the raw
+content hash.
 
 ```bash
 python3 build/scripts/docs/validate-doc-hashes.py --summary
@@ -160,8 +199,8 @@ python3 build/scripts/docs/validate-doc-hashes.py --write --summary
 
 ### mark-stale-docs.py
 
-Compares current registered source module hashes to
-`docs/source/generated/source-hash-manifest.json` and writes a deterministic stale-doc report
+Compares current registered source module hashes to the reviewed per-module baseline in
+`docs/source/generated/source-hashes/` and writes a deterministic stale-doc report
 without refreshing the accepted hash baseline. This lets agents and maintainers update only
 outdated module READMEs before accepting a new hash baseline.
 
@@ -255,6 +294,19 @@ python3 generate-ai-navigation.py \
   --markdown-output docs/ai/generated/repo-navigation.md \
   --recent-changes-output docs/ai/generated/recent-changes.md \
   --summary
+```
+
+### check-adr-index-status.py
+
+Fails when `docs/adr/README.md` disagrees with the ADR records it lists: a record that is missing
+or listed twice, an index row whose decision word (Accepted, Proposed, ...) differs from the
+record's `**Status:**` line, a dropped `pending ...` qualifier such as "pending human review", or a
+row that links a record that does not exist. It does not judge implementation status.
+`tests/scripts/test_check_adr_index_status.py` runs it against the real index, so the repo script
+test suite in the `verify-docs` lane gates it; `make verify-adrs` also runs it.
+
+```bash
+python3 check-adr-index-status.py --summary
 ```
 
 ### check-ai-navigation-freshness.py
@@ -451,8 +503,16 @@ Generates documentation health metrics with scoring.
 ```bash
 python3 generate-health-dashboard.py \
   --output docs/status/doc-health-dashboard.md \
-  --json-output health.json
+  --json-output health.json \
+  --volatile-json-output artifacts/docs/doc-health-line-metrics.json
 ```
+
+`--json-output` writes the tracked, merge-stable payload: file, orphan, heading, staleness and
+marker counts plus a `signal_digest` of them. Line counts (`total_lines`, `average_lines`, per-file
+`line_count`) change on every Markdown edit, so they are written only to the optional untracked
+`--volatile-json-output` path. Independent Markdown edits therefore do not conflict on the
+dashboard. Concurrent signal changes, such as two branches that each add a file, conflict on the
+digest line instead of merging into a wrong count.
 
 ### repair-links.py
 

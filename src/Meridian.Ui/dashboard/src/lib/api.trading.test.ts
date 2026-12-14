@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvePromotion,
@@ -8,6 +9,7 @@ import {
   createExecutionManualOverride,
   deleteWorkflowPreset,
   evaluatePromotion,
+  revokeLiveAuthorization,
   getAlpacaConnectionStatus,
   getAccountingWorkspace,
   getBrokerageHouseholdPortfolio,
@@ -180,6 +182,11 @@ describe("trading endpoint wiring", () => {
         })
       })
     );
+    await revokeLiveAuthorization("promotion / 1", "Withdraw approval");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/promotion/live-authorizations/promotion%20%2F%201/revoke",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ reason: "Withdraw approval" }) })
+    );
   });
 
   it("wires execution/replay endpoints", async () => {
@@ -326,13 +333,77 @@ describe("trading endpoint wiring", () => {
     expect(hasDevelopmentFixtureUsage()).toBe(true);
   });
 
-  it("passes account scope through the trading workspace endpoint", async () => {
-    await getTradingWorkspace({ fundAccountId: "fund account/1" });
+  describe("Trading account scope", () => {
+    const account = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/workstation/trading?fundAccountId=fund+account%2F1",
-      expect.anything()
+    it("requests only the selected account and verifies the returned identity", async () => {
+      const { signal } = new AbortController();
+      const response = { fundAccountId: account, openOrders: [] };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => response });
+      await expect(getTradingWorkspace({ fundAccountId: ` ${account.toUpperCase()} `, signal })).resolves.toEqual(response);
+      expect(fetchMock).toHaveBeenCalledWith(`/api/workstation/trading?fundAccountId=${account}`, expect.objectContaining({ signal }));
+    });
+
+    it.each(["", "  ", "fund account/1", "00000000-0000-0000-0000-000000000000"])("rejects malformed %j before fetching", async fundAccountId => {
+      await expect(getTradingWorkspace({ fundAccountId })).rejects.toThrow("valid fund account");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([[account, other], [account, null], [account, undefined], [undefined, account]] as const)(
+      "rejects a different or unverified account for request %s, response %s", async (requested, returned) => {
+        fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ fundAccountId: returned, openOrders: [] }) });
+        await expect(getTradingWorkspace({ fundAccountId: requested })).rejects.toThrow("does not match");
+      });
+
+    it("does not substitute an all-account fixture on a scoped outage", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 503, text: async () => "" });
+      await expect(getTradingWorkspace({ fundAccountId: account })).rejects.toMatchObject({ status: 503 });
+    });
+  });
+
+  it("treats a non-string account echo as a scope error instead of retaining old evidence", async () => {
+    const options = { fundAccountId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ fundAccountId: 123 }) });
+    await expect(getTradingWorkspace(options)).rejects.toThrow("requested account scope");
+    await expect(getPortfolioWorkspace(options)).rejects.toThrow("requested account scope");
+  });
+
+  describe("Portfolio account scope", () => {
+    const account = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+    it("recognizes the summary route's explicit whole-book selector", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ positions: [] }) });
+      await expect(getPortfolioWorkspace({ fundAccountId: "all" })).resolves.toEqual({ positions: [] });
+      expect(fetchMock).toHaveBeenCalledWith("/api/workstation/portfolio", expect.anything());
+    });
+
+    it("requests only the selected account and verifies the returned identity", async () => {
+      const { signal } = new AbortController();
+      const response = { fundAccountId: account, positions: [] };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => response });
+      await expect(getPortfolioWorkspace({ fundAccountId: ` ${account.toUpperCase()} `, signal })).resolves.toEqual(response);
+      expect(fetchMock).toHaveBeenCalledWith(`/api/workstation/portfolio?fundAccountId=${account}`, expect.objectContaining({ signal }));
+    });
+
+    it.each(["", "  ", "invalid", "00000000-0000-0000-0000-000000000000"])("does not broaden invalid account %j", async fundAccountId => {
+      await expect(getPortfolioWorkspace({ fundAccountId })).rejects.toThrow("valid fund account");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([[account, other], [account, null], [account, undefined], [null, account]])(
+      "rejects a request for %s answered with scope %s", async (fundAccountId, returned) => {
+        fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ fundAccountId: returned, positions: [] }) });
+        await expect(getPortfolioWorkspace({ fundAccountId })).rejects.toThrow("requested account scope");
+      }
     );
+
+    it("never substitutes an all-account development fixture for a failed scoped response", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 503, text: async () => "Unavailable" });
+      await expect(getPortfolioWorkspace({ fundAccountId: account })).rejects.toMatchObject({ status: 503 });
+      expect(hasDevelopmentFixtureUsage()).toBe(false);
+    });
   });
 
   it("tracks proxy-served development fixtures from the response header", async () => {
@@ -544,7 +615,7 @@ describe("trading endpoint wiring", () => {
         type: "Market",
         quantity: 1
       })
-    ).rejects.toThrow("Request failed for /api/execution/orders/submit (404) - not found");
+    ).rejects.toMatchObject({ path: "/api/execution/orders/submit", status: 404, message: "not found" });
   });
 
   it("posts order mutations with selected fund account scope", async () => {
@@ -589,9 +660,11 @@ describe("trading endpoint wiring", () => {
         text: async () => "Workflow preset store unavailable"
       });
 
-    await expect(evaluatePromotion("run-123")).rejects.toThrow(
-      "Request failed for /api/promotion/evaluate/run-123 (409) - Promotion gate still has open blockers."
-    );
+    await expect(evaluatePromotion("run-123")).rejects.toMatchObject({
+      path: "/api/promotion/evaluate/run-123",
+      status: 409,
+      message: "Promotion gate still has open blockers."
+    });
     await expect(
       updateWorkflowPreset("preset-1", {
         presetId: "preset-1",
@@ -602,12 +675,16 @@ describe("trading endpoint wiring", () => {
         tags: [],
         isPinned: false
       })
-    ).rejects.toThrow(
-      "Request failed for /api/workstation/workflows/presets/preset-1 (422) - Preset name is required."
-    );
-    await expect(deleteWorkflowPreset("preset-1")).rejects.toThrow(
-      "Request failed for /api/workstation/workflows/presets/preset-1 (503) - Workflow preset store unavailable"
-    );
+    ).rejects.toMatchObject({
+      path: "/api/workstation/workflows/presets/preset-1",
+      status: 422,
+      message: "Preset name is required."
+    });
+    await expect(deleteWorkflowPreset("preset-1")).rejects.toMatchObject({
+      path: "/api/workstation/workflows/presets/preset-1",
+      status: 503,
+      message: "Workflow preset store unavailable"
+    });
   });
 
   it("includes validation problem field errors in mutation diagnostics", async () => {
@@ -629,9 +706,11 @@ describe("trading endpoint wiring", () => {
         approvedBy: "",
         approvalReason: ""
       })
-    ).rejects.toThrow(
-      "Request failed for /api/promotion/approve (400) - One or more validation errors occurred. approvedBy: Approved by is required.; approvalReason: Approval reason must explain the promotion evidence."
-    );
+    ).rejects.toMatchObject({
+      path: "/api/promotion/approve",
+      status: 400,
+      message: "One or more validation errors occurred. approvedBy: Approved by is required.; approvalReason: Approval reason must explain the promotion evidence."
+    });
   });
 
   it("accepts empty success bodies from no-content mutations", async () => {
@@ -876,14 +955,12 @@ describe("trading endpoint wiring", () => {
       scopes: [],
       capabilities: ["Positions"],
       openApiDocumentJson: "{}",
-      importedBy: "ops",
       importedAt: "2026-06-16T12:00:00Z",
       changeReason: "Import provider template"
     } as Parameters<typeof importProviderIntegrationOpenApi>[0];
     const setupRequest = {
       manifest: { manifestId: "custodian / v1" },
       connection: { connectionId: "connection / 1" },
-      savedBy: "ops",
       savedAt: "2026-06-16T12:01:00Z",
       changeReason: "Save draft"
     } as Parameters<typeof saveProviderIntegrationSetup>[0];
@@ -894,7 +971,6 @@ describe("trading endpoint wiring", () => {
       capability: "Positions",
       fileName: "positions.csv",
       csvContent: "symbol,quantity\nAAPL,1",
-      requestedBy: "ops",
       requestedAt: "2026-06-16T12:02:00Z"
     } as Parameters<typeof runManualCsvProviderIntegrationDryRun>[0];
     const restDryRun = {
@@ -905,14 +981,12 @@ describe("trading endpoint wiring", () => {
       endpointKey: "positions",
       pathParameters: {},
       queryParameters: {},
-      requestedBy: "ops",
       requestedAt: "2026-06-16T12:03:00Z",
       maxPages: 1
     } as Parameters<typeof runRestProviderIntegrationDryRun>[0];
     const activationRequest = {
       manifestId: "custodian / v1",
       connectionId: "connection / 1",
-      approvedBy: "ops",
       approvedAt: "2026-06-16T12:04:00Z",
       approvalEvidenceId: "approval / 1",
       changeReason: "Approved dry run"
@@ -920,7 +994,6 @@ describe("trading endpoint wiring", () => {
     const runDueRequest = {
       connectionId: "connection / 1",
       requestedAt: "2026-06-16T12:05:00Z",
-      requestedBy: "ops",
       maxPages: 2,
       pathParametersByCapability: {},
       queryParametersByCapability: {}
@@ -932,13 +1005,11 @@ describe("trading endpoint wiring", () => {
       endpointKey: "positions",
       syncRunId: "sync / 2",
       rawPayloadId: "payload / 1",
-      checkedBy: "ops",
       checkedAt: "2026-06-16T12:06:00Z"
     } as Parameters<typeof checkProviderIntegrationSchemaDrift>[0];
     const handoffRequest = {
       connectionId: "connection / 1",
       stagingRecordIds: ["staging / 1"],
-      requestedBy: "ops",
       requestedAt: "2026-06-16T12:07:00Z",
       approvalEvidenceId: "approval / 2",
       note: "Promote ready rows",
@@ -949,7 +1020,6 @@ describe("trading endpoint wiring", () => {
       syncRunId: "sync / 2",
       quarantineRecordId: "quarantine / 1",
       action: "ReviewOnly",
-      reviewedBy: "ops",
       reviewedAt: "2026-06-16T12:08:00Z",
       note: "Reviewed"
     } as Parameters<typeof resolveProviderIntegrationQuarantineRecord>[0];
@@ -960,7 +1030,6 @@ describe("trading endpoint wiring", () => {
       connectionId: "connection / 1",
       capability: "Positions",
       quarantineRecordIds: ["quarantine / 1"],
-      requestedBy: "ops",
       requestedAt: "2026-06-16T12:09:00Z"
     } as Parameters<typeof replayProviderIntegrationQuarantineRecords>[0];
 

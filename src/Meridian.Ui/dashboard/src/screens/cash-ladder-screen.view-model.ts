@@ -1,4 +1,4 @@
-import { formatCompactCurrency, formatCurrency } from "@/lib/format";
+import { formatCurrency, formatFixed, formatUtcDate, VALUE_STATE_LABELS } from "@/lib/format";
 import type {
   PortfolioCashLadder,
   PortfolioCashLadderBucket,
@@ -28,33 +28,19 @@ export function formatCashLadderDate(value: string): string {
     : new Date(normalized);
   return Number.isNaN(date.getTime())
     ? normalized
-    : date.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        timeZone: "UTC"
-      });
+    : formatUtcDate(date);
 }
 
 function formatLadderSigned(value: number, currency: string): string {
   if (!Number.isFinite(value)) {
-    return "—";
+    return VALUE_STATE_LABELS.unavailable;
   }
   const prefix = value > 0 ? "+" : "";
   return `${prefix}${formatCurrency(value, { currency, minimumFractionDigits: 0 })}`;
 }
 
 function formatLadderCompact(value: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-      notation: "compact",
-      maximumFractionDigits: 1
-    }).format(value);
-  } catch {
-    return formatCompactCurrency(value);
-  }
+  return formatCurrency(value, { currency, notation: "compact", maximumFractionDigits: 1 });
 }
 
 export const CASH_LADDER_CHART_WIDTH = 960;
@@ -111,6 +97,11 @@ export interface CashLadderScenarioOption {
 
 export interface CashLadderDrillRow {
   id: string;
+  securityId: string;
+  projectionRunIdentity: string | null;
+  termsVersionId: string | null;
+  termsHash: string | null;
+  sourceEntityId: string | null;
   instrument: string;
   assetClass: string;
   flowType: string;
@@ -158,7 +149,7 @@ function niceStep(rawStep: number): number {
 }
 
 export function buildCashLadderChart(ladder: PortfolioCashLadder | null): CashLadderChartGeometry | null {
-  if (!ladder || ladder.buckets.length === 0) {
+  if (ladder?.isDecisionReady !== true || ladder.buckets.length === 0) {
     return null;
   }
 
@@ -204,7 +195,7 @@ export function buildCashLadderChart(ladder: PortfolioCashLadder | null): CashLa
       netFlowLabel: formatLadderSigned(bucket.netFlow, currency),
       cumulativeLabel: formatLadderAmount(bucket.cumulativeCash, currency),
       breachesMinimumBalance: bucket.breachesMinimumBalance,
-      ariaLabel: `${bucket.label}: net ${formatLadderSigned(bucket.netFlow, currency)}, cumulative ${formatLadderAmount(bucket.cumulativeCash, currency)}${bucket.breachesMinimumBalance ? ", below minimum balance" : ""}`
+      ariaLabel: `${bucket.label}: net ${formatLadderSigned(bucket.netFlow, currency)}, cumulative ${formatLadderAmount(bucket.cumulativeCash, currency)}${bucket.breachesMinimumBalance ? ", breach during bucket" : ""}`
     };
   });
 
@@ -213,7 +204,7 @@ export function buildCashLadderChart(ladder: PortfolioCashLadder | null): CashLa
     y: scaleY(bucket.cumulativeCash),
     breaches: bucket.breachesMinimumBalance
   }));
-  const cumulativePoints = cumulativeMarkers.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
+  const cumulativePoints = cumulativeMarkers.map((point) => `${formatFixed(point.x, 1)},${formatFixed(point.y, 1)}`).join(" ");
 
   const thresholdY = ladder.minimumCashThreshold > paddedMin && ladder.minimumCashThreshold < paddedMax
     ? scaleY(ladder.minimumCashThreshold)
@@ -287,22 +278,28 @@ function buildBarSegments(
 
 export function selectBucketContributions(
   ladder: PortfolioCashLadder | null,
-  bucketIndex: number | null
+  bucketIndex: number | null,
+  date?: string
 ): CashLadderDrillRow[] {
-  if (!ladder || bucketIndex === null || bucketIndex < 0 || bucketIndex >= ladder.buckets.length) {
+  if (ladder?.isDecisionReady !== true || bucketIndex === null || bucketIndex < 0 || bucketIndex >= ladder.buckets.length) {
     return [];
   }
 
   const bucket = ladder.buckets[bucketIndex];
   return ladder.contributions
-    .filter((row) => row.dueDate >= bucket.bucketStart && row.dueDate <= bucket.bucketEnd)
+    .filter((row) => row.dueDate >= bucket.bucketStart && row.dueDate <= bucket.bucketEnd && (!date || row.dueDate === date))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.displayName.localeCompare(b.displayName))
     .map((row) => toDrillRow(row));
 }
 
 function toDrillRow(row: PortfolioCashLadderContribution): CashLadderDrillRow {
   return {
-    id: `${row.securityId}-${row.dueDate}-${row.flowType}-${row.amount}`,
+    id: `${row.securityId}-${row.projectionRunId ?? ""}-${row.sourceEntityId ?? ""}-${row.dueDate}-${row.flowType}-${row.amount}`,
+    securityId: row.securityId,
+    projectionRunIdentity: row.projectionRunId ?? null,
+    termsVersionId: row.termsVersionId ?? null,
+    termsHash: row.termsHash ?? null,
+    sourceEntityId: row.sourceEntityId ?? null,
     instrument: row.displayName,
     assetClass: row.assetClass,
     flowType: row.flowType,
@@ -311,9 +308,9 @@ function toDrillRow(row: PortfolioCashLadderContribution): CashLadderDrillRow {
     amountLabel: formatLadderSigned(row.amount, row.currency),
     amountTone: row.amount >= 0 ? "success" : "danger",
     currency: row.currency,
-    projectionRunId: row.projectionRunId ? row.projectionRunId.slice(0, 8) : "—",
-    projectionEngineVersion: row.projectionEngineVersion ?? "—",
-    termsVersion: row.termsHash ?? (row.termsVersionId ? row.termsVersionId.slice(0, 8) : "—"),
+    projectionRunId: row.projectionRunId ? row.projectionRunId.slice(0, 8) : VALUE_STATE_LABELS.unavailable,
+    projectionEngineVersion: row.projectionEngineVersion ?? VALUE_STATE_LABELS.unavailable,
+    termsVersion: row.termsHash ?? (row.termsVersionId ? row.termsVersionId.slice(0, 8) : VALUE_STATE_LABELS.unavailable),
     sourceDomain: row.sourceDomain,
     scenarioAdjustment: row.scenarioAdjustment ?? null
   };
@@ -328,7 +325,7 @@ export interface CashLadderSummaryCard {
 }
 
 export function selectSummaryCards(ladder: PortfolioCashLadder | null): CashLadderSummaryCard[] {
-  if (!ladder) {
+  if (ladder?.isDecisionReady !== true) {
     return [];
   }
 
@@ -368,7 +365,7 @@ export function selectSummaryCards(ladder: PortfolioCashLadder | null): CashLadd
       value: formatLadderAmount(endingCash, currency),
       tone: breachCount > 0 ? "danger" : "success",
       detail: breachCount > 0
-        ? `${breachCount} bucket${breachCount === 1 ? "" : "s"} below minimum balance`
+        ? `${breachCount} bucket${breachCount === 1 ? "" : "s"} with a breach`
         : "No minimum-balance breaches in horizon"
     }
   ];

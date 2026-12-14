@@ -36,7 +36,14 @@ public enum PlaidTransferStatusDto
     Authorized,
     Created,
     Rejected,
-    Blocked
+    Blocked,
+
+    /// <summary>
+    /// Plaid was asked to create the transfer but Meridian could not confirm the outcome (timeout,
+    /// transport error, 5xx, or cancellation after authorization). The transfer may or may not
+    /// exist; it must be reconciled against Plaid transfer events and is never retried automatically.
+    /// </summary>
+    Uncertain
 }
 
 public sealed record PlaidOptions(
@@ -69,9 +76,14 @@ public sealed record PlaidOptions(
     /// </summary>
     public bool CanVerifyWebhooks => !string.IsNullOrWhiteSpace(WebhookVerificationKeyPem);
 
-    public bool AllowsTransferCreation =>
+    /// <summary>
+    /// Decides whether transfers may be created against <paramref name="environment"/>. Callers must
+    /// pass the environment that the outbound request will actually be sent to (the resolved
+    /// credential environment), never the configured default alone.
+    /// </summary>
+    public bool AllowsTransferCreationFor(PlaidEnvironmentDto environment) =>
         EnableTransfers &&
-        (Environment is PlaidEnvironmentDto.Sandbox or PlaidEnvironmentDto.Development || EnableLiveTransfers);
+        (environment is PlaidEnvironmentDto.Sandbox or PlaidEnvironmentDto.Development || EnableLiveTransfers);
 }
 
 public sealed record PlaidClientCredentials(
@@ -153,7 +165,8 @@ public sealed record PlaidItemDto(
     DateTimeOffset? ConsentExpiresAt,
     string? LastWebhookType,
     string? LastWebhookCode,
-    string? LastError);
+    string? LastError,
+    bool TransactionsSyncIncomplete = false);
 
 public sealed record PlaidAccountDto(
     string PlaidAccountId,
@@ -166,15 +179,20 @@ public sealed record PlaidAccountDto(
     string? PersistentAccountId,
     Guid? MeridianAccountId,
     Guid? EntityId,
-    string? VerificationStatus);
+    string? VerificationStatus,
+    string? OwnerName = null);
 
 public sealed record PlaidBalanceDto(
     string PlaidAccountId,
     decimal? Available,
     decimal? Current,
-    string Currency,
+    string? Currency,
     DateTimeOffset AsOf,
-    bool IsFresh);
+    bool IsFresh)
+{
+    /// <summary>Account type reported by Plaid on the balance response.</summary>
+    public string? AccountType { get; init; }
+}
 
 public sealed record PlaidTransactionDto(
     string TransactionId,
@@ -190,13 +208,26 @@ public sealed record PlaidTransactionDto(
     bool Pending,
     string? TransactionType);
 
+public sealed record PlaidRemovedTransactionDto(string TransactionId, string PlaidAccountId);
+
 public sealed record PlaidTransactionsSyncResult(
     string? NextCursor,
     bool HasMore,
     IReadOnlyList<PlaidTransactionDto> Added,
     IReadOnlyList<PlaidTransactionDto> Modified,
     IReadOnlyList<string> RemovedTransactionIds,
-    string? RequestId);
+    string? RequestId)
+{
+    public IReadOnlyList<PlaidRemovedTransactionDto> Removed { get; init; } = [];
+}
+
+/// <summary>Complete provider update and its account bindings retained before fund-account ingestion.</summary>
+public sealed record PlaidTransactionSyncWindow(
+    string? StartCursor,
+    string NextCursor,
+    IReadOnlyList<PlaidTransactionsSyncResult> Pages,
+    IReadOnlyDictionary<string, Guid> AccountBindings,
+    DateTimeOffset ObservedAt);
 
 public sealed record PlaidInvestmentHoldingDto(
     string PlaidAccountId,
@@ -248,7 +279,30 @@ public sealed record PlaidSyncResult(
     int InvestmentTransactionsRecorded,
     int IdentityRecordsUpdated,
     DateTimeOffset SyncedAt,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>Balance evidence outcomes for the item's mapped fund accounts, when requested.</summary>
+    public IReadOnlyList<PlaidBalanceOutcomeDto> BalanceOutcomes { get; init; } = [];
+}
+
+/// <summary>The result of admitting a Plaid observation for a mapped fund account.</summary>
+public sealed record PlaidBalanceOutcomeDto(Guid MeridianAccountId, PlaidBalanceOutcomeStatusDto Status);
+
+/// <summary>Why a mapped fund account did or did not receive a new balance snapshot.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PlaidBalanceOutcomeStatusDto>))]
+public enum PlaidBalanceOutcomeStatusDto
+{
+    Recorded,
+    NoObservation,
+    AmbiguousMapping,
+    DuplicateObservation,
+    UnsupportedAccountType,
+    MissingCurrentBalance,
+    MissingOrUnsupportedCurrency,
+    AccountUnavailable,
+    CurrencyMismatch,
+    UnrepresentableBalance
+}
 
 public sealed record PlaidWebhookEventDto(
     string EventId,
@@ -277,7 +331,19 @@ public sealed record PlaidTransferResult(
     string? TransferId = null,
     string? PlaidAccountId = null,
     Guid? PendingPaymentId = null,
-    DateTimeOffset? CreatedAt = null);
+    DateTimeOffset? CreatedAt = null,
+    string? ItemId = null,
+    PlaidEnvironmentDto? Environment = null,
+    string? IdempotencyKey = null,
+    decimal? Amount = null,
+    string? Currency = null);
+
+/// <summary>
+/// Values Meridian derives for a transfer authorization rather than taking from the operator:
+/// the account holder's legal name (from Plaid identity data on the linked account) and the
+/// idempotency key (derived from the Meridian payment id).
+/// </summary>
+public sealed record PlaidTransferAuthorizationContext(string LegalName, string IdempotencyKey);
 
 /// <summary>
 /// Defines Plaid API operations for linking institutions, retrieving account data, and transfers.
@@ -306,6 +372,13 @@ public interface IPlaidClient
         string accessToken,
         CancellationToken ct = default);
 
+    /// <summary>Reads balances for a specific linked item. The HTTP adapter verifies the response item.</summary>
+    Task<IReadOnlyList<PlaidBalanceDto>> GetBalancesForItemAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
+        CancellationToken ct = default) => GetBalancesAsync(credentials, accessToken, ct);
+
     Task<PlaidTransactionsSyncResult> SyncTransactionsAsync(
         PlaidClientCredentials credentials,
         string accessToken,
@@ -326,6 +399,7 @@ public interface IPlaidClient
         PlaidClientCredentials credentials,
         string accessToken,
         PlaidTransferRequest request,
+        PlaidTransferAuthorizationContext context,
         CancellationToken ct = default);
 
     Task<(string TransferId, string Status)> CreateTransferAsync(
@@ -349,6 +423,22 @@ public interface IPlaidConnectionRepository
 
     Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default);
 
+    /// <summary>Serialize sync and relink operations for the same item across workers sharing this data root.</summary>
+    Task<IAsyncDisposable> AcquireItemSyncLeaseAsync(string itemId, CancellationToken ct = default);
+
+    Task<PlaidTransactionSyncWindow?> GetPendingTransactionsAsync(string itemId, CancellationToken ct = default);
+
+    Task StageTransactionsAsync(string itemId, string? expectedCursor, PlaidTransactionSyncWindow window, CancellationToken ct = default);
+
+    Task BeginTransactionSyncAsync(string itemId, string? expectedCursor, CancellationToken ct = default);
+
+    /// <summary>Publish the completed update only if the stored starting cursor still matches.</summary>
+    Task CommitTransactionSyncAsync(string itemId, string? expectedCursor, string? nextCursor, DateTimeOffset syncedAt, CancellationToken ct = default);
+
+    Task TouchLastSyncAsync(string itemId, DateTimeOffset syncedAt, CancellationToken ct = default);
+
+    Task UpdateAccountsAsync(string itemId, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default);
+
     Task UpdateTransactionsCursorAsync(string itemId, string? cursor, DateTimeOffset syncedAt, CancellationToken ct = default);
 
     Task UpdateItemStatusAsync(
@@ -362,6 +452,16 @@ public interface IPlaidConnectionRepository
     Task<bool> TryAppendWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default);
 
     Task RecordTransferAsync(PlaidTransferResult result, CancellationToken ct = default);
+
+    /// <summary>Returns every retained transfer record for a Meridian payment, oldest first.</summary>
+    Task<IReadOnlyList<PlaidTransferResult>> GetTransfersForPaymentAsync(Guid pendingPaymentId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Atomically records the write-ahead <see cref="PlaidTransferStatusDto.Authorized"/> record for a
+    /// payment, returning false (and writing nothing) when the payment already has an
+    /// Authorized, Created, or Uncertain record.
+    /// </summary>
+    Task<bool> TryBeginTransferAsync(PlaidTransferResult authorized, CancellationToken ct = default);
 }
 
 /// <summary>

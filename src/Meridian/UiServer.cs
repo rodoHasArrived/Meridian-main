@@ -1,3 +1,4 @@
+using Meridian.Connectivity.Fix;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.ExceptionServices;
@@ -16,7 +17,6 @@ using Meridian.Identity.Auth;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Lifecycle;
 using Meridian.Contracts.Operations;
-using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Collectors;
 using Meridian.Execution;
 using Meridian.Execution.Events;
@@ -35,7 +35,7 @@ using Meridian.Storage.Runtime;
 using Meridian.Ui.Services.Services.Integrations;
 using Meridian.Ui.Shared;
 using Meridian.Ui.Shared.Endpoints;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -152,7 +152,18 @@ public sealed class UiServer : IAsyncDisposable
             });
             if (File.Exists(configPath))
             {
-                builder.Configuration.AddJsonFile(configPath, optional: true, reloadOnChange: false);
+                // Environment variables and command-line arguments override the file, as documented;
+                // the file previously came last and silently won over them for host-bound sections.
+                var configFileSource = HostConfigurationLayering.AddConfigFileBelowOverrides(builder.Configuration, configPath);
+                var overriddenKeys = HostConfigurationLayering.FindOverriddenFileKeys(builder.Configuration, configFileSource);
+                if (overriddenKeys.Count > 0)
+                {
+                    Serilog.Log.Warning(
+                        "CONFIG: environment variables or command-line arguments override {OverrideCount} host setting(s) from {ConfigFile}: {OverriddenKeys}",
+                        overriddenKeys.Count,
+                        Path.GetFileName(configPath),
+                        string.Join(", ", overriddenKeys));
+                }
             }
 
             _apiHostOptions = apiHostOptions ?? ApiHostOptions.FromConfiguration(builder.Configuration, port);
@@ -197,20 +208,59 @@ public sealed class UiServer : IAsyncDisposable
                 ?? new TradeFillLedgerPostingHostOptions();
             if (tradeFillPostingOptions.Enabled)
             {
-                if (!LedgerStartup.IsConfigured())
+                var useFileLedger = tradeFillPostingOptions.Store == TradeFillLedgerStoreKind.File;
+                if (!useFileLedger && !LedgerStartup.IsConfigured())
                 {
                     throw new InvalidOperationException(
                         $"{TradeFillLedgerPostingHostOptions.SectionKey}:Enabled requires {LedgerStartup.ConnectionStringVariable} " +
-                        $"(or {Meridian.Storage.MeridianDatabaseEnvironment.UnifiedVariable}) so accepted fills have an authoritative ledger target.");
+                        $"(or {Meridian.Storage.MeridianDatabaseEnvironment.UnifiedVariable}) so accepted fills have an authoritative ledger target, " +
+                        $"or {TradeFillLedgerPostingHostOptions.SectionKey}:Store=File for the file-backed journal.");
                 }
 
                 var postingContext = tradeFillPostingOptions.BuildContext();
                 var tradeFillStoreRoot = Path.Combine(resolvedDataRoot, "execution", "trade-fill-ledger");
+                // Before any handoff store opens: a scope stays on the backend that acknowledged
+                // its fills, so switching Store cannot silently split one scope across journals.
+                TradeFillLedgerBackendBinding.Ensure(
+                    new TradeFillPostingStoreOptions(tradeFillStoreRoot, postingContext),
+                    tradeFillPostingOptions.Store);
+                // Paper sessions bind to this scope even when no financing service is composed.
+                builder.Services.AddSingleton(postingContext);
+                if (useFileLedger)
+                {
+                    // The file journal is the authoritative store for this posting scope only. It is
+                    // deliberately not registered as ILedgerJournalStore: books, periods and lots
+                    // stay Postgres-only, and features probing for that store must not light up.
+                    builder.Services.AddSingleton(_ => new FileTradeFillLedgerJournalStore(
+                        FileTradeFillLedgerJournalStore.DirectoryFor(
+                            Path.Combine(tradeFillStoreRoot, "file-ledger"), postingContext.PostingScope),
+                        postingContext.PostingScope,
+                        // Journal-only fill postings carry no per-line currency detail, so they
+                        // post to an unbound ledger exactly as the Postgres store accepts them.
+                        policy: null));
+                }
+                if (tradeFillPostingOptions.CanonicalAccounting is { } canonicalAccounting)
+                {
+                    if (canonicalAccounting.Grant is null)
+                        throw new InvalidOperationException("Canonical fill accounting requires an operator-activated exact posting grant.");
+                    builder.Services.AddSingleton<IAutomatedTradeFillAccountingService>(sp =>
+                        new AutomatedTradeFillAccountingService(canonicalAccounting,
+                            Path.Combine(tradeFillStoreRoot, "accounting-intents"),
+                            sp.GetRequiredService<ILedgerJournalStore>(),
+                            sp.GetRequiredService<IAtomicTaxLotJournalStore>(),
+                            sp.GetRequiredService<IGovernedLedgerPostingTarget>(),
+                            sp.GetRequiredService<Meridian.Contracts.Ledger.IConfiguredLedgerAccountResolver>(),
+                            sp.GetRequiredService<Meridian.Contracts.Ledger.IAccountingAutomaticPostingPolicyValidator>(),
+                            sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                            sp.GetRequiredService<Meridian.Contracts.AssetOperations.IAssetOperationsQueryService>()));
+                }
                 builder.Services.AddTradeFillLedgerPosting(
                     postingContext,
-                    sp => new GovernedTradeFillLedgerPostingTarget(
-                        sp.GetRequiredService<IGovernedLedgerPostingTarget>(),
-                        sp.GetRequiredService<ILedgerJournalStore>()),
+                    useFileLedger
+                        ? sp => FileTradeFillLedger.CreatePostingTarget(sp.GetRequiredService<FileTradeFillLedgerJournalStore>())
+                        : sp => new GovernedTradeFillLedgerPostingTarget(
+                            sp.GetRequiredService<IGovernedLedgerPostingTarget>(),
+                            sp.GetRequiredService<ILedgerJournalStore>()),
                     sp => new WalTradeFillPostingStore(
                         new TradeFillPostingStoreOptions(tradeFillStoreRoot, postingContext),
                         sp.GetRequiredService<ILogger<WalTradeFillPostingStore>>()),
@@ -223,7 +273,30 @@ public sealed class UiServer : IAsyncDisposable
                         options.ChannelCapacity = tradeFillPostingOptions.ChannelCapacity;
                         options.DrainTimeout = tradeFillPostingOptions.DrainTimeout;
                         options.CancellationTimeout = tradeFillPostingOptions.CancellationTimeout;
+                        options.FailedPostingRetryInterval = tradeFillPostingOptions.FailedPostingRetryInterval;
                     });
+                if (useFileLedger)
+                {
+                    // Financing accruals validate against Postgres periods and books.
+                    Serilog.Log.Warning(
+                        "Trade-fill ledger posting uses the file-backed journal for scope {PostingScope}; paper financing accruals are not posted in this mode",
+                        postingContext.PostingScope);
+                }
+                else
+                {
+                    builder.Services.AddSingleton(sp => new PaperFinancingPostingService(
+                        tradeFillStoreRoot, postingContext,
+                        sp.GetRequiredService<ITradeFillLedgerPostingTarget>(),
+                        sp.GetRequiredService<ILedgerJournalStore>().GetPeriodAsync,
+                        sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync));
+                }
+            }
+            else
+            {
+                // Off is a real operating state, not an absence: without this the readiness
+                // surfaces cannot tell "nothing to report" from "fills are not being booked".
+                builder.Services.AddSingleton<ITradeFillAccountingHandoffStatusSource>(
+                    DisabledTradeFillAccountingHandoffStatusSource.Instance);
             }
 
             builder.Services.AddSingleton(new StrategyDesignStoreOptions(Path.Combine(resolvedDataRoot, "strategies", "designer")));
@@ -245,6 +318,7 @@ public sealed class UiServer : IAsyncDisposable
                 if (!string.IsNullOrWhiteSpace(
                         Environment.GetEnvironmentVariable(LifecycleSupervisorBridgeHostedService.PipeEnvironmentVariable)))
                 {
+                    builder.Services.AddSingleton<RuntimeSupervisorConnection>();
                     builder.Services.AddHostedService<LifecycleSupervisorBridgeHostedService>();
                 }
 
@@ -256,17 +330,64 @@ public sealed class UiServer : IAsyncDisposable
                 builder.Services.AddSingleton<IRuntimeReadinessService, RuntimeReadinessService>();
             }
 
+            // Disk-space and memory probes for /health/detailed and mdc_disk_free_bytes. The checker
+            // samples on its own timer, so neither the health endpoint nor the scrape touches the
+            // disk; the data root also holds the WAL, so it is the one volume to watch.
+            builder.Services.AddSingleton(_ =>
+            {
+                var checker = new Meridian.Platform.Diagnostics.SystemHealthChecker();
+                checker.AddMonitoredPath(resolvedDataRoot);
+                return checker;
+            });
+            builder.Services.AddSingleton(sp =>
+            {
+                var detailed = new DetailedHealthCheck();
+                detailed.RegisterProviders(
+                    pipelineStats: sp.GetRequiredService<EventPipeline>().GetStatistics,
+                    systemHealth: sp.GetRequiredService<Meridian.Platform.Diagnostics.SystemHealthChecker>().GetSnapshot);
+                return detailed;
+            });
+            // Recent Error/Fatal log events for /api/errors.
+            builder.Services.AddSingleton(_ => new ErrorLogRecorder(new Meridian.Platform.Diagnostics.ErrorRingBuffer()));
+            // Queue-utilization backpressure for /api/backpressure. It samples the pipeline on its
+            // own timer and logs warning/critical transitions; no webhook is configured here.
+            builder.Services.AddSingleton(sp =>
+            {
+                var backpressure = new Meridian.Platform.Monitoring.BackpressureAlertService(
+                    logger: sp.GetService<ILogger<Meridian.Platform.Monitoring.BackpressureAlertService>>());
+                backpressure.RegisterPipelineProvider(sp.GetRequiredService<EventPipeline>().GetStatistics);
+                return backpressure;
+            });
+
             builder.Services.AddSingleton<StatusEndpointHandlers>(sp =>
             {
                 var pipeline = sp.GetRequiredService<EventPipeline>();
                 var depthCollector = sp.GetRequiredService<MarketDepthCollector>();
+                var errors = sp.GetRequiredService<ErrorLogRecorder>();
+                var detailed = sp.GetRequiredService<DetailedHealthCheck>();
+                var systemHealth = sp.GetRequiredService<Meridian.Platform.Diagnostics.SystemHealthChecker>();
+                var backpressure = sp.GetRequiredService<Meridian.Platform.Monitoring.BackpressureAlertService>();
+                var latency = sp.GetRequiredService<Meridian.DataIntegration.Monitoring.ProviderLatencyService>();
 
-                return new StatusEndpointHandlers(
+                // US equity sessions (pre-market through after-hours) gate the /health freshness
+                // check, so a quiet feed overnight or on a holiday does not read as degraded.
+                var tradingCalendar = new Meridian.Platform.Scheduling.TradingCalendar();
+                var handlers = new StatusEndpointHandlers(
                     Metrics.GetSnapshot,
                     pipeline.GetStatistics,
                     () => depthCollector.GetRecentIntegrityEvents(),
-                    () => null,
-                    degradedModeProvider: () => EvaluateDegradedMode(sp));
+                    () => errors.Buffer,
+                    degradedModeProvider: () => EvaluateDegradedMode(sp),
+                    marketSessionActive: () => tradingCalendar.GetCurrentStatus().IsAnySessionActive);
+                handlers.RegisterExtendedProviders(
+                    detailedHealth: () => detailed.GetDetailedHealthAsync(),
+                    backpressure: backpressure.GetStatus,
+                    providerLatency: latency.GetSummary,
+                    // Served while a collector streams in this process (--mode desktop); otherwise
+                    // the registry is empty and the endpoint reports "not configured".
+                    connectionHealth: () => Meridian.DataIntegration.Monitoring.ConnectionHealthRegistry.Process.Monitor?.GetSnapshot(),
+                    diskSpace: () => systemHealth.GetSnapshot().DiskInfo);
+                return handlers;
             });
 
             builder.Services.AddSingleton<IReconciliationGovernanceAuditStore>(_ =>
@@ -280,11 +401,15 @@ public sealed class UiServer : IAsyncDisposable
                     sp.GetRequiredService<ILogger<JsonlPromotionRecordStore>>()));
             builder.Services.AddSingleton(new ExecutionAuditTrailOptions(Path.Combine(resolvedDataRoot, "execution", "audit")));
             builder.Services.AddSingleton<ExecutionAuditTrailService>();
+            builder.Services.AddSingleton<Meridian.Execution.Sdk.IRiskControlAuditWriter>(sp =>
+                sp.GetRequiredService<ExecutionAuditTrailService>());
             builder.Services.AddSingleton(new ExecutionOperatorControlOptions(
                 Path.Combine(resolvedDataRoot, "execution", "controls"),
                 FailClosedOnMissingOrCorruptSnapshot:
                     ProductionServiceRegistrationPolicy.IsProductionComposition(builder.Services)));
             builder.Services.AddSingleton<ExecutionOperatorControlService>();
+            builder.Services.AddSingleton<Meridian.Execution.Sdk.IRiskCircuitBreakerControl>(sp =>
+                sp.GetRequiredService<ExecutionOperatorControlService>());
             // Governed-approval queue snapshots belong under the writable data root; the
             // queue's AppContext.BaseDirectory default is read-only in installed deployments.
             builder.Services.AddSingleton(new RiskEscalationQueueOptions(
@@ -299,7 +424,18 @@ public sealed class UiServer : IAsyncDisposable
                         ? Path.Combine(resolvedDataRoot, "execution", "sessions")
                         : paperSessionBaseDirectory,
                     sp.GetRequiredService<ILogger<JsonlFilePaperSessionStore>>()));
+            builder.Services.AddSingleton<ResolvePaperAccountCurrency>(sp => async (accountId, ct) =>
+            {
+                var source = sp.GetService<Meridian.PortfolioRecords.Accounts.IAccountQueryService>();
+                var account = source is null ? null : await source.GetAccountAsync(accountId, ct).ConfigureAwait(false);
+                return account is { IsActive: true } ? account.BaseCurrency : null;
+            });
             builder.Services.AddSingleton<PaperSessionPersistenceService>();
+            // Daily variation-margin settlement of paper futures; off unless
+            // "PaperTrading:FuturesSettlement:Enabled" is true and a mark price source is registered.
+            builder.Services.AddPaperFuturesSettlement(builder.Configuration);
+            // Stock splits for open paper positions; off unless "PaperTrading:StockSplits:Enabled" is true.
+            builder.Services.AddPaperStockSplits(builder.Configuration);
             builder.Services.AddSingleton<StrategyLifecycleManager>();
             builder.Services.AddSingleton<ICompliancePolicyEngine, CompliancePolicyEngine>();
             // Durable, tamper-evident compliance audit log — persisted so events survive a restart
@@ -309,20 +445,17 @@ public sealed class UiServer : IAsyncDisposable
                     Path.Combine(resolvedDataRoot, "compliance", "audit", "audit-log.jsonl")));
             builder.Services.AddSingleton<AccessReviewService>();
 
-            // Execution layer — brokerage-configuration-aware gateway composition. The default
-            // configuration ("paper", live execution disabled) preserves the paper-first host:
-            // the paper gateways below are registered ahead of AddBrokerageExecution's TryAdd
-            // fallbacks and now price market fills from the live feed cache. When
-            // "Execution:Brokerage" enables live execution with a named gateway, the host skips
-            // the paper registrations so AddBrokerageExecution routes orders to the registered
-            // brokerage gateway behind the OMS pre-trade gate stack.
+            // Select the host portfolio and market-data trigger for the execution mode.
+            // AddBrokerageExecution composes the corresponding gateway and its read-only view.
             var brokerageConfiguration = builder.Configuration
                 .GetSection(ExecutionBrokerageSectionKey)
                 .Get<BrokerageConfiguration>()
                 ?? new BrokerageConfiguration();
             var usesPaperGateway = !brokerageConfiguration.LiveExecutionEnabled
-                || string.IsNullOrWhiteSpace(brokerageConfiguration.Gateway)
-                || string.Equals(brokerageConfiguration.Gateway, "paper", StringComparison.OrdinalIgnoreCase);
+                || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfiguration)
+                    == Meridian.Execution.Sdk.ExecutionMode.Paper;
+            if (!usesPaperGateway && tradeFillPostingOptions.Enabled && tradeFillPostingOptions.CanonicalAccounting is not null)
+                throw new InvalidOperationException("Canonical fill accounting supports the in-process synthetic paper gateway only.");
             builder.Services.AddSingleton(
                 builder.Configuration.GetSection(Meridian.Execution.Adapters.PaperTradingGatewayOptions.SectionKey)
                     .Get<Meridian.Execution.Adapters.PaperTradingGatewayOptions>()
@@ -341,32 +474,36 @@ public sealed class UiServer : IAsyncDisposable
                 CancelAllMaxConcurrency = configuredOrderManagement.CancelAllMaxConcurrency,
                 CancelAllInFlightSettleTimeout = configuredOrderManagement.CancelAllInFlightSettleTimeout,
                 ExecutionSubscriberDrainTimeout = configuredOrderManagement.ExecutionSubscriberDrainTimeout,
+                PaperIntentScope = configuredOrderManagement.PaperIntentScope,
                 RequireProductionSafetyDependencies =
                     ProductionServiceRegistrationPolicy.IsProductionComposition(builder.Services)
             });
             builder.Services.Configure<Meridian.Execution.Margin.RegTMarginOptions>(
                 builder.Configuration.GetSection(Meridian.Execution.Margin.RegTMarginOptions.SectionKey));
             builder.Services.AddHostedBrokerageGateways();
+            // Optional read-only FIX drop copy (QuickFIX/n). Registers nothing unless enabled.
+            builder.Services.AddFixDropCopy(
+                builder.Configuration.GetSection(FixDropCopyOptions.SectionKey).Get<FixDropCopyOptions>()
+                ?? new FixDropCopyOptions());
             if (usesPaperGateway)
             {
-                builder.Services.AddSingleton<IOrderGateway>(sp =>
-                    new Meridian.Execution.Adapters.PaperTradingGateway(
-                        sp.GetRequiredService<ILogger<Meridian.Execution.Adapters.PaperTradingGateway>>(),
-                        securityMaster: null,
-                        options: sp.GetRequiredService<Meridian.Execution.Adapters.PaperTradingGatewayOptions>(),
-                        liveFeed: sp.GetService<Meridian.Execution.Adapters.LiveMarketDataCache>(),
-                        costOptions: sp.GetRequiredService<Meridian.Execution.PaperMatching.PaperTradingCostOptions>()));
-                // Resting limit/stop orders re-evaluate when the market event tap records
-                // fresh data for their symbol (W9-PAPER-003 matching loop).
-                builder.Services.AddSingleton<Meridian.Execution.Interfaces.IPaperFillEvaluationTrigger>(sp =>
-                    (Meridian.Execution.Adapters.PaperTradingGateway)sp.GetRequiredService<IOrderGateway>());
-            }
-            if (usesPaperGateway)
-            {
-                builder.Services.AddSingleton<PaperTradingPortfolio>(_ => new PaperTradingPortfolio(100_000m));
+                builder.Services.AddSingleton<PaperTradingPortfolio>(sp => tradeFillPostingOptions.Enabled && tradeFillPostingOptions.CanonicalAccounting is { } canonical
+                    ? CanonicalPaperPortfolioBootstrapper.CreatePortfolio(canonical,
+                        sp.GetService<Meridian.Execution.Adapters.LiveMarketDataCache>())
+                    : new PaperTradingPortfolio(100_000m));
+                if (tradeFillPostingOptions.Enabled && tradeFillPostingOptions.CanonicalAccounting is { } canonicalOptions)
+                {
+                    builder.Services.AddSingleton(sp => new CanonicalPaperPortfolioBootstrapper(canonicalOptions,
+                        tradeFillPostingOptions.BuildContext(), sp.GetRequiredService<PaperTradingPortfolio>(),
+                        sp.GetRequiredService<ILedgerJournalStore>(),
+                        sp.GetRequiredService<Meridian.Contracts.Ledger.IConfiguredLedgerAccountResolver>(),
+                        sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                        sp.GetRequiredService<LedgerPostingConsumer>(), sp.GetRequiredService<ITradeFillHandoffFailureStore>(),
+                        sp.GetRequiredService<Meridian.Execution.PaperMatching.PaperTradingCostOptions>()));
+                }
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<PaperTradingPortfolio>());
                 // Production IPositionTracker projection over the live portfolio state. Gives the
-                // safety-critical risk rules (PositionLimitRule, DrawdownCircuitBreaker) a real backing
+                // safety-critical risk rules (PositionLimitRule and other IPositionTracker consumers) a real backing
                 // instead of leaving IPositionTracker without any non-test implementation.
                 builder.Services.AddSingleton<IPositionTracker>(sp =>
                     new PortfolioStatePositionTracker(sp.GetRequiredService<IPortfolioState>()));
@@ -380,49 +517,19 @@ public sealed class UiServer : IAsyncDisposable
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<BrokeragePortfolioState>());
                 builder.Services.AddSingleton<IPositionTracker>(sp => sp.GetRequiredService<BrokeragePortfolioState>());
             }
+            // Order routing is fail-closed: the hosted composition requires the pre-trade risk gate and
+            // authoritative portfolio state (live compositions read broker observations; scoped
+            // risk/readiness controls refuse routing while that synchronization is unavailable).
             builder.Services.AddSingleton<IOrderManager>(sp =>
-            {
-                var gateway = sp.GetRequiredService<IExecutionGateway>();
-                var logger = sp.GetRequiredService<ILogger<OrderManagementSystem>>();
-                // Order routing is fail-closed: an OMS without the mandatory pre-trade risk gate is
-                // not a valid host composition in any supported production posture.
-                var risk = sp.GetRequiredService<IRiskValidator>();
-                // Live compositions read broker observations; scoped risk/readiness controls
-                // refuse routing while the corresponding synchronization is unavailable.
-                var portfolio = sp.GetRequiredService<IPortfolioState>();
-                return new OrderManagementSystem(
-                    gateway,
-                    logger,
-                    riskValidator: risk,
-                    securityMasterGate: sp.GetService<ISecurityMasterGate>(),
-                    operatorControls: sp.GetService<ExecutionOperatorControlService>(),
-                    auditTrail: sp.GetService<ExecutionAuditTrailService>(),
-                    portfolioState: portfolio,
-                    sessionPersistence: sp.GetService<PaperSessionPersistenceService>(),
-                    brokerageConfiguration: sp.GetRequiredService<BrokerageConfiguration>(),
-                    liveOrderReadinessGate: sp.GetService<ILiveOrderReadinessGate>(),
-                    options: sp.GetRequiredService<OrderManagementSystemOptions>(),
-                    tradeEventPublisher: sp.GetService<ITradeEventPublisher>(),
-                    tradeFillHandoffFailureStore: sp.GetService<ITradeFillHandoffFailureStore>(),
-                    escalationQueue: sp.GetService<RiskEscalationQueueService>(),
-                    recoveryStore: gateway is IBrokerageGateway
-                        ? sp.GetRequiredService<FileBrokerageOrderRecoveryStore>() : null);
-            });
+                OrderManagementSystemFactory.Create(sp, OrderManagementSystemComposition.HostedWorkstation));
             if (usesPaperGateway)
             {
-                builder.Services.AddSingleton<IExecutionGateway>(sp =>
-                    new Meridian.Execution.PaperTradingGateway(
-                        sp.GetRequiredService<ILogger<Meridian.Execution.PaperTradingGateway>>(),
-                        sp.GetService<ISecurityMasterQueryService>(),
-                        sp.GetRequiredService<Meridian.Execution.Adapters.PaperTradingGatewayOptions>(),
-                        sp.GetService<Meridian.Execution.Adapters.LiveMarketDataCache>(),
-                        sp.GetRequiredService<Meridian.Execution.PaperMatching.PaperTradingCostOptions>()));
-                builder.Services.AddSingleton<Meridian.Execution.Interfaces.IPaperFillEvaluationTrigger>(sp =>
+                // Resting limit/stop orders re-evaluate when the market event tap records
+                // fresh data for their symbol (W9-PAPER-003 matching loop).
+                builder.Services.AddSingleton<IPaperFillEvaluationTrigger>(sp =>
                     (Meridian.Execution.PaperTradingGateway)sp.GetRequiredService<IExecutionGateway>());
             }
 
-            // Registers BrokerageConfiguration plus the live-mode IExecutionGateway/IOrderGateway
-            // selection (TryAdd: the paper registrations above win when paper mode is configured).
             builder.Services.AddBrokerageExecution(config =>
                 builder.Configuration.GetSection(ExecutionBrokerageSectionKey).Bind(config));
 
@@ -545,6 +652,11 @@ public sealed class UiServer : IAsyncDisposable
             _app = builtApp;
             appBuildStopwatch.Stop();
             _logger = _app.Services.GetRequiredService<ILoggerFactory>().CreateLogger<UiServer>();
+            // Start recording errors and sampling disk space now rather than on the first request
+            // that happens to resolve them, so /api/errors and mdc_disk_free_bytes cover startup.
+            _app.Services.GetRequiredService<ErrorLogRecorder>();
+            _app.Services.GetRequiredService<Meridian.Platform.Diagnostics.SystemHealthChecker>();
+            _app.Services.GetRequiredService<Meridian.Platform.Monitoring.BackpressureAlertService>();
             _logger.LogInformation(
                 "UiServer service graph built (ServiceRegistrationMs={ServiceRegistrationMs}, AppBuildMs={AppBuildMs})",
                 serviceRegistrationStopwatch.ElapsedMilliseconds,
@@ -553,6 +665,9 @@ public sealed class UiServer : IAsyncDisposable
             // Standardize fail-closed endpoint failures before authentication and other
             // middleware can short-circuit the request pipeline.
             _app.UseExceptionHandler();
+            // Time every request (mdc_http_request_duration_seconds) and log slow ones; placed
+            // before authentication and rate limiting so the duration covers the whole pipeline.
+            _app.UseRequestTiming(TimeSpan.FromMilliseconds(_apiHostOptions.SlowRequestThresholdMs));
             _app.UseWhen(
                 context => context.Request.Path.StartsWithSegments("/api"),
                 apiPipeline => apiPipeline.UseStatusCodePages(async statusCodeContext =>
@@ -652,9 +767,25 @@ public sealed class UiServer : IAsyncDisposable
         _app.MapArchiveMaintenanceEndpoints();
 
         MapLifecycleEndpoints();
+        MapFixDropCopyEndpoints();
 
         _app.MapUiEndpointsWithStatus(statusHandlers);
 
+    }
+
+    private void MapFixDropCopyEndpoints()
+    {
+        // Diagnostic status for the optional read-only FIX drop copy: session state, engine
+        // provenance, admission counts and recent quarantine reasons. No secrets are included.
+        _app.MapGet("/api/connectivity/fix-drop-copy/status", (HttpContext context) =>
+        {
+            if (!IsLoopbackRequest(context))
+                return ApiProblemDetails.Forbidden(context);
+            var session = context.RequestServices.GetService<FixDropCopySession>();
+            return session is null
+                ? Results.Ok(new { enabled = false, configurationSection = FixDropCopyOptions.SectionKey })
+                : Results.Ok(new { enabled = true, status = session.GetStatus() });
+        });
     }
 
     private void MapLifecycleEndpoints()
@@ -841,10 +972,19 @@ public sealed class UiServer : IAsyncDisposable
     ];
 
     /// <summary>
+    /// The category prefix whose Warning-and-above lines reach the process's Serilog logger, so the
+    /// pipeline, storage and provider failures a supervised host writes land in <c>_logs</c>.
+    /// </summary>
+    internal const string MeridianLogCategoryPrefix = "Meridian";
+
+    /// <summary>
     /// The host's logging. Every category stops below Warning through the default providers, as
-    /// before; the startup inventory categories alone also reach <paramref name="serilogLogger"/>, the
-    /// process's Serilog logger and its file sink, from Information, so the rollout can read the
-    /// capability and calendar lines from a workstation-mode host's log file.
+    /// before. <paramref name="serilogLogger"/>, the process's Serilog logger and its file sink,
+    /// receives Warning and above from <c>Meridian.*</c> categories, so a supervised host (whose
+    /// console output is not kept) still records pipeline backpressure, flush failures and consumer
+    /// faults in its log file; the startup inventory categories also reach it from Information, so the
+    /// rollout can read the capability and calendar lines. ASP.NET Core and other framework
+    /// categories never reach it.
     /// </summary>
     internal static void ConfigureLogging(ILoggingBuilder logging, Serilog.ILogger serilogLogger)
     {
@@ -855,9 +995,12 @@ public sealed class UiServer : IAsyncDisposable
         logging.SetMinimumLevel(LogLevel.Warning);
 
         // Provider-specific rules beat the global level and configured rules, so the Serilog provider
-        // receives these categories and nothing else; it never disposes the process logger.
+        // receives Meridian warnings and the inventory lines and nothing else; the longest matching
+        // category prefix wins, so the inventory categories keep their Information floor. It never
+        // disposes the process logger.
         Serilog.SerilogLoggingBuilderExtensions.AddSerilog(logging, serilogLogger, dispose: false);
         logging.AddFilter<SerilogLoggerProvider>(category: null, LogLevel.None);
+        logging.AddFilter<SerilogLoggerProvider>(MeridianLogCategoryPrefix, LogLevel.Warning);
         foreach (var category in StartupInventoryLogCategories)
         {
             logging.AddFilter<SerilogLoggerProvider>(category, LogLevel.Information);
@@ -946,6 +1089,17 @@ public sealed class UiServer : IAsyncDisposable
         return MeridianPathDefaults.ResolveDataRoot(configPath, null);
     }
 
+    /// <summary>Free space below which the data-root readiness check reports Degraded (2 GiB).</summary>
+    internal const long DataRootCriticalFreeBytes = DataRootReadiness.CriticalFreeBytes;
+
+    /// <summary>The data-root readiness result; the rule is owned by <see cref="DataRootReadiness"/>.</summary>
+    internal static RuntimeReadinessCheckResult EvaluateDataRootReadiness(
+        string dataRoot,
+        Func<string, bool> directoryExists,
+        Func<string, long?> availableFreeBytes,
+        long criticalFreeBytes)
+        => DataRootReadiness.Evaluate(dataRoot, directoryExists, availableFreeBytes, criticalFreeBytes);
+
     private void AddLifecycleReadinessChecks(
         IServiceCollection services,
         string contentRootPath,
@@ -966,9 +1120,11 @@ public sealed class UiServer : IAsyncDisposable
             "data-root",
             "Data root",
             LifecycleCheckRequirement.Required,
-            _ => ValueTask.FromResult(Directory.Exists(resolvedDataRoot)
-                ? new RuntimeReadinessCheckResult(LifecycleCheckStatus.Passing, "Data root is available.")
-                : new RuntimeReadinessCheckResult(LifecycleCheckStatus.Failing, "Data root is unavailable."))));
+            _ => ValueTask.FromResult(EvaluateDataRootReadiness(
+                resolvedDataRoot,
+                Directory.Exists,
+                DataRootReadiness.AvailableFreeBytes,
+                DataRootCriticalFreeBytes))));
 
         services.AddSingleton<IRuntimeReadinessCheck>(new DelegateRuntimeReadinessCheck(
             "authentication",
@@ -1220,8 +1376,17 @@ public sealed class UiServer : IAsyncDisposable
             await EnsureDatabaseReadinessAsync(ct).ConfigureAwait(false);
             try
             {
+                if (_app.Services.GetService<FileTradeFillLedgerJournalStore>() is { } fileTradeFillLedger)
+                    await FileTradeFillLedger.VerifyBeforeHostStartupAsync(fileTradeFillLedger, ct).ConfigureAwait(false);
+                if (_app.Services.GetService<CanonicalPaperPortfolioBootstrapper>() is { } canonicalPaper)
+                    await canonicalPaper.InitializeAsync(ct).ConfigureAwait(false);
                 _applicationStartBegan = true;
                 await _app.StartAsync(ct);
+                // Providers are otherwise built by dependency-injection factories on first use,
+                // which cannot await and so wait on credential storage. Build them now, with the
+                // credentials read ahead. Runs after StartAsync so the vault's own startup work
+                // (audit replay) has completed, as it had before any first use.
+                await Meridian.Infrastructure.Adapters.Core.ProviderServiceExtensions.WarmProvidersAsync(_app.Services, Serilog.Log.Logger, ct).ConfigureAwait(false);
                 if (_lifecycle is IRuntimeLifecycleControlPlane runtimeLifecycle)
                 {
                     runtimeLifecycle.TransitionTo(RuntimeLifecycleState.EvaluatingReadiness, "evaluating-readiness");
@@ -1309,21 +1474,8 @@ public sealed class UiServer : IAsyncDisposable
                 return;
 
             var readinessStopwatch = Stopwatch.StartNew();
-            await LedgerStartup.EnsureDatabaseReadyAsync(_app.Services, cancellationToken, _logger)
-                .ConfigureAwait(false);
-            await SecurityMasterStartup.EnsureDatabaseReadyAsync(_app.Services, cancellationToken, _logger)
-                .ConfigureAwait(false);
-            await DirectLendingStartup.EnsureDatabaseReadyAsync(_app.Services, cancellationToken, _logger)
-                .ConfigureAwait(false);
-            await AssetOperationsStartup.EnsureDatabaseReadyAsync(_app.Services, cancellationToken, _logger)
-                .ConfigureAwait(false);
-            await FundAccountsStartup.EnsureDatabaseReadyAsync(_app.Services, cancellationToken, _logger)
-                .ConfigureAwait(false);
-            await FundStructureStartup.EnsureDatabaseReadyAsync(_app.Services, cancellationToken, _logger)
-                .ConfigureAwait(false);
-            await BankingStartup.EnsureDatabaseReadyAsync(_app.Services, cancellationToken, _logger)
-                .ConfigureAwait(false);
-            await MoneyMarketStartup.EnsureDatabaseReadyAsync(_app.Services, cancellationToken, _logger)
+            await _app.Services.GetRequiredService<DatabaseStartupPlan>()
+                .EnsureReadyAsync(_app.Services, cancellationToken, _logger)
                 .ConfigureAwait(false);
             var reportingStartup = _app.Services.GetService<IReportingMigrationStartup>();
             if (reportingStartup is not null)

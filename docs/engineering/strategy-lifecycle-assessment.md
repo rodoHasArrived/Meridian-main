@@ -1,0 +1,272 @@
+# Investment strategy lifecycle assessment
+
+Reviewed source baseline `51ad64246082f902b5ee4f5bfa3e0a730eba6280`; later sections name their own baseline. This assessment distinguishes code inspection, existing test specifications, and the selected change's executed validation. The pull request records execution results. No production account evidence was used.
+
+## Lifecycle and authority
+
+The canonical strategy artifact binds the authoring route, source revision, effective parameters, normalized universe, data dependency, execution realism and optional risk limits. `StrategyArtifact.ComputeId` includes Designer cells and transitions when supplied. An artifact can support repeated experiments. A run ID identifies a particular attempt, and source, parent, approval and recovery references have independent meanings. `StrategyLifecycleManager` indexes current sessions by strategy ID. Historical run multiplicity therefore supplies insufficient evidence for concurrent instances of the same strategy on multiple accounts. Portfolio ownership lies with the portfolio service, open orders with the OMS and external broker evidence, and accounting with the journal store.
+
+| Stage and operator outcome | Inputs → retained or observable output and owner | Surface, maturity, exit condition and next gap |
+|---|---|---|
+| 1. Assess the opportunity | Economic thesis, universe, horizon and benchmark → intended research question | A general retained thesis-to-variant relationship was unverified. Capture the rationale before testing. |
+| 2. Define rules | Code, Designer or script inputs → source-revision-bound artifact | Strategy authoring and artifact registry implemented. Domain-specific route equivalence requires fixtures. |
+| 3. Prepare research | Dataset references, source mix, symbols and realism → run inputs and evidence | Covered Call Studio has a bounded governed evidence loop. For a Strategy Builder definition, a comparison across stored data sources can be retained per revision and is read by the readiness review (see [Strategy builder research evidence](strategy-builder-research-evidence.md)). Universal point-in-time eligibility across providers remains unverified. |
+| 4. Simulate history | Eligible data, artifact, capital and effective parameters → backtest run and retained metrics | Backtesting engine, Strategy run library and API implemented. Summary-only engines can lack fill or ledger detail. |
+| 5. Assess robustness | Windows, parameters, retained runs → walk-forward evidence and comparison rows | Walk-forward service and promotion tests exist. Mixed engines and source hashes require disclosure. A different return does not identify its cause. |
+| 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. Sleeve targets can be netted into proposed trades for the account they share and checked against settled cash (see [Planning a rebalance across sleeves](#planning-a-rebalance-across-sleeves)). The plan is a stateless proposal: it reserves nothing, and order admission does not read it. |
+| 7. Qualify revision | Exact source run, artifact and keyed research evidence → review checklist | Promotion service and checklist implemented. Covered Call exit criteria bind evidence to the source run. Incomplete evidence requires review. |
+| 8. Prepare execution | Artifact, account, risk policy, feed and readiness evidence → scoped candidate | Trading readiness and Designer paper lane implemented for bounded combinations. Generic reusable deployment drafts and full broker capability portability were unverified. |
+| 9. Authorize | Scoped promotion request, operator, checks and audit → durable approval or rejection | Governed promotion endpoint and retained target run. Research review alone gives no execution permission. |
+| 10. Deploy | Approved target and operational prerequisites → registered run and verified start outcome | Lifecycle manager records requested and observed outcomes. Recovery can require a new attempt. Live-support claims require separate evidence. |
+| 11. Generate signal | Bound strategy and observed inputs → evaluation decision | Designer paper execution has a bounded support envelope. Universal replay of every indicator and schedule tick was unverified. |
+| 12. Validate order intent | Proposed action, account, instrument and risk state → admission decision | OrderAdmissionPolicy and admission tests implemented. An admitted proposal still needs dispatch and broker confirmation. |
+| 13. Execute and reconcile | Account-bound order, external acknowledgments and fills → OMS status, durable fill posting and reconciliation exceptions | BrokerageExecutionReconciliationService and LedgerPostingConsumer implement distinct steps. An unknown broker outcome remains unresolved. |
+| 14. Monitor | Scoped run ID, continuity, fills, attribution and optional brokerage sync → packet and work items | StrategyRunReviewPacketService aggregates authoritative sources. Its baseline success fallback can report evidence available without checking every optional component. |
+| 15. Evaluate performance | Run metrics, symbol attribution, position, ledger coverage and two chosen runs → financial comparison | StrategyRunReadService and StrategyRunComparisonService feed workstation APIs. Baseline diff substitutes zero for missing return and P&L. Run attribution uses retained metrics. Reconciled performance needs ledger evidence. A paper or live run can be read beside its parent backtest per weekday (see [Comparing a deployed run with its research](#comparing-a-deployed-run-with-its-research)); that comparison uses retained figures and is not reconciled performance. |
+| 16. Adapt | Changed rules, parameters or universe → new artifact ID and candidate evaluation | Artifact diff and authorization tests exist. A reviewer can list which retained evidence and approvals name the earlier version and which the revision does not have (see [What a revised version must earn again](#what-a-revised-version-must-earn-again)). Reassessment ownership, economic-thesis revision, controlled handover and schedule-sensitive replacement need further validation. |
+| 17. Suspend or retire | Explicit operator request and current run → pause, stop, reconciliation or recovery outcome | Lifecycle endpoints and recovery tests cover retained terminal facts, retry and new attempts. A terminal run alone does not establish canceled orders, closed positions or retired strategy definitions. Before sending pause or stop, the operator can read what the command leaves in place (see [Previewing a pause or stop](#previewing-a-pause-or-stop)). The reading includes the run's orders held for risk approval, which never reach the order book. Cancelling the remaining orders, closing positions and revoking authorization remain separate commands. |
+
+Primary evidence by repository path:
+
+- Authoring and validation: `src/Meridian.Strategies/Artifacts/StrategyArtifact.cs`, `src/Meridian.Backtesting.Sdk/Strategies/Composed/StrategyDefinitionDiagnostics.cs`, `src/Meridian.Backtesting/WalkForward/WalkForwardService.cs`, `tests/Meridian.Backtesting.Tests/WalkForwardServiceTests.cs`, `tests/Meridian.Tests/Ui/StrategyDesignerWorkstationEndpointsTests.cs`.
+- Qualification and deployment: `src/Meridian.Strategies/Services/PromotionService.cs`, `src/Meridian.Strategies/Promotions/PromotionApprovalChecklist.cs`, `src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs`, `tests/Meridian.Tests/Strategies/PromotionWalkForwardGateTests.cs`, `tests/Meridian.Tests/Strategies/StrategyArtifactAndLiveAuthorizationTests.cs`.
+- Intervention and recovery: `src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs`, `src/Meridian.Strategies/Services/StrategyLifecycleManager.cs`, `tests/Meridian.Tests/Strategies/StrategyLifecycleExecutionFactTests.cs`, `tests/Meridian.Tests/Strategies/StrategyLifecycleRecoveryTests.cs`.
+- Order and accounting authority: `src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.cs`, `src/Meridian.Execution/Services/BrokerageExecutionReconciliationService.cs`, `src/Meridian.Execution/Events/LedgerPostingConsumer.cs`, `tests/Meridian.Tests/Execution/BrokerageExecutionReconciliationServiceTests.cs`.
+- Run review: `src/Meridian.Strategies/Services/StrategyRunReadService.cs`, `src/Meridian.Strategies/Services/StrategyRunContinuityService.cs`, `src/Meridian.Ui.Shared/Services/StrategyRunReviewPacketService.cs`, `src/Meridian.Ui.Shared/Services/StrategyRunComparisonService.cs`, `tests/Meridian.Tests/Ui/WorkstationEndpointsTests.RunComparison.cs`.
+
+The roadmap registry describes W6-BTSTUDIO-001 as complete for Covered Call. Its exit criteria specify scoped evidence, parentage and durable Paper promotion. W13-OMS-001 and W13-STRAT-001 reserve broader live claims for an accepted broker/account envelope, reviewed intent, duplicate-dispatch recovery and separately authorized evidence. See `docs/roadmap/data/roadmap-items.yml` and `docs/roadmap/data/risk-register.yml`.
+
+The controlled moving-average workflow already compares a scoped paper run with its retained parent through the strategy-parity endpoint. It requires matching bar inputs, universe, initial capital, parameters and realism before comparing fill sequences and net P&L. The same engineering guide records the outstanding Day-order expiry callback gap. This existing path is the appropriate starting point for execution-parity investigations. [Execution workflows](execution-workflows.md#shared-strategy-and-controlled-comparison)
+
+## Scenario challenges
+
+These are inspection scenarios. Existing tests identified above establish where executable specifications live. The PR validation record identifies the subset actually exercised.
+
+| Scenario | Financial expectation, authoritative evidence and correction |
+|---|---|
+| One thesis, two parameter variants | Compare separate run IDs and artifacts, retain both results. An operator must still establish a common economic question and test period. |
+| Two providers disagree | Compare source-mix hashes and inspect component data. Treat divergence as source sensitivity until a controlled replay isolates the change. For a Strategy Builder definition the data-sources study is that replay: one run per stored source on its bars alone, with the disputed closes and the trades only one source made. Registered strategies and retained runs have no equivalent yet. |
+| Aggregate return unavailable on one side | Suppress the delta, retain observed values including genuine zero, allow correction by selecting a measured run. The diff service owns presentation arithmetic. |
+| Net profit changes when fees change | Inspect execution realism and commission assumptions. Compare net returns only under explicit currency and period assumptions. |
+| Best in-sample parameter collapses out of sample | Inspect WalkForwardService evidence and promotion gate. Retain failure and revisit the experiment before seeking qualification. |
+| Dataset corrected after qualification | Match the original data dependency and manifest. A new run can assess the correction. Universal invalidation on vendor revision is unverified. |
+| Deployment parameters differ from research | Recompute artifact identity and review promotion lineage. A new revision requires applicable validation and authority. |
+| Two strategies compete for capital | Include existing positions, pending orders and reservations. A projected allocation cannot mutate balances. Portfolio-wide atomic reservation needs its own evidence. |
+| Partially filled order disconnects and later cancels | Preserve received quantity, reconcile outstanding quantity by account; recovery tests include late fills and mismatched broker identities. Retry reconciliation without dispatch. |
+| Running strategy appears healthy while evidence is missing | Report actual runtime status independently of continuity, sync and accounting coverage. Retrieve missing sources before asserting health. |
+| Measured performance differs from ledger result | Run metrics and journals can reflect different periods or coverage. Inspect the bridge and leave an unresolved difference visible. |
+| Operator stops then restarts after uncertain external state | Preserve terminal facts and outstanding obligations. Verify reconciliation and promotion requirements on recovery, retain original attempt and successor identity. |
+
+## Candidate portfolio and priorities
+
+Each row proposes the smallest useful deliverable and a falsifiable review condition. Research and operator views are advisory. Execution ideas require separate risk and authority review. Effort and recurring burden are qualitative estimates. Repository evidence above establishes starting seams; unverified gaps are discovery hypotheses.
+
+| Discovery pass | Beneficiary and proposed increment | Reuse, dependency and owner | Acceptance or reason to reject | Effort / upkeep |
+|---|---|---|---|---|
+| A/B hypothesis and authoring | Analyst links a dated thesis and explicit falsification criterion to two variants | Artifact registry, Strategy | Both variants recover the same original rationale after revision | Medium / low |
+| B authoring semantics | Author compares effective parameters across Designer and code | Artifact diff, Strategy | Reject equivalence claims for unsupported rules or units | Medium / medium |
+| C data readiness | Analyst previews uncovered sessions and adjustments | Dataset manifest, Data | Missing eligibility evidence stays unknown | Medium / medium |
+| D/E experiment comparison | Analyst compares scoped retained runs with observed metric coverage | Run diff, Strategy workspace | A missing side cannot create an apparent gain or loss | Low / low |
+| E robustness | Researcher compares neighboring parameters out of sample | Walk-forward runs, Backtesting | Show sample count, methodology and explicit instability | Medium / medium |
+| F qualification | Reviewer inspects evidence expiration per revision | Promotion checklist, Strategy | Expired input prompts reassessment without execution side effects | Medium / medium |
+| G allocation | Portfolio manager previews two competing proposals | Portfolio, OMS working orders | Shared cash counted once, unsettled and reserved amounts visible | High / high |
+| H preparation | Operator saves scoped immutable deployment draft | Artifacts, readiness, Trading | Reopen draft with identical configuration and zero dispatch | High / medium |
+| I evidence binding | Reviewer sees which effective assumptions changed | Artifact diff, run lineage | Every material difference identifies affected evidence | Medium / low |
+| J governance | Approver sees revision and scope at point of decision | Existing durable promotion | Reject stale approval when configuration changes | Medium / medium |
+| K activation | Operator rehearses readiness on a synthetic account | Paper runtime and readiness receipts | Report missing warm-up or broker capability without sending orders | Medium / medium |
+| L signal lineage | Analyst inspects why a target failed admission | Evaluator, portfolio and OMS | Trace one observed signal to a blocked target with no fill | High / medium |
+| M order recovery | Operator drills from a run to an unresolved partial fill | Brokerage reconciliation | Show scope, confirmed quantity, unknown remainder and recovery action | Medium / medium |
+| N/V exception handling | Operator sees unavailable evidence as an investigation item | Existing run review packet | An empty upstream observation cannot produce a healthy finding | Low / low |
+| O financial attribution | Accountant inspects run attribution and coverage per journal | Review packet, posting store | Disclose unmatched postings and remaining residual | High / medium |
+| D/M execution quality | Trader reads each order's fills against its dispatch quote, by strategy | Execution journal, Trading | Implemented: `GET /api/execution/journal/execution-quality`. Unmeasured orders stay out of totals with a stated reason | Low / low |
+| P behavior comparison | Analyst compares observed fee burden to research assumptions | Scoped fills, cost assumptions | Reject incompatible currency, period and instrument units | Medium / medium |
+| Q deterioration | Reviewer opens periodic review after persistent deviation | Retained run metrics | Minimum sample and data-coverage criteria visible, no automatic risk changes | Medium / medium |
+| R intervention | Operator previews outstanding orders before pausing | Lifecycle manager and OMS | Pause leaves existing order obligations explicit | Medium / low |
+| S revision | Reviewer prepares replacement with explicit changed evidence | Artifact registry, promotion | Old and new identities remain independently inspectable | High / medium |
+| T/W accounting lineage | Investigator follows accepted fill to posted journal and statement reconciliation | Scoped posting handoff, ledger | Distinguish accepted, posted, unmatched and reconciled states | High / medium |
+| U operator workspace | Analyst opens prior research directly from the run under review | Existing run library and review packet | Preserve selected run and scope across navigation | Low / low |
+| X recurring analysis | Researcher schedules read-only evidence refresh | Existing scheduling and scoped run reads | Repeated jobs deduplicate results and cannot dispatch | Medium / medium |
+| Y simplification | Maintainer shares financial comparison semantics across clients | Existing typed diff endpoint | Two clients display consistent missing/zero behavior | Low / low |
+| Z original discovery | Data specialist measures which historical source corrections change the sign of a decision | Retained revision and versioned input snapshots | Paired replay differs only in corrected observations; label other variations unresolved | High / medium |
+
+**Implementation order and strategic importance.** Financial comparability ranks first for this batch because the defect is observable in a normal review workflow and the existing read service and client can carry the correction. Historical attribution and portfolio coordination have larger financial reach but depend on reliable coverage, units, account scope and operational ownership. A new dashboard or universal lifecycle engine would duplicate existing state without correcting the evidence.
+
+1. **Now — evidence-aware run comparison.** Use existing retained runs and diff consumers. Preserve genuine zero and unknown inputs for the research-to-review transition.
+2. **Implemented — scoped evidence-gap investigation.** The review packet identifies unavailable sources and exposes a scoped read route for each requested source.
+3. **Next — material revision assessment.** Compare artifact and deployment assumptions, then identify which prior evidence requires renewed review. Keep approval decisions in promotion.
+4. **Next — fill-to-journal investigation.** Expose one scoped chain and unmatched handoffs before broadening performance attribution.
+5. **Later — portfolio reservation preview.** Resolve currency, settlement, concurrency and reservation ownership before presenting a shared capital budget.
+6. **Later — deployment rehearsal.** Use a synthetic account, exact candidate artifact and explicit warm-up requirements. Require separate policy for activation.
+7. **Experiment — correction-sensitive decision replay.** Pilot with a single instrument and two retained dataset revisions. Reject attribution if other inputs changed.
+8. **Leave unchanged — authority boundaries.** Preserve the existing split between artifact, approval, runtime, order, posting and reconciliation. Reuse contextual navigation in preference to duplicating these records in a lifecycle workspace.
+
+The next candidate is material revision assessment using retained artifact and deployment assumptions. Scheduling, unattended intervention, capital commitments, financing policies and live authority require separate design and validation.
+
+## Using the retained run comparison
+
+In the browser Strategy workspace, select a base run and a target run, then request the position and parameter diff. Read the base and target artifact identifiers alongside the strategy names, version labels, engines and parameter changes. An older run may have no recorded artifact ID. Reusing a name or a version label cannot establish artifact identity.
+
+The shared endpoint accepts the two run IDs at `POST /api/workstation/runs/diff`. It requires strategy read permission and resolves both runs within the caller's read scope. An inaccessible or absent ID gives the same not-found response. The comparison is a projection of existing records. It writes no new evidence or execution instructions.
+
+| Question | Interpretation |
+|---|---|
+| How did the reported metric differ? | A delta subtracts the base observation from the target observation. A return of 0.025 above the base is a 2.5 percentage-point difference. One unavailable operand makes the delta unavailable. |
+| Did positions change? | Compare the two retained portfolio snapshots. An observed empty snapshot permits additions or removals. A missing snapshot precludes that conclusion in either direction. |
+| Why is an unchanged holding listed? | A change in combined realized and unrealized P&L can appear even at constant quantity and average cost. That establishes a reported financial difference. Determining its cause requires more evidence. |
+| Can these amounts be compared economically? | Verify the reporting currency, instrument identity, capital, periods and coverage of each run. The projection uses the existing symbol and whole-quantity model. It performs no FX translation or fractional-lot reconciliation. |
+| What can the reviewer do about missing evidence? | Inspect each source run and its retention or import path. If closer evidence is available, select that run and compare again. Earlier records remain available for historical review. |
+
+A simulation snapshot can carry a functional currency. The run diff has no per-metric reporting-currency contract, so its monetary deltas are arithmetic differences, pending an operator check of the source units. A positive retained fill count also cannot establish that fill or cash-flow detail is available. Populated browser CSV rows carry the selected run and artifact context. A header-only CSV cannot reconstruct that context.
+
+API clients must accept unavailable numeric deltas and interpret empty position-change arrays together with each side's portfolio completeness. There is no storage migration. Evidence qualification remains with the promotion workflow, order admission with execution policy, and financial posting with accounting.
+
+## Monitoring an interrupted run
+
+Read `GET /api/workstation/runs/{runId}/review-packet` with strategy read access in the run's tenant and company. The additive `evidenceSources` array reports the source, its observation state and the scoped GET route for investigation. The run record is embedded in the packet itself. An inaccessible or unknown run returns 404.
+
+| Source | Evidence required |
+|---|---|
+| Run and continuity | A returned record is observed, even when its health calls for review. |
+| Fills | Retained rows must agree with the observed fill count. A measured count of zero supports observed-empty. A retained aggregate with missing rows can still be inspected in the payload, but complete fill detail is unavailable. |
+| Attribution | A retained symbol breakdown can be observed or observed-empty. Missing metrics and a summary-only import's default empty dictionary supply no attribution evidence. |
+| Brokerage sync | Explicitly request an authorized fund account matching the run. An observed status requires a successful account sync timestamp. A missing service, missing account binding or link with no successful sync leaves the source unavailable. The status describes account-wide sync history and does not certify order or ledger reconciliation. |
+
+An unavailable source produces a warning with an investigation path while other readable observations remain available. Omitting the account omits brokerage from the requested sources. Source links use the owning endpoint's authorization. Reading a packet performs no sync, dispatch, promotion or posting.
+
+The fills and attribution routes return 404 when the corresponding evidence is absent. A known empty native population returns 200 with an empty collection. A summary-only import cannot prove a native zero. A retained fill count without complete rows remains inspectable on the fills route with `fillRowsRetained: false`. A direct request for brokerage evidence without the account's read permission returns 403. A run-only request still requires only the existing scoped strategy access.
+
+## Previewing a pause or stop
+
+Reviewed source baseline `b50e6d0f`. `GET /api/strategies/{strategyId}/intervention-preview?action=pause|stop` states what the command would act on at the moment it is read. It needs `ManageStrategies`, the permission that sends the command. It sends nothing, cancels nothing and retains nothing, and it is not a reservation: the order book can change before the command is sent. The browser Trading screen loads it into the pause and stop confirmation. The preview never holds the command back: while it loads, when it fails, and when it expects a refusal, the operator can still send the command, and the service's receipt is what counts.
+
+| Part of the answer | Source | What an unread source looks like |
+|---|---|---|
+| Lifecycle state and whether the command is accepted | `StrategyLifecycleManager` registration and the same transition rule the command applies; the run is read from the run repository, as a command reads it | 404 when the strategy is not registered |
+| Open orders of the current run | `IOrderManager.GetOpenOrders()`, matched on the run identifier. Orders naming the strategy under another run are counted separately. Orders held for risk approval have not reached the order book and are not counted or listed | `unavailable`, counts null |
+| Orders of the current run held for risk approval | `RiskEscalationQueueService.GetUnresolved()`: entries waiting for a decision, or approved and not yet sent, that carry the run identifier. They are reported apart from the order book, with how many are in each state. An order escalated more than once is counted once, and one whose approved release is in progress is counted as being sent, which a stop can no longer withdraw. An entry recorded under the strategy identifier because its order named no run is counted as another run's, not this one's | `unavailable`, counts null, when the host has no approval queue or it cannot be read. Unknown is not empty |
+| Open positions of the current run | The paper session a governed paper run opened for itself. Otherwise the book the engine registered for the run, which is the account book and can hold positions from other activity; the response says so. Quantities are exact, so a fractional holding is a position | `unavailable`, count null. Unknown is not flat |
+| Live authorization | `StrategyLiveAuthorizationService` for a live run | `unavailable`; `not-applicable` for a run that is not live |
+
+The response lists what the command will and will not do. What an engine session guarantees is stated only while one is bound to the strategy. With a session, pausing stops the engine passing market events to the strategy, and fills for orders already sent are still applied; stopping closes the run to new orders and attempts to withdraw the run's orders waiting for risk approval. Without a session the manager calls the strategy's own pause or stop, and the preview says it cannot vouch for more. Pausing never withdraws orders waiting for risk approval, so an approval given during a pause may still send one. A stop withdraws the held orders the engine session itself recorded; one held before the host last restarted, or submitted outside the session, is not in that set and stays in the queue, and the stop effect says so. Held-order rows follow the rule of the approval queue's own listing, `GET /api/risk/escalations`: `ManageOrders`, and `ManageOrders` on the order's fund account unless the caller is an administrator. A caller without it sees counts. The row carries no approval identifier, because that identifier releases the order. Neither command cancels an open order, closes a position, creates a liquidation order or withdraws a live authorization.
+
+A stop is reported as accepted whenever an engine session is bound, because the manager accepts it before consulting the transition rule; that is how an activating run can be stopped. A pause, and a stop with no session, follow the transition rule.
+
+One condition is reported as blocking a clean outcome. A paper run that owns its paper session is not recorded as completed while the order manager still holds an open order for it (`LiveStrategyRunSession.ReconcilePaperSessionAsync`); the stop then ends as a failed completion that needs reconciliation. Scoped paper intents currently admit only market Day orders, which fill or reject at once, so this state is rare today and has no real-engine test. The unit tests cover the rule the preview applies.
+
+Counts are always returned to a caller who may send the command, including a caller without `ViewTrades` and including orders in accounts the caller cannot read. That is a deliberate choice for review: an operator about to stop a strategy needs to know that work is outstanding, and a count names no instrument, quantity or account. Order rows follow the rule of `GET /api/execution/orders` (`ViewTrades`, and account scope for intent-bound orders); position rows need `ViewTrades`. When the run is bound to a fund account, both order and position rows also need the caller's access to that account, as the paper-session routes require. Rows the caller may not read are counted as withheld.
+
+The same change corrected the browser's reading of the pause and stop result. Both commands return a `VerifiedOperationOutcome` receipt; the Trading screen read a `success` field the receipt does not have, so a completed pause was shown as rejected. It now reads the receipt's state and first issue, including on 409 and 423 responses, and shows the receipt's recovery instruction when a command failed with an uncertain outcome.
+
+## Comparing a deployed run with its research
+
+`GET /api/workstation/runs/{runId}/research-comparison[?researchRunId=]` reads a paper or live run beside the backtest it descends from. Without `researchRunId` it follows `ParentRunId` to the nearest backtest. Both runs must be visible in the caller's tenant and company; a parent in another scope is treated as absent. The browser Strategy screen shows the result for a selected paper or live run. Nothing is written, and the result is not an input to promotion or to any risk control.
+
+The existing run diff subtracts totals and the parity check requires identical inputs. Neither can set a three-week paper run beside a three-year backtest. This comparison uses rates.
+
+| Measure | Definition | Read as within range when |
+|---|---|---|
+| Fills per weekday | fills ÷ weekdays in the result's window | 0.5× to 2× research |
+| Turnover per weekday | Σ\|quantity\| × fill price ÷ starting capital ÷ weekdays | 0.5× to 2× research |
+| Average fill notional | traded notional ÷ fills | 0.5× to 2× research |
+| Commission per unit traded | signed commission ÷ principal × 10,000, in basis points | descriptive when both rates are available |
+| Largest drawdown | fraction of peak equity | at or below the research maximum |
+| Net return per weekday | total return ÷ weekdays | shown, never judged |
+
+Weekdays are Monday to Friday between the first and last date of each retained result, including holidays. Bounds are inclusive. The turnover and fill-size measures use quantity × quoted price. Frequency and turnover require five weekdays on each side, and fill size requires ten fills. A drawdown beyond the research maximum is read at any length.
+
+For commission, the deployed run retains the economic principal and whether the gateway supplied a fee for each new fill. A full-run observed rate requires a reported amount on every fill and positive principal. Explicit zero and signed rebates count as evidence. Missing evidence, including legacy fills, leaves that rate unavailable. Research uses the retained research result and its own notional convention. The comparison displays the research request's commission settings alongside the measured results. Because the tapes lack comparable fee-currency and principal-basis evidence, the service withholds a range judgment. These rates describe fill reports. Use financial records for booked fees and cash movements.
+
+A research run keeps its totals in the cost report after its fill rows are dropped; a paper or live run keeps its fill rows. A figure the result does not retain is `unavailable`, not zero. An empty fill list on a paper or live result is a measured zero, because the engine keeps every row it records. A summary-only backtest with no fill evidence is unknown, and its drawdown is unavailable: an imported summary carries a placeholder zero, not a measured maximum.
+
+Limits a reader should keep in mind:
+
+- A reading outside its range is an observation. It does not identify a cause and is not a statistical test. The bounds are fixed conventions, not estimates from the research distribution.
+- A paper or live result covers the engine session that produced it. After a host restart the result starts at the resume, and the response says so.
+- When the two runs retained different strategy versions, or one retained none, the response says so; a difference can then come from the change in the strategy.
+- Starting capital is taken from each result. A paper run on a shared account has no run allocation, so turnover as a fraction of capital describes the account.
+- The fills-per-day measure counts fills, not orders; a partially filled order counts once per fill on both sides.
+
+## What a revised version must earn again
+
+Reviewed source baseline `7d7b11ab`. `GET /api/workstation/runs/{runId}/revision-assessment[?againstRunId=]` takes the same two versions as the strategy version comparison: the version a run retained, and either the current saved design or another run's version. It needs `ViewStrategies` or `ManageStrategies` in the run's tenant and company. The browser shows it under the version comparison on the Strategy screen. It writes nothing.
+
+The version comparison says which governed inputs changed and that an approval of one version does not cover the other. It did not say what the earlier version had accumulated. This reading lists it, per kind:
+
+| Kind | A record belongs to a version when | Source |
+|---|---|---|
+| Backtest | a backtest run with a retained result carries the version's artifact identifier | run store |
+| Out-of-sample evidence | a run carrying the identifier has walk-forward evidence recorded on it | run store |
+| Paper approval, live approval | an approved promotion record carries the identifier; a record from before approvals carried one follows its source run | promotion history |
+| Paper run | a paper run carries the identifier | run store |
+| Live authorization | an approved promotion record with a grant carries the identifier; its present state is read from `StrategyLiveAuthorizationService` | promotion history and authorization service |
+
+Each kind has one standing: `same-version` (both sides are one version), `same-inputs-resaved` (the governed inputs match but the design was saved again after the run, so the promotion review asks for a new backtest), `to-produce-again` (retained for the run's version and not for the other), `held-by-both`, `held-by-target-only`, `not-held`, or `unavailable` when an approval kind cannot be established. Counts are complete; at most ten records per side are listed, newest first.
+
+What the reading does and does not establish:
+
+- Identity is the artifact identifier and nothing else. A strategy name or version label is not used. Runs of the strategy that retained no version are counted for neither side and reported as a number, as are runs of a third version.
+- Only runs visible to the caller's scope are read. An approval is read only through a source run that retained the caller's own tenant and company, as the promotion history is. An approval decided on a run that names no tenant, on a run that is no longer retained, or with no version on either is counted as unassigned and not listed; while any is unassigned, an approval kind with nothing assigned reads `unavailable`, not `not-held`. An approval whose source run belongs to another tenant or company is not counted at all.
+- Holding a record is not passing a check. A version with a backtest on record can still fail the promotion thresholds. The promotion review decides.
+- A rejection is not listed. It is a decision about a run, not something the version holds.
+- When the governed inputs match but the saved design was saved again after the run, the standing is `same-inputs-resaved`, not `same-version`: promotion pins the saved revision, so the records name the earlier one.
+- The current saved design is read under the run's own cost and fill assumptions. A backtest of it under other assumptions is a different version and is not counted for it; the reading says so.
+- A live authorization's state is read at the time of the request. Without the authorization service the grant is listed with its state unread. When its revocation or version record cannot be read, the grant is listed with its state unverified; an unreadable record is never taken as no revocation.
+- Nothing is invalidated, revoked or carried over by this reading. The existing checks do that: promotion refuses a changed design, and a live authorization blocks when the run's version differs from the one approved.
+
+## Planning a rebalance across sleeves
+
+Reviewed source baseline `cbd04c74`. `POST /api/fund-structure/sleeves/rebalance/preview` answers the step between a strategy's signal and an order: given what each sleeve wants to hold, what should the shared account trade? It needs `ViewStrategies`, `ManageFundStructure` or `ViewLedgerReports`, is declared non-mutating, reads no account, and creates, reserves and authorizes nothing. `SleeveTargetRebalancePlanner` (`src/Meridian.Contracts/FundStructure/SleeveTargetRebalancePlanner.cs`) does the arithmetic beside `SleeveCapitalReservationPlanner`. Portfolio → **Rebalance plan across strategy sleeves** is the browser consumer.
+
+The plan keeps five things apart that are easy to run together:
+
+| Concept | In the plan |
+|---|---|
+| Strategy signal | A sleeve's target weight of its own capital |
+| Desired portfolio state | Net target quantity per symbol, after sleeves are added |
+| Proposed adjustment | Net target less holdings and less working orders counted as if they fill |
+| Executable order | Not produced. The funded quantity is what settled cash covers; submitting it is a separate, governed action |
+| Actual position | The held quantity as supplied, never altered by the plan |
+
+Method `net-targets-whole-units-settled-cash-v1`:
+
+- **Sizing.** A sleeve's desired quantity is capital × weight ÷ price, truncated toward zero to a whole unit. Weights in one sleeve may not total more than 100% of its capital; leverage needs financing terms the plan does not model. A short needs `allowShort`.
+- **Netting.** Desired quantities are added per symbol. A long in one sleeve and a short in another cancel before anything is traded; the cancelled quantity and its value are reported, and the line is marked as sleeves disagreeing.
+- **Working orders.** Unfilled buys and sells count as if they fill, so the plan does not propose the same trade twice. A working order against the proposed trade is flagged, since cancelling it would shrink the trade.
+- **Cash.** Purchases plus assumed costs are checked against settled cash less the cash working buys hold (at their limit, or the planning price). Sale proceeds count only with `countSaleProceeds`. Buying power is echoed and never spent; when it exceeds settled cash during a shortfall the plan says using it would borrow. Unknown settled cash leaves the check `NotEvaluated`; it is neither zero nor unlimited.
+- **Shortfall.** Every purchase is scaled by the same factor and truncated to a whole unit (`fundedQuantity`). Sales are not scaled. The proposal itself is left as computed.
+- **Unusable inputs.** A symbol with no price, or with a price older than `maximumPriceAgeSeconds`, undated, or dated after `asOf`, is not sized and is left out of every total; `isComplete` is false.
+- **Limits.** Largest position, turnover budget and sleeve capital against settled cash plus holdings are reported. Nothing is trimmed: a limit breached by sleeves that each stay inside it is a decision for the allocator, and the finding says whether any sleeve breaches alone.
+- **Holdings no sleeve targets** are reported and left alone unless the policy sells them.
+
+Worked fixture (`SleeveTargetRebalancePlannerTests`): sleeve A has 100,000 in AAPL 50% and MSFT 30%; sleeve B has 50,000 in AAPL 40% and XOM 20%; prices are 200, 400 and 100; the account holds 300 AAPL and 100 MSFT. Net targets are 350, 75 and 100, so the plan buys 50 AAPL, sells 25 MSFT and buys 100 XOM, 10,000 each. At 10 bp cost and 10,030 of settled cash the plan needs 20,030, is short 10,000, and funds 25 AAPL and 50 XOM. AAPL is 46.67% of sleeve capital though sleeve A alone is 33.3%.
+
+Limits of this reading:
+
+- Inputs are as posted. The browser can copy equity holdings and reported cash from the execution account; reported cash is not known to be settled, working orders are not loaded, and option and bond rows are left out because quantity × price is not their value.
+- One currency, whole units, no contract multipliers, lot sizes, borrow, margin or tax lots.
+- The assumed cost is a flat rate on traded value, not a fill model.
+- Nothing ties a funded quantity to a reservation. Two plans prepared at once can both count the same cash.
+- A target weight is typed in. Nothing yet derives it from a Strategy Builder definition's rebalance rule or a registered strategy's live targets.
+
+## Remaining priorities
+
+0. **Next: carry a plan line into the governed order ticket.** A funded line should open the existing order preview with its sleeve, target and plan inputs attached, and order admission should re-read cash and holdings rather than trust the plan. Sleeve targets should come from the strategy's own retained targets where it has them.
+
+1. **Next: act on the preview's lists.** A run-scoped cancel with per-order outcomes, and a run-scoped withdrawal of held orders for a pause or for entries from before a restart. Both change orders, so they need an authority for a run-scoped cancel (the order manager ignores the authority on a single cancel today) and a retained outcome per order.
+2. **Next: decision price on order intents**, so implementation shortfall can include the delay between a strategy's decision and dispatch. The order request is hashed into the journal event identifier and the approval fingerprint, so the field has to be added without changing those hashes.
+3. **Next: builder definitions in the shared artifact identity**, so the revision assessment and the promotion checklist can read builder research. Today the builder's readiness review and the governed lane's promotion evidence are separate.
+4. **Later: bounds from research.** Derive the paper comparison's ranges from the backtest's own period-to-period variation. Research runs retain totals only, so this needs a retained per-period series first.
+5. **Later: trial ledger.** Count every study run on a builder definition. The study routes take a posted definition with no identifier and are declared non-mutating, so this changes their contract.
+6. **Later: WPF.** The preview, the research comparison, the revision assessment and the builder evidence panel have no desktop consumer.
+
+## Remaining priorities after the pause/stop preview and research comparison (superseded)
+
+The list below is kept as written for that change. Item 1 is addressed by [What a revised version must earn again](#what-a-revised-version-must-earn-again); the read half of item 2 by the held-order reading above.
+
+
+
+1. **Next: revision assessment.** `StrategyVersionDiffService` lists what changed between two versions and whether an approval can be reused. It does not yet list which retained evidence and approvals belong to the earlier version (walk-forward evidence, paper review, live authorization) and therefore have to be produced again.
+2. **Next: intervention follow-through.** The preview names the orders a stop leaves open, and cannot list the run's orders waiting for risk approval because the order manager exposes them only through the escalation queue. A run-scoped read of that queue would close the gap. A run-scoped cancel, with per-order outcomes, would let the operator act on that list from the same place; today cancellation is per order or the whole book.
+3. **Next: decision price on order intents**, so implementation shortfall can be measured for a paper or live fill.
+4. **Later: bounds from research.** Derive the comparison's ranges from the backtest's own period-to-period variation instead of fixed multiples.
+5. **Later: WPF.** Neither the preview nor the comparison has a desktop consumer.

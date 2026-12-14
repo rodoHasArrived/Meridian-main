@@ -42,6 +42,16 @@ This index's review covers navigation and document scope. Dated reviews retain t
 
 ---
 
+## Follow the runtime boundaries
+
+| Boundary | Where to look |
+| --- | --- |
+| Browser and WPF composition | The browser calls the local host. WPF composes shared services and also uses host-backed operations. Read [Layer Boundary Rules](layer-boundaries.md#dependency-graph) for the compile-time relationships and [Workstation Architecture Rules](../engineering/README.md#workstation-architecture-rules) for ownership. |
+| Provider and evidence admission | Adapters normalize vendor data through the Provider SDK. [Provider Backfill Operations](../operators/provider-backfill-operations.md) covers operator choices and [Declarative Connectors](../development/declarative-connectors.md) covers definition revisions and acquisition receipts. |
+| Market-data durability | Queue admission precedes WAL flush, and the primary sink has its own durability boundary. [Ingest WAL replay semantics](../operators/failover-and-recovery.md#ingest-wal-replay-semantics) covers crash loss before WAL flush and duplicate replay. |
+| Financial authority | [Ledger Architecture](ledger-architecture.md) and the [Ledger Journal Store](../reference/ledger-journal-store.md) describe posted accounting truth and database enforcement. [Posted Balance Explanation](../domain/posted-balance-explanation.md) describes the scoped read model over retained journals. |
+| Installation and recovery | [ADR-019](../adr/019-production-support-matrix-and-deployment-posture.md) defines the deployment envelope. [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) covers the supervisor, host and database responsibilities. |
+
 ## Contents
 
 | Document | Description |
@@ -64,8 +74,9 @@ This index's review covers navigation and document scope. Dated reviews retain t
 | [Why This Architecture](why-this-architecture.md) | Design rationale and tradeoffs |
 | [Provider Management](provider-management.md) | Provider abstraction and failover |
 | [Provider Integration Manifest Runtime](provider-integration-manifest-runtime.md) | No-code provider integration manifests, generic connector runtime, raw payload retention, mapping, validation, quarantine, and certified trading boundary |
+| [Universal Provider Connectivity Assessment](universal-provider-connectivity-assessment.md) | Evidence-based assessment of provider extensibility, opportunity portfolio, target architecture, declarative connector slice and roadmap |
 | [Market-Data Runtime Contracts](domains.md) | Collector event envelopes, payloads, and source attribution; use the Domain Dictionary for business concepts |
-| [Security Master Extensibility Review](security-master-extensibility-review.md) | Dated cross-asset assessment and source-evidence addenda; recheck each finding against current source before acting |
+| [Security Master Extensibility Review (archived)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md) | Dated cross-asset assessment and source-evidence addenda; recheck each finding against current source before acting |
 | [Security Master Identifier Conflict Detection](security-master-identifier-conflict-detection.md) | Canonical identifier equality, validity-window overlap, complete claimant-pair detection, and indexed rebuild behavior |
 | [Security-Identified Open-Lot Convergence Blueprint](../engineering/blueprints/security-lot-convergence-blueprint.md) | Target contract and staged migration for SecurityId-keyed unit/face lots, acquisition FX, relief, amortization, and corporate-action continuity |
 | [C4 Diagrams Reference](c4-diagrams.md) | C4 views plus the runtime, workstation, Security Master, and fund-ops diagram catalog |
@@ -88,7 +99,7 @@ This index's review covers navigation and document scope. Dated reviews retain t
 | [Stakeholder Product Charter](../product/meridian-design-document.md) | Product-facing strategy and capability model used for current direction framing |
 | [Trading Workstation Migration Blueprint (Archived)](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/trading-workstation-migration-blueprint.md) | Historical migration model retained for reference; active architecture execution posture is now under canonical product/engineering documentation |
 | [Current Direction and Status (Archived)](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/current-direction-and-status.md) | Historical planning interpretation retained for context; active direction now in `docs/product/` |
-| [MCP Server](layer-boundaries.md#dependency-graph) | MCP tool server — dependency position and boundary rules |
+| [MCP Server](layer-boundaries.md#dependency-graph) | MCP tool server (`src/Meridian.Mcp`), an executable that references only `Meridian.Core` and reads the host over HTTP |
 
 Historical UI redesign notes now live in [`../../archive/docs/assessments/ui-redesign.md`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/assessments/ui-redesign.md).
 

@@ -16,11 +16,10 @@ caught in review even where the query is not run. Twice during PR #2554 an ad-ho
 declared clean and was not, both times because the pattern list below was too narrow —
 keep it here, in review, rather than in anyone's head.
 
-NOT yet wired into ``scripts/ci.sh`` or any workflow: this PR's roadmap phase scope
-(PR7) does not permit editing ``scripts/**``, and the only phase that does is PR9,
-which allows everything. Until a phase that covers the CI entrypoint carries the
-change, this is a reviewer's tool rather than a gate — run it after touching logging
-in the covered roots. Do not describe it as an enforced ratchet before it is one.
+Enforced through ``tests/scripts/test_check_execution_log_sanitization.py``, which runs
+this check over the repository; the quarantine-aware script-test step in ``scripts/ci.sh``
+runs every ``tests/scripts`` suite, so a new raw log site fails CI. Run it directly after
+touching logging in the covered roots for the file and line list.
 
 Usage:
     python3 build/scripts/check-execution-log-sanitization.py [--list]

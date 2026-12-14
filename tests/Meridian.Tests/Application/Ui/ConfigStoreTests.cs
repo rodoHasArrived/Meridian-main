@@ -1,4 +1,3 @@
-using Moq;
 using Meridian.ProviderSdk;
 using Meridian.Core.Config;
 using FluentAssertions;
@@ -7,6 +6,7 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
 using Meridian.DataIntegration.Credentials;
 using System.Text.Json;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.UI;
 
@@ -117,15 +117,15 @@ public sealed class ConfigStoreTests : IDisposable
         var connections = new ProviderConnectionService(store);
         var request = new CreateProviderConnectionRequest("owned", "alpaca", "Original", ExternalAccountId: "account-a");
         await connections.UpsertForTenantAsync(request, "tenant-a", "paper");
-        var adapter = Mock.Of<IProviderFamilyAdapter>();
-        var catalog = new Mock<IProviderFamilyCatalogService>();
-        catalog.Setup(value => value.GetFamily("alpaca")).Returns(adapter);
+        var adapter = Substitute.For<IProviderFamilyAdapter>();
+        var catalog = Substitute.For<IProviderFamilyCatalogService>();
+        catalog.GetFamily("alpaca").Returns(adapter);
         var completed = new TaskCompletionSource<ProviderCertificationRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runner = new Mock<IProviderCertificationRunner>();
-        runner.Setup(value => value.RunAsync("owned", adapter, It.IsAny<CancellationToken>())).Returns(completed.Task);
-        var service = new ProviderCertificationService(store, catalog.Object, runner.Object);
+        var runner = Substitute.For<IProviderCertificationRunner>();
+        runner.RunAsync("owned", adapter, Arg.Any<CancellationToken>()).Returns(completed.Task);
+        var service = new ProviderCertificationService(store, catalog, runner);
         var pending = service.RunAsync("owned");
-        runner.Verify(value => value.RunAsync("owned", adapter, It.IsAny<CancellationToken>()), Times.Once);
+        _ = runner.Received(1).RunAsync("owned", adapter, Arg.Any<CancellationToken>());
         if (action == "delete")
             await connections.DeleteForTenantAsync("owned", "tenant-a");
         else if (action == "change")
@@ -133,7 +133,7 @@ public sealed class ConfigStoreTests : IDisposable
         else if (action == "unrelated")
             await connections.UpsertForTenantAsync(request with { ConnectionId = "other", ExternalAccountId = "account-b" }, "tenant-a", "paper");
         var before = await File.ReadAllTextAsync(path);
-        completed.SetResult(new ProviderCertificationRunResult(action == "wrong-result" ? "foreign" : "owned", true, "Passed", [], DateTimeOffset.UtcNow));
+        completed.SetResult(new ProviderCertificationRunResult(action == "wrong-result" ? "foreign" : "owned", true, "Verified", [], DateTimeOffset.UtcNow, ProviderVerificationOutcome.Verified));
         if (action == "unrelated")
         {
             (await pending).Should().NotBeNull();
@@ -425,6 +425,26 @@ public sealed class ConfigStoreTests : IDisposable
         var config = ConfigStore.LoadConfig(missingConfigPath);
 
         config.DataRoot.Should().Be(Path.Combine(repositoryRoot, "data"));
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{ \"dataRoot\": ")]
+    public void LoadConfig_ExistingUnreadableFile_FailsClosedInsteadOfUsingDefaults(string body)
+    {
+        var configPath = Path.Combine(CreateTempDirectory(), "appsettings.json");
+        File.WriteAllText(configPath, body);
+        var store = new ConfigStore(configPath);
+
+        var staticLoad = () => ConfigStore.LoadConfig(configPath);
+        var instanceLoad = () => store.Load();
+
+        staticLoad.Should().Throw<InvalidDataException>()
+            .Which.Message.Should().Contain(configPath);
+        instanceLoad.Should().Throw<InvalidDataException>();
+        File.ReadAllText(configPath).Should().Be(body, "a failed load never rewrites the operator's file");
     }
 
     [Fact]

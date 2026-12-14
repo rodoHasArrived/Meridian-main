@@ -5,7 +5,7 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `reporting`.
-Catalogued objects: 22.
+Catalogued objects: 23.
 
 ```mermaid
 classDiagram
@@ -47,10 +47,13 @@ classDiagram
         +DateTimeOffset ApprovedAtUtc
         +ReportingGovernanceAuthorityDto Authority
         +string DecisionNote
+        +string? OperatorNote
+        +ReportingGovernanceReviewEvidenceDto? ReviewEvidence
     }
     class Meridian_Contracts_Reporting_ReportingGovernanceApprovalRequestDto["ReportingGovernanceApprovalRequestDto"] {
         +string DecisionNote
         +long ExpectedVersion
+        +string? ReviewEvidenceId
     }
     class Meridian_Contracts_Reporting_ReportingGovernanceArtifactDto["ReportingGovernanceArtifactDto"] {
         +string ArtifactHash
@@ -162,6 +165,12 @@ classDiagram
         +bool IsPreview
         +string Kind
     }
+    class Meridian_Contracts_Reporting_ReportingGovernanceReviewEvidenceDto["ReportingGovernanceReviewEvidenceDto"] {
+        +string MaterialityOutcome
+        +string MaterialityPolicy
+        +long ReviewedVersion
+        +string ReviewId
+    }
     class Meridian_Contracts_Reporting_ReportingGovernanceSeriesHistoryDto["ReportingGovernanceSeriesHistoryDto"] {
         +IReadOnlyList~ReportingGovernanceRestatementDto~ RestatementRequests
         +IReadOnlyList~GovernedReportingRunDto~ Runs
@@ -181,6 +190,7 @@ classDiagram
     Meridian_Contracts_Reporting_GovernedReportingRunDto --> Meridian_Contracts_Reporting_ReportingGovernanceReleaseDto
     Meridian_Contracts_Reporting_ReportingGovernanceAccessScopeDto --> Meridian_Contracts_Reporting_ReportingGovernanceAccessPrincipalDto
     Meridian_Contracts_Reporting_ReportingGovernanceApprovalDto --> Meridian_Contracts_Reporting_ReportingGovernanceAuthorityDto
+    Meridian_Contracts_Reporting_ReportingGovernanceApprovalDto --> Meridian_Contracts_Reporting_ReportingGovernanceReviewEvidenceDto
     Meridian_Contracts_Reporting_ReportingGovernanceAuditEntryDto --> Meridian_Contracts_Reporting_ReportingGovernanceAuthorityDto
     Meridian_Contracts_Reporting_ReportingGovernanceReadinessDto --> Meridian_Contracts_Reporting_ReportingGovernanceReadinessCheckDto
     Meridian_Contracts_Reporting_ReportingGovernanceReleaseDto --> Meridian_Contracts_Reporting_ReportingGovernanceArtifactDto

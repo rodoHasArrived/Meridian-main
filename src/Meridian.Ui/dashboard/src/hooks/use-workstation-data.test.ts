@@ -1,7 +1,10 @@
+import { PortfolioScopeError } from "@/lib/fund-account-scope";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkstationData } from "@/hooks/use-workstation-data";
 import * as api from "@/lib/api";
+import * as operatorApi from "@/lib/api/operator-workstation.api";
+import { accountA, accountB, integrityPortfolio, integrityTrading } from "@/test/financial-integrity-fixtures";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import type {
   BrokerageConnectionStatus,
@@ -27,6 +30,10 @@ import type {
   WorkflowPresetLibrary
 } from "@/types";
 
+vi.mock("@/lib/api/operator-workstation.api", () => ({
+  getCrossScreenCounts: vi.fn(() => Promise.resolve({ asOf: "2026-01-01T00:00:00Z", openOrders: null, providers: null, openBreaks: null }))
+}));
+
 vi.mock("@/lib/api", () => ({
   getBrokerageHouseholdPortfolio: vi.fn(),
   getDataWorkspace: vi.fn(),
@@ -51,6 +58,7 @@ vi.mock("@/lib/api", () => ({
   getSession: vi.fn(),
   getStrategyWorkspace: vi.fn(),
   getSystemStatus: vi.fn(),
+  // Bootstrap counts (A3) resolve at once with nothing counted; these tests drive the other lanes.
   getTradingWorkspace: vi.fn(),
   getWorkstationWorkflowSummary: vi.fn(),
   getWorkflowLibrary: vi.fn(),
@@ -241,7 +249,52 @@ describe("useWorkstationData", () => {
 
     expect(result.current.error).toBe("Session expired or Meridian sign-in is required.");
     expect(result.current.session).toBeNull();
-    expect(result.current.overview).toEqual({ marker: "overview" });
+    expect(result.current.overview).toBeNull();
+    expect(result.current.trading).toBeNull();
+    expect(result.current.tradingReadStatus).toBe("denied");
+    expect(result.current.workspaceRefresh.phase).toBe("failed");
+  });
+
+  it("keeps evidence withheld when an expired session recovery fails before another sign-in", async () => {
+    const { result } = renderHook(() => useWorkstationData());
+    await act(() => resolveRefreshBatch(0, "initial"));
+    vi.mocked(api.getTradingWorkspace).mockRejectedValueOnce(
+      createApiErrorFromResponseBody("/api/workstation/trading", 401, "Expired"));
+    await act(() => result.current.refreshTrading());
+    expect(result.current.strategy).toBeNull();
+    expect(result.current.session).toBeNull();
+    expect(result.current.tradingReadStatus).toBe("denied");
+
+    let retry!: Promise<void>;
+    act(() => { retry = result.current.refresh(); });
+    await act(async () => {
+      rejectRequest("session", 1, createApiErrorFromResponseBody("/api/workstation/session", 503, "Offline"));
+      await resolveRefreshBatch(1, "withheld");
+      await retry;
+    });
+    expect(result.current.refreshStatus.phase).toBe("failed");
+    expect(result.current.workspaceRefresh.phase).toBe("failed");
+    expect(result.current.loading).toBe(false);
+    expect(result.current.trading).toBeNull();
+    expect(result.current.overview).toBeNull();
+    expect(api.getStrategyWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an unrelated poll in flight during scoped navigation refreshes", async () => {
+    const { result } = renderHook(() => useWorkstationData());
+    await act(() => resolveRefreshBatch(0, "loaded"));
+    let poll!: Promise<void>;
+    act(() => { poll = result.current.refreshTrading(); });
+    let other!: Promise<void>;
+    act(() => { other = result.current.refreshWorkspace("strategy"); });
+    expect(result.current.workspaceRefresh.phase).toBe("refreshing");
+    await act(async () => {
+      resolveRequest("trading", 1, integrityTrading);
+      await poll;
+      await resolveRefreshBatch(1, "other");
+      await other;
+    });
+    expect(result.current.tradingReadStatus).toBe("available");
   });
 
   it("translates raw HTML 404 workspace failures before publishing shell errors", async () => {
@@ -400,6 +453,39 @@ describe("useWorkstationData", () => {
     expect(api.getTradingWorkspace).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["trading", "settings", "portfolio"] as const)(
+    "loads the owning holdings read model in the initial %s batch",
+    async (activeWorkspace) => {
+      renderHook(() => useWorkstationData({ activeWorkspace }));
+      await waitFor(() => expect(api.getSession).toHaveBeenCalledTimes(1));
+      // Today uses Trading's shell key too. Headline counts must never wait for
+      // deferred pages or substitute the aggregate system-status count.
+      expect(api.getPortfolioWorkspace).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(["trading", "settings"] as const)(
+    "blocks every invalid account read on %s without exposing unfiltered evidence",
+    async activeWorkspace => {
+      const message = "Select a valid fund account before loading Portfolio.";
+      vi.mocked(api.getPortfolioWorkspace).mockRejectedValueOnce(new Error(message));
+      const { result } = renderHook(() => useWorkstationData({
+        activeWorkspace,
+        workflowSummaryScope: { hasOperatingContext: true, fundAccountId: "rh-fund-roth" }
+      }));
+
+      expect(api.getPortfolioWorkspace).toHaveBeenCalledWith(expect.objectContaining({ fundAccountId: "rh-fund-roth" }));
+      await act(() => resolveRefreshBatch(0, "loaded"));
+      expect(result.current.refreshStatus.phase).toBe("partial");
+      expect(result.current.trading).toBeNull();
+      expect(result.current.portfolio).toBeNull();
+      expect(result.current.workflowSummary).toBeNull();
+      expect(result.current.crossScreenCounts).toBeNull();
+      expect(result.current.workspaceErrors).toEqual({ portfolio: message, trading: expect.stringContaining("valid fund account") });
+      expect(result.current.figureSourcesStale).toEqual(["portfolio"]);
+    }
+  );
+
   it("refreshes both canonical brokerage status entries after Settings mutations", async () => {
     const { result } = renderHook(() => useWorkstationData({ activeWorkspace: "settings" }));
 
@@ -474,6 +560,9 @@ describe("useWorkstationData", () => {
       await flushAsync();
     });
     await waitFor(() => expect(result.current.refreshStatus.inFlight).toBe(false));
+    const initialLoadedAt = result.current.figureSourceLoadedAt;
+    expect(Object.keys(initialLoadedAt).sort()).toEqual(["accounting", "crossScreenCounts", "data", "overview", "portfolio", "reporting", "strategy", "trading"]);
+    await new Promise<void>((resolve) => setTimeout(resolve, 5));
 
     now = 32_000;
     rerender({ workspace: "data" });
@@ -497,6 +586,44 @@ describe("useWorkstationData", () => {
     });
 
     expect(result.current.data).toEqual({ marker: "navigation data" });
+    // Only the payloads that were reloaded get a new figure load time: Data and the system
+    // overview. The payloads this refresh did not touch keep theirs.
+    const loadedAt = result.current.figureSourceLoadedAt;
+    expect(Date.parse(loadedAt.data!)).toBeGreaterThan(Date.parse(initialLoadedAt.data!));
+    expect(Date.parse(loadedAt.overview!)).toBeGreaterThan(Date.parse(initialLoadedAt.overview!));
+    for (const source of ["accounting", "portfolio", "reporting", "strategy", "trading"] as const) {
+      expect(loadedAt[source]).toBe(initialLoadedAt[source]);
+    }
+  });
+
+  it("keeps every figure load time when a workspace change reloads none of the workspace payloads", async () => {
+    let now = 1_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const { result, rerender } = renderHook(
+      ({ workspace }) => useWorkstationData({ activeWorkspace: workspace }),
+      { initialProps: { workspace: "trading" as WorkspaceKey } }
+    );
+
+    await waitFor(() => expect(api.getSession).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await resolveRefreshBatch(0, "initial");
+      await flushAsync();
+    });
+    await waitFor(() => expect(result.current.refreshStatus.inFlight).toBe(false));
+    const initialLoadedAt = result.current.figureSourceLoadedAt;
+    const initialSucceededAt = result.current.refreshStatus.lastSucceededAt;
+    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+
+    // Inside the 30-second budget no request is necessary. A cache hit cannot advance a refresh time.
+    now = 2_000;
+    rerender({ workspace: "accounting" });
+    expect(result.current.refreshStatus.lastSucceededAt).toBe(initialSucceededAt);
+
+    expect(api.getAccountingWorkspace).toHaveBeenCalledTimes(1);
+    expect(api.getSystemStatus).toHaveBeenCalledTimes(1);
+    expect(result.current.refreshStatus.phase).toBe("succeeded");
+    expect(result.current.figureSourceLoadedAt).toEqual(initialLoadedAt);
+    expect(result.current.workspaceRefresh.lastSucceededAt).toBe(initialLoadedAt.accounting);
   });
 
   it("preserves unrelated workspace errors during scoped refresh replacement", async () => {
@@ -543,6 +670,79 @@ describe("useWorkstationData", () => {
 
     expect(result.current.workspaceErrors.trading).toBe("Trading scoped failure.");
     expect(result.current.workspaceErrors.data).toBe("Data scoped failure.");
+    expect([...result.current.figureSourcesStale].sort()).toEqual(["data", "trading"]);
+  });
+
+  it("keeps a workspace's figures stale across an unrelated refresh until its own payload reloads", async () => {
+    const { result } = renderHook(() => useWorkstationData({ activeWorkspace: "trading" }));
+
+    await waitFor(() => expect(api.getSession).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await resolveRefreshBatch(0, "initial");
+      await flushAsync();
+    });
+    await waitFor(() => expect(result.current.refreshStatus.inFlight).toBe(false));
+    expect(result.current.figureSourcesStale).toEqual([]);
+    const dataLoadedAt = result.current.figureSourceLoadedAt.data;
+
+    // `bootstrapIndex` counts every refresh; `dataIndex` only the ones that reload Data's slices.
+    const resolveDataRefresh = (bootstrapIndex: number, dataIndex: number, data: () => void) => {
+      resolveRequest<SessionInfo>("session", bootstrapIndex, {
+        activeWorkspace: "data",
+        commandCount: 2,
+        displayName: "data session",
+        environment: "paper",
+        role: "Operator"
+      });
+      resolveRequest<SystemOverviewResponse>("overview", bootstrapIndex, { marker: "data overview" } as unknown as SystemOverviewResponse);
+      data();
+      resolveRequest<ProviderConnectionRow[]>("providerConnections", dataIndex, []);
+      resolveRequest<ProviderReadinessSummary>("providerReadiness", dataIndex, buildProviderReadiness("data"));
+      resolveRequest<WorkflowLibrary>("workflowLibrary", bootstrapIndex, { marker: "data workflows" } as unknown as WorkflowLibrary);
+      resolveRequest<WorkflowPresetLibrary>("workflowPresets", bootstrapIndex, { generatedAt: "2026-01-01T00:03:00Z", presets: [] });
+    };
+
+    // The Data reload fails: its retained figures are stale.
+    let failedDataRefresh!: Promise<void>;
+    act(() => {
+      failedDataRefresh = result.current.refreshWorkspace("data");
+    });
+    await waitFor(() => expect(api.getDataWorkspace).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      resolveDataRefresh(1, 1, () => rejectRequest("data", 1, new Error("Data scoped failure.")));
+      await failedDataRefresh;
+    });
+    expect(result.current.figureSourcesStale).toEqual(["data"]);
+
+    // A shell refresh on Trading reloads only Trading's payloads. Data
+    // was not reloaded, so its figures must stay stale and keep their load time.
+    let shellRefresh!: Promise<void>;
+    act(() => {
+      shellRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(api.getSession).toHaveBeenCalledTimes(3));
+    await act(async () => {
+      await resolveRefreshBatchWithIndexes({ marker: "shell", defaultIndex: 2, tradingIndex: 1 });
+      await shellRefresh;
+    });
+    expect(api.getDataWorkspace).toHaveBeenCalledTimes(2);
+    expect(result.current.refreshStatus.phase).toBe("succeeded");
+    expect(result.current.workspaceErrors.data).toBe("Data scoped failure.");
+    expect(result.current.figureSourcesStale).toEqual(["data"]);
+    expect(result.current.figureSourceLoadedAt.data).toBe(dataLoadedAt);
+
+    // Only Data's own successful reload clears it.
+    let recoveredDataRefresh!: Promise<void>;
+    act(() => {
+      recoveredDataRefresh = result.current.refreshWorkspace("data");
+    });
+    await waitFor(() => expect(api.getDataWorkspace).toHaveBeenCalledTimes(3));
+    await act(async () => {
+      resolveDataRefresh(3, 2, () => resolveRequest<DataWorkspaceResponse>("data", 2, { marker: "recovered data" } as unknown as DataWorkspaceResponse));
+      await recoveredDataRefresh;
+    });
+    expect(result.current.figureSourcesStale).toEqual([]);
+    expect(result.current.data).toEqual({ marker: "recovered data" });
   });
 
   it("passes account scope into the shared workflow summary request", async () => {
@@ -606,27 +806,379 @@ describe("useWorkstationData", () => {
       resolveRequest<TradingWorkspaceResponse>("trading", 1, { marker: "scoped trading refresh" } as unknown as TradingWorkspaceResponse);
       await tradingRefresh;
     });
+    expect(result.current.figureSourceScope.trading).toBe(fundAccountId);
   });
 
-  it("omits non-GUID operating account labels from trading workspace requests", async () => {
-    renderHook(() => useWorkstationData({
-      activeWorkspace: "trading",
-      workflowSummaryScope: {
-        hasOperatingContext: true,
-        fundAccountId: "brokerage-account-label"
-      }
-    }));
+  it("drops the previous Trading payload when the selected account's reload fails", async () => {
+    const accountA = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
+    const accountB = "7c1d2f7e-0a37-4d0c-9a34-2b1f8a6f6a10";
+    const { result, rerender } = renderHook(
+      ({ fundAccountId }) => useWorkstationData({
+        activeWorkspace: "trading",
+        workflowSummaryScope: { hasOperatingContext: true, fundAccountId }
+      }),
+      { initialProps: { fundAccountId: accountA } }
+    );
 
     await waitFor(() => expect(api.getTradingWorkspace).toHaveBeenCalledTimes(1));
-    expect(api.getTradingWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({
-      signal: expect.any(AbortSignal)
-    }));
-    expect(vi.mocked(api.getTradingWorkspace).mock.calls[0]?.[0]?.fundAccountId).toBeUndefined();
-
     await act(async () => {
-      await resolveRefreshBatch(0, "label-scope");
+      await resolveRefreshBatch(0, "account-a");
       await flushAsync();
     });
+    await waitFor(() => expect(result.current.refreshStatus.inFlight).toBe(false));
+    expect(result.current.figureSourceScope.trading).toBe(accountA);
+
+    // The operator selects account B: the shell reloads for B, and that Trading request fails.
+    rerender({ fundAccountId: accountB });
+    await waitFor(() => expect(api.getTradingWorkspace).toHaveBeenCalledTimes(2));
+    expect(api.getPortfolioWorkspace).toHaveBeenCalledTimes(2);
+    expect(api.getTradingWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ fundAccountId: accountB }));
+    await act(async () => {
+      resolveRequest<SessionInfo>("session", 1, { activeWorkspace: "trading", commandCount: 1, displayName: "account-b session", environment: "paper", role: "Operator" });
+      resolveRequest<SystemOverviewResponse>("overview", 1, { marker: "account-b overview" } as unknown as SystemOverviewResponse);
+      rejectRequest("trading", 1, new Error("Trading workspace request failed."));
+      resolveRequest<PortfolioWorkspaceResponse>("portfolio", 1, { marker: "account-b portfolio" } as unknown as PortfolioWorkspaceResponse);
+      resolveRequest<WorkflowLibrary>("workflowLibrary", 1, { marker: "account-b workflows" } as unknown as WorkflowLibrary);
+      resolveRequest<WorkflowPresetLibrary>("workflowPresets", 1, { generatedAt: "2026-01-01T00:04:00Z", presets: [] });
+      await flushAsync();
+    });
+    await waitFor(() => expect(result.current.refreshStatus.inFlight).toBe(false));
+
+    // A failed B read cannot reuse A even when B failed for a transient reason.
+    expect(result.current.refreshStatus.phase).toBe("partial");
+    expect(result.current.workspaceErrors.trading).toBe("Trading workspace request failed.");
+    expect(result.current.portfolio).toEqual({ marker: "account-b portfolio" });
+    expect(result.current.trading).toBeNull();
+    expect(result.current.figureSourceScope.trading).toBeUndefined();
+    expect(result.current.tradingReadStatus).toBe("failed");
+    expect(result.current.workspaceRefresh.phase).toBe("failed");
+    expect(result.current.figureSourcesStale).toContain("trading");
+  });
+
+  describe("Portfolio account scope", () => {
+    const portfolioA = { ...integrityPortfolio(), fundAccountId: accountA };
+    const portfolioB = { ...integrityPortfolio(true), fundAccountId: accountB };
+    const denied = createApiErrorFromResponseBody("/api/workstation/portfolio", 403, "Access denied");
+
+    function openPortfolio() {
+      vi.mocked(api.getReportingWorkspace).mockResolvedValue({} as ReportingWorkspaceResponse);
+      vi.mocked(api.getPortfolioMultiAssetCoverage).mockResolvedValue({} as MultiAssetCoverageSummary);
+      vi.mocked(api.getBrokerageHouseholdPortfolio).mockResolvedValue({} as BrokerageHouseholdPortfolio);
+      return renderHook((fundAccountId: string | null) => useWorkstationData({
+        activeWorkspace: "portfolio",
+        workflowSummaryScope: { hasOperatingContext: true, fundAccountId }
+      }), { initialProps: accountA as string | null });
+    }
+
+    it.each([denied, new PortfolioScopeError("Unverified account")])("clears household balances after %s", async (error) => {
+      vi.mocked(api.getPortfolioWorkspace).mockResolvedValue(portfolioA);
+      const { result } = openPortfolio();
+      await act(() => resolveRefreshBatch(0, "A"));
+      expect(result.current.brokeragePortfolio).not.toBeNull();
+      vi.mocked(api.getBrokerageHouseholdPortfolio).mockRejectedValueOnce(error);
+      await act(() => result.current.refreshPortfolio());
+      expect(result.current.brokeragePortfolio).toBeNull();
+    });
+
+    it("quarantines A and its timestamps during B's read and after access is denied", async () => {
+      vi.mocked(api.getPortfolioWorkspace)
+        .mockResolvedValueOnce(portfolioA).mockResolvedValueOnce(portfolioA).mockRejectedValueOnce(denied);
+      const { result, rerender } = openPortfolio();
+      await act(() => resolveRefreshBatch(0, "A"));
+      expect(result.current.figureSourceScope.portfolio).toBe(accountA);
+      await act(() => result.current.refreshPortfolio());
+      expect(result.current.portfolio).toEqual(portfolioA);
+      expect(result.current.portfolioRefreshStatus.lastSucceededAt).toBeTruthy();
+      expect(result.current.figureSourceLoadedAt.portfolio).toBeTruthy();
+
+      rerender(accountB);
+      expect(result.current.portfolio).toBeNull();
+      expect(result.current.figureSourceLoadedAt.portfolio).toBeUndefined();
+      expect(result.current.figureSourceScope.portfolio).toBeUndefined();
+      expect(result.current.portfolioRefreshStatus.lastSucceededAt).toBeNull();
+      expect(result.current.figureSourceLoadedAt.reporting).toBeTruthy();
+      await act(() => resolveRefreshBatch(1, "B"));
+      expect(result.current.workspaceErrors.portfolio).toBeTruthy();
+      expect(result.current.portfolio).toBeNull();
+      expect(vi.mocked(api.getPortfolioWorkspace).mock.calls.map(([options]) => options?.fundAccountId))
+        .toEqual([accountA, accountA, accountB]);
+    });
+
+    it("aborts A's poll and accepts a new poll for B even before the delayed A response arrives", async () => {
+      const delayed = createDeferred<PortfolioWorkspaceResponse>();
+      vi.mocked(api.getPortfolioWorkspace)
+        .mockResolvedValueOnce(portfolioA).mockReturnValueOnce(delayed.promise)
+        .mockResolvedValueOnce(portfolioB).mockResolvedValueOnce(portfolioB);
+      const { result, rerender } = openPortfolio();
+      await act(() => resolveRefreshBatch(0, "A"));
+      let oldPoll!: Promise<void>;
+      act(() => { oldPoll = result.current.refreshPortfolio(); });
+      const signal = vi.mocked(api.getPortfolioWorkspace).mock.calls[1][0]?.signal;
+      rerender(accountB);
+      expect(signal?.aborted).toBe(true);
+      await act(() => resolveRefreshBatch(1, "B"));
+      await act(() => result.current.refreshPortfolio());
+      expect(vi.mocked(api.getPortfolioWorkspace).mock.calls.map(([options]) => options?.fundAccountId))
+        .toEqual([accountA, accountA, accountB, accountB]);
+      await act(async () => {
+        delayed.resolve(portfolioA);
+        await oldPoll;
+      });
+      expect(result.current.portfolio).toEqual(portfolioB);
+      expect(result.current.figureSourceScope.portfolio).toBe(accountB);
+    });
+
+    it.each([denied, new PortfolioScopeError("Unverified account")])("clears inaccessible holdings on %s and accepts an explicit clear", async (error) => {
+      const all = integrityPortfolio();
+      vi.mocked(api.getPortfolioWorkspace)
+        .mockResolvedValueOnce(portfolioA).mockRejectedValueOnce(error).mockResolvedValueOnce(all);
+      const { result, rerender } = openPortfolio();
+      await act(() => resolveRefreshBatch(0, "A"));
+      await act(() => result.current.refreshPortfolio());
+      expect(result.current.portfolio).toBeNull();
+      expect(result.current.figureSourceScope.portfolio).toBeUndefined();
+      expect(result.current.figureSourceLoadedAt.portfolio).toBeUndefined();
+      rerender(null);
+      await act(() => resolveRefreshBatch(1, "all"));
+      expect(vi.mocked(api.getPortfolioWorkspace).mock.calls[2][0]?.fundAccountId).toBeNull();
+      expect(result.current.figureSourceScope.portfolio).toBeNull();
+      expect(result.current.portfolio).toEqual(all);
+    });
+  });
+
+  describe("0.08 · Switching active trading accounts", () => {
+    function openTrading() {
+      return renderHook((fundAccountId: string) => useWorkstationData({
+        activeWorkspace: "trading",
+        workflowSummaryScope: { hasOperatingContext: true, fundAccountId }
+      }), { initialProps: accountA });
+    }
+
+    it("keeps B on screen when A ignores cancellation and finishes last", async () => {
+      const delayedA = createDeferred<TradingWorkspaceResponse>();
+      const accountBData = { ...integrityTrading, openOrders: [] };
+      vi.mocked(api.getTradingWorkspace)
+        .mockReturnValueOnce(delayedA.promise)
+        .mockResolvedValueOnce(accountBData);
+      const { result, rerender } = openTrading();
+      rerender(accountB);
+      expect(vi.mocked(api.getTradingWorkspace).mock.calls.map(([options]) => options?.fundAccountId))
+        .toEqual([accountA, accountB]);
+      await act(() => resolveRefreshBatch(1, "B"));
+      expect(result.current.trading).toEqual(accountBData);
+
+      await act(async () => {
+        delayedA.resolve(integrityTrading);
+        await resolveRefreshBatch(0, "A");
+      });
+      expect(result.current.trading).toEqual(accountBData);
+      expect(result.current.figureSourceScope.trading).toBe(accountB);
+    });
+
+    describe("B denies access after A loaded", () => {
+      let duringLoad: TradingWorkspaceResponse | null;
+      let afterDenial: TradingWorkspaceResponse | null;
+      let error: string | undefined;
+      beforeEach(async () => {
+        const deniedB = createDeferred<TradingWorkspaceResponse>();
+        vi.mocked(api.getTradingWorkspace)
+          .mockResolvedValueOnce(integrityTrading)
+          .mockReturnValueOnce(deniedB.promise);
+        const { result, rerender } = openTrading();
+        await act(() => resolveRefreshBatch(0, "A"));
+        expect(result.current.trading?.openOrders).toHaveLength(1);
+        rerender(accountB);
+        duringLoad = result.current.trading;
+        await act(async () => {
+          deniedB.reject(createApiErrorFromResponseBody("/api/workstation/trading", 403, "Access denied"));
+          await resolveRefreshBatch(1, "B");
+        });
+        afterDenial = result.current.trading;
+        error = result.current.workspaceErrors.trading;
+      });
+
+      it("surfaces the failed B read", () => {
+        expect(error).toBeTruthy();
+      });
+
+      it("quarantines A's blotter both while loading and after the 403", () => {
+        expect([duringLoad, afterDenial]).toEqual([null, null]);
+      });
+    });
+  });
+
+  it.each(["brokerage-account-label", "", "00000000-0000-0000-0000-000000000000"])(
+    "refuses malformed account %j without an unfiltered trading poll, count or summary", async fundAccountId => {
+      vi.mocked(api.getPortfolioWorkspace).mockRejectedValue(new PortfolioScopeError("Invalid account"));
+      const { result } = renderHook(() => useWorkstationData({
+        activeWorkspace: "trading",
+        workflowSummaryScope: { hasOperatingContext: true, fundAccountId }
+      }));
+      await act(() => resolveRefreshBatch(0, "invalid-scope"));
+      await act(() => result.current.refreshTrading());
+      expect(api.getTradingWorkspace).not.toHaveBeenCalled();
+      expect(operatorApi.getCrossScreenCounts).not.toHaveBeenCalled();
+      expect(api.getWorkstationWorkflowSummary).not.toHaveBeenCalled();
+      expect(api.getPortfolioWorkspace).toHaveBeenCalledWith(expect.objectContaining({ fundAccountId }));
+      expect(result.current.trading).toBeNull();
+      expect(result.current.workspaceErrors.trading).toContain("valid fund account");
+      expect(result.current.figureSourceScope.trading).toBeUndefined();
+    }
+  );
+
+  it("rejects an old account's callback and cache hit on immediate navigation to Trading", async () => {
+    const { result, rerender } = renderHook(
+      (props: { activeWorkspace: WorkspaceKey; account: string }) => useWorkstationData({
+        activeWorkspace: props.activeWorkspace, workflowSummaryScope: { fundAccountId: props.account }
+      }), { initialProps: { activeWorkspace: "data" as WorkspaceKey, account: accountA } });
+    await act(() => resolveRefreshBatch(0, "A"));
+    expect(result.current.figureSourceScope.trading).toBe(accountA);
+    const obsolete = result.current.refreshTrading;
+
+    rerender({ activeWorkspace: "data", account: accountB });
+    expect(result.current.trading).toBeNull();
+    expect(result.current.workflowSummary).toBeNull();
+    expect(result.current.crossScreenCounts).toBeNull();
+    expect(result.current.figureSourceLoadedAt.crossScreenCounts).toBeUndefined();
+    await act(() => resolveRefreshBatch(1, "B"));
+    await act(() => obsolete());
+    expect(api.getTradingWorkspace).toHaveBeenCalledTimes(1);
+    expect(result.current.figureSourceScope.crossScreenCounts).toBe(accountB);
+
+    rerender({ activeWorkspace: "trading", account: accountB });
+    expect(api.getTradingWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ fundAccountId: accountB }));
+    expect(result.current.tradingReadStatus).toBe("loading");
+    expect(result.current.workspaceRefresh).toEqual({ phase: "refreshing", lastSucceededAt: null });
+    await act(async () => {
+      resolveRequest("trading", 1, { marker: "B orders" });
+      resolveRequest("portfolio", 1, { marker: "B holdings" });
+    });
+    expect(result.current.trading).toEqual({ marker: "B orders" });
+    expect(result.current.figureSourceScope.trading).toBe(accountB);
+    expect(result.current.workspaceRefresh.phase).toBe("succeeded");
+  });
+
+  it("clears the account while polling and never reinstates the old orders or account label", async () => {
+    const { result, rerender } = renderHook(
+      (fundAccountId: string | null) => useWorkstationData({ workflowSummaryScope: { fundAccountId } }),
+      { initialProps: accountA as string | null });
+    await act(() => resolveRefreshBatch(0, "A"));
+    let oldPoll!: Promise<void>;
+    act(() => { oldPoll = result.current.refreshTrading(); });
+    const oldSignal = vi.mocked(api.getTradingWorkspace).mock.calls[1][0]?.signal;
+    rerender(null);
+    expect(oldSignal?.aborted).toBe(true);
+    expect(result.current.trading).toBeNull();
+    expect(result.current.figureSourceLoadedAt.trading).toBeUndefined();
+    await act(() => resolveRefreshBatchWithIndexes({ marker: "all", defaultIndex: 1, tradingIndex: 2 }));
+    await act(async () => {
+      resolveRequest("trading", 1, { marker: "late A" });
+      await oldPoll;
+    });
+    expect(result.current.trading).toEqual({ marker: "all trading" });
+    expect(result.current.figureSourceScope.trading).toBeNull();
+  });
+
+  it("drops all previous operator evidence and aborts late reads on a session change", async () => {
+    const { result, rerender } = renderHook((sessionKey: string) => useWorkstationData({ sessionKey }), { initialProps: "one" });
+    await act(() => resolveRefreshBatch(0, "first"));
+    expect(result.current.strategy).toBeTruthy();
+    let oldPoll!: Promise<void>;
+    act(() => { oldPoll = result.current.refreshTrading(); });
+    const oldSignal = vi.mocked(api.getTradingWorkspace).mock.calls[1][0]?.signal;
+    rerender("two");
+    expect(oldSignal?.aborted).toBe(true);
+    expect(result.current).toMatchObject({
+      session: null, trading: null, strategy: null, workflowSummary: null, brokeragePortfolio: null, overview: null
+    });
+    expect(result.current.figureSourceLoadedAt).toEqual({});
+    await act(() => resolveRefreshBatchWithIndexes({ marker: "second", defaultIndex: 1, tradingIndex: 2 }));
+    await act(async () => {
+      resolveRequest("trading", 1, { marker: "late first" });
+      await oldPoll;
+    });
+    expect(result.current.trading).toEqual({ marker: "second trading" });
+    expect(result.current.strategy).toEqual({ marker: "second strategy" });
+  });
+
+  it("quarantines a denied dataset before its slower siblings and prevents stale poll replays", async () => {
+    const { result } = renderHook(() => useWorkstationData());
+    await act(() => resolveRefreshBatch(0, "initial"));
+    let full!: Promise<void>;
+    act(() => { full = result.current.refresh(); });
+    const denied = createApiErrorFromResponseBody("/api/workstation/trading", 403, "Access denied");
+    await act(async () => { rejectRequest("trading", 1, denied); });
+    expect(result.current.trading).toBeNull();
+    expect(result.current.figureSourceLoadedAt.trading).toBeUndefined();
+    expect(result.current.tradingReadStatus).toBe("denied");
+    await act(async () => {
+      await resolveRefreshBatch(1, "denied");
+      await full;
+    });
+    expect(result.current.workspaceRefresh.phase).toBe("failed");
+    vi.mocked(api.getTradingWorkspace).mockRejectedValueOnce(denied);
+    await act(() => result.current.refreshTrading());
+    expect(result.current.tradingRefreshStatus.backoff.nextRetryDelayMs).toBeNull();
+  });
+
+  it("withdraws the shared order count on a same-account denial, including late sibling results", async () => {
+    const counts = {
+      asOf: "2026-01-01T00:00:00Z", openOrders: { count: 5, definition: "orders" },
+      providers: { healthy: 2, total: 3, definition: "providers" }, openBreaks: null
+    };
+    vi.mocked(operatorApi.getCrossScreenCounts).mockResolvedValueOnce(counts).mockResolvedValueOnce(counts);
+    const { result } = renderHook(() => useWorkstationData());
+    await act(() => resolveRefreshBatch(0, "initial"));
+    expect(result.current.crossScreenCounts?.openOrders?.count).toBe(5);
+    let batch!: Promise<void>;
+    act(() => { batch = result.current.refresh(); });
+    vi.mocked(api.getTradingWorkspace).mockRejectedValueOnce(
+      createApiErrorFromResponseBody("/api/workstation/trading", 403, "Access denied")
+    );
+    await act(() => result.current.refreshTrading());
+    expect(result.current.crossScreenCounts).toEqual({ ...counts, openOrders: null });
+    vi.mocked(api.getTradingWorkspace).mockResolvedValueOnce(integrityTrading);
+    await act(() => result.current.refreshTrading());
+    await act(async () => {
+      await resolveRefreshBatch(1, "superseded");
+      await batch;
+    });
+    expect(result.current.trading).toEqual(integrityTrading);
+    expect(result.current.crossScreenCounts).toEqual({ ...counts, openOrders: null });
+  });
+
+  it("a newer Trading poll wins over a still-pending full batch, including its evidence timestamp", async () => {
+    const { result } = renderHook(() => useWorkstationData());
+    await act(() => resolveRefreshBatch(0, "initial"));
+    let full!: Promise<void>;
+    act(() => { full = result.current.refresh(); });
+    vi.mocked(api.getTradingWorkspace).mockResolvedValueOnce(integrityTrading);
+    await act(() => result.current.refreshTrading());
+    const loadedAt = result.current.figureSourceLoadedAt.trading;
+    await act(async () => {
+      await resolveRefreshBatch(1, "superseded");
+      await full;
+    });
+    expect(result.current.trading).toEqual(integrityTrading);
+    expect(result.current.figureSourceLoadedAt.trading).toBe(loadedAt);
+    expect(result.current.workspaceRefresh).toEqual({ phase: "succeeded", lastSucceededAt: loadedAt });
+  });
+
+  it("distinguishes an incomplete active workspace from failures of deferred workspaces", async () => {
+    vi.mocked(api.getDataWorkspace).mockRejectedValueOnce(new Error("Data unavailable"));
+    const { result } = renderHook(() => useWorkstationData());
+    await act(() => resolveRefreshBatch(0, "initial"));
+    expect(result.current.refreshStatus.phase).toBe("partial");
+    expect(result.current.workspaceRefresh.phase).toBe("succeeded");
+    vi.mocked(api.getPortfolioWorkspace).mockRejectedValueOnce(new Error("Holdings failed"));
+    let full!: Promise<void>;
+    act(() => { full = result.current.refresh(); });
+    await act(async () => {
+      await resolveRefreshBatch(1, "partial");
+      await full;
+    });
+    expect(result.current.workspaceRefresh.phase).toBe("partial");
+    expect(result.current.tradingReadStatus).toBe("available");
   });
 
   it("polls only the visible route-relevant refresh lanes", async () => {
@@ -988,6 +1540,9 @@ describe("useWorkstationData", () => {
     const lastSucceededAt = result.current.refreshStatus.lastSucceededAt;
 
     vi.mocked(api.getWorkstationWorkflowSummary).mockRejectedValueOnce(new Error("Workflow summary failed."));
+    vi.mocked(operatorApi.getCrossScreenCounts).mockRejectedValueOnce(new Error("Cross-screen counts failed."));
+    // Feature switches load on every workspace because they gate surfaces outside Settings.
+    vi.mocked(api.getFeatureCapabilities).mockRejectedValueOnce(new Error("Feature capabilities failed."));
     let failedRefresh!: Promise<void>;
     act(() => {
       failedRefresh = result.current.refreshWorkspace("trading");
@@ -998,6 +1553,7 @@ describe("useWorkstationData", () => {
       rejectRequest("session", 1, new Error("Session failed."));
       rejectRequest("overview", 1, new Error("Overview failed."));
       rejectRequest("trading", 1, new Error("Trading failed."));
+      rejectRequest("portfolio", 1, new Error("Portfolio failed."));
       rejectRequest("workflowLibrary", 1, new Error("Workflow library failed."));
       rejectRequest("workflowPresets", 1, new Error("Workflow presets failed."));
       await failedRefresh;
@@ -1081,6 +1637,41 @@ describe("useWorkstationData", () => {
       "Portfolio refresh failed.; Brokerage portfolio refresh failed."
     );
     expect(result.current.error).toBe(result.current.workspaceErrors.portfolio);
+    expect(result.current.figureSourcesStale).toEqual(["portfolio"]);
+  });
+
+  it("keeps the Portfolio workspace current when only a side feed of its poll fails", async () => {
+    const { result } = renderHook(() => useWorkstationData());
+
+    await waitFor(() => expect(api.getSession).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await resolveRefreshBatch(0, "initial");
+      await flushAsync();
+    });
+
+    let portfolioRefresh!: Promise<void>;
+    act(() => {
+      portfolioRefresh = result.current.refreshPortfolio();
+    });
+    await waitFor(() => expect(api.getReportingWorkspace).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      resolveRequest<PortfolioWorkspaceResponse>("portfolio", 1, { marker: "refreshed portfolio" } as unknown as PortfolioWorkspaceResponse);
+      resolveRequest<MultiAssetCoverageSummary>(
+        "portfolioMultiAssetCoverage",
+        1,
+        { marker: "refreshed portfolio coverage" } as unknown as MultiAssetCoverageSummary
+      );
+      // An unconnected brokerage rejects on every poll; the positions still reloaded.
+      rejectRequest("brokeragePortfolio", 1, new Error("Brokerage portfolio refresh failed."));
+      resolveRequest<ReportingWorkspaceResponse>("reporting", 1, { marker: "refreshed reporting" } as unknown as ReportingWorkspaceResponse);
+      await portfolioRefresh;
+    });
+
+    expect(result.current.portfolio).toEqual({ marker: "refreshed portfolio" });
+    expect(result.current.workspaceErrors.portfolio).toBe("Brokerage portfolio refresh failed.");
+    expect(result.current.portfolioRefreshStatus.phase).toBe("succeeded");
+    expect(result.current.portfolioRefreshStatus.lastSucceededAt).not.toBeNull();
+    expect(result.current.figureSourcesStale).toEqual([]);
   });
 
   it("clears the portfolio-only refresh failure after a later portfolio refresh succeeds", async () => {
@@ -1113,6 +1704,12 @@ describe("useWorkstationData", () => {
       await failedRefresh;
     });
 
+    // The failed poll kept the previous Portfolio payload, so it must not read as a success or
+    // move the time of the last complete refresh.
+    expect(result.current.portfolioRefreshStatus.phase).toBe("partial");
+    expect(result.current.portfolioRefreshStatus.error).toBe("Portfolio refresh failed.");
+    expect(result.current.portfolioRefreshStatus.lastSucceededAt).toBeNull();
+
     let recoveryRefresh!: Promise<void>;
     act(() => {
       recoveryRefresh = result.current.refreshPortfolio();
@@ -1139,6 +1736,9 @@ describe("useWorkstationData", () => {
     expect(result.current.workspaceErrors.portfolio).toBeUndefined();
     expect(result.current.workspaceErrors.reporting).toBeUndefined();
     expect(result.current.error).toBeNull();
+    expect(result.current.portfolioRefreshStatus.phase).toBe("succeeded");
+    expect(result.current.portfolioRefreshStatus.lastSucceededAt).not.toBeNull();
+    expect(result.current.figureSourcesStale).toEqual([]);
   });
 
   it("refreshes reporting live-view payloads with the portfolio refresh lane", async () => {

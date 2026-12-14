@@ -7,6 +7,7 @@ using Meridian.Contracts.Domain;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.Http;
+using Meridian.Infrastructure.Resilience;
 using Serilog;
 
 namespace Meridian.Infrastructure.Adapters.Core;
@@ -29,8 +30,13 @@ namespace Meridian.Infrastructure.Adapters.Core;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider, IDisposable
 {
+    protected readonly BackfillProviderRuntimeOptions? RuntimeOptions;
     protected readonly HttpClient Http;
     protected readonly RateLimiter RateLimiter;
+    protected virtual RateLimiter RequestRateLimiter => RateLimiter;
+    protected virtual bool OwnsHttpRetries => false;
+    private readonly TimeProvider _timeProvider;
+    private readonly CancellationTokenSource _lifetime = new();
     protected readonly ILogger Log;
     protected bool Disposed;
 
@@ -110,9 +116,11 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
     /// <param name="apiKey">Optional API key (loads from environment if not provided).</param>
     /// <param name="httpClient">Optional HTTP client (uses factory if not provided).</param>
     /// <param name="log">Optional logger.</param>
-    protected BaseSymbolSearchProvider(string? apiKey = null, HttpClient? httpClient = null, ILogger? log = null)
+    protected BaseSymbolSearchProvider(string? apiKey = null, HttpClient? httpClient = null, ILogger? log = null, TimeProvider? timeProvider = null, BackfillProviderRuntimeOptions? runtimeOptions = null)
     {
+        RuntimeOptions = runtimeOptions;
         Log = log ?? LoggingSetup.ForContext(GetType());
+        _timeProvider = timeProvider ?? TimeProvider.System;
 
         // Load API key from parameter or environment
         ApiKey = apiKey ?? LoadApiKeyFromEnvironment();
@@ -122,7 +130,7 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         ConfigureHttpClientHeaders();
 
         // Initialize rate limiter with provider-specific settings
-        RateLimiter = new RateLimiter(MaxRequestsPerWindow, RateLimitWindow, MinRequestDelay, Log);
+        RateLimiter = new RateLimiter(MaxRequestsPerWindow, RateLimitWindow, MinRequestDelay, Log, _timeProvider);
     }
 
     /// <summary>
@@ -208,24 +216,57 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         string? assetType = null,
         string? exchange = null,
         CancellationToken ct = default)
+        => (await SearchCoreAsync(query, limit, assetType, exchange, SearchMode.Tolerant, ct).ConfigureAwait(false)).Results;
+
+    /// <summary>Candidate review lookup: HTTP and transport failures must not become empty matches.</summary>
+    public async Task<IReadOnlyList<SymbolSearchResult>> SearchAuthoritativeAsync(
+        string query, int limit = 10, string? assetType = null, string? exchange = null, CancellationToken ct = default)
+        => (await SearchCoreAsync(query, limit, assetType, exchange, SearchMode.Authoritative, ct).ConfigureAwait(false)).Results;
+
+    /// <summary>Autocomplete lookup with explicit transport failure and best-effort row decoding.</summary>
+    public Task<(IReadOnlyList<SymbolSearchResult> Results, bool Completed)> SearchForAutocompleteAsync(
+        string query, int limit, string? assetType, string? exchange, CancellationToken ct)
+        => SearchCoreAsync(query, limit, assetType, exchange, SearchMode.Autocomplete, ct);
+
+    private enum SearchMode
+    {
+        Tolerant,
+        Autocomplete,
+        Authoritative
+    }
+
+    private async Task<(IReadOnlyList<SymbolSearchResult> Results, bool Completed)> SearchCoreAsync(
+        string query, int limit, string? assetType, string? exchange, SearchMode mode, CancellationToken ct)
     {
         ThrowIfDisposed();
+        var failOnProviderError = mode != SearchMode.Tolerant;
 
         if (string.IsNullOrWhiteSpace(query))
-            return Array.Empty<SymbolSearchResult>();
+            return ([], false);
 
         if (limit <= 0)
-            return Array.Empty<SymbolSearchResult>();
+            return ([], false);
 
         if (!HasValidCredentials())
-            return Array.Empty<SymbolSearchResult>();
+        {
+            if (failOnProviderError)
+                throw new ProviderSearchException(ProviderSearchFailure.CredentialsUnavailable, "Provider credentials are unavailable.");
+            return ([], false);
+        }
 
-        await RateLimiter.WaitForSlotAsync(ct).ConfigureAwait(false);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+        ct = cancellation.Token;
+        await RequestRateLimiter.WaitForSlotAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
 
         try
         {
             var url = BuildSearchUrl(query, assetType, exchange);
-            using var response = await Http.GetAsync(url, ct).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (OwnsHttpRetries)
+                request.Options.Set(SharedResiliencePolicies.ProviderOwnsRetries, true);
+            using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+            ApplyResponseCooldown(response);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -234,22 +275,30 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
 
                 Log.Warning("{Provider} search returned {Status} for query {Query}",
                     Name, response.StatusCode, query);
-                return Array.Empty<SymbolSearchResult>();
+                if (failOnProviderError)
+                    response.EnsureSuccessStatusCode();
+                return ([], false);
             }
+
+            if (failOnProviderError && (response.StatusCode is HttpStatusCode.PartialContent or HttpStatusCode.Accepted
+                || response.Content.Headers.ContentRange is not null))
+                throw new ProviderSearchException(ProviderSearchFailure.IncompleteResponse,
+                    "Provider search returned a partial response.");
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (CreateQuotaLimitException(json, query) is { } quotaLimit)
                 throw quotaLimit;
 
-            var results = DeserializeSearchResults(json, query);
+            var results = mode == SearchMode.Authoritative
+                ? DeserializeAuthoritativeSearchResults(json, query)
+                : DeserializeSearchResults(json, query);
 
             // Apply additional filtering if provider doesn't support it natively
             results = ApplyFilters(results, assetType, exchange);
 
-            return results
-                .OrderByDescending(r => r.MatchScore)
-                .Take(limit)
-                .ToList();
+            var matches = results.OrderByDescending(r => r.MatchScore).Take(limit).ToList();
+            var completed = mode != SearchMode.Autocomplete || matches.Count > 0 || IsConfirmedEmptyAutocomplete(json);
+            return (matches, completed);
         }
         catch (RateLimitException)
         {
@@ -262,7 +311,9 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         catch (Exception ex)
         {
             Log.Error(ex, "{Provider} search failed for query {Query}", Name, query);
-            return Array.Empty<SymbolSearchResult>();
+            if (failOnProviderError)
+                throw;
+            return ([], false);
         }
     }
 
@@ -279,14 +330,21 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         if (!HasValidCredentials())
             return null;
 
-        await RateLimiter.WaitForSlotAsync(ct).ConfigureAwait(false);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+        ct = cancellation.Token;
+        await RequestRateLimiter.WaitForSlotAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
 
         var symbolValue = symbol.Value;
 
         try
         {
             var url = BuildDetailsUrl(symbolValue);
-            using var response = await Http.GetAsync(url, ct).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (OwnsHttpRetries)
+                request.Options.Set(SharedResiliencePolicies.ProviderOwnsRetries, true);
+            using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+            ApplyResponseCooldown(response);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -344,6 +402,30 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
     /// <returns>List of search results.</returns>
     protected abstract IEnumerable<SymbolSearchResult> DeserializeSearchResults(string json, string query);
 
+    /// <summary>Confirms an empty vendor population that can safely be cached by autocomplete.</summary>
+    protected virtual bool IsConfirmedEmptyAutocomplete(JsonElement response) => false;
+
+    private bool IsConfirmedEmptyAutocomplete(string json)
+    {
+        // A tolerant decoder may discard every row. Require a recognized empty response
+        // from the provider before treating zero results as cacheable.
+        using var document = JsonDocument.Parse(json);
+        return IsConfirmedEmptyAutocomplete(document.RootElement);
+    }
+
+    /// <summary>Checks the shape of a named, explicitly empty result array.</summary>
+    protected static bool HasEmptyResultArray(JsonElement response, string property)
+        => response.ValueKind == JsonValueKind.Object && response.TryGetProperty(property, out var rows)
+            && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() == 0;
+
+    /// <summary>
+    /// Decode explicit candidate-review evidence. Providers whose ordinary decoder tolerates
+    /// invalid responses override this hook so decoding failures remain unavailable evidence.
+    /// </summary>
+    protected virtual IEnumerable<SymbolSearchResult> DeserializeAuthoritativeSearchResults(string json, string query)
+        => throw new ProviderSearchException(ProviderSearchFailure.Unavailable,
+            "This provider does not support authoritative response decoding.");
+
     /// <summary>
     /// Deserialize the details response JSON into a SymbolDetails object.
     /// </summary>
@@ -364,13 +446,7 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
         if (response.StatusCode != HttpStatusCode.TooManyRequests)
             return null;
 
-        var retryAfter = response.Headers.RetryAfter?.Delta;
-        if (retryAfter is null && response.Headers.RetryAfter?.Date is { } retryAt)
-        {
-            var delay = retryAt - DateTimeOffset.UtcNow;
-            if (delay > TimeSpan.Zero)
-                retryAfter = delay;
-        }
+        var retryAfter = HttpResiliencePolicy.ExtractRetryAfter(response, _timeProvider);
 
         return new RateLimitException(
             $"{DisplayName} symbol search rate limit exceeded for {symbol}.",
@@ -399,14 +475,26 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
     }
 
     private RateLimitException? CreateQuotaLimitException(string json, string symbol)
-        => IsQuotaExceededResponse(json)
-            ? new RateLimitException(
+    {
+        if (!IsQuotaExceededResponse(json))
+            return null;
+        RequestRateLimiter.ApplyCooldown(RateLimitWindow);
+        return new RateLimitException(
                 $"{DisplayName} symbol search quota was exhausted for {symbol}.",
                 provider: Name,
                 symbol: symbol,
                 retryAfter: RateLimitWindow,
-                requestLimit: MaxRequestsPerWindow)
-            : null;
+                requestLimit: MaxRequestsPerWindow);
+    }
+
+    private void ApplyResponseCooldown(HttpResponseMessage response)
+    {
+        var retryAfter = HttpResiliencePolicy.ExtractRetryAfter(response, _timeProvider);
+        if (retryAfter is { } delay)
+            RequestRateLimiter.ApplyCooldown(delay);
+        else if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            RequestRateLimiter.ApplyCooldown(RateLimitWindow);
+    }
 
     private static bool ContainsStructuredQuotaSignal(JsonElement element)
     {
@@ -533,6 +621,9 @@ public abstract class BaseSymbolSearchProvider : IFilterableSymbolSearchProvider
 
         if (disposing)
         {
+            _lifetime.Cancel();
+            // Concurrent operations may still be linking this token. Keep the source
+            // alive until they finish, without disposing a registry-owned quota limiter.
             RateLimiter.Dispose();
             Http.Dispose();
         }

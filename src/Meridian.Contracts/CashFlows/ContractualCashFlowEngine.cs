@@ -26,9 +26,33 @@ public static partial class ContractualCashFlowEngine
         IBusinessDayCalendarSource? calendars = null,
         IReadOnlyList<CashFlowCurveSnapshot>? curves = null,
         string sourceVersion = "explicit-contract-v1", string? sourceTermsHash = null)
+        => Calculate(contract, request, calendars, curves, sourceVersion, sourceTermsHash, PrepaymentVersionFor(request));
+
+    /// <summary>
+    /// The prepayment arithmetic a new run records. Only survival-rate assumptions (CPR, SMM, PSA)
+    /// exercise it, so a run without one keeps recording v1: its arithmetic is identical under both
+    /// versions and its retained evidence hash does not change.
+    /// </summary>
+    private static string PrepaymentVersionFor(ContractualCashFlowRequest? request)
+        => request?.Prepayments?.Any(static assumption => assumption.Method != CashFlowPrepaymentMethod.Amount) == true
+            ? ContractualCashFlowVersions.Prepayment
+            : ContractualCashFlowVersions.PrepaymentV1;
+
+    /// <summary>
+    /// Calculates under an explicit prepayment arithmetic version. Only replay passes a version other
+    /// than the current one, so a retained run reproduces the arithmetic it was recorded with.
+    /// </summary>
+    internal static ContractualCashFlowResult Calculate(
+        ContractualCashFlowContract contract, ContractualCashFlowRequest request,
+        IBusinessDayCalendarSource? calendars,
+        IReadOnlyList<CashFlowCurveSnapshot>? curves,
+        string sourceVersion, string? sourceTermsHash, string prepaymentVersion,
+        List<ContractualAccrualPeriod>? accrualPeriods = null)
     {
         ArgumentNullException.ThrowIfNull(contract);
         ArgumentNullException.ThrowIfNull(request);
+        if (!ContractualCashFlowVersions.IsSupportedPrepayment(prepaymentVersion))
+            throw new ArgumentException($"Unsupported prepayment version '{prepaymentVersion}'.", nameof(prepaymentVersion));
         Validate(contract, request);
         var snapshots = new Dictionary<string, CashFlowCalendarSnapshot>(StringComparer.Ordinal);
         var warnings = new HashSet<string>(StringComparer.Ordinal);
@@ -50,7 +74,7 @@ public static partial class ContractualCashFlowEngine
                 var schedule = BuildSchedule(contract, stream, tracked);
                 var entries = ResolveExercises(contract, stream, schedule, tracked);
                 eligibility.AddRange(entries.Select(e => e.Eligibility));
-                Walk(contract, stream, request, schedule, tracked, market, entries, events, calculations);
+                Walk(contract, stream, request, schedule, tracked, market, entries, events, calculations, prepaymentVersion: prepaymentVersion, accrualPeriods: accrualPeriods);
                 if (tracked is not null && tracked.Dates.Count > 0)
                 {
                     var first = tracked.Dates.Min();
@@ -89,7 +113,7 @@ public static partial class ContractualCashFlowEngine
         var inputHash = Hash(new ContractualCashFlowInputDigest(contract, request, calendarEvidence, curveEvidence, sourceVersion, sourceTermsHash));
         var outputHash = Hash(new ContractualCashFlowOutputDigest(ordered, eligibility, calculations, blockers));
         return new(ordered, eligibility, calculations, blockers,
-            new(ContractualCashFlowVersions.Engine, ContractualCashFlowVersions.Mapping, ContractualCashFlowVersions.Prepayment,
+            new(ContractualCashFlowVersions.Engine, ContractualCashFlowVersions.Mapping, prepaymentVersion,
                 ScheduleGenerator.KernelVersion, inputHash, outputHash, sourceTermsHash ?? Hash(contract), sourceVersion,
                 request.ContractOverride is not null, calendarEvidence, curveEvidence, warnings.Order(StringComparer.Ordinal).ToArray()))
         { ResolvedContract = contract };
@@ -97,13 +121,20 @@ public static partial class ContractualCashFlowEngine
 
     public static ContractualCashFlowResult Replay(ContractualCashFlowRun run)
     {
-        var source = new ReplayCalendarSource(run.Result.Evidence.Calendars);
+        var source = ReplayCalendars(run.Result.Evidence.Calendars);
         return Calculate(run.Contract, run.Request, source, run.Result.Evidence.Curves,
-            run.Result.Evidence.SourceVersion, run.Result.Evidence.SourceTermsHash);
+            run.Result.Evidence.SourceVersion, run.Result.Evidence.SourceTermsHash, run.Result.Evidence.PrepaymentVersion);
     }
+
+    /// <summary>Reuses retained calendar answers without consulting installed calendar files.</summary>
+    internal static IBusinessDayCalendarSource ReplayCalendars(IReadOnlyList<CashFlowCalendarSnapshot> snapshots)
+        => new ReplayCalendarSource(snapshots);
 
     public static bool Verify(ContractualCashFlowRun run)
     {
+        // A packet recorded with prepayment arithmetic this build cannot reproduce fails closed.
+        if (!ContractualCashFlowVersions.IsSupportedPrepayment(run.Result.Evidence.PrepaymentVersion))
+            return false;
         var actualOutput = Hash(new ContractualCashFlowOutputDigest(run.Result.Events, run.Result.ExerciseEligibility,
             run.Result.ExerciseCalculations, run.Result.Blockers));
         var replay = Replay(run);
@@ -185,6 +216,12 @@ public static partial class ContractualCashFlowEngine
         }
         Require((request.CurvePins ?? []).All(p => p is not null && p.CurveId != Guid.Empty && p.CurveVersionId != Guid.Empty && !string.IsNullOrWhiteSpace(p.BenchmarkKey)), "Curve pins require a key and immutable identities.");
         Require((request.CurvePins ?? []).Select(p => p.BenchmarkKey).Distinct(StringComparer.Ordinal).Count() == (request.CurvePins?.Count ?? 0), "Duplicate curve benchmark key.");
+        if (request.CalculationProfile == SecurityVanillaSwapProfile.Id)
+        {
+            Require(request.Exercises is not { Count: > 0 } && request.Prepayments is not { Count: > 0 },
+                "Optional exercise and prepayment scenarios are outside the vanilla IRS profile.");
+            SecurityVanillaSwapProfile.ValidateContract(contract);
+        }
     }
 
     public static void ValidateRequest(ContractualCashFlowRequest request)
@@ -192,6 +229,8 @@ public static partial class ContractualCashFlowEngine
         ArgumentNullException.ThrowIfNull(request);
         if (request.ValuationDate == default || request.KnowledgeCutoff == default || request.EngineVersion != ContractualCashFlowVersions.Engine)
             throw new ArgumentException("A valuation date, knowledge cutoff and supported engine version are required.");
+        if (request.CalculationProfile is not null and not SecurityVanillaSwapProfile.Id)
+            throw new ArgumentException("Unsupported calculation profile.");
     }
 
     private static void Unique(IEnumerable<DateOnly>? dates, string name)
@@ -213,13 +252,91 @@ public static partial class ContractualCashFlowEngine
         return calendar;
     }
 
-    private static ScheduleGenerationResult BuildSchedule(ContractualCashFlowContract contract, ContractualCashFlowStream stream, IBusinessDayCalendar? calendar)
+    /// <summary>Validates the same schedule mapping used by calculations without resolving live calendars.</summary>
+    public static void ValidateScheduleShape(ContractualCashFlowContract contract, ContractualCashFlowStream stream)
+    {
+        var conventions = stream.Conventions ?? ScheduleConventionTerms.Empty;
+        if ((conventions.BusinessDayConvention is { } convention && convention != "Unadjusted"
+                || conventions.PaymentLagBusinessDays is > 0) && conventions.PaymentCalendars.Count == 0)
+            throw new ArgumentException("Adjustment and payment lag require declared calendars.");
+        var spec = BuildScheduleSpec(contract, stream, null, requireResolvedCalendar: false);
+        // Calendar contents belong to the retained run. Shape validation exercises the real kernel
+        // on unadjusted dates and never substitutes weekends for a declared calendar.
+        var generated = ScheduleGenerator.Generate(spec with
+        {
+            AccrualAdjustment = null,
+            PaymentAdjustment = BusinessDayAdjustment.Unadjusted,
+            PaymentLagBusinessDays = 0
+        });
+        if (!generated.Succeeded)
+            throw new ArgumentException(generated.Failure!.Message);
+    }
+
+    /// <summary>
+    /// The stream's coupon payment dates from the same kernel and calendar resolution the walk uses,
+    /// so a caller deriving dated terms (a principal schedule, a periodic fee) never re-implements
+    /// schedule generation. Refusals surface as <see cref="ArgumentException"/>.
+    /// </summary>
+    public static IReadOnlyList<DateOnly> PaymentDates(ContractualCashFlowContract contract,
+        ContractualCashFlowStream stream, IBusinessDayCalendarSource? calendars = null)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(stream);
+        try
+        {
+            return BuildSchedule(contract, stream, ResolveCalendar(stream, calendars)).Periods.Select(p => p.PaymentDate).ToArray();
+        }
+        catch (CalculationRefused ex) { throw new ArgumentException(ex.Message, ex); }
+    }
+
+    /// <summary>
+    /// The stream's accrual periods from the same kernel and calendar resolution the walk uses, with
+    /// the walk's period identifiers. Callers that explain per-period requirements (such as the
+    /// reference-rate observations a floating stream needs) read these instead of regenerating dates.
+    /// Refusals surface as <see cref="ArgumentException"/>.
+    /// </summary>
+    public static IReadOnlyList<ContractualSchedulePeriodView> AccrualPeriods(ContractualCashFlowContract contract,
+        ContractualCashFlowStream stream, IBusinessDayCalendarSource? calendars = null)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(stream);
+        try
+        {
+            return BuildSchedule(contract, stream, ResolveCalendar(stream, calendars)).Periods
+                .Select(p => new ContractualSchedulePeriodView(
+                    FormattableString.Invariant($"{stream.StreamId}:{p.UnadjustedStart:yyyy-MM-dd}/{p.UnadjustedEnd:yyyy-MM-dd}"),
+                    p.AccrualStart, p.AccrualEnd, p.PaymentDate))
+                .ToArray();
+        }
+        catch (CalculationRefused ex) { throw new ArgumentException(ex.Message, ex); }
+    }
+
+    /// <summary>
+    /// Whether the forward curve the walk would select for <paramref name="index"/> (the pin keyed by
+    /// the index, otherwise a curve keyed by it) is present and covers <paramref name="date"/> without
+    /// extrapolation, under the same rules as the walk.
+    /// </summary>
+    internal static bool ForwardCurveCovers(IReadOnlyList<CashFlowCurveSnapshot> curves,
+        IReadOnlyList<CashFlowCurvePin>? pins, string index, DateOnly date)
+    {
+        var request = new ContractualCashFlowRequest(date, DateTimeOffset.MaxValue, CurvePins: pins);
+        CashFlowCurveSnapshot? curve;
+        try
+        { curve = FindCurve(curves, request, index, SecurityCurveKind.Forward); }
+        catch (InvalidOperationException) { return false; }
+        if (curve is null || curve.Version.Points.Count == 0)
+            return false;
+        return date >= curve.Version.AsOf && date <= curve.Version.Points.Max(p => p.Date);
+    }
+
+    private static ScheduleSpec BuildScheduleSpec(ContractualCashFlowContract contract,
+        ContractualCashFlowStream stream, IBusinessDayCalendar? calendar, bool requireResolvedCalendar)
     {
         var c = stream.Conventions ?? ScheduleConventionTerms.Empty;
         T Parse<T>(string? raw, T fallback) where T : struct, Enum
             => raw is null ? fallback : Enum.TryParse<T>(raw, false, out var value) && Enum.IsDefined(value) ? value : throw new ArgumentException($"Unknown {typeof(T).Name}: {raw}.");
         var bdc = Parse(c.BusinessDayConvention, BusinessDayConvention.Unadjusted);
-        if ((bdc != BusinessDayConvention.Unadjusted || c.PaymentLagBusinessDays is > 0) && calendar is null)
+        if ((bdc != BusinessDayConvention.Unadjusted || c.PaymentLagBusinessDays is > 0) && calendar is null && requireResolvedCalendar)
             throw Refuse("CalendarRequired", "Adjustment and payment lag require declared calendars.");
         var adjustment = new BusinessDayAdjustment(bdc, calendar);
         var roll = c.RollConvention switch
@@ -231,12 +348,19 @@ public static partial class ContractualCashFlowEngine
         };
         if (c.EndOfMonthRule is { } eom && (eom != (roll == ScheduleRoll.EndOfMonth)))
             throw new ArgumentException("Roll and endOfMonthRule conflict.");
-        var spec = new ScheduleSpec(contract.IssueDate, contract.MaturityDate,
+        return new ScheduleSpec(contract.IssueDate, contract.MaturityDate,
             stream.PaymentMonths == 0 ? ScheduleTenor.Term : ScheduleTenor.Months(stream.PaymentMonths),
             Parse(c.Direction, ScheduleDirection.Forward), Roll: roll,
             StubPolicy: Parse(c.StubPolicy, ScheduleStubPolicy.Short), FirstRegularDate: c.FirstRegularDate,
             LastRegularDate: c.LastRegularDate, AccrualAdjustment: c.AccrualAdjusted == true ? adjustment : null,
             PaymentAdjustment: adjustment, PaymentLagBusinessDays: c.PaymentLagBusinessDays ?? 0);
+    }
+
+    private static ScheduleGenerationResult BuildSchedule(ContractualCashFlowContract contract, ContractualCashFlowStream stream, IBusinessDayCalendar? calendar)
+    {
+        var c = stream.Conventions ?? ScheduleConventionTerms.Empty;
+        var spec = BuildScheduleSpec(contract, stream, calendar, requireResolvedCalendar: true);
+        var adjustment = spec.PaymentAdjustment!;
         if (stream.CouponPeriods is not { } explicitPeriods)
         {
             var generated = ScheduleGenerator.Generate(spec);
@@ -248,7 +372,7 @@ public static partial class ContractualCashFlowEngine
         for (var i = 0; i < explicitPeriods.Count; i++)
         {
             var p = explicitPeriods[i];
-            if (p is null || p.Sequence != i + 1 || p.UnadjustedStart != cursor || p.UnadjustedEnd <= cursor || p.AccrualEnd <= p.AccrualStart || p.PaymentDate < p.AccrualEnd || p.IsFinal != (i == explicitPeriods.Count - 1)
+            if (p is null || p.Sequence != i + 1 || p.UnadjustedStart != cursor || p.UnadjustedEnd <= cursor || p.AccrualEnd <= p.AccrualStart || p.IsFinal != (i == explicitPeriods.Count - 1)
                 || i > 0 && p.AccrualStart != explicitPeriods[i - 1].AccrualEnd)
                 throw new ArgumentException("Explicit coupon periods must be sequential, contiguous and carry valid accrual/payment dates and final markers.");
             cursor = p.UnadjustedEnd;
@@ -256,9 +380,9 @@ public static partial class ContractualCashFlowEngine
                 throw new ArgumentException("Explicit periods require a bounded reference-period collection.");
             var expectedStart = c.AccrualAdjusted == true ? adjustment.Apply(p.UnadjustedStart) : p.UnadjustedStart;
             var expectedEnd = c.AccrualAdjusted == true ? adjustment.Apply(p.UnadjustedEnd) : p.UnadjustedEnd;
-            var payment = adjustment.Apply(expectedEnd);
-            if (spec.PaymentLagBusinessDays > 0)
-                payment = calendar!.AddBusinessDays(payment, spec.PaymentLagBusinessDays);
+            var payment = spec.PaymentLagBusinessDays > 0
+                ? calendar!.AddBusinessDays(expectedEnd, spec.PaymentLagBusinessDays)
+                : adjustment.Apply(expectedEnd);
             if (p.AccrualStart != expectedStart || p.AccrualEnd != expectedEnd || p.PaymentDate != payment)
                 throw new ArgumentException("Explicit accrual/payment dates must agree with the declared adjustment and lag.");
         }

@@ -11,6 +11,20 @@ last_reviewed: 2026-09-28
 
 # src/Meridian.ProviderSdk
 
+`OptionsDataUnavailableException` gives options adapters explicit `Unavailable` and `Incomplete`
+outcomes with fixed reason codes and page counts. It distinguishes failed acquisition from a
+successful empty listing while preserving existing `IOptionsChainProvider` signatures and fallback
+routing. Caller cancellation remains cancellation; exception messages must not contain credentials,
+request URLs or raw provider bodies.
+`OptionsChainCapabilities.DistinguishesEmptyFromUnavailable` defaults to false. Adapters declare it
+only when empty discovery lists and null chain snapshots prove exhausted successful acquisition.
+Alpaca, Polygon and synthetic options declare this contract; legacy empty returns remain unavailable
+to outcome-bearing consumers and cannot invalidate retained observations.
+
+`ProviderRateLimitDiagnosticSnapshot.QuotaUnit` identifies weighted credits versus requests.
+Optional daily usage, maximum, reset time and reset-policy fields preserve vendor account semantics
+alongside compatibility counters. Numeric request-named counters must be labeled with `QuotaUnit`.
+
 `Backfill/IBackfillBarWriter.cs` is the provider-facing persistence port for one historical-bar
 session batch. Storage implements it; application composition supplies it to the backfill worker.
 
@@ -21,6 +35,28 @@ posting method and does not grant external posting capability.
 Connection verification results can carry an opaque expected credential generation.
 The shared lifecycle uses it to reject stale results after concurrent credential
 replacement without exposing credential values to operator responses.
+
+`AccountingSystem/IExternalGlPostingProvider.cs` defines the provider write and receipt lookup
+boundary for certified journal exports. The provider receives an exact owned destination and
+balanced document with a retained Meridian idempotency key. Lookup can authorize a replay only
+after a conclusive absence check and with the same document identity.
+
+`Declarative/` defines configuration-only provider definitions (schema version 1: daily historical
+bars over REST/JSON). `DeclarativeConnectorDocument` parses with unknown properties rejected,
+validates identity, network policy, templates, constrained JSON paths and required financial
+semantics, and exports credential-free definitions with a `sha256:` revision.
+`DeclarativeConnectorEvidence` defines the durable evidence contract (revision records, sealed
+acquisition receipts, `IDeclarativeConnectorEvidenceStore`) and replay verification.
+`DeclarativeInstanceHealth` derives instance status and attributed drift signals (`shape-drift`
+versus `configuration-regression`) from retained receipts only, and
+`DeclarativeAcquisitionFailureCodes` names the stable codes of `failed` receipts (credential refused,
+throttled, timeout, transport failure).
+`DeclarativeInstrumentMap` holds an instance's effective-dated canonical-to-provider identifier
+windows. `HistoricalSourceResolution.cs` defines `HistoricalSourceRequirement` and
+`HistoricalSourceResolver`, which evaluates price basis, currency, entitlement by use, market,
+instrument identity and pinning before ranking sources by priority. The runtime that
+executes definitions lives in `Meridian.Infrastructure/Adapters/Declarative/`; see
+`docs/development/declarative-connectors.md`.
 
 ## Purpose
 
@@ -98,7 +134,7 @@ conversion helpers.
 `PluginLoaderService` owns non-recursive provider plugin assembly scanning and registration against
 `DataSourceRegistry` under the `Meridian.ProviderSdk` namespace; WPF and host composition consume that ProviderSdk-owned loader rather than
 keeping reflection-based provider discovery in Application.
-Provider trading-calendar output is requested through `ITradingCalendarProvider` and must include the shared `ProviderDataProvenance` envelope, including provider/connection identity, source and receipt timestamps, entitlement/feed posture, request identity, correlation, a stable deduplication key, and a recognized real/simulated/seeded/sample classification. Calendar responses reject placeholder `unknown` evidence. The former session-only contract remains available as an obsolete transition seam; new adapters must return provenance-complete `ProviderTradingCalendarResponse` values. Local `IOperationalTradingCalendar` policy remains deterministic and is not a provider adapter.
+Provider trading-calendar output is requested through `ITradingCalendarProvider` and must include the shared `ProviderDataProvenance` envelope, including provider/connection identity, source and receipt timestamps, entitlement/feed posture, request identity, correlation, a stable deduplication key, and a recognized real/simulated/seeded/sample classification. Calendar responses reject placeholder `unknown` evidence. The former session-only contract was removed on 2026-11-25; adapters return provenance-complete `ProviderTradingCalendarResponse` values. Local `IOperationalTradingCalendar` policy remains deterministic and is not a provider adapter.
 Provider routing capabilities are contract-level workflow gates; `FactorSchedule` is distinct from
 generic `CorporateActions` so accounting workflows can degrade fixed-income, structured-credit,
 amortization, and paydown evidence when a provider cannot route the required factor/coupon feed.
@@ -153,8 +189,23 @@ dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedN
 
 Keep provider abstractions stable and implementation-neutral. Concrete adapters belong in Infrastructure.
 
+Namespaces in this project are part of the plugin contract and do not all match the project name.
+Thirty files here declare `Meridian.Infrastructure.*` namespaces (`Adapters.Core`, `DataSources`,
+`Contracts`, `Utilities`, `Resilience`, `Http`, and `Meridian.Infrastructure` itself for
+`IMarketDataClient`), which they share with types that live in `Meridian.Infrastructure`. Do not
+rename them as a cleanup:
+
+- `DataSourceCapabilityContracts` in `DataSourceAttribute.cs` identifies provider registrations by
+  namespace-qualified type name, so a rename changes how plugins are discovered.
+- Provider plugins compiled against this SDK bind to these full type names.
+- About 400 C# and F# files import these namespaces.
+
+New SDK types that have no existing callers should use `Meridian.ProviderSdk` or a child namespace.
+
 ## Related docs
 
-- `docs/providers/`
+- `docs/development/provider-implementation.md`
+- `docs/development/declarative-connectors.md`
+- `docs/reference/provider-capability-matrix.md`
 - `docs/architecture/module-map.md`
 - `docs/source/generated/source-module-index.md`

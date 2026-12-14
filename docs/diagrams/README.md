@@ -21,9 +21,12 @@ Diagram source/artifact triplets are organized by domain to reduce top-level spr
 - `workflows/operations/`
 - `operations/`
 - `reference/`
-- `ui/`
 - `analytics/`
 - `uml/`
+- `readme/` — hand-authored explanatory SVGs for the root `README.md` (capability map, evidence trail, design language). They follow the [Meridian Design System](../../Meridian%20Design%20System/VISUAL_FOUNDATIONS.md) tokens; values in them are illustrative.
+
+The auto-generated WPF UI diagrams (`ui-*.{dot,svg,png}`) live only at the top level of
+`docs/diagrams/`; the generators write nowhere else.
 
 The index links diagram sources. Consult [Architecture](../architecture/README.md), [provider capabilities](../reference/provider-capability-matrix.md), and the [support matrix](../adr/019-production-support-matrix-and-deployment-posture.md) for maintained behavior and deployment guidance.
 
@@ -299,11 +302,11 @@ Shows the full strategy lifecycle management:
 
 Shows the order execution architecture:
 
-- **IOrderGateway** — SubmitAsync, CancelAsync, QueryAsync, GetPositionsAsync
+- **IOrderGateway** — read-only view: BrokerName, Mode, Capabilities, ValidateOrderAsync (orders are placed and cancelled through `IOrderManager`; order-state changes are read from `OrderManagementSystem.SubscribeOrderStateChanges`)
 - **PaperTradingGateway** — Simulated fills: Market at notional, Limit if crossed, Stop variants; no partial fills in paper mode
 - **Order Types & TIF** — Market, Limit, StopMarket, StopLimit × Day, GTC, IOC, FOK
 - **Order State Machine** — Pending → Acknowledged → Filled/PartiallyFilled/Cancelled/Rejected
-- **OMS** — OrderManagementSystem + OrderLifecycleManager: thread-safe registry, timeout handling, audit trail
+- **OMS** — OrderManagementSystem owns order state, report handling, and lifecycle audit evidence.
 - **Notification** — EventPipelinePolicy.CompletionQueue: terminal status events pushed async to strategy
 
 ### Domain Event Model

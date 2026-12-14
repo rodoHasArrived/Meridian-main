@@ -1,7 +1,10 @@
+import { isOpenBreakStatus } from "@/lib/cross-screen-counts";
+import { caseVarianceLabel } from "./reconciliation-case-values";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getOperatorInbox, getTradingReadiness, type ApiRequestOptions } from "@/lib/api";
-import { formatCurrency, pluralizeCount } from "@/lib/format";
-import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import { formatCurrency, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { accountForRead } from "@/lib/fund-account-scope";
+import { matchesReadinessScope } from "@/lib/trading-book-availability";
 import { countPendingReportPackDistributions, getReportPackDistributions } from "@/lib/reporting-distributions";
 import {
   normalizeReportingWorkspace,
@@ -10,9 +13,10 @@ import {
 import { normalizeLocalWorkstationRoute, WORKSTATION_ROUTE_CATALOG, workflowTargetPath } from "@/lib/workspace";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import {
-  formatReadinessUtcMinute,
+  formatReadinessMinute,
   levelFromReadiness,
   levelFromTone,
+  sentence,
   toErrorMessage
 } from "@/screens/operator-readiness-console.presentation";
 import type {
@@ -161,8 +165,6 @@ export interface ReadinessConsoleState {
   inboxSummary: string;
   inboxLoadingLabel: string | null;
   inboxErrorText: string | null;
-  inboxRefreshLabel: string;
-  inboxRefreshAriaLabel: string;
   inboxRefreshDisabled: boolean;
   inboxRefreshDisabledReason: string | null;
   inboxRefreshBusy: boolean;
@@ -219,9 +221,6 @@ export interface BuildOperatorReadinessConsoleStateOptions {
 
 export interface OperatorReadinessConsoleServices {
   getOperatorInbox: (fundAccountId?: string, options?: ApiRequestOptions) => Promise<OperatorInbox>;
-  // Nullable to match both the API layer and the state this feeds: `tradingReadiness` is already
-  // declared and stored as `TradingOperatorReadiness | null | undefined`, and the selector below
-  // already folds null. Only this seam claimed the readiness is always present.
   getTradingReadiness?: (options?: ApiRequestOptions & { fundAccountId?: string }) => Promise<TradingOperatorReadiness | null>;
 }
 
@@ -243,7 +242,7 @@ export function useOperatorReadinessConsoleViewModel(
   const [operatorInbox, setOperatorInbox] = useState<OperatorInbox | null>(null);
   const [inboxLoading, setInboxLoading] = useState(true);
   const [inboxError, setInboxError] = useState<string | null>(null);
-  const [tradingReadiness, setTradingReadiness] = useState<TradingOperatorReadiness | null | undefined>(undefined);
+  const [tradingReadiness, setTradingReadiness] = useState<TradingOperatorReadiness | null>(null);
   const [readinessLoading, setReadinessLoading] = useState(true);
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [selectedWorkItemId, setSelectedWorkItemId] = useState<string | null>(null);
@@ -254,8 +253,10 @@ export function useOperatorReadinessConsoleViewModel(
   const inboxAbortRef = useRef<AbortController | null>(null);
   const readinessAbortRef = useRef<AbortController | null>(null);
 
-  const activeFundAccountId = normalizeFundAccountGuid(payload.fundAccountId)
-    ?? payload.trading?.readiness?.brokerageSync?.fundAccountId;
+  const activeFundAccountId = payload.fundAccountId === undefined
+    ? payload.trading?.fundAccountId ?? payload.trading?.readiness?.brokerageSync?.fundAccountId
+    : payload.fundAccountId;
+  const embeddedReadiness = services.getTradingReadiness ? null : payload.trading?.readiness;
   const selectWorkItem = useCallback((id: string) => {
     setSelectedWorkItemId(id);
   }, []);
@@ -293,11 +294,12 @@ export function useOperatorReadinessConsoleViewModel(
     setOperatorInbox(null);
 
     try {
-      const inbox = await services.getOperatorInbox(activeFundAccountId, { signal: controller.signal });
-      if (!mountedRef.current || refreshRevisionRef.current !== revision) {
-        return;
+      const account = accountForRead(activeFundAccountId);
+      const inbox = await services.getOperatorInbox(account, { signal: controller.signal, allowDevelopmentFallback: false });
+      if (!mountedRef.current || refreshRevisionRef.current !== revision) return;
+      if (account && inbox?.items.some(item => item.fundAccountId != null && item.fundAccountId.toLowerCase() !== account)) {
+        throw new Error("The operator inbox does not match the selected account.");
       }
-
       setOperatorInbox(inbox ?? null);
     } catch (err) {
       if (!mountedRef.current || refreshRevisionRef.current !== revision) {
@@ -325,12 +327,6 @@ export function useOperatorReadinessConsoleViewModel(
       return;
     }
 
-    const loadTradingReadiness = services.getTradingReadiness;
-    if (!loadTradingReadiness) {
-      setReadinessLoading(false);
-      return;
-    }
-
     const revision = readinessRevisionRef.current + 1;
     readinessRevisionRef.current = revision;
     readinessAbortRef.current?.abort();
@@ -338,17 +334,17 @@ export function useOperatorReadinessConsoleViewModel(
     readinessAbortRef.current = controller;
     setReadinessLoading(true);
     setReadinessError(null);
-    setTradingReadiness(undefined);
+    setTradingReadiness(null);
 
     try {
-      const readiness = await loadTradingReadiness({
-        signal: controller.signal,
-        fundAccountId: activeFundAccountId
-      });
-      if (!mountedRef.current || readinessRevisionRef.current !== revision) {
-        return;
+      const fundAccountId = accountForRead(activeFundAccountId);
+      const readiness = services.getTradingReadiness
+        ? await services.getTradingReadiness({ signal: controller.signal, fundAccountId, allowDevelopmentFallback: false })
+        : embeddedReadiness;
+      if (!mountedRef.current || readinessRevisionRef.current !== revision) return;
+      if (!matchesReadinessScope(readiness, fundAccountId)) {
+        throw new Error("Trading readiness does not match the selected account.");
       }
-
       setTradingReadiness(readiness ?? null);
     } catch (err) {
       if (!mountedRef.current || readinessRevisionRef.current !== revision) {
@@ -364,7 +360,7 @@ export function useOperatorReadinessConsoleViewModel(
         setReadinessLoading(false);
       }
     }
-  }, [activeFundAccountId, services]);
+  }, [activeFundAccountId, embeddedReadiness, services]);
 
   useEffect(() => {
     void refreshReadiness();
@@ -471,11 +467,11 @@ export function buildOperatorReadinessConsoleState({
         ? "Readiness unavailable"
         : "No readiness data";
   const overallLabel = formatEffectiveOverallLabel(readinessStatusLabel, overallLevel);
-  const asOf = formatReadinessUtcMinute(operatorInbox?.asOf ?? readiness?.asOf ?? null, "Unavailable");
+  const asOf = formatReadinessMinute(operatorInbox?.asOf ?? readiness?.asOf ?? null, VALUE_STATE_LABELS.unavailable);
 
   return {
     title: "Operator Readiness Console",
-    subtitle: "Runs, paper sessions, provider trust, reconciliation, promotion, and report-pack posture from shared readiness payloads.",
+    subtitle: "Readiness of runs, paper sessions, provider trust, reconciliation, promotion, and report packs from shared readiness data.",
     overallLabel,
     overallDetail: buildOverallDetail({
       readiness,
@@ -487,13 +483,9 @@ export function buildOperatorReadinessConsoleState({
     overallLevel,
     asOf,
     statusAnnouncement: buildStatusAnnouncement(overallLabel, asOf, inboxLoading, inboxError),
-    inboxSummary: operatorInbox?.summary ?? "Operator inbox not loaded; using workstation payload fallbacks where available.",
+    inboxSummary: operatorInbox?.summary ?? "Operator inbox not loaded; using workstation data where available.",
     inboxLoadingLabel: inboxLoading ? "Loading operator inbox..." : null,
     inboxErrorText: inboxError,
-    inboxRefreshLabel: inboxLoading ? "Refreshing inbox" : "Refresh inbox",
-    inboxRefreshAriaLabel: inboxLoading
-      ? "Refreshing operator inbox work items"
-      : "Refresh operator inbox work items",
     inboxRefreshDisabled: inboxLoading,
     inboxRefreshDisabledReason: inboxLoading ? "Operator inbox is already refreshing." : null,
     inboxRefreshBusy: inboxLoading,
@@ -643,7 +635,7 @@ function buildConsolePanels({
     buildConsolePanel({
       id: "reporting-report-packs",
       title: "Reporting report packs",
-      emptyText: "No reporting readiness payload loaded.",
+      emptyText: "No reporting readiness data loaded.",
       rows: reportPackFacts,
       selectedRowId: selectedPanelRowIds["reporting-report-packs"] ?? null,
       selectPanelRow
@@ -755,9 +747,9 @@ function buildActiveSessionFacts(readiness: TradingOperatorReadiness | null): Re
     {
       id: "paper-equity",
       label: "Paper portfolio value",
-      value: session.portfolioValue === null || session.portfolioValue === undefined ? "Unavailable" : formatCurrency(session.portfolioValue),
+      value: session.portfolioValue === null || session.portfolioValue === undefined ? VALUE_STATE_LABELS.unavailable : formatCurrency(session.portfolioValue),
       detail: `Initial cash ${formatCurrency(session.initialCash)}`,
-      meta: `Created ${formatReadinessUtcMinute(session.createdAt, "timestamp unavailable")}`,
+      meta: `Created ${formatReadinessMinute(session.createdAt, "timestamp unavailable")}`,
       level: session.portfolioValue === null || session.portfolioValue === undefined ? "review" : "ready"
     },
     {
@@ -840,7 +832,7 @@ function buildBrokerageTrustRow(status: WorkstationBrokerageSyncStatus): Readine
 
 function buildReconciliationRows(accounting: AccountingWorkspaceResponse | null): ReadinessConsoleRowBase[] {
   const directBreaks = (accounting?.breakQueue ?? [])
-    .filter((item) => item.status === "Open" || item.status === "InReview")
+    .filter((item) => isOpenBreakStatus(item.status))
     .slice(0, 5)
     .map(buildBreakQueueRow);
 
@@ -867,7 +859,7 @@ function buildBreakQueueRow(item: ReconciliationBreakQueueItem): ReadinessConsol
     label: item.strategyName,
     value: item.status,
     detail: item.reason,
-    meta: `${item.category} - variance ${formatCurrency(item.variance)}`,
+    meta: `${item.category} - variance ${caseVarianceLabel(item)}`,
     level: item.status === "Open" ? "blocked" : "review"
   };
 }
@@ -919,8 +911,8 @@ function buildReportPackFacts(reportingPayload: AccountingReportingSummary | nul
     return [{
       id: "report-pack",
       label: "Report-pack readiness",
-      value: "Unavailable",
-      detail: "Reporting payload has not loaded.",
+      value: VALUE_STATE_LABELS.unavailable,
+      detail: "Reporting data has not loaded.",
       meta: "Wait for the Reporting capability and durability checks to recover.",
       level: "review"
     }];
@@ -942,7 +934,7 @@ function buildReportPackFacts(reportingPayload: AccountingReportingSummary | nul
       id: "reporting-profiles",
       label: "Recommended profiles",
       value: reporting.recommendedProfiles.join(", ") || "None",
-      detail: "Profiles with loader scripts or data dictionaries are preferred for governed output review.",
+      detail: "Profiles with loader scripts or data dictionaries are preferred for report output review.",
       meta: `${reporting.profiles.filter((profile) => profile.dataDictionary).length} data dictionaries`,
       level: reporting.recommendedProfiles.length > 0 ? "ready" : "review"
     }
@@ -983,7 +975,7 @@ function buildCockpitGateRows({
       fallbackValue: activeSession?.isActive ? "Ready" : "Review required",
       fallbackDetail: activeSession
         ? `${activeSession.sessionId} is ${activeSession.isActive ? "active" : "not active"} with ${activeSession.orderCount} orders and ${activeSession.symbolCount} symbols.`
-        : "No active paper session is present in the readiness payload.",
+        : "No active paper session is present in the readiness data.",
       fallbackMeta: activeSession?.sessionId ?? "No session id",
       fallbackLevel: activeSession?.isActive ? "ready" : "review",
       gate: gateById.get("session"),
@@ -1018,7 +1010,7 @@ function buildCockpitGateRows({
       fallbackDetail: controls
         ? controls.circuitBreakerOpen
           ? controls.circuitBreakerReason ?? "Execution circuit breaker is open."
-          : `${controls.manualOverrideCount} manual overrides, ${controls.symbolLimitCount} symbol limits, and ${controls.defaultMaxPositionSize ?? "no"} default max-position limit are visible.`
+          : `${pluralizeCount(controls.manualOverrideCount, "manual override")}, ${pluralizeCount(controls.symbolLimitCount, "symbol limit")}, and ${controls.defaultMaxPositionSize ?? "no"} default max-position limit are visible.`
         : "Execution-control evidence has not loaded.",
       fallbackMeta: controls?.circuitBreakerChangedBy ?? controls?.circuitBreakerChangedAt ?? "Execution controls",
       fallbackLevel: controls?.circuitBreakerOpen ? "blocked" : controls ? "ready" : "review",
@@ -1034,7 +1026,7 @@ function buildCockpitGateRows({
       id: "promotion-trace-complete",
       label: "Promotion review trace complete",
       fallbackValue: promotion?.requiresReview ? "Review required" : promotion ? "Ready" : "Review required",
-      fallbackDetail: promotion?.reason ?? "Promotion trace evidence is not attached to the readiness payload.",
+      fallbackDetail: promotion?.reason ?? "Promotion trace evidence is not attached to the readiness data.",
       fallbackMeta: promotion
         ? [promotion.sourceRunId, promotion.targetRunId, promotion.auditReference].filter(Boolean).join(" - ") || "No promotion audit reference"
         : "No promotion record",
@@ -1072,11 +1064,11 @@ function buildCockpitGateRows({
     buildCheckpointGateRow({
       id: "brokerage-sync",
       label: "Brokerage sync healthy",
-      fallbackValue: brokerage?.health ?? "Unavailable",
-      fallbackDetail: brokerageRow?.detail ?? "No account-scoped brokerage sync posture is attached to readiness.",
+      fallbackValue: brokerage?.health ?? VALUE_STATE_LABELS.unavailable,
+      fallbackDetail: brokerageRow?.detail ?? "No account-scoped brokerage sync status is attached to readiness.",
       fallbackMeta: brokerage
         ? [brokerage.fundAccountId, brokerage.providerId, brokerage.externalAccountId].filter(Boolean).join(" - ") || "No provider linked"
-        : "No brokerage sync payload",
+        : "No brokerage sync data",
       fallbackLevel: brokerageRow?.level ?? "review",
       action: {
         label: "Open brokerage sync",
@@ -1097,7 +1089,7 @@ function buildCockpitGateRows({
       fallbackDetail: executionReconciliation?.detail ?? "Broker/OMS open-order reconciliation evidence is not attached to readiness.",
       fallbackMeta: executionReconciliation
         ? `${executionReconciliation.brokerDisplayName} · ${executionReconciliation.matchedOpenOrderCount} matched · ${executionReconciliation.breakCount} breaks`
-        : "No broker execution reconciliation payload",
+        : "No broker execution reconciliation data",
       fallbackLevel: executionReconciliation ? levelFromReadiness(executionReconciliation.status) : "review",
       gate: executionReconciliationGate,
       action: {
@@ -1133,9 +1125,9 @@ function buildCockpitGateRows({
       label: "Report pack approval ready",
       fallbackValue: reportPackReviewCount === 0 ? "Ready" : `${reportPackReviewCount} review`,
       fallbackDetail: reportPackReviewCount === 0
-        ? "Governed report-pack recipients and recommended profiles are available."
+        ? "Report-pack recipients and recommended profiles are available."
         : "Report-pack recipients or recommended profiles are incomplete.",
-      fallbackMeta: reportPackFacts[0]?.meta ?? "Reporting payload unavailable",
+      fallbackMeta: reportPackFacts[0]?.meta ?? "Reporting data unavailable",
       fallbackLevel: reportPackReviewCount === 0 ? "ready" : "review",
       action: {
         label: "Open report packs",
@@ -1249,7 +1241,7 @@ function prioritizeWorkItems(workItems: OperatorWorkItem[]): OperatorWorkItem[] 
 
 function buildWorkItemRow(item: OperatorWorkItem, includeAction: boolean): ReadinessConsoleRowBase {
   const action = includeAction ? buildWorkItemAction(item) : null;
-  const createdAtLabel = formatReadinessUtcMinute(item.createdAt, "Timestamp unavailable");
+  const createdAtLabel = formatReadinessMinute(item.createdAt, "Timestamp unavailable");
   const signoffSummary = buildSignoffSummary(item);
 
   return {
@@ -1401,7 +1393,7 @@ function buildWorkItemsEmptyText(
     return "No operator work items need attention. Continue monitoring the paper cockpit and readiness evidence before accepting new live risk.";
   }
 
-  return "No operator work items returned. Continue from the primary next action while shared readiness payloads finish loading.";
+  return "No operator work items returned. Continue from the primary next action while shared readiness data finishes loading.";
 }
 
 function buildWorkItemsEmptyAction(nextAction: ReadinessConsoleNextAction): ReadinessConsoleRowAction {
@@ -1459,7 +1451,7 @@ function buildInboxErrorRecovery(inboxError: string | null): ReadinessConsoleRec
 
   return {
     title: "Operator inbox unavailable",
-    detail: `${inboxError}. Retry the shared inbox before accepting readiness; fallback rows remain visible for triage.`,
+    detail: `${sentence(inboxError)} Retry the shared inbox before accepting readiness; fallback rows remain visible for triage.`,
     actionLabel: "Retry inbox",
     actionAriaLabel: "Retry loading operator inbox work items after failure"
   };
@@ -1719,7 +1711,7 @@ function buildMetrics({
       id: "report-packs",
       label: "Report-pack recipients",
       value: String(reportDistributions.length),
-      detail: `${pendingReportDistributions} report-pack distributions pending.`,
+      detail: `${pluralizeCount(pendingReportDistributions, "report-pack distribution")} pending.`,
       level: reportDistributions.length > 0 && pendingReportDistributions === 0 ? "ready" : "review"
     }
   ];
@@ -1749,42 +1741,42 @@ function buildApiSources({
       id: "trading-readiness",
       label: "Trading readiness",
       endpoint: WORKSTATION_API_ENDPOINTS.tradingReadiness,
-      status: readiness ? formatReadinessStatusValue(readiness.overallStatus) : "Unavailable",
+      status: readiness ? formatReadinessStatusValue(readiness.overallStatus) : VALUE_STATE_LABELS.unavailable,
       level: readiness ? levelFromReadiness(readiness.overallStatus) : "review"
     },
     {
       id: "operator-inbox",
       label: "Operator inbox",
       endpoint: WORKSTATION_API_ENDPOINTS.operatorInbox,
-      status: inboxLoading ? "Loading" : operatorInbox ? `${operatorInbox.reviewCount} review items` : inboxError ?? "Unavailable",
+      status: inboxLoading ? "Loading" : operatorInbox ? `${operatorInbox.reviewCount} review items` : inboxError ?? VALUE_STATE_LABELS.unavailable,
       level: inboxLoading ? "neutral" : operatorInbox ? (operatorInbox.criticalCount > 0 ? "blocked" : operatorInbox.warningCount > 0 ? "review" : "ready") : "review"
     },
     {
       id: "strategy-runs",
       label: "Strategy runs",
       endpoint: WORKSTATION_API_ENDPOINTS.strategy,
-      status: strategy ? `${strategy.runs.length} runs` : "Unavailable",
+      status: strategy ? `${strategy.runs.length} runs` : VALUE_STATE_LABELS.unavailable,
       level: strategy ? "ready" : "review"
     },
     {
       id: "data-confidence",
-      label: "Provider posture",
+      label: "Provider health",
       endpoint: WORKSTATION_API_ENDPOINTS.data,
-      status: data ? `${data.providers.length} providers` : "Unavailable",
+      status: data ? `${data.providers.length} providers` : VALUE_STATE_LABELS.unavailable,
       level: data ? "ready" : "review"
     },
     {
       id: "accounting",
       label: "Accounting",
       endpoint: WORKSTATION_API_ENDPOINTS.accounting,
-      status: accounting ? `${accounting.breakQueue.length} breaks` : "Unavailable",
+      status: accounting ? `${accounting.breakQueue.length} breaks` : VALUE_STATE_LABELS.unavailable,
       level: accounting ? "ready" : "review"
     },
     {
       id: "reporting",
       label: "Reporting",
       endpoint: WORKSTATION_API_ENDPOINTS.reporting,
-      status: reporting ? `${reporting.profileCount} report profiles` : "Unavailable",
+      status: reporting ? `${reporting.profileCount} report profiles` : VALUE_STATE_LABELS.unavailable,
       level: reporting?.deploymentCapability?.isReady === true ? "ready" : "review"
     }
   ];
@@ -1853,7 +1845,7 @@ function buildOverallDetail({
   }
 
   if (inboxError) {
-    return `Trading readiness is ${sourceStatus}, but the operator inbox failed to load: ${inboxError}. Review fallback work items before accepting readiness.`;
+    return `Trading readiness is ${sourceStatus}, but the operator inbox failed to load: ${sentence(inboxError)} Review fallback work items before accepting readiness.`;
   }
 
   const reviewCount = operatorInbox?.reviewCount ?? readiness.workItems.length;
@@ -1863,7 +1855,7 @@ function buildOverallDetail({
     return `${reviewCount} operator review item(s), ${blockedGateCount} blocked checkpoint(s), and ${reviewGateCount} review checkpoint(s) still need attention.`;
   }
 
-  return `${reviewCount} operator review item(s), all full-console checkpoints, and governed report-pack readiness are clear in the web console.`;
+  return `${reviewCount} operator review item(s), all full-console checkpoints, and report-pack readiness are clear in the web console.`;
 }
 
 function buildStatusAnnouncement(
@@ -1936,7 +1928,7 @@ function formatEffectiveOverallLabel(
   readinessStatusLabel: string,
   overallLevel: ReadinessConsoleLevel
 ): string {
-  if (readinessStatusLabel === "Awaiting readiness payload") {
+  if (readinessStatusLabel === "Awaiting readiness data") {
     return overallLevel === "blocked" ? "Blocked" : readinessStatusLabel;
   }
 
@@ -1961,7 +1953,7 @@ function buildMissingReadinessDetail(
   }
 
   if (inboxError) {
-    return `Trading readiness has not loaded yet, and the operator inbox failed to load: ${inboxError}. Review any visible fallback work items before accepting readiness.`;
+    return `Trading readiness has not loaded yet, and the operator inbox failed to load: ${sentence(inboxError)} Review any visible fallback work items before accepting readiness.`;
   }
 
   if (operatorInbox) {
@@ -1982,10 +1974,10 @@ function buildMissingReadinessDetail(
       return `Trading readiness has not loaded yet, but the operator inbox reports ${severitySummary}. Resolve the primary next action before accepting readiness.`;
     }
 
-    return "Trading readiness has not loaded yet. The operator inbox is clean, but readiness cannot be accepted until the trading readiness payload loads.";
+    return "Trading readiness has not loaded yet. The operator inbox is clean, but readiness cannot be accepted until the trading readiness data loads.";
   }
 
-  return "Trading readiness has not loaded yet. The console can still show any available Strategy, Data, Accounting, or Reporting payloads.";
+  return "Trading readiness has not loaded yet. The console can still show any available Strategy, Data, Accounting, or Reporting data.";
 }
 
 function hasCriticalOperatorInbox(operatorInbox: OperatorInbox | null): boolean {

@@ -5,7 +5,7 @@ namespace Meridian.Ledger;
 /// <summary>
 /// Builds financial-statement read models from a ledger trial balance and optional chart hierarchy.
 /// </summary>
-public static class LedgerFinancialStatementBuilder
+public static partial class LedgerFinancialStatementBuilder
 {
     /// <summary>
     /// Builds trial-balance, income-statement, and balance-sheet rows from the current ledger state.
@@ -56,36 +56,80 @@ public static class LedgerFinancialStatementBuilder
         ChartOfAccounts? chart = null,
         string? financialAccountId = null,
         LedgerLineDimensionSet? lineDimensions = null)
+        => BuildPeriodStatements(ledger, periodStart, asOf, chart, financialAccountId, lineDimensions, control: null).Statements;
+
+    private sealed record PeriodInputs(
+        DateTimeOffset Start,
+        DateTimeOffset AsOf,
+        IReadOnlyDictionary<LedgerAccount, decimal> BeginningBalances,
+        IReadOnlyDictionary<LedgerAccount, decimal> EndingBalances,
+        JournalEntry[] Entries);
+
+    internal static (LedgerFinancialStatements Statements, JournalEntry[] Entries) BuildPeriodStatements(
+        IReadOnlyLedger ledger,
+        DateTimeOffset periodStart,
+        DateTimeOffset asOf,
+        ChartOfAccounts? chart,
+        string? financialAccountId,
+        LedgerLineDimensionSet? lineDimensions,
+        LedgerStatementControlDefinition? control)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         if (asOf < periodStart)
             throw new ArgumentException("As-of timestamp cannot precede the period start.", nameof(asOf));
 
-        var statements = BuildAsOf(ledger, asOf, chart, financialAccountId, lineDimensions);
-        var cashFlow = BuildCashFlowStatement(ledger, periodStart, asOf, financialAccountId, lineDimensions);
-        var partnersCapital = BuildPartnersCapitalStatement(
-            ledger, periodStart, asOf, financialAccountId, lineDimensions, statements.NetIncome);
+        var opening = OpeningCutoff(periodStart, control);
+        var endingBalances = ledger.TrialBalanceAsOf(asOf, financialAccountId, lineDimensions);
+        var statements = Build(endingBalances, asOf, chart, financialAccountId);
+        var period = new PeriodInputs(periodStart, asOf,
+            opening == asOf ? endingBalances : ledger.TrialBalanceAsOf(opening, financialAccountId, lineDimensions),
+            endingBalances, PeriodEntries(ledger.Journal, opening, asOf));
 
-        return statements with { CashFlow = cashFlow, PartnersCapital = partnersCapital };
+        return (statements with
+        {
+            CashFlow = BuildCashFlowStatement(period, financialAccountId, lineDimensions, control),
+            PartnersCapital = BuildPartnersCapitalStatement(period, financialAccountId, lineDimensions, statements.NetIncome),
+            PeriodIncome = control is null ? null : BuildPeriodIncome(
+                period.Entries, periodStart, asOf, chart, financialAccountId, lineDimensions)
+        }, period.Entries);
     }
 
+    internal static DateTimeOffset OpeningCutoff(DateTimeOffset periodStart, LedgerStatementControlDefinition? control) =>
+        control is null || periodStart == DateTimeOffset.MinValue ? periodStart : periodStart.AddTicks(-1);
+
     private static LedgerCashFlowStatement BuildCashFlowStatement(
-        IReadOnlyLedger ledger,
-        DateTimeOffset periodStart,
-        DateTimeOffset asOf,
+        PeriodInputs period,
         string? financialAccountId,
-        LedgerLineDimensionSet? lineDimensions)
+        LedgerLineDimensionSet? lineDimensions,
+        LedgerStatementControlDefinition? control)
     {
-        var beginningCash = SumCashBalances(ledger.TrialBalanceAsOf(periodStart, financialAccountId, lineDimensions));
-        var endingCash = SumCashBalances(ledger.TrialBalanceAsOf(asOf, financialAccountId, lineDimensions));
+        var beginningCash = SumCashBalances(period.BeginningBalances);
+        var endingCash = SumCashBalances(period.EndingBalances);
 
         var operating = 0m;
         var investing = 0m;
         var financing = 0m;
+        var exchangeRateEffects = 0m;
+        var fxJournals = control?.CashFxRevaluationJournalIds.ToHashSet();
         var lineTotals = new Dictionary<(LedgerCashFlowCategory Category, string Description, LedgerAccountType CounterpartyType), decimal>();
 
-        foreach (var entry in PeriodEntries(ledger, periodStart, asOf))
+        foreach (var entry in period.Entries)
         {
+            if (fxJournals?.Contains(entry.JournalEntryId) == true)
+            {
+                var scopedLines = entry.Lines.Where(line => MatchesScope(line, financialAccountId, lineDimensions)).ToArray();
+                if (scopedLines.Any(line => IsCashAccount(line.Account)))
+                {
+                    if (scopedLines.Sum(static line => line.Debit - line.Credit) != 0m
+                        || scopedLines.Any(line => IsCashAccount(line.Account)
+                            && line.Currency is { IsFunctionalCurrency: false }))
+                        throw new LedgerValidationException($"FX revaluation '{entry.JournalEntryId:D}' requires complete scope and no foreign cash movement.");
+
+                    exchangeRateEffects += scopedLines.Where(line => IsCashAccount(line.Account))
+                        .Sum(static line => line.Debit - line.Credit);
+                    continue;
+                }
+            }
             var counterpartLines = LedgerCashFlowAttribution.CashCounterparts(entry,
                     line => MatchesScope(line, financialAccountId, lineDimensions))
                 .Where(static line => line.Amount != 0m);
@@ -126,28 +170,27 @@ public static class LedgerFinancialStatementBuilder
             .ToArray();
 
         return new LedgerCashFlowStatement(
-            periodStart,
-            asOf,
+            period.Start,
+            period.AsOf,
             beginningCash,
             endingCash,
             operating,
             investing,
             financing,
-            lines);
+            lines)
+        { ExchangeRateEffects = exchangeRateEffects };
     }
 
     private static LedgerPartnersCapitalStatement BuildPartnersCapitalStatement(
-        IReadOnlyLedger ledger,
-        DateTimeOffset periodStart,
-        DateTimeOffset asOf,
+        PeriodInputs period,
         string? financialAccountId,
         LedgerLineDimensionSet? lineDimensions,
         decimal netIncome)
     {
         // Opening and closing capital come from dimension-scoped trial balances so a scoped report
         // never discloses or reconciles against balances outside its scope.
-        var beginningBalances = ledger.TrialBalanceAsOf(periodStart, financialAccountId, lineDimensions);
-        var endingBalances = ledger.TrialBalanceAsOf(asOf, financialAccountId, lineDimensions);
+        var beginningBalances = period.BeginningBalances;
+        var endingBalances = period.EndingBalances;
         var equityAccounts = beginningBalances.Keys
             .Concat(endingBalances.Keys)
             .Where(static account => account.AccountType == LedgerAccountType.Equity)
@@ -158,7 +201,7 @@ public static class LedgerFinancialStatementBuilder
             static account => account,
             static _ => (Contributions: 0m, Distributions: 0m, Allocated: 0m, Income: 0m, Expense: 0m, Fee: 0m, Other: 0m));
 
-        foreach (var entry in PeriodEntries(ledger, periodStart, asOf))
+        foreach (var entry in period.Entries)
         {
             var equityLines = entry.Lines
                 .Where(line => line.Account.AccountType == LedgerAccountType.Equity
@@ -298,13 +341,8 @@ public static class LedgerFinancialStatementBuilder
         // "other" movement. The amount closed to equity during the period is routed to other movements
         // instead, so the roll-forward still ties to ending undistributed income.
         var netIncomeAtStart = NetIncomeOf(beginningBalances);
-        var periodNetIncome = PeriodNetIncomeFromActivity(
-            ledger, periodStart, asOf, financialAccountId, lineDimensions);
-        // Decompose the same period P&L activity into the income/gain, (non-fee) expense, and fee
-        // drivers, so income − expense − fee == periodNetIncome (the undistributed line's allocated
-        // result) exactly, using the identical closing-entry exclusion.
-        var (undistributedIncome, undistributedExpense, undistributedFee) = PeriodPnlComponentsFromActivity(
-            ledger, periodStart, asOf, financialAccountId, lineDimensions);
+        var (periodNetIncome, undistributedIncome, undistributedExpense, undistributedFee) =
+            PeriodPnlComponentsFromActivity(period.Entries, financialAccountId, lineDimensions);
         var closedToEquity = (netIncome - netIncomeAtStart) - periodNetIncome;
         if (netIncome != 0m || netIncomeAtStart != 0m || periodNetIncome != 0m || closedToEquity != 0m)
         {
@@ -329,8 +367,8 @@ public static class LedgerFinancialStatementBuilder
             .ToArray();
 
         return new LedgerPartnersCapitalStatement(
-            periodStart,
-            asOf,
+            period.Start,
+            period.AsOf,
             orderedRollForwards.Sum(static rollForward => rollForward.BeginningCapital),
             orderedRollForwards.Sum(static rollForward => rollForward.Contributions),
             orderedRollForwards.Sum(static rollForward => rollForward.Distributions),
@@ -343,11 +381,33 @@ public static class LedgerFinancialStatementBuilder
             orderedRollForwards);
     }
 
-    private static IEnumerable<JournalEntry> PeriodEntries(
-        IReadOnlyLedger ledger,
-        DateTimeOffset periodStart,
-        DateTimeOffset asOf)
-        => ledger.Journal.Where(entry => entry.Timestamp > periodStart && entry.Timestamp <= asOf);
+    // IReadOnlyLedger.Journal is chronological. Both bounds use the first strictly later
+    // posting so equal timestamps stay together, in their original posting order.
+    private static JournalEntry[] PeriodEntries(
+        IReadOnlyList<JournalEntry> journal, DateTimeOffset opening, DateTimeOffset asOf)
+    {
+        var first = FirstAfter(opening);
+        var end = FirstAfter(asOf);
+        var entries = new JournalEntry[end - first];
+        for (var index = first; index < end; index++)
+            entries[index - first] = journal[index];
+        return entries;
+
+        int FirstAfter(DateTimeOffset cutoff)
+        {
+            var low = 0;
+            var high = journal.Count;
+            while (low < high)
+            {
+                var mid = low + (high - low) / 2;
+                if (journal[mid].Timestamp <= cutoff)
+                    low = mid + 1;
+                else
+                    high = mid;
+            }
+            return low;
+        }
+    }
 
     private static decimal SumCashBalances(IReadOnlyDictionary<LedgerAccount, decimal> scopedTrialBalance)
         => scopedTrialBalance
@@ -358,65 +418,29 @@ public static class LedgerFinancialStatementBuilder
         => SumTrialBalance(trialBalance, LedgerAccountType.Revenue)
            - SumTrialBalance(trialBalance, LedgerAccountType.Expense);
 
-    /// <summary>
-    /// Sums current-period net income from revenue/expense journal activity in
-    /// (<paramref name="periodStart"/>, <paramref name="asOf"/>], excluding closing entries that move
-    /// accumulated P&amp;L into Retained Earnings. For both revenue and expense accounts the net-income
-    /// contribution of a leg is (credit − debit), so a single term covers both. Pure closing transfers
-    /// are a reclassification within equity, not a current-period result, so they are not allocated here.
-    /// </summary>
-    private static decimal PeriodNetIncomeFromActivity(
-        IReadOnlyLedger ledger,
-        DateTimeOffset periodStart,
-        DateTimeOffset asOf,
+    // Accumulate the signed net in posting order alongside the components. Reconstructing
+    // it from the three final totals would change the order of decimal arithmetic.
+    private static (decimal Net, decimal Income, decimal Expense, decimal Fee) PeriodPnlComponentsFromActivity(
+        JournalEntry[] entries,
         string? financialAccountId,
         LedgerLineDimensionSet? lineDimensions)
     {
-        var total = 0m;
-        foreach (var entry in PeriodEntries(ledger, periodStart, asOf))
-        {
-            if (IsPureRetainedEarningsClosingEntry(entry, financialAccountId, lineDimensions))
-                continue;
-
-            foreach (var line in entry.Lines)
-            {
-                if (MatchesScope(line, financialAccountId, lineDimensions)
-                    && line.Account.AccountType is LedgerAccountType.Revenue or LedgerAccountType.Expense)
-                {
-                    total += line.Credit - line.Debit;
-                }
-            }
-        }
-
-        return total;
-    }
-
-    /// <summary>
-    /// Decomposes current-period net income (excluding pure Retained-Earnings closing transfers, matching
-    /// <see cref="PeriodNetIncomeFromActivity"/>) into its income/gain, (non-fee) expense, and fund-fee
-    /// drivers. Revenue legs contribute (credit − debit) to income; expense legs contribute
-    /// (debit − credit) to either the fee or the expense bucket. By construction
-    /// <c>income − expense − fee</c> equals <see cref="PeriodNetIncomeFromActivity"/> for the same scope.
-    /// </summary>
-    private static (decimal Income, decimal Expense, decimal Fee) PeriodPnlComponentsFromActivity(
-        IReadOnlyLedger ledger,
-        DateTimeOffset periodStart,
-        DateTimeOffset asOf,
-        string? financialAccountId,
-        LedgerLineDimensionSet? lineDimensions)
-    {
+        var net = 0m;
         var income = 0m;
         var expense = 0m;
         var fee = 0m;
-        foreach (var entry in PeriodEntries(ledger, periodStart, asOf))
+        foreach (var entry in entries)
         {
-            if (IsPureRetainedEarningsClosingEntry(entry, financialAccountId, lineDimensions))
+            if (IsClosingTransfer(entry, financialAccountId, lineDimensions))
                 continue;
 
             foreach (var line in entry.Lines)
             {
                 if (!MatchesScope(line, financialAccountId, lineDimensions))
                     continue;
+
+                if (line.Account.AccountType is LedgerAccountType.Revenue or LedgerAccountType.Expense)
+                    net += line.Credit - line.Debit;
 
                 switch (line.Account.AccountType)
                 {
@@ -433,22 +457,30 @@ public static class LedgerFinancialStatementBuilder
             }
         }
 
-        return (income, expense, fee);
+        return (net, income, expense, fee);
     }
 
-    private static bool IsPureRetainedEarningsClosingEntry(
+    internal static bool IsClosingTransfer(
         JournalEntry entry,
         string? financialAccountId,
         LedgerLineDimensionSet? lineDimensions)
     {
         var hasRetainedEarnings = false;
+        var hasTemporaryAccount = false;
+        var scopedDebits = 0m;
+        var scopedCredits = 0m;
         foreach (var line in entry.Lines)
         {
             if (!MatchesScope(line, financialAccountId, lineDimensions))
                 continue;
 
+            scopedDebits += line.Debit;
+            scopedCredits += line.Credit;
             if (line.Account.AccountType is LedgerAccountType.Revenue or LedgerAccountType.Expense)
+            {
+                hasTemporaryAccount = true;
                 continue;
+            }
 
             if (line.Account.AccountType == LedgerAccountType.Equity
                 && line.Account.Name.Equals("Retained Earnings", StringComparison.Ordinal))
@@ -460,7 +492,21 @@ public static class LedgerFinancialStatementBuilder
             return false;
         }
 
-        return hasRetainedEarnings;
+        if (hasRetainedEarnings)
+            return true;
+
+        // A zero-result close has no retained-earnings leg. Recognize the producer's retained
+        // close provenance rather than treating every balanced P&L reclassification as a close.
+        // A reversal retains that provenance, so reopening does not manufacture period activity.
+        return hasTemporaryAccount
+               && scopedDebits == scopedCredits
+               && string.Equals(entry.Metadata.ActivityType, "period-close", StringComparison.OrdinalIgnoreCase)
+               && entry.Metadata.Tags is { } tags
+               && tags.TryGetValue("close.periodId", out var periodId) && !string.IsNullOrWhiteSpace(periodId)
+               && tags.TryGetValue("close.projectionFingerprint", out var fingerprint) && !string.IsNullOrWhiteSpace(fingerprint)
+               && entry.Lines.All(static line => line.Account.AccountType is LedgerAccountType.Revenue or LedgerAccountType.Expense
+                   || line.Account.AccountType == LedgerAccountType.Equity
+                   && line.Account.Name.Equals("Retained Earnings", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -575,6 +621,13 @@ public static class LedgerFinancialStatementBuilder
         {
             var accounts = accountGroup.ToList();
             var account = accounts[0];
+            if (accounts.Any(candidate => candidate.AccountType != account.AccountType))
+            {
+                throw new ArgumentException(
+                    $"Chart account '{account.Name}' has conflicting account types.",
+                    nameof(trialBalance));
+            }
+
             var existing = result.Find(account.Name);
             if (existing is not null)
             {

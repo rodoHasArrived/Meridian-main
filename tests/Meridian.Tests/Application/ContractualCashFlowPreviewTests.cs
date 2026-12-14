@@ -16,6 +16,9 @@ public sealed class ContractualCashFlowPreviewTests
     private static SecurityDetailDto Security(Guid id) => new(id, "Bond", SecurityStatusDto.Active, "Test", "USD",
         JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new
         {
+            // Review D10, slice 4: the coupon's unit is declared, never inferred from its magnitude.
+            assetClassTermsVersion = 2,
+            scheduleConventions = new { couponRateUnit = "Percent" },
             issueDate = "2026-01-01",
             maturity = "2027-01-01",
             par = 1000m,
@@ -24,8 +27,18 @@ public sealed class ContractualCashFlowPreviewTests
             dayCount = "ACT/365"
         }), [], [], 1, new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), null);
 
+    // Digests captured with the pre-converter request contract at 518d72c6.
+    [Theory]
+    [InlineData(StructuredCashFlowScenario.Base, "6415b101a68fc6123a30228c0c977e76e76d926e2a65b328b5f19693ce7b9afc")]
+    [InlineData(StructuredCashFlowScenario.Down200, "ff7056fbc9a318a734015a4b442ea743e142cbfebf9f1823508da89b68e25896")]
+    public void Scenario_selection_preserves_retained_request_digests(
+        StructuredCashFlowScenario scenario, string historicalDigest)
+    {
+        ContractualCashFlowEngine.Hash(Request with { RateScenario = scenario }).Should().Be(historicalDigest);
+    }
+
     [Fact]
-    public async Task Preview_uses_recorded_terms_cutoff_and_preserves_percent_coupon_units()
+    public async Task Preview_uses_recorded_terms_cutoff_and_preserves_declared_percent_coupon_units()
     {
         var id = Guid.NewGuid();
         var query = Substitute.For<ISecurityMasterQueryService>();
@@ -175,13 +188,13 @@ public sealed class ContractualCashFlowPreviewTests
     }
 
     [Theory]
-    [InlineData("swapLegs", 1, 50)]
+    [InlineData("swapLegs", 1, null)]
     [InlineData("swapLegs", 2, .5)]
-    [InlineData("cashFlowLegs", 1, 50)]
+    [InlineData("cashFlowLegs", 1, null)]
     [InlineData("cashFlowLegs", 2, .5)]
-    [InlineData("LEGS", 1, 50)]
+    [InlineData("LEGS", 1, null)]
     [InlineData("LEGS", 2, .5)]
-    public async Task Same_currency_swap_leg_aliases_preserve_the_declared_rate_unit(string legContainer, int version, decimal interest)
+    public async Task Same_currency_swap_leg_aliases_preserve_the_declared_rate_unit(string legContainer, int version, double? interest)
     {
         var id = Guid.NewGuid();
         var security = Security(id) with
@@ -205,9 +218,18 @@ public sealed class ContractualCashFlowPreviewTests
         var result = await new ContractualCashFlowPreviewService(query, Substitute.For<ISecurityMasterCashFlowService>())
             .PreviewSecurityAsync(id, Request);
 
+        if (interest is null)
+        {
+            // A version-1 row does not decode its leg block, so the 0.05 has no declared unit. It is
+            // flagged rather than read as five percent (review D10, slice 4).
+            result!.Blockers.Should().ContainSingle().Which.Code.Should().Be(RateUnitNormalizer.UndeclaredCode);
+            result.Events.Should().BeEmpty();
+            return;
+        }
+
         result!.Blockers.Should().BeEmpty();
         result.ResolvedContract!.Currency.Should().Be("USD");
-        result.Events.Sum(static item => item.CashInterest).Should().BeApproximately(interest, .00000003m);
+        result.Events.Sum(static item => item.CashInterest).Should().BeApproximately((decimal)interest.Value, .00000003m);
     }
 
     [Fact]
@@ -379,12 +401,20 @@ public sealed class ContractualCashFlowPreviewTests
         var result = await new ContractualCashFlowPreviewService(query, Substitute.For<ISecurityMasterCashFlowService>())
             .PreviewSecurityAsync(id, Request);
 
+        if (!declared)
+        {
+            // A stray leg block on an unstamped or version-1 swap cannot change its retained economics,
+            // and without it the 0.05 has no declared unit: it is flagged, not read as five percent.
+            result!.Blockers.Should().ContainSingle().Which.Code.Should().Be(RateUnitNormalizer.UndeclaredCode);
+            result.Events.Should().BeEmpty();
+            return;
+        }
+
         result!.Blockers.Should().BeEmpty();
         var stream = result.ResolvedContract!.Streams.Should().ContainSingle().Which;
-        stream.FixedRate.Should().Be(declared ? .0005m : .05m);
-        stream.Conventions!.IsEmpty.Should().Be(!declared,
-            "a stray leg block on an unstamped or version-1 swap cannot change its retained economics");
-        result.Events.Sum(static item => item.CashInterest).Should().BeApproximately(declared ? .5m : 50m, .00000003m);
+        stream.FixedRate.Should().Be(.0005m);
+        stream.Conventions!.IsEmpty.Should().BeFalse();
+        result.Events.Sum(static item => item.CashInterest).Should().BeApproximately(.5m, .00000003m);
     }
 
     [Fact]
@@ -437,6 +467,52 @@ public sealed class ContractualCashFlowPreviewTests
             var tampered = run with { Result = result with { Events = result.Events.Select(e => e with { CashInterest = 999m }).ToArray() } };
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(tampered, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             await restarted.Invoking(s => s.GetAsync(run.SubjectKind, run.SubjectId, run.RunId)).Should().ThrowAsync<InvalidDataException>();
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task Retained_runs_list_newest_first_after_restart_and_report_tampered_packets_without_staging_files()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-cashflow-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new StorageOptions { RootPath = root };
+            var store = new FileContractualCashFlowRunStore(options);
+            var subjectId = Guid.NewGuid();
+            var contract = ContractualCashFlowPreviewService.FromSecurity(Security(subjectId));
+            var result = ContractualCashFlowEngine.Calculate(contract, Request);
+            var older = new ContractualCashFlowRun(Guid.NewGuid(), "Security", subjectId, Cutoff, contract, Request, result, "operator-a");
+            var shocked = Request with { RateScenario = StructuredCashFlowScenario.Up200 };
+            var newer = new ContractualCashFlowRun(Guid.NewGuid(), "Security", subjectId, Cutoff.AddHours(2), contract, shocked,
+                ContractualCashFlowEngine.Calculate(contract, shocked), "operator-b");
+            var otherSubject = new ContractualCashFlowRun(Guid.NewGuid(), "Security", Guid.NewGuid(), Cutoff, contract, Request, result, "operator-a");
+            await store.SaveAsync(older);
+            await store.SaveAsync(newer);
+            await store.SaveAsync(otherSubject);
+            (await store.ListAsync("Loan", subjectId)).Should().BeEmpty("a loan and a security never share retained runs");
+
+            var tamperedId = Guid.NewGuid();
+            var directory = Path.GetDirectoryName(Directory.GetFiles(root, older.RunId.ToString("N") + ".json", SearchOption.AllDirectories).Single())!;
+            var tampered = older with { RunId = tamperedId, Result = result with { Events = result.Events.Select(e => e with { CashInterest = 999m }).ToArray() } };
+            await File.WriteAllTextAsync(Path.Combine(directory, tamperedId.ToString("N") + ".json"), JsonSerializer.Serialize(tampered, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            await File.WriteAllTextAsync(Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json." + Guid.NewGuid().ToString("N") + ".tmp"), "{");
+
+            var listed = await new FileContractualCashFlowRunStore(options).ListAsync("Security", subjectId);
+
+            listed.Select(static l => l.RunId).Should().Equal(newer.RunId, older.RunId, tamperedId);
+            listed[0].Run!.Request.RateScenario.Should().Be(StructuredCashFlowScenario.Up200);
+            listed[2].Run.Should().BeNull();
+            listed[2].Failure.Should().Contain("verification");
+            var summary = ContractualCashFlowRunSummary.From(listed[0]);
+            summary.Verified.Should().BeTrue();
+            summary.Actor.Should().Be("operator-b");
+            summary.RateScenario.Should().Be(StructuredCashFlowScenario.Up200);
+            summary.EventCount.Should().Be(newer.Result.Events.Count);
+            summary.TotalNetCash.Should().Be(newer.Result.Events.Sum(static e => e.NetCash));
+            summary.OutputHash.Should().Be(newer.Result.Evidence.OutputHash);
+            summary.Currency.Should().Be(contract.Currency);
+            ContractualCashFlowRunSummary.From(listed[2]).Should().Match<ContractualCashFlowRunSummary>(s => !s.Verified && s.OutputHash == null && s.VerificationFailure != null);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

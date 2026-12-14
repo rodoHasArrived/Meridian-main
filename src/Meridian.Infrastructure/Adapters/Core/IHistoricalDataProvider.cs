@@ -61,6 +61,14 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
     bool IsSimulated => false;
 
     /// <summary>
+    /// Identifies the dataset this instance serves beyond its <see cref="Name"/>, such as the
+    /// market-data feed and price adjustment. Backfill resume only treats dates as already
+    /// covered when they were written from the same provider and the same value here.
+    /// Default: <c>"default"</c> for providers with a single dataset.
+    /// </summary>
+    string CoverageFeed => "default";
+
+    /// <summary>
     /// Priority for fallback ordering (lower = higher priority, tried first).
     /// Default: 100 for basic providers.
     /// </summary>
@@ -91,6 +99,15 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
     /// Prefer using this property over the individual SupportsXxx properties.
     /// </summary>
     HistoricalDataCapabilities Capabilities => HistoricalDataCapabilities.None;
+
+    /// <summary>
+    /// The price basis this provider's <see cref="GetDailyBarsAsync(string, DateOnly?, DateOnly?, CancellationToken)"/>
+    /// is expected to return, declared before any request so source resolution can exclude it when
+    /// a consumer requires another basis. <see cref="HistoricalPriceBasis.Unknown"/> (the default)
+    /// declares nothing. It is an expectation, not a guarantee: consumers that gate on it still
+    /// check the <see cref="HistoricalBar.PriceBasis"/> of every returned bar.
+    /// </summary>
+    HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.Unknown;
 
     /// <summary>
     /// Whether this provider returns split/dividend adjusted prices.
@@ -160,6 +177,22 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
         CancellationToken ct = default);
 
     /// <summary>
+    /// Returns the latest explicitly raw close within the requested inclusive session window.
+    /// The default is unavailable: generic OHLCV or adjusted research bars cannot establish a raw
+    /// accounting price. Implementations retain actual provider/feed and original-record evidence
+    /// without changing their configured research adjustment behavior.
+    /// </summary>
+    Task<AccountingClosePrice?> GetRawAccountingCloseAsync(
+        string symbol,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult<AccountingClosePrice?>(null);
+    }
+
+    /// <summary>
     /// Get extended bar data with adjustment information when supported.
     /// Default implementation converts standard bars to adjusted bars without adjustment data.
     /// </summary>
@@ -171,7 +204,8 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
     {
         var bars = await GetDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);
         return bars.Select(b => new AdjustedHistoricalBar(
-            b.Symbol, b.SessionDate, b.Open, b.High, b.Low, b.Close, b.Volume, b.Source, b.SequenceNumber
+            b.Symbol, b.SessionDate, b.Open, b.High, b.Low, b.Close, b.Volume, b.Source, b.SequenceNumber,
+            PriceBasis: b.PriceBasis
         )).ToList();
     }
 
@@ -377,10 +411,16 @@ public sealed record ProviderBackfillProgress(
 /// <summary>
 /// Result container for historical quotes with pagination support.
 /// </summary>
+/// <param name="Coverage">
+/// Per-instrument coverage, when the provider reports it. A bounded multi-symbol retrieval can
+/// stop before reaching some requested instruments, so an absent instrument proves no activity
+/// only when its coverage is <see cref="HistoricalInstrumentCoverageStatus.Complete"/>.
+/// </param>
 public sealed record HistoricalQuotesResult(
     IReadOnlyList<HistoricalQuote> Quotes,
     string? NextPageToken = null,
-    int TotalCount = 0
+    int TotalCount = 0,
+    IReadOnlyList<HistoricalInstrumentCoverage>? Coverage = null
 )
 {
     public bool HasMore => !string.IsNullOrEmpty(NextPageToken);
@@ -389,13 +429,42 @@ public sealed record HistoricalQuotesResult(
 /// <summary>
 /// Result container for historical trades with pagination support.
 /// </summary>
+/// <param name="Coverage">
+/// Per-instrument coverage, when the provider reports it. A bounded multi-symbol retrieval can
+/// stop before reaching some requested instruments, so an absent instrument proves no activity
+/// only when its coverage is <see cref="HistoricalInstrumentCoverageStatus.Complete"/>.
+/// </param>
 public sealed record HistoricalTradesResult(
     IReadOnlyList<HistoricalTrade> Trades,
     string? NextPageToken = null,
-    int TotalCount = 0
+    int TotalCount = 0,
+    IReadOnlyList<HistoricalInstrumentCoverage>? Coverage = null
 )
 {
     public bool HasMore => !string.IsNullOrEmpty(NextPageToken);
+}
+
+/// <summary>Whether a retrieval examined all of one requested instrument's observations.</summary>
+public enum HistoricalInstrumentCoverageStatus
+{
+    /// <summary>Every observation in the window was retrieved; zero observations means no activity.</summary>
+    Complete,
+
+    /// <summary>
+    /// The retrieval stopped early (a limit or a remaining continuation token). The instrument may
+    /// have more observations, or may not have been reached at all, so zero proves nothing.
+    /// </summary>
+    Truncated
+}
+
+/// <summary>Coverage evidence for one requested instrument in a historical tick retrieval.</summary>
+public sealed record HistoricalInstrumentCoverage(
+    string Symbol,
+    int ObservationCount,
+    HistoricalInstrumentCoverageStatus Status)
+{
+    /// <summary>True only when the whole window was examined and it held no observations.</summary>
+    public bool ProvesNoActivity => Status == HistoricalInstrumentCoverageStatus.Complete && ObservationCount == 0;
 }
 
 /// <summary>

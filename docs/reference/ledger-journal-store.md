@@ -29,19 +29,75 @@ instance with the provided connection string.
 
 ## Migrations
 
-Migration scripts are copied from `src/Meridian.Storage/Ledger/Migrations/` with the Storage
-assembly:
+Migration scripts live in `src/Meridian.Storage/Ledger/Migrations/` and are copied with the Storage
+assembly. `LedgerMigrationRunner` applies them through the shared `PostgresMigrationRunner`:
 
-| Migration | Tables |
-| --- | --- |
-| `V_ledger_001__journal_entries.sql` | `journal_entries`, `journal_legs` |
-| `V_ledger_002__accounting_periods.sql` | `accounting_periods`, `period_close_events` |
-| `V_ledger_003__ledger_books.sql` | `ledger_books`, `accounting_periods.ledger_book_id` |
-| `V_ledger_004__accounting_basis_policies.sql` | `accounting_policies`, basis and policy columns on `ledger_books` |
-| `V_ledger_005__journal_basis_lineage.sql` | basis, policy, rule, source-event, and source-journal lineage on `journal_entries` and `journal_legs` |
-| `V_ledger_006__journal_posting_kind.sql` | posting kind lineage and indexes on journal entries and legs |
-| `V_ledger_007__journal_adjustment_approval_metadata.sql` | governed adjustment approval metadata on journal entries and legs |
-| `V_ledger_008__operations_continuity.sql` | Operations Continuity workflow snapshots and hash-chained audit events |
+- **Order.** Every `*.sql` file in the folder runs in case-insensitive filename order. Applied
+  scripts are recorded by **filename** with a SHA-256 checksum in
+  `<schema>.ledger_journal_schema_migrations`. Concurrent starters serialize on a
+  transaction-scoped PostgreSQL advisory lock.
+- **Ordinals are not unique keys.** The ledger runner does not track ordinals, so the historical
+  pair `V_ledger_008__closing_entry_posting_kind.sql` and `V_ledger_008__operations_continuity.sql`
+  both apply. Gaps such as `044`–`049` are pending reservations, not missing files.
+- **Changed scripts re-run.** The ledger set uses `MigrationDriftPolicy.Reapply`: a script whose
+  checksum differs from the recorded one is executed again and its checksum updated, instead of
+  failing startup. Ledger scripts must therefore stay idempotent (`create ... if not exists`,
+  guarded `do $migration$` blocks). `V_ledger_038__audit_safe_tenant_attribution.sql` is the one
+  script that runs on every start.
+- **New migrations.** Do not pick an ordinal by hand. Scaffold with
+  `python build/scripts/schema-control.py new-migration --migration-set ledger --name <slug>`; pending
+  claims live in the [migration reservation register](../../database/migration-reservations.json)
+  and are listed in the [Plans and Blueprints Register](../engineering/blueprints/README.md#ledger-migration-ordinals).
+
+The complete, generated table and column list is the
+[PostgreSQL schema catalog](../generated/database/schema-catalog.md). The table below groups the
+scripts by what they add, so a reader can find the migration behind a behavior without reading
+all of them.
+
+| Ordinals | Area | What the scripts add |
+| --- | --- | --- |
+| `001`–`008` | Journal, periods, books, basis | `journal_entries`, `journal_legs`, `accounting_periods`, `period_close_events`, `ledger_books`, `accounting_policies`; basis, policy, rule, source-event and posting-kind lineage; adjustment approval metadata; closing-entry posting kind; Operations Continuity workflow snapshots and hash-chained audit |
+| `009`–`012`, `015`–`017`, `090` | Tax lots and accounting configuration | Tax-lot persistence; accounting configuration, rule payloads and rule test cases, scoped to ledger book, tenant and company; retained configuration revisions (`090`) |
+| `013`, `025` | Posting idempotency | Unique indexes on `(aggregate_id, command_id)`, `(aggregate_id, source_event_id)` and the lower-cased `metadata ->> 'idempotencyKey'` (`013`); global posting-command identity (`025`) |
+| `014`, `023`, `026`, `029`, `075`, `079` | Journal detail and query support | Leg dimensions; as-of hydration indexes; leg transaction currency and its governed backfill; execution-lineage indexes; chart codes and journal memos |
+| `018`–`022`, `038` | Tenancy | Fund-profile ownership registry, tenant partition columns and read indexes (SEC-005); `038` re-runs audit-safe tenant attribution on every start |
+| `030`, `031`, `083` | Database-level journal integrity | See [Database-enforced journal integrity](#database-enforced-journal-integrity) |
+| `032`, `036` | Audit chains | Hash-chained accounting-configuration audit (`032`) and a separate ledger-event audit chain (`036`) |
+| `024`, `027`, `028`, `033`–`037`, `039`–`043`, `050`–`053`, `085`, `086` | Canonical lots | Average-cost relief; atomic journal-and-lot posting; wash-sale activation; face terms; open-lot acquisition, backfill and basis adjustment; proceeds allocation; amortization and its reversal; current-basis disposal; successor lots; return of capital; current factor and factor paydown; case-insensitive and security-ID account keys and re-keying |
+| `054`, `089` | Private capital | Commitment authority, immutable call and posting receipts; commitment approval review |
+| `055`, `071` | Income and fees | Bond coupon recognition receipts; fee economic identity, so a pending execution fee and an approved reconciliation correction cannot both book one fee |
+| `057`, `061`–`066`, `073`, `076`, `078`, `087`, `088`, `081` | Entities, intercompany and consolidation | Intercompany account bindings, proposals, balance confirmations, accrual schedules, close policies and obligation horizons; entity controls; consolidation FX rate sets, transitions and dedicated book slots; cross-book FX settlement receipts |
+| `067`, `068`, `080` | Close | Period balance checkpoints and immutable close snapshots committed with the close; fiscal-year close receipts |
+| `069`, `070`, `074`, `077` | Automation and drafts | Automated-posting grants (inactive by default) and their policy snapshot; recurring-journal state; manual journal-entry drafts |
+| `072`, `082`, `084` | Onboarding and external GL | Onboarding workspaces; external general-ledger posting evidence; security-revision workflow scope |
+
+### Database-enforced journal integrity
+
+Application validation is not the only guard on posted journals. From `V_ledger_030` and
+`V_ledger_031` on, PostgreSQL itself refuses:
+
+- `UPDATE`, `DELETE` and `TRUNCATE` on `journal_entries` and `journal_legs` (`trg_*_immutable`,
+  `trg_*_truncate_guard`). The legs' foreign key no longer cascades an entry delete. Corrections
+  are reversal and rebook entries, never edits.
+- An entry whose legs do not balance. A deferred constraint trigger
+  (`ctrg_journal_legs_entry_balanced`) compares total debits with total credits at commit and
+  raises SQLSTATE `23514`.
+- An entry committed without legs, and any leg inserted into an entry that is already posted. A
+  same-transaction open marker admits the initial leg set; at commit
+  `ctrg_journal_entry_complete` validates the entry and writes an append-only row to
+  `journal_entry_integrity_seals`. Later leg inserts against a sealed entry fail.
+
+One governed mutation remains: the currency backfill may fill currency columns on a leg whose
+currency is null, leaving every other column unchanged, and only inside a transaction that sets
+the transaction-scoped `meridian.ledger_currency_repair` setting. `V_ledger_083` extends truncate
+guards to the external-GL evidence tables.
+
+**Upgrade consequence.** `V_ledger_030` does not re-check existing rows. `V_ledger_031` does: it
+locks `journal_entries` and `journal_legs` against writes (reads continue), refuses to continue if
+any retained entry has fewer than two legs or does not balance (`cannot seal retained journal`,
+SQLSTATE `23514`), and otherwise seals every existing entry. A database that fails this step needs
+its offending entries investigated and corrected by reversal before the host can start; the
+migration does not repair them.
 
 `journal_entries` and `journal_legs` both carry `aggregate_id`, `period_id`, `command_id`,
 `correlation_id`, `accounting_basis`, `accounting_policy_id`, `accounting_policy_version`,
@@ -88,6 +144,116 @@ The write path rejects unbalanced journal entries before opening a connection. P
 bounded single-row reads and updates; the store does not buffer beyond the requested result set for
 period or aggregate journal reads.
 
+## Recovery, reconciliation, and journal access
+
+PostgreSQL remains the authoritative posted journal. Paper fill handoffs and financing assessments
+use durable source outboxes with the existing WAL and atomic snapshots; they are independently
+replayable source evidence, not additional accounting books. Financing assessments have their own
+source identity, exact book/period scope and changed-content refusal. Session recovery confirms
+pending assessments before exposing rebuilt cash and journals. An unresolved assessment blocks
+further fills, settlements and close. Account-level charges have no inferred strategy allocation.
+
+### File-backed trade-fill journal (no Postgres)
+
+Set `Execution:TradeFillLedgerPosting:Store` to `File` to post paper fills without Postgres.
+`Postgres`, the default, keeps the behavior described above. File mode needs `Enabled`,
+`AggregateId`, `PeriodId`, `LedgerBookId` and an `ExpectedPeriodVersion`; use `0` when there is no
+Postgres period. Fills still flow through `LedgerPostingConsumer`, the WAL handoff store and the
+same `DurableLedgerPostingTarget` → `GovernedTradeFillLedgerPostingTarget` chain, so
+posting-identity collisions, equivalent retries and replay comparison behave as they do on
+Postgres. `FileTradeFillLedgerJournalStore` keeps each posting scope under
+`{DataRoot}/execution/trade-fill-ledger/file-ledger/{sha256(scope)}/` in two parts:
+
+- `journal/` is a hash-chained `FileLedgerJournalLog` of the journal entries.
+- `envelopes/` is an fsynced WAL holding each entry's aggregate, period, command, policy, rule and
+  source identities. Each envelope is bound to its entry by the SHA-256 of the entry's journal
+  JSON. The envelope is written first, so a crash between the two writes leaves only an orphan
+  envelope. The orphan is superseded when the fill is replayed.
+
+Before the host starts, `FileTradeFillLedger.VerifyBeforeHostStartupAsync` rebuilds and verifies
+the journal and its envelopes. A broken chain or a missing or mismatched envelope stops startup.
+File mode has these limits:
+
+- It supports only the journal-only protocol (v1). `CanonicalAccounting` is refused at
+  configuration time.
+- It posts to an unbound ledger: journals must balance and have unique IDs, but no per-line currency
+  detail is required. This matches what the Postgres store accepts for v1.
+- Paper financing accruals are not posted, because they validate against Postgres periods and books.
+- Each posting scope is bound to the backend that first acknowledged its fills. The binding is
+  recorded in `ledger-backend.json` in the scope's handoff directory. Handoff data written before
+  this binding existed is treated as Postgres. Switching `Store` for an existing book, period and
+  aggregate is refused at startup, because fills already acknowledged by the other backend would be
+  missing from the new journal. Use a new scope, or migrate the journals explicitly.
+- Paper sessions still record the posting scope without a financing service, so after a book or
+  period rollover, sessions from the prior scope stay read-only.
+- The store is not registered as the host `ILedgerJournalStore`. Book, period, tax-lot and scoped
+  query features stay Postgres-only, and so do the run-ledger read APIs below.
+
+`POST /api/portfolio/import-runs` retains an immutable broker snapshot before subscription effects
+and optionally prepares one opening-balance draft. Reusing the run ID resumes its checkpoints;
+different content under that ID is refused. Opening balances require complete cash, quantity,
+currency and cost evidence. The supported opening slice is unit-priced equities in one currency;
+derivative multipliers and missing tax-lot history are not inferred. Review, approval and posting
+remain ordinary journal-workbench actions. The atomic posting boundary rechecks the opening
+cutoff and rejects overlapping originating activity. The cutoff is a calendar date: same-day
+post-snapshot trading requires a future timestamp-cutover treatment.
+
+`Ledger:DailyReconciliation` configures `UtcHour`, `RetryMinutes` and explicit `Targets` containing
+tenant, company, fund and account identities. With no targets the worker is idle. Each daily run
+reauthorizes retained ownership, uses a stable operation ID across restart, and compares through
+the existing persistent break queue. It never resolves or signs off a break. Posted cash and
+canonical lot quantities/costs are separate comparison evidence; missing or unsupported lot
+history blocks a claim of reconciliation rather than becoming a zero position.
+
+Run journal queries are available under `/api/workstation/runs/{runId}/ledger`: `entries`,
+`accounts`, `trial-balance/as-of`, `running-balance` and `symbols/{symbol}`. Paper/live reads can
+rebuild from authorized posted journals carrying the exact `strategy.runId`, strategy and account
+provenance. An unspecified book selects only a unique primary book; parallel accounting bases
+are never added together. Existing WPF run-ledger views consume the shared summary.
+In-memory ledgers filter on the same tag through `LedgerQuery.RunId` (exact match on
+`LedgerQuery.StrategyRunIdTag`); the run stays a tag, not a metadata field, so retained journals
+compare unchanged on replay.
+
+`POST /api/workstation/runs/{runId}/ledger/export` and
+`POST /api/ledger/periods/{periodId}/journal-export` produce CSV or Parquet journal lines.
+Requests select the format and may supply a complete account-name mapping. Missing mappings
+refuse export. Original accounts, IDs, metadata, dimensions and currency envelopes remain in the
+output; external mapping does not modify the source journal. Monetary columns use invariant
+decimal text in both formats to preserve precision. JSON audit envelopes use generated contexts.
+The MCP ledger tools use these authenticated, scoped read APIs.
+
+The read-only completeness control at
+`GET /api/ledger/books/{ledgerBookId}/periods/{periodId}/completeness` compares independent,
+explicitly selected source populations with their required journal purposes. A fill can require
+both a trade and a commission receipt. Missing, duplicate, unlinked and wrong-scope journals are
+reported separately. Unsupported source versions or absent ownership bindings leave coverage
+incomplete; an empty journal never proves an empty source population.
+
+## Close snapshots and subsequent corrections
+
+Migration `V_ledger_068__period_close_snapshots.sql` adds immutable close snapshots. Hard close
+captures the ordered posted journal population and content hash in the same transaction as the
+period transition. History fences, the accounting audit chain and temporary-account balance
+checks remain in force. Retrieval verifies the stored hash and declared scope; reopened periods
+retain their earlier close versions. `GET /api/ledger/periods/{periodId}/close-snapshot` exposes
+the authorized snapshot without changing period state.
+
+`POST /api/ledger/period-adjustments/prepare` prepares a source-linked inverse in an explicitly
+selected current open period, preserving the closed source journal. Native-currency period-end
+marks can opt into next-period reversal preparation; the default carrying-value-delta policy
+remains available. `/api/ledger/period-adjustments/schedule-mark-reversal` retains the exact
+source/target policy before its due date and uses the existing automated-journal scheduler to
+prepare the draft. A prepared or scheduled draft grants no approval or posting authority.
+Foreign-currency correction preparation and automatic rerouting of an unposted late fill are
+outside this treatment and fail closed; they must not silently lose FX or source evidence.
+
+Declared journal lines must share one functional currency and match the retained book currency.
+A fully declared single-transaction-currency journal must also balance its original amounts.
+Legitimate FX exchange journals retain their differing original currencies and recorded rates;
+unlike nominal amounts never satisfy the functional balance check. Legacy currency-blind history
+retains its explicit compatibility path and governed backfill workflow. Lending now supplies
+explicit currency envelopes through the shared journal boundary.
+
 Basis-aware postings are still policy-engine evidence, not certified GAAP, tax, cash, or statutory
 reporting. Operator-facing reports should describe balances as "basis per configured policy" until
 reviewed by a qualified accountant.
@@ -106,7 +272,9 @@ Both reference providers must be PostgreSQL stores in the same database as the l
 journal effective date is required for the position check. The versions, Active/effective reference
 state, Long or Asset position and complete ledger-book context must match. Position status uses
 ordinal case-insensitive equality with `Active`, matching candidate validation; inactive and other
-statuses remain refused. The acquisition currency
+statuses remain refused. An acquisition may state a `Face` quantity basis only when the locked
+security's catalog lot unit is `FaceValue` (`LotQuantityBasisRules`); a `Units` basis is accepted
+for every class, so a face-value class posted without face-value terms is unaffected. The acquisition currency
 must match Security Master; a disposal may retain
 the existing supported transaction/functional currency distinction. These checks and locks
 remain in force until the journal, lot mutations and audit record commit together. Rejected or

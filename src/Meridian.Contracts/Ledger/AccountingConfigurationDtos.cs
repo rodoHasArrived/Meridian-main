@@ -235,7 +235,13 @@ public sealed record ChartOfAccountsNodeDto(
     string? ParentPath = null,
     string? Symbol = null,
     string? FinancialAccountId = null,
-    bool IsArchived = false);
+    bool IsArchived = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IntercompanyAccountRoleDto? IntercompanyRole = null)
+{
+    /// <summary>Stable posting code assigned to this node within its book's chart.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountCode { get; init; }
+}
 
 public sealed record JournalEntryTemplateLineDto(
     string LineId,
@@ -277,6 +283,27 @@ public sealed record LedgerDimensionSetDto(
         ExternalGlDimensions ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public Guid? PositionId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountingArrangementId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountingArrangementRevisionId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChartAccountNodeId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountBindingRevisionId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IntercompanyTransactionId { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? IntercompanyAgreementId { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? IntercompanyAgreementVersion { get; init; }
 }
 
 public sealed record OperationalFinanceScopeDto(
@@ -403,11 +430,22 @@ public sealed record AccountingRuleVersionDto(
     string CreatedBy,
     string ChangeSummary,
     RulePromotionApprovalDto? PromotionApproval = null,
-    IReadOnlyList<string>? EvidenceLinks = null)
+    IReadOnlyList<string>? EvidenceLinks = null,
+    /// <summary>
+    /// Every operator the server recorded saving this version, besides <see cref="CreatedBy"/>.
+    /// Server-owned: a client cannot set it. None of them may approve the version's promotion.
+    /// </summary>
+    IReadOnlyList<string>? Contributors = null)
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
+
+    public IReadOnlyList<string> Contributors { get; init; } =
+        Contributors ?? [];
 }
+
+/// <summary>Whether the calling operator may approve a rule promotion, and why not.</summary>
+public sealed record RulePromotionApproverSeparationDto(bool CanApprove, string? Reason, string Approver);
 
 public sealed record AccountingRuleDefinitionDto(
     string RuleId,
@@ -565,7 +603,14 @@ public sealed record AccountingRulesStudioRuleRowDto(
     int WarningIssueCount,
     bool CanDryRun,
     bool CanRequestPromotion,
-    bool CanActivate);
+    bool CanActivate,
+    /// <summary>Who authored the current rule version: the promotion's requester.</summary>
+    string? PromotionRequestedBy = null,
+    /// <summary>
+    /// The calling operator's approver-separation result, set per request on the workspace read
+    /// from the rule promotion approval enforces. Never persisted.
+    /// </summary>
+    RulePromotionApproverSeparationDto? PromotionApproverSeparation = null);
 
 public sealed record AccountingRulesStudioPromotionQueueItemDto(
     string RuleId,
@@ -738,7 +783,23 @@ public sealed record ManualJournalEntryLineDto(
     // financial-account-scoped revenue/expense accounts) carry these so posting lands on the
     // scoped account and actually zeroes the scoped balance instead of an unscoped aggregate.
     string? LedgerAccountSymbol = null,
-    string? LedgerAccountFinancialAccountId = null);
+    string? LedgerAccountFinancialAccountId = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ManualJournalLineCurrencyDto? TransactionCurrency { get; init; }
+
+    /// <summary>
+    /// Security Master key of a per-security ledger account (Security Master review F2). When set,
+    /// it is the account identity and <see cref="LedgerAccountSymbol"/> is the display ticker.
+    /// Omitted when null so existing drafts and their digests are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? LedgerAccountSecurityId { get; init; }
+}
+
+public sealed record ManualJournalLineCurrencyDto(string Currency,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal Amount,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal FxRateToFunctional);
 
 public sealed record ManualJournalEntryEvidenceAttachmentDto(
     string AttachmentId,
@@ -815,6 +876,48 @@ public sealed record ManualJournalEntryDraftDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConsolidationEvidenceDigest = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RequiresConsolidationEvidence = false)
 {
+    /// <summary>Immutable source and target for an independently approved current-period correction.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PriorPeriodAdjustmentSourceDto? PriorPeriodAdjustmentSource { get; init; }
+
+    /// <summary>Server-retained approved commitment/call binding; clients cannot replace it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PrivateCapitalAuthorityJson { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? IntercompanyProposalId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IntercompanyProposalSourceDigest { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConsolidationFxAmountDto? IntercompanyFx { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? IntercompanyRefreshRequestId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IntercompanyRefreshRequestDigest { get; init; }
+
+    /// <summary>Server-retained loan-interest computation; see <see cref="IntercompanyAccrualEvidenceGuard"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IntercompanyAccrualEvidenceJson { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IntercompanyAccrualEvidenceDigest { get; init; }
+
+    /// <summary>Server-retained distribution terms and tiers used to recover an interrupted declaration.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DistributionDeclarationJson { get; init; }
+
+    /// <summary>
+    /// Reconciliation break this adjusting entry was prepared to correct. Server-retained: set only
+    /// by governed preparation from the break queue, so the journal-to-break link cannot be forged
+    /// or cleared by a client resave.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReconciliationBreakId { get; init; }
+
     public IReadOnlyList<JournalEntryLifecycleTransitionDto> LifecycleTransitions { get; init; } =
         LifecycleTransitions ?? [];
 
@@ -830,6 +933,20 @@ public sealed record ManualJournalEntryDraftDto(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PostedPostingRuleJournalCandidateResultDto? AssetAccountingPostingResult { get; init; }
+
+    /// <summary>Retained non-real origin of a draft; absent on legacy operator journals.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DataProvenanceToken { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ThreeWayFeeCorrectionEvidenceDto? ThreeWayFeeCorrection { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsAdjustingEntry { get; init; }
+
+    /// <summary>Server-selected currency materialization; zero preserves retained legacy draft replay.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int CurrencyEvidenceVersion { get; init; }
 }
 
 public sealed record RuleDryRunRequestDto(
@@ -907,6 +1024,8 @@ public sealed record PostingRuleJournalCandidateRequestDto(
     string? TenantId = null,
     string? CompanyId = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Accounting.Lots.BondCouponRecognitionInstructionDto? BondCouponRecognition { get; init; }
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
 
@@ -943,6 +1062,23 @@ public sealed record PostingRuleJournalCandidateIssueDto(
     string? TargetId = null,
     string? SuggestedAction = null);
 
+/// <summary>A chart selection and the resulting ledger account on one ordered, measured journal line.</summary>
+public sealed record PostingLineAccountBindingDto(
+    string LineId,
+    string AccountPath,
+    string ChartAccountNodeId,
+    string AccountName,
+    string AccountType,
+    string? Symbol,
+    string? FinancialAccountId,
+    Guid? SecurityId,
+    string? ConfiguredSymbol,
+    string? ConfiguredFinancialAccountId,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Debit,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Credit,
+    string Currency,
+    LedgerDimensionSetDto? Dimensions);
+
 public sealed record PostingRuleJournalCandidateResultDto(
     RuleDryRunResultDto DryRunResult,
     string? SelectedRuleId,
@@ -969,6 +1105,10 @@ public sealed record PostingRuleJournalCandidateResultDto(
     public IReadOnlyList<PostingRuleJournalCandidateIssueDto> Issues { get; init; } =
         Issues ?? [];
 
+    /// <summary>Bindings from the actual proposed write. Absent on legacy and blocked candidates.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PostingLineAccountBindingDto>? ResolvedAccounts { get; init; }
+
     public AccountingBookContextDto? BookContext { get; init; }
 
     public Guid? BookPositionId { get; init; }
@@ -993,6 +1133,10 @@ public sealed record PostPostingRuleJournalCandidateRequestDto(
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
+
+    /// <summary>Ordered bindings accepted from a generic posting preview. Asset spines retain their own reviewed result.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PostingLineAccountBindingDto>? ExpectedResolvedAccounts { get; init; }
 
     /// <summary>
     /// Verified retained approval evidence. Navigation links cannot substitute for this envelope.

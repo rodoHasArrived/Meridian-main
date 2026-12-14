@@ -55,12 +55,34 @@ UI_PLATFORM_POLICY_MARKERS = (
 ACTIVE_OPERATOR_SURFACE_EXTRA_FILES = (
     ".codex/environments/README.md",
 )
+# Skill reference files are loaded on demand by agents but are not inventory items, so they are
+# scanned separately. A stale deferral claim survived in a code-review reference for months.
+SKILL_REFERENCE_GLOBS = (
+    ".claude/skills/*/references/**/*.md",
+    ".agents/skills/*/references/**/*.md",
+    ".codex/skills/*/references/**/*.md",
+)
 # As of the v0.25 design-charter reactivation, the WPF desktop workstation is an active co-equal
 # operator UI lane alongside the browser workstation. The now-stale wording is the earlier deferral
 # framing; these patterns flag AI-policy files that still describe WPF product/UI work as deferred.
 STALE_OPERATOR_SURFACE_LANGUAGE = (
     re.compile(r"\bWPF\b[^.\n]{0,80}\b(?:is\s+)?deferred\b", re.IGNORECASE),
     re.compile(r"\bdeferred\b[^.\n]{0,40}\bWPF\b", re.IGNORECASE),
+)
+# Agent guidance cited ADR-008, ADR-009, ADR-011 and ADR-012 for years although no such record
+# exists, and gave ADR-017 and ADR-021 invented meanings. A cited number must resolve to a record.
+ADR_REFERENCE = re.compile(r"\bADR-(\d{3})\b")
+ADR_RECORD_DIRS = ("docs/adr", "docs/adr/historical")
+ADR_REFERENCE_GLOBS = (
+    ".claude/skills/*/SKILL.md",
+    ".claude/skills/_shared/*.md",
+    ".claude/agents/*.md",
+    ".codex/skills/*/SKILL.md",
+    ".github/agents/*.md",
+    ".github/copilot-instructions.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    *SKILL_REFERENCE_GLOBS,
 )
 CURRENT_REPOSITORY_URL = "https://github.com/rodoHasArrived/Meridian-main"
 LEGACY_CANONICAL_LINK_PREFIXES = (
@@ -79,7 +101,6 @@ AI_WORKFLOW_REFERENCE_FILES = (
     PROMPTS_README,
     GITHUB_PROMPTS_README,
     COPILOT_GUIDE,
-    "docs/ai/copilot/ai-sync-workflow.md",
     "docs/prompts/automation-prompts.md",
 )
 WORKFLOW_REFERENCE_PATTERN = re.compile(
@@ -134,9 +155,9 @@ SYSTEM_CHECKS = (
     ),
     (
         "claude",
-        (".claude/settings.json", ".claude/agents", ".claude/skills", ".claude/plugins"),
+        (".claude/settings.json", ".claude/agents", ".claude/skills"),
         AI_CONTRACT,
-        ("Claude / Claude Code", ".claude/agents", ".claude/skills", ".claude/plugins/"),
+        ("Claude / Claude Code", ".claude/agents", ".claude/skills"),
     ),
     (
         "github-copilot",
@@ -424,46 +445,6 @@ def collect_inventory(root: Path) -> list[InventoryItem]:
                 )
             )
 
-    for path in sorted_files(root, ".claude/plugins/*/.github/plugin/plugin.json"):
-        plugin_name = path.parents[2].name
-        items.append(
-            InventoryItem(
-                surface="claude",
-                kind="plugin-manifest",
-                name=plugin_name,
-                path=repo_relative(root, path),
-                expected_docs=(AI_CONTRACT, SKILLS_README),
-                alternate_markers=(f".claude/plugins/{plugin_name}/",),
-            )
-        )
-
-    for path in sorted_files(root, ".claude/plugins/*/agents/*.md"):
-        plugin_name = path.parents[1].name
-        items.append(
-            InventoryItem(
-                surface="claude",
-                kind="plugin-agent",
-                name=f"{plugin_name}/{path.name}",
-                path=repo_relative(root, path),
-                expected_docs=(AGENTS_README,),
-                alternate_markers=(f".claude/plugins/{plugin_name}/",),
-            )
-        )
-
-    for path in sorted_files(root, ".claude/plugins/*/skills/*/SKILL.md"):
-        plugin_name = path.parents[2].name
-        skill_name = path.parent.name
-        items.append(
-            InventoryItem(
-                surface="claude",
-                kind="plugin-skill",
-                name=f"{plugin_name}/{skill_name}",
-                path=repo_relative(root, path),
-                expected_docs=(SKILLS_README,),
-                alternate_markers=(f".claude/plugins/{plugin_name}/",),
-            )
-        )
-
     for path in sorted_files(root, ".claude/skills/*/SKILL.md"):
         name = path.parent.name
         items.append(
@@ -674,9 +655,12 @@ def check_catalog_drift(root: Path, inventory: Sequence[InventoryItem]) -> list[
     findings.extend(check_legacy_canonical_links(root, inventory))
     findings.extend(check_compact_assistant_guides(root))
     findings.extend(check_shared_project_context(root))
+    findings.extend(check_skill_mirror(root))
     findings.extend(check_ui_platform_policy(root))
     findings.extend(check_stale_operator_surface_language(root, inventory))
+    findings.extend(check_adr_references(root))
     findings.extend(check_missing_workflow_references(root))
+    findings.extend(check_known_error_statuses(root))
 
     return sorted(findings, key=lambda finding: (finding.severity, finding.expected_doc, finding.path))
 
@@ -725,6 +709,8 @@ def check_stale_operator_surface_language(root: Path, inventory: Sequence[Invent
     }
     scanned_paths.update(UI_PLATFORM_POLICY_FILES)
     scanned_paths.update(ACTIVE_OPERATOR_SURFACE_EXTRA_FILES)
+    for pattern in SKILL_REFERENCE_GLOBS:
+        scanned_paths.update(path.relative_to(root).as_posix() for path in root.glob(pattern))
 
     for rel_path in sorted(scanned_paths):
         path = root / rel_path
@@ -753,6 +739,48 @@ def check_stale_operator_surface_language(root: Path, inventory: Sequence[Invent
                     f"{rel_path} still uses stale operator-surface wording ({matched_phrase}); "
                     "per the v0.25 reactivation, describe both the browser workstation and the WPF "
                     "desktop workstation as active co-equal UI lanes over shared contracts."
+                ),
+            )
+        )
+
+    return findings
+
+
+def check_adr_references(root: Path) -> list[Finding]:
+    """Report agent guidance that cites an ADR number with no record under docs/adr."""
+    recorded = {
+        path.name[:3]
+        for adr_dir in ADR_RECORD_DIRS
+        for path in (root / adr_dir).glob("[0-9][0-9][0-9]-*.md")
+    }
+    if not recorded:
+        return []
+
+    scanned_paths: set[str] = set()
+    for pattern in ADR_REFERENCE_GLOBS:
+        scanned_paths.update(path.relative_to(root).as_posix() for path in root.glob(pattern))
+
+    findings: list[Finding] = []
+    for rel_path in sorted(scanned_paths):
+        path = root / rel_path
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        missing = sorted({number for number in ADR_REFERENCE.findall(text) if number not in recorded})
+        if not missing:
+            continue
+        cited = ", ".join(f"ADR-{number}" for number in missing)
+        findings.append(
+            Finding(
+                severity="drift",
+                surface="shared-ai-docs",
+                kind="unknown-adr-reference",
+                name=Path(rel_path).name,
+                path=rel_path,
+                expected_doc="docs/adr/README.md",
+                message=(
+                    f"{rel_path} cites {cited}, but no such record exists under docs/adr or "
+                    "docs/adr/historical; cite a recorded ADR or describe the convention without a number."
                 ),
             )
         )
@@ -828,6 +856,55 @@ def check_legacy_canonical_links(root: Path, inventory: Sequence[InventoryItem])
     return findings
 
 
+KNOWN_ERRORS_DOC = "docs/ai/ai-known-errors.md"
+KNOWN_ERROR_STATUSES = ("open", "mitigated", "fixed", "closed")
+_KNOWN_ERROR_STATUS_LINE = re.compile(r"^- \*\*Status\*\*:\s*(.*)$")
+
+
+def check_known_error_statuses(root: Path) -> list[Finding]:
+    """Require each `### AI-` entry to carry exactly one Status line with an allowed value.
+
+    Entries are delimited the same way `load_known_errors` in build/scripts/ai-repo-updater.py
+    reads them, so the entry template above the first `### AI-` heading is not checked.
+    """
+    path = root / KNOWN_ERRORS_DOC
+    if not path.is_file():
+        return []
+
+    entries: list[tuple[str, list[str]]] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("### AI-"):
+            entries.append((line.lstrip("# ").strip(), []))
+            continue
+        match = _KNOWN_ERROR_STATUS_LINE.match(line)
+        if match and entries:
+            entries[-1][1].append(match.group(1).strip())
+
+    allowed = ", ".join(KNOWN_ERROR_STATUSES)
+    findings: list[Finding] = []
+    for entry_id, statuses in entries:
+        if len(statuses) == 1 and statuses[0] in KNOWN_ERROR_STATUSES:
+            continue
+        if not statuses:
+            problem = "has no Status line"
+        elif len(statuses) > 1:
+            problem = f"has {len(statuses)} Status lines"
+        else:
+            problem = f"has Status '{statuses[0]}'"
+        findings.append(
+            Finding(
+                severity="drift",
+                surface="known-errors",
+                kind="known-error-status",
+                name=entry_id,
+                path=KNOWN_ERRORS_DOC,
+                expected_doc=KNOWN_ERRORS_DOC,
+                message=f"{entry_id} {problem}; use exactly one of: {allowed}.",
+            )
+        )
+    return findings
+
+
 def check_compact_assistant_guides(root: Path) -> list[Finding]:
     findings: list[Finding] = []
     for rel_path in ROOT_ASSISTANT_GUIDES:
@@ -870,6 +947,29 @@ _GUIDANCE = importlib.util.module_from_spec(_GUIDANCE_SPEC)
 _GUIDANCE_SPEC.loader.exec_module(_GUIDANCE)
 SHARED_CONTEXT_CANONICAL = _GUIDANCE.CANONICAL
 SHARED_CONTEXT_MIRRORS = _GUIDANCE.MIRRORS
+
+
+def check_skill_mirror(root: Path) -> list[Finding]:
+    """Report .agents/skills files that no longer mirror the canonical .claude/skills packages."""
+    try:
+        drift = _GUIDANCE.skill_mirror_drift(root)
+    except (OSError, ValueError) as exc:
+        drift = [f"{_GUIDANCE.SKILL_MIRROR} ({exc})"]
+    return [
+        Finding(
+            severity="drift",
+            surface="agent-skills-compatible-hosts",
+            kind="skill-mirror",
+            name=Path(rel_path).name,
+            path=rel_path,
+            expected_doc=_GUIDANCE.SKILL_SOURCE,
+            message=(
+                f"{rel_path} differs from the canonical {_GUIDANCE.SKILL_SOURCE} package; edit the "
+                "canonical skill, then run python build/scripts/ai/generate-guidance.py --write."
+            ),
+        )
+        for rel_path in drift
+    ]
 
 
 def check_shared_project_context(root: Path) -> list[Finding]:

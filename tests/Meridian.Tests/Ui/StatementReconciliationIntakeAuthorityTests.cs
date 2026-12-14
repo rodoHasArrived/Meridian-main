@@ -8,13 +8,13 @@ using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.PortfolioRecords.Accounts;
-using Meridian.Infrastructure.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -122,30 +122,18 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
         execution.Workflow.EvidenceReferences.Should().Contain(
             $"operations-workflow:{operations.WorkflowId:D}");
 
-        harness.Accounts.Verify(
-            service => service.GetAccountAsync(FundAccountId, It.IsAny<CancellationToken>()),
-            Times.Exactly(2),
-            "account ownership is resolved before retention and revalidated before publication");
-        harness.Tenancy.Verify(
-            registry => registry.ResolveAsync(
+        _ = harness.Accounts.Received(2).GetAccountAsync(FundAccountId, Arg.Any<CancellationToken>());
+        _ = harness.Tenancy.Received(2).ResolveAsync(
                 FundProfileId.ToString("D"),
-                It.IsAny<CancellationToken>()),
-            Times.Exactly(2),
-            "tenant/company ownership is resolved before retention and revalidated before publication");
-        harness.LedgerBooks.Verify(
-            service => service.ListBooksAsync(
-                It.Is<LedgerBookQuery>(query =>
+                Arg.Any<CancellationToken>());
+        _ = harness.LedgerBooks.Received(2).ListBooksAsync(
+                Arg.Is<LedgerBookQuery>(query =>
                     query.FundProfileId == FundProfileId.ToString("D")
                     && query.AccountingBasis == AccountingBasisKindDto.Primary),
-                It.IsAny<CancellationToken>()),
-            Times.Exactly(2),
-            "the primary ledger book is resolved before retention and revalidated before publication");
-        harness.LedgerBooks.Verify(
-            service => service.ListPeriodsAsync(
-                It.Is<LedgerPeriodQuery>(query => query.LedgerBookId == LedgerBookId),
-                It.IsAny<CancellationToken>()),
-            Times.Exactly(2),
-            "the exact accounting period is resolved before retention and revalidated before publication");
+                Arg.Any<CancellationToken>());
+        _ = harness.LedgerBooks.Received(2).ListPeriodsAsync(
+                Arg.Is<LedgerPeriodQuery>(query => query.LedgerBookId == LedgerBookId),
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -406,6 +394,78 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
         (await expected.GetByIdAsync(reclassified.BreakId))!.Lineage!.LineageId.Should().Be(published.Lineage!.LineageId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Published_group_requires_a_confirmed_assignment_before_clearing_prior_subjects(bool ambiguous)
+    {
+        var firstRow = new CanonicalStatementRow(StatementRunId, 1, ExternalAccountId, ambiguous ? "CUSIP1" : "UNMATCHED", 1m, 0m, 2m,
+            "trade", PeriodEnd, "source-row-1")
+        { ExternalTransactionId = "first", Currency = "USD" };
+        var secondRow = firstRow with { SourceRowNumber = 2, Symbol = "CUSIP1", ExternalTransactionId = "second" };
+        var harness = CreateHarness([Book(LedgerBookId)],
+            [Period(AccountingPeriodId, LedgerBookId, LedgerPeriodStatusDto.Open)], canonicalRow: firstRow, extraRow: secondRow,
+            configureArtifact: (canonical, artifact) =>
+            {
+                var book = new InternalLedgerTransaction("ledger", null, ExternalAccountId, "CUSIP1", "USD",
+                    PeriodEnd, PeriodEnd, "trade", 1m, 2m, "journal:ledger");
+                InternalLedgerTransaction[] ledger = ambiguous ? [book] :
+                    [book with { Quantity = 0.4m, NetAmount = 0.8m },
+                     book with { TransactionId = "ledger-two", EvidenceReference = "journal:two", Quantity = 0.6m, NetAmount = 1.2m }];
+                var result = StatementRunMatcher.Match(canonical.Import, canonical.Rows, new([], [], ledger),
+                    StatementToleranceProfile.Default, IdentityReconciliationFxRateProvider.Instance, "USD", ObservedAt);
+                var retainedBreak = result.Breaks.Should().ContainSingle().Subject;
+                retainedBreak.MatchEvidence.SourceAllocations.Should().HaveCount(ambiguous ? 2 : 1);
+                return artifact with
+                {
+                    SourceComparisonPopulationKinds = ["transaction"],
+                    Breaks = [artifact.Breaks[0] with { BreakCode = retainedBreak.Record.BreakCode }],
+                    MatchCount = result.MatchCount,
+                    MatchGroups = result.MatchGroups,
+                    MatchGroupAllocations = result.GroupAllocations,
+                    CaseMatchEvidence = new Dictionary<string, RetainedStatementMatchEvidence> { [SourceBreakId] = retainedBreak.MatchEvidence },
+                    ExecutedTolerancePolicy = new(StatementToleranceProfile.DefaultProfileId, 1, PeriodEnd, artifact.SourceComparisonPolicyFingerprint!)
+                };
+            });
+        var access = new ReconciliationBreakQueueScope(TenantId, CompanyId);
+        var accounting = harness.Canonical.Import.AccountingScope!;
+        var priorBreaks = new List<ReconciliationBreakObservation>();
+        foreach (var row in new[] { firstRow, secondRow })
+        {
+            var item = ReconciliationBreakQueueProjection.ProjectStatement(StatementBreak() with
+            {
+                BreakId = $"previous-{row.SourceRowNumber}",
+                StatementReference = $"previous:{row.SourceRowNumber}",
+                InternalReference = "previous"
+            }, accounting, FundAccountId.ToString("D"), access);
+            await harness.Queue.CreateIfMissingAsync(access, item);
+            priorBreaks.Add(new(item.BreakId, StatementReconciliationIntakeAuthority.SourceSubject(row)!));
+        }
+        var comparisonSource = StatementReconciliationIntakeAuthority.ComparisonSourceIdentity(harness.Canonical.Import, harness.Artifact, SourceInstitution);
+        await harness.Queue.ObserveCompletedRunAsync(new("previous", new(TenantId, CompanyId, FundProfileId.ToString("D"),
+            FundAccountId.ToString("D"), LedgerBookId, AccountingPeriodId.ToString("D"), comparisonSource, ExternalAccountId)
+        { LineageSourceIdentity = SourceInstitution }, ObservedAt.AddMinutes(-1), true, true, priorBreaks));
+
+        var published = await harness.Workflow.StartAsync(Command());
+        published.Workflow.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.AwaitingReconciliation);
+        var current = (await harness.Queue.GetAllAsync()).Should().ContainSingle(item => item.SourceImportId == StatementRunId).Subject;
+        current.StatementEvidence!.Match.SourceAllocations.Should().HaveCount(ambiguous ? 2 : 1);
+        var secondPrior = (await harness.Queue.GetByIdAsync(priorBreaks[1].BreakId))!;
+        if (ambiguous)
+        {
+            current.Lineage.Should().BeNull();
+            secondPrior.Lineage!.ClearedAt.Should().BeNull();
+            secondPrior.Lineage.LastObservedRunId.Should().Be("previous");
+        }
+        else
+        {
+            current.Lineage!.LastObservedRunId.Should().Be(StatementRunId);
+            secondPrior.Lineage!.Regrouping!.Kind.Should().Be(ReconciliationSourceRegroupingKind.Split);
+            secondPrior.Lineage.Regrouping.Group.Evidence.Match.LedgerAllocations.Should().HaveCount(2);
+            secondPrior.Status.Should().Be(ReconciliationBreakQueueStatus.Open);
+        }
+    }
+
     [Fact]
     public async Task Corrupt_completed_artifact_cannot_establish_source_lineage()
     {
@@ -425,52 +485,50 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
         StatementRunRecoveryStatus recoveryStatus = StatementRunRecoveryStatus.Completed,
         bool corruptCompletion = false,
         Func<StatementRunRecoveryStatus>? currentRecoveryStatus = null,
-        CanonicalStatementRow? canonicalRow = null)
+        CanonicalStatementRow? canonicalRow = null,
+        CanonicalStatementRow? extraRow = null,
+        Func<BrokerStatementImportResult, StatementRunMatchArtifact, StatementRunMatchArtifact>? configureArtifact = null)
     {
         var dataRoot = Path.Combine(_root, Guid.NewGuid().ToString("N"));
-        var accounts = new Mock<IAccountQueryService>(MockBehavior.Strict);
-        accounts
-            .Setup(service => service.GetAccountAsync(
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(
                 FundAccountId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Account());
-        var tenancy = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        tenancy
-            .Setup(registry => registry.ResolveAsync(
+                Arg.Any<CancellationToken>())
+            .Returns(Account());
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(
                 FundProfileId.ToString("D"),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership(
+                Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(
                 FundProfileId.ToString("D"),
                 TenantId,
                 CompanyId));
-        var ledgerBooks = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        ledgerBooks
-            .Setup(service => service.ListBooksAsync(
-                It.IsAny<LedgerBookQuery>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(books);
-        ledgerBooks
-            .Setup(service => service.ListPeriodsAsync(
-                It.IsAny<LedgerPeriodQuery>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(periods);
+        var ledgerBooks = Substitute.For<ILedgerBookService>();
+        ledgerBooks.ListBooksAsync(
+                Arg.Any<LedgerBookQuery>(),
+                Arg.Any<CancellationToken>())
+            .Returns(books);
+        ledgerBooks.ListPeriodsAsync(
+                Arg.Any<LedgerPeriodQuery>(),
+                Arg.Any<CancellationToken>())
+            .Returns(periods);
 
         var importResult = ImportResult();
         var statementRun = StatementRun();
-        var statementRuns = new Mock<IStatementRunWorkflowService>(MockBehavior.Strict);
-        statementRuns
-            .Setup(service => service.GetAsync(
+        if (extraRow is not null)
+            statementRun = statementRun with { Import = statementRun.Import with { NormalizedRowCount = 2, RawRowCount = 2 } };
+        var statementRuns = Substitute.For<IStatementRunWorkflowService>();
+        statementRuns.GetAsync(
                 StatementRunId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(statementRun);
-        var reconciliation = new Mock<IReconciliationApiService>(MockBehavior.Strict);
-        reconciliation
-            .Setup(service => service.ListOpenStatementBreaksAsync(
-                It.Is<ReconciliationBreakQueueScope>(scope =>
+                Arg.Any<CancellationToken>())
+            .Returns(_ => statementRun);
+        var reconciliation = Substitute.For<IReconciliationApiService>();
+        reconciliation.ListOpenStatementBreaksAsync(
+                Arg.Is<ReconciliationBreakQueueScope>(scope =>
                     scope.TenantId == TenantId
                     && scope.CompanyId == CompanyId),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync([statementBreak ?? StatementBreak()]);
+                Arg.Any<CancellationToken>())
+            .Returns([statementBreak ?? StatementBreak()]);
 
         var derivation = new OperationsStatusDerivationService();
         var operations = new OperationsContinuityWorkflowService(
@@ -480,11 +538,13 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
         var queue = new FileReconciliationBreakQueueRepository(
             Path.Combine(dataRoot, "reconciliation-casework"),
             NullLogger<FileReconciliationBreakQueueRepository>.Instance);
-        var canonicalResult = new BrokerStatementImportResult(statementRun.Import with { ExecutedMappingFingerprint = new string('b', 64) },
-            [canonicalRow ?? new CanonicalStatementRow(StatementRunId, 1, ExternalAccountId, "", 0m, 0m, 125000m,
-                "cash", PeriodEnd, "retained-source-row")]);
-        var canonical = new Mock<ICanonicalStatementStore>(MockBehavior.Strict);
-        canonical.Setup(store => store.GetImportAsync(StatementRunId, It.IsAny<CancellationToken>())).ReturnsAsync(canonicalResult);
+        var rows = new List<CanonicalStatementRow> { canonicalRow ?? new CanonicalStatementRow(StatementRunId, 1, ExternalAccountId,
+            "", 0m, 0m, 125000m, "cash", PeriodEnd, "retained-source-row") };
+        if (extraRow is not null)
+            rows.Add(extraRow);
+        var canonicalResult = new BrokerStatementImportResult(statementRun.Import with { ExecutedMappingFingerprint = new string('b', 64) }, rows);
+        var canonical = Substitute.For<ICanonicalStatementStore>();
+        canonical.GetImportAsync(StatementRunId, Arg.Any<CancellationToken>()).Returns(canonicalResult);
         var matchResult = new StatementRunMatchArtifact(StatementRunId, StatementRunId, statementRun.Breaks, statementRun.Cases, 0)
         {
             SourceComparisonComplete = true,
@@ -492,32 +552,41 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
             SourceComparisonMappingFingerprint = canonicalResult.Import.ExecutedMappingFingerprint,
             SourceComparisonPopulationKinds = ["cash"]
         };
-        var matches = new Mock<IStatementRunMatchArtifactStore>(MockBehavior.Strict);
-        matches.Setup(store => store.GetAsync(StatementRunId, It.IsAny<CancellationToken>())).ReturnsAsync(matchResult);
-        var recovery = new Mock<IStatementRunRecoveryRepository>(MockBehavior.Strict);
-        recovery.Setup(store => store.GetAsync(StatementRunId, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
-            new StatementRunRecoveryCheckpoint(1, StatementRunId, StatementRunId, "request", "input",
+        if (configureArtifact is not null)
+        {
+            matchResult = configureArtifact(canonicalResult, matchResult);
+            statementRun = statementRun with
+            {
+                ExecutedTolerancePolicy = matchResult.ExecutedTolerancePolicy,
+                CaseMatchEvidence = matchResult.CaseMatchEvidence,
+                MatchArtifactSha256 = StatementDurabilityHashing.Hash(matchResult)
+            };
+        }
+        var matches = Substitute.For<IStatementRunMatchArtifactStore>();
+        matches.GetAsync(StatementRunId, Arg.Any<CancellationToken>()).Returns(matchResult);
+        var recovery = Substitute.For<IStatementRunRecoveryRepository>();
+        recovery.GetAsync(StatementRunId, Arg.Any<CancellationToken>()).Returns(_ => new StatementRunRecoveryCheckpoint(1, StatementRunId, StatementRunId, "request", "input",
                 StatementRunRecoveryStage.Completed, currentRecoveryStatus?.Invoke() ?? recoveryStatus,
                 new StatementRunStageArtifact(StatementDurabilityHashing.Hash(canonicalResult), canonicalResult.Rows.Count),
                 new StatementRunStageArtifact(corruptCompletion ? new string('f', 64) : StatementDurabilityHashing.Hash(matchResult),
                     matchResult.MatchCount + matchResult.Breaks.Count), null, null, matchResult.MatchCount,
                 null, null, null, ObservedAt, ObservedAt));
         var authority = new StatementReconciliationIntakeAuthority(
-            accounts.Object,
-            tenancy.Object,
-            ledgerBooks.Object,
+            accounts,
+            tenancy,
+            ledgerBooks,
             operations,
-            statementRuns.Object,
-            reconciliation.Object,
+            statementRuns,
+            reconciliation,
             queue,
-            canonical.Object,
-            matches.Object,
-            recovery.Object);
+            canonical,
+            matches,
+            recovery);
         var imports = new RecordingStatementImportService(importResult);
         var workflow = new StatementReconciliationReportWorkflowService(
             imports,
             new RetainingStatementEvidenceService(),
-            statementRuns.Object,
+            statementRuns,
             dataRoot,
             NullLogger<StatementReconciliationReportWorkflowService>.Instance,
             queue,
@@ -532,7 +601,9 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
             tenancy,
             ledgerBooks)
         {
-            Authority = authority
+            Authority = authority,
+            Canonical = canonicalResult,
+            Artifact = matchResult
         };
     }
 
@@ -714,11 +785,13 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
         RecordingStatementImportService Imports,
         FileReconciliationBreakQueueRepository Queue,
         OperationsContinuityWorkflowService Operations,
-        Mock<IAccountQueryService> Accounts,
-        Mock<IFundProfileTenancyRegistry> Tenancy,
-        Mock<ILedgerBookService> LedgerBooks)
+        IAccountQueryService Accounts,
+        IFundProfileTenancyRegistry Tenancy,
+        ILedgerBookService LedgerBooks)
     {
         public IStatementReconciliationIntakeAuthority Authority { get; init; } = null!;
+        public BrokerStatementImportResult Canonical { get; init; } = null!;
+        public StatementRunMatchArtifact Artifact { get; init; } = null!;
     }
 
     private sealed class RecordingStatementImportService(StatementImportCommitResultDto result)

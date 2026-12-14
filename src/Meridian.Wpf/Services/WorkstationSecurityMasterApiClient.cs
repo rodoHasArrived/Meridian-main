@@ -1,4 +1,5 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
@@ -9,7 +10,7 @@ namespace Meridian.Wpf.Services;
 /// <summary>
 /// Defines security trust and passport queries and governed override, conflict, and field-edit operations.
 /// </summary>
-public interface IWorkstationSecurityMasterApiClient
+public interface IWorkstationSecurityMasterApiClient : ICashDividendAttestationApiClient
 {
     // ── Operator overrides (shared-contract parity with the browser workstation) ──────────────
     Task<OperatorOverridesDto?> GetOperatorOverridesAsync(
@@ -39,6 +40,14 @@ public interface IWorkstationSecurityMasterApiClient
     Task<ApiResponse<SecurityMasterEditResultDto>> UpdateFieldAsync(
         Guid securityId, UpdateSecurityFieldRequest request, CancellationToken ct = default);
 
+    /// <summary>
+    /// Stages a governed historical identifier window as a Draft revision. The proposer is
+    /// server-derived from the session, recorded on the window, and excluded from reviewing or
+    /// approving it; the existing submit/approve/publish calls then govern the draft.
+    /// </summary>
+    Task<ApiResponse<SecurityMasterEditResultDto>> ProposeHistoricalIdentifierWindowAsync(
+        Guid securityId, ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default);
+
     Task<ApiResponse<SecurityMasterConflictResolutionDto>> ResolveConflictAsync(
         Guid securityId, ResolveSourceConflictRequest request, CancellationToken ct = default);
 
@@ -50,6 +59,14 @@ public interface IWorkstationSecurityMasterApiClient
 
     Task<ApiResponse<SecurityMasterPublishResultDto>> PublishRevisionAsync(
         Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Withdraws a Draft or Submitted revision so its staged value stops blocking the field. The
+    /// discarded revision comes back Rejected.
+    /// </summary>
+    Task<ApiResponse<SecurityMasterEditResultDto>> DiscardRevisionAsync(
+        Guid securityId, DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<SecurityMasterEditResultDto>.Fail("Discarding a revision is unavailable in this host.", 501));
 
     // ── Asset-class registry (schema-driven term editors) ─────────────────────
     /// <summary>
@@ -64,6 +81,21 @@ public interface IWorkstationSecurityMasterApiClient
 
     Task<ApiResponse<BondAnalyticsResult>> GetBondAnalyticsAsync(BondAnalyticsRequest request, CancellationToken ct = default)
         => Task.FromResult(ApiResponse<BondAnalyticsResult>.Fail("Bond analytics is unavailable in this host.", 501));
+
+    Task<ApiResponse<AssetOperationsDetailDto>> GetAssetOperationsAsync(Guid securityId, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<AssetOperationsDetailDto>.Fail("Retained book positions are unavailable in this host.", 501));
+
+    Task<ApiResponse<AssetPositionMarketValuationDto>> GetAssetMarketValuationAsync(AssetPositionMarketValuationRequest request, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<AssetPositionMarketValuationDto>.Fail("Position valuation is unavailable in this host.", 501));
+
+    Task<ApiResponse<RetainedAssetPositionValuationDto>> RetainAssetMarketValuationAsync(RetainAssetPositionValuationRequest request, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<RetainedAssetPositionValuationDto>.Fail("Valuation retention is unavailable in this host.", 501));
+
+    Task<ApiResponse<IReadOnlyList<RetainedAssetPositionValuationDto>>> ListRetainedAssetMarketValuationsAsync(AssetPositionMarketValuationRequest scope, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<IReadOnlyList<RetainedAssetPositionValuationDto>>.Fail("Valuation history is unavailable in this host.", 501));
+
+    Task<ApiResponse<RetainedAssetPositionValuationDto>> GetRetainedAssetMarketValuationAsync(AssetPositionMarketValuationRequest scope, string calculationId, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<RetainedAssetPositionValuationDto>.Fail("Retained valuation is unavailable in this host.", 501));
 
     /// <summary>Hash-bound economic preview; staging goes through the ordinary Security Master draft workflow.</summary>
     Task<ApiResponse<BondMigrationPreviewDto>> PreviewBondMigrationAsync(BondMigrationPreviewRequest request, CancellationToken ct = default)
@@ -83,7 +115,7 @@ public interface IWorkstationSecurityMasterApiClient
 /// <summary>
 /// Adapts shared security-master trust, passport, override, conflict, and field-edit APIs for desktop workflows.
 /// </summary>
-public sealed class WorkstationSecurityMasterApiClient : IWorkstationSecurityMasterApiClient
+public sealed partial class WorkstationSecurityMasterApiClient : IWorkstationSecurityMasterApiClient
 {
     private readonly ApiClientService _apiClient;
 
@@ -143,6 +175,11 @@ public sealed class WorkstationSecurityMasterApiClient : IWorkstationSecurityMas
         => _apiClient.PostWithResponseAsync<SecurityMasterEditResultDto>(
             SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchField, securityId), request, ct);
 
+    public Task<ApiResponse<SecurityMasterEditResultDto>> ProposeHistoricalIdentifierWindowAsync(
+        Guid securityId, ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default)
+        => _apiClient.PostWithResponseAsync<SecurityMasterEditResultDto>(
+            SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchHistoricalIdentifierWindow, securityId), request, ct);
+
     public Task<ApiResponse<SecurityMasterConflictResolutionDto>> ResolveConflictAsync(
         Guid securityId, ResolveSourceConflictRequest request, CancellationToken ct = default)
         => _apiClient.PostWithResponseAsync<SecurityMasterConflictResolutionDto>(
@@ -162,6 +199,11 @@ public sealed class WorkstationSecurityMasterApiClient : IWorkstationSecurityMas
         Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default)
         => _apiClient.PostWithResponseAsync<SecurityMasterPublishResultDto>(
             SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchPublish, securityId), request, ct);
+
+    public Task<ApiResponse<SecurityMasterEditResultDto>> DiscardRevisionAsync(
+        Guid securityId, DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default)
+        => _apiClient.PostWithResponseAsync<SecurityMasterEditResultDto>(
+            SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchDiscard, securityId), request, ct);
 
     public async Task<SecurityAssetClassDefinitionDto?> GetAssetClassDefinitionAsync(string assetClass, CancellationToken ct = default)
     {
@@ -190,6 +232,8 @@ public sealed class WorkstationSecurityMasterApiClient : IWorkstationSecurityMas
             query.Add("yield=" + yield.ToString(CultureInfo.InvariantCulture));
         if (request.YieldConvention is { } convention)
             query.Add("yieldConvention=" + convention);
+        if (request.CalculationVersion is { } calculationVersion)
+            query.Add("calculationVersion=" + Uri.EscapeDataString(calculationVersion));
         return _apiClient.GetWithResponseAsync<BondAnalyticsResult>(
             SecurityIdRoute(UiApiRoutes.ReferenceDataBondAnalytics, request.SecurityId) + "?" + string.Join("&", query), ct);
     }
@@ -204,7 +248,8 @@ public sealed class WorkstationSecurityMasterApiClient : IWorkstationSecurityMas
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(issuerName);
         var query = new List<string> { "issuerName=" + Uri.EscapeDataString(issuerName.Trim()), "pageSize=" + pageSize.ToString(CultureInfo.InvariantCulture) };
-        if (!string.IsNullOrWhiteSpace(cursor)) query.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (!string.IsNullOrWhiteSpace(cursor))
+            query.Add("cursor=" + Uri.EscapeDataString(cursor));
         return _apiClient.GetWithResponseAsync<BondReferencePageDto>(UiApiRoutes.ReferenceDataBondIssuerLadderPage + "?" + string.Join("&", query), ct);
     }
 
@@ -216,7 +261,8 @@ public sealed class WorkstationSecurityMasterApiClient : IWorkstationSecurityMas
             "to=" + to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             "pageSize=" + pageSize.ToString(CultureInfo.InvariantCulture)
         };
-        if (!string.IsNullOrWhiteSpace(cursor)) query.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (!string.IsNullOrWhiteSpace(cursor))
+            query.Add("cursor=" + Uri.EscapeDataString(cursor));
         return _apiClient.GetWithResponseAsync<BondReferencePageDto>(UiApiRoutes.ReferenceDataBondMaturityLadderPage + "?" + string.Join("&", query), ct);
     }
 

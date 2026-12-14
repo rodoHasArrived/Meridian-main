@@ -1,3 +1,4 @@
+using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
@@ -56,7 +57,8 @@ public sealed record AssetAccountingCandidateAuthorityContext(
     long ExpectedPeriodVersion,
     string RulePackId,
     string RulePackVersion,
-    long SecurityVersion = 0);
+    long SecurityVersion = 0,
+    string? CanonicalInstrumentSymbol = null);
 
 public sealed record AccountingPostingCandidateWriteResult(
     PostingRuleJournalCandidateResultDto Candidate,
@@ -77,6 +79,7 @@ public sealed partial class AccountingPostingCandidateService :
     private readonly IAssetOperationsQueryService? _assetOperationsQueryService;
     private readonly IFactorPaydownProjectionService? _factorPaydownProjector;
     private readonly ILedgerJournalStore? _taxLotStore;
+    private readonly Meridian.Storage.AssetOperations.IInstrumentPositionProjectionStore? _instrumentPositions;
 
     public AccountingPostingCandidateService(
         IAccountingConfigurationService configurationService,
@@ -85,7 +88,8 @@ public sealed partial class AccountingPostingCandidateService :
         IAccountingPolicyService? accountingPolicyService = null,
         IAssetOperationsQueryService? assetOperationsQueryService = null,
         IFactorPaydownProjectionService? factorPaydownProjector = null,
-        ILedgerJournalStore? taxLotStore = null)
+        ILedgerJournalStore? taxLotStore = null,
+        Meridian.Storage.AssetOperations.IInstrumentPositionProjectionStore? instrumentPositions = null)
     {
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
         _journalDraftService = journalDraftService ?? throw new ArgumentNullException(nameof(journalDraftService));
@@ -94,6 +98,7 @@ public sealed partial class AccountingPostingCandidateService :
         _assetOperationsQueryService = assetOperationsQueryService;
         _factorPaydownProjector = factorPaydownProjector;
         _taxLotStore = taxLotStore;
+        _instrumentPositions = instrumentPositions;
     }
 
     public async Task<PostingRuleJournalCandidateResultDto> BuildCandidateAsync(
@@ -120,11 +125,18 @@ public sealed partial class AccountingPostingCandidateService :
         ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
 
+        if (request.BondCouponRecognition is not null && (authority is null
+            || request.SourceEventType != AssetAccountingEventTypeNames.For(AssetAccountingEventKindDto.Income)
+            || request.AssetLotMutation is not null))
+            throw new InvalidOperationException("Coupon posting lines require canonical Income-event authority without a lot mutation.");
+
         var authorityIssues = ValidateAssetAccountingAuthority(request, authority);
         if (authorityIssues.Any(static issue => issue.BlocksCandidate))
         {
             return BuildPreDryRunBlockedResult(request, authorityIssues);
         }
+        var adoptedOwner = await ResolveAdoptedAcquisitionOwnerAsync(request, authority, ct).ConfigureAwait(false);
+        var adoptedIncomeLot = await ResolveAdoptedIncomeLotAsync(request, authority, ct).ConfigureAwait(false);
 
         var typedProjectionIssues = new List<PostingRuleJournalCandidateIssueDto>();
         var authoritativeEventAmount = await ResolveTypedInstrumentProjectionAsync(
@@ -157,6 +169,27 @@ public sealed partial class AccountingPostingCandidateService :
                 ct)
             .ConfigureAwait(false);
 
+        if (adoptedOwner is { } owner && request.AssetLotMutation?.Acquisition is { } adopted)
+            dryRun = dryRun with
+            {
+                GeneratedPostingLines = dryRun.GeneratedPostingLines.Select(line => line with
+                {
+                    Dimensions = Meridian.Contracts.Accounting.Lots.BondIncomeAcquisitionOwnership.StampDimensions(
+                line.Dimensions, owner, request.LedgerBookId!.Value, authority!.SecurityId,
+                authority.BookPositionId, adopted.LotId)
+                }).ToArray()
+            };
+        if (adoptedIncomeLot is { } incomeLot)
+            dryRun = dryRun with
+            {
+                GeneratedPostingLines = dryRun.GeneratedPostingLines.Select(line => line with
+                {
+                    Dimensions = BondIncomeAcquisitionOwnership.StampDimensions(line.Dimensions,
+                        Guid.Parse(incomeLot.Account.FinancialAccountId!), incomeLot.LedgerBookId,
+                        incomeLot.SecurityId, incomeLot.BookPositionId, incomeLot.LotId)
+                }).ToArray()
+            };
+
         var issues = dryRun.ValidationIssues
             .Select(ToCandidateIssue)
             .ToList();
@@ -168,6 +201,13 @@ public sealed partial class AccountingPostingCandidateService :
             .Select(static match => match.RuleVersion)
             .FirstOrDefault();
 
+        if (request.BondCouponRecognition is { } couponRecognition)
+            dryRun = dryRun with
+            {
+                GeneratedPostingLines = couponRecognition.Lines.Select((line, index) => new GeneratedPostingLineDto(
+                $"bond-coupon-{index}", line.AccountId, line.Debit > 0m ? AccountingTemplateLineSideDto.Debit : AccountingTemplateLineSideDto.Credit,
+                "bond-coupon-recognition-v1", line.Debit + line.Credit, line.Currency, line.Dimensions, line.Description)).ToArray()
+            };
         await ValidateBookContextAsync(request, dryRun, issues, ct).ConfigureAwait(false);
         ValidateEconomicEvent(request, issues);
         ValidateProjectionLineage(request, issues);
@@ -223,13 +263,7 @@ public sealed partial class AccountingPostingCandidateService :
 
         var workspace = await _configurationService.GetWorkspaceAsync(request.FundProfileId, request.LedgerBookId, ct, request.TenantId, request.CompanyId)
             .ConfigureAwait(false);
-        var chartByPath = BuildChartByPath(workspace.ChartOfAccounts);
-        var duplicatePaths = workspace.ChartOfAccounts
-            .Where(static node => !string.IsNullOrWhiteSpace(node.Path))
-            .GroupBy(static node => node.Path.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Where(static group => group.Count() > 1)
-            .Select(static group => group.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var chartByPath = PostingChartAccounts.IndexByPath(workspace.ChartOfAccounts);
         LedgerTaxLotRecord? predecessorLot = null;
         if (request.AssetLotMutation?.CorporateAction is { } successorInstruction)
         {
@@ -286,18 +320,7 @@ public sealed partial class AccountingPostingCandidateService :
         for (var index = 0; index < dryRun.GeneratedPostingLines.Count; index++)
         {
             var line = dryRun.GeneratedPostingLines[index];
-            if (duplicatePaths.Contains(line.AccountPath.Trim()))
-            {
-                issues.Add(Issue(
-                    "posting-candidate.account-ambiguous",
-                    AccountingConfigurationValidationSeverityDto.Critical,
-                    $"Generated posting line '{line.LineId}' references ambiguous account path '{line.AccountPath}'.",
-                    line.LineId,
-                    "Keep chart account paths unique before building a posting candidate."));
-                continue;
-            }
-
-            if (!chartByPath.TryGetValue(line.AccountPath.Trim(), out var chartNode))
+            if (string.IsNullOrWhiteSpace(line.AccountPath) || !chartByPath.TryGetValue(line.AccountPath.Trim(), out var chartNode))
             {
                 issues.Add(Issue(
                     "posting-candidate.account-missing",
@@ -305,6 +328,17 @@ public sealed partial class AccountingPostingCandidateService :
                     $"Generated posting line '{line.LineId}' references missing account path '{line.AccountPath}'.",
                     line.LineId,
                     "Map generated postings to active chart accounts before building a posting candidate."));
+                continue;
+            }
+
+            if (chartNode is null)
+            {
+                issues.Add(Issue(
+                    "posting-candidate.account-ambiguous",
+                    AccountingConfigurationValidationSeverityDto.Critical,
+                    $"Generated posting line '{line.LineId}' references ambiguous account path '{line.AccountPath}'.",
+                    line.LineId,
+                    "Keep chart account paths unique before building a posting candidate."));
                 continue;
             }
 
@@ -319,7 +353,7 @@ public sealed partial class AccountingPostingCandidateService :
                 continue;
             }
 
-            if (!TryMapLedgerAccountType(chartNode.AccountType, out var accountType))
+            if (!PostingChartAccounts.TryResolveType(chartNode.AccountType, out var accountType))
             {
                 issues.Add(Issue(
                     "posting-candidate.account-type-unsupported",
@@ -330,8 +364,25 @@ public sealed partial class AccountingPostingCandidateService :
                 continue;
             }
 
-            var amount = Math.Abs(line.Amount);
+            var amount = PrepareBondPostingAmount(line.Amount, adoptedOwner);
             var account = new LedgerAccount(chartNode.AccountName, accountType);
+            if (authority?.CanonicalInstrumentSymbol is { } canonicalSymbol)
+            {
+                if (!string.IsNullOrWhiteSpace(chartNode.Symbol) && !TextEquals(chartNode.Symbol, canonicalSymbol)
+                    || !string.IsNullOrWhiteSpace(chartNode.FinancialAccountId) && !TextEquals(chartNode.FinancialAccountId, line.Dimensions?.AccountId))
+                {
+                    issues.Add(Issue("posting-candidate.canonical-instrument-mapping-mismatch",
+                        AccountingConfigurationValidationSeverityDto.Critical,
+                        $"Generated posting line '{line.LineId}' conflicts with its authoritative security or financial-account mapping.",
+                        line.LineId, "Use chart mappings consistent with the retained Security Master and book position."));
+                    continue;
+                }
+                // Per-security accounts are keyed by the authoritative SecurityId (Security Master review F2).
+                account = LedgerAccounts.KeyedBySecurity(
+                    new LedgerAccount(chartNode.AccountName, accountType, canonicalSymbol, line.Dimensions?.AccountId),
+                    authority.SecurityId);
+            }
+            account = BindBondAccountingAccount(account, request, line.AccountPath, amount, adoptedOwner, adoptedIncomeLot);
             if (predecessorLot is not null && IsCanonicalSuccessorLine(request, line))
             {
                 if (account.Name != predecessorLot.Account.Name || account.AccountType != predecessorLot.Account.AccountType)
@@ -378,6 +429,11 @@ public sealed partial class AccountingPostingCandidateService :
                     SourceJournalEntryId: request.SourceJournalEntryId,
                     FundProfileId: request.FundProfileId,
                     PolicyId: request.PolicyId,
+                    // A typed rule-pack reference names the exact policy rule Rules Studio selected; its
+                    // pack membership is validated above. Pass it so the draft stamps that rule, not
+                    // whichever rule shares its treatment and source event type (for example a
+                    // reversal rule). With no reference, selection falls back to treatment and source.
+                    RuleId: request.RulePackReference?.SelectedRuleId,
                     TreatmentKind: request.TreatmentKind,
                     SourceEventType: request.SourceEventType,
                     LedgerBookId: request.LedgerBookId,
@@ -387,10 +443,13 @@ public sealed partial class AccountingPostingCandidateService :
                     EvidenceLinks: request.EvidenceLinks,
                     PostingRuleId: dryRun.SelectedRuleId,
                     PostingRuleVersion: selectedRuleVersion,
-                    DryRunCorrelationId: request.CorrelationId?.ToString("D")),
+                    DryRunCorrelationId: request.CorrelationId?.ToString("D"),
+                    RuleIdFromValidatedRulePackReference: request.RulePackReference is not null),
                 ct)
             .ConfigureAwait(false);
 
+        if (adoptedOwner is not null && draft.Write is { } adoptedWrite)
+            BondIncomeAcquisitionJournalPrecision.RequireRepresentable(adoptedWrite.Entry);
         issues.AddRange(draft.ValidationIssues.Select(ToCandidateIssue));
 
         var postingCommand = draft.Write?.PostingCommand is { } command
@@ -403,6 +462,7 @@ public sealed partial class AccountingPostingCandidateService :
                 EconomicEvent = request.EconomicEvent,
                 ProjectionLineage = request.ProjectionLineage,
                 RulePackReference = request.RulePackReference,
+                BondCouponRecognition = request.BondCouponRecognition,
                 LotAmortization = request.AssetLotMutation is { Intent: AssetLotMutationIntentDto.Amortize }
                     ? request.AssetLotMutation.Amortization : null,
                 LotCorporateAction = request.AssetLotMutation is { Intent: AssetLotMutationIntentDto.CorporateAction }
@@ -418,7 +478,7 @@ public sealed partial class AccountingPostingCandidateService :
             : draft.Write with
             {
                 Entry = WithSecurityMasterLineage(
-                    WithCanonicalCashFlow(draft.Write.Entry, request, authority, dryRun.GeneratedPostingLines), authority,
+                    WithAdoptedIncomeCurrency(WithCanonicalCashFlow(draft.Write.Entry, request, authority, dryRun.GeneratedPostingLines), adoptedIncomeLot), authority,
                     request.AssetLotMutation?.CorporateAction?.ExpectedLot.Acquisition.AcquisitionCurrency
                         ?? request.AssetLotMutation?.CapitalReturn?.ExpectedLot.Acquisition.AcquisitionCurrency
                         ?? request.AssetLotMutation?.FactorPaydown?.Currency ?? request.Currency,
@@ -426,6 +486,20 @@ public sealed partial class AccountingPostingCandidateService :
                         ? reversal.Security.Status : SecurityStatusDto.Active),
                 PostingCommand = postingCommand
             };
+
+        if (write is not null && postingCommand is not null)
+        {
+            try
+            {
+                write = write with { Entry = AccountingPostingCommandValidator.NormalizePostingLines(write.Entry, postingCommand) };
+            }
+            catch (LedgerValidationException exception)
+            {
+                issues.Add(Issue("posting-candidate.line-dimensions-invalid", AccountingConfigurationValidationSeverityDto.Critical,
+                    exception.Message, "lines", "Resolve conflicting ledger dimensions before requesting approval."));
+                return new AccountingPostingCandidateWriteResult(BuildBlockedResult(request, dryRun, selectedRuleVersion, issues), null);
+            }
+        }
 
         return new AccountingPostingCandidateWriteResult(
             new PostingRuleJournalCandidateResultDto(
@@ -447,6 +521,15 @@ public sealed partial class AccountingPostingCandidateService :
                     .ThenBy(static issue => issue.Code, StringComparer.OrdinalIgnoreCase)
                     .ToArray())
             {
+                ResolvedAccounts = write?.Entry.Lines.Select((entry, index) =>
+                {
+                    var generated = dryRun.GeneratedPostingLines[index];
+                    var node = chartByPath[generated.AccountPath.Trim()]!;
+                    return new PostingLineAccountBindingDto(generated.LineId, node.Path.Trim(), node.NodeId,
+                        entry.Account.Name, entry.Account.AccountType.ToString(), entry.Account.Symbol,
+                        entry.Account.FinancialAccountId, entry.Account.SecurityId, node.Symbol, node.FinancialAccountId,
+                        entry.Debit, entry.Credit, generated.Currency, LedgerDimensionMapper.ToDto(entry.Dimensions));
+                }).ToArray(),
                 BookContext = request.BookContext,
                 BookPositionId = request.BookPositionId,
                 EconomicEvent = request.EconomicEvent,
@@ -949,6 +1032,9 @@ public sealed partial class AccountingPostingCandidateService :
         }
 
         var issues = new List<PostingRuleJournalCandidateIssueDto>();
+        AddMismatch(issues, authority.CanonicalInstrumentSymbol is null ||
+            string.Equals(authority.CanonicalInstrumentSymbol, request.InstrumentSymbol, StringComparison.Ordinal),
+            "posting-candidate.asset-authority-symbol-mismatch", "The candidate symbol must be the retained server-resolved Security Master ticker.", "instrumentSymbol");
         AddMismatch(issues, authority.EventKind == eventKind, "posting-candidate.asset-authority-kind-mismatch", "Resolved asset-event kind must match the canonical source-event type.", "sourceEventType");
         AddMismatch(issues, authority.EventId != Guid.Empty && request.SourceEventId == authority.EventId && request.EconomicEvent?.EventId == authority.EventId, "posting-candidate.asset-authority-event-mismatch", "Resolved asset-event identity must match the posting request.", "sourceEventId");
         AddMismatch(issues, authority.EventVersion > 0 && request.EconomicEvent?.EventVersion == authority.EventVersion, "posting-candidate.asset-authority-event-version-mismatch", "Resolved source-event version must match the typed economic event.", "economicEvent.eventVersion");
@@ -1032,8 +1118,9 @@ public sealed partial class AccountingPostingCandidateService :
         var provenance =
             $"security-master:{securityIdToken};server-resolved:true;approved:true;status:{status};version:{authority.SecurityVersion};currency:{currency.Trim().ToUpperInvariant()}";
         var referenceApproval = status == SecurityStatusDto.Active ? "security-master-active" : "security-master-reviewed";
+        var lineageSymbol = authority.CanonicalInstrumentSymbol ?? "asset-spine";
         var lineage =
-            $"asset-spine:{securityIdToken}:ledger-map:asset-spine:{authority.RulePackId}:{authority.RulePackVersion}:{securityIdToken}:sm-approval:{referenceApproval}:{securityIdToken}:security-status:{status}:{provenance}";
+            $"{lineageSymbol}:{securityIdToken}:ledger-map:asset-spine:{authority.RulePackId}:{authority.RulePackVersion}:{securityIdToken}:sm-approval:{referenceApproval}:{securityIdToken}:security-status:{status}:{provenance}";
         var tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (entry.Metadata.Tags is { } existing)
         {
@@ -1050,7 +1137,7 @@ public sealed partial class AccountingPostingCandidateService :
             entry.Timestamp,
             entry.Description,
             entry.Lines,
-            entry.Metadata with { Tags = tags });
+            entry.Metadata with { Tags = tags, Symbol = authority.CanonicalInstrumentSymbol ?? entry.Metadata.Symbol });
     }
 
     private static bool IsBareReferenceFor(
@@ -1739,6 +1826,8 @@ public sealed partial class AccountingPostingCandidateService :
         ValidateOptionalDimension(typed.CapitalAccountId, candidate?.CapitalAccountId, "capitalAccountId", issues);
         ValidateOptionalDimension(typed.InstrumentId, candidate?.InstrumentId, "instrumentId", issues);
         ValidateOptionalDimension(typed.PositionId, candidate?.PositionId, "positionId", issues);
+        ValidateOptionalDimension(typed.IntercompanyAgreementId, candidate?.IntercompanyAgreementId, "intercompanyAgreementId", issues);
+        ValidateOptionalDimension(typed.IntercompanyAgreementVersion?.ToString(System.Globalization.CultureInfo.InvariantCulture), candidate?.IntercompanyAgreementVersion?.ToString(System.Globalization.CultureInfo.InvariantCulture), "intercompanyAgreementVersion", issues);
         ValidateOptionalDimension(typed.TaxLotId, candidate?.TaxLotId, "taxLotId", issues);
         ValidateOptionalDimension(typed.CostCenterId, candidate?.CostCenterId, "costCenterId", issues);
         ValidateOptionalDimension(typed.CounterpartyId, candidate?.CounterpartyId, "counterpartyId", issues);
@@ -1838,98 +1927,4 @@ public sealed partial class AccountingPostingCandidateService :
             "Typed economic-event security id must match the candidate instrument dimension.",
             target);
     }
-
-    private static bool EventsMatch(EconomicEventReferenceDto left, EconomicEventReferenceDto right)
-        => left.EventId == right.EventId &&
-           TextEquals(left.EventType, right.EventType) &&
-           left.EventVersion == right.EventVersion &&
-           left.EffectiveDate == right.EffectiveDate &&
-           left.CorrelationId == right.CorrelationId &&
-           left.CausationId == right.CausationId &&
-           left.SecurityId == right.SecurityId &&
-           left.BookPositionId == right.BookPositionId &&
-           TextEquals(left.SourceDomain, right.SourceDomain) &&
-           OptionalTextEquals(left.SourceEntityId, right.SourceEntityId) &&
-           OptionalTextEquals(left.SourceContentHash, right.SourceContentHash);
-
-    private static HashSet<string> NormalizeEvidence(IReadOnlyList<string>? links)
-        => (links ?? [])
-            .Where(static link => !string.IsNullOrWhiteSpace(link))
-            .Select(static link => link.Trim())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-    private static bool TextEquals(string? left, string? right)
-        => !string.IsNullOrWhiteSpace(left) &&
-           !string.IsNullOrWhiteSpace(right) &&
-           string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private static bool OptionalTextEquals(string? left, string? right)
-        => string.IsNullOrWhiteSpace(left) && string.IsNullOrWhiteSpace(right) ||
-           TextEquals(left, right);
-
-    private static void AddMismatch(
-        List<PostingRuleJournalCandidateIssueDto> issues,
-        bool isValid,
-        string code,
-        string message,
-        string targetId)
-    {
-        if (isValid)
-        {
-            return;
-        }
-
-        issues.Add(Issue(
-            code,
-            AccountingConfigurationValidationSeverityDto.Critical,
-            message,
-            targetId,
-            "Align the typed assertion with the authoritative and legacy candidate fields before retrying."));
-    }
-
-    private static Dictionary<string, ChartOfAccountsNodeDto> BuildChartByPath(
-        IReadOnlyList<ChartOfAccountsNodeDto> chart)
-        => chart
-            .Where(static node => !string.IsNullOrWhiteSpace(node.Path))
-            .GroupBy(static node => node.Path.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Where(static group => group.Count() == 1)
-            .ToDictionary(static group => group.Key, static group => group.Single(), StringComparer.OrdinalIgnoreCase);
-
-    private static bool TryMapLedgerAccountType(string? accountType, out LedgerAccountType ledgerAccountType)
-    {
-        if (Enum.TryParse(accountType?.Trim(), ignoreCase: true, out ledgerAccountType))
-        {
-            return ledgerAccountType is LedgerAccountType.Asset
-                or LedgerAccountType.Liability
-                or LedgerAccountType.Equity
-                or LedgerAccountType.Revenue
-                or LedgerAccountType.Expense;
-        }
-
-        return false;
-    }
-
-    private static PostingRuleJournalCandidateIssueDto ToCandidateIssue(
-        AccountingConfigurationValidationIssueDto issue)
-        => new(
-            issue.Code,
-            issue.Severity,
-            issue.Message,
-            issue.Severity == AccountingConfigurationValidationSeverityDto.Critical,
-            issue.TargetId,
-            issue.SuggestedAction);
-
-    private static PostingRuleJournalCandidateIssueDto Issue(
-        string code,
-        AccountingConfigurationValidationSeverityDto severity,
-        string message,
-        string? targetId,
-        string? suggestedAction)
-        => new(
-            code,
-            severity,
-            message,
-            severity == AccountingConfigurationValidationSeverityDto.Critical,
-            targetId,
-            suggestedAction);
 }

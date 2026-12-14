@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services.Services.Accounting;
 
 namespace Meridian.Wpf.ViewModels;
@@ -96,24 +97,48 @@ public sealed partial class PostedLedgerViewModel
                 PostedLedgerAmountSelection? Selection(string side, decimal amount)
                     => amount == 0m || journal.LedgerBookId is not { } bookId ? null : new(
                         journal.JournalEntryId, line.EntryId, bookId, journal.PeriodId,
-                        fundId, side, amount, BaseCurrency, line.AccountName);
+                        fundId, side, amount, BaseCurrency, line.AccountName,
+                        // Only the server-issued reference for this exact side addresses the passport.
+                        line.AmountPassport is { } reference &&
+                        reference.Identity.SubjectId == $"{journal.JournalEntryId:D}:{line.EntryId:D}:{side}"
+                            ? reference : null);
 
                 JournalLines.Add(new(
                     journal.JournalEntryId,
                     line.EntryId,
-                    line.AccountName,
+                    line.ChartAccount?.AccountCode is { } code ? $"{code} · {line.AccountName}" : line.AccountName,
                     line.Symbol,
-                    line.Description,
+                    line.Memo ?? line.Description,
                     PostedLedgerProjection.FormatAmount(line.Debit, BaseCurrency),
                     PostedLedgerProjection.FormatAmount(line.Credit, BaseCurrency),
                     Selection("debit", line.Debit),
-                    Selection("credit", line.Credit)));
+                    Selection("credit", line.Credit))
+                {
+                    RetainedLineEvidence = FormatLineEvidence(line)
+                });
             }
         }
 
         JournalStatusText = JournalLines.Count == 0
             ? "No posted journal amounts are available for this book, period, and basis."
             : "Select a posted debit or credit to review its retained support.";
+    }
+
+    private static string FormatLineEvidence(LedgerJournalEntryLineDto line)
+    {
+        var evidence = new List<string>();
+        if (line.ChartAccount is { } chart)
+            evidence.Add($"Chart node {chart.NodeId} · revision {chart.Revision}");
+        if (line.Currency is { } currency)
+        {
+            var debit = currency.TransactionDebit != 0m;
+            var amount = debit ? currency.TransactionDebit : currency.TransactionCredit;
+            var transaction = $"{(debit ? "Debit" : "Credit")} {amount} {currency.TransactionCurrency}";
+            if (currency.TransactionCurrency != currency.FunctionalCurrency)
+                transaction += $" · rate {currency.FxRateToFunctional} to {currency.FunctionalCurrency}";
+            evidence.Add(transaction);
+        }
+        return string.Join(Environment.NewLine, evidence);
     }
 
     private Task OpenAmountProofAsync(PostedLedgerAmountSelection? selection)
@@ -145,7 +170,8 @@ public sealed record PostedLedgerAmountSelection(
     string Side,
     decimal Amount,
     string Currency,
-    string AccountName)
+    string AccountName,
+    AmountPassportReferenceDto? Passport = null)
 {
     public string SubjectId => $"{JournalEntryId:D}:{EntryId:D}:{Side}";
 }
@@ -161,6 +187,7 @@ public sealed record PostedLedgerJournalLineRow(
     PostedLedgerAmountSelection? DebitProof,
     PostedLedgerAmountSelection? CreditProof)
 {
+    public string RetainedLineEvidence { get; init; } = string.Empty;
     public bool HasDebit => DebitProof is not null;
     public bool HasCredit => CreditProof is not null;
 }

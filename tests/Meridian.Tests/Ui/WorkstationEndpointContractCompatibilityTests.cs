@@ -34,7 +34,7 @@ public sealed class WorkstationEndpointContractCompatibilityTests
         ]);
 
         var hash = ComputeSha256(descriptor);
-        hash.Should().Be("C3B6AE5F58B171AE86F937DCDAAF2D0B775D32F3CBD5311C4C6163D373C440BB");
+        hash.Should().Be("0BBAAA8B43AB921BE61CC60C7CED80A20250B544D2DCF31E842FECAF7F2EBFDC");
     }
 
     [Fact]

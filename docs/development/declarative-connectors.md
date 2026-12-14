@@ -1,0 +1,651 @@
+# Declarative Connectors: Adding a Historical Provider Through Configuration
+
+**Status:** active (schema version 1: daily historical bars, plus optional corporate actions; durable evidence and read-only operator API)
+**Owner:** core-team
+**Reviewed:** 2026-12-14
+
+## What this is
+
+A declarative connector lets an operator or developer add a REST/JSON historical-price provider
+that Meridian has never seen, without writing or compiling C#. You write a definition file that
+describes the API and its financial meaning, add one or more provider instances to configuration,
+and restart. Each instance becomes an ordinary `IHistoricalDataProvider`, so backfill, composite
+failover, coverage resume and every downstream consumer use it unchanged.
+
+| Concept | Where it lives | Example |
+| --- | --- | --- |
+| Provider type | definition file, `connectorId` | `acme-prices` |
+| Provider instance | `Backfill.DeclarativeConnectors[]`, `InstanceId` | `acme-us`, `acme-sandbox` |
+| Credential | secret store, by `secretReference` name | `MERIDIAN_CONNECTOR_SECRET__ACME_API_KEY` |
+| Definition revision | computed `sha256:` of the definition | recorded on every acquisition |
+| Instance revision | computed `sha256:` of definition + instance settings | recorded on every acquisition |
+
+The instance ID is the provider name used by routing and the `Source` written on every admitted
+bar. Keep it stable across restarts; change it only when you mean a different source.
+
+Code: `src/Meridian.ProviderSdk/Declarative/` (contract, validation, export, evidence contract),
+`src/Meridian.Infrastructure/Adapters/Declarative/` (runtime, provider, evidence recorder),
+`src/Meridian.Storage/Integrations/FileDeclarativeConnectorEvidenceStore.cs` (durable evidence),
+`src/Meridian.Application/Backfill/DeclarativeConnectorCatalogService.cs` and
+`src/Meridian.Ui.Shared/Endpoints/DeclarativeConnectorEndpoints.cs` (operator API).
+Tests: `tests/Meridian.Tests/Infrastructure/Providers/Declarative/` and
+`tests/Meridian.Tests/Ui/DeclarativeConnectorEndpointTests.cs`.
+
+## 1. Write the definition
+
+```json
+{
+  "schemaVersion": 1,
+  "connectorId": "acme-prices",
+  "displayName": "Acme Prices",
+  "connectorVersion": "1.0.0",
+  "transport": "rest",
+  "baseUrl": "https://api.acme.example",
+  "authentication": { "type": "bearer", "secretReference": "acme-api-key" },
+  "rateLimit": { "requests": 120, "windowSeconds": 60, "scope": "credential", "maxConcurrentRequests": 2 },
+  "timeoutSeconds": 30,
+  "historicalBars": {
+    "method": "GET",
+    "path": "/v1/prices/{{symbol}}",
+    "query": { "start": "{{startDate}}", "end": "{{endDate}}" },
+    "rowsPath": "$.data",
+    "fields": {
+      "date": "$.date", "open": "$.o", "high": "$.h", "low": "$.l", "close": "$.c", "volume": "$.v",
+      "symbol": "$.ticker", "currency": "$.ccy"
+    },
+    "pagination": { "type": "cursor", "cursorPath": "$.next", "cursorParameter": "cursor", "maxPages": 20 },
+    "semantics": {
+      "priceBasis": "raw",
+      "interval": "daily",
+      "timestampMeaning": "sessionDate",
+      "dateFormat": "yyyy-MM-dd",
+      "currency": "USD",
+      "markets": ["US"]
+    }
+  }
+}
+```
+
+A complete example lives at `config/connectors/example-rest-daily-bars.json`.
+
+### Required financial semantics
+
+Meridian does not infer what a provider's numbers mean. The definition must say:
+
+- `priceBasis`: `raw`, `splitAdjusted`, `dividendAdjusted` or `fullyAdjusted`. `unknown` is refused.
+  Bars carry this basis, and `CoverageFeed` is `declarative:<basis>`, so backfill resume never treats
+  raw coverage as adjusted coverage.
+- `interval`: `daily` (the only interval in schema version 1).
+- `timestampMeaning`: `sessionDate` (with `dateFormat`) or `unixSeconds` (with an IANA
+  `exchangeTimeZone`, used to turn the instant into the exchange session date).
+- `currency`: ISO 4217. When `fields.currency` is mapped, rows in another currency are rejected.
+
+### Mapping rules
+
+Paths are a constrained subset: `$` then `.name` or `[index]` segments (at most 16). There are no
+wildcards, filters, recursion or scripts. `fields.symbol` is optional but recommended: when mapped,
+rows for another instrument are rejected.
+
+### CSV responses
+
+Vendors that publish delimited files instead of JSON are declared with
+`historicalBars.responseFormat: "csv"`. Each response page must be a table with a header row, and
+`fields` then name **header columns** rather than JSON paths:
+
+```json
+{
+  "historicalBars": {
+    "path": "/daily/{{symbol}}.csv",
+    "query": { "from": "{{startDate}}", "to": "{{endDate}}" },
+    "responseFormat": "csv",
+    "csv": { "delimiter": "," },
+    "fields": { "date": "Date", "open": "Open", "high": "High", "low": "Low", "close": "Close", "volume": "Volume" },
+    "semantics": { "priceBasis": "raw", "interval": "daily", "timestampMeaning": "sessionDate", "currency": "USD" }
+  }
+}
+```
+
+- `csv.delimiter` is `,` (default), `;`, `|` or a tab (`"\t"`). `csv` is refused without
+  `responseFormat: "csv"`; `rowsPath` and `pagination` are refused with it (`not-applicable`).
+- Column names are matched exactly after trimming (1-64 characters, no quotes, control characters
+  or delimiter). Unmapped columns, such as an `Adj Close` beside a raw `Close`, are ignored and
+  never retained.
+- `DeclarativeCsv` (in `Meridian.ProviderSdk.Declarative`) reads RFC 4180 text strictly: UTF-8 only
+  (a BOM is accepted), quoted fields with doubled quotes, delimiters and line breaks, blank lines
+  skipped. Mapped cells are trimmed and presented to the same admission rules as JSON rows; an empty
+  cell is a missing value (`missing-field`), never zero.
+- A page is refused as a whole (`malformed-response`, counted as shape drift by instance health)
+  when it is not UTF-8, has no header row, lacks a mapped column or lists it twice, has an
+  unterminated or misplaced quote, or has a record with a different number of fields from the
+  header. A header-only page is an `empty` outcome.
+- Definitions that do not use `responseFormat` or `csv` export, and therefore fingerprint, exactly as
+  before; existing revisions and receipts need no migration.
+
+The conformance kit runs against a CSV definition (`DeclarativeCsvDailyBarConformanceTests`), so
+the wire format the compiled Stooq adapter needed code for can now be added as configuration.
+
+### Row admission
+
+| Row condition | Outcome |
+| --- | --- |
+| Price or volume absent or `null` | rejected `missing-field` — never zero |
+| Non-numeric value | rejected `non-numeric` |
+| Price <= 0 | rejected `non-positive-price` |
+| Open/close outside low–high | rejected `ohlc-inconsistent` |
+| Fractional or negative volume | rejected `invalid-volume` |
+| Unreadable date | rejected `invalid-date` |
+| Another instrument / currency | rejected `instrument-mismatch` / `currency-mismatch` |
+| Identical duplicate for a session | collapsed, counted in `DuplicateRowsCollapsed` |
+| Conflicting duplicates for a session | all rejected `conflicting-duplicate` |
+| Outside the requested range | ignored |
+
+When some rows are rejected the acquisition is `partial` and the admitted bars are returned. When a
+non-empty response yields no admissible row, or the response is not JSON or lacks the rows array,
+the request fails with `DeclarativeResponseRejectedException`, so composite routing tries the next
+eligible provider. An empty array is an explicit `empty` outcome. `LastAcquisition` and the
+`AcquisitionCompleted` event expose the full evidence: provenance, pages, rows received, admitted
+bars and every rejection with its reason.
+
+## 2. Configure instances
+
+```json
+{
+  "Backfill": {
+    "DeclarativeConnectors": [
+      { "InstanceId": "acme-us", "DefinitionPath": "config/connectors/acme.json", "Priority": 40,
+        "SecretReference": "acme-prod-key" },
+      { "InstanceId": "acme-sandbox", "DefinitionPath": "config/connectors/acme.json", "Priority": 90,
+        "SecretReference": "acme-sandbox-key", "Environment": "sandbox",
+        "BaseUrlOverride": "https://sandbox.acme.example" },
+      { "InstanceId": "acme-legacy", "DefinitionPath": "config/connectors/acme.json", "Enabled": false }
+    ]
+  }
+}
+```
+
+- Several instances may share one definition with different credentials, hosts, environments and
+  priorities. Their identities, credentials and provenance stay independent.
+- Instance IDs must be unique. If an ID appears more than once, **every** entry with it is rejected
+  rather than silently picking one.
+- Definition and instance IDs may not reuse a built-in provider family or alias (`yahoo`,
+  `polygon-io`, `composite`, ...), so a connector cannot impersonate one.
+- `Enabled: false` excludes the instance from new requests. Bars it already wrote keep their
+  `Source` and are not touched.
+- `AllowPrivateNetwork` is an operator permission for local test servers. It is never part of a
+  shareable definition.
+
+### Instrument identity (effective-dated)
+
+An instance can map Meridian's canonical symbols to the identifiers its provider uses, with
+inclusive session-date windows, so a ticker change is served correctly across the change date:
+
+```json
+{ "InstanceId": "acme-us", "DefinitionPath": "config/connectors/acme.json",
+  "UnmappedInstruments": "passThrough",
+  "InstrumentMap": [
+    { "CanonicalSymbol": "META", "ProviderSymbol": "FB",   "EffectiveFrom": "2012-05-18", "EffectiveTo": "2022-06-08" },
+    { "CanonicalSymbol": "META", "ProviderSymbol": "META", "EffectiveFrom": "2022-06-09" }
+  ] }
+```
+
+- A request for `META` from 2022-06-01 to 2022-06-30 is sent as two requests, `FB` for
+  2022-06-01..2022-06-08 and `META` for 2022-06-09..2022-06-30. Every admitted bar carries the
+  canonical symbol (`META`). Rows outside a part's sessions are ignored, and a row whose mapped
+  instrument field names another identifier is rejected with `instrument-mismatch`.
+- A canonical symbol that has any window is authoritative. Sessions outside its windows are
+  **unresolved**: they are not requested, and the acquisition records an `unresolved-instrument`
+  rejection for each uncovered range (outcome `partial`). The canonical symbol is never presented
+  there instead, because it could name another instrument on those dates.
+- `UnmappedInstruments`: `passThrough` (default) presents a symbol with no window unchanged, which
+  is the batch 1 behavior. `refuse` answers with `DeclarativeInstrumentUnresolvedException`, sends
+  nothing, and retains a receipt with outcome `unresolved`, so composite failover can try another
+  source.
+- Overlapping windows for one canonical symbol (`ambiguous-instrument-mapping`), one provider
+  identifier claimed by two canonical symbols on the same sessions (`ambiguous-provider-identifier`),
+  reversed windows and unsafe identifiers are rejected when the instance is discovered.
+- `InstrumentSource: "securityMaster"` also loads windows from Security Master on every
+  acquisition: the security is found by its canonical ticker, and its `ProviderSymbol`
+  identifiers whose provider is the instance ID or connector ID become windows
+  (`DeclarativeInstrumentMap.FromSecurityMasterIdentifiers`; validity ends are exclusive, so
+  adjacent identifiers do not overlap). Configured windows still apply; a Security Master window
+  that overlaps a configured one is refused with `ambiguous-instrument-mapping` and a `rejected`
+  receipt, and nothing is requested. The standard host registers the Security Master source; an
+  instance that asks for it in a host without one is not activated (`instrument-source-unavailable`).
+  Loading from Security Master is part of the instance revision; the identifiers actually used
+  are recorded per acquisition in the receipt's provider symbol.
+
+The mapping, the policy and the permitted uses below are part of the instance revision. Instances
+that keep the defaults keep the revision their earlier receipts cite; any change to them is a new
+revision, retained as a revision record with an `instanceSettings` field and attributed as
+`configuration-changed` by observation-revision analysis.
+
+### Permitted uses (entitlement)
+
+`PermittedUses` records what the operator's licence covers: `research`, `backtest`, `display`,
+`redistribution`, `valuation`. When omitted, source resolution assumes internal use only
+(research, backtest, display); `redistribution` and `valuation` must be declared. An empty list
+entitles nothing. Declaring a use grants no technical capability and does not make observations
+authoritative: a `valuation` entitlement permits the data as an input, never as an approved
+accounting valuation or ledger entry.
+
+The same declarations are checked when retained market data leaves Meridian through the analysis
+export (see [Usage rights at the export boundary](#usage-rights-at-the-export-boundary)).
+
+## 3. Supply credentials
+
+The default resolver reads `MERIDIAN_CONNECTOR_SECRET__<REFERENCE>`, with the reference upper-cased
+and `.`/`-` replaced by `_`. `acme-prod-key` is read from `MERIDIAN_CONNECTOR_SECRET__ACME_PROD_KEY`.
+Hosts can register their own `IDeclarativeConnectorSecretResolver` by registering a
+`DeclarativeConnectorRuntime` in dependency injection. A missing secret leaves the instance
+unregistered with a `missing-secret` diagnostic that names where to supply it, never the value.
+
+Definitions carry only secret references, so `DeclarativeConnectorDocument.Export` never contains
+a credential and a definition can be shared or committed.
+
+## 4. Check the result
+
+On startup the provider factory logs one line per registered instance (instance, connector,
+version, revision) and one warning per diagnostic for each rejected instance.
+`ProviderFactory.LastDeclarativeConnectorReport` returns registered, disabled and rejected
+instances with diagnostics. Each diagnostic has a JSON path, a stable code and an actionable
+message, for example:
+
+```text
+historicalBars.semantics.priceBasis  undeclared-price-basis  priceBasis must be raw, splitAdjusted, ...
+```
+
+The same information is available over the read-only operator API (workstation tenant scope):
+
+| Endpoint | Permission | Returns |
+| --- | --- | --- |
+| `GET /api/providers/declarative-connectors` | ViewConfig or ManageProviders | Registered instances (identity, revisions, declared basis and currency, secret *name* and where to supply it), disabled IDs, rejected instances with diagnostics, and instances that are no longer configured but still have retained evidence |
+| `POST /api/providers/declarative-connectors/validate` | ManageProviders | Diagnostics, revision and credential-free canonical export for a definition in the request body (max 256 KiB). Registers nothing, contacts nothing, and always refuses private-network targets |
+| `GET /api/providers/declarative-connectors/{instanceId}/revisions` | ViewConfig or ManageProviders | Retained configuration revisions, each with the definition in force |
+| `GET /api/providers/declarative-connectors/{instanceId}/receipts?symbol=&limit=` | ViewConfig or ManageProviders | The newest acquisition receipts (default 100, max 1000) and observation revisions between them |
+
+| `POST /api/providers/declarative-connectors/preview` | ManageProviders | Runs a definition against pasted sample responses (see §4b). Contacts no provider, reads no secret, registers and retains nothing |
+| `GET /api/providers/declarative-connectors/health` | ViewConfig or ManageProviders | Receipt-derived health and drift signals for every configured, disabled or removed-but-retained instance, failing first (see §5a) |
+| `GET /api/providers/declarative-connectors/{instanceId}/health` | ViewConfig or ManageProviders | The same assessment for one instance |
+| `GET /api/providers/declarative-connectors/resolve?symbol=&from=&to=&priceBasis=&currency=&use=&market=&pin=` | ViewConfig or ManageProviders | Which configured instances may serve a historical-bar requirement, in order, and why every other instance is excluded. Contacts no provider and never returns a secret value |
+
+## 4b. Preview a definition against sample responses
+
+Before registering an instance, run the definition against responses copied from the vendor's
+documentation or a sandbox account:
+
+```http
+POST /api/providers/declarative-connectors/preview
+{ "definition": "<definition JSON>", "symbol": "AAPL", "from": "2026-01-05", "to": "2026-01-09",
+  "samplePages": ["<page 1 body>", "<page 2 body>"] }
+```
+
+`DeclarativeConnectorPreview` serves the sample pages, in order, to the same
+`DeclarativeHistoricalDataProvider` that backfill uses, through an in-memory transport. The result
+lists the requests the connector would send (credentials replaced by `***`, with a flag showing that
+a credential is attached), the admitted bars (at most 500), the outcome a receipt would record,
+refusal counts per reason code with samples, and sample pages pagination never reached. If the
+connector asks for more pages than were supplied the outcome is `failed` with `transport-failed`,
+so a partially read paginated response is never shown as admitted.
+
+A preview contacts no network and reads no secret: a placeholder that never leaves the process
+stands in for the credential. It retains no evidence and registers nothing. The definition must pass
+the same validation as a registered one, including the public-HTTPS policy, so a preview cannot be
+used to approve a definition that registration would refuse. Up to 10 sample pages and 2 MiB per
+request; `ManageProviders` and the mutation rate limit apply.
+
+## 4a. Source resolution
+
+`HistoricalSourceResolver` (in `Meridian.ProviderSdk`) decides which sources may serve a
+`HistoricalSourceRequirement` (symbol, sessions, required price basis, currency, intended use,
+market, optional pinned sources). Mandatory constraints are checked **before** any ranking:
+
+| Finding code | Excludes when |
+| --- | --- |
+| `source-disabled`, `source-inactive`, `source-rejected` | The instance is disabled, could not be activated (for example a missing secret) or its configuration is invalid |
+| `not-pinned` | The request is pinned to other sources (historical reproducibility) |
+| `use-not-entitled` | The intended use is not in the source's permitted uses (or, when undeclared, is not an internal use) |
+| `price-basis-mismatch`, `price-basis-undeclared` | A basis is required and the source declares another one, or none before acquisition |
+| `currency-mismatch`, `currency-undeclared` | A currency is required and the source declares another one, or none |
+| `market-not-covered` | A market is required and the source declares other markets |
+| `instrument-unresolved` | The source's instrument map has no identifier for any requested session |
+
+Non-blocking findings (`entitlement-undeclared`, `instrument-partially-mapped`,
+`instrument-pass-through`) are reported for context. Eligible sources are then ordered by pin
+order, observed health, priority and ID. A higher priority never overrides a blocking finding, and
+an empty eligible set is an explicit `unavailable` decision, not a fallback to an incompatible source.
+
+### Health-aware ordering
+
+When a source's health is known (`HistoricalSourceCandidate.Health`, from
+[instance health](#5a-instance-health-from-receipts)), eligible sources are ordered healthy or
+unassessed first, then `degraded` (finding `source-degraded`), then `failing` (finding
+`source-failing`). These findings never block:
+
+- health cannot make an incompatible source eligible, and a compatible source is never excluded
+  because of past failures. A failing instance stays a last resort, and its next successful
+  acquisition is how it recovers;
+- pinned order is never changed by health (finding `source-failing-pinned`), because pinning exists
+  to reproduce a result from named sources.
+
+`ResolvedHistoricalSourceReader.ReadAsync` and `ResolveAsync` read each declarative instance's
+retained receipts once per reader (one backfill run under a source policy) and order by that
+snapshot; pass `observeHealth: false` to order by priority alone. Unreadable evidence leaves a
+source unassessed. The resolve preview API applies the same ordering and reports the scope
+`declarative-instances+health` when the host retains evidence. Compiled adapters have no receipts,
+so they are unassessed.
+
+### Backfill under a source policy
+
+Manual and scheduled backfills accept an optional `HistoricalSourcePolicy` (`priceBasis`,
+`currency`, `use`, `market`, `pinnedSources`):
+
+- API: `POST /api/backfill/run` (and the other `BackfillRequestDto` routes) take a
+  `sourcePolicy` object; `BackfillRequest.SourcePolicy` in code.
+- Schedules: `BackfillSchedule.SourcePolicy` is copied into every job it creates
+  (`BackfillJobOptions.SourcePolicy`), and the queued-job worker serves those jobs through the
+  same gate.
+
+With a policy, the run is served by `SourcePolicyHistoricalDataProvider`: a named composite
+contributes its underlying providers, any other named provider is the only candidate (the policy
+confirms or refuses it). Only eligible sources are asked, returned bars are checked again, and a
+symbol no eligible source can serve fails with `HistoricalSourceUnavailableException` naming every
+excluded source and its blocking findings. Composite health ordering, rate-limit rotation and
+cross-validation do not apply to such runs, and coverage is recorded under the feed
+`policy:basis=...;currency=...;use=...`, so it never satisfies a resume without the policy (or the
+reverse). Without a policy, backfill behaves exactly as before. Policies apply to daily bars only.
+
+### Compiled providers: declared basis and operator declarations
+
+`IHistoricalDataProvider.DeclaredDailyPriceBasis` states the basis a compiled provider's daily bars
+are expected to have: Tiingo, Yahoo Finance and Alpha Vantage `FullyAdjusted` (their daily bars
+prefer the adjusted set; rows without it fall back to another basis and are then refused by a
+consumer that requires fully adjusted bars), Polygon, Finnhub and Twelve Data `SplitAdjusted`.
+Others declare nothing (`Unknown`) and are excluded whenever a basis is required. A declaration
+is an expectation, never trusted alone: every returned bar's basis is checked.
+
+Licences differ by organization, so permitted uses and currency for compiled providers are
+operator configuration, not code:
+
+```json
+{ "Backfill": { "SourceDeclarations": [
+  { "ProviderId": "tiingo", "PermittedUses": ["research", "backtest", "display"], "Currency": "USD" }
+] } }
+```
+
+An unreadable use is dropped rather than widening access; omitting `PermittedUses` keeps the
+internal-use default.
+
+`ResolvedHistoricalSourceReader` (in `Meridian.Infrastructure`) serves a requirement from native
+adapters and declarative instances: it asks eligible sources in order, fails over only inside the
+eligible set, takes bars from one source per request (never merging sources), and checks returned
+bars again. Bars for another symbol, another basis than required, or sessions outside the request
+are refused as `refused-observations` and the next eligible source is asked. Native adapters do not
+declare a basis before acquisition, so a request that requires a basis excludes them unless the
+host supplies a declared candidate for them. Cancellation propagates to the source being asked.
+
+### Usage rights at the export boundary
+
+`POST /api/export/analysis` takes an optional `intendedUse` (`research` by default, or `backtest`,
+`display`, `redistribution`, `valuation`). For a request with an intended use, `AnalysisExportService`
+copies the selected inputs into a private temporary directory, checks every provider identity,
+and exports from those same copies. Allow temporary space for the selected input files.
+The service removes the copies when the request ends. Disabling acquisition leaves a connector's
+configured rights in force for retained records. An unreadable configuration blocks the export.
+Declare each retained source ID separately when the historical and streaming feeds use different
+names. Each permitted use must be a single named value. Under `BySource`, it also checks the folder
+identity. A folder can identify a record without a source. When the two disagree, both providers
+must permit the intended use. The service evaluates each provider against the declarations
+above (`ExportUsageRightsEvaluator`, fed by `ConfiguredExportEntitlementCatalog`):
+
+| Source | Internal use (research, backtest, display) | Redistribution or valuation |
+|---|---|---|
+| Declared and the use is listed | `entitled` | `entitled` |
+| Declared and the use is not listed (including an empty list) | `not-entitled`, refused | `not-entitled`, refused |
+| Not declared | `assumed-internal`, proceeds | `rights-not-established`, refused |
+| Records name no provider | `unattributed`, proceeds | `unattributed`, refused |
+
+A refused export writes no output directory, returns `status: "usage-rights-review-required"` and
+the full assessment in `usageRights`, and names the review path: confirm the provider's terms and
+record the use here or in the instance's `permittedUses`. A permitted export writes the assessment
+into `lineage_manifest.json` so the artifact carries the rights it left under.
+`GET /api/export/usage-rights?symbols=&eventTypes=&startDate=&endDate=&use=` returns the same
+assessment without writing anything. The browser reporting export result shows each source's
+outcome.
+
+The check reflects operator declarations; Meridian does not read or verify provider agreements,
+and a permitted assessment is not a licence confirmation. Two declarations for one provider keep
+only the uses both list. Callers of `AnalysisExportService` that set no `IntendedUse` (the CLI and
+older in-process callers) are not checked, and the lineage manifest says `not-evaluated`. Ledger,
+strategy-package and research-package exports are not covered.
+
+## 5. Provenance and reproducibility
+
+When the host registers an `IDeclarativeConnectorEvidenceStore` (the standard host does, under
+`<dataRoot>/_providers/declarative/`), every activated instance retains:
+
+- **Its configuration revision**, once, before its first receipt:
+  `revisions/<instance-revision>.json`. The record holds the credential-free definition, base URL,
+  environment, secret *name*, priority and private-network permission. It is immutable and verified
+  on read: the definition must hash to the definition revision, and the definition plus instance
+  settings must hash to the instance revision.
+- **A sealed receipt per acquisition**: `receipts/<instanceId>/<yyyy-MM>.jsonl`, appended and
+  flushed before the request returns. A receipt names the instance, connector, both revisions,
+  the requested and provider symbols and range (a request that spans an identifier change records
+  every part as `SYMBOL@from..to` joined by `;`), the outcome (`complete`, `partial`, `empty`,
+  `rejected`, `unresolved` or `failed`), row counts, rejection counts per reason code with up to 20 samples, the first and
+  last admitted session, the declared basis and currency, a digest of the admitted bars and a digest
+  of the raw response pages. Response bodies themselves are not retained (licensing). Refused
+  responses are retained too, so an operator can see why a source supplied nothing.
+
+Evidence is append-only. Disabling an instance or removing it from configuration never deletes it;
+the catalog lists removed instances under `retainedOnlyInstanceIds` and their revisions and
+receipts stay readable. A receipt or revision whose content no longer matches its digest is never
+returned as evidence; receipts are counted under `unverifiableEntries` instead.
+
+Two checks build on the receipts:
+
+- `DeclarativeConnectorEvidence.Verify(receipt, bars)` tells a research replay or report whether the
+  bars it read back are exactly the observations the receipt admitted. The digest ignores decimal
+  scale, symbol case, ordering and the `Source` label, but not the price basis: the same numbers on
+  another basis are a different observation.
+- `DeclarativeConnectorEvidence.FindObservationRevisions(receipts)` finds repeated requests that
+  admitted different observations, and attributes each change to `provider-revised` (same instance
+  revision) or `configuration-changed` (Meridian's own configuration changed). Refused acquisitions
+  are skipped, so an outage is not reported as a correction. Both observation sets stay retained.
+
+Evidence writes use the instance identity and never a secret. A store failure is logged and
+counted (`EvidenceRetentionFailures`) but does not fail the acquisition, because the bars still
+carry the instance as `Source`. Receipts describe acquisitions; they are not accounting records and
+do not change ledger or valuation authority.
+
+Requests that fail before a response can be admitted are retained too, with outcome `failed` and
+one stable code: `authentication-failed` (401/403), `throttled` (429), `timeout`, or
+`transport-failed` (any other HTTP status or network error). The detail is fixed text, never the
+exception message, which could echo a request URL. Cancellation by the caller is not a provider
+failure and leaves no receipt.
+
+## 5a. Instance health from receipts
+
+`DeclarativeInstanceHealth.Assess` (in `Meridian.ProviderSdk.Declarative`) derives an instance's
+health from its newest retained receipts (default 50). It never contacts the provider, so it
+spends no quota and cannot be satisfied by a provider that answers probes differently from real
+requests.
+
+| Status | Meaning |
+| --- | --- |
+| `no-evidence` | No retained receipt |
+| `healthy` | The latest acquisition admitted data and no signal is raised |
+| `degraded` | The latest acquisition admitted data but a signal needs attention, or it was refused after earlier successes |
+| `failing` | Three consecutive acquisitions admitted nothing, or the instance has never admitted anything and the latest attempt was refused or failed |
+
+| Signal | Raised when |
+| --- | --- |
+| `shape-drift` | Structural refusals (`malformed-response`, `missing-field`, `invalid-date`, `non-numeric`) follow a clean acquisition under the **same** instance revision: the provider changed its response |
+| `configuration-regression` | The same refusals follow a change of instance revision: compare the two retained revisions before blaming the provider |
+| `authentication-failing`, `throttled`, `transport-failing` | The latest receipt is `failed` with the corresponding code |
+| `high-refusal-rate` | Refused rows exceed 5% of received rows across the window |
+| `unresolved-instruments` | Acquisitions asked for sessions the instance has no provider identifier for |
+| `stale` | Optional (`StaleAfter`): no admitting acquisition within the given age |
+
+A clean acquisition after drift clears the drift signal. Health orders eligible sources during
+source resolution (see [health-aware ordering](#health-aware-ordering)); it never changes
+eligibility, disables an instance, alters stored bars or touches accounting records.
+
+## 5b. Corporate actions through configuration
+
+A definition that already declares `historicalBars` can add a `corporateActions` capability (shown
+here with only the added top-level properties) for
+cash dividends and share splits. It uses the instance's credential, host confinement, request
+budget, concurrency gate and instrument map. Every instance whose definition declares it is
+published as an ordinary `ICorporateActionProvider`, so Security Master corporate-action ingest
+(`CorporateActionIngestOrchestrator`) fans out to it with no provider-specific code.
+
+```json
+{
+  "upstreamLineage": "acme-prices",
+  "corporateActions": {
+    "path": "/v1/actions/{{symbol}}",
+    "query": { "from": "{{startDate}}", "to": "{{endDate}}" },
+    "rowsPath": "$.events",
+    "fields": {
+      "type": "$.kind", "exDate": "$.ex", "recordDate": "$.record", "payableDate": "$.pay",
+      "cashAmount": "$.cash", "splitNewShares": "$.new", "splitOldShares": "$.old",
+      "eventId": "$.id", "eventVersion": "$.rev", "symbol": "$.ticker"
+    },
+    "types": { "cashDividend": ["CD"], "split": ["FS", "RS"] },
+    "pagination": { "type": "cursor", "cursorPath": "$.next", "cursorParameter": "page", "maxPages": 3 },
+    "semantics": { "currency": "USD", "historyStart": "2020-01-01" }
+  }
+}
+```
+
+| Declaration | Rule |
+| --- | --- |
+| `types` | Provider type codes per family (case-insensitive). At least one family; a code may map to one family only. Rows with other codes are not admitted and are listed in the coverage as `NotRequested`. |
+| `fields.exDate` | Required. All dates use `semantics.dateFormat` (default `yyyy-MM-dd`). |
+| `fields.cashAmount` | Required for cash dividends. Absent or null is missing, never zero; zero declares no distribution. |
+| Currency | `fields.currency` per row, or `semantics.currency`. A cash dividend of unknown currency is never admitted. |
+| Split ratio | Exactly one of `splitFactor` (new shares per old share) or `splitNewShares` with `splitOldShares`. A ratio below one is a reverse split; 1-for-1 declares no split. The provider's own numbers are kept. |
+| `semantics.historyStart` | Required. The first ex-date requested and the start of the recorded coverage; the end is today. |
+| `eventId`, `eventVersion` | Optional. Retained as the observation's provider identity, so amendments (same ID, new version) are separate observations and Security Master keeps the revision chain. A version requires an ID. Without either field, security, action family and ex-date identify one event. Conflicting statements are withheld. |
+
+Admission is fail-closed. A missing or malformed mapped value, a negative amount, a non-positive
+ratio, another instrument, an invalid currency, or two different statements of one event (same
+family, ex-date, ID and version) make the fetch `Partial`. Security Master ingest withholds any
+history that is not `Complete`. Transport failures are explicit `Failed` outcomes (`unauthorized`,
+`rate-limited`, `timeout`, `transport-error`, `invalid-response`); running out of `maxPages` is
+`Incomplete`; an instance with no provider identifier for the period sends nothing and reports
+`unresolved-instrument`. An instance that is registered but not activated (disabled at runtime or
+missing its secret) answers `instance-not-activated` instead of an empty history.
+
+Provenance: each observation carries the instance ID as `SourceProvider`, a canonical digest of that row as
+`EvidenceHash`, `declarative:<instance>` as `EvidenceReference`, and the receive time.
+The fetch coverage records `declarative:<instance>@<instance revision>` in `DataQuality`.
+A priority change therefore preserves event replay identity. The instance revision is retained
+in the evidence store before the observation is returned. Corporate-action fetches do not write acquisition receipts; the durable record is the
+Security Master proposal inbox.
+
+Authority: definition-backed observations are always `ReviewOnly`. A definition cannot certify
+itself as acceptance-grade evidence, so these observations are staged for review and never append
+to Security Master or reach the ledger by themselves.
+
+### Upstream lineage and independent confirmation
+
+`upstreamLineage` (optional, default `connectorId`) names the source a provider redistributes.
+Security Master ingest counts independent confirmations by lineage, not provider ID: two instances
+of one connector, or two connectors reselling one feed, are one confirmation. Proposals list every
+agreeing provider in `AgreeingSources` and the distinct lineages in `IndependentLineages`; automatic
+application compares `MinimumSourcesToApply` with the lineage count. Compiled providers can declare
+`ICorporateActionProvider.UpstreamLineage`; when they do not, each provider is its own lineage, so
+existing behavior is unchanged.
+
+## Conformance kit for daily-bar providers
+
+`tests/Meridian.Tests/Infrastructure/Providers/Conformance/HistoricalDailyBarConformanceSuite.cs`
+states the guarantees every `IHistoricalDataProvider` must meet for daily bars, whatever builds it:
+bars for the requested instrument and sessions, ordered and unique; a declared basis honored on
+every bar; an absent price never admitted as a bar or a zero; 401, 403, 500 and 429 never reported
+as success with bars (429 must fail, so routing can wait or rotate); malformed payloads never
+yielding bars; caller cancellation propagating, including from a hung provider. A provider author
+subclasses it with a factory over `ScriptedProviderTransport` (in-memory, deterministic) and a
+renderer for the vendor's wire format. It runs today for a declarative JSON instance, a declarative
+CSV instance and Stooq (compiled CSV).
+
+## Security boundaries
+
+- HTTPS only. Plain HTTP is accepted only for a loopback host with `AllowPrivateNetwork`.
+- No credentials, query or fragment in `baseUrl`; no `..`, `//`, `?`, `#`, `%`, `@` or scheme in
+  `path`; only `{{symbol}}`, `{{startDate}}`, `{{endDate}}` placeholders; all substituted values are
+  URL-encoded; symbols that could escape the endpoint (`..`, `/`, `?`, `#`) are refused.
+- Requests are confined to the definition's host and path prefix. Redirects are never followed.
+  Pagination sends a cursor as a query parameter; next-page URLs are never followed.
+- Without `AllowPrivateNetwork`, base URLs that are private, loopback or link-local addresses are
+  refused at validation, and the connection handler refuses hosts whose DNS answers resolve only
+  to such addresses (cloud metadata, internal services). Behind an outbound proxy the target host
+  name is checked against local DNS and the proxy performs the final resolution.
+- `GET` only. Unknown properties are rejected, so a definition cannot declare order submission,
+  transfers or any other capability schema version 1 does not define. Declaring a capability grants
+  nothing: the only runtime capabilities are read-only daily bars and read-only, review-only
+  corporate-action observations.
+- Query-parameter secrets are redacted from request logs. Credentials are never in diagnostics,
+  provenance or exports.
+- Response size, timeout, page count, request budget and concurrency are bounded by the definition
+  within fixed ceilings (32 MiB, 30 s per attempt, 1000 pages, 16 concurrent requests).
+
+## Resource governance
+
+- Discovery validates definitions only: it opens no connection and reads no secret. One hundred
+  instances register in milliseconds (covered by a test).
+- Instances of one provider type share one pooled HTTP handler and one concurrency gate
+  (`maxConcurrentRequests`) per host.
+- `rateLimit.scope`: `credential` (default) shares a budget between instances presenting the same
+  secret; `connector` shares one budget across all instances; `instance` gives each its own.
+  Budgets use the existing `RateLimiterRegistry`. Instances that share a budget must declare the
+  same limits; a conflict is rejected with `conflicting-shared-budget`.
+
+### Pagination and acquisition limits
+
+A cursor-enabled definition's `maxPages` covers the whole acquisition, including all
+effective-dated instrument mappings. Each new identifier starts its own cursor sequence.
+A missing, null or empty cursor ends that sequence. String and numeric tokens are opaque.
+An invalid cursor type, a repeated token within one sequence, or work remaining at the
+page limit rejects the entire acquisition. Inspect the receipt for `invalid-cursor`,
+`repeated-cursor` or `page-limit`. Cursor values are excluded from these diagnostics.
+
+Across all response pages, one acquisition accepts up to 64 MiB of response content and
+250,000 source rows. These ceilings also apply to offline preview. Exceeding either
+ceiling yields `acquisition-byte-limit` or `acquisition-row-limit`. Connections without
+pagination can request one page for each mapped interval up to 1,000 pages in total.
+These bounds apply per acquisition and count source content before deduplication.
+Actual memory usage includes JSON and financial objects and can exceed the wire size.
+
+**Compatibility.** Earlier versions could return the first pages as a successful series
+when the page limit interrupted pagination. Affected connectors now return a refusal to
+backfill and retain a rejected receipt. Narrow the requested date range or adjust a verified
+vendor page budget. Review older receipts separately when historical coverage matters.
+Existing definitions, stored bars and receipt digests require no migration.
+
+## Limits of schema version 1
+
+- Daily historical bars over REST (JSON or CSV pages), plus cash dividends and splits (JSON) for definitions that also
+  declare bars. No corporate-action-only definitions, other corporate-action families (spin-offs,
+  mergers, rights), intraday, quotes, trades, reference data, accounts, positions or execution.
+- Upstream lineage is applied to corporate-action confirmation only; daily-bar source agreement
+  does not read it yet.
+- No OAuth flows; bearer, header and query secrets only.
+- No XML, GraphQL, WebSocket, SFTP or SQL, and no local-file transport. CSV pages cannot be
+  paginated, and corporate actions are JSON only.
+- Health ordering applies to sources resolved under a requirement (preview and policy backfills).
+  Composite failover without a policy keeps its own health ordering and does not read receipts.
+- Receipts are retained beside the data root, not inside stored bar files; linking a stored bar back
+  to its receipt is by instance (`Source`), symbol and session range. Receipt files are not rotated
+  or compacted yet.
+- Instances are configured in `appsettings`, not through the provider-connection UI. The operator
+  API registers nothing (validate and preview included). The browser panel covers the catalog and
+  resolution; preview and health have no browser or WPF screen yet.
+- The resolve preview API covers configured declarative instances only; compiled providers are
+  evaluated when a backfill runs under a policy.
+- Backfills without a source policy still use composite priority failover; there is no default
+  policy per host yet.
+
+See `docs/architecture/universal-provider-connectivity-assessment.md` for the roadmap.

@@ -45,7 +45,12 @@ public sealed class SecurityMasterPreferredEquityAmendmentTests
         detail.Version.Should().Be(8);
         detail.AssetSpecificTerms.GetProperty("classification").GetString().Should().Be("ConvertiblePreferred");
         detail.AssetSpecificTerms.GetProperty("preferredTerms").GetProperty("dividendRate").GetDecimal().Should().Be(6.50m);
-        detail.AssetSpecificTerms.GetProperty("preferredTerms").GetProperty("dividendType").GetString().Should().Be("Cumulative");
+        // The stored record said "Fixed" (rate dimension); the legacy request value "Cumulative"
+        // names only the accumulation dimension, so both survive side by side.
+        var preferredTerms = detail.AssetSpecificTerms.GetProperty("preferredTerms");
+        preferredTerms.GetProperty("dividendCalculation").GetString().Should().Be("Fixed");
+        preferredTerms.GetProperty("dividendAccumulation").GetString().Should().Be("Cumulative");
+        preferredTerms.TryGetProperty("dividendType", out _).Should().BeFalse("the retired single-valued key is no longer written");
         detail.AssetSpecificTerms.GetProperty("convertibleTerms").GetProperty("underlyingSecurityId").GetGuid().Should().Be(underlyingSecurityId);
 
         await eventStore.Received(1).AppendAsync(
@@ -64,6 +69,81 @@ public sealed class SecurityMasterPreferredEquityAmendmentTests
                 projection.AssetSpecificTerms.GetProperty("preferredTerms").GetProperty("redemptionPrice").GetDecimal() == 26.00m &&
                 projection.AssetSpecificTerms.GetProperty("convertibleTerms").GetProperty("underlyingSecurityId").GetGuid() == underlyingSecurityId),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AmendPreferredEquityTermsAsync_RefusesLegacyValueThatContradictsExplicitDimension()
+    {
+        var securityId = Guid.NewGuid();
+        var eventStore = Substitute.For<ISecurityMasterEventStore>();
+        var snapshotStore = Substitute.For<ISecurityMasterSnapshotStore>();
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.GetProjectionAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns(CreateProjection(securityId, "ConvertiblePreferred", Guid.NewGuid()));
+
+        var service = CreateService(eventStore, snapshotStore, store);
+        var request = new AmendPreferredEquityTermsRequest(
+            ExpectedVersion: 7,
+            DividendRate: null,
+            DividendType: "Cumulative",
+            RedemptionPrice: null,
+            RedemptionDate: null,
+            CallableDate: null,
+            ParticipatesInCommonDividends: null,
+            AdditionalDividendThreshold: null,
+            LiquidationPreferenceKind: null,
+            LiquidationPreferenceMultiple: null,
+            EffectiveFrom: DateTimeOffset.UtcNow,
+            SourceSystem: "test",
+            UpdatedBy: "codex",
+            SourceRecordId: null,
+            Reason: "contradiction")
+        {
+            DividendAccumulation = "NonCumulative"
+        };
+
+        var act = () => service.AmendPreferredEquityTermsAsync(securityId, request);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*contradicts*");
+        await eventStore.DidNotReceiveWithAnyArgs().AppendAsync(default, default, default!, default);
+    }
+
+    [Fact]
+    public async Task AmendPreferredEquityTermsAsync_ExplicitDimensionsReplaceOnlyWhatTheyName()
+    {
+        var securityId = Guid.NewGuid();
+        var eventStore = Substitute.For<ISecurityMasterEventStore>();
+        var snapshotStore = Substitute.For<ISecurityMasterSnapshotStore>();
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.GetProjectionAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns(CreateProjection(securityId, "ConvertiblePreferred", Guid.NewGuid()));
+
+        var service = CreateService(eventStore, snapshotStore, store);
+        var request = new AmendPreferredEquityTermsRequest(
+            ExpectedVersion: 7,
+            DividendRate: null,
+            DividendType: null,
+            RedemptionPrice: null,
+            RedemptionDate: null,
+            CallableDate: null,
+            ParticipatesInCommonDividends: null,
+            AdditionalDividendThreshold: null,
+            LiquidationPreferenceKind: null,
+            LiquidationPreferenceMultiple: null,
+            EffectiveFrom: DateTimeOffset.UtcNow,
+            SourceSystem: "test",
+            UpdatedBy: "codex",
+            SourceRecordId: null,
+            Reason: "state accumulation")
+        {
+            DividendAccumulation = "NonCumulative"
+        };
+
+        var detail = await service.AmendPreferredEquityTermsAsync(securityId, request);
+
+        var preferredTerms = detail.AssetSpecificTerms.GetProperty("preferredTerms");
+        preferredTerms.GetProperty("dividendCalculation").GetString().Should().Be("Fixed", "the stored legacy Fixed fills the rate dimension");
+        preferredTerms.GetProperty("dividendAccumulation").GetString().Should().Be("NonCumulative");
     }
 
     [Fact]

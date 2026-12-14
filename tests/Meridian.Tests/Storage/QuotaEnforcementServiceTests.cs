@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Storage;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -10,13 +10,13 @@ namespace Meridian.Tests.Storage;
 public sealed class QuotaEnforcementServiceTests : IDisposable
 {
     private readonly string _tempDir;
-    private readonly Mock<ILogger<QuotaEnforcementService>> _loggerMock;
+    private readonly ILogger<QuotaEnforcementService> _loggerMock;
 
     public QuotaEnforcementServiceTests()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"mdc_test_{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
-        _loggerMock = new Mock<ILogger<QuotaEnforcementService>>();
+        _loggerMock = Substitute.For<ILogger<QuotaEnforcementService>>();
     }
 
     public void Dispose()
@@ -30,7 +30,7 @@ public sealed class QuotaEnforcementServiceTests : IDisposable
     public void CheckQuota_ShouldAllowWhenNoQuotasConfigured()
     {
         var options = new StorageOptions { RootPath = _tempDir };
-        var service = new QuotaEnforcementService(options, _loggerMock.Object);
+        var service = new QuotaEnforcementService(options, _loggerMock);
 
         var result = service.CheckQuota("AAPL", "alpaca", "Trade", 1000);
 
@@ -53,7 +53,7 @@ public sealed class QuotaEnforcementServiceTests : IDisposable
             }
         };
 
-        var service = new QuotaEnforcementService(options, _loggerMock.Object);
+        var service = new QuotaEnforcementService(options, _loggerMock);
         service.RecordUsage(Path.Combine(_tempDir, "test.jsonl"), 900);
 
         var result = service.CheckQuota("AAPL", "alpaca", "Trade", 200);
@@ -78,7 +78,7 @@ public sealed class QuotaEnforcementServiceTests : IDisposable
             }
         };
 
-        var service = new QuotaEnforcementService(options, _loggerMock.Object);
+        var service = new QuotaEnforcementService(options, _loggerMock);
         service.RecordUsage(Path.Combine(_tempDir, "test.jsonl"), 950);
 
         var result = service.CheckQuota("AAPL", "alpaca", "Trade", 200);
@@ -107,7 +107,7 @@ public sealed class QuotaEnforcementServiceTests : IDisposable
             }
         };
 
-        var service = new QuotaEnforcementService(options, _loggerMock.Object);
+        var service = new QuotaEnforcementService(options, _loggerMock);
 
         // Record usage for alpaca source
         var alpacaFile = Path.Combine(_tempDir, "alpaca", "AAPL", "Trade", "2024-01-15.jsonl");
@@ -137,7 +137,7 @@ public sealed class QuotaEnforcementServiceTests : IDisposable
             }
         };
 
-        var service = new QuotaEnforcementService(options, _loggerMock.Object);
+        var service = new QuotaEnforcementService(options, _loggerMock);
         service.RecordUsage(Path.Combine(_tempDir, "AAPL", "trade.jsonl"), 900);
 
         var result = service.CheckQuota("AAPL", "alpaca", "Trade", 200);
@@ -166,7 +166,7 @@ public sealed class QuotaEnforcementServiceTests : IDisposable
             }
         };
 
-        var service = new QuotaEnforcementService(options, _loggerMock.Object);
+        var service = new QuotaEnforcementService(options, _loggerMock);
         var status = service.GetStatus();
 
         status.Entries.Should().HaveCount(3);
@@ -193,7 +193,7 @@ public sealed class QuotaEnforcementServiceTests : IDisposable
             }
         };
 
-        var service = new QuotaEnforcementService(options, _loggerMock.Object);
+        var service = new QuotaEnforcementService(options, _loggerMock);
         var result = await service.ScanAndUpdateAsync();
 
         result.FilesScanned.Should().Be(2);

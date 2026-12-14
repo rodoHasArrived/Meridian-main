@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-11-01
 
 Use this index for dated reviews, brainstorms, design inputs, and acceptance records. Return to
 [Product](README.md) for product direction and current status sources. Findings describe the source
@@ -10,20 +10,36 @@ and evidence available to each author; they do not establish current delivery or
 
 ## Planning and Acceptance Records
 
+- [Retained strategy run losses and evidence across the workstation (2026-12-13)](reviews/run-window-investigation-2026-12-13.md) covers the shared-window research comparison, financial interpretation and remaining product opportunities.
+- [Single-principal attestation policy proposal (2026-11-02)](history/single-principal-attestation-policy-proposal-2026-11-02.md) and [synthetic acceptance matrix](history/single-principal-attestation-acceptance-matrix-2026-11-02.md) are draft decision inputs for `W14-ATTEST-001`, registered by merged PR #3358. They compare eligibility and exclusions, preserve existing approval controls, and leave owner adoption and independent Security/Accounting review outstanding; they implement no exception or metric.
 - [Product Plans](plans/README.md#next-work-determinations) owns the latest prioritization pointer
-  and retained next-work determinations, including [2026-10-02](plans/next-work-determination-2026-10-02.md)
+  and retained next-work determinations, including [2026-10-02](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-02.md)
   and [2026-09-27](plans/next-work-determination-2026-09-27.md).
-- Earlier determinations: [2026-09-23](../../archive/docs/plans/next-work-determination-2026-09-23.md)
-  and [2026-09-20](../../archive/docs/plans/next-work-determination-2026-09-20.md).
-- [2026-08-29 W9 Operator Acceptance Record](w9-operator-acceptance-2026-08-29.md) records the
+- Earlier determinations: [2026-09-23](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-09-23.md)
+  and [2026-09-20](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-09-20.md).
+- [2026-08-29 W9 Operator Acceptance Record](history/w9-operator-acceptance-2026-08-29.md) records the
   acceptance and reassessment chronology. Follow its evidence and the roadmap registry for each
   decision's bounded scope.
-- [W9-DEMO-002 Closure Record (2026-09-16)](w9-demo-002-closure-2026-09-16.md) preserves the
+- [W9-DEMO-002 Closure Record (2026-09-16)](history/w9-demo-002-closure-2026-09-16.md) preserves the
   lane-owned evidence behind `DEC-W9-DONE-001`.
 - [First-Order Improvement Slate](plans/product-roadmap-priorities-2026-07.md),
   [W9 Close-Out Delivery Plan](plans/w9-close-out-delivery-plan-2026-08.md), and
   [Depth Slate](plans/w10-depth-slate-2026-07.md) preserve delivery rationale. These plans do not
   replace registry status or release evidence.
+
+## Financial connectivity reviews
+
+| Review | Scope at the time of review |
+|---|---|
+| [Deposit balance evidence (2026-12-10)](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-plaid-balance-evidence.md) | Plaid deposit balance admission rules, four integration paths and treasury and reconciliation priorities |
+| [Servicer identity (2026-12-10)](reviews/financial-connectivity/financial-connectivity-review-2026-12-10-servicer-identity.md) | Loan identification and conflicting Security Master references |
+| [External financial connectivity review: the order terms a broker connection accepts](reviews/financial-connectivity/financial-connectivity-review-2026-12-07-broker-order-terms.md) | Orders outside a brokerage gateway's declared order types, time in force, session, fractional or short-sale terms refused before dispatch; declared terms in preview and on the order ticket; ranked follow-ups |
+| [External financial connectivity review: public reference-rate publishers](reviews/financial-connectivity/financial-connectivity-review-2026-12-07-reference-rates.md) | New York Fed rate fixings and ECB exchange fixings as credential-free sources, loan index fixings compared with and recorded from the publisher, FX rate-set quotes filled from a dated reference fixing; ranked follow-ups |
+| [External financial connectivity review: what a connection can do](reviews/financial-connectivity/financial-connectivity-review-2026-12-07.md) | One capability rule for router and operator report, order execution refused on read-only connections, unsupported REST paging refused; ranked follow-ups |
+| [External financial connectivity review: transfers between accounts](reviews/financial-connectivity/financial-connectivity-review-2026-12-06-cash-in-transit.md) | Cash in transit between a fund's own accounts, loan identification on servicer statements, and the opportunities ranked behind them |
+| [External financial connectivity review: treasury cash basis](reviews/financial-connectivity/financial-connectivity-review-2026-12-06.md) | Per-currency external cash, unobserved accounts and reported pending settlement; ranked follow-ups |
+| [External financial connectivity review](reviews/financial-connectivity/financial-connectivity-review-2026-12-05.md) | Account-scoped statement intake, ranked integration opportunities and financial review questions |
+| [Statement selection (2026-12-05)](reviews/financial-connectivity/financial-connectivity-review-2026-12-05-statement-selection.md) | Account-scoped statement selection for reconciliation |
 
 ## Dated Review and Design Annotations
 
@@ -32,7 +48,49 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
-- [Reporting Operating Model (2026-09)](reporting-operating-model-2026-09.md) — refined
+- [From financing totals to retained events (2026-12-13)](reviews/financing-events-2026-12-13.md) traces the statement investigation, ranks seven proposals and records the product and workflow review.
+- [Bank statement authority in transfer tracing (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md) examines corrected wires, competing batches and the next account and financing controls.
+- [From a quality exception to comparable evidence (2026-12-12)](reviews/provider-investigation-2026-12-12.md) covers provider comparison, historical ticker scope, the product capability map and follow-up experiments.
+- [Investment discovery and bond research origination (2026-12-10)](reviews/bond-opportunity-origination-2026-12-10.md)
+  assesses 19 opportunities and traces a retained bond screen and comparison workflow against the
+  December 10 baseline.
+- [Financial Intelligence Opportunities (2026-12-09)](reviews/financial-intelligence-opportunities-2026-12-09.md) —
+  dated assessment at `8a26ac6e` with 25 scored opportunities, competitive evidence, three flagship
+  hypotheses and an outcome-based proposed roadmap. Selects a posted-balance explanation inside
+  the existing Accounting comparison, preserving source scope, unknown contributions and journal
+  proof. Implementation and validation receipts are bounded in the assessment; changes no registry status.
+- [Investment Discovery Review, research readiness (2026-12-13)](reviews/investment-discovery-review-2026-12-13.md) checks whether each member of a frozen research population has stored history that supports a backtest window, and lets the population backtest leave out, with reasons, the members whose history cannot. Changes no status.
+- [Investment Discovery Review, third batch (2026-12-12)](reviews/investment-discovery-review-2026-12-12.md) adds daily monitoring of saved screens with an explained run history, an operator inbox item for unreviewed shortlist changes, and an optional source cross-check kept with a frozen population. Changes no status.
+- [Investment Discovery Review, second batch (2026-12-08)](reviews/investment-discovery-review-2026-12-08.md) checks whether a discovery shortlist depends on the provider read and relates candidates to current holdings by Security Master identity, with issuer concentration. Changes no status.
+- [Investment Discovery Review (2026-12-07)](reviews/investment-discovery-review-2026-12-07.md) records what investment information Meridian actually holds, ranks nineteen discovery opportunities, and selects point-in-time screens, explained rankings, saved screens and frozen research populations that feed the Strategy Builder universe scan. Changes no status.
+- [Lot Direction and Product Development Review (2026-12-06)](reviews/lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
+- [Recurring Opportunity Review (2026-12-03)](reviews/recurring-opportunity-review-2026-12-03.md) —
+  novelty-checked review against the prior 30–90 days of reviews, weighted toward quiet projects
+  (Risk, Audit, Workflow, Mcp, DataIntegration, archive integrity). Recommends one shared
+  governed-action record before more audit stores land, fixing a no-op WPF gap-repair action,
+  promoting reporting lifecycle axes into the shared seam ahead of WPF parity, and archive dedup;
+  finds pre-trade risk enforcement healthy across the new broker paths. A same-day addendum
+  corrects that verdict (rule semantics, #3921), notes that the follow-up plan narrows the
+  reporting item, and adds one finding: the cash ladder's holdings source is unconnected.
+  Changes no status
+- [Design charter Version 1.8 modernization (2026-12-08)](meridian-design-document.md#08-adversarial-findings-version-18-review) —
+  evidence-based review of charter Version 1.7 against registry and source at `cd586881`. Adds
+  Section 0 (identity tiers, lifecycle, maturity map, strategic alternatives, decision principles,
+  invariants) and restructures the charter into seven parts with dated history moved to
+  [the charter version history](history/design-charter-version-history.md); finds seventeen registry rows missing from and eight statuses stale in Section 5.3,
+  and flags unregistered asset-liability, cash-flow-scenario, and contract-economics foundations
+  near deferred lanes, which the owner then bounded as `W10-ALM-001`, `W10-CFSCEN-001`, and
+  `W10-ARRANGE-001` (`DEC-FOUNDATION-BOUND-001`) alongside `DEC-DECIDE-ACT-PROVE-001`. Changes no
+  other status
+- [Adversarial Value-Proposition Review (2026-11-01)](reviews/value-proposition-review-2026-11-01.md) —
+  adversarial review of a proposed expansion of the end-user value proposition, checked against
+  charter Version 1.6, the roadmap registry, ADR-019, and source at `86a1689f`. It finds that most
+  proposed capabilities already exist or are registered, that the proposed bond MVP's hardest step
+  (coupon-accrual posting) is written and tested but has no production caller, that the proposed
+  workbench already exists with a browser-local lot record beside the ledger, and that two-principal
+  approval rules conflict with the single-operator v1 envelope. Its second refinement became charter
+  Version 1.7 under `DEC-VALUE-PROPOSITION-001`; it registers no row and changes no status
+- [Reporting Operating Model (2026-09)](reviews/reporting-operating-model-2026-09.md) — refined
   reporting semantics: the `Report`/`Edition`/`Publication` object split, the four-destination
   consolidation inside the existing Reporting root, the scope contract with separated effective
   and recorded time, change classification by meaning, four independent status dimensions, and
@@ -44,7 +102,7 @@ finding into implementation work.
   lifecycle axes, change-since-review and per-class gate policies now exist in the browser
   workstation's TypeScript modules, so the remaining gap is promoting them into the shared
   contract seam, and the two documents' competing navigation models are left as an open decision
-- [Adversarial Program Review (2026-08-25)](adversarial-program-review-2026-08-25.md) —
+- [Adversarial Program Review (2026-08-25, archived)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/product/adversarial-program-review-2026-08-25.md) —
   independent whole-program adverse review; re-tests the 2026-08-24 open items against the 39
   commits landed since, then extends into cross-catalog consistency between the authorization
   model, the shared API surface, and the client surface. Findings are anchored at `e232ece1`;
@@ -80,18 +138,18 @@ finding into implementation work.
   behind this document stopped when the reviewer hit a usage limit, not on convergence — the last
   three rounds produced two new codebase defects and two self-inflicted contradictions — so every
   claim in it has been checked but the set of claims is not exhausted
-- [Adversarial Program Review (2026-08-24)](adversarial-program-review-2026-08-24.md) —
+- [Adversarial Program Review (2026-08-24)](reviews/adversarial-program-review-2026-08-24.md) —
   independent whole-program adverse review; re-tests every headline finding of the 2026-08-18
   pass against the 218 commits landed since, verifies the three built-but-dead flagship fixes
   and the authorization burn-down as genuinely wired, documents the instance-vs-class
   remediation pattern with `file:line` evidence, and re-ranks improvement areas by end-user
   value uplift
-- [Adversarial Program Review (2026-08-18)](adversarial-program-review-2026-08-18.md) — follow-up
+- [Adversarial Program Review (2026-08-18)](reviews/adversarial-program-review-2026-08-18.md) — follow-up
   independent whole-program adverse review that re-tests all 25 headline findings of the
   2026-08-10 pass against the ~321 commits landed since, documents the built-but-unwired
   remediation pattern with `file:line` evidence, and re-ranks improvement areas by end-user
   value uplift
-- [Adversarial Program Review (2026-08)](adversarial-program-review-2026-08.md) — independent
+- [Adversarial Program Review (2026-08)](reviews/adversarial-program-review-2026-08.md) — independent
   whole-program adverse review of end-user functionality with `file:line` evidence; re-tests the
   2026-07 review's headline, documents acceptance-vs-wired drift, and ranks improvement areas by
   end-user value uplift
@@ -103,43 +161,58 @@ finding into implementation work.
   ten-item production-readiness ordering of that estate, re-verified against source on
   2026-08-18 with corrections for stale claims and one new blocker finding (fixed-income
   booking); records the three built-but-dead fixes landed on the same branch
-- [Adversarial Program Review (2026-07)](adversarial-program-review-2026-07.md) — prior
+- [Adversarial Program Review (2026-07)](reviews/adversarial-program-review-2026-07.md) — prior
   independent review pass that motivated the activation-over-expansion and truth-discipline
   doctrines; see its [2026-07-26 follow-up](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/assessments/adversarial-program-review-2026-07-26.md) (removed from the tree by the 2026-09-11 archive cleanup; the link is its last version)
-- [High-Value Code Brainstorm (2026-07)](high-value-code-brainstorm-2026-07.md) — market-researched
+- [High-Value Code Brainstorm (2026-07)](brainstorms/high-value-code-brainstorm-2026-07.md) — market-researched
   prioritization snapshot; use the roadmap registry, not this dated sequencing, for live status
-- [Data Provider & Accounting Code Brainstorm (2026-07)](data-provider-accounting-brainstorm-2026-07.md) —
+- [Data Provider & Accounting Code Brainstorm (2026-07)](brainstorms/data-provider-accounting-brainstorm-2026-07.md) —
   code-grounded improvement lanes for the provider and accounting subsystems with a dated status
   table tracking which lanes have since shipped
 - [Portfolio Cash Ladder Blueprint (2026-07)](../engineering/blueprints/portfolio-cash-ladder-blueprint-2026-07.md) —
   code-ready design for the wave-8 portfolio cash-flow forecasting and liquidity ladder engine,
   aggregating per-security projection runs into scenario-aware, per-currency cash ladders; the
   first vertical slice has landed and the persisted-run phases remain open
-- [Quote-stream Fan-out Blueprint (2026-07)](../../archive/docs/plans/web-ui-stream-fan-out-blueprint-2026-07.md) —
+- [Quote-stream Fan-out Blueprint (2026-07)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/web-ui-stream-fan-out-blueprint-2026-07.md) —
   delivered design for event-driven SSE fan-out, per-session stream caps, and companion-pane
   stream sharing (PRs A–C shipped); archived once delivered
 - [Report-run Status Stream Blueprint (2026-07)](../engineering/blueprints/web-ui-report-run-stream-blueprint-2026-07.md) —
   delivered design for the `report-run:<id>` stream and the generic `StreamBroadcaster<TPayload>`;
   supersedes the fan-out blueprint's `workspace` / `inbox` topic proposal
-- Every plan and blueprint is catalogued in the single
-  [Plans and Blueprints Register](../engineering/blueprints/README.md), which names each plan's
-  home folder and also records the shared migration-ordinal, precision, route-prefix, and
-  cross-blueprint contracts
-- [Browser Workstation UI Improvements Brainstorm (2026-07)](web-ui-improvements-brainstorm-2026-07.md) —
+- The [Plans and Blueprints Register](../engineering/blueprints/README.md) routes to each plan
+  or its owning collection and records shared migration ordinals, precision, route prefixes and
+  cross-blueprint contracts.
+- [Browser Workstation UI Improvements Brainstorm (2026-07)](brainstorms/web-ui-improvements-brainstorm-2026-07.md) —
   nine grounded browser-workstation UX ideas with effort/impact triage, platform-bet analysis,
   and sequencing
 - [Browser Workstation UI Improvements Implementation Plan (2026-07)](../engineering/plans/web-ui-improvements-implementation-plan-2026-07.md) —
-  phased, code-ready implementation plan for the nine brainstorm ideas with per-phase file
-  anchors, contracts, test plans, and validation commands
-- [Excel Onboarding Workbook & Provider Connection UX Brainstorm (2026-07)](excel-onboarding-workbook-brainstorm-2026-07.md) —
+  superseded by the [November UX review](../engineering/plans/web-workstation-ux-review-plan-2026-11.md). The July plan preserves the original phase mapping.
+- [Excel Onboarding Workbook & Provider Connection UX Brainstorm (2026-07)](brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md) —
   five grounded ideas for populating security-master, entity, ledger, and account data via a
   prepared Excel workbook (download → fill → upload → review → governed commit) and tying
   provider connection setup to the imported instrument universe
-- [Functionality Deepening Brainstorm (2026-07)](functionality-deepening-brainstorm-2026-07.md) —
+- [Functionality Deepening Brainstorm (2026-07)](brainstorms/functionality-deepening-brainstorm-2026-07.md) —
   eleven code-grounded ideas for deepening existing subsystems (risk, alerting, promotion
   governance, reconciliation matching, approvals, close evidence, backfill, marks, order
   lifecycle), anchored to a depth survey of declared-but-dead seams and sequenced around the
   W9 slate
+- [Settings & Preferences Configurability Brainstorm (2026-11-16)](brainstorms/settings-preferences-brainstorm-2026-11-16.md) —
+  inventory of browser, WPF, server-side, and file-only settings, seven ideas (server-side
+  operator preferences, shared browser/WPF preference contract, notifications panel, saved
+  shortcuts, workstation bundle export, searchable settings, versioned config profiles), and
+  guardrails keeping credentials and financial settings host-level
+- [Fund capital architecture and development opportunities (2026-12-11)](brainstorms/fund-capital-discovery.md) covers native-currency investor activity, ownership evidence and the W12 capital lifecycle.
+- [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) —
+  fifteen ideas plus four cross-cutting items across strategy formulation, OMS, and governed
+  execution, centred on routing cross-provider data trust into backtest preflight, order
+  admission, and live strategy pauses; grounded in `W13-STRAT-001`, `W13-OMS-001`, `W9-SAFETY-007`
+- [Strategy, Order Management & Governed Execution Review (2026-12-06)](reviews/strategy-oms-governance-review-2026-12-06.md) —
+  status of the 2026-12-03 ideas at `85e7388e`, two gaps that brainstorm missed (nothing combines
+  strategies before the order boundary; measured execution cost has no screen), the Strategy
+  Builder batch implemented alongside it (combination study, period study, data sources on a
+  run), and the ranked remainder
+
+- [Retained strategy position evidence review (2026-12-11)](reviews/strategy-position-evidence-2026-12-11.md) — ten product journeys, six ranked proposals and the decision to explain financial field changes in run comparisons.
 
 ## Archived Product Material
 
@@ -154,6 +227,6 @@ are pinned to its last retained commit and are historical sources only:
 - [Pre-cleanup plans index](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/README.md)
 - [Pre-cleanup archive index](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/README.md)
 
-For material archived after that cleanup, use the current [Archived Plans](../../archive/docs/plans/README.md).
+For material archived after that cleanup, use the current [Archived Plans](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/README.md).
 The [Status index](../status/README.md) explains the remaining automation-owned and compatibility
 paths. Current product status belongs in the [Roadmap Registry](../roadmap/README.md).

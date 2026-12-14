@@ -6,7 +6,7 @@ module_id: SRC-DESIGN-PLATFORM
 path: src/Meridian.Platform
 status: active
 owner_lane: Runtime Host
-last_reviewed: 2026-10-02
+last_reviewed: 2026-12-05
 ---
 
 # src/Meridian.Platform
@@ -38,12 +38,13 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 
 - `FundOperationsPersistence/FundOperationsPersistenceContracts.cs` - domain cutover mode,
   read-mode, discrepancy, reconciliation-job, and shadow-projection writer contracts.
-- `FundOperationsPersistence/CanonicalProjectionSchemas.cs` - canonical shadow-projection schemas
-  for fund structure, fund accounts, direct lending, banking, and money-market domains.
+- `FundOperationsPersistence/NoOpDomainProjectionReconciliationJob.cs` - empty reconciliation job
+  registered for domains without a configured reconciliation implementation.
 - `FundOperationsPersistence/FileShadowProjectionWriter.cs` - sanitized file-backed shadow
   projection writer for platform cutover validation.
-- `FundOperationsPersistence/DomainReadSwitch.cs` - read-mode selector used during
-  persisted-projection cutovers.
+- `FundOperationsPersistence/DomainReadSwitch.cs` - read-mode selector for persisted-projection
+  cutovers. No reader calls it yet; it is retained as the cutover seam (see
+  `docs/engineering/dead-code-inventory.md`).
 - `FundOperationsPersistence/ProjectionReconciliationHostedService.cs` - hosted reconciliation
   loop for domain projection discrepancies.
 - `Coordination/` - platform-owned lease renewal, cluster coordinator election, split-brain
@@ -92,6 +93,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   and the default implementation of the contracts-owned `IEventMetrics` interface.
 - `Tracing/TracedEventMetrics.cs` - OpenTelemetry-compatible event-pipeline metrics decorator
   that wraps the default metrics implementation while emitting platform telemetry.
+- `Tracing/RunScopedEventMetrics.cs` - self-contained `IEventMetrics` for pipelines outside the
+  live feed (each backfill run), so they neither reset nor add to the process-wide counters.
 - `ApiDocumentation/ApiDocumentationService.cs` - lightweight OpenAPI, Swagger HTML, and
   markdown documentation model generation for host diagnostics and API explorer surfaces.
 
@@ -119,6 +122,28 @@ runtime error ring buffers, shared system-health resource snapshots, runtime bac
 under `Meridian.Platform.Monitoring`, or shared error-code
 taxonomy.
 
+### Monitoring cancellation and shutdown
+
+`HealthCheckAggregator` propagates caller cancellation for both single-component and aggregate
+checks, including empty/missing-provider lookups. Its own cooperative probe deadline remains an
+unhealthy timeout result; provider failures retain their exception diagnostics. Providers must
+honor the supplied token for a deadline to interrupt their work.
+
+`AlertDispatcher` records and filters each admitted alert once through the same path for
+`Publish` and `PublishAsync`. Every asynchronous subscriber failure is observed and logged,
+including delivery started by `Publish`. A pre-cancelled `PublishAsync` records nothing. After
+admission, cancellation stops the caller's wait; tokenless subscriber delegates continue, and
+late failures remain observed. Publishing adds no queue or automatic retry.
+
+`BackpressureAlertService` admits one periodic check at a time and skips ticks while a provider,
+event callback, or webhook is still active. `Dispose` closes admission and initiates cancellation
+without blocking; owners requiring a completed drain must await `DisposeAsync`. Async disposal
+waits for timer callbacks, cancellation callbacks, and the admitted check, even when a webhook
+ignores cancellation. The DI-owned workstation singleton participates in the host's asynchronous
+disposal; direct owners should use `await using`. Thresholds, alert intervals, and recovery
+notifications retain their existing meaning. These monitoring services do not authorize execution
+or financial-state changes.
+
 ## Diagrams
 
 `DIA-ASSURANCE-LOOP`
@@ -142,6 +167,7 @@ taxonomy.
 
 ```bash
 dotnet build src/Meridian.Platform/Meridian.Platform.csproj /p:EnableWindowsTargeting=true
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~MonitoringReliabilityTests|FullyQualifiedName~HealthCheckAggregatorTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~BackpressureAlertServiceTests" /p:EnableWindowsTargeting=true
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~TracingIntegrationTests" /p:EnableWindowsTargeting=true
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~LeaseManagerTests|FullyQualifiedName~ClusterCoordinatorServiceTests|FullyQualifiedName~SplitBrainDetectorTests|FullyQualifiedName~SubscriptionOrchestratorCoordinationTests|FullyQualifiedName~IngestionJobServiceCoordinationTests|FullyQualifiedName~DiagnosticsEndpointsTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~StartupSummaryTests|FullyQualifiedName~GracefulShutdownTests|FullyQualifiedName~GracefulShutdownIntegrationTests|FullyQualifiedName~ConfigurationUnificationTests|FullyQualifiedName~CommandModeRunnerTests|FullyQualifiedName~DiagnosticBundleServiceTests|FullyQualifiedName~DiagnosticsFeatureRegistrationTests|FullyQualifiedName~BackpressureAlertServiceTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~HealthCheckAggregatorTests|FullyQualifiedName~SloDefinitionRegistryTests|FullyQualifiedName~AlertRunbookRegistryTests|FullyQualifiedName~DiagnosticsEndpointsTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false

@@ -31,7 +31,7 @@ class ProductionRecoveryReceiptTests(unittest.TestCase):
     def setUp(self) -> None:
         self.pwsh = shutil.which("pwsh")
         self.assertIsNotNone(self.pwsh, "PowerShell 7 is required for recovery receipt tests.")
-        self.temporary = tempfile.TemporaryDirectory()
+        self.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.source = self.root / "source"
@@ -692,6 +692,121 @@ class ProductionRecoveryReceiptTests(unittest.TestCase):
         self.assertGreater(evaluated["measuredRtoSeconds"], receipt["restoreDurationSeconds"])
         self.assertEqual("unproven", json.loads(receipt_path.read_text())["objectiveStatus"])
 
+
+    # Restore targets: an omitted or source-equal target is refused before any recovery work;
+    # restoring over the source unit needs Restore mode with -RestoreInPlace.
+
+    def postgres_calls(self):
+        if not self.calls.is_file():
+            return []
+        return [json.loads(line) for line in self.calls.read_text(encoding="utf-8").splitlines()]
+
+    def backup_directories(self):
+        return sorted(path.name for path in self.backups.glob("backup-*")) if self.backups.is_dir() else []
+
+    def assert_refused_before_recovery_work(self, mode, receipt_name, expected, *extra, allow_overwrite=True):
+        calls_before = len(self.postgres_calls())
+        backups_before = self.backup_directories()
+        command = self.command(mode, receipt_name, *extra)
+        if not allow_overwrite:
+            command.remove("-AllowDatabaseOverwrite")
+        result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True, timeout=30)
+        receipt = json.loads((self.root / receipt_name).read_text(encoding="utf-8-sig"))
+        self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual("failed", receipt["status"])
+        self.assertIn(expected, receipt["error"])
+        self.assertIsNone(receipt["backupStartedAtUtc"])
+        self.assertIsNone(receipt["restoreStartedAtUtc"])
+        self.assertEqual(calls_before, len(self.postgres_calls()), "no PostgreSQL tool may run")
+        self.assertEqual(backups_before, self.backup_directories(), "no backup may be published")
+        self.assertEqual("committed-state", (self.source / "probe.txt").read_text(encoding="utf-8"))
+        return receipt
+
+    def test_restore_requires_both_explicit_targets(self):
+        result, backup, _ = self.invoke("Backup", "backup-receipt.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        for flag in ("-RestoreConnectionString", "-RestoreDataRoot"):
+            with self.subTest(omitted=flag):
+                self.assert_refused_before_recovery_work(
+                    "Restore", f"restore-without{flag}.json", "requires -RestoreConnectionString and -RestoreDataRoot",
+                    "-BackupPath", backup["backupPath"], flag, "", "-AllowDataOverwrite",
+                )
+
+    def test_restore_and_drill_refuse_a_target_database_that_names_the_source(self):
+        result, backup, _ = self.invoke("Backup", "backup-receipt.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        for alias in (
+            "Host=localhost;Database=source;Username=other",
+            "Host=127.0.0.1;Port=5432;Database=source;Username=probe",
+            "Server=LOCALHOST.;Database=source;User ID=probe",
+        ):
+            for mode, extra in (("Restore", ("-BackupPath", backup["backupPath"])), ("Drill", ())):
+                with self.subTest(mode=mode, target=alias):
+                    self.assert_refused_before_recovery_work(
+                        mode, f"same-db-{mode}-{abs(hash(alias))}.json", "names the source database",
+                        *extra, "-RestoreConnectionString", alias,
+                    )
+
+    def test_a_different_database_on_the_same_server_is_accepted(self):
+        result, _, _ = self.invoke(
+            "Drill", "same-server.json", "-RestoreConnectionString", "Host=127.0.0.1;Database=source_restore;Username=probe",
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_restore_and_drill_refuse_a_target_data_root_that_overlaps_the_source(self):
+        result, backup, _ = self.invoke("Backup", "backup-receipt.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        linked = self.root / "linked-source"
+        linked.symlink_to(self.source, target_is_directory=True)
+        for target in (self.source, self.source / "nested", Path(str(self.source) + "/"), linked):
+            for mode, extra in (("Restore", ("-BackupPath", backup["backupPath"])), ("Drill", ())):
+                with self.subTest(mode=mode, target=target):
+                    self.assert_refused_before_recovery_work(
+                        mode, f"overlap-{mode}-{target.name or 'root'}-{len(str(target))}.json", "overlaps -DataRoot",
+                        *extra, "-RestoreDataRoot", str(target), "-AllowDataOverwrite",
+                        "-BackupRoot", str(self.backups),
+                    )
+
+    def test_drill_without_database_overwrite_is_refused_before_backup(self):
+        self.assert_refused_before_recovery_work(
+            "Drill", "drill-no-overwrite.json", "requires -AllowDatabaseOverwrite", allow_overwrite=False,
+        )
+
+    def test_restore_in_place_targets_the_source_and_is_recorded(self):
+        result, backup, _ = self.invoke("Backup", "backup-receipt.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        (self.source / "probe.txt").write_text("changed-after-backup", encoding="utf-8")
+        result, receipt, _ = self.invoke(
+            "Restore", "in-place.json", "-BackupPath", backup["backupPath"], "-RestoreConnectionString", "",
+            "-RestoreDataRoot", "", "-RestoreInPlace", "-AllowDataOverwrite",
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("passed", receipt["status"])
+        self.assertTrue(receipt["restoreInPlace"])
+        restore_call = next(call for call in self.postgres_calls() if "--clean" in call)
+        self.assertEqual("source", restore_call[restore_call.index("--dbname") + 1])
+        self.assertEqual("committed-state", (self.source / "probe.txt").read_text(encoding="utf-8"))
+        quarantined = list(self.root.glob("source.pre-restore-*"))
+        self.assertEqual(1, len(quarantined))
+        self.assertEqual("changed-after-backup", (quarantined[0] / "probe.txt").read_text(encoding="utf-8"))
+
+    def test_ordinary_receipts_record_that_the_restore_was_not_in_place(self):
+        result, receipt, _ = self.invoke("Drill", "drill.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse(receipt["restoreInPlace"])
+
+    def test_restore_in_place_is_refused_with_targets_or_outside_restore_mode(self):
+        result, backup, _ = self.invoke("Backup", "backup-receipt.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assert_refused_before_recovery_work(
+            "Restore", "in-place-with-targets.json", "do not also pass",
+            "-BackupPath", backup["backupPath"], "-RestoreInPlace",
+        )
+        for mode, extra in (("Drill", ()), ("Backup", ("-RestoreConnectionString", "", "-RestoreDataRoot", ""))):
+            with self.subTest(mode=mode):
+                self.assert_refused_before_recovery_work(
+                    mode, f"in-place-{mode}.json", "accepted only in Restore mode", *extra, "-RestoreInPlace",
+                )
 
 if __name__ == "__main__":
     unittest.main()

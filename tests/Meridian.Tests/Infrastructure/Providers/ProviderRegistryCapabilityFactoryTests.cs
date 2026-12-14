@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Infrastructure.Providers;
 
@@ -13,7 +13,7 @@ public sealed class ProviderRegistryCapabilityFactoryTests
     public void Capability_registration_rejects_blank_provider_identity(string providerId)
     {
         using var registry = new ProviderRegistry();
-        var register = () => registry.RegisterCapabilityFactory(providerId, typeof(IMarketDataClient), () => Mock.Of<IMarketDataClient>());
+        var register = () => registry.RegisterCapabilityFactory(providerId, typeof(IMarketDataClient), () => Substitute.For<IMarketDataClient>());
 
         register.Should().Throw<ArgumentException>();
         registry.SupportedStreamingSources.Should().BeEmpty();
@@ -25,8 +25,8 @@ public sealed class ProviderRegistryCapabilityFactoryTests
     public void Streaming_registration_paths_share_alias_lookup_replacement_and_runtime_enablement(bool streamingFirst)
     {
         using var registry = new ProviderRegistry();
-        var first = Mock.Of<IMarketDataClient>();
-        var replacement = Mock.Of<IMarketDataClient>();
+        var first = Substitute.For<IMarketDataClient>();
+        var replacement = Substitute.For<IMarketDataClient>();
         var firstCalls = 0;
         var replacementCalls = 0;
 

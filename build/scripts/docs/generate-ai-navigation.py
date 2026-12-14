@@ -3,7 +3,7 @@
 Generate a compact AI navigation dataset for large-repository orientation.
 
 This script produces two synchronized artifacts under docs/ai/generated/:
-1. A machine-readable JSON dataset consumed by MCP tools/resources.
+1. A machine-readable JSON dataset for task routing and integration consumers.
 2. A human-readable markdown digest for assistants and contributors.
 
 Usage:
@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-GENERATOR_VERSION = "1.0"
+GENERATOR_VERSION = "1.2"
 EXCLUDED_PARTS = {"bin", "obj", "node_modules", ".git", ".vs", "__pycache__", ".pytest_cache", "TestResults", "artifacts"}
 DEFAULT_RECENT_CHANGES_DAYS = 14
 DEFAULT_RECENT_CHANGES_LIMIT = 40
@@ -403,6 +403,13 @@ SUBSYSTEM_SEEDS: dict[str, SubsystemSeed] = {
 
 DOC_CATALOG: list[dict[str, Any]] = [
     {
+        "path": "src/Meridian.Mcp/README.md",
+        "title": "Meridian MCP host and ledger tool routing",
+        "area": "mcp",
+        "whenToConsult": "When choosing an MCP tool, especially which read-only ledger tool answers a run-ledger or posted-books question.",
+        "keywords": ["mcp", "ledger", "trial balance", "journal", "running balance", "completeness"],
+    },
+    {
         "path": "docs/reference/lifecycle-control-plane.md",
         "title": "Installed lifecycle control plane",
         "area": "runtime",
@@ -577,6 +584,14 @@ SYMBOL_CATALOG: list[dict[str, Any]] = [
         "keywords": ["wpf", "shell", "desktop"],
     },
     {
+        "name": "LedgerTools",
+        "kind": "mcp-tools",
+        "path": "src/Meridian.Mcp/Tools/LedgerTools.cs",
+        "project": "Meridian.Mcp",
+        "reason": "Read-only MCP tools for run ledgers (runId) and posted books (periodId); they call the workstation API.",
+        "keywords": ["ledger", "trial balance", "journal", "running balance", "completeness", "mcp"],
+    },
+    {
         "name": "Program",
         "kind": "mcp-entrypoint",
         "path": "src/Meridian.Mcp/Program.cs",
@@ -644,10 +659,11 @@ TASK_ROUTE_SEEDS: list[dict[str, Any]] = [
         "startSymbols": ["MainWindow"],
         "docs": [
             "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+            "docs/development/desktop-testing-guide.md",
             "docs/ai/ai-known-errors.md",
         ],
-        "recommendedSkill": "meridian-blueprint",
-        "recommendedAgent": "code-review-agent",
+        "recommendedSkill": "meridian-wpf-workstation",
+        "recommendedAgent": "software-engineer-agent-v1",
     },
     {
         "id": "storage-investigation",
@@ -679,7 +695,115 @@ TASK_ROUTE_SEEDS: list[dict[str, Any]] = [
         "recommendedSkill": "meridian-repo-navigation",
         "recommendedAgent": "repo-navigation-agent",
     },
+    {
+        "id": "ledger-mcp-reads",
+        "title": "Accounting, posting controls, and ledger reads",
+        "description": "Use for event-based accounting design, posting-control or projection/replay review, or answering a question from a strategy run's ledger or the posted books with the read-only ledger MCP tools.",
+        "keywords": ["ledger", "accounting", "posting", "trial balance", "journal", "running balance", "completeness", "posted", "integrity", "reversal", "period lock", "projection", "replay"],
+        "subsystems": ["mcp-integration", "domain-ledger-fsharp"],
+        "startProjects": ["Meridian.Mcp", "Meridian.Ledger"],
+        "startSymbols": ["LedgerTools"],
+        "docs": [
+            "src/Meridian.Mcp/README.md",
+            "docs/ai/context/accounting-context.md",
+        ],
+        "recommendedSkill": "meridian-accounting",
+        "recommendedAgent": "repo-navigation-agent",
+    },
 ]
+
+
+# Curated workflows select canonical source-module IDs; path, purpose and README
+# come from the existing registry. This is a routing selection, not a second project inventory.
+FINANCIAL_ROUTES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "accounting-operations",
+        "title": "Accounting preparation, reconciliation, and close",
+        "description": "Trace governed accounting preparation and reconciliation into the ledger without treating projections as posted journals.",
+        "modules": ("SRC-DESIGN-FINANCIAL-OPERATIONS", "SRC-STORAGE-ACCOUNTING"),
+        "keywords": ("financial operations", "accounting preparation", "reconciliation", "close", "book context"),
+        "docs": ("docs/ai/context/accounting-context.md", "docs/domain/account-and-book-scopes.md"),
+        "relatedSubsystems": ("domain-ledger-fsharp",),
+        "relatedProjects": ("Meridian.Ledger",),
+    },
+    {
+        "id": "instrument-economics",
+        "title": "Instrument economics, reference data, and cash-flow projections",
+        "description": "Find security-keyed economic projections and classification owners; projected cash flows do not authorize ledger posting or execution.",
+        "modules": ("SRC-DESIGN-INSTRUMENTS", "SRC-DESIGN-REFERENCE-DATA"),
+        "keywords": ("instrument economics", "cash flow", "cash-flow", "asset operations", "reference data", "security", "instrument"),
+        "docs": ("docs/domain/security.md", "docs/domain/contractual-cash-flow-projection.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "governed-reporting",
+        "title": "Governed reporting, retained populations, and shared read models",
+        "description": "Trace report generation, retained ledger evidence, and shared reporting reads while preserving release and restatement authority.",
+        "modules": ("SRC-DESIGN-REPORTING", "SRC-REPORTING-READMODELS"),
+        "keywords": ("reporting", "report writer", "report pack", "retained population", "restatement", "report generation"),
+        "docs": ("docs/architecture/module-map.md", "docs/domain/operational-evidence-graph.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+)
+
+
+def discover_financial_modules(root: Path) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Resolve curated workflows from current, existing registered source owners."""
+    registry = root / "docs/source/data/source-modules.yml"
+    if not registry.is_file():
+        return []
+    # PyYAML is already the required parser for the source registry and docs automation.
+    import yaml
+
+    payload = yaml.safe_load(registry.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("modules"), list):
+        raise ValueError(f"Invalid source-module registry: {registry}")
+    modules = {module["id"]: module for module in payload["modules"] if isinstance(module, dict) and "id" in module}
+    result = []
+    for route in FINANCIAL_ROUTES:
+        for identifier in route["modules"]:
+            module = modules.get(identifier)
+            if module is None:
+                continue
+            # Only actual source owners with a retained README can become navigation routes.
+            path = module.get("path", "")
+            readme = module.get("readme", "")
+            if (not isinstance(path, str) or not path.startswith("src/")
+                    or not isinstance(readme, str) or not readme
+                    or not (root / path).resolve().is_relative_to(root.resolve())
+                    or not (root / readme).resolve().is_relative_to(root.resolve())
+                    or not (root / path).is_dir() or not (root / readme).is_file()):
+                continue
+            result.append((route, module))
+    return result
+
+
+def build_financial_routes(root: Path, projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add useful domain routes without changing any existing curated route."""
+    modules = discover_financial_modules(root)
+    known = {project["name"] for project in projects}
+    routes = []
+    for route in FINANCIAL_ROUTES:
+        selected = [module for owner, module in modules if owner["id"] == route["id"]]
+        if not selected:
+            continue
+        starts = [project["name"] for module in selected for project in projects if project["path"] == module["path"]]
+        if not starts:
+            continue
+        docs = [module["readme"] for module in selected]
+        docs.extend(path for path in route["docs"] if (root / path).is_file())
+        routes.append({
+            "id": route["id"], "title": route["title"], "description": route["description"],
+            "keywords": list(route["keywords"]),
+            "subsystems": [route["id"], *route["relatedSubsystems"]],
+            "subsystemTitles": [route["title"], *[SUBSYSTEM_SEEDS[key].title for key in route["relatedSubsystems"]]],
+            "startProjects": list(dict.fromkeys(starts + [name for name in route["relatedProjects"] if name in known])),
+            "startSymbols": [], "authoritativeDocs": list(dict.fromkeys(docs)),
+            "recommendedSkill": "meridian-code-review", "recommendedAgent": "code-review-agent",
+        })
+    return routes
 
 
 def now_iso() -> str:
@@ -814,6 +938,19 @@ def discover_projects(root: Path) -> list[dict[str, Any]]:
             )
         )
 
+    for route, module in discover_financial_modules(root):
+        project_dir = root / module["path"]
+        for project_file in sorted([*project_dir.glob("*.csproj"), *project_dir.glob("*.fsproj")]):
+            if any(project["name"] == project_file.stem for project in projects):
+                continue
+            projects.append({
+                "name": project_file.stem, "path": module["path"], "kind": "source-module",
+                "subsystem": route["id"], "summary": module.get("purpose", module.get("name", project_file.stem)),
+                "commonTasks": [route["title"]], "keywords": list(route["keywords"]),
+                "entrypoints": [module["readme"]], "keyContracts": [module["path"]],
+                "projectReferences": parse_project_references(project_file), "relatedDocs": [module["readme"]],
+            })
+
     for project_name, relative_path in NON_PROJECT_SEED_PATHS.items():
         if any(project["name"] == project_name for project in projects):
             continue
@@ -834,6 +971,70 @@ def discover_projects(root: Path) -> list[dict[str, Any]]:
         )
 
     return projects
+
+
+def _project_files(root: Path, area: str) -> list[Path]:
+    files = sorted(root.glob(f"{area}/*/*.csproj")) + sorted(root.glob(f"{area}/*/*.fsproj"))
+    return sorted(
+        (path for path in files if not EXCLUDED_PARTS.intersection(path.relative_to(root).parts)),
+        key=lambda path: path.stem,
+    )
+
+
+def discover_project_index(root: Path) -> list[dict[str, Any]]:
+    """List every src/ and tests/ project, catalogued or not.
+
+    ``discover_projects`` keeps curated seeds and selected registry-backed financial owners.
+    This index never drops a project: other unseeded ones carry ``catalogued: False``
+    and ``subsystem: None`` so the gap stays visible.
+    Selected financial routes also resolve their owners from the source registry.
+    """
+    financial = {module["path"]: route["id"] for route, module in discover_financial_modules(root)}
+    source_files = _project_files(root, "src")
+    source_names = {path.stem for path in source_files} | set(NON_PROJECT_SEED_PATHS)
+    index: list[dict[str, Any]] = []
+
+    for path in source_files:
+        seed = PROJECT_SEEDS.get(path.stem)
+        index.append(
+            {
+                "name": path.stem,
+                "path": repo_relative(root, path.parent),
+                "area": "source",
+                "catalogued": seed is not None or repo_relative(root, path.parent) in financial,
+                "subsystem": seed.subsystem if seed else financial.get(repo_relative(root, path.parent)),
+                "projectReferences": parse_project_references(path),
+            }
+        )
+
+    for name, relative_path in NON_PROJECT_SEED_PATHS.items():
+        seed = PROJECT_SEEDS.get(name)
+        if any(item["name"] == name for item in index) or not (root / relative_path).exists():
+            continue
+        index.append(
+            {
+                "name": name,
+                "path": relative_path,
+                "area": "source",
+                "catalogued": seed is not None,
+                "subsystem": seed.subsystem if seed else None,
+                "projectReferences": [],
+            }
+        )
+
+    for path in _project_files(root, "tests"):
+        references = parse_project_references(path)
+        index.append(
+            {
+                "name": path.stem,
+                "path": repo_relative(root, path.parent),
+                "area": "test",
+                "projectReferences": references,
+                "covers": [name for name in references if name in source_names],
+            }
+        )
+
+    return index
 
 
 def discover_documents(root: Path) -> list[dict[str, Any]]:
@@ -869,7 +1070,12 @@ def build_subsystems(projects: list[dict[str, Any]], docs: list[dict[str, Any]])
     docs_by_keyword = " ".join(doc["path"] + " " + " ".join(doc["keywords"]) for doc in docs).lower()
     result: list[dict[str, Any]] = []
 
-    for subsystem_id, seed in SUBSYSTEM_SEEDS.items():
+    seeds = dict(SUBSYSTEM_SEEDS)
+    for route in FINANCIAL_ROUTES:
+        seeds[route["id"]] = SubsystemSeed(
+            route["id"], route["title"], route["description"], (route["title"],), tuple(route["keywords"])
+        )
+    for subsystem_id, seed in seeds.items():
         subsystem_projects = [project for project in projects if project["subsystem"] == subsystem_id]
         if not subsystem_projects:
             continue
@@ -882,7 +1088,10 @@ def build_subsystems(projects: list[dict[str, Any]], docs: list[dict[str, Any]])
             entrypoints.extend(project["entrypoints"])
             keywords.update(project["keywords"])
 
-        related_docs = [
+        related_docs = []
+        if subsystem_id not in SUBSYSTEM_SEEDS:
+            related_docs.extend(path for project in subsystem_projects for path in project["relatedDocs"])
+        related_docs += [
             doc["path"]
             for doc in docs
             if any(keyword in " ".join(doc["keywords"]).lower() for keyword in seed.keywords)
@@ -910,6 +1119,8 @@ def build_subsystems(projects: list[dict[str, Any]], docs: list[dict[str, Any]])
 
 
 def build_dependencies(projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """All declared source-to-source references, independent of curated routing coverage."""
+    projects = [project for project in projects if project.get("area", "source") == "source"]
     known = {project["name"] for project in projects}
     dependencies: list[dict[str, Any]] = []
     for project in projects:
@@ -1043,11 +1254,12 @@ def collect_recent_source_changes(
 
 def build_dataset(root: Path, *, recent_days: int = DEFAULT_RECENT_CHANGES_DAYS, recent_limit: int = DEFAULT_RECENT_CHANGES_LIMIT) -> dict[str, Any]:
     projects = discover_projects(root)
+    project_index = discover_project_index(root)
     docs = discover_documents(root)
     symbols = discover_symbols(root)
     subsystems = build_subsystems(projects, docs)
-    dependencies = build_dependencies(projects)
-    routes = build_routes(subsystems, symbols)
+    dependencies = build_dependencies(project_index)
+    routes = build_routes(subsystems, symbols) + build_financial_routes(root, projects)
     recent_changes = collect_recent_source_changes(
         root,
         subsystems,
@@ -1061,6 +1273,7 @@ def build_dataset(root: Path, *, recent_days: int = DEFAULT_RECENT_CHANGES_DAYS,
         "repositoryRoot": root.name,
         "subsystems": subsystems,
         "projects": projects,
+        "projectIndex": project_index,
         "documents": docs,
         "symbols": symbols,
         "taskRoutes": routes,
@@ -1070,8 +1283,55 @@ def build_dataset(root: Path, *, recent_days: int = DEFAULT_RECENT_CHANGES_DAYS,
         "notes": {
             "purpose": "Orientation-first navigation dataset for assistants working inside Meridian.",
             "scope": "High-signal subsystems, contracts, docs, and task routes rather than exhaustive symbol search.",
+            "projectIndex": "Every src/ and tests/ project. 'projects' and 'subsystems' cover curated seeds and selected registry-backed financial owners.",
+            "dependencies": "All declared source-to-source ProjectReference edges, including unseeded projects; excludes test edges. XML inventory, not evaluated MSBuild.",
         },
     }
+
+
+def render_project_index(index: list[dict[str, Any]]) -> list[str]:
+    source = [item for item in index if item["area"] == "source"]
+    tests = [item for item in index if item["area"] == "test"]
+    uncatalogued = [item["name"] for item in source if not item["catalogued"]]
+
+    lines = [
+        "## Project Index",
+        "",
+        f"Every project under `src/` ({len(source)}) and `tests/` ({len(tests)}). "
+        "Subsystem routing above covers curated seeds and selected registry-backed financial owners.",
+        "",
+    ]
+    if uncatalogued:
+        lines.extend([
+            f"{len(uncatalogued)} source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in "
+            "`build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, "
+            "so no subsystem or task route points at them yet.",
+            "",
+        ])
+
+    lines.extend([
+        "### Source projects",
+        "",
+        "| Project | Path | Subsystem |",
+        "|---|---|---|",
+    ])
+    for item in source:
+        subsystem = f"`{item['subsystem']}`" if item["subsystem"] else "_uncatalogued_"
+        lines.append(f"| `{item['name']}` | `{item['path']}` | {subsystem} |")
+
+    lines.extend([
+        "",
+        "### Test projects",
+        "",
+        "| Project | Path | Covers |",
+        "|---|---|---|",
+    ])
+    for item in tests:
+        covers = ", ".join(f"`{name}`" for name in item.get("covers", [])) or "—"
+        lines.append(f"| `{item['name']}` | `{item['path']}` | {covers} |")
+
+    lines.append("")
+    return lines
 
 
 def render_markdown(dataset: dict[str, Any]) -> str:
@@ -1110,6 +1370,8 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         lines.append(f"- Common tasks: {', '.join(subsystem['commonTasks'])}")
         lines.append(f"- Related docs: {', '.join(f'`{path}`' for path in subsystem['relatedDocs'][:4])}")
         lines.append("")
+
+    lines.extend(render_project_index(dataset.get("projectIndex", [])))
 
     lines.extend([
         "## High-Signal Symbols",

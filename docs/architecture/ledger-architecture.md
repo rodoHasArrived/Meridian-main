@@ -47,6 +47,149 @@ Key operations:
 
 Validation is delegated to `LedgerInterop.ValidateJournalEntry` (F#) before posting.
 
+#### Bound ledgers (`LedgerPolicy`)
+
+`new Ledger(LedgerPolicy policy)` binds a ledger to a chart of accounts and a functional currency.
+A bound ledger turns three gaps the unbound ledger tolerates into `LedgerValidationException`s,
+raised before anything is mutated:
+
+| Gap | Bound ledger |
+|-----|--------------|
+| Account not in the chart | Rejected. `IChartOfAccounts.TryGetRegistered` matches the exact registered name, type and canonical symbol/financial-account scope; nothing is inferred from a name, prefix or number. |
+| Line without currency | `PostLines` overloads without currency stamp `LedgerPolicy.FunctionalAmount` (functional currency, FX 1). `Post` rejects a line with no currency. |
+| Line in another functional currency | Rejected. Foreign transaction currencies are fine when converted into the functional currency. |
+
+`LedgerPolicy.Trading(currency)` binds `StandardChartOfAccounts`. The backtest engine creates its
+run ledger this way. `new Ledger()` (unbound) is **transitional**: fund, partnership,
+consolidation, lending and workbench callers still post accounts outside the posting chart and
+move to bound ledgers area by area. `JournalEntry` itself does not enforce balance at construction,
+because reporting builds dimension-filtered journal slices that deliberately do not balance;
+balance is enforced when an entry is posted, and therefore before it is stored.
+
+#### Per-security account keys (SecurityId)
+
+Owner decision 2026-11-25 (Security Master review F2): per-security accounts are keyed by
+Security Master `SecurityId`. This covers `Securities`, `Short Securities Payable`,
+`Dividend Receivable`, `Accrued Interest Receivable` and `Corporate Action Distribution`.
+`LedgerAccount.SecurityId` is the identity. `LedgerAccount.Symbol` keeps the ticker as a display
+attribute and does not take part in equality while a SecurityId is present. A ticker rename
+therefore keeps one account history.
+
+- **Factories take a `LedgerSecurityKey`.** `LedgerAccounts.Securities(key, financialAccountId)`
+  and its siblings have no ticker overload, and `IChartOfAccounts.Resolve(role, account, key)`
+  resolves per-security roles. `Resolve(role, account, symbol)` throws for those roles, so a
+  ticker-only call cannot post silently.
+- **Obtaining the key.** `LedgerSecurityKey.Resolved(securityId, ticker)` is the normal case.
+  Posting paths take the SecurityId from:
+  - the Security Master posting gate (execution ledger consumer);
+  - the posting authority, a pricing mark or a journal event (candidates, valuation, automated
+    drafts);
+  - the fill (`ExecutionReport.SecurityId`). OMS admission stamps the gate's SecurityId onto
+    `OrderRequest.SecurityId`, and the fill processor copies it onto reports that lack it. The
+    paper gateway also stamps it from the security definition.
+  - `ISecurityResolver.ResolveCanonicalAsync`, used by portfolio openings.
+- **Canonical resolution.** The resolver is provider-less and returns a typed `Resolved`,
+  `Ambiguous` or `NotFound`. An ambiguous ticker always fails closed.
+- **Legacy ticker keys.** `LedgerSecurityKey.Unresolved(ticker)` is the pre-decision ticker key.
+  It is used only for Security Master `NotFound` holdings (for example automated drafts without a
+  resolved security) and for run-local backtest ledgers (`SimulatedPortfolio.SimulationKey`),
+  which are simulations rather than books.
+- **Paper positions.** A paper position pins its key when it opens, so a holding never splits
+  mid-life.
+- **Existing journals keep their keys.** A SecurityId-keyed account never equals a ticker-keyed
+  one. Retained-journal verification (`LedgerSecurityKeyMigration.IsRetainedEquivalent`) accepts
+  a rebuilt SecurityId line against its retained ticker-keyed form, so replays still verify.
+- **Mapping and reclass.** `LedgerSecurityKeyMigration.BuildReportAsync` maps each ticker-keyed
+  account to its SecurityId through the canonical resolver and lists ambiguous and unregistered
+  tickers. `ProposeReclass` builds a balanced reclass proposal. It is submitted through the
+  governed adjustment path for approval and never posts by itself.
+- **Tax-lot re-key.** A legacy account that carries open tax lots moves through
+  `LedgerSecurityKeyRekeyService` instead. `LedgerFeatureRegistration` registers it as a singleton.
+  It resolves only where the durable journal, the atomic tax-lot store and the canonical resolver
+  are registered. `PlanAsync` builds the mapping report and returns one
+  proposal per lot-carrying legacy account. Accounts without lots (for example a dividend
+  receivable) are listed as balance-only, and accounts it cannot move are listed with a reason.
+  `ExecuteAsync` takes an approved adjustment and posts one atomic `AccountRekey` batch
+  (`V_ledger_086__tax_lot_account_rekey`). The batch appends the reclass and re-keys every open lot
+  of the legacy account in place. The reclass has one debit and one credit per book position, each
+  dimensioned by the SecurityId and position and moving that position's lot basis, so a holding
+  spread over several positions moves in one batch.
+  - The store refuses the batch unless all of these hold:
+    - the target is the legacy account keyed by SecurityId (`IsRetainedEquivalent`);
+    - every listed lot is still open on the legacy account at its reviewed version, quantity and
+      basis;
+    - each lot's instrument is the target SecurityId, and each lot is in the book position its
+      instruction names;
+    - the listed lots are every open lot on the legacy account;
+    - the reclass amount equals the legacy balance and the lots' open basis;
+    - the posting is an approved adjustment with retained mapping evidence.
+  - Lots keep their record id, label, acquisition date, basis, acquisition facts, lineage and
+    wash-sale links. Relief-policy history is copied to the target key with the same effective
+    dates.
+  - As-of lot reads rebuild from the current row and its dated quantity mutations, so after the
+    re-key a lot's whole history reads under the SecurityId account and nothing reads under the
+    legacy key.
+  - Lots with no Security Master or book-position identity (pre-canonical lots) are listed under
+    `AwaitingBackfill`. They re-key after the governed open-lot backfill attributes them.
+  - A lot whose label is already taken on the SecurityId-keyed account is relabeled to its first
+    free `{label}~rekey` form. The original and target labels are in the reviewed instruction, and
+    the record id is unchanged.
+  - The `protect_tax_lot_account_key` trigger allows a lot's account key, and label, to change only
+    as the batch's instruction lists that lot.
+- **Persistence.** Postgres stores the key in `account_security_id`
+  (`V_ledger_085__security_id_account_keys`) on journal legs, tax lots, tax-lot policies, balance
+  checkpoint rows and wash-sale deferrals. Account-identity predicates and indexes use
+  `coalesce(account_security_id::text, symbol, '')`.
+- **Manual journal corrections.** Reversal, rebook and correction-inverse drafts keep each posted
+  line's `LedgerAccountSecurityId`; the browser and WPF clients send it back unchanged. A line whose
+  account SecurityId disagrees with its instrument is refused. Corrections are never re-keyed, so a
+  pre-F2 ticker-keyed entry reverses on its own account.
+- **Period trial balance.** `LedgerPeriodTrialBalanceLineDto.SecurityId` carries the key. A renamed
+  holding is one row, and SecurityId rows never merge with legacy ticker rows.
+- **Readers.** Mark-to-market carrying value reads the SecurityId account plus any legacy ticker
+  account for the same ticker until a reclass has moved it. Posted-ledger reconciliation groups
+  rows by SecurityId and labels them with the broker symbol for the same security.
+
+Book-scoped chart nodes can carry a stable account code. Resolution validates the exact node,
+book, type, and financial scope and retains the chart revision on the posting line. New postings
+can carry a line memo separately from the journal description. The posted-journal views and
+audit exports expose those fields and transaction and functional currency evidence.
+
+#### Durable run journals (`Meridian.Storage.Ledger`)
+
+`FileLedgerJournalLog` is an append-only, hash-chained journal of posted entries.
+
+- **Storage.** Records live in a `WriteAheadLog` (fsync on every write, `CorruptionMode.Halt`).
+  Record 1 is a header (schema, scope id, functional currency, genesis hash).
+- **Chaining.** Each later record stores the entry's exact JSON and
+  `SHA-256(previousHash + sequence + entryJson)`.
+- **Truncation anchor.** `chain-head.json`, replaced with `AtomicFileWriter` after each append,
+  records the latest sequence and hash, so records cut off the end are detected.
+- **Verification on open.** Opening re-verifies the chain and re-posts every entry into a ledger
+  bound to the header's policy. Any break is an `InvalidDataException` naming the first bad
+  record; nothing is skipped.
+- **Identity.** Re-appending an identical entry is a no-op; the same id with different content is
+  rejected.
+
+`LedgerJournalStream.Attach(ledger, log)` streams a live ledger into a log through a bounded
+channel without making posting async. A write failure fails later posts and `CompleteAsync`, so a
+run never finishes as if its books were saved.
+
+When `ILedgerJournalLogFactory` is registered (storage composition registers
+`FileLedgerJournalLogFactory` under `{StorageRoot}/ledger/journals/{sha256(scope)}`), the backtest
+engine journals every run whose request sets `LedgerJournalScopeId`. The native Backtest Studio
+engine and the covered-call service set it to the run id. `GET
+/api/workstation/runs/{runId}/ledger/integrity` and the MCP tool `get_run_ledger_integrity`
+re-verify a run's journal read-only, alongside its writer.
+
+Hosted native paper sessions keep separate append-only journal batches for opening balances,
+fills, settlements, and assessed financing. Each batch binds the session, account, source and
+posting purpose. Replay verifies the immutable receipt before acknowledging the source. The daily
+paper comparison retains the cash and lot evidence at an exchange-session cutoff.
+
+The chain makes tampering evident; it does not stop someone who can rewrite both the log and its
+head. Completed runs are also archived write-once by `JsonlStrategyRunLedgerArchive`.
+
 ### `ProjectLedgerBook`
 
 Manages a keyed collection of `Ledger` instances within a single host process. Use it when multiple parallel runs or projects need isolated ledgers but a single lookup point.
@@ -96,6 +239,23 @@ income-statement rows, balance-sheet rows, net income, ending equity, and an acc
 variance. Totals are computed from the flat trial balance to avoid double-counting parent rollups;
 rows use the chart hierarchy for operator-facing statement sections.
 
+`BuildIncomeStatementForPeriod` separately measures revenue and expense activity over
+`(periodStart, asOf]`. Opening balances and pure transfers into retained earnings are excluded;
+ordinary reversals retain their signed period impact. This result remains meaningful after close.
+The existing point-in-time statements keep accumulated unclosed P&L for the balance-sheet equation.
+`ExportLedgerAsync` in `Meridian.Storage.Accounting` exports both views through the existing CSV,
+XLSX, Parquet and Arrow writers. Its financial summary names period earnings and as-of unclosed
+earnings separately, and retains exact decimal text for downstream calculations.
+
+Authoritative PostgreSQL hard close also retains a cumulative balance checkpoint in the same
+transaction as the period version, close event and audit record. Checkpoints preserve account and
+line-dimension identity, including accounts with zero balances. An as-of balance read combines a
+checkpoint with subsequent journal activity, including later backdated entries and earlier
+future-dated entries that were outside the checkpoint's time boundary. Reopen retains the original
+checkpoint and immutable journals. Checkpoint reads verify their retained close evidence and audit
+chain; compatibility stores use full journal hydration. Reports that need individual source lines
+continue to capture full journal provenance.
+
 Closed-period trial-balance endpoints also expose `LedgerTrialBalanceReportDto`, which wraps the
 same server-derived period rows with locked-period status, debit/credit/net-income totals,
 accounting-policy lineage, and a SHA-256 checksum signature. The line-list route remains available
@@ -107,19 +267,40 @@ accrual adjustments while preserving the existing total revenue, expense, and ne
 ### `LedgerReportPackBuilder`
 
 `LedgerReportPackBuilder` packages point-in-time financial statements into export-ready ledger
-artifacts. Given a `LedgerReportPackRequest`, it builds trial-balance, income-statement,
-balance-sheet, financial-statements JSON, tax-lot realized-gains CSV, line-provenance, and
-manifest artifacts, computes SHA-256 checksums for each artifact, and signs the report-pack
-payload with a deterministic integrity checksum plus the generator identity and timestamp. The
-request can carry a matching `LockedAccountingPeriod` so report manifests preserve period-lock
-evidence without making the ledger domain responsible for persistence, workflow approval, or
-endpoint routing. When account-level tax-lot relief projections are supplied, the tax export
-records sale date, account scope, relief method, relieved lots, proceeds, cost basis, and
-per-lot realized gain/loss; otherwise the artifact remains header-only for stable pack shape.
+artifacts. Every pack built from a `LedgerReportPackRequest` contains:
+
+| Artifact | Content |
+| --- | --- |
+| `trial-balance.csv`, `income-statement.csv`, `balance-sheet.csv` | Statement rows (the income statement uses period income when the request supplies one) |
+| `cash-flow-statement.csv` | Cash-flow lines by category; header only when no cash-flow statement was built |
+| `partners-capital-statement.csv` | Beginning capital, contributions, distributions, allocations and ending capital per partner account; header only when none was built |
+| `financial-statements.json` | The statements above as one JSON document, with preparer attestations when present |
+| `tax-lot-realized-gains.csv` | Per-lot sale date, account scope, relief method, proceeds, cost basis and realized gain or loss; header only when no relief projections were supplied |
+| `line-provenance.csv` | Which journal lines support each trial-balance, income-statement and balance-sheet row |
+| `gl-detail.csv` | General-ledger journal lines in the pack's scope |
+| `pnl-by-strategy-symbol.csv` | Profit and loss attributed by strategy and symbol, excluding closing transfers |
+| `manifest.csv` | `ledger-report-pack-manifest-v1`: report, fund and period identity; statement totals and accounting-equation variance; GL-detail line, entry and debit/credit control totals; period-lock evidence when supplied; and the artifact list. Built last |
+
+Four more artifacts are added only when their evidence exists: `statement-controls.json` (the
+request carries statement controls), `accounting-preparer-attestations.json` (journals in scope
+carry preparer attestations), `canonical-open-lot-evidence.json` (relief used canonical open lots)
+and `corporate-action-lot-evidence.json` (corporate-action lot reports were supplied). Header-only
+artifacts keep the pack shape stable; an empty file means "nothing supplied", not "zero".
+
+Each artifact carries a SHA-256 checksum. The pack signature is the SHA-256 of the sorted
+`name:checksum` lines, plus the generator identity and timestamp, so changing, adding or removing
+any artifact changes the signature. The request can carry a matching `LockedAccountingPeriod` so
+report manifests preserve period-lock evidence without making the ledger domain responsible for
+persistence, workflow approval, or endpoint routing.
 
 ### `LedgerReportSchedulePlanner`
 
 `LedgerReportSchedulePlanner` projects governed report schedules into concrete export occurrences.
+It is not a second scheduler: nothing in `Meridian.Ledger` runs schedules. Its
+`PeriodStartingOn(frequency, periodStart)` method is the single definition of monthly, quarterly,
+and annual period boundaries and period ids, and the governed reporting scheduler advances
+period-close schedules through it (via `Meridian.Reporting.ReportingSchedulePeriodPlanner`), so the
+hosted reporting worker remains the only component that executes schedules.
 A `LedgerReportSchedule` captures the fund, report name, monthly/quarterly/annual cadence, first
 period start, due-day offset, base currency, requested formats, recipients, and creator evidence.
 `LedgerScheduledReportExportPackageBuilder` then binds a signed report pack to one scheduled
@@ -148,12 +329,16 @@ so legacy legs stay currency-blind and back-compatible.
 
 ### `MultiCurrencyJournalProjector`
 
-`MultiCurrencyJournalProjector` handles the posting side of multi-currency accounting. It accepts
-local-currency debit/credit lines, local currency codes, and FX rates to the reporting currency,
-rounds converted amounts to currency precision, verifies that the converted base-currency debits
-and credits balance, and exposes both the posting lines and local-currency evidence. The output can
-be passed to `Ledger.PostLines`, while local amount, currency, and FX-rate evidence remain attached
-to the projection for audit and close review.
+`MultiCurrencyJournalProjector` is **superseded and must not be connected to posting**; the class
+carries a `[PostingCalculationNotYetConnected("Superseded, do not connect…")]` marker. It converts
+local-currency lines with FX rates to a base currency, rounds each converted line independently to
+2 decimals, requires an exact base balance with no rounding line, and drops line dimensions, so it
+would reject valid FX journals and lose dimensional scope.
+
+Multi-currency journals post through manual journal workbench drafts instead. Their lines carry the
+functional amount plus transaction currency, transaction amount and FX rate, and `LedgerEntry`
+rejects a leg more than one functional minor unit (at least one cent) away from transaction amount
+times rate. Corrected against `src/Meridian.Ledger/MultiCurrencyJournalProjector.cs` on 2026-12-08.
 
 ### `DailyPortfolioPricingProjector`
 
@@ -197,7 +382,8 @@ the same validation path: the sale quantity must be positive, sale price cannot 
 open lots must cover the requested relief quantity. SpecificId requires explicit lot identifiers
 and rejects unknown or duplicate selections.
 
-The projector permits partial-lot relief, rounds per-lot cost basis to currency precision, debits
+The projector permits partial-lot relief, rounds proceeds, per-lot cost basis and wash-sale
+disallowed amounts to **2 decimal places** (half away from zero) whatever the lot currency, debits
 scoped cash for proceeds, credits the security carrying account for cost basis, and posts the
 realized gain or loss to the scoped gain/loss account. It is intentionally deterministic and
 in-memory; persistence and approval remain responsibilities of the storage and workflow layers,
@@ -260,6 +446,10 @@ ledger mutates. Locks are scoped by `LedgerBookKey`, so a published actuals peri
 May journals while a separate shadow-NAV or scenario ledger remains available for independent
 validation. Overlapping locks for the same book are rejected to keep close evidence unambiguous.
 
+`ReopenPeriod` removes a lock only with `PeriodReopenEvidence`. It refuses a reopen dated before its
+authorizing approval or before the lock it unwinds, refuses a period that is not locked, and keeps
+each reopen in `ReopenHistory` so the lock, the approval and the reopen remain auditable.
+
 ### `ShadowNavValidator`
 
 `ShadowNavValidator` compares a published/actual ledger book to an independent shadow-NAV ledger
@@ -308,6 +498,8 @@ emits balanced retained-earnings-to-investor-capital journal lines.
 | Corporate action (split/spinoff) | Adjusted position | Contra entry |
 
 All entries are balanced (`Σ debits = Σ credits`) and validated by the F# layer before posting.
+The run ledger is bound to `LedgerPolicy.Trading()`, so every account comes from
+`StandardChartOfAccounts` and every line carries USD functional-currency detail.
 
 ---
 
@@ -509,9 +701,16 @@ reconciliation.
 `LedgerInterop.ValidateJournalEntry` runs before every `Post` call and enforces:
 
 - Debit/credit balance within 0.000001 tolerance
+- At least one line, and a non-blank entry description that every line repeats exactly
+- At most one functional currency across lines that declare one (legacy currency-blind lines remain
+  accepted)
+- Every line references the journal entry it is posted under
 - Journal entry ID uniqueness within the ledger
 - Ledger entry ID uniqueness
 - Consistent timestamps across all lines in an entry
+
+`Ledger` and `JournalEntry` additionally require transaction-currency balance when every line
+declares the same single transaction currency.
 
 ### AccrualTypes
 

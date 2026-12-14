@@ -5,6 +5,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.Workstation.Models;
+using UtcFormat = Meridian.Ui.Services.FormatHelpers;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -124,6 +125,7 @@ public sealed partial class FundLedgerViewModel
 
             ReconciliationSection.SelectedBreakQueueItem = value;
             RaisePropertyChanged();
+            ResetCaseworkAuditForSelection();
             NotifyReconciliationDerivedStateChanged();
             UpdateReconciliationOperatorGuidance();
             if (!_isApplyingReconciliationSelection && ReconciliationSection.SelectedQueueView == FundReconciliationQueueView.BreakQueue)
@@ -280,6 +282,73 @@ public sealed partial class FundLedgerViewModel
             }
         }
     }
+
+    /// <summary>Root causes the operator can record on resolve, from the server's governed taxonomy.</summary>
+    public IReadOnlyList<ReconciliationTaxonomyValue> ReconciliationRootCauseOptions => ReconciliationSection.RootCauseOptions;
+
+    /// <summary>Resolution codes the operator can record on resolve, from the server's governed taxonomy.</summary>
+    public IReadOnlyList<ReconciliationTaxonomyValue> ReconciliationResolutionCodeOptions => ReconciliationSection.ResolutionCodeOptions;
+
+    public string? SelectedReconciliationRootCauseCode
+    {
+        get => ReconciliationSection.RootCauseCode;
+        set
+        {
+            if (SetReconciliationSectionProperty(ReconciliationSection.RootCauseCode, code => ReconciliationSection.RootCauseCode = code, value))
+            {
+                NotifyReconciliationDerivedStateChanged();
+            }
+        }
+    }
+
+    public string? SelectedReconciliationResolutionCode
+    {
+        get => ReconciliationSection.ResolutionCode;
+        set
+        {
+            if (SetReconciliationSectionProperty(ReconciliationSection.ResolutionCode, code => ReconciliationSection.ResolutionCode = code, value))
+            {
+                NotifyReconciliationDerivedStateChanged();
+            }
+        }
+    }
+
+    /// <summary>Evidence reference for the chosen resolution code, such as <c>journal:JE-1042</c>.</summary>
+    public string ReconciliationEvidenceText
+    {
+        get => ReconciliationSection.EvidenceText;
+        set
+        {
+            if (SetReconciliationSectionProperty(ReconciliationSection.EvidenceText, text => ReconciliationSection.EvidenceText = text, value))
+            {
+                NotifyReconciliationDerivedStateChanged();
+            }
+        }
+    }
+
+    /// <summary>What resolve still needs: a root cause, a resolution code, and any evidence that code requires.</summary>
+    public string ReconciliationResolutionRequirementText
+    {
+        get
+        {
+            if (ReconciliationSection.ResolutionCodeOptions.Count == 0)
+                return "Resolution codes are unavailable from the server; resolve stays disabled until they load. Dismiss is still available.";
+            if (string.IsNullOrWhiteSpace(SelectedReconciliationRootCauseCode) || string.IsNullOrWhiteSpace(SelectedReconciliationResolutionCode))
+                return "Choose a root cause and a resolution code to resolve. Dismiss records a false positive and needs only a note.";
+            var prefixes = RequiredEvidencePrefixes();
+            if (prefixes.Count > 0 && !HasRequiredResolutionEvidence())
+                return $"{SelectedReconciliationResolutionCode} needs an evidence reference starting with {string.Join(" or ", prefixes)}.";
+            return "Resolution decision is complete.";
+        }
+    }
+
+    /// <summary>True when a root cause and resolution code are chosen and any evidence the code requires is supplied.</summary>
+    public bool HasReconciliationResolutionDecision =>
+        !string.IsNullOrWhiteSpace(SelectedReconciliationRootCauseCode) &&
+        !string.IsNullOrWhiteSpace(SelectedReconciliationResolutionCode) &&
+        ReconciliationSection.RootCauseOptions.Any(option => string.Equals(option.Code, SelectedReconciliationRootCauseCode, StringComparison.OrdinalIgnoreCase)) &&
+        ReconciliationSection.ResolutionCodeOptions.Any(option => string.Equals(option.Code, SelectedReconciliationResolutionCode, StringComparison.OrdinalIgnoreCase)) &&
+        HasRequiredResolutionEvidence();
 
     public string ReconciliationDetailTitle
     {
@@ -449,6 +518,10 @@ public sealed partial class FundLedgerViewModel
         !string.IsNullOrWhiteSpace(ReconciliationOperatorText);
 
     public bool CanResolveSelectedBreak =>
+        CanSubmitSelectedBreakDisposition &&
+        HasReconciliationResolutionDecision;
+
+    private bool CanSubmitSelectedBreakDisposition =>
         SupportsSelectedBreakActions &&
         SelectedBreakQueueItem?.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview &&
         !_isReconciliationActionInFlight &&
@@ -464,10 +537,13 @@ public sealed partial class FundLedgerViewModel
         SelectedBreakQueueItem?.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview &&
         !_isReconciliationActionInFlight &&
         !string.IsNullOrWhiteSpace(ReconciliationOperatorText) &&
+        HasReconciliationResolutionDecision &&
         ReconciliationEntryRows.Any(static row => row.IsSelected) &&
         ReconciliationSourceDataRows.Any(static row => row.IsSelected);
 
-    public bool CanDismissSelectedBreak => CanResolveSelectedBreak;
+    // Dismiss records the server's DismissedFalsePositive root cause and resolution, so it needs no
+    // taxonomy choice and no independent approval: an operator and a note are enough.
+    public bool CanDismissSelectedBreak => CanSubmitSelectedBreakDisposition;
 
     public bool CanOpenSelectedReconciliationAccountWorkflow =>
         _currentReconciliationDetail?.SourceType == FundReconciliationSourceType.AccountRun &&
@@ -502,6 +578,7 @@ public sealed partial class FundLedgerViewModel
         ReconciliationSection.AllRunItems = snapshot.RunRows;
 
         ApplyReconciliation(snapshot.Summary);
+        ApplyReconciliationCaseTaxonomy(snapshot.CaseTaxonomy);
         var readPresentation = BuildReconciliationReadPresentation(snapshot);
         ReconciliationSection.RunsSourceEmptyStateText = readPresentation.EmptyStateText;
         ReconciliationSection.BreakQueueSourceEmptyStateText = readPresentation.BreakQueueEmptyStateText;
@@ -516,7 +593,7 @@ public sealed partial class FundLedgerViewModel
             : activeFund.BaseCurrency;
         ReconciliationScopeText = HumanizeLedgerScope(activeFund.DefaultLedgerScope);
         ReconciliationWorkspaceAsOfText = ResolveWorkspaceAsOfText(snapshot.Summary);
-        ReconciliationLastRefreshText = snapshot.RefreshedAt.LocalDateTime.ToString("g");
+        ReconciliationLastRefreshText = UtcFormat.FormatDisplayTimestamp(snapshot.RefreshedAt);
         OpenBreaksText = readPresentation.OpenBreaksText;
         ReconciliationRunsText = readPresentation.ReconciliationRunsText;
         InReviewBreaksText = readPresentation.InReviewBreaksText;
@@ -564,16 +641,18 @@ public sealed partial class FundLedgerViewModel
     {
         if (!CanResolveSelectedBreak || SelectedBreakQueueItem is null)
         {
-            ReconciliationActionFeedbackText = "Resolve needs an operator, a note, and an open or in-review break.";
+            ReconciliationActionFeedbackText = $"Resolve needs an operator, a note, and an open or in-review break. {ReconciliationResolutionRequirementText}";
             return;
         }
 
+        var decision = BuildResolutionDecision();
         await ExecuteBreakQueueActionAsync(
             SelectedBreakQueueItem,
             (breakRow, token) => _fundReconciliationWorkbenchService.ResolveAsync(
                 breakRow,
                 ReconciliationOperatorText.Trim(),
                 ReconciliationNoteText.Trim(),
+                decision,
                 token),
             "Break resolved and audit note captured.",
             ct);
@@ -583,17 +662,19 @@ public sealed partial class FundLedgerViewModel
     {
         if (!CanMatchSelectedReconciliationItems || SelectedBreakQueueItem is null)
         {
-            ReconciliationActionFeedbackText = "Match needs an operator plus at least one selected ledger entry and source-data row.";
+            ReconciliationActionFeedbackText = $"Match needs an operator plus at least one selected ledger entry and source-data row. {ReconciliationResolutionRequirementText}";
             return;
         }
 
         var resolutionNote = BuildSelectedMatchResolutionNote();
+        var decision = BuildResolutionDecision();
         await ExecuteBreakQueueActionAsync(
             SelectedBreakQueueItem,
             (breakRow, token) => _fundReconciliationWorkbenchService.ResolveAsync(
                 breakRow,
                 ReconciliationOperatorText.Trim(),
                 resolutionNote,
+                decision,
                 token),
             "Selected ledger entries and source data marked reconciled.",
             ct);
@@ -631,7 +712,7 @@ public sealed partial class FundLedgerViewModel
                 .GetSnapshotAsync(activeFund.FundProfileId, ct)
                 ;
             await ApplyReconciliationWorkbenchAsync(activeFund, snapshot, ct);
-            ReconciliationActionFeedbackText = $"Reconciliation workbench refreshed at {snapshot.RefreshedAt.LocalDateTime:g}.";
+            ReconciliationActionFeedbackText = $"Reconciliation workbench refreshed at {UtcFormat.FormatDisplayTimestamp(snapshot.RefreshedAt)}.";
         }
         finally
         {
@@ -865,7 +946,7 @@ public sealed partial class FundLedgerViewModel
         ReconciliationDetailTotalChecksText = detail.TotalChecks.ToString("N0");
         ReconciliationDetailMatchedText = detail.TotalMatched.ToString("N0");
         ReconciliationDetailBreaksText = detail.TotalBreaks.ToString("N0");
-        ReconciliationDetailBreakAmountText = FormatCurrency(detail.BreakAmountTotal, baseCurrency);
+        ReconciliationDetailBreakAmountText = detail.BreakAmountDisplayOverride ?? "Unavailable";
         ReconciliationDetailSecurityIssuesText = detail.SecurityIssueCount.ToString("N0");
 
         SynchronizeCollection(ReconciliationSection.ExceptionRows, detail.ExceptionRows);
@@ -920,6 +1001,11 @@ public sealed partial class FundLedgerViewModel
             ReconciliationSection.SelectedRun = null;
             ReconciliationSection.OperatorText = ResolveReconciliationOperator();
             ReconciliationSection.NoteText = string.Empty;
+            ReconciliationSection.RootCauseOptions = [];
+            ReconciliationSection.ResolutionCodeOptions = [];
+            ReconciliationSection.RootCauseCode = null;
+            ReconciliationSection.ResolutionCode = null;
+            ReconciliationSection.EvidenceText = string.Empty;
             ReconciliationSection.ActionFeedbackText = string.Empty;
             ReconciliationSection.BreakQueueItems.Clear();
             ReconciliationSection.RunItems.Clear();
@@ -965,6 +1051,11 @@ public sealed partial class FundLedgerViewModel
         RaisePropertyChanged(nameof(SelectedReconciliationRun));
         RaisePropertyChanged(nameof(ReconciliationOperatorText));
         RaisePropertyChanged(nameof(ReconciliationNoteText));
+        RaisePropertyChanged(nameof(ReconciliationRootCauseOptions));
+        RaisePropertyChanged(nameof(ReconciliationResolutionCodeOptions));
+        RaisePropertyChanged(nameof(SelectedReconciliationRootCauseCode));
+        RaisePropertyChanged(nameof(SelectedReconciliationResolutionCode));
+        RaisePropertyChanged(nameof(ReconciliationEvidenceText));
         RaisePropertyChanged(nameof(IsOpenBreakQueueFilterSelected));
         RaisePropertyChanged(nameof(IsInReviewBreakQueueFilterSelected));
         RaisePropertyChanged(nameof(IsAllBreakQueueFilterSelected));
@@ -1107,12 +1198,15 @@ public sealed partial class FundLedgerViewModel
         RaisePropertyChanged(nameof(SupportsSelectedBreakActions));
         RaisePropertyChanged(nameof(CanStartReviewSelectedBreak));
         RaisePropertyChanged(nameof(CanResolveSelectedBreak));
+        RaisePropertyChanged(nameof(HasReconciliationResolutionDecision));
+        RaisePropertyChanged(nameof(ReconciliationResolutionRequirementText));
         RaisePropertyChanged(nameof(HasReconciliationMatchCandidates));
         RaisePropertyChanged(nameof(CanMatchSelectedReconciliationItems));
         RaisePropertyChanged(nameof(CanDismissSelectedBreak));
         RaisePropertyChanged(nameof(CanOpenSelectedReconciliationAccountWorkflow));
         RaisePropertyChanged(nameof(HasReconciliationDetail));
         RaisePropertyChanged(nameof(IsReconciliationBusy));
+        NotifyCaseworkStateChanged();
         OpenSelectedReconciliationAccountWorkflowCommand.NotifyCanExecuteChanged();
     }
 
@@ -1196,6 +1290,55 @@ public sealed partial class FundLedgerViewModel
             ? $"{entryCount:N0} ledger entry row(s) and {sourceDataCount:N0} source-data row(s) selected."
             : "No reconciliation rows are available to match for the current selection.";
     }
+
+    // Codes that the dedicated Dismiss action and the retired legacy path own are not offered for resolve.
+    private static readonly HashSet<string> NonResolveCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DismissedFalsePositive",
+        "LegacyResolved"
+    };
+
+    private void ApplyReconciliationCaseTaxonomy(ReconciliationTaxonomySnapshot? taxonomy)
+    {
+        static IReadOnlyList<ReconciliationTaxonomyValue> Offered(IReadOnlyList<ReconciliationTaxonomyValue>? values)
+            => (values ?? [])
+                .Where(static value => value.IsActive && !NonResolveCodes.Contains(value.Code))
+                .OrderBy(static value => value.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+        ReconciliationSection.RootCauseOptions = Offered(taxonomy?.RootCauses);
+        ReconciliationSection.ResolutionCodeOptions = Offered(taxonomy?.ResolutionCodes);
+        if (!ReconciliationSection.RootCauseOptions.Any(option => string.Equals(option.Code, ReconciliationSection.RootCauseCode, StringComparison.OrdinalIgnoreCase)))
+            ReconciliationSection.RootCauseCode = null;
+        if (!ReconciliationSection.ResolutionCodeOptions.Any(option => string.Equals(option.Code, ReconciliationSection.ResolutionCode, StringComparison.OrdinalIgnoreCase)))
+            ReconciliationSection.ResolutionCode = null;
+
+        RaisePropertyChanged(nameof(ReconciliationRootCauseOptions));
+        RaisePropertyChanged(nameof(ReconciliationResolutionCodeOptions));
+        RaisePropertyChanged(nameof(SelectedReconciliationRootCauseCode));
+        RaisePropertyChanged(nameof(SelectedReconciliationResolutionCode));
+        NotifyReconciliationDerivedStateChanged();
+    }
+
+    private IReadOnlyList<string> RequiredEvidencePrefixes()
+        => ReconciliationSection.ResolutionCodeOptions
+            .FirstOrDefault(option => string.Equals(option.Code, SelectedReconciliationResolutionCode, StringComparison.OrdinalIgnoreCase))
+            ?.RequiredEvidencePrefixes ?? [];
+
+    // Mirrors the server rule: a code with evidence prefixes needs one of them in the evidence or the note.
+    private bool HasRequiredResolutionEvidence()
+    {
+        var prefixes = RequiredEvidencePrefixes();
+        return prefixes.Count == 0 || prefixes.Any(prefix =>
+            ReconciliationEvidenceText.Contains(prefix, StringComparison.OrdinalIgnoreCase) ||
+            ReconciliationNoteText.Contains(prefix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private FundReconciliationResolutionDecision BuildResolutionDecision()
+        => new(
+            SelectedReconciliationRootCauseCode!,
+            SelectedReconciliationResolutionCode!,
+            string.IsNullOrWhiteSpace(ReconciliationEvidenceText) ? null : ReconciliationEvidenceText.Trim());
 
     private string BuildSelectedMatchResolutionNote()
     {
@@ -1522,7 +1665,7 @@ public sealed partial class FundLedgerViewModel
     private static string HumanizeLedgerScope(FundLedgerScope scope)
         => scope switch
         {
-            FundLedgerScope.Consolidated => "Consolidated",
+            FundLedgerScope.Consolidated => "Gross fund",
             FundLedgerScope.Entity => "Entity default",
             FundLedgerScope.Sleeve => "Sleeve default",
             FundLedgerScope.Vehicle => "Vehicle default",

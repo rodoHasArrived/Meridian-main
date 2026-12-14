@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace Meridian.Backtesting.Sdk;
 
@@ -22,7 +23,10 @@ public enum BacktestCommissionKind
 /// <param name="Symbols">Symbols to restrict to; <c>null</c> means use the entire discovered universe.</param>
 /// <param name="InitialCash">Legacy starting cash balance in USD, used when <see cref="Accounts"/> is omitted.</param>
 /// <param name="AnnualMarginRate">Legacy annual margin interest rate, used when <see cref="Accounts"/> is omitted.</param>
-/// <param name="AnnualShortRebateRate">Legacy annual short rebate rate, used when <see cref="Accounts"/> is omitted.</param>
+/// <param name="AnnualShortRebateRate">
+/// Legacy annual short rebate rate, used when <see cref="Accounts"/> is omitted. Defaults to 0 (no
+/// rebate); see <see cref="FinancialAccountRules.AnnualShortRebateRate"/>.
+/// </param>
 /// <param name="Accounts">Optional explicit account definitions for multi-bank / multi-brokerage simulations.</param>
 /// <param name="DefaultBrokerageAccountId">
 /// Account used when an order does not explicitly name an account. Must reference a brokerage account.
@@ -106,8 +110,16 @@ public enum BacktestCommissionKind
 /// Default 0 (liquidate at the last observed price).
 /// </param>
 /// <param name="DelistingGraceDays">
-/// Number of consecutive calendar days without events before an open position's symbol is treated
-/// as delisted. Keeps weekends, holidays, and short data gaps from triggering liquidation (default: 5).
+/// Number of missed sessions without events before an open position's symbol is treated as
+/// delisted. A session is a date on which another symbol in the run produced data, or a weekday
+/// while the whole universe is silent, so weekends, holidays and market closures do not count
+/// (default: 5).
+/// </param>
+/// <param name="PopulateAssetEventsFromSecurityMaster">
+/// When <c>true</c> and <paramref name="AssetEvents"/> is not supplied, the engine builds dividend
+/// and split events for the universe from confirmed Security Master corporate actions. Only valid
+/// for raw-price runs (<paramref name="AdjustForCorporateActions"/> = <c>false</c>): back-adjusted
+/// prices already contain those actions, so combining the two is rejected. Default <c>false</c>.
 /// </param>
 public sealed record BacktestRequest(
     DateOnly From,
@@ -115,7 +127,7 @@ public sealed record BacktestRequest(
     IReadOnlyList<string>? Symbols = null,
     decimal InitialCash = 100_000m,
     double AnnualMarginRate = 0.05,
-    double AnnualShortRebateRate = 0.02,
+    double AnnualShortRebateRate = 0.0,
     IReadOnlyList<FinancialAccount>? Accounts = null,
     string DefaultBrokerageAccountId = BacktestDefaults.DefaultBrokerageAccountId,
     string DataRoot = "./data",
@@ -139,8 +151,62 @@ public sealed record BacktestRequest(
     FillConservatism FillConservatism = FillConservatism.Conservative,
     DelistingPolicy DelistingPolicy = DelistingPolicy.LiquidateAtLastPrice,
     decimal DelistingHaircutPercent = 0m,
-    int DelistingGraceDays = 5)
+    int DelistingGraceDays = 5,
+    bool PopulateAssetEventsFromSecurityMaster = false)
 {
+    /// <summary>Opt-in receivable/pay-date accounting; Legacy retains the configured stored/manual action behavior.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BacktestCorporateActionMode CorporateActionMode { get; init; } = BacktestCorporateActionMode.Legacy;
+
+    /// <summary>Abort at day-end when ledger cash, lot basis, or clearing balances fail reconciliation.</summary>
+    public bool FailOnLedgerIntegrityBreak { get; init; }
+
+    /// <summary>
+    /// Apply confirmed Security Master actions to positions and cash using raw historical prices
+    /// when a source is configured. Disable for reviewed manual AssetEvents or legacy adjusted-price research.
+    /// </summary>
+    public bool ApplyStoredCorporateActions { get; init; } = true;
+
+    /// <summary>
+    /// When set, only market events recorded from one of these sources are replayed; every other
+    /// stored event is skipped as if it were not there. Names are compared without regard to case
+    /// or surrounding space, and an event with no recorded source matches
+    /// <see cref="Meridian.Contracts.Domain.MarketDataSources.Unknown"/>. <c>null</c> (the default)
+    /// replays every stored event, whatever its source. The sources a run actually read are
+    /// reported in its input coverage, and so reach its realism fingerprint through the source-mix hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? BarSources { get; init; }
+
+    /// <summary>
+    /// When set, the run reads only a sealed research working set: before replay the engine checks
+    /// that the working set is active, covers the requested symbols and dates, and that every stored
+    /// partition the run can read is sealed and unchanged, and refuses the run otherwise. The verified
+    /// dataset identity is recorded on the result. <c>null</c> (the default) reads the data root as is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResearchWorkingSetId { get; init; }
+
+    /// <summary>
+    /// When set, and the engine has a ledger journal store, every journal the run posts is written
+    /// as it happens to an append-only, hash-chained journal under this id (normally the run id),
+    /// so the run's books survive a crash and can be re-verified later. Operational only: it does
+    /// not change the numbers a run produces, so it is excluded from serialized run identity.
+    /// </summary>
+    [JsonIgnore]
+    public string? LedgerJournalScopeId { get; init; }
+
+    /// <summary>
+    /// Annual stock-borrow fee per symbol (e.g. <c>0.05</c> for a hard-to-borrow name at 5% a year),
+    /// charged each calendar day (ACT/365) on the market value of every short position in that
+    /// symbol, in every account, net of the account's
+    /// <see cref="FinancialAccountRules.AnnualShortRebateRate"/>. Symbols are matched without regard
+    /// to case. <c>null</c> (the default) charges no symbol-specific fee. Rates must be finite and
+    /// not negative.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, double>? ShortBorrowFeeRates { get; init; }
+
     /// <summary>
     /// Captures every setting on this request that changes what numbers the run produces, so run
     /// identity can account for execution realism rather than strategy inputs alone.
@@ -166,7 +232,13 @@ public sealed record BacktestRequest(
         AnnualShortRebateRate,
         CanonicalAccountFinancing(),
         CanonicalRiskFreeRateSeries(),
-        DefaultBrokerageAccountId);
+        DefaultBrokerageAccountId,
+        // Only counts when it takes effect: explicit request events win over the source.
+        PopulateAssetEventsFromSecurityMaster && AssetEvents is null)
+    {
+        ApplyStoredCorporateActions = ApplyStoredCorporateActions,
+        CorporateActionMode = CorporateActionMode
+    };
 
     /// <summary>
     /// Canonical form of the resolved account financing configuration. Uses <see cref="ResolveAccounts"/>
@@ -187,7 +259,28 @@ public sealed record BacktestRequest(
                 .Append(rules.AnnualMarginRate.ToString("R", CultureInfo.InvariantCulture)).Append(':')
                 .Append(rules.AnnualShortRebateRate.ToString("R", CultureInfo.InvariantCulture)).Append(':')
                 .Append(rules.AnnualCashInterestRate.ToString("R", CultureInfo.InvariantCulture)).Append(':')
-                .Append(rules.LotSelection).Append(';');
+                .Append(rules.LotSelection);
+            // Cash-account rules are appended only when set, so the canonical text of runs that
+            // do not use them, and every fingerprint derived from it, is unchanged.
+            if (rules.RequireNominatedLot || rules.SettlementDays != 0 || rules.BuysRequireSettledCash)
+                builder.Append(":cash-account:")
+                    .Append(rules.RequireNominatedLot ? '1' : '0')
+                    .Append(rules.BuysRequireSettledCash ? '1' : '0').Append(':')
+                    .Append(rules.SettlementDays.ToString(CultureInfo.InvariantCulture));
+            builder.Append(';');
+        }
+
+        // Appended only when set, so runs without symbol borrow fees keep their fingerprints.
+        if (ShortBorrowFeeRates is { Count: > 0 } borrowFees)
+        {
+            builder.Append("borrow-fees:");
+            foreach (var (symbol, rate) in borrowFees
+                .Select(pair => (Symbol: pair.Key.Trim().ToUpperInvariant(), Rate: pair.Value))
+                .OrderBy(pair => pair.Symbol, StringComparer.Ordinal))
+            {
+                builder.Append(symbol.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(symbol).Append('=')
+                    .Append(rate.ToString("R", CultureInfo.InvariantCulture)).Append(';');
+            }
         }
 
         return builder.ToString();

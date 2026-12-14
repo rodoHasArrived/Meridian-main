@@ -1,0 +1,719 @@
+---
+title: Bond workflows
+status: active
+owner: core-team
+reviewed: 2026-11-13
+audience: operators
+---
+
+# Bond workflows
+
+Import observed holdings, compare quotations and settlement cash, plan account income, investigate
+collections and explain exposure, market return and accounting income. Browser screens consume shared
+services. Synthetic fixtures demonstrate Meridian contracts; live-provider verification and actual
+account activation remain separate. Analysis does not establish execution or posting authority.
+
+## Scope and entry points
+
+Open **Accounting → Security Master → Screen bond opportunities** to start a screen before selecting a bond.
+A selected bond's evidence/details also provides retained calculations, screening, comparison and accounting income. The **Portfolio cash ladder**
+contains **Account bond income planning**, reviewed holding imports, risk and performance tools.
+Legacy analytics panels keep their explicit calculation versions.
+
+Account routes use `/api/ledger/books/{ledgerBookId}/accounts/{accountId}`, with canonical GUIDs and an
+account-owned book in the authenticated tenant/company. The server binds scope and actors; a body
+cannot move a request into another account or tenant. Follow [bounded account oversight](account-oversight.md)
+for ownership, permissions and forecast provisioning. A calculation may retain a run snapshot without
+posting a journal or executing a payment.
+
+| Task | Method and suffix under the account prefix |
+| --- | --- |
+| Accept reviewed holdings | `POST /bond-holdings/import` |
+| Analyze a bond with account pricing | `POST /bond-workflows/{securityId}` |
+| Assemble account income | `POST /bond-income/preview` |
+| Read/retain collection evidence | `GET /bond-monitoring`, `POST /bond-monitoring` |
+| Calculate/read retained risk | `POST /bond-risk`, `GET /bond-risk/{runId}` |
+| Save/read a comparison | `POST /bond-comparisons`, `GET /bond-comparisons/{runId}` |
+| Analyze/list/read/compare asset-liability runs | `POST /asset-liability`, `GET /asset-liability`, `GET /asset-liability/{runId}`, `GET /asset-liability/{runId}/compare/{otherRunId}` |
+| Explain period performance | `POST /bond-performance` |
+| Import reviewed performance transactions | `POST /bond-performance/transactions/import` |
+| Preview/revalidate lot income | `POST /bond-accounting/preview`, `POST /bond-accounting/prepare` |
+| Preview/prepare coupon recognition | `POST /bond-accounting/coupon-preview`, `POST /bond-accounting/coupon-prepare` |
+
+Reference routes under `/api/reference-data/bonds` include `POST /screen`,
+`POST /{securityId}/workflow`, `POST /comparisons/preview`, `GET /connection-readiness` and
+`GET`/`POST /market-observations`. `POST /identifier-discovery` preserves competing bond FIGIs;
+`POST /fred-observations/import` performs the reviewed typed intake below, and
+`GET /provider-responses/{contentSha256}` reopens the exact retained provider JSON within its original
+tenant/company scope. Use account routes for account-specific pricing or retained results.
+
+## Check portfolio funding before settlement
+
+Open **Portfolio → Cash ladder**, select the scenario and apply a minimum cash balance.
+The default threshold is zero. Use the portfolio scope and a single currency. The ladder
+requires confirmed opening cash, holdings and projection inputs. Missing evidence, an
+unsupported account filter or a currency mismatch prevents a funding conclusion.
+
+The cash line shows bucket closes. **Lowest daily cash** includes the opening observation
+and the balance after netting all settlements on each date. The earliest tied minimum wins.
+**Additional funding required** is the amount needed at opening to keep every modeled
+balance at or above the threshold. It is the largest shortfall, never the sum of daily
+deficits. Equality is safe. First recovery is the first return to the threshold or higher
+after the first breach. A later breach is possible. A deficit at opening can recover on
+the as-of date. The model does not resolve intraday sequencing or initiate a transfer.
+
+For example, USD 100,000 at opening, a USD 150,000 payment on day 3 and an equal receipt
+on day 6 close the week at USD 100,000. The low is USD −50,000 on day 3. Maintaining a
+USD 10,000 reserve requires USD 60,000. Select **Inspect flows on the minimum date** to
+see the payments and receipts that settled that day. For a low at opening, review the
+opening cash source instead. Select the chart bar for the full bucket.
+
+**Vs end of last month** in the browser and **Run Cash Flow** on desktop show both
+periods' thresholds, daily minima, funding requirements and dates. Desktop uses the default
+portfolio query. Each period starts at its own as-of date. Read the comparison notes for
+historical terms coverage. A blocked period yields reasons for the affected side and no
+amounts or variances. Distinct valid currencies cannot be compared without conversion.
+Account forecasts retain their separate native-currency schedules and replay format.
+
+## Import holdings and terms
+
+1. Use the versioned fixed-income workflow integration template. Retain original payloads, apply
+   mappings, resolve account/Security Master identities and complete reconciliation-staging handoff
+   review. Mapping alone does not publish holdings.
+2. Declare currency, coupon units, day count, calendars, payment/exercise terms and floating/inflation
+   conventions. The workflow template removes the older currency fallback. Reference observations
+   still use normal Security Master governance.
+3. Accept the complete reviewed population using connection/run IDs, account, batch, as-of date and
+   revision. Corrections name the superseded batch. A partial run cannot become a full snapshot.
+4. Check normalized clean/dirty values and retained source identities. Exact retries preserve the
+   original result; conflicting identity/content, missing history and competing revisions block.
+   An accepted empty full snapshot explicitly means a flat account. Submit flat statements through
+   canonical statement intake: the reviewed-row bridge requires a nonempty reviewed population and
+   never infers a flat account from missing staged rows.
+
+Full-snapshot acceptance also checks the completed source run, its staging and quarantine counts,
+and unresolved account attribution. Reviewing, ignoring or requesting replay of a rejected row
+does not supply its missing holding economics. A replay containing only former rejects cannot
+replace the complete statement: ingest and review the complete corrected population in a new run.
+Only positively identified, authenticated other-account rows can be excluded from this account's
+completeness check. Transport or pagination failures remain blockers.
+
+The workflow-v2 catalog now offers manifest revision 3 with optional explicit family terms for
+reviewed source evidence. Exact revision-2 mappings and replay remain available. Staging these
+fields does not publish Security Master terms: canonical reference changes retain their own
+governed intake and review, and missing canonical terms remain visible coverage gaps.
+
+Holdings declare original/current face, principal factor, inflation ratio, quote basis, clean/dirty
+quotation, accrued interest and nominal/indexed invoice basis. Current face equals original face
+times principal factor; inflation is separate. Prices can be percent of current face, percent of
+original face or currency per current face. Fees remain separate. Reported clean/dirty values must
+reconcile at currency cash precision. Original provider values and mapped JSON remain evidence.
+
+IB average-cost placeholders are labelled `CostDerived` and cannot establish observed marks.
+Broker snapshots preserve supplied accrued interest. New balance snapshots use
+`brokerage-sync:<provider>:disjoint-components-v2`. When every position supplies an accrual amount
+and an explicit balance currency, securities exclude signed accrued interest so the components
+reproduce provider equity. Missing amounts or currencies leave the full remainder unallocated.
+Original position evidence, retained snapshots and legacy performance arithmetic remain unchanged.
+A broad provider `Bond` flag does not prove reference, valuation, fixing, entitlement or execution
+readiness.
+
+## Compare quotes and supply market inputs
+
+Screen retained bonds by issuer substring, maturity range, currency, coupon kind, call protection and
+agency-specific rating labels. Reference knowledge-time limitations and missing evidence remain
+visible. An absent rating remains unavailable, and a screen that requires an exact rating shows
+missing and conflicting evidence in its coverage gaps.
+
+- **Save filters in this browser** stores one filter configuration for the signed-in operator's
+  workstation session profile. **Restore saved filters** restores the configuration without making
+  a request. A blank knowledge cutoff resolves to the time of each run.
+- Select two to ten bonds and open the comparison. The first selected bond is the primary. The
+  selection and effective criteria stay fixed when the screen is rerun. The date-only screen feeds
+  an economic instant at 23:59:59 UTC for prior dates and the current UTC instant for today.
+  The screen's knowledge cutoff is preserved exactly.
+- Enter each peer's clean quote per 100 of current face, quote basis, and fees in its transaction
+  currency. Peer quotes use comparison settlement. The primary can use a manual assumption or an
+  eligible retained quote with its own original settlement.
+  Values use the same original face and comparison settlement, and remain in each bond's currency.
+- **Retain calculated comparison** uses the authorized account and book to calculate and save the
+  inputs, result and researcher-supplied screening criteria. The account result can differ from an
+  unscoped preview. An account-scoped preview must be saved to that same account and book. Reopen
+  the comparison with the retained ID to inspect the original members and criteria.
+  The stored request preserves the selected membership even if an individual calculation becomes
+  unavailable. The criteria describe the researcher's selection and the reference screen cannot
+  verify when its terms were recorded.
+
+Call protection considers future European and Bermudan exercise dates relative to the screening
+date. An expired discrete exercise does not remain an eligible call. Continuous rights, unmatched
+summary dates and unsupported or calendar-dependent grids keep conservative eligibility or an
+explicit coverage gap. Eligibility never establishes that an issuer has issued a call notice.
+
+Retain quote category (evaluated valuation, reported trade, indicative or executable quote), clean/dirty
+basis, unit, source, observation/publication time, original settlement, optional size/expiry and
+provider yield/convention. Imported yield remains distinct from Meridian's calculated yield.
+Set **Economic date and time (UTC)** to the intended intraday cutoff. Selecting a retained quote
+keeps both the economic cutoff and the independent knowledge cutoff unchanged; a quote observed
+after the economic cutoff remains unavailable. Comparison and original settlement remain dates.
+New calculations use `bond-workflow-v3`, retaining v2's active and deferred accrual separation.
+Its contractual accrued interest covers the active accrual
+period; `deferredCouponInterest` separately retains fully earned coupons awaiting their contractual
+payment dates. Invoice accrued interest includes the transferred entitlement and any ex-coupon
+adjustment. Final-payment exercise scenarios replace the natural residual balloon once while
+retaining coupons and explicit principal installments. Retained `bond-workflow-v1` and v2 results
+replay their original arithmetic, including v1 requests without an explicit model pin. Adopted
+`bond-income-accrual-v2` accounting remains pinned to workflow v2; a new analytical default does not
+change an acquisition election.
+
+Analytical workflows return `MandatoryRedemptionTermsUnsupported` for any non-null
+`mandatoryPutDate` or `preRefundDate` in retained asset terms, including `profileFields`.
+Past, current, future and malformed values all remain unsupported: a scalar date does not establish
+redemption consideration or entitlement, and a maturity-only valuation cannot replace that contract.
+
+An existing price-selection receipt remains the pricing authority: pair it only with matching typed
+source, observation time, value and unit. A matching number alone is insufficient. New selections carrying quotation evidence also require the exact clean/dirty convention, per-100 basis, settlement date and `quote.settlementBasis`; import matching typed metadata before replay. Expired liquidity
+is flagged. Settlement normalization needs retained curve coverage and a uniquely calibrated spread;
+an old date is not given an invented carry factor. Confirmation cash is an evidenced comparison input.
+Workflow v3 rounds the current dirty-quote consideration first, including any modeled settlement
+adjustment, then derives clean cash after rounding signed accrued interest. Fees round separately;
+original quote evidence and unrounded yield calibration remain distinct.
+
+Typed market observations distinguish fixings, inflation levels, principal factors, ratings and
+quotes. Keep provider/series identity, economic date, revision, source hash/reference and any
+publication/vintage date; the server assigns recording time. Exact-date fixing queries do not
+substitute yesterday's value. Workflow requests bind the input role explicitly: an inflation level
+cannot become an annual fixing because its series name matches, or vice versa. Existing custom
+legacy observation sources retain their original source contract. Future index/factor values belong to forecast curves.
+Workflow v3 admits observed inflation levels only on or before the economic cutoff, even when later
+knowledge includes their realization; future months require the eligible inflation curve. Explicit
+v1/v2 receipts retain their original lookup arithmetic on replay, and adopted accounting stays on v2.
+
+FRED's typed method retains declared series units, vintage dates and missing observations separately
+from synthetic OHLC compatibility. A vintage day does not prove an exact publication-time instant.
+Both typed observation paths charge each transient retry to the provider budget; named-client
+retries do not multiply requests, and HTTP 429 records its cooldown without retry.
+Benchmark yields never automatically become discount factors. OpenFIGI ISIN/CUSIP discovery removes
+the Equity default for durable identifiers and preserves competing bond FIGIs for resolution;
+equity ticker discovery retains its existing scope.
+
+For operator-triggered FRED intake, first retain this binding JSON in the authenticated tenant/company's
+Evidence Vault with subject kind `provider-trust` and subject ID `fred`. Independently accept its exact
+content hash. The binding key names an immutable mapping; changed mapping bytes cannot overwrite an
+already retained observation revision.
+
+```json
+{
+  "schemaVersion": 1,
+  "kind": "bondFredSeriesBinding",
+  "bindingKey": "official-sofr",
+  "seriesId": "SOFR",
+  "indexName": "SOFR",
+  "observationKind": "Fixing",
+  "unit": "Percent",
+  "sourceName": "New York Fed via FRED",
+  "currency": "USD"
+}
+```
+
+The intake request supplies only `evidenceUri`, `documentId`, `from`, `through` and `vintageDate`.
+It uses the configured FRED adapter key, retains typed observations with the binding's evidence hash,
+archives the exact returned JSON text and UTF-8 SHA-256, reports missing dates and rechecks review after
+fetching. Each observation names its first retained response hash; identical rows fetched in another
+window preserve that original evidence while the additional response is also archived. Scoped source
+reads verify content; repeated intake refuses a missing or changed original response. Inflation bindings use `InflationIndex`
+and `IndexLevel`; quote/curve mappings are refused. Discovery accepts `identifier`, `identifierType`
+(`ISIN` or `CUSIP`) and optional supported bond `marketSector`; it returns candidates without changing
+Security Master. These operator methods retain `LiveUntested` until separately evidenced live runs.
+
+Use existing Security Master curve definitions and immutable published versions. A definition's
+`ratePolicy` is write-once: omitted/`LegacyNonNegative` preserves nonnegative-rate admission;
+`SignedRates` explicitly permits signed forwards and strictly positive discount factors that may
+exceed one or rise between pillars. Define a new curve key to change policy. Pin calculation roles
+as `Discount`, `Forward:<index>` or `Inflation:<index>`. Retain version/hash and economic/recorded dates.
+Automatic selection admits definitions known at the knowledge cutoff and retains the resolved
+curve/version pins for replay; later catalog additions do not change those selections.
+Receipts that used a definition created after their knowledge cutoff require source review and
+a new calculation; replay refuses that look-ahead evidence.
+Negative coupons remain obligations unless a contractual floor applies; no missing floor becomes zero.
+
+Connection readiness separates implementation, exact connection configuration, input-specific
+entitlement and evidence. `SyntheticVerified` proves synthetic contracts. `LiveUntested` remains
+honest after a successful login check; `Unsupported` means no typed workflow adapter supplies the
+input. Configure applicable identifiers/terms/holdings/pricing/fixing/inflation/curve/factor/rating
+entitlements without treating one category as permission for another.
+
+## Plan and collect account income
+
+Select planning dates, economic/knowledge cutoffs and retained opening cash; a twelve-month window
+answers annual income questions. Plans use accepted scoped holdings and actual face/factors, never
+Security Master inventory as a substitute for owned quantities. Native ladders stay separate.
+Base-currency totals need retained dated directed FX; there is no 1:1 or inverse-pair fallback.
+Missing or excluded inputs remain visible.
+Principal installments and residual balloons sharing one obligation identity are combined before
+native-currency cash rounding, so planning and monitoring capture retain one payable amount.
+
+Accepted face and purchaser ex-coupon flows do not establish continuous holder coupon rights.
+A detached-coupon result blocks decision-ready planning and fresh monitoring capture. A
+`bond-workflow-v1` future zero-interest coupon interval without an entitlement marker requires an
+explicit `bond-workflow-v2` or v3 refresh or reconciliation of holder rights; a refresh does not itself
+prove detached-coupon ownership.
+Previously retained unpaid coupons remain signed claims when overdue, inactive or absent from a
+later holdings snapshot. Only validated gross allocations of observed payments settle their residuals; a
+payment date or offsetting long/short quantities do not establish settlement or a right of setoff.
+New obligation identities use invariant dates. A historical calendar-based identity is reused only
+when its exact scoped payment/accrual hash exists in retained history; competing identities block.
+
+Simple floaters need exact observed resets for elapsed periods and eligible forward inputs for future
+resets. Compounded overnight coupons also require fixing calendar, lookback, observation method,
+weighting and lockout; midperiod overnight principal changes remain unsupported. Inflation requires
+base level, lag, interpolation and any contractual coupon/redemption floors. Factor history must
+reconcile with dated principal cash. Signed coupon obligations are first-class throughout the new model.
+
+Monitoring must use the exact server-retained plan's obligations. Retain a stable run ID, actual
+payments, allocations, deductions, receipt revisions and watch observations. Account-supplied cash,
+tax/fee, FX and notice observations use the supported typed account source JSON with exact bytes and current independent
+accepted Evidence Vault review. A URI or hash alone does not establish financial authority.
+
+Planning also joins retained tenant rating and principal-factor observations to the accepted held
+securities at the pinned economic and knowledge cutoffs. Monitoring captures recheck the exact market
+rows and holding factors. The watch keeps each agency, provider and revision, identifies conflicting
+sources and links affected obligations. Ratings remain watch information. Factor conflicts and
+superseded calculation dependencies block decision-ready cash forecasts until source review and a
+refreshed calculation resolve them. Earlier snapshots remain available for comparison and replay.
+
+Reset monitoring shows the current signed whole-coupon estimate and, when a prior retained estimate
+exists, its total change for that security and payment date. An unknown prior estimate stays unknown.
+Daily overnight resets show their index rates separately; one coupon-revision item reports the total
+change across all refreshed inputs. Contractual caps, floors, held face and payable currency rounding
+come from the shared bond model.
+
+Expected/actual status exposes overdue, partial, short, overpaid and unexplained cash. Revised receipt
+dates retain original obligations and remain valid history after their dates pass. Unpaid residuals
+age from the evidenced revised date. Overdue residuals do not become spendable simply because they were
+forecast. Positive coupons create receivables; negative coupons payables and signed outflows.
+New monitoring snapshots use `bond-monitoring-v3`, with invariant amounts, percentages and dates in
+watch text and identities. Historical monitoring v1/v2 keeps its original rules and stored bytes.
+Legacy replay requires an exact match of the complete serialized snapshot, including financial
+fields, source identities and watch text, under the current rendering settings or a bounded renderer:
+invariant, `en-US`, `fr-FR`, `de-DE`, `th-TH`, `ar-SA` or `fa-IR`. No fields are ignored and no original
+culture is inferred. Unsupported custom output requires the original rendering settings before
+history can reopen or a new capture can be created. Native forecast requests select
+`account-cash-forecast-v3`; historical native forecast v2 snapshots keep their original replay.
+Captured exceptions enter existing reconciliation casework. Later source-clearing evidence does not
+automatically resolve, sign off or reopen a governed case; use the existing casework commands.
+
+## Explain risk and performance
+
+Risk uses actual face/factors with security, issuer, currency and maturity coverage. Parallel rates,
+dated curve pillars and spread widening are analytical scenarios. Rate DV01 reprojects future
+floating income; CS01 changes discount spread. Retain run IDs for risk/comparison retrieval.
+
+### Compare simultaneous rate and spread stress
+
+In **Portfolio cash ladder → Account bond income planning → Portfolio rate and credit risk**,
+enter the account, book and economic date, then enter the parallel rate rise and spread widening
+in **basis points**. One hundred basis points is a rate change of 0.01. Select **Include combined
+rate and spread shock** and calculate. New browser runs select this option initially; old retained
+runs keep their original choice. The existing four scenarios remain available, and the option
+adds `rates-and-spreads-up` using both entered shocks together.
+
+This is hypothetical instantaneous full revaluation through `BondWorkflowService`, not a
+duration-only adjustment, an investment forecast or an accounting remeasurement. The service
+reuses the baseline-selected model, Security Master terms version, curve versions, settlement
+date and accepted holding quotation. A nonzero credit-spread shock needs an admissible,
+uniquely calibrated quote spread. Missing or changed inputs make the affected comparison
+unavailable. Future floating coupons follow the existing model's reset and cap/floor rules;
+already-observed resets stay fixed.
+
+Scenario values reprice **scheduled cash flows**. They do not model changes in call, put or
+prepayment behavior under stress and are not option-adjusted. Separate exercise-yield diagnostics
+do not adjust scenario present value. The result inspector retains and displays this limitation;
+complete calculation coverage describes the declared model, not comprehensive instrument risk.
+
+The comparison table shows each currency separately. Known baseline value, scenario value and
+change use **the same covered positions within each row**. Different scenario rows can cover
+different subsets, so their totals are not automatically comparable. When no position can be
+compared, amounts are unavailable. Excluded source holdings remain listed, including their
+identifiers, currency and reason. An incomplete source population prevents a complete coverage
+claim even when every displayed security row has a price. Zero known value remains zero.
+
+The combined result explains three monetary effects, all in the position's native currency:
+
+- Rate effect = value with the rate shock alone − baseline value.
+- Spread effect = value with the spread shock alone − baseline value.
+- Interaction = combined change − rate effect − spread effect.
+
+Interaction preserves nonlinear repricing effects. This decomposition is an explicitly defined
+comparison, not a unique causal allocation. It is unavailable unless the baseline and all three
+shock values are comparable. Aggregate attribution uses the combined row's covered population;
+do not add standalone portfolio totals with different coverage. The browser displays server
+amounts and performs no pricing or aggregation.
+
+For an independently calculable example, consider a synthetic one-year zero-coupon holding
+with USD 100,000 face and baseline value, an exact 365-day ACT/365 horizon and a flat discount
+curve of 1. A +100 bp continuous rate shock values it at USD 99,004.9833749168. A +50 bp spread
+shock values it at USD 99,501.2479192682. Both together value it at USD 98,511.1939603063:
+`100000 × exp(-(0.01 + 0.005) × 1)`. The combined change is USD −1,488.8060396937, and
+interaction is USD +4.9626661213. The engine's actual precision and underlying instrument
+conventions apply; these assumptions do not describe every bond.
+
+### Inspect retained scenario evidence
+
+Keep the returned scenario ID and use **Reopen retained risk scenario**. The executed-assumptions
+inspector shows the stored shocks and dates; position evidence includes model, terms, curve and
+accepted quotation references. The existing account/book/tenant authorization still applies.
+The write-once snapshot store returns the saved result after source information changes and
+refuses different content under the same run ID. Reopening is inspection of retained evidence;
+it does not certify self-contained offline replay or independently validate market data.
+
+`includeCombinedRateSpread` is an additive request field. Missing/false preserves the original
+four-scenario result. `scenarioAnalysis` and `rateSpreadAttribution` are optional result metadata;
+legacy snapshots are not rewritten and do not acquire invented totals. New combined analyses
+identify this composition methodology as `bond-portfolio-stress-v1`, independently of the
+underlying bond calculation version. No database migration or automatic financial action is
+introduced. WPF authoring and retained-run browsing remain follow-up under `W8-WPF-PARITY-001`.
+
+The [scenario assessment and delivery contract](../engineering/plans/financial-scenario-resilience.md)
+records the reviewed baseline, validation and remaining opportunities.
+
+Performance starts from accepted closing marks and signed actual cash over `(periodStart, periodEnd]`.
+Buy/sell settlement cash is distinct from coupon/principal collections. Sequential effects are
+carry/roll, rates, spread, inflation, collection/cost differences, FX and an explicit residual.
+Attribution depends on this order. Unavailable components remain unavailable; unexplained change
+is not assigned a convenient cause. Accounting amortization/indexation is reported separately.
+
+Complete reviewed trade/cash populations are required before certifying native economic P&L.
+Flat boundary statements do not prove zero roundtrip trades. Net face changes must reconcile to
+reviewed trade/redemption quantities; unexplained gifts/transfers cannot become investment profit.
+Model attribution can be unavailable while native P&L is known. Missing dated FX blocks base
+translation while preserving available native results. Current cash/FX source reviews are rechecked.
+
+### Reviewed transaction source JSON
+
+Retain this schema as an account Evidence Vault document. Replace synthetic identities below with
+actual canonical account/book/bond IDs and accepted boundary batches. Coverage binds the exact
+interval and `holdingBasis: "Settled"`; another position basis is not silently treated as settled.
+The source system/reference must agree with vault document metadata.
+
+```json
+{
+  "schemaVersion": 1,
+  "kind": "bondPerformanceTransactions",
+  "accountId": "09f59b67-e8ce-46ad-b5af-a90495720d31",
+  "bookId": "654f5a09-acd5-4881-896f-600649b2a16c",
+  "periodStart": "2026-01-01",
+  "periodEnd": "2026-07-01",
+  "revision": 1,
+  "sourceDomain": "SyntheticCustodian",
+  "sourceEntityId": "statement-2026-H1",
+  "completeTradePopulation": true,
+  "completeCashPopulation": true,
+  "holdingBasis": "Settled",
+  "openingHoldingsBatchId": "62a5c5f8-16ef-48cb-8558-dc0ec519db09",
+  "closingHoldingsBatchId": "51e266cf-9ba5-4bd5-88b0-932c412c2222",
+  "tradeCash": [
+    {
+      "transactionId": "buy-1",
+      "securityId": "a578240a-f966-41ca-a4ce-d72db10b7f5a",
+      "cashDate": "2026-02-01",
+      "amount": -1000,
+      "currency": "USD",
+      "kind": "Buy",
+      "originalFaceDelta": 1000
+    },
+    {
+      "transactionId": "sell-1",
+      "securityId": "a578240a-f966-41ca-a4ce-d72db10b7f5a",
+      "cashDate": "2026-03-01",
+      "amount": 1020,
+      "currency": "USD",
+      "kind": "Sell",
+      "originalFaceDelta": -1000
+    }
+  ],
+  "paymentVersionIds": []
+}
+```
+
+Transaction IDs are unique; `amount` and `originalFaceDelta` are required, never defaulted from absence.
+Ordinary buys have negative settlement cash and positive face change; sales reverse the signs.
+`PrincipalRedemption` removes face without duplicating collection cash: use `amount: 0` and an exact
+`paymentVersionId` linked to retained principal collection. List all active interval payments in
+`paymentVersionIds`; an empty list proves zero receipts only with a reviewed complete population.
+
+Independently accept the exact hash through existing document review, then import only `evidenceUri`
+and `documentId` through the transactions-import command. Caller amounts/completeness flags in that
+command cannot replace source bytes. Corrections advance the source revision without moving its
+window. Current review/hash, accepted batches, canonical bond identity and active payment IDs are
+rechecked. Conflicting sources, revoked evidence and changed batches require correction/review.
+
+## Compare assets with liabilities
+
+**Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
+accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v3`.
+
+- **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
+  `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
+  unavailable, `basis` `Contractual` or `Projected`, `category`). Projected flows require stated
+  assumptions; Meridian does not generate mortality, lapse, benefit or withdrawal assumptions and treats
+  external actuarial projections as analysis inputs, never confirmed obligations. Do not re-enter
+  financing liabilities that another Meridian service already owns unless you intend to analyze them
+  here; the analysis does not deduplicate against direct-lending or financing records.
+- **Funding ladder.** Per currency, settled opening cash (one sourced row per currency with an
+  optional `minimumReserve`) plus scheduled asset receipts minus liability payments, in monthly,
+  quarterly or annual buckets. Reserve checks use each dated end-of-day balance, including the
+  analysis start. Receipts and payments on the same date net together. The calculation cannot
+  resolve intraday settlement order. Earlier unpaid liabilities are included on the start date.
+  A 40 payment on December 30 followed by a 40 coupon on January 1 leaves zero closing cash
+  from a zero opening, yet requires 40 of funding on December 30, even in one annual bucket.
+  The first shortfall date and peak known reserve gap survive subsequent recovery. A missing
+  asset schedule makes the currency ladder incomplete. Retained version 1 runs report only
+  bucket-close breaches and keep their original results. Floating coupons projected from curves are shown as forecast receipts. Calls,
+  puts and prepayments are not assumed and the contractual ladder does not reinvest receipts. Currencies are never netted or
+  converted. An unavailable payment makes every later closing balance unavailable.
+- **Reinvestment assumption (optional).** `reinvestment` takes at most one row per currency with
+  `currency`, `annualEffectiveRate` (a fraction above −1 and at most 1) and a stated `label`. Each row
+  adds a separate hypothetical path beside the contractual ladder: positive end-of-day balances grow at
+  the declared rate over ACT/365 days, and deficits are neither funded nor charged. Each bucket shows the
+  hypothetical income and closing balance on that path. The currency summary reports total income, the
+  path's first shortfall and largest gap, and whether funding *depends on reinvestment*: the contractual
+  ladder breaches the reserve and the reinvestment path does not. The "Every interim payment funded"
+  check always uses the contractual ladder. The declared rate is an assumption, not an available yield.
+  For example, USD 100,000 at a declared 10% for 365 days meets a USD 105,000 payment only through
+  USD 10,000 of hypothetical income. Contractually the payment is USD 5,000 short.
+- **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained
+  Discount curve version (rejected when recorded after the knowledge cutoff or dated after the
+  analysis start) or a stated flat annual-effective rate with currency and label. Asset yields are never
+  substituted. Asset value, DV01 and scenarios come from the shared bond risk model.
+- **Surplus and sensitivity.** Surplus, funding ratio, DV01, effective duration, leverage-adjusted
+  duration gap and a first-order surplus change (labelled an approximation) per currency. Parallel
+  up/down and steepening rows are full revaluations of both sides with the bond model's continuously
+  compounded zero-rate shift. These are economic measures, not book values, recognized liabilities,
+  statutory surplus or regulatory capital.
+- **Key-rate DV01 profile.** `keyRateTenorsYears` names up to 10 distinct whole-year vertices from the
+  analysis start (default 1, 2, 5, 10, 20 and 30; an empty list skips the profile). Each vertex is bumped
+  ±1bp with a triangular shape that falls to zero at the neighbouring vertices and stays flat beyond the
+  outer ones, so the bumps add up to a parallel shift. Liabilities are repriced on the selected discount
+  basis. Each curve-discounted holding is fully repriced by the shared bond model with the same retained
+  calculation request as its baseline. Vertex DV01s therefore sum approximately to the parallel DV01.
+  Net is assets minus liabilities; a positive net loses surplus when that rate rises. A holding priced on
+  its own yield, or one whose repricing is blocked, leaves that vertex unavailable rather than zero.
+  A parallel DV01 match can hide offsetting vertex exposures, for example a 2- and 30-year barbell against
+  a 10-year bullet liability.
+- **Immunization checks.** Present-value coverage, dollar-duration match within a tolerance, key-rate
+  match (every vertex's net DV01 within the same tolerance of the total liability DV01), surplus
+  under each scenario, every interim payment funded, no embedded asset optionality and contractual
+  liability amounts. Meeting every check does not eliminate credit, reinvestment, liquidity, basis or
+  assumption risk.
+
+Each run is retained under its run ID with its request; retrying the same inputs returns the retained
+result and different inputs under the same ID are refused. Revise a liability projection as a new run:
+earlier runs keep their original projection. The comparison route reports which inputs changed
+(holdings, profile, discount basis, economic date) and per-currency measure differences without
+quantitative attribution. Nothing in this workflow trades, transfers cash, posts journals or changes
+mandates or limits.
+
+### Find dedicated funding for a liability shortfall
+
+**Dedicated funding proposal** (below the asset-liability analysis) answers: *how much new money, invested
+in which Security Master bonds at the analysis start, would meet every payment in one currency on its
+date while keeping the reserve?* The methodology is `alm-dedication-v1`, routed at
+`POST /api/ledger/books/{book}/accounts/{account}/asset-liability-dedication`, with `GET` on the same
+route for retained proposals and `GET …/asset-liability-dedication/{runId}` for one retained request
+and result.
+
+- **Inputs.** The same liability profile shape as the analysis, the `currency` to fund, settled opening
+  cash rows (one per currency, optional `minimumReserve`), up to 200 `candidates` (`securityId`, an
+  optional stated `cleanPricePer100` and an optional `maxFace`), the horizon end, whether to count
+  receipts from accepted holdings (`includeExistingHoldings`, default true), and optional hard limits:
+  `maxNewMoney` (the funding actually available), `maxPurchaseCost`, `maxIssuerCostShare` and
+  `maxSecurityCostShare` (fractions of total purchase cost) and `lotFace` (whole lots). New money that
+  is not invested is held as cash. Without `maxNewMoney`, every shortfall can therefore be funded, and
+  the other limits change the purchase mix rather than feasibility.
+- **Current ledger.** Opening cash plus existing receipts minus liability payments, end of day.
+  Deficits are carried rather than floored, so a later receipt cannot hide an earlier shortfall. For
+  example, 10,000 opening, January +20,000/−50,000 and February +80,000/−40,000 closes January at
+  −20,000 and February at +20,000; the January shortfall is reported.
+- **Candidate eligibility.** Each candidate is priced and scheduled by the shared bond model per 100
+  face (`TotalCash`, including accrued interest and fees). A candidate is excluded, with its reason
+  shown, when it is in another currency, has embedded exercise rights, relies on projected floating
+  receipts, has no price, pays nothing by the last liability, or (with an issuer limit) has no known
+  issuer.
+- **Solve.** The governed HiGHS cash-flow matching model buys at the analysis start from opening cash
+  plus new money and minimizes new money, then purchase cost. Existing receipts are committed flows.
+  Every timeline date must close at or above the reserve. Surplus earns nothing. Receipts after the
+  last liability are not credited. Each published proposal is re-verified as a decimal cash ledger.
+- **Outcomes.** `Proposed` (minimum new money, purchases, cost shares and the ledger with the proposal),
+  `AlreadyFunded` (nothing to buy), `Infeasible` and `Unavailable`. An unavailable liability amount, a
+  missing opening-cash row, an incomplete holdings population or an unresolved existing schedule makes
+  the proposal `Unavailable`; none is treated as zero. When limits conflict, the result is `Infeasible`
+  and nothing is proposed. Diagnostic re-solves report the unconstrained minimum new money and name
+  whether the cost ceiling or the concentration limits block funding. Their purchases are never
+  reported. When no candidate is eligible, the proposal is the largest current shortfall in new money
+  held as cash.
+- **Not modeled.** Currency conversion, credit default or downgrade, market impact, bid-offer and
+  liquidity of the proposed bonds, and reinvestment income.
+
+Proposals are retained under their run ID like analyses. A different request under a retained ID is
+refused. A proposal is analytical: it creates no order, holding, journal, transfer or mandate change.
+
+## Adopt US GAAP income and coupon policies
+
+Adopt these separately on an owned US GAAP amortized-cost book. Example governed `RulesJson` sections:
+
+```json
+{
+  "bondIncome": {
+    "modelVersion": "bond-income-us-gaap-v1",
+    "accrualPolicyVersion": "bond-income-accrual-v2",
+    "floaterPolicy": "AcquisitionIndex",
+    "capitalizeEligibleDirectCosts": true,
+    "recognizeObservedIndexation": true,
+    "amortizeQualifyingCallablePremium": true
+  },
+  "bondCouponRecognition": {
+    "modelVersion": "bond-coupon-recognition-v1",
+    "accounts": {
+      "receivable": "Assets/InterestReceivable",
+      "payable": "Liabilities/InterestPayable",
+      "income": "Revenue/BondInterest",
+      "cash": "Assets/Cash",
+      "tax": "Expenses/WithholdingTax",
+      "fees": "Expenses/CustodianFees"
+    }
+  }
+}
+```
+
+Paths are illustrative: resolve distinct actual ledger accounts. Receivable/cash require assets,
+payable liability, income revenue, fees expense and tax an eligible asset/expense account.
+
+Retain reviewed clean acquisition consideration, purchased accrued interest, acquisition index/FX and
+each fee's source/treatment. Eligible direct acquisition costs enter clean basis exactly once only
+when capitalization is elected. Expense and tax items do not become amortizable cost. Premium
+amortization, discount accretion and observed indexation remain distinct; principal is not disposal
+income. Floating policy explicitly chooses `AcquisitionIndex` or `ProspectiveReset`. Qualifying
+callable-premium treatment uses supported preset calls for amortization, not actual exercise/cash.
+
+The explicit `bond-income-accrual-v2` subpolicy is captured in the retained acquisition facts as
+well as the book policy. It separates active-period accrual from earlier fully earned, unpaid
+coupons, so a payment lag cannot subtract the same coupon twice from clean carrying value.
+Receivables and payables retain their separate signed obligations. Native payment rounding is
+recognized at the obligation boundary, with any rounding adjustment retained separately from
+active-period income. Purchased opening interest remains an evidenced acquisition balance.
+Omitting the subpolicy preserves legacy arithmetic; new legacy-policy preparation in an unsafe
+overlapping payment-lag window requires policy review. Changing a book setting does not rewrite
+an existing lot's acquisition election, prior receipts or reversal authority.
+An acquisition that also transfers earlier fully earned, unpaid coupons requires reviewed opening
+entitlement allocation; a net purchased-interest total cannot establish separate gross rights.
+Advance payment before an accrual period ends remains a booked-income coverage gap. Available
+market valuation and cash forecasts remain usable. A v2 frozen income schedule can reach the
+declared final payment date, including its retained calendar adjustment; later dates are not guessed.
+
+Completed coupons round once at the security/account obligation's native currency boundary, then
+allocate the rounded amount across authoritative entitled lots by residual fractions and stable lot
+identity. Saved allocations retain lot versions, dated entitlement inputs and acquisition settlement;
+individual lots do not independently round the same holder obligation. Gross, net, tax and fee shares
+cannot exceed the retained full allocation, including when several lots share one bank receipt.
+
+Raw modeled income retains twelve-decimal calculation economics and the retained projection inputs.
+Noncash carrying and coupon-accrual targets use cumulative `bond-booked-target-10dp-v1` rounding
+(ToEven, ten decimals) to match journal storage. Instructions retain raw, booked and residual amounts.
+Native payment cash uses the currency minor units, including JPY zero and KWD three decimals.
+Opening facts and adopted acquisition legs must already fit journal precision; otherwise a reviewed
+opening correction is required. This policy never creates acquisition rounding income.
+
+The income model supports performing long face lots and monthly, quarterly, semiannual or annual
+schedules, plus at-maturity zero-coupon accretion using annual effective yield. Unsupported historical entitlement/partial-relief cases refuse rather than applying
+today's quantities to past periods. Signed earned balances become receivables or payables. Cash
+clearing verifies signed gross/net amounts, deductions and prior consumption, and cannot clear more
+than outstanding earned/purchased interest.
+
+First recognition also proves the canonical acquisition journal and its exact account/security/lot
+history. Purchased seller accrued interest must already be booked separately. Prior manual coupon
+entries, unscoped history or ambiguous legacy opening balances block recognition or clearing;
+missing history is not a zero recognized balance. Each later posting also verifies the retained
+native receipt chain and current book history. Exact canonical noncash amortization remains separate.
+Resolve ambiguous coupon accounting through retained reconciliation before continuing.
+
+Before final scheduled principal closes a lot, reconcile its final earned coupon target. Principal
+may settle while coupon cash remains unpaid: the closing instruction pins the actual earned receipt,
+journal and frozen native entitlement. Fully earned, observed coupons paid later retain their real
+payment dates and holder allocations at principal payoff; unfixed or unearned rights block closure.
+Later coupon cash and typed reversals use that frozen authority and the actual closed-lot mutation,
+without reopening principal or recognizing new income. Exactly zero earned income with a wholly
+purchased coupon uses the actual acquisition journal and separately booked purchased receivable or
+payable as its anchor, without an artificial zero journal. This bounded separation supports one
+fully purchased coupon and nonaccreting par principal; nonpar, mixed or unmatched tails refuse.
+Single-period signed accounting yields retain an affine recurrence certificate and positive
+accumulation/residual checks; this accounting allocation certificate does not alter contractual
+cash dates or certify a market cash IRR. Existing holders accrue their retained contractual coupon
+through an ex-coupon window; purchaser invoice accrued interest remains a separate settlement input.
+
+Governed carrying-income preparation currently requires the acquisition and functional currencies
+to match. Coupon recognition also requires acquisition/projection currency to match the book's base
+currency. A historical acquisition FX rate does not establish today's functional income or coupon
+translation. Foreign native previews and cash planning remain available within their coverage; booked
+FX recognition needs a separately adopted dated translation policy.
+
+Preview with account/book/lot/period IDs and an elapsed recognition date; review the fingerprint and
+prepare that exact fingerprint. Coupon preparation retains a canonical event-spine projection.
+Ordinary review, open-period controls, evidence checks and atomic journal/lot posting remain required.
+Changed recognized economics use explicit receipt reversal/rebook. Supply the exact posted
+`reversesReceiptId`, a `correctionRationale` and no new cash allocations in an authorized open period.
+Unwind later recognition on the affected lot first. The retained inverse releases only that receipt's
+net/gross/tax/fee shares and preserves other lots' claims; prepare a fresh reviewed rebook afterward.
+Generic journal reversal cannot bypass typed coupon state restoration. Commands neither self-approve nor execute payments.
+The performance accounting bridge covers governed selected-lot calculations and checks closing-face
+coverage; it never adds amortization/indexation again to market return.
+
+## Verification, recovery and activation
+
+Exercise synthetic missing-fixing, signed-coupon, partial-payment, deduction, revised-source,
+missing-FX and conflicting-statement cases first. Consult actual test/PR records for results; this
+procedure does not assert that local, PostgreSQL, browser or hosted checks passed. Live-provider
+behavior retains its separate evidence label.
+
+Back up the configured data root and database before adopting migrations or policy. Retain accepted
+custodian revisions, market observations, curve versions/policy, saved runs, monitoring/casework,
+provider responses, performance sources and coupon receipts. Missing/corrupt evidence blocks; it is not zero holdings or
+income. Correct through retained revision/review workflows rather than deleting receipts/journals.
+Deployment performs no customer cutover, posting, exercise, funds transfer or live execution. Legacy
+analytics, ladder, amortization and journal dispatch/payloads remain preserved. Follow the repository's
+financial-change verification and the owner's merge/activation decisions; synthetic development
+evidence is not production certification.
+
+Legacy floating-v3 observed-fixing receipt pins remain replayable through floating-v3 analytics.
+The new workflow explicitly refuses those receipt pins and uses retained typed bond-market inputs;
+no selected receipt silently becomes a latest observation.
+
+## Review execution costs for a session
+
+With trade-view permission for the session, request
+`GET /api/execution/sessions/{sessionId}/tca`. For fills recorded as face
+value at a percentage of par, total notional is clean principal. A sale of
+10,000 face at 98.5 contributes 9,850 to sell notional. The symbol's average
+sell price stays in quote units (98.5). A commission of 9.85 is 10 basis
+points of clean principal. Review accrued interest, settlement cash and posted
+fees using the financial records for the trade.
+
+Compare `executionQuality.benchmarkedFillCount` with `costSummary.totalFills`
+before interpreting average limit-price improvement. Each included fill uses
+its reported limit when terms are explicit, otherwise the latest available
+order snapshot at the fill timestamp. Market fills and fills lacking a usable
+limit are excluded from the average. A count of zero means the reported
+average carries no benchmark evidence.
+
+At both session and symbol level, compare `commissionCoverage.reportedFills`
+with `totalFills`. The coverage rate divides signed reported commission by
+the principal of those same fills. An explicit zero fee contributes its
+principal, a rebate reduces the numerator, and an absent fee contributes
+neither. If no fee is reported there is no covered rate. The older
+`commissionRateBps` still divides reported fees by principal across all
+fills. Only fills with reported fees participate in the outlier median.
+Before comparing rates across sessions, verify the fee and principal currency
+and inspect how much notional each rate covers.
+
+## Position valuation and accounting explanation
+
+For a retained positive fixed-rate bullet position, use the asset financial summary or WPF Security Passport to calculate, save and reopen clean/accrued/dirty market values and a compatible posted carrying comparison. Read [the supported scope, independent fixture and recovery procedure](bond-position-valuation.md).

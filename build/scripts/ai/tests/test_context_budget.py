@@ -94,6 +94,43 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertEqual("workstation-ui", classified.subsystem_id)
         self.assertEqual("implementation", classified.task_type)
 
+    def test_target_path_forms_score_once_and_preserve_dot_directories(self) -> None:
+        desktop = self.navigation["subsystems"][0]
+        desktop["projectPaths"].append(".github/agents")
+        files = [
+            ".github/agents/review.md",
+            r".\.github\agents\review.md",
+            "/.github/agents/review.md",
+        ]
+        subsystem, _, scores = context_budget._score_subsystems(self.navigation, "", files)
+        self.assertEqual("workstation-ui", subsystem)
+        self.assertEqual({"workstation-ui": 15}, scores)
+
+    def test_invalid_paths_and_sibling_prefixes_do_not_score(self) -> None:
+        files = [
+            "src/Meridian.Wpf.Other/file.cs",
+            "src/Meridian.Wpf/../file.cs",
+            r"C:\src\Meridian.Wpf\file.cs",
+            "//src/Meridian.Wpf/file.cs",
+        ]
+        self.assertEqual((None, None, {}), context_budget._score_subsystems(self.navigation, "", files))
+
+    def test_context_pack_stays_inside_root(self) -> None:
+        agent = self.root / ".github/agents/review.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text("Repository reviewer instructions.\n", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as outside:
+            outside_dir = Path(outside)
+            (outside_dir / "external.md").write_text("External file.\n", encoding="utf-8")
+            if sys.platform != "win32":
+                (agent.parent / "external.md").symlink_to(outside_dir / "external.md")
+                (self.root / "external").symlink_to(outside_dir, target_is_directory=True)
+
+            targets = [r".\.github\agents", "external", "../external.md"]
+            payload = context_budget.generate_context_pack(self.root, self.navigation, self.policy, "check context", targets)
+
+        self.assertEqual([".github/agents/review.md"], [entry["path"] for entry in payload["contextPack"]])
+
     def test_generated_pack_stays_within_budget(self) -> None:
         payload = context_budget.generate_context_pack(
             root=self.root,
@@ -155,6 +192,17 @@ class ContextBudgetTests(unittest.TestCase):
         payload = json.loads(output_path.read_text(encoding="utf-8"))
         self.assertIn("contextPack", payload)
         self.assertIn("classification", payload)
+
+    def test_directory_expansion_skips_node_modules(self) -> None:
+        dashboard = self.root / "src/Meridian.Ui/dashboard"
+        (dashboard / "node_modules/a-pkg").mkdir(parents=True)
+        (dashboard / "node_modules/a-pkg/index.ts").write_text("export {};\n", encoding="utf-8")
+        (dashboard / "src").mkdir(parents=True)
+        (dashboard / "src/main.tsx").write_text("export {};\n", encoding="utf-8")
+
+        expanded = context_budget._expand_candidate_path(self.root, "src/Meridian.Ui/dashboard", limit=5)
+
+        self.assertEqual(["src/Meridian.Ui/dashboard/src/main.tsx"], expanded)
 
 
 if __name__ == "__main__":

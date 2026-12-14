@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
@@ -145,7 +144,7 @@ public sealed class TradingParametersBackfillService : ITradingParametersBackfil
             }
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var doc = JsonDocument.Parse(json);
+            using var doc = JsonDocument.Parse(json);
 
             if (!doc.RootElement.TryGetProperty("results", out var resultsElement) ||
                 resultsElement.ValueKind != JsonValueKind.Array ||
@@ -214,7 +213,12 @@ public sealed class TradingParametersBackfillService : ITradingParametersBackfil
                 SourceRecordId: $"polygon:{ticker}",
                 Reason: "Automated trading parameters backfill from Polygon.io");
 
-            await _securityMasterService.AmendTermsAsync(amendRequest, ct).ConfigureAwait(false);
+            // Provider-sourced trading parameters amend through the system-ingest path, which the
+            // governed-amendment setting does not block (it governs operator term corrections).
+            await (_securityMasterService is ISecurityMasterAmender systemAmender
+                    ? systemAmender.AmendTermsAsync(amendRequest, ct)
+                    : _securityMasterService.AmendTermsAsync(amendRequest, ct))
+                .ConfigureAwait(false);
 
             _logger.LogInformation("Successfully backfilled trading parameters for {Ticker}: " +
                 "TickSize={TickSize}, LotSize={LotSize}, Currency={Currency}",
@@ -233,26 +237,5 @@ public sealed class TradingParametersBackfillService : ITradingParametersBackfil
         {
             _logger.LogError(ex, "Unexpected error backfilling trading parameters for {Ticker}", ticker);
         }
-    }
-
-    private sealed record PolygonTickerResponse
-    {
-        [JsonPropertyName("results")]
-        public PolygonTickerData[]? Results { get; init; }
-    }
-
-    private sealed record PolygonTickerData
-    {
-        [JsonPropertyName("min_tick_size")]
-        public decimal? MinTickSize { get; init; }
-
-        [JsonPropertyName("lot_size")]
-        public int? LotSize { get; init; }
-
-        [JsonPropertyName("currency_name")]
-        public string? CurrencyName { get; init; }
-
-        [JsonPropertyName("market")]
-        public string? Market { get; init; }
     }
 }

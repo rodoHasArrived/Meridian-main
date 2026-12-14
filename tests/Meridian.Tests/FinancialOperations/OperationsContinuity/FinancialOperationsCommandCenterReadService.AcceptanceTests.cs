@@ -3,7 +3,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.AccountingClose;
 using Meridian.FinancialOperations.OperationsContinuity;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.OperationsContinuity;
 
@@ -40,10 +40,10 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
             _ => retained with { ClosingEntriesGate = retained.ClosingEntriesGate! with { IsReadyForLock = false } }
         };
         var current = broken;
-        var reader = new Mock<IAccountingCloseManagementService>();
-        reader.Setup(x => x.GetPeriodPlanScopedAsync(workflow.WorkflowId, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => current);
-        var service = AcceptanceService(workflow, reader.Object);
+        var reader = Substitute.For<IAccountingCloseManagementService>();
+        reader.GetPeriodPlanScopedAsync(workflow.WorkflowId, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => current);
+        var service = AcceptanceService(workflow, reader);
 
         var blocked = await ReadScoped(service, workflow);
         blocked.IsReadyToComplete.Should().BeFalse();
@@ -67,10 +67,9 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         var before = (await plans.GetPeriodPlanAsync(workflow.WorkflowId))!;
         // Separate retained close configuration/sign-off changes need their own snapshot token.
         var after = before with { EvidenceVersion = "changed-retained-evidence" };
-        var reader = new Mock<IAccountingCloseManagementService>();
-        reader.SetupSequence(x => x.GetPeriodPlanScopedAsync(workflow.WorkflowId, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(before).ReturnsAsync(after).ReturnsAsync(after).ReturnsAsync(after);
-        var service = AcceptanceService(workflow, reader.Object);
+        var reader = Substitute.For<IAccountingCloseManagementService>();
+        reader.GetPeriodPlanScopedAsync(workflow.WorkflowId, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(_ => before, _ => after, _ => after, _ => after);
+        var service = AcceptanceService(workflow, reader);
 
         var mixed = await ReadScoped(service, workflow);
         mixed.CloseReadiness!.IsComplete.Should().BeFalse();
@@ -85,10 +84,10 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         var workflow = CreateWorkflow();
         var plans = new AccountingCloseManagementService(new StubOperationsContinuityWorkflowService(workflow), ReadyPostingWorkbench());
         var initial = (await plans.GetPeriodPlanAsync(workflow.WorkflowId))!;
-        var reader = new Mock<IAccountingCloseManagementService>();
+        var reader = Substitute.For<IAccountingCloseManagementService>();
         var reads = 0;
-        reader.Setup(x => x.GetPeriodPlanScopedAsync(workflow.WorkflowId, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns(async () =>
+        reader.GetPeriodPlanScopedAsync(workflow.WorkflowId, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
             {
                 var captured = await plans.GetPeriodPlanAsync(workflow.WorkflowId);
                 if (++reads == 1)
@@ -101,7 +100,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
                 }
                 return captured;
             });
-        var service = AcceptanceService(workflow, reader.Object);
+        var service = AcceptanceService(workflow, reader);
 
         var mixed = await ReadScoped(service, workflow);
         mixed.IsReadyToComplete.Should().BeFalse();
@@ -181,40 +180,38 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     public async Task UnprovenSubject_DoesNotLoadOtherwiseReadyWorkflow()
     {
         var workflow = CreateWorkflow();
-        var workflows = new Mock<IOperationsContinuityWorkflowService>(MockBehavior.Strict);
-        var source = new Mock<ICloseReadinessSubjectSource>();
-        source.Setup(x => x.GetSubjectAsync(It.IsAny<CloseReadinessScopeDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((CloseReadinessScopeDto scope, CancellationToken _) =>
-                new(scope, "ScopeMismatch", DateTimeOffset.UtcNow, "wrong-owner", ["other-account"]));
-        var service = new FinancialOperationsCommandCenterReadService(workflows.Object,
-            ledgerBookService: CreateBookService(), closeSubjectSource: source.Object);
+        var workflows = Substitute.For<IOperationsContinuityWorkflowService>();
+        var source = Substitute.For<ICloseReadinessSubjectSource>();
+        source.GetSubjectAsync(Arg.Any<CloseReadinessScopeDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var scope = callInfo.ArgAt<CloseReadinessScopeDto>(0); return new(scope, "ScopeMismatch", DateTimeOffset.UtcNow, "wrong-owner", ["other-account"]); });
+        var service = new FinancialOperationsCommandCenterReadService(workflows,
+            ledgerBookService: CreateBookService(), closeSubjectSource: source);
         var result = await ReadScoped(service, workflow);
         result.CloseReadiness!.Blockers.Should().Contain(b => b.ContributorId == "subject-scope" && b.RecordIds.Contains("other-account"));
         result.IsReadyToComplete.Should().BeFalse();
-        workflows.VerifyNoOtherCalls();
+        workflows.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task SubjectReassignedDuringEvaluation_BlocksEvenWhenAllContributorsAreReady()
     {
         var workflow = CreateWorkflow();
-        var source = new Mock<ICloseReadinessSubjectSource>();
+        var source = Substitute.For<ICloseReadinessSubjectSource>();
         var reads = 0;
-        source.Setup(x => x.GetSubjectAsync(It.IsAny<CloseReadinessScopeDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((CloseReadinessScopeDto scope, CancellationToken _) =>
-                new(scope, "Ready", DateTimeOffset.UtcNow, ++reads == 1 ? "before" : "after", ["account"]));
-        var result = await ReadScoped(AcceptanceService(workflow, CreateClosePlanService(workflow), source.Object), workflow);
+        source.GetSubjectAsync(Arg.Any<CloseReadinessScopeDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var scope = callInfo.ArgAt<CloseReadinessScopeDto>(0); return new(scope, "Ready", DateTimeOffset.UtcNow, ++reads == 1 ? "before" : "after", ["account"]); });
+        var result = await ReadScoped(AcceptanceService(workflow, CreateClosePlanService(workflow), source), workflow);
         result.CloseReadiness!.Blockers.Should().Contain(b => b.ContributorId == "subject-snapshot" && b.Type == "Stale");
         result.IsReadyToComplete.Should().BeFalse();
     }
 
     private static IAccountingClosePostingWorkbench ReadyPostingWorkbench()
     {
-        var posting = new Mock<IAccountingClosePostingWorkbench>();
-        posting.Setup(x => x.EvaluateAsync(It.IsAny<AccountingClosePostingContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ClosePostingGateDto("closing-entries", "Closing entries", ClosePostingGateStateDto.NotRequired,
+        var posting = Substitute.For<IAccountingClosePostingWorkbench>();
+        posting.EvaluateAsync(Arg.Any<AccountingClosePostingContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ClosePostingGateDto("closing-entries", "Closing entries", ClosePostingGateStateDto.NotRequired,
                 true, 0m, 0, "Temporary account balances are clear."));
-        return posting.Object;
+        return posting;
     }
 
     private static FinancialOperationsCommandCenterReadService AcceptanceService(OperationsContinuityWorkflowDto workflow,

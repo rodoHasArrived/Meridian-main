@@ -6,7 +6,7 @@ using Meridian.Contracts.Catalog;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
 using Meridian.Infrastructure.Adapters.OpenFigi;
 using Meridian.Tests.TestHelpers;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SymbolSearch;
 
@@ -21,14 +21,14 @@ public sealed class OpenFigiSymbolResolverTests
         var responses = new Queue<HttpResponseMessage>([Response(first, second), Response(second, first)]);
         using var handler = new StubHttpMessageHandler(_ => responses.Dequeue());
         using var http = new HttpClient(handler);
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        using var resolver = new CanonicalRegistrySymbolResolver(registry.Object, new OpenFigiSymbolResolver("test-key", http));
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         (await resolver.ResolveAsync("AAPL")).Should().BeNull();
         (await resolver.ResolveAsync("AAPL")).Should().BeNull();
 
         handler.CallCount.Should().Be(2, "an ambiguous result must not be cached as an identity");
-        registry.Verify(r => r.RegisterAsync(It.IsAny<CanonicalSymbolDefinition>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = registry.DidNotReceive().RegisterAsync(Arg.Any<CanonicalSymbolDefinition>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -45,10 +45,10 @@ public sealed class OpenFigiSymbolResolverTests
             return reverse ? Response(other, selected) : Response(selected, other);
         });
         using var http = new HttpClient(handler);
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        registry.Setup(r => r.RegisterAsync(It.IsAny<CanonicalSymbolDefinition>(), It.IsAny<CancellationToken>()))
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        registry.RegisterAsync(Arg.Any<CanonicalSymbolDefinition>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
-        using var resolver = new CanonicalRegistrySymbolResolver(registry.Object, new OpenFigiSymbolResolver("test-key", http));
+        using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         var resolution = await resolver.ResolveAsync(" aapl ", " uw ");
 
@@ -57,9 +57,9 @@ public sealed class OpenFigiSymbolResolverTests
         resolution.ExchangeCode.Should().Be("UW");
         resolution.SecurityType.Should().Be("Common Stock", "securityType remains instrument evidence when securityType2 is absent");
         requestBody.Should().Contain("\"idValue\":\"AAPL\"").And.Contain("\"exchCode\":\"UW\"");
-        registry.Verify(r => r.RegisterAsync(It.Is<CanonicalSymbolDefinition>(definition =>
+        _ = registry.Received(1).RegisterAsync(Arg.Is<CanonicalSymbolDefinition>(definition =>
             definition.Canonical == "AAPL" && definition.Figi == "BBG000B9XRY4" && definition.Exchange == "UW"),
-            It.IsAny<CancellationToken>()), Times.Once);
+            Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -107,12 +107,12 @@ public sealed class OpenFigiSymbolResolverTests
             Array.Reverse(candidates);
         using var handler = new StubHttpMessageHandler(_ => Response(candidates));
         using var http = new HttpClient(handler);
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        using var resolver = new CanonicalRegistrySymbolResolver(registry.Object, new OpenFigiSymbolResolver("test-key", http));
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         (await resolver.ResolveAsync("AAPL", exchange)).Should().BeNull();
 
-        registry.Verify(r => r.RegisterAsync(It.IsAny<CanonicalSymbolDefinition>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = registry.DidNotReceive().RegisterAsync(Arg.Any<CanonicalSymbolDefinition>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -162,12 +162,12 @@ public sealed class OpenFigiSymbolResolverTests
         candidate[field] = value;
         using var handler = new StubHttpMessageHandler(_ => Response(candidate));
         using var http = new HttpClient(handler);
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        using var resolver = new CanonicalRegistrySymbolResolver(registry.Object, new OpenFigiSymbolResolver("test-key", http));
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         (await resolver.ResolveAsync("AAPL", "UW")).Should().BeNull();
 
-        registry.Verify(r => r.RegisterAsync(It.IsAny<CanonicalSymbolDefinition>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = registry.DidNotReceive().RegisterAsync(Arg.Any<CanonicalSymbolDefinition>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -234,12 +234,12 @@ public sealed class OpenFigiSymbolResolverTests
     {
         using var handler = new StubHttpMessageHandler(_ => Response(Mapping("BBG000B9XRY4", "UW"), Mapping("BBG000QNH748", "US")));
         using var http = new HttpClient(handler);
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        using var resolver = new CanonicalRegistrySymbolResolver(registry.Object, new OpenFigiSymbolResolver("test-key", http));
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         (await resolver.MapSymbolAsync("AAPL", "alpaca", "stooq")).Should().BeNull();
 
-        registry.Verify(r => r.RegisterAsync(It.IsAny<CanonicalSymbolDefinition>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = registry.DidNotReceive().RegisterAsync(Arg.Any<CanonicalSymbolDefinition>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

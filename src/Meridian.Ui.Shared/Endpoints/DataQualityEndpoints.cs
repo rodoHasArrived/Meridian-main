@@ -128,11 +128,21 @@ public static class DataQualityEndpoints
                 return Json(qualityService.GapAnalyzer.GetRecentGaps(count ?? 100).Select(ToResponse).ToArray());
             })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
+        IResult ReadGapAnalysis(string symbol, string? date) =>
+            Json(qualityService.GapAnalyzer.AnalyzeGaps(symbol, ParseDateOrToday(date)));
+
         app.MapGet(UiApiRoutes.QualityGapsBySymbol, (string symbol, string? date) =>
+            guard.HandleSync(() => ReadGapAnalysis(symbol, date)))
+            .RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
+        // Query binding preserves symbols with slashes and names that coincide with static routes.
+        app.MapGet(UiApiRoutes.QualityGapAnalysis, (string? symbol, string? date) =>
             guard.HandleSync(() =>
             {
-                var targetDate = ParseDateOrToday(date);
-                return Json(qualityService.GapAnalyzer.AnalyzeGaps(symbol, targetDate));
+                if (string.IsNullOrWhiteSpace(symbol))
+                    throw new DataQualityRequestValidationException("symbol", "A symbol is required.");
+
+                return ReadGapAnalysis(symbol, date);
             })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
         app.MapPost(UiApiRoutes.QualityGapsBySymbol, (
@@ -340,6 +350,25 @@ public static class DataQualityEndpoints
         app.MapGet(UiApiRoutes.QualityComparisonStatistics, () =>
             guard.HandleSync(() => Json(qualityService.CrossProvider.GetStatistics()))).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
+        app.MapGet(UiApiRoutes.QualitySourceAgreement, (string symbol, string? date, string? eventType) =>
+            guard.HandleSync(() =>
+            {
+                if (string.IsNullOrWhiteSpace(symbol))
+                {
+                    throw new DataQualityRequestValidationException(nameof(symbol), "symbol is required.");
+                }
+
+                var normalizedEventType = NormalizeAgreementEventType(eventType);
+                var targetDate = ParseDateOrToday(date);
+                var trimmedSymbol = symbol.Trim();
+                var comparison = qualityService.CrossProvider.Compare(trimmedSymbol, targetDate, normalizedEventType);
+                var response = SourceAgreementProjector.Project(
+                    comparison,
+                    qualityService.CrossProvider.Config,
+                    qualityService.CrossProvider.ResolvePolicy(trimmedSymbol));
+                return Results.Json(response, QualityApiJsonContext.Default.SourceAgreementResponse);
+            })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
         // ==================== REPORTS ====================
 
         app.MapGet(UiApiRoutes.QualityReportsDaily, async (string? date, CancellationToken ct) =>
@@ -419,6 +448,21 @@ public static class DataQualityEndpoints
 
         app.MapGet(UiApiRoutes.QualityHealthUnhealthy, () =>
             guard.HandleSync(() => Json(qualityService.GetUnhealthySymbols()))).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+    }
+
+    private static string NormalizeAgreementEventType(string? eventType)
+    {
+        if (string.IsNullOrWhiteSpace(eventType) || string.Equals(eventType, "Trade", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Trade";
+        }
+
+        if (string.Equals(eventType, "Quote", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Quote";
+        }
+
+        throw new DataQualityRequestValidationException(nameof(eventType), "eventType must be Trade or Quote.");
     }
 
     private static QualityDashboardResponse ToResponse(DataQualityDashboard dashboard) =>

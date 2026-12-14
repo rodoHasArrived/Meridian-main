@@ -5,7 +5,7 @@ using Meridian.Storage;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Maintenance;
 using Meridian.Storage.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage.Maintenance;
@@ -161,8 +161,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
     [Fact]
     public async Task ExecuteMaintenanceAsync_CompressionIncompleteResult_CannotReportSuccessWithoutErrors()
     {
-        _fileMaintenance.Setup(service => service.CompressAsync(It.IsAny<FileCompressionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FileCompressionResult(1, 0, [], false));
+        _fileMaintenance.CompressAsync(Arg.Any<FileCompressionOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new FileCompressionResult(1, 0, [], false));
         var sut = CreateSut();
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Compression);
@@ -170,7 +170,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
         execution.Result!.Success.Should().BeFalse();
         execution.Result.FilesFailed.Should().Be(1);
         execution.Result.IssuesResolved.Should().Be(0);
-        _fileMaintenance.Verify(service => service.RepairAsync(It.IsAny<RepairOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = _fileMaintenance.DidNotReceive().RepairAsync(Arg.Any<RepairOptions>(), Arg.Any<CancellationToken>());
     }
 
     private FileMaintenanceService RealFileMaintenance() => new(new StorageOptions { RootPath = _storageRoot });

@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import re
-import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SKILLS_ROOT = REPO_ROOT / ".claude" / "skills"
+PORTABLE_ROOTS = (Path(".claude/skills"), Path(".agents/skills"))
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 FIELD_RE = re.compile(r"^(name|description|license|compatibility|metadata|allowed-tools):", re.MULTILINE)
+TOP_LEVEL_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:\s|$)", re.MULTILINE)
 RESOURCE_DIRS = ("references", "scripts", "assets")
 
 
@@ -46,10 +46,27 @@ def extract_field(frontmatter: str, name: str) -> str | None:
     return " ".join(part for part in lines if part).strip() or None
 
 
+def duplicate_top_level_keys(frontmatter: str) -> list[str]:
+    """Top-level keys declared more than once.
+
+    YAML requires unique mapping keys, and hosts disagree on which duplicate wins: this
+    validator reads the first, PyYAML keeps the last. A package that passes here could
+    therefore route on a description no reviewer checked. Nested keys and block-scalar
+    text are indented, so only column-zero keys are compared.
+    """
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for key in TOP_LEVEL_KEY_RE.findall(frontmatter):
+        if key in seen and key not in duplicates:
+            duplicates.append(key)
+        seen.add(key)
+    return duplicates
+
+
 def validate_skill(skill_dir: Path) -> list[str]:
     errors: list[str] = []
     skill_file = skill_dir / "SKILL.md"
-    if not skill_file.exists():
+    if not skill_file.is_file():
         return [f"{skill_dir.relative_to(REPO_ROOT)}: missing SKILL.md"]
 
     text = skill_file.read_text(encoding="utf-8")
@@ -57,6 +74,13 @@ def validate_skill(skill_dir: Path) -> list[str]:
         frontmatter, body = read_frontmatter(text)
     except ValueError as exc:
         return [f"{skill_file.relative_to(REPO_ROOT)}: {exc}"]
+
+    duplicates = duplicate_top_level_keys(frontmatter)
+    if duplicates:
+        errors.append(
+            f"{skill_file.relative_to(REPO_ROOT)}: frontmatter declares {', '.join(duplicates)} more than once; "
+            "hosts disagree on which value wins, so keep one"
+        )
 
     field_names = set(FIELD_RE.findall(frontmatter))
     required_fields = {"name", "description", "license", "compatibility", "metadata"}
@@ -93,7 +117,10 @@ def validate_skill(skill_dir: Path) -> list[str]:
 
     for resource_dir_name in RESOURCE_DIRS:
         resource_dir = skill_dir / resource_dir_name
-        if resource_dir.exists() and not any(resource_dir.iterdir()):
+        if resource_dir.exists() and not resource_dir.is_dir():
+            errors.append(f"{resource_dir.relative_to(REPO_ROOT)}: expected a resource directory")
+            continue
+        if resource_dir.is_dir() and not any(resource_dir.iterdir()):
             errors.append(f"{resource_dir.relative_to(REPO_ROOT)}: directory exists but is empty")
         if resource_dir.exists() and resource_dir_name not in body:
             errors.append(
@@ -104,14 +131,19 @@ def validate_skill(skill_dir: Path) -> list[str]:
 
 
 def main() -> int:
-    skill_dirs = sorted(path.parent for path in SKILLS_ROOT.glob("*/SKILL.md"))
-    if not skill_dirs:
-        print("No skill packages found under .claude/skills/", file=sys.stderr)
-        return 1
-
     failures: list[str] = []
-    for skill_dir in skill_dirs:
-        failures.extend(validate_skill(skill_dir))
+    count = 0
+    for relative_root in PORTABLE_ROOTS:
+        root = REPO_ROOT / relative_root
+        if not root.is_dir():
+            failures.append(f"{relative_root}: missing portable skill root")
+            continue
+        packages = sorted(path for path in root.iterdir() if path.is_dir() and path.name != "_shared")
+        if not packages:
+            failures.append(f"{relative_root}: no skill packages found")
+        for package in packages:
+            failures.extend(validate_skill(package))
+        count += len(packages)
 
     if failures:
         print("Skill package validation failed:")
@@ -119,7 +151,7 @@ def main() -> int:
             print(f" - {failure}")
         return 1
 
-    print(f"Validated {len(skill_dirs)} skill packages in {SKILLS_ROOT.relative_to(REPO_ROOT)}/")
+    print(f"Validated {count} portable skill packages across {len(PORTABLE_ROOTS)} roots")
     return 0
 
 

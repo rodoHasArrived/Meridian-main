@@ -82,7 +82,8 @@ public static partial class WorkstationEndpoints
             return EndpointHelpers.Forbidden();
 
         StudyAssumptions input;
-        try { input = BrokerDecisionStudy.Parse(request.Assumptions); }
+        try
+        { input = BrokerDecisionStudy.Parse(request.Assumptions); }
         catch (JsonException ex) { return Results.BadRequest(new { error = $"Check study assumptions at {ex.Path}." }); }
 
         var services = context.RequestServices;
@@ -159,8 +160,12 @@ public static partial class WorkstationEndpoints
                 portfolio,
                 review = review is null ? null : new
                 {
-                    review.Id, review.Environment, review.Expires, review.Position.Symbol,
-                    quantity = -review.Position.Quantity, review.EvidenceVersion
+                    review.Id,
+                    review.Environment,
+                    review.Expires,
+                    review.Position.Symbol,
+                    quantity = -review.Position.Quantity,
+                    review.EvidenceVersion
                 }
             });
         }

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import {
@@ -82,6 +83,7 @@ import {
   qualityHighLatencySymbolsEndpoint,
   qualityLatencyStatisticsEndpoint,
   qualityLowCompletenessEndpoint,
+  qualitySymbolGapAnalysisEndpoint,
   qualityStaleSymbolsEndpoint,
   qualityTopErrorSymbolsEndpoint,
   qualityUnacknowledgedAnomaliesEndpoint,
@@ -500,6 +502,12 @@ describe("workstation API endpoint catalog", () => {
     });
     expect(workstationRunLedgerEndpoint("run / 1")).toBe("/api/workstation/runs/run%20%2F%201/ledger");
     expect(workstationRunLedgerJournalEndpoint("run / 1")).toBe("/api/workstation/runs/run%20%2F%201/ledger/journal");
+    expect(workstationRunLedgerTrialBalanceEndpoint("run / 1", { asOf: "2026-01-31T23:59:59.9999999Z" })).toBe(
+      "/api/workstation/runs/run%20%2F%201/ledger/trial-balance?asOf=2026-01-31T23%3A59%3A59.9999999Z"
+    );
+    expect(workstationRunLedgerJournalEndpoint("run / 1", { asOf: "2026-01-31T23:59:59.9999999Z" })).toBe(
+      "/api/workstation/runs/run%20%2F%201/ledger/journal?asOf=2026-01-31T23%3A59%3A59.9999999Z"
+    );
     expect(workstationRunLedgerJournalEndpoint("run / 1", { from: "2026-01-01", to: "2026-01-31" })).toBe(
       "/api/workstation/runs/run%20%2F%201/ledger/journal?from=2026-01-01&to=2026-01-31"
     );
@@ -752,6 +760,10 @@ describe("workstation API endpoint catalog", () => {
     expect(qualityHighLatencySymbolsEndpoint(250)).toBe("/api/quality/latency/high?thresholdMs=250");
     expect(qualityTopErrorSymbolsEndpoint(5)).toBe("/api/quality/errors/top-symbols?count=5");
     expect(qualityUnacknowledgedAnomaliesEndpoint(25)).toBe("/api/quality/anomalies/unacknowledged?count=25");
+    expect(qualitySymbolGapAnalysisEndpoint("BTC/USD", "2026-08-26"))
+      .toBe("/api/quality/gap-analysis?symbol=BTC%2FUSD&date=2026-08-26");
+    expect(qualitySymbolGapAnalysisEndpoint("statistics", "2026-08-26"))
+      .toBe("/api/quality/gap-analysis?symbol=statistics&date=2026-08-26");
     expect(qualityLowCompletenessEndpoint()).toBe("/api/quality/completeness/low");
     expect(qualityLowCompletenessEndpoint({ date: "2026-08-26", threshold: 0.5 }))
       .toBe("/api/quality/completeness/low?date=2026-08-26&threshold=0.5");

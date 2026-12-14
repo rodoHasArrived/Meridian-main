@@ -113,7 +113,7 @@ Use these when referencing specific abstractions in ideas. File paths are relati
 | Order gateway | `IOrderGateway` | `src/Meridian.Execution/Interfaces/IOrderGateway.cs` |
 | Broker adapter SDK contract | `IExecutionGateway` | `src/Meridian.Execution.Sdk/IExecutionGateway.cs` |
 | Live strategy context | `IExecutionContext` | `src/Meridian.Execution/Interfaces/IExecutionContext.cs` |
-| Paper trading gateway | `PaperTradingGateway` | `src/Meridian.Execution/Adapters/PaperTradingGateway.cs` |
+| Paper trading gateway | `PaperTradingGateway` | `src/Meridian.Execution/PaperTradingGateway.cs` |
 | Broker fill gateway | `AlpacaBrokerageGateway` | `src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaBrokerageGateway.cs` |
 | Order lifecycle tracking | `OrderManagementSystem` | `src/Meridian.Execution/OrderManagementSystem.cs` |
 | Pre-trade risk validation | `CompositeRiskValidator` | `src/Meridian.Risk/CompositeRiskValidator.cs` |

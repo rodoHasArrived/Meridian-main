@@ -4,21 +4,21 @@
 **Owner:** core-team
 **Reviewed:** 2026-10-28
 
-Home for engineering working plans: burn-downs, parity plans, tooling backlogs, and phased
-implementation plans. Code-ready feature designs live in [`../blueprints/`](../blueprints/README.md)
-instead. Every plan here is also listed in the single
-[Plans and Blueprints Register](../blueprints/README.md#working-plans), which records its lane and
-state. Plans are working inputs, not status sources; live roadmap status stays in the
-[roadmap registry](../../roadmap/README.md).
+Use the [working plans register](../blueprints/README.md#working-plans) for the full list of
+engineering plans, including burn-downs, delivery scopes and parity work. Start with the
+[plan sets](#plan-sets) below when several plans cover the same subject.
 
-| Plan | Purpose |
-|---|---|
-| [Security Master Review Remediation](security-master-review-remediation-plan.md) | Draft slices consuming the consolidated October review; policy, unit and migration decisions remain explicit |
-| [WPF / Web-UI Alignment Plan](wpf-web-ui-alignment-plan.md) | Closes WPF parity gaps with the browser workstation (`W8-WPF-PARITY-001`) |
-| [Desktop Workstation Screen Checklist Reference](desktop-workstation-screen-blueprint.md) | Preserves the twenty screen scopes and heading contract used by desktop checklist/workflow validation |
-| [God-File Burn-Down Plan](god-file-burn-down-plan.md) | Burn-down targets for oversized source files |
-| [Bond Capability Expansion](bond-capability-expansion.md) | Shared bond economics, analytics, retained input replay, browser integration and reviewed full cutover |
-| [Web-UI Improvements Implementation Plan (2026-07)](web-ui-improvements-implementation-plan-2026-07.md) | Phased plan for the nine browser-workstation brainstorm ideas |
+For a code-ready design, see [Blueprints](../blueprints/README.md#blueprints). For delivery status,
+check the [roadmap registry](../../roadmap/README.md). To add or retire a plan, follow the
+[register instructions](../blueprints/README.md#adding-a-blueprint-or-plan).
 
-When a plan is finished or superseded, move it to
-[`archive/docs/plans/`](../../../archive/docs/plans/README.md) and update the register.
+## Plan sets
+
+Start with the canonical plan. Supporting records preserve proposals, phase evidence and the
+boundaries of earlier deliveries.
+
+| Subject | Canonical plan | Supporting plans and how they relate |
+| --- | --- | --- |
+| Browser workstation UX | [UX Review and Improvement Plan (2026-11)](web-workstation-ux-review-plan-2026-11.md), the plan the roadmap registry indexes | [Consolidation Plan (2026-11-13)](workstation-ux-consolidation-plan-2026-11.md) is a newer review that builds on it. [UX Implementation (2026-11)](browser-workstation-ux-roadmap-2026-11.md) records one delivered program and its evidence. [Review Step Plan (2026-11-30)](workstation-review-step-plan-2026-11.md) builds on both. [Browser Workstation UX Program](browser-workstation-ux-program.md) is implemented. The [2026-07 improvements plan](web-ui-improvements-implementation-plan-2026-07.md) is superseded. |
+| Security Master integrity | [Security Master Review Remediation](security-master-review-remediation-plan.md); its slices and owner decisions stay authoritative | [Integrity and Traceability](security-master-integrity-implementation-plan.md) turns the 2026-11-18 review into further slices and defers to the remediation plan. The 2026-12-06 [historical valuation review](../../status/evidence/security-master-historical-valuation-review.md) awaits independent review. |
+| Intercompany | [Intercompany Contracts and Entity Controls](intercompany-entity-controls.md) records the delivered P1–P5 stages | [Gaps and Proposals (2026-11)](intercompany-gaps-and-proposals-2026-11.md) is the follow-up gap review of what remains. |

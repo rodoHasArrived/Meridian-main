@@ -54,6 +54,55 @@ public sealed class DirectLendingPostgresIntegrationTests
         (await ReloadSummaryAsync()).CurrencyTotals!.Should().OnlyContain(item => item.TotalCollateralValue == 0m);
     }
 
+    [DirectLendingDatabaseFact]
+    public async Task Reconciliation_AppliedHeldCash_RetainsOriginalSourcesAndApplicationEvidenceAfterRestart()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+            return;
+        var request = BuildCreateRequest();
+        var maturity = new DateOnly(2026, 3, 25);
+        var loan = await db.Service.CreateLoanAsync(request with
+        { Terms = request.Terms with { MaturityDate = maturity, FixedAnnualRate = 0m, CommitmentFeeRate = 0m } });
+        await db.Service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 23)));
+        await db.Service.ApplyMixedPaymentAsync(loan.LoanId,
+            new ApplyMixedPaymentRequest(150m, new DateOnly(2026, 3, 23), new(0m, 0m, 0m, 0m, 0m), "held-funding"));
+        await db.Service.BookDrawdownAsync(loan.LoanId,
+            new BookDrawdownRequest(100m, new DateOnly(2026, 3, 24), new DateOnly(2026, 3, 24), "draw-after-funding"));
+        var projection = await db.Service.RequestProjectionAsync(loan.LoanId, maturity);
+        var principal = (await db.Store.GetProjectedCashFlowsAsync(projection.ProjectionRunId)).Single(flow => flow.FlowType == "Principal");
+        var cash = (await db.Store.GetCashTransactionsAsync(loan.LoanId)).Single();
+        var allocation = (await db.Store.GetPaymentAllocationsAsync(loan.LoanId)).Single();
+        var before = await db.Service.ReconcileAsync(loan.LoanId);
+        (await db.Store.GetReconciliationResultsAsync(before!.ReconciliationRunId))
+            .Single(row => row.ProjectedCashFlowId == principal.ProjectedCashFlowId).MatchStatus.Should().Be("MissingCash");
+        foreach (var amount in new[] { 40m, 60m })
+        {
+            var metadata = new DirectLendingCommandMetadataDto(Guid.NewGuid(), null, null, "synthetic-held-cash", false);
+            var application = new ApplyUnappliedCashRequest(amount, maturity, new(0m, 0m, 0m, 0m, amount), "apply-held");
+            await db.Service.ApplyUnappliedCashAsync(loan.LoanId, application, metadata);
+            await db.Service.ApplyUnappliedCashAsync(loan.LoanId, application, metadata);
+        }
+        var applicationEvents = (await db.QueryService.GetHistoryAsync(loan.LoanId)).Where(item => item.EventType == "loan.unapplied-cash-applied").ToArray();
+        applicationEvents.Should().HaveCount(2);
+        var reconciliation = await db.Service.ReconcileAsync(loan.LoanId);
+
+        var restarted = new PostgresDirectLendingStateStore(db.Options);
+        var results = await restarted.GetReconciliationResultsAsync(reconciliation!.ReconciliationRunId);
+        var matched = results.Single(row => row.ProjectedCashFlowId == principal.ProjectedCashFlowId);
+        matched.MatchStatus.Should().Be("Matched");
+        matched.ActualAmount.Should().Be(100m);
+        matched.ActualDate.Should().Be(maturity);
+        matched.CashTransactionId.Should().Be(cash.CashTransactionId);
+        matched.PaymentAllocationId.Should().Be(allocation.AllocationId);
+        foreach (var applicationEvent in applicationEvents)
+            matched.Notes.Should().Contain(note => note.Contains(applicationEvent.EventId.ToString("D")));
+        results.Should().ContainSingle(row => row.MeasurementKind == "cash-disposition" && row.ActualAmount == 50m);
+        (await restarted.GetCashTransactionsAsync(loan.LoanId)).Should().ContainSingle().Which.Should().Be(cash);
+        (await restarted.GetPaymentAllocationsAsync(loan.LoanId)).Should().ContainSingle().Which.Should().Be(allocation);
+        (await db.QueryService.GetServicingStateAsync(loan.LoanId))!.Balances.UnappliedCash.Should().Be(50m);
+    }
+
     private const string WorkflowIdPrefix = "wf-";
 
     private static async Task AssertPendingPublicationAsync(DirectLendingPostgresTestDatabase db,
@@ -208,6 +257,52 @@ public sealed class DirectLendingPostgresIntegrationTests
     }
 
     [DirectLendingDatabaseFact]
+    public async Task Amounts_WithMorePrecisionThanTheProjectionColumns_AreRefusedSoBothReadPathsAgree()
+    {
+        // The aggregate is retained as JSON with every digit; the servicing projection is
+        // numeric(24,2), which PostgreSQL rounds on insert. A 1,000.005 drawdown would read
+        // 1,000.005 from the aggregate and 1,000.01 from the projection. It is refused instead.
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+        {
+            return;
+        }
+
+        var created = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        await db.Service.ActivateLoanAsync(created.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
+
+        var overPrecise = async () => await db.Service.BookDrawdownAsync(created.LoanId,
+            new BookDrawdownRequest(1_000.005m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-precise"));
+        (await overPrecise.Should().ThrowAsync<DirectLendingCommandException>())
+            .Which.Error.Code.Should().Be(DirectLendingErrorCode.Validation);
+
+        await db.Service.BookDrawdownAsync(created.LoanId,
+            new BookDrawdownRequest(1_000.01m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-cents"));
+        var reader = new PostgresDirectLendingStateStore(db.Options);
+        var aggregate = (await reader.LoadAsync(created.LoanId))!.Servicing.Balances.PrincipalOutstanding;
+        var projection = (await reader.LoadServicingProjectionAsync(created.LoanId))!.Balances.PrincipalOutstanding;
+        aggregate.Should().Be(1_000.01m);
+        projection.Should().Be(aggregate, "the aggregate and the projection describe one principal");
+        (await db.Service.GetHistoryAsync(created.LoanId)).Should().HaveCount(3, "the refused drawdown left no event");
+
+        // A JPY loan books whole yen: a fractional yen is not a payable amount.
+        var yenRequest = BuildCreateRequest();
+        var fractionalYen = async () => await db.Service.CreateLoanAsync(yenRequest with
+        {
+            Terms = yenRequest.Terms with { BaseCurrency = CurrencyCode.JPY, CommitmentAmount = 150_000_000.5m }
+        });
+        await fractionalYen.Should().ThrowAsync<DirectLendingCommandException>();
+        var yen = await db.Service.CreateLoanAsync(yenRequest with
+        {
+            Terms = yenRequest.Terms with { BaseCurrency = CurrencyCode.JPY, CommitmentAmount = 150_000_000m }
+        });
+        await db.Service.ActivateLoanAsync(yen.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
+        var fractionalYenDrawdown = async () => await db.Service.BookDrawdownAsync(yen.LoanId,
+            new BookDrawdownRequest(1_000.5m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-yen"));
+        await fractionalYenDrawdown.Should().ThrowAsync<DirectLendingCommandException>();
+    }
+
+    [DirectLendingDatabaseFact]
     public async Task PostgresService_ShouldPersistSchemaVersionedHistoryAndSnapshots()
     {
         await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
@@ -251,6 +346,136 @@ public sealed class DirectLendingPostgresIntegrationTests
         rebuilt!.AggregateVersion.Should().Be(3);
         rebuilt.Servicing.Balances.PrincipalOutstanding.Should().Be(150_000m);
         rebuilt.Servicing.DrawdownLots.Should().ContainSingle();
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task StateStore_ShouldPersistExcessBalancesInStateJsonAndServicingProjection()
+    {
+        // PRD-115 increment 2: migration 010 adds prepaid_interest and unapplied_cash. No command
+        // sets them yet, so seed them through the store, then prove both read paths return them
+        // and that a later command (F# aggregate + persistence) carries them through.
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+        {
+            return;
+        }
+
+        var created = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        await db.Service.ActivateLoanAsync(created.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
+        await db.Service.BookDrawdownAsync(created.LoanId, new BookDrawdownRequest(150_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-excess"));
+        var untouched = await db.Service.CreateLoanAsync(BuildCreateRequest());
+
+        var live = (await db.Store.LoadAsync(created.LoanId))!;
+        var seeded = live.Servicing with
+        {
+            Balances = live.Servicing.Balances with { PrepaidInterest = 123.45m, UnappliedCash = 678.90m }
+        };
+        await db.Store.SaveStateAsync(created.LoanId, live.AggregateVersion, live.Contract, seeded);
+
+        var reader = new PostgresDirectLendingStateStore(db.Options);
+        var state = (await reader.LoadAsync(created.LoanId))!.Servicing.Balances;
+        var projection = (await reader.LoadServicingProjectionAsync(created.LoanId))!.Balances;
+        (state.PrepaidInterest, state.UnappliedCash).Should().Be((123.45m, 678.90m));
+        (projection.PrepaidInterest, projection.UnappliedCash).Should().Be((123.45m, 678.90m));
+
+        await db.Service.BookDrawdownAsync(created.LoanId, new BookDrawdownRequest(10_000m, new DateOnly(2026, 3, 23), new DateOnly(2026, 3, 23), "wire-excess-2"));
+        var afterCommand = (await reader.LoadServicingProjectionAsync(created.LoanId))!.Balances;
+        afterCommand.PrincipalOutstanding.Should().Be(160_000m);
+        (afterCommand.PrepaidInterest, afterCommand.UnappliedCash).Should().Be((123.45m, 678.90m));
+
+        var defaults = (await reader.LoadServicingProjectionAsync(untouched.LoanId))!.Balances;
+        (defaults.PrepaidInterest, defaults.UnappliedCash).Should().Be((0m, 0m));
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task MixedPayment_RoutesExcessByLoanRule_PersistsAllocationsAndRebuildsIdentically()
+    {
+        // PRD-115 increment 3 on the Postgres path (F# aggregate): during the interest-only period
+        // the waterfall leaves principal alone, so the excess follows the PrincipalPrepayment rule
+        // and charges the 2% penalty in the same command.
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+        {
+            return;
+        }
+
+        var request = BuildCreateRequest();
+        var created = await db.Service.CreateLoanAsync(request with
+        {
+            Terms = request.Terms with
+            {
+                InterestOnlyMonths = 12,
+                PrepaymentPenaltyRate = 0.02m,
+                ExcessPaymentApplication = ExcessPaymentApplication.PrincipalPrepayment
+            }
+        });
+        await db.Service.ActivateLoanAsync(created.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
+        await db.Service.BookDrawdownAsync(created.LoanId, new BookDrawdownRequest(150_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-routing"));
+
+        var live = await db.Service.ApplyMixedPaymentAsync(created.LoanId, new ApplyMixedPaymentRequest(50_000m, new DateOnly(2026, 4, 1), null, "pay-routing"));
+
+        live!.Balances.PrincipalOutstanding.Should().Be(100_000m);
+        live.Balances.PenaltyAccruedUnpaid.Should().Be(1_000m);
+        (live.Balances.PrepaidInterest, live.Balances.UnappliedCash).Should().Be((0m, 0m));
+        var allocations = await db.Service.GetPaymentAllocationsAsync(created.LoanId);
+        allocations.Select(allocation => (allocation.TargetType, allocation.AllocatedAmount, allocation.AllocationRule))
+            .Should().Equal(("PrincipalPrepayment", 50_000m, "ExcessPrincipalPrepayment"));
+
+        await db.DeleteLiveStateAsync(created.LoanId);
+        var rebuilt = (await db.QueryService.LoadAggregateAsync(created.LoanId))!.Servicing;
+
+        rebuilt.Balances.Should().Be(live.Balances);
+        rebuilt.TotalDrawn.Should().Be(live.TotalDrawn);
+        rebuilt.DrawdownLots.Select(lot => lot.RemainingPrincipal).Should().Equal(live.DrawdownLots.Select(lot => lot.RemainingPrincipal));
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task PortfolioSummary_ShouldReportExcessBalancesPerLoan_WithoutAddingThemToExposure()
+    {
+        // PRD-115 increment 6: the shared read model behind both workstations' loan books carries
+        // prepaid interest and unapplied cash per loan, and keeps them out of the receivable totals.
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+        {
+            return;
+        }
+
+        var created = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        await db.Service.ActivateLoanAsync(created.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
+        await db.Service.BookDrawdownAsync(created.LoanId, new BookDrawdownRequest(150_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-summary"));
+        var live = (await db.Store.LoadAsync(created.LoanId))!;
+        await db.Store.SaveStateAsync(created.LoanId, live.AggregateVersion, live.Contract, live.Servicing with
+        {
+            Balances = live.Servicing.Balances with { PrepaidInterest = 600m, UnappliedCash = 99_000m }
+        });
+
+        var summary = await db.QueryService.GetPortfolioSummaryAsync();
+
+        var row = summary.Loans.Single(loan => loan.LoanId == created.LoanId);
+        (row.PrepaidInterest, row.UnappliedCash).Should().Be((600m, 99_000m));
+        summary.TotalPrincipalOutstanding.Should().Be(150_000m, "balances owed to the borrower are not exposure");
+        summary.TotalInterestAccruedUnpaid.Should().Be(0m);
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task QueryService_RebuildFromHistory_ShouldMatchLiveExcessBalances()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+        {
+            return;
+        }
+
+        var created = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        await db.Service.ActivateLoanAsync(created.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
+        await db.Service.BookDrawdownAsync(created.LoanId, new BookDrawdownRequest(150_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-replay"));
+        var live = (await db.Store.LoadAsync(created.LoanId))!.Servicing.Balances;
+        await db.DeleteLiveStateAsync(created.LoanId);
+
+        var rebuilt = (await db.QueryService.LoadAggregateAsync(created.LoanId))!.Servicing.Balances;
+
+        rebuilt.Should().Be(live);
+        (rebuilt.PrepaidInterest, rebuilt.UnappliedCash).Should().Be((0m, 0m));
     }
 
     [DirectLendingDatabaseFact]

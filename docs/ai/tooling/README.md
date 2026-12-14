@@ -16,6 +16,7 @@ agent orchestration, prompt routing, repository navigation artifacts, or AI-main
 | --- | --- | --- |
 | Validate Codex memory index, entries, task routing, and stale review dates | `build/scripts/docs/check-codex-memory.py` | `python build/scripts/docs/check-codex-memory.py --summary` |
 | Inventory AI surfaces or catch missing indexes | `build/scripts/docs/check-ai-inventory.py` | `python build/scripts/docs/check-ai-inventory.py --summary` |
+| Validate portable skill manifests and bundled resource directories | `build/scripts/docs/validate-skill-packages.py` | `python build/scripts/docs/validate-skill-packages.py` |
 | Validate Codex skill metadata and docs links | `build/scripts/docs/check-codex-skills.py` | `python build/scripts/docs/check-codex-skills.py --summary` |
 | Validate shared handoff/parallel guidance | `build/scripts/docs/check-ai-handoff.py` | `python build/scripts/docs/check-ai-handoff.py --strict` |
 | Validate shared policy mirrors | `build/scripts/docs/check-ai-contract-drift.py` | `python build/scripts/docs/check-ai-contract-drift.py --canonical docs/ai/contract-policy.json --mirror docs/ai/copilot/contract-policy.mirror.json --mirror docs/ai/claude/contract-policy.mirror.json` |
@@ -25,6 +26,8 @@ agent orchestration, prompt routing, repository navigation artifacts, or AI-main
 | Refresh repo-navigation artifacts | `build/scripts/docs/generate-ai-navigation.py` | `python build/scripts/docs/generate-ai-navigation.py --json-output docs/ai/generated/repo-navigation.json --markdown-output docs/ai/generated/repo-navigation.md --recent-changes-output docs/ai/generated/recent-changes.md --summary` |
 | Validate only AI-doc lifecycle metadata without repo-wide docs noise | `build/scripts/docs/validate-docs-structure.py` | `python build/scripts/docs/validate-docs-structure.py --top-level ai --summary` |
 | Run local .NET tests without parallel-output collisions | `build/python/cli/buildctl.py test` | `python build/python/cli/buildctl.py test --project <project> --filter "<filter>" --queue` |
+| Find database-gated tests a change needs, and whether a focused run skipped them | `build/python/cli/buildctl.py gated-tests` | `python build/python/cli/buildctl.py gated-tests --base origin/main`; see [local dev tools](../../development/local-dev-tools.md#database-gated-tests-gated-tests) |
+| Run only the test classes that name a changed type first (fast feedback, not proof) | `build/python/cli/buildctl.py first-ring` | `python build/python/cli/buildctl.py first-ring --from-git --explain`; see [local dev tools](../../development/local-dev-tools.md#tests-that-name-your-change-first-ring) |
 | Check or restore a reproducible development profile | `build/python/cli/buildctl.py environment` | See [browser development setup](../../engineering/web-development.md#install-and-choose-a-mode) |
 | Measure local validation feedback, queue time, and explicit task retries | `build/python/cli/buildctl.py validation-metrics` | See [local feedback measurements](../../development/build-observability.md#local-feedback-latency-and-observed-retries) |
 | Run tests on GitHub when local capacity blocks proof | `.github/workflows/targeted-test.yml` | `gh workflow run targeted-test.yml --ref <branch> -f mode=dotnet-filtered -f dotnet_project=<project> -f dotnet_filter="<filter>"` |
@@ -33,7 +36,7 @@ agent orchestration, prompt routing, repository navigation artifacts, or AI-main
 | Assemble hash-bound task context and check freshness | `build/scripts/ai/task-context.py` | See [task context and throughput pilot](throughput-pilot.md) |
 | Describe a task by observable outcomes and explicit ownership | `build/scripts/ai/task-context.py --brief-file <json>` | See [task briefs](throughput-pilot.md#describe-the-observable-outcome) |
 | Recommend focused checks from changed files and project dependencies | `build/python/cli/buildctl.py recommend-validation` | See [focused validation](throughput-pilot.md#recommend-focused-validation) |
-| Synchronize shared project guidance, preserving host-specific sections | `build/scripts/ai/generate-guidance.py` | `python build/scripts/ai/generate-guidance.py --check --summary` |
+| Synchronize shared project guidance (preserving host-specific sections) and the `.agents/skills/` mirror | `build/scripts/ai/generate-guidance.py` | `python build/scripts/ai/generate-guidance.py --check --summary` |
 | Diagnose browser launcher prerequisites and port conflicts without starting services | `scripts/dev/web-dev.mjs --doctor` | `npm run dev:doctor` or `npm run dev:fixtures -- --doctor` |
 | Record task events and compare matched pilot trials | `build/scripts/ai/throughput-metrics.py` | See [metric definitions and pilot procedure](throughput-pilot.md) |
 | Generate read-only Promptfoo eval artifacts | `build/scripts/ai/promptfoo-adapter.py` | `python build/scripts/ai/promptfoo-adapter.py --eval-id 1 --summary` |

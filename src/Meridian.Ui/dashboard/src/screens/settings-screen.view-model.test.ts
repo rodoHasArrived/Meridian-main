@@ -12,6 +12,7 @@ import {
 import type {
   BrokerageConnectionStatus,
   LedgerMappingWorkbench,
+  PortfolioWorkspaceResponse,
   OperationsApprovalPolicyMatrix,
   OperationsCloseCalendar,
   ProviderConnectionRow,
@@ -384,14 +385,18 @@ describe("buildSettingsScreenViewModel", () => {
   it("builds session items from session data", () => {
     const vm = buildSettingsScreenViewModel(session, null);
     expect(vm.hasSession).toBe(true);
-    expect(vm.sessionItems.some((i) => i.label === "Display name" && i.value === "Andrew Rowden")).toBe(true);
+    // displayName is the session's desk label, not the person.
+    expect(vm.sessionItems.some((i) => i.label === "Desk" && i.value === "Andrew Rowden")).toBe(true);
+    expect(vm.sessionItems.some((i) => i.label === "Signed in as")).toBe(false);
+    const signedIn = buildSettingsScreenViewModel({ session, overview: null, signedInUsername: "fm.operator" });
+    expect(signedIn.sessionItems[0]).toEqual({ label: "Signed in as", value: "fm.operator", tone: "default" });
     expect(vm.sessionItems.some((i) => i.label === "Environment" && i.value === "paper")).toBe(true);
     expect(vm.sessionItems.some((i) => i.label === "Commands issued" && i.value === "42")).toBe(true);
     expect(vm.headerChips).toEqual([
       { label: "Environment", value: "PAPER" },
       { label: "Workspace", value: "settings" },
       { label: "Diagnostics", value: "6 unavailable" },
-      { label: "Heartbeat", value: "—" }
+      { label: "Heartbeat", value: "Not available" }
     ]);
   });
 
@@ -418,8 +423,31 @@ describe("buildSettingsScreenViewModel", () => {
     expect(vm.systemItems.some((i) => i.label === "Status" && i.value === "Healthy")).toBe(true);
     expect(vm.systemItems.some((i) => i.label === "Active runs" && i.value === "2")).toBe(true);
     expect(vm.systemItems.some((i) => i.label === "Symbols monitored" && i.value === "120")).toBe(true);
-    expect(vm.systemItems.some((i) => i.label === "Last heartbeat" && i.value === "Stale · May 1, 00:00 UTC" && i.tone === "danger")).toBe(true);
+    expect(vm.systemItems.some((i) => i.label === "Last heartbeat" && i.value === "Stale · May 1, 2026, 00:00 UTC" && i.tone === "danger")).toBe(true);
     expect(vm.systemTone).toBe("warning");
+  });
+
+  it("uses the loaded portfolio population for system position facts", () => {
+    const portfolio: PortfolioWorkspaceResponse = {
+      metrics: [],
+      positions: [{
+        symbol: "AAPL", side: "Long", quantity: "10", averagePrice: "$100",
+        markPrice: "$110", dayPnl: "$0", unrealizedPnl: "$100", exposure: "$1,100"
+      }],
+      risk: {
+        state: "Healthy", summary: "Ready", netExposure: "$1,100", grossExposure: "$1,100",
+        var95: "$0", maxDrawdown: "0%", buyingPowerUsed: "0%", activeGuardrails: []
+      },
+      brokerage: {
+        provider: "Synthetic", account: "synthetic-account", environment: "paper", connection: "Connected",
+        lastHeartbeat: "2026-05-01T00:00:00Z", orderIngress: "healthy", fillFeed: "healthy", notes: "Synthetic"
+      },
+      runs: [], cashFlow: null
+    };
+    const loaded = buildSettingsScreenViewModel({ session, overview, portfolio });
+    expect(loaded.systemItems.find((item) => item.label === "Open positions")?.value).toBe("1");
+    const unavailable = buildSettingsScreenViewModel({ session, overview });
+    expect(unavailable.systemItems.find((item) => item.label === "Open positions")?.value).toBe("Unavailable");
   });
 
   it("classifies freshness evidence without presenting old timestamps as current", () => {
@@ -428,7 +456,7 @@ describe("buildSettingsScreenViewModel", () => {
     expect(buildSettingsFreshnessViewModel("2026-07-13T11:50:00Z", evaluatedAt)).toMatchObject({
       status: "current",
       tone: "success",
-      label: "Current · Jul 13, 11:50 UTC"
+      label: "Current · Jul 13, 2026, 11:50 UTC"
     });
     expect(buildSettingsFreshnessViewModel("2026-07-13T02:00:00Z", evaluatedAt)).toMatchObject({
       status: "delayed",
@@ -472,7 +500,7 @@ describe("buildSettingsScreenViewModel", () => {
       endpointHref: "/api/auth/roles"
     });
     expect(vm.operationsControlCenter.cards.find((card) => card.id === "approval-policy")).toMatchObject({
-      statusLabel: "1 rules",
+      statusLabel: "1 rule",
       endpointHref: "/api/workstation/operations/continuity/approval-policy-matrix"
     });
     expect(vm.operationsControlCenter.cards.find((card) => card.id === "close-calendar")).toMatchObject({
@@ -624,11 +652,12 @@ describe("buildSettingsScreenViewModel", () => {
     });
 
     expect(vm.providerConnectionCenter.statusLabel).toBe("Refreshing");
-    expect(vm.providerConnectionCenter.refreshAction).toMatchObject({
-      label: "Refreshing...",
-      busy: true,
-      disabled: true
-    });
+    // Loaded evidence is re-read by the header Refresh; the local control exists only as Retry after a failed load.
+    expect(vm.providerConnectionCenter.refreshAction).toBeNull();
+    expect(buildSettingsScreenViewModel({ session, overview, providerConnections: [], workspaceErrors: { settings: "Provider-routing connection refresh failed." } }).providerConnectionCenter.refreshAction)
+      .toMatchObject({ label: "Retry", ariaLabel: "Retry loading Provider Connection Center routing data", busy: false, disabled: false });
+    expect(buildSettingsScreenViewModel({ session, overview, providerConnections: null, providerRoutingRefreshing: true }).providerConnectionCenter.refreshAction)
+      .toMatchObject({ label: "Retrying...", busy: true, disabled: true });
     expect(vm.providerConnectionCenter.routingSummaryLabel).toBe("2 routing connections · 2 bindings · 2 trust snapshots");
 
     const dataRows = vm.providerConnectionCenter.groups.find((group) => group.id === "data")?.rows ?? [];
@@ -689,8 +718,8 @@ describe("buildSettingsScreenViewModel", () => {
       statusCode: "INFO",
       badgeVariant: "default",
       tone: "default",
-      timestamp: "May 1, 00:00 UTC",
-      ariaLabel: "INFO event from DataPipeline at May 1, 00:00 UTC. Backfill completed."
+      timestamp: "May 1, 2026, 00:00 UTC",
+      ariaLabel: "INFO event from DataPipeline at May 1, 2026, 00:00 UTC. Backfill completed."
     });
   });
 
@@ -710,7 +739,7 @@ describe("buildSettingsScreenViewModel", () => {
     expect(eventsVm.rows[1]).toMatchObject({
       detailPanelId: "settings-recent-event-detail",
       expanded: true,
-      selectAriaLabel: "Select event e1. CRIT event from Storage at May 1, 00:05 UTC. Storage heartbeat missed."
+      selectAriaLabel: "Select event e1. CRIT event from Storage at May 1, 2026, 00:05 UTC. Storage heartbeat missed."
     });
     expect(eventsVm.selectedDetail).toMatchObject({
       title: "Storage heartbeat missed.",
@@ -803,7 +832,7 @@ describe("buildSettingsScreenViewModel", () => {
       { label: "Environment", value: "PAPER" },
       { label: "Workspace", value: "settings" },
       { label: "Diagnostics", value: "All reachable" },
-      { label: "Heartbeat", value: "Current · May 1, 00:00 UTC" }
+      { label: "Heartbeat", value: "Current · May 1, 2026, 00:00 UTC" }
     ]);
     expect(vm.diagnosticCounts).toMatchObject({
       loaded: 7,
@@ -868,8 +897,8 @@ describe("buildSettingsScreenViewModel", () => {
       canConnect: false,
       canDisconnect: true
     });
-    expect(vm.robinhoodConnectionPanel.connectedAtLabel).toBe("May 7, 11:50 UTC");
-    expect(vm.robinhoodConnectionPanel.expiresAtLabel).toBe("Jun 7, 11:50 UTC");
+    expect(vm.robinhoodConnectionPanel.connectedAtLabel).toBe("May 7, 2026, 11:50 UTC");
+    expect(vm.robinhoodConnectionPanel.expiresAtLabel).toBe("Jun 7, 2026, 11:50 UTC");
     expect(vm.robinhoodConnectionPanel.statusDetail).toContain("Robinhood account RH-987");
     expect(vm.robinhoodConnectionPanel.statusDetail).not.toContain("Alpaca");
     expect(vm.robinhoodConnectionPanel.statusDetail).not.toContain("/v2/account");
@@ -961,27 +990,30 @@ describe("buildSettingsScreenViewModel", () => {
     const vm = buildSettingsScreenViewModel({
       session,
       overview,
+      signedInUsername: "fm.operator",
       brokerageConnection: alpacaConnection,
       evaluatedAt: new Date("2026-05-07T12:00:00Z")
     });
 
+    // The person is the signed-in username; the session displayName ("Andrew Rowden" here) is a desk label.
     expect(vm.profileAuthenticationPanel).toMatchObject({
-      regionLabel: "Profile and authentication posture",
-      title: "Profile and access posture",
+      regionLabel: "Profile and authentication status",
+      title: "Profile and access status",
+      summary: "fm.operator is signed in as Fund Manager with verified brokerage authority for Settings.",
       statusLabel: "Access ready",
       statusTone: "success",
-      avatarInitials: "AR",
-      operatorName: "Andrew Rowden",
+      avatarInitials: "FO",
+      operatorName: "fm.operator",
       roleLabel: "Fund Manager",
       environmentLabel: "PAPER",
       workspaceLabel: "Settings",
       commandCountLabel: "42 commands issued",
       authorityLabel: "Brokerage verified",
-      authorityDetail: "Alpaca account PA123 is verified for readiness handoffs.",
+      authorityDetail: "Alpaca account PA123 is verified for readiness reviews.",
       notice: null
     });
     expect(vm.profileAuthenticationPanel.facts).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: "operator", value: "Andrew Rowden", tone: "default" }),
+      expect.objectContaining({ id: "operator", value: "fm.operator", tone: "default" }),
       expect.objectContaining({ id: "environment", value: "PAPER", tone: "success" }),
       expect.objectContaining({ id: "brokerage", value: "Brokerage verified", tone: "success" })
     ]));
@@ -990,7 +1022,7 @@ describe("buildSettingsScreenViewModel", () => {
         id: "brokerage-authority",
         statusLabel: "Verified",
         actionHref: "/trading/readiness",
-        actionAriaLabel: "Open Trading readiness from verified profile authentication posture"
+        actionAriaLabel: "Open Trading readiness from verified profile authentication status"
       }),
       expect.objectContaining({
         id: "audit-diagnostics",
@@ -998,6 +1030,25 @@ describe("buildSettingsScreenViewModel", () => {
         actionHref: "/settings/diagnostics"
       })
     ]));
+  });
+
+  it("does not present the desk label as the operator before the username loads", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      brokerageConnection: alpacaConnection,
+      evaluatedAt: new Date("2026-05-07T12:00:00Z")
+    });
+
+    expect(vm.profileAuthenticationPanel).toMatchObject({
+      summary: "The signed-in operator is signed in as Fund Manager with verified brokerage authority for Settings.",
+      avatarInitials: "--",
+      operatorName: "Operator not identified"
+    });
+    expect(vm.profileAuthenticationPanel.steps.find((step) => step.id === "operator-session")?.detail).toBe(
+      "Signed in as Fund Manager; the operator's username has not loaded."
+    );
+    expect(JSON.stringify(vm.profileAuthenticationPanel)).not.toContain("Andrew Rowden");
   });
 
   it("blocks Access readiness when connected brokerage evidence is delayed or stale", () => {
@@ -1025,7 +1076,7 @@ describe("buildSettingsScreenViewModel", () => {
       tone: "warning",
       actionLabel: "Review provider setup",
       actionHref: "/settings#alpaca-provider-setup",
-      actionAriaLabel: "Review Alpaca provider setup from profile authentication posture"
+      actionAriaLabel: "Review Alpaca provider setup from profile authentication status"
     });
     expect(delayedVm.profileAuthenticationPanel.steps.find((step) => step.id === "brokerage-authority")?.actionHref).not.toBe("/trading/readiness");
     expect(delayedVm.alpacaConnectionPanel.warnings[0]).toBe(
@@ -1495,7 +1546,7 @@ describe("buildSettingsScreenViewModel", () => {
     });
 
     expect(vm.backendCapabilityGroups.find((group) => group.id === "portfolio")).toMatchObject({
-      statusLabel: "Unavailable",
+      statusLabel: "Not available",
       statusVariant: "danger",
       statusDetail: "Portfolio workspace data has not loaded."
     });
@@ -1541,7 +1592,49 @@ describe("buildSettingsScreenViewModel", () => {
   it("builds system summary label", () => {
     const vm = buildSettingsScreenViewModel(null, overview);
     expect(vm.systemSummary).toContain("Healthy");
-    expect(vm.systemSummary).toContain("3/3");
+    // Provider health comes from the shared cross-screen counts (A3), not the overview's own
+    // "online" tally; without them Settings says so instead of showing a second number.
+    expect(vm.systemSummary).toContain("provider health unavailable");
+  });
+
+  it("states the same provider health as Data from the shared cross-screen counts", () => {
+    const vm = buildSettingsScreenViewModel({
+      session: null,
+      overview,
+      crossScreenCounts: {
+        asOf: "2026-03-21T14:30:00Z",
+        openOrders: null,
+        providers: { healthy: 2, total: 3, definition: "Providers whose status is Healthy." },
+        openBreaks: null
+      }
+    });
+    expect(vm.systemSummary).toContain("2 of 3 providers healthy");
+    expect(vm.systemItems.find((item) => item.label === "Providers healthy")?.value).toBe("2 of 3 providers");
+  });
+
+  it("keeps the refreshed shared provider count over retained Data rows", () => {
+    // Settings does not refresh the Data payload; a provider that degraded since it loaded must not
+    // read as healthy because the old rows say so.
+    const vm = buildSettingsScreenViewModel({
+      session: null,
+      overview,
+      crossScreenCounts: {
+        asOf: "2026-03-21T14:30:00Z",
+        openOrders: null,
+        providers: { healthy: 1, total: 2, definition: "Providers whose status is Healthy." },
+        openBreaks: null
+      },
+      data: { providers: [{ status: "Healthy" }, { status: "Healthy" }] } as never
+    });
+    expect(vm.systemItems.find((item) => item.label === "Providers healthy")?.value).toBe("1 of 2 providers");
+
+    const withoutShared = buildSettingsScreenViewModel({
+      session: null,
+      overview,
+      crossScreenCounts: null,
+      data: { providers: [{ status: "Healthy" }, { status: "Degraded" }] } as never
+    });
+    expect(withoutShared.systemItems.find((item) => item.label === "Providers healthy")?.value).toBe("1 of 2 providers");
   });
 
   it("points system overview diagnostics at the mapped status endpoint", () => {
@@ -1759,6 +1852,213 @@ describe("buildSettingsScreenViewModel", () => {
         canToggle: true
       })
     ]);
+  });
+
+  it("flags ignored and unrecognized capability overrides and labels each capability's workspace", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      featureCapabilities: {
+        capabilities: [
+          {
+            capabilityKey: "desktop.data.workspace",
+            displayName: "Data workspace",
+            description: "Provider setup and storage.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: true,
+            isOverridden: true,
+            canToggle: false,
+            disabledReason: "Required for workstation navigation.",
+            workspace: "data",
+            stateSource: "Permanent",
+            isOverrideIgnored: true
+          },
+          {
+            capabilityKey: "desktop.trading.hours",
+            displayName: "Trading hours",
+            description: "Market-session briefing.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: false,
+            isOverridden: false,
+            canToggle: true,
+            disabledReason: null,
+            workspace: "trading",
+            stateSource: "Default",
+            isOverrideIgnored: false
+          }
+        ],
+        unrecognizedOverrides: [
+          { capabilityKey: "desktop.data.retired-surface", configuredValue: false }
+        ]
+      }
+    });
+
+    const section = vm.runtimeCapabilitySection;
+    expect(section.statusLabel).toBe("2 ineffective overrides");
+    expect(section.statusVariant).toBe("warning");
+    expect(section.summary).toContain("2 configured overrides have no effect.");
+    expect(section.staleOverrides).toEqual([
+      { capabilityKey: "desktop.data.retired-surface", configuredLabel: "Configured off" }
+    ]);
+    expect(section.staleOverrideSummary).toContain("1 configured override names no declared capability");
+    expect(section.toggles).toEqual([
+      expect.objectContaining({
+        capabilityKey: "desktop.data.workspace",
+        overrideLabel: "Override ignored",
+        workspaceLabel: "Data",
+        ignoredOverrideNote: expect.stringContaining("has no effect")
+      }),
+      expect.objectContaining({
+        capabilityKey: "desktop.trading.hours",
+        overrideLabel: "Using default",
+        workspaceLabel: "Trading",
+        ignoredOverrideNote: null
+      })
+    ]);
+  });
+
+  it("says which surfaces read a switch and that a disabled switch nobody reads hides nothing", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      featureCapabilities: {
+        capabilities: [
+          {
+            capabilityKey: "desktop.trading.hours",
+            displayName: "Trading hours",
+            description: "Market-session briefing.",
+            isEnabled: false,
+            defaultEnabled: true,
+            isPermanent: false,
+            isOverridden: true,
+            canToggle: true,
+            disabledReason: null,
+            workspace: "trading",
+            stateSource: "Override",
+            isOverrideIgnored: false,
+            enforcedBy: [],
+            enforcementGap: "No workstation surface reads this switch yet, so turning it off changes nothing.",
+            setupCapabilityId: "paper-execution",
+            setupCapabilityLabel: "Paper trading"
+          },
+          {
+            capabilityKey: "desktop.settings.provider-connection-center-inline-management",
+            displayName: "Inline provider management",
+            description: "Provider setup inline.",
+            isEnabled: false,
+            defaultEnabled: true,
+            isPermanent: false,
+            isOverridden: true,
+            canToggle: true,
+            disabledReason: null,
+            workspace: "settings",
+            stateSource: "Override",
+            isOverrideIgnored: false,
+            enforcedBy: ["BrowserWorkstation"],
+            enforcementGap: "Only the browser workstation reads this switch; the desktop workstation ignores it."
+          },
+          {
+            capabilityKey: "desktop.settings.workspace",
+            displayName: "Settings workspace",
+            description: "Preferences.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: true,
+            isOverridden: false,
+            canToggle: false,
+            disabledReason: "Required for workstation navigation.",
+            workspace: "settings",
+            stateSource: "Permanent",
+            isOverrideIgnored: false,
+            enforcedBy: [],
+            enforcementGap: null
+          }
+        ],
+        unrecognizedOverrides: []
+      }
+    });
+
+    const section = vm.runtimeCapabilitySection;
+    expect(section.summary).toContain("1 disabled switch is read by no workstation surface, so it hides nothing yet.");
+    expect(section.toggles).toEqual([
+      expect.objectContaining({
+        capabilityKey: "desktop.trading.hours",
+        enforcedByLabel: "None",
+        enforcementGapNote: expect.stringContaining("changes nothing"),
+        setupDependencyLabel: "Paper trading"
+      }),
+      expect.objectContaining({
+        capabilityKey: "desktop.settings.provider-connection-center-inline-management",
+        enforcedByLabel: "Browser",
+        enforcementGapNote: expect.stringContaining("desktop workstation ignores it"),
+        setupDependencyLabel: null
+      }),
+      expect.objectContaining({
+        capabilityKey: "desktop.settings.workspace",
+        enforcedByLabel: "None",
+        enforcementGapNote: null
+      })
+    ]);
+  });
+
+  it("keeps the summary unchanged for capability payloads from hosts that do not report enforcement", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      featureCapabilities: {
+        capabilities: [
+          {
+            capabilityKey: "desktop.trading.hours",
+            displayName: "Trading hours",
+            description: "Market-session briefing.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: false,
+            isOverridden: false,
+            canToggle: true,
+            disabledReason: null
+          }
+        ]
+      }
+    });
+
+    expect(vm.runtimeCapabilitySection.summary).toBe("1 declared capability is enabled; 0 required capabilities are locked on.");
+    expect(vm.runtimeCapabilitySection.toggles[0]).toEqual(
+      expect.objectContaining({ enforcedByLabel: "Not reported", enforcementGapNote: null })
+    );
+  });
+
+  it("labels a permanent capability as required when the API reports its state source", () => {
+    const vm = buildSettingsScreenViewModel({
+      session,
+      overview,
+      featureCapabilities: {
+        capabilities: [
+          {
+            capabilityKey: "desktop.settings.workspace",
+            displayName: "Settings workspace",
+            description: "Preferences and diagnostics.",
+            isEnabled: true,
+            defaultEnabled: true,
+            isPermanent: true,
+            isOverridden: false,
+            canToggle: false,
+            disabledReason: "Required for workstation navigation.",
+            workspace: "settings",
+            stateSource: "Permanent",
+            isOverrideIgnored: false
+          }
+        ],
+        unrecognizedOverrides: []
+      }
+    });
+
+    expect(vm.runtimeCapabilitySection.statusLabel).toBe("All enabled");
+    expect(vm.runtimeCapabilitySection.staleOverrides).toEqual([]);
+    expect(vm.runtimeCapabilitySection.staleOverrideSummary).toBeNull();
+    expect(vm.runtimeCapabilitySection.toggles[0]).toEqual(expect.objectContaining({ overrideLabel: "Required" }));
   });
 
   it("surfaces structured Alpaca connection errors", async () => {

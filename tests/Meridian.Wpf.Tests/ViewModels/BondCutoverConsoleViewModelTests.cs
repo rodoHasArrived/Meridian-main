@@ -8,7 +8,6 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels.Settings;
-using Moq;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -26,17 +25,14 @@ public sealed class BondCutoverConsoleViewModelTests
     [Fact]
     public async Task Submit_RequiresReviewAndABlockForEveryUndeclaredBond_ThenBindsBlocksToVersionAndHash()
     {
-        var client = new Mock<IWorkstationBondCutoverApiClient>();
-        client.SetupSequence(c => c.GetReadinessAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondMigrationInventoryDto>.Ok(Inventory()))
-            .ReturnsAsync(ApiResponse<BondMigrationInventoryDto>.Ok(Inventory(true, "receipt-1")));
+        var client = Substitute.For<IWorkstationBondCutoverApiClient>();
+        client.GetReadinessAsync(Arg.Any<CancellationToken>()).Returns(_ => ApiResponse<BondMigrationInventoryDto>.Ok(Inventory()), _ => ApiResponse<BondMigrationInventoryDto>.Ok(Inventory(true, "receipt-1")));
         BondMigrationCutoverRequest? sent = null;
-        client.Setup(c => c.CutoverAsync(It.IsAny<BondMigrationCutoverRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<BondMigrationCutoverRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync((BondMigrationCutoverRequest request, CancellationToken _) => ApiResponse<BondMigrationCutoverReceiptDto>.Ok(
+        client.CutoverAsync(Arg.Any<BondMigrationCutoverRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var request = callInfo.ArgAt<BondMigrationCutoverRequest>(0); return ApiResponse<BondMigrationCutoverReceiptDto>.Ok(
                 new BondMigrationCutoverReceiptDto(request.ExpectedInventorySha256, "reviewed-operator",
-                    new DateTimeOffset(2026, 10, 31, 0, 0, 0, TimeSpan.Zero), request.ExplicitBlocks, "bond-migration-v1")));
-        var view = new BondCutoverConsoleViewModel(client.Object);
+                    new DateTimeOffset(2026, 10, 31, 0, 0, 0, TimeSpan.Zero), request.ExplicitBlocks, "bond-migration-v1")); }).AndDoes(callInfo => { var request = callInfo.ArgAt<BondMigrationCutoverRequest>(0); sent = request; });
+        var view = new BondCutoverConsoleViewModel(client);
 
         await view.LoadCommand.ExecuteAsync(null);
         view.Rows.Should().HaveCount(2);
@@ -63,15 +59,14 @@ public sealed class BondCutoverConsoleViewModelTests
     [Fact]
     public async Task BatchPreview_SendsOneConventionSetForUndeclaredBonds_AndStagesNothing()
     {
-        var client = new Mock<IWorkstationBondCutoverApiClient>();
-        client.Setup(c => c.GetReadinessAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiResponse<BondMigrationInventoryDto>.Ok(Inventory()));
+        var client = Substitute.For<IWorkstationBondCutoverApiClient>();
+        client.GetReadinessAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<BondMigrationInventoryDto>.Ok(Inventory()));
         BondMigrationBatchPreviewRequest? sent = null;
-        client.Setup(c => c.PreviewMigrationBatchAsync(It.IsAny<BondMigrationBatchPreviewRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<BondMigrationBatchPreviewRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync((BondMigrationBatchPreviewRequest request, CancellationToken _) => ApiResponse<BondMigrationPreviewDto[]>.Ok(
+        client.PreviewMigrationBatchAsync(Arg.Any<BondMigrationBatchPreviewRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var request = callInfo.ArgAt<BondMigrationBatchPreviewRequest>(0); return ApiResponse<BondMigrationPreviewDto[]>.Ok(
                 request.Bonds.Select(bond => new BondMigrationPreviewDto(bond, "bbb222", "preview-hash", null, null,
-                    [new(new DateOnly(2027, 1, 31), 0m, 0m, 12.5m, 0.125m)], [], true)).ToArray()));
-        var view = new BondCutoverConsoleViewModel(client.Object) { BatchBusinessDayConvention = "Following" };
+                    [new(new DateOnly(2027, 1, 31), 0m, 0m, 12.5m, 0.125m)], [], true)).ToArray()); }).AndDoes(callInfo => { var request = callInfo.ArgAt<BondMigrationBatchPreviewRequest>(0); sent = request; });
+        var view = new BondCutoverConsoleViewModel(client) { BatchBusinessDayConvention = "Following" };
 
         view.PreviewBatchCommand.CanExecute(null).Should().BeFalse("no inventory yet");
         await view.LoadCommand.ExecuteAsync(null);
@@ -85,21 +80,20 @@ public sealed class BondCutoverConsoleViewModelTests
         sent.Bonds[0].ScheduleConventions.GetProperty("couponRateUnit").GetString().Should().Be("Percent");
         view.BatchPreviews.Should().ContainSingle().Which.CanStage.Should().BeTrue();
         view.BatchSummaryText.Should().StartWith("1 of 1 can be staged");
-        client.Verify(c => c.CutoverAsync(It.IsAny<BondMigrationCutoverRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = client.DidNotReceive().CutoverAsync(Arg.Any<BondMigrationCutoverRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Amendment_EchoesCurrentReceiptHash_AndRefusalsExplainWithoutAReceipt()
     {
-        var client = new Mock<IWorkstationBondCutoverApiClient>();
-        client.Setup(c => c.GetReadinessAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondMigrationInventoryDto>.Ok(new BondMigrationInventoryDto("inv-2",
+        var client = Substitute.For<IWorkstationBondCutoverApiClient>();
+        client.GetReadinessAsync(Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondMigrationInventoryDto>.Ok(new BondMigrationInventoryDto("inv-2",
                 [new(Declared, 3, "aaa111", "ACME 5 2030", true, null)], true, false, "receipt-1")));
         BondMigrationCutoverRequest? sent = null;
-        client.Setup(c => c.CutoverAsync(It.IsAny<BondMigrationCutoverRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<BondMigrationCutoverRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(ApiResponse<BondMigrationCutoverReceiptDto>.Fail("Active bond inventory changed; rebuild and review the cutover inventory.", 409));
-        var view = new BondCutoverConsoleViewModel(client.Object);
+        client.CutoverAsync(Arg.Any<BondMigrationCutoverRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondMigrationCutoverReceiptDto>.Fail("Active bond inventory changed; rebuild and review the cutover inventory.", 409)).AndDoes(callInfo => { var request = callInfo.ArgAt<BondMigrationCutoverRequest>(0); sent = request; });
+        var view = new BondCutoverConsoleViewModel(client);
 
         await view.LoadCommand.ExecuteAsync(null);
         view.Reviewed = true;
@@ -109,8 +103,8 @@ public sealed class BondCutoverConsoleViewModelTests
         view.Receipt.Should().BeNull();
         view.StatusText.Should().Contain("Reload the inventory and review again");
 
-        client.Setup(c => c.GetReadinessAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondMigrationInventoryDto>.Fail("Forbidden", 403));
+        client.GetReadinessAsync(Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondMigrationInventoryDto>.Fail("Forbidden", 403));
         await view.LoadCommand.ExecuteAsync(null);
         view.StatusText.Should().Contain("AdminMaintenance");
     }

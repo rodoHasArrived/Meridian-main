@@ -362,6 +362,87 @@ public sealed class SystemHealthServiceTests
         await act.Should().ThrowAsync<Exception>();
     }
 
+    [Fact]
+    public async Task GetStorageHealthAsync_ReadsTheHostsStorageHealthJson()
+    {
+        // Body as written by GET /api/health/storage (HealthEndpoints, camelCase endpoint options).
+        const string body = """
+            {
+              "rootPath": "/var/lib/meridian/data",
+              "exists": true,
+              "totalBytes": 5368709120,
+              "fileCount": 18432,
+              "usageAsOf": "2026-11-30T14:00:00+00:00",
+              "namingConvention": "BySymbol",
+              "compressionEnabled": true,
+              "diskTotalBytes": 1099511627776,
+              "diskAvailableBytes": 274877906944,
+              "diskUsedPercent": 75,
+              "timestamp": "2026-11-30T14:00:05+00:00"
+            }
+            """;
+        using var handler = new StubJsonHandler(body);
+        using var api = new ApiClientService(new StubClientFactory(handler));
+        var service = new SystemHealthService(new ApiClientSystemHealthApiClient(api));
+
+        var storage = await service.GetStorageHealthAsync();
+
+        handler.LastRequestPath.Should().Be("/api/health/storage");
+        storage.Should().NotBeNull();
+        storage!.RootPath.Should().Be("/var/lib/meridian/data");
+        storage.Exists.Should().BeTrue();
+        storage.TotalBytes.Should().Be(5_368_709_120);
+        storage.FileCount.Should().Be(18_432);
+        storage.UsageAsOf.Should().Be(new DateTimeOffset(2026, 11, 30, 14, 0, 0, TimeSpan.Zero));
+        storage.NamingConvention.Should().Be("BySymbol");
+        storage.CompressionEnabled.Should().BeTrue();
+        storage.DiskTotalBytes.Should().Be(1_099_511_627_776);
+        storage.DiskAvailableBytes.Should().Be(274_877_906_944);
+        storage.DiskUsedPercent.Should().Be(75);
+    }
+
+    [Fact]
+    public async Task GetStorageHealthAsync_WhenHostHasNoDiskReading_LeavesDiskFieldsNull()
+    {
+        const string body = """
+            {"rootPath":"data","exists":false,"totalBytes":0,"fileCount":0,"usageAsOf":null,
+             "namingConvention":"BySymbol","compressionEnabled":false,
+             "diskTotalBytes":null,"diskAvailableBytes":null,"diskUsedPercent":null,
+             "timestamp":"2026-11-30T14:00:05+00:00"}
+            """;
+        using var handler = new StubJsonHandler(body);
+        using var api = new ApiClientService(new StubClientFactory(handler));
+        var service = new SystemHealthService(new ApiClientSystemHealthApiClient(api));
+
+        var storage = await service.GetStorageHealthAsync();
+
+        storage.Should().NotBeNull();
+        storage!.Exists.Should().BeFalse();
+        storage.UsageAsOf.Should().BeNull();
+        storage.DiskTotalBytes.Should().BeNull();
+        storage.DiskAvailableBytes.Should().BeNull();
+        storage.DiskUsedPercent.Should().BeNull();
+    }
+
+    private sealed class StubClientFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private sealed class StubJsonHandler(string body) : HttpMessageHandler
+    {
+        public string? LastRequestPath { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastRequestPath = request.RequestUri?.AbsolutePath;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
     private sealed class NullSystemHealthApiClient : ISystemHealthApiClient
     {
         public Task<T?> GetAsync<T>(string endpoint, CancellationToken ct = default) where T : class

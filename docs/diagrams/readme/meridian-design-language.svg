@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="t d">
+  <title id="t">Meridian design language: Programmed Institutionalism</title>
+  <desc id="d">Swatches for paper canvas, rail, plate, well, graphite chrome, terracotta signal, interaction blue, and desaturated status colors, with IBM Plex Sans and IBM Plex Mono type samples.</desc>
+  <style>
+    text{font-family:'IBM Plex Sans','Segoe UI',Helvetica,Arial,sans-serif}
+    .lbl{font-size:10px;font-weight:600;letter-spacing:1.3px;fill:#606870}
+    .n{font-size:13px;font-weight:600;fill:#20252B}
+    .x{font-family:'IBM Plex Mono',Consolas,Menlo,monospace;font-size:11px;fill:#535C65}
+    .mono text,text.mono{font-family:'IBM Plex Mono',Consolas,Menlo,monospace}
+    .t{font-size:16px;font-weight:600;fill:#20252B}
+  </style>
+  <rect width="1200" height="360" fill="#F2F0EB"/>
+  <text x="24" y="34" class="t">Programmed Institutionalism</text>
+  <text x="250" y="34" font-size="13" fill="#535C65">paper workstation · hairline structure · graphite chrome · blue interaction · one terracotta signal · flat, no glow</text>
+  <text x="24" y="66" class="lbl">SURFACES AND CHROME</text>
+  <g stroke="#D2CDC3">
+    <rect x="24" y="76" width="130" height="56" rx="2" fill="#F2F0EB"/>
+    <rect x="166" y="76" width="130" height="56" rx="2" fill="#EBE8E1"/>
+    <rect x="308" y="76" width="130" height="56" rx="2" fill="#F8F7F3"/>
+    <rect x="450" y="76" width="130" height="56" rx="2" fill="#FCFBF8"/>
+    <rect x="592" y="76" width="130" height="56" rx="2" fill="#29323A"/>
+    <rect x="734" y="76" width="130" height="56" rx="2" fill="#20252B"/>
+  </g>
+  <text x="24" y="150" class="n">Paper</text><text x="24" y="166" class="x">#F2F0EB canvas</text>
+  <text x="166" y="150" class="n">Rail</text><text x="166" y="166" class="x">#EBE8E1</text>
+  <text x="308" y="150" class="n">Plate</text><text x="308" y="166" class="x">#F8F7F3 panels</text>
+  <text x="450" y="150" class="n">Well</text><text x="450" y="166" class="x">#FCFBF8 data</text>
+  <text x="592" y="150" class="n">Graphite</text><text x="592" y="166" class="x">#29323A chrome</text>
+  <text x="734" y="150" class="n">Ink</text><text x="734" y="166" class="x">#20252B text</text>
+  <text x="900" y="66" class="lbl">SIGNAL AND INTERACTION</text>
+  <rect x="900" y="76" width="130" height="56" rx="2" fill="#C56343"/>
+  <rect x="1042" y="76" width="134" height="56" rx="2" fill="#2D6FB3"/>
+  <text x="900" y="150" class="n">Terracotta signal</text><text x="900" y="166" class="x">#C56343 · once</text>
+  <text x="1042" y="150" class="n">Focus blue</text><text x="1042" y="166" class="x">#2D6FB3</text>
+  <text x="24" y="206" class="lbl">STATUS · ALWAYS A TRIO: DIM TEXT, 1PX BORDER, 10% FILL</text>
+  <g class="mono" font-size="11" font-weight="600">
+    <rect x="24" y="216" width="96" height="24" rx="2" fill="#2E7655" fill-opacity="0.1" stroke="#2E7655"/><text x="38" y="232" fill="#2E7655">SUCCESS</text>
+    <rect x="132" y="216" width="96" height="24" rx="2" fill="#B54B42" fill-opacity="0.1" stroke="#B54B42"/><text x="146" y="232" fill="#B54B42">BLOCKED</text>
+    <rect x="240" y="216" width="96" height="24" rx="2" fill="#986717" fill-opacity="0.1" stroke="#986717"/><text x="254" y="232" fill="#986717">ACTION</text>
+    <rect x="348" y="216" width="96" height="24" rx="2" fill="#2F648A" fill-opacity="0.1" stroke="#2F648A"/><text x="362" y="232" fill="#2F648A">INFO</text>
+    <rect x="456" y="216" width="96" height="24" rx="2" fill="#7A6B52" fill-opacity="0.1" stroke="#7A6B52"/><text x="470" y="232" fill="#7A6B52">PENDING</text>
+  </g>
+  <text x="600" y="206" class="lbl">ENVIRONMENT MODES · ALWAYS VISIBLE</text>
+  <g class="mono" font-size="11" font-weight="600">
+    <rect x="600" y="216" width="80" height="24" rx="2" fill="#B54B42" fill-opacity="0.1" stroke="#B54B42"/><text x="622" y="232" fill="#B54B42">LIVE</text>
+    <rect x="692" y="216" width="80" height="24" rx="2" fill="#5D7286" fill-opacity="0.1" stroke="#5D7286"/><text x="711" y="232" fill="#5D7286">PAPER</text>
+    <rect x="784" y="216" width="88" height="24" rx="2" fill="#986717" fill-opacity="0.1" stroke="#986717"/><text x="800" y="232" fill="#986717">FIXTURE</text>
+  </g>
+  <line x1="24" y1="266" x2="1176" y2="266" stroke="#D2CDC3"/>
+  <text x="24" y="292" class="lbl">TYPE</text>
+  <text x="24" y="324" font-size="22" font-weight="600" fill="#20252B">IBM Plex Sans — interface</text>
+  <text x="400" y="324" class="mono" font-size="22" font-weight="700" fill="#20252B">$37,699.00  0.91  11:21 UTC</text>
+  <text x="400" y="344" class="x">IBM Plex Mono, tabular, slashed zero — every number</text>
+  <text x="960" y="324" class="x">Radii 2/4/6/8 · flat surfaces</text>
+  <text x="960" y="344" class="x">4px spacing rhythm · 36px rows</text>
+</svg>

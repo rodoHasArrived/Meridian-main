@@ -1,5 +1,8 @@
+import { formatProviderHealth, selectSharedProviderHealth } from "@/lib/cross-screen-counts";
+import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { pluralizeCount } from "@/lib/format";
+import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { resolveKpi } from "@/lib/kpi-registry";
 import {
   connectAlpacaConnection,
   revokeAlpacaConnection,
@@ -10,7 +13,7 @@ import type { ApiRequestOptions } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import { settingsProviderConnectionRoute, WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import {
-  formatSettingsUtcMinute
+  formatSettingsMinute
 } from "@/screens/settings-screen.date-format";
 import {
   buildAssetProfileGovernancePanel,
@@ -69,6 +72,7 @@ export type {
   SettingsOperationsControlCenter,
   SettingsOperationsControlMetric
 } from "@/screens/settings-screen.operations-control";
+import { buildRuntimeCapabilitySection } from "@/screens/settings-screen.runtime-capabilities.view-model";
 
 type AlpacaEnvironment = AlpacaBrokerageConnectionRequest["environment"];
 
@@ -1056,13 +1060,14 @@ export interface SettingsProviderConnectionCenter {
   statusLabel: string;
   statusVariant: "default" | "success" | "warning" | "danger" | "outline";
   routingSummaryLabel: string;
+  /** Present only while provider evidence failed to load; the header Refresh re-reads it otherwise. */
   refreshAction: {
     label: string;
     ariaLabel: string;
     busy: boolean;
     disabled: boolean;
     disabledReason: string | null;
-  };
+  } | null;
   groups: SettingsProviderConnectionGroup[];
 }
 
@@ -1092,6 +1097,20 @@ export interface SettingsRuntimeCapabilityToggle {
   canToggle: boolean;
   disabledReason: string | null;
   ariaLabel: string;
+  workspaceLabel: string | null;
+  /** Set when configuration turns a required capability off and the setting has no effect. */
+  ignoredOverrideNote: string | null;
+  /** Surfaces that read the switch, for a chip; "None" when no surface does. */
+  enforcedByLabel: string;
+  /** Set when switching the capability off would not change every workstation surface. */
+  enforcementGapNote: string | null;
+  /** Setup Assistant capability that decides whether the feature can work, for a chip. */
+  setupDependencyLabel: string | null;
+}
+
+export interface SettingsRuntimeCapabilityStaleOverride {
+  capabilityKey: string;
+  configuredLabel: string;
 }
 
 export interface SettingsRuntimeCapabilitySection {
@@ -1102,6 +1121,9 @@ export interface SettingsRuntimeCapabilitySection {
   summary: string;
   listLabel: string;
   toggles: SettingsRuntimeCapabilityToggle[];
+  /** Configured overrides that match no declared capability and so change nothing. */
+  staleOverrides: SettingsRuntimeCapabilityStaleOverride[];
+  staleOverrideSummary: string | null;
 }
 
 export interface SettingsScreenViewModel {
@@ -1140,7 +1162,14 @@ export interface SettingsScreenViewModel {
 
 export interface SettingsScreenPayload {
   session: SessionInfo | null;
+  /**
+   * The signed-in operator's username (`/api/auth/me`). The session's `displayName` is a desk label
+   * ("Meridian Operator", "<strategy> Desk"), so copy that names the person uses this instead.
+   */
+  signedInUsername?: string | null;
   overview: SystemOverviewResponse | null;
+  /** The shell's cross-screen counts (A3): Settings shows the same provider health as Data. */
+  crossScreenCounts?: WorkstationCrossScreenCounts | null;
   strategy?: StrategyWorkspaceResponse | null;
   trading?: TradingWorkspaceResponse | null;
   portfolio?: PortfolioWorkspaceResponse | null;
@@ -1228,11 +1257,11 @@ const DIAGNOSTIC_ENDPOINTS: DiagnosticEndpointDefinition[] = [
     id: "data-workspace",
     label: "Data workspace",
     href: WORKSTATION_API_ENDPOINTS.data,
-    description: "Provider posture, backfill queues, and export readiness.",
+    description: "Provider health, backfill queues, and export readiness.",
     ariaLabel: "Open Data workspace diagnostic service",
     workspaceKey: "data",
     isAvailable: (payload) => payload.data !== null && payload.data !== undefined,
-    unavailableDetail: "Data workspace provider posture has not loaded."
+    unavailableDetail: "Data workspace provider health has not loaded."
   },
   {
     id: "strategy-workspace",
@@ -1268,7 +1297,7 @@ const DIAGNOSTIC_ENDPOINTS: DiagnosticEndpointDefinition[] = [
     id: "reporting-workspace",
     label: "Reporting workspace",
     href: WORKSTATION_API_ENDPOINTS.reporting,
-    description: "Reporting profiles and governed report-pack recipients.",
+    description: "Reporting profiles and report-pack recipients.",
     ariaLabel: "Open Reporting workspace diagnostic service",
     workspaceKey: "reporting",
     isAvailable: (payload) => payload.reporting !== null && payload.reporting !== undefined,
@@ -1342,8 +1371,8 @@ const BACKEND_CAPABILITY_GROUPS: BackendCapabilityDefinition[] = [
     workspaceKey: "reporting",
     workspaceLabel: "Reporting",
     route: WORKSTATION_ROUTE_CATALOG.reporting,
-    title: "Governed reports and exports",
-    description: "Reporting workspace posture, analysis exports, report-pack recipients, data dictionaries, and approval lanes.",
+    title: "Reports and exports",
+    description: "Reporting workspace status, analysis exports, report-pack recipients, data dictionaries, and approval queues.",
     isAvailable: (payload) => payload.reporting !== null && payload.reporting !== undefined,
     unavailableDetail: "Reporting workspace data has not loaded.",
     endpoints: [
@@ -1453,7 +1482,7 @@ function buildRecentEventsSection(overview: SystemOverviewResponse | null): Sett
       listLabel: "Recent system events unavailable",
       countLabel: "0",
       statusLabel: "Event stream unavailable",
-      statusDetail: "System overview is unavailable. Reconnect to the Meridian API before reviewing event posture.",
+      statusDetail: "System overview is unavailable. Reconnect to the Meridian API before reviewing event status.",
       state: "unavailable",
       rows: []
     };
@@ -1462,7 +1491,7 @@ function buildRecentEventsSection(overview: SystemOverviewResponse | null): Sett
   const events = overview.recentEvents ?? [];
   const rows = events.map((event) => {
     const source = event.source.trim() || "Unknown source";
-    const timestamp = formatSettingsUtcMinute(event.timestamp, "Timestamp unavailable");
+    const timestamp = formatSettingsMinute(event.timestamp, "Timestamp unavailable");
     const statusCode = eventStatusCode(event.type);
 
     return {
@@ -1620,7 +1649,7 @@ export function buildSettingsFreshnessViewModel(
     };
   }
 
-  const timestampLabel = formatSettingsUtcMinute(observedAt);
+  const timestampLabel = formatSettingsMinute(observedAt);
   const ageMs = evaluatedAt.getTime() - observedAt.getTime();
   if (ageMs < -5 * 60 * 1_000) {
     return {
@@ -1701,7 +1730,7 @@ function buildAlpacaConnectionPanel(
     setupChecklistDetail: connectionNeedsRefresh
       ? "Re-verify the paper connection before relying on readiness evidence."
       : state === "Connected"
-        ? "Stored paper credentials and current account verification support the readiness handoff."
+        ? "Stored paper credentials and current account verification support the readiness review."
         : "Move from demo data to a verified paper connection before relying on readiness evidence.",
     setupChecklistAriaLabel: "Alpaca provider setup checklist",
     setupChecklist: buildAlpacaSetupChecklist(connection, isLive, verificationFreshness)
@@ -1727,8 +1756,8 @@ function buildRobinhoodConnectionPanel(connection: BrokerageConnectionStatus | n
     statusTone: tone,
     badgeVariant: tone === "default" ? "outline" : tone,
     accountLabel: connection?.externalAccountId?.trim() || "Not linked",
-    connectedAtLabel: formatSettingsUtcMinute(connection?.connectedAt, "Not connected"),
-    expiresAtLabel: formatSettingsUtcMinute(connection?.expiresAt, "No expiry recorded"),
+    connectedAtLabel: formatSettingsMinute(connection?.connectedAt, "Not connected"),
+    expiresAtLabel: formatSettingsMinute(connection?.expiresAt, "No expiry recorded"),
     scopesLabel: scopes.length > 0 ? scopes.join(", ") : "No scopes granted",
     authorizationUrl: connection?.authorizationUrl?.trim() || null,
     warnings: connection?.warnings ?? [],
@@ -1805,8 +1834,8 @@ function buildAlpacaSetupChecklist(
       detail: isConnected && isVerificationFresh
         ? "Open Trading readiness to confirm brokerage-sync and execution-control evidence."
         : isConnected
-          ? "Readiness handoff is paused until the stored connection is re-verified."
-          : "Readiness handoff unlocks after account verification succeeds.",
+          ? "Readiness review is paused until the stored connection is re-verified."
+          : "Readiness review unlocks after account verification succeeds.",
       tone: isConnected ? isVerificationFresh ? "success" : "warning" : "muted",
       badgeVariant: isConnected ? isVerificationFresh ? "success" : "warning" : "outline",
       actionLabel: isConnected && isVerificationFresh ? "Open readiness" : null,
@@ -1846,7 +1875,7 @@ function connectionStatusDetail(
     const historicalAccountDetail = account
       ? `Alpaca account ${account} was last verified.`
       : "The Alpaca account was last verified.";
-    return `${historicalAccountDetail} ${verificationFreshness.label}; re-verify before readiness handoff.`;
+    return `${historicalAccountDetail} ${verificationFreshness.label}; re-verify before readiness review.`;
   }
 
   if (connection?.lastError) {
@@ -1894,8 +1923,12 @@ function buildProfileAuthenticationPanel(
   session: SessionInfo | null,
   connection: BrokerageConnectionStatus | null,
   diagnosticStatusVariant: SettingsScreenViewModel["diagnosticStatusVariant"],
-  evaluatedAt: Date
+  evaluatedAt: Date,
+  signedInUsername: string | null = null
 ): SettingsProfileAuthenticationPanel {
+  // The person is the signed-in username; the session displayName is only the desk label.
+  const operator = signedInUsername?.trim() || null;
+  const who = operator ?? "The signed-in operator";
   const isLiveSession = session?.environment === "live";
   const isConnected = connection?.isConnected === true;
   const isConfigured = connection?.isConfigured === true;
@@ -1944,22 +1977,22 @@ function buildProfileAuthenticationPanel(
     ? connection?.lastError?.trim() || "Brokerage authorization needs operator review."
     : hasCurrentBrokerageAuthority
       ? account
-        ? `Alpaca account ${account} is verified for readiness handoffs.`
+        ? `Alpaca account ${account} is verified for readiness reviews.`
         : "Alpaca account verification succeeded."
       : brokerageEvidenceNeedsRefresh
-        ? `${account ? `Alpaca account ${account}` : "The Alpaca account"} was last verified, but the evidence is ${verificationFreshness.status === "unavailable" ? "not current" : verificationFreshness.status}. ${verificationFreshness.label}; re-verify before readiness handoff.`
+        ? `${account ? `Alpaca account ${account}` : "The Alpaca account"} was last verified, but the evidence is ${verificationFreshness.status === "unavailable" ? "not current" : verificationFreshness.status}. ${verificationFreshness.label}; re-verify before readiness review.`
         : isConfigured
-          ? "Stored Alpaca keys still need account verification before readiness handoff."
+          ? "Stored Alpaca keys still need account verification before readiness review."
           : "Connect paper Alpaca credentials before relying on brokerage-backed workflows.";
   const summary = !session
     ? "Operator identity has not loaded, so authorization-sensitive workflows should stay blocked until session data returns."
     : isLiveSession
-      ? `${session.displayName} is operating in LIVE mode as ${session.role}. Confirm account authority and diagnostics before live workflows.`
+      ? `${who} is working in LIVE mode as ${session.role}. Confirm account authority and diagnostics before live workflows.`
       : hasCurrentBrokerageAuthority
-        ? `${session.displayName} has a ${session.role} session with verified brokerage authority for ${workspaceLabel}.`
+        ? `${who} is signed in as ${session.role} with verified brokerage authority for ${workspaceLabel}.`
         : brokerageEvidenceNeedsRefresh
-          ? `${session.displayName} has a ${session.role} session for ${workspaceLabel}, but brokerage evidence is ${verificationFreshness.status === "unavailable" ? "not current" : verificationFreshness.status} and needs re-verification before readiness handoff.`
-          : `${session.displayName} has a ${session.role} session in ${environmentLabel}; brokerage authority still needs verification.`;
+          ? `${who} is signed in as ${session.role} for ${workspaceLabel}, but brokerage evidence is ${verificationFreshness.status === "unavailable" ? "not current" : verificationFreshness.status} and needs re-verification before readiness review.`
+          : `${who} is signed in as ${session.role} in ${environmentLabel}; brokerage authority still needs verification.`;
   const notice = !session
     ? {
         title: "Authentication context unavailable",
@@ -1991,14 +2024,14 @@ function buildProfileAuthenticationPanel(
           : null;
 
   return {
-    regionLabel: "Profile and authentication posture",
-    title: "Profile and access posture",
+    regionLabel: "Profile and authentication status",
+    title: "Profile and access status",
     summary,
     statusLabel,
     statusTone,
     badgeVariant: statusTone === "default" ? "outline" : statusTone,
-    avatarInitials: buildOperatorInitials(session?.displayName),
-    operatorName: session?.displayName ?? "Session unavailable",
+    avatarInitials: buildOperatorInitials(operator),
+    operatorName: operator ?? (session ? "Operator not identified" : "Session unavailable"),
     roleLabel: session?.role ?? "Role unavailable",
     environmentLabel,
     workspaceLabel,
@@ -2010,13 +2043,13 @@ function buildProfileAuthenticationPanel(
       {
         id: "operator",
         label: "Operator",
-        value: session?.displayName ?? "Unavailable",
+        value: operator ?? (session ? "Not identified" : VALUE_STATE_LABELS.unavailable),
         tone: session ? "default" : "danger"
       },
       {
         id: "role",
         label: "Role",
-        value: session?.role ?? "Unavailable",
+        value: session?.role ?? VALUE_STATE_LABELS.unavailable,
         tone: session ? "default" : "danger"
       },
       {
@@ -2034,7 +2067,7 @@ function buildProfileAuthenticationPanel(
       {
         id: "commands",
         label: "Command trail",
-        value: session ? String(session.commandCount) : "Unavailable",
+        value: session ? String(session.commandCount) : VALUE_STATE_LABELS.unavailable,
         tone: session ? "muted" : "danger"
       },
       {
@@ -2051,7 +2084,11 @@ function buildProfileAuthenticationPanel(
         id: "operator-session",
         label: "Operator session",
         statusLabel: session ? "Loaded" : "Missing",
-        detail: session ? `${session.displayName} is recognized as ${session.role}.` : "Session data has not loaded from Meridian.",
+        detail: !session
+          ? "Session data has not loaded from Meridian."
+          : operator
+            ? `${operator} is signed in as ${session.role}.`
+            : `Signed in as ${session.role}; the operator's username has not loaded.`,
         tone: session ? "success" : "danger",
         badgeVariant: session ? "success" : "danger",
         actionLabel: null,
@@ -2095,8 +2132,8 @@ function buildProfileAuthenticationPanel(
         actionLabel: hasCurrentBrokerageAuthority ? "Open readiness" : "Review provider setup",
         actionHref: hasCurrentBrokerageAuthority ? WORKSTATION_ROUTE_CATALOG.tradingReadiness : WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup,
         actionAriaLabel: hasCurrentBrokerageAuthority
-          ? "Open Trading readiness from verified profile authentication posture"
-          : "Review Alpaca provider setup from profile authentication posture"
+          ? "Open Trading readiness from verified profile authentication status"
+          : "Review Alpaca provider setup from profile authentication status"
       },
       {
         id: "audit-diagnostics",
@@ -2109,7 +2146,7 @@ function buildProfileAuthenticationPanel(
         badgeVariant: diagnosticBlocked ? "warning" : "success",
         actionLabel: "Open diagnostics",
         actionHref: WORKSTATION_ROUTE_CATALOG.settingsDiagnostics,
-        actionAriaLabel: "Open Settings diagnostic services from profile authentication posture"
+        actionAriaLabel: "Open Settings diagnostic services from profile authentication status"
       }
     ]
   };
@@ -2145,7 +2182,8 @@ function buildProviderConnectionCenter(
   routingBindings: ProviderRoutingBinding[] | null | undefined,
   trustSnapshots: ProviderRoutingTrustSnapshot[] | null | undefined,
   refreshing: boolean,
-  evaluatedAt: Date
+  evaluatedAt: Date,
+  loadFailed = false
 ): SettingsProviderConnectionCenter {
   const routingConnectionRows = routingConnections ?? [];
   const bindingRows = routingBindings ?? [];
@@ -2178,7 +2216,7 @@ function buildProviderConnectionCenter(
     : `${formatCount(routingConnectionRows.length, "routing connection")} · ${formatCount(bindingRows.length, "binding")} · ${formatCount(trustRows.length, "trust snapshot")}`;
 
   const statusLabel = rows.length === 0
-    ? "Unavailable"
+    ? VALUE_STATE_LABELS.unavailable
     : refreshing
       ? "Refreshing"
     : readinessBlockedCount > 0
@@ -2195,18 +2233,18 @@ function buildProviderConnectionCenter(
     statusLabel,
     statusVariant: rows.length === 0 ? "warning" : readinessBlockedCount > 0 ? "danger" : readinessReviewCount > 0 ? "warning" : "success",
     routingSummaryLabel,
-    refreshAction: {
-      label: refreshing ? "Refreshing..." : "Refresh routing",
-      ariaLabel: refreshing ? "Provider routing refresh in progress" : "Refresh Provider Connection Center routing data",
+    refreshAction: loadFailed || !connections ? {
+      label: refreshing ? "Retrying..." : "Retry",
+      ariaLabel: refreshing ? "Provider routing reload in progress" : "Retry loading Provider Connection Center routing data",
       busy: refreshing,
       disabled: refreshing,
-      disabledReason: refreshing ? "Provider routing refresh is already in progress." : null
-    },
+      disabledReason: refreshing ? "Provider routing is already reloading." : null
+    } : null,
     groups: [
       {
         id: "brokerage",
         label: "Brokerage capable",
-        summary: "Trading and account-sync providers with credential or gateway posture.",
+        summary: "Trading and account-sync providers with credential or gateway status.",
         rows: brokerageRows,
         emptyLabel: "No brokerage-capable provider rows loaded."
       },
@@ -2547,7 +2585,7 @@ function buildProviderReadiness({
       label: "Review",
       tone: "warning",
       productionStateLabel: "Source evidence missing",
-      recommendedAction: "Refresh provider credentials so their governed source is reported."
+      recommendedAction: "Refresh provider credentials so their credential source is reported."
     };
   }
 
@@ -2820,7 +2858,10 @@ export function buildSettingsScreenViewModel(
   const systemFreshness = buildSettingsFreshnessViewModel(overview?.lastHeartbeatUtc, evaluatedAt);
   const sessionItems: SettingsSessionItem[] = session
     ? [
-        { label: "Display name", value: session.displayName, tone: "default" },
+        ...(payload.signedInUsername?.trim()
+          ? [{ label: "Signed in as", value: payload.signedInUsername.trim(), tone: "default" as const }]
+          : []),
+        { label: "Desk", value: session.displayName, tone: "default" },
         { label: "Role", value: session.role, tone: "default" },
         { label: "Environment", value: session.environment, tone: session.environment === "live" ? "warning" : "default" },
         { label: "Active workspace", value: session.activeWorkspace, tone: "muted" },
@@ -2828,12 +2869,19 @@ export function buildSettingsScreenViewModel(
       ]
     : [];
 
+  // One provider-health count, the same one Data and the trust strip show (A3). Settings does not
+  // refresh the Data payload, so the shell's refreshed shared count wins over retained Data rows.
+  const providerHealth = selectSharedProviderHealth(payload.crossScreenCounts, payload.data?.providers);
   const systemItems: SettingsSystemItem[] = overview
     ? [
         { label: "Status", value: overview.systemStatus, tone: systemTone(overview.systemStatus) },
-        { label: "Providers online", value: `${overview.providersOnline} / ${overview.providersTotal}`, tone: overview.providersOnline === overview.providersTotal ? "success" : "warning" },
-        { label: "Active runs", value: String(overview.activeRuns), tone: "default" },
-        { label: "Open positions", value: String(overview.openPositions), tone: "default" },
+        {
+          label: "Providers healthy",
+          value: providerHealth ? formatProviderHealth(providerHealth) : VALUE_STATE_LABELS.unavailable,
+          tone: !providerHealth ? "muted" : providerHealth.total > 0 && providerHealth.healthy === providerHealth.total ? "success" : "warning"
+        },
+        { label: "Active runs", value: resolveKpi("system.active-runs", { overview }).value, tone: "default" },
+        { label: "Open positions", value: resolveKpi("portfolio.open-positions", { portfolio: payload.portfolio }).value, tone: "default" },
         { label: "Symbols monitored", value: String(overview.symbolsMonitored), tone: "default" },
         { label: "Active backfills", value: String(overview.activeBackfills), tone: "muted" },
         { label: "Storage health", value: overview.storageHealth, tone: storageTone(overview.storageHealth) },
@@ -2846,7 +2894,7 @@ export function buildSettingsScreenViewModel(
     ? "warning"
     : statusTone;
   const sysSummary = overview
-    ? `${overview.systemStatus} · ${overview.providersOnline}/${overview.providersTotal} providers · ${overview.activeRuns} active run${overview.activeRuns === 1 ? "" : "s"} · heartbeat ${systemFreshness.status}`
+    ? `${overview.systemStatus} · ${providerHealth ? `${formatProviderHealth(providerHealth)} healthy` : "provider health unavailable"} · ${overview.activeRuns} active run${overview.activeRuns === 1 ? "" : "s"} · heartbeat ${systemFreshness.status}`
     : "System overview unavailable.";
   const diagnosticSection = buildDiagnosticEndpointSection(payload);
   const backendCapabilitySection = buildBackendCapabilitySection(payload);
@@ -2862,7 +2910,8 @@ export function buildSettingsScreenViewModel(
     payload.providerRoutingBindings ?? null,
     payload.providerRoutingTrustSnapshots ?? null,
     payload.providerRoutingRefreshing === true,
-    evaluatedAt
+    evaluatedAt,
+    Boolean(payload.workspaceErrors?.settings)
   );
   const alpacaConnectionPanel = buildAlpacaConnectionPanel(payload.brokerageConnection ?? null, evaluatedAt);
   const robinhoodConnectionPanel = buildRobinhoodConnectionPanel(payload.robinhoodConnection ?? null);
@@ -2876,9 +2925,10 @@ export function buildSettingsScreenViewModel(
       session,
       payload.brokerageConnection ?? null,
       diagnosticSection.diagnosticStatusVariant,
-      evaluatedAt
+      evaluatedAt,
+      payload.signedInUsername ?? null
     ),
-    systemTitle: "System posture",
+    systemTitle: "System status",
     systemSummary: sysSummary,
     systemTone: sysTone,
     systemFreshness,
@@ -2951,55 +3001,11 @@ function buildSettingsHeaderChips(
   systemFreshness: SettingsFreshnessViewModel
 ): SettingsHeaderChip[] {
   return [
-    { label: "Environment", value: session ? session.environment.toUpperCase() : "—" },
-    { label: "Workspace", value: session?.activeWorkspace ?? "—" },
+    { label: "Environment", value: session ? session.environment.toUpperCase() : VALUE_STATE_LABELS.unavailable },
+    { label: "Workspace", value: session?.activeWorkspace ?? VALUE_STATE_LABELS.unavailable },
     { label: "Diagnostics", value: diagnosticStatusLabel },
-    { label: "Heartbeat", value: overview ? systemFreshness.label : "—" }
+    { label: "Heartbeat", value: overview ? systemFreshness.label : VALUE_STATE_LABELS.unavailable }
   ];
-}
-
-function buildRuntimeCapabilitySection(
-  capabilities: FeatureCapabilitySettingsResponse | null
-): SettingsRuntimeCapabilitySection {
-  if (!capabilities) {
-    return {
-      title: "Runtime feature capabilities",
-      description: "Toggle module-declared workstation feature gates without editing configuration by hand.",
-      statusLabel: "Checking",
-      statusVariant: "warning",
-      summary: "Capability settings are still loading from Meridian.",
-      listLabel: "Runtime feature capability toggles",
-      toggles: []
-    };
-  }
-
-  const toggles = capabilities.capabilities.map((capability): SettingsRuntimeCapabilityToggle => ({
-    capabilityKey: capability.capabilityKey,
-    displayName: capability.displayName,
-    description: capability.description,
-    isEnabled: capability.isEnabled,
-    statusLabel: capability.isEnabled ? "Enabled" : "Disabled",
-    statusVariant: capability.isEnabled ? "success" : "warning",
-    defaultLabel: capability.defaultEnabled ? "Default on" : "Default off",
-    overrideLabel: capability.isOverridden ? "Configured override" : "Using default",
-    canToggle: capability.canToggle,
-    disabledReason: capability.disabledReason,
-    ariaLabel: `${capability.isEnabled ? "Disable" : "Enable"} ${capability.displayName}`
-  }));
-  const disabled = toggles.filter((toggle) => !toggle.isEnabled).length;
-  const permanent = toggles.filter((toggle) => !toggle.canToggle).length;
-
-  return {
-    title: "Runtime feature capabilities",
-    description: "Toggle module-declared workstation feature gates without editing configuration by hand.",
-    statusLabel: disabled > 0 ? `${disabled} disabled` : "All enabled",
-    statusVariant: disabled > 0 ? "warning" : "success",
-    summary: disabled > 0
-      ? `${disabled} optional capability ${disabled === 1 ? "is" : "are"} disabled; ${permanent} required ${permanent === 1 ? "capability stays" : "capabilities stay"} locked on.`
-      : `${toggles.length} declared capability ${toggles.length === 1 ? "is" : "are"} enabled; ${permanent} required ${permanent === 1 ? "capability is" : "capabilities are"} locked on.`,
-    listLabel: "Runtime feature capability toggles",
-    toggles
-  };
 }
 
 function buildBackendCapabilitySection(payload: SettingsScreenPayload): Pick<
@@ -3062,7 +3068,7 @@ function buildBackendCapabilityGroup(
       ...definition,
       endpointCountLabel: `${endpointCount} service${endpointCount === 1 ? "" : "s"}`,
       loadedCountLabel: "0 loaded",
-      statusLabel: "Unavailable",
+      statusLabel: VALUE_STATE_LABELS.unavailable,
       statusDetail: formatSettingsVisibleWorkspaceError(error),
       statusVariant: "danger",
       endpoints
@@ -3085,7 +3091,7 @@ function buildBackendCapabilityGroup(
     ...definition,
     endpointCountLabel: `${endpointCount} service${endpointCount === 1 ? "" : "s"}`,
     loadedCountLabel: "0 loaded",
-    statusLabel: "Unavailable",
+    statusLabel: VALUE_STATE_LABELS.unavailable,
     statusDetail: formatSettingsVisibleWorkspaceError(payload.error ?? definition.unavailableDetail),
     statusVariant: "danger",
     endpoints
@@ -3172,7 +3178,7 @@ function buildDiagnosticLink(
 
   return {
     ...endpoint,
-    statusLabel: "Unavailable",
+    statusLabel: VALUE_STATE_LABELS.unavailable,
     statusDetail: formatSettingsVisibleWorkspaceError(payload.error ?? endpoint.unavailableDetail),
     tone: "danger",
     badgeVariant: "danger",

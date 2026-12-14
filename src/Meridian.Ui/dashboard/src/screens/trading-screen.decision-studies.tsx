@@ -6,7 +6,7 @@ import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { postJson } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatRatioAsPercent } from "@/lib/format";
 
 type Review = { id: string; symbol: string; quantity: number; environment: string; evidenceVersion: string; expires: string };
 type Response = {
@@ -159,7 +159,7 @@ export function DecisionStudies({ account, onAction }: { account: string; onActi
             {([["Equity", p.equity], ["Cash", p.cash], ["Gross exposure", p.grossExposure], ["Net exposure", p.netExposure]] as const)
               .map(([label, amount]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-mono">{money(amount)}</dd></div>)}
           </dl>
-          {result?.short && <p>Remaining net <strong>{money(result.short.remainingNet)}</strong> · Break-even rate {(result.short.breakEvenAnnualRate * 100).toFixed(2)}% · Break-even cover price {money(result.short.breakEvenCoverPrice)} · {p.rateSource} {p.annualRate == null ? "Rate unavailable" : `${(p.annualRate * 100).toFixed(2)}%`}</p>}
+          {result?.short && <p>Remaining net <strong>{money(result.short.remainingNet)}</strong> · Break-even rate {formatRatioAsPercent(result.short.breakEvenAnnualRate)} · Break-even cover price {money(result.short.breakEvenCoverPrice)} · {p.rateSource} {p.annualRate == null ? "Rate unavailable" : formatRatioAsPercent(p.annualRate)}</p>}
           {result?.withdrawal && <p>Change in profit <strong>{money(result.withdrawal.pnlChange)}</strong> · Change in minimum free cash {money(result.withdrawal.freeCashChange)}</p>}
           {result?.information?.map(q => <p key={q.id}>{q.id} · Net value of resolution <strong>{money(q.netResolutionValue)}</strong> · {q.changesDecision ? "Decision changes" : "Same decision"}</p>)}
           {result?.amendment && <p>Present value change {money(result.amendment.incrementalPvBeforeFee)} · Minimum fee <strong>{money(result.amendment.minimumUpfrontFee)}</strong> · Additional fee {money(result.amendment.additionalFeeNeeded)}</p>}

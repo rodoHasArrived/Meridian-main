@@ -18,11 +18,14 @@ import {
   formatMarketPrice,
   formatMarketSize,
   formatMarketTime,
+  initialQuickTicketState,
   useQuickTradeTicket,
   validateQuickTicket
 } from "@/screens/live-quotes-screen.view-model";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import * as api from "@/lib/api";
+import * as executionApi from "@/lib/api/execution-workflows.api";
+import type { ServerOrderPreview } from "@/lib/api/execution-workflows.api";
 import type { OrderResult } from "@/types";
 
 const quoteFixture = {
@@ -157,6 +160,26 @@ const msftOrderbookFixture = {
   venue: "NYSE"
 };
 
+const FUND_ACCOUNT_ID = "11111111-2222-3333-4444-555555555555";
+
+function serverPreview(overrides: Partial<ServerOrderPreview> = {}): ServerOrderPreview {
+  return {
+    fingerprint: "fp-1",
+    evaluatedAt: "2026-05-08T15:00:00Z",
+    expiresAt: "2999-01-01T00:00:00Z",
+    canSubmit: true,
+    requiresApproval: false,
+    estimatedNotional: 18807,
+    estimatedFees: 1.25,
+    reference: { price: 188.07, observedAt: "2026-05-08T15:00:00Z", source: "Alpaca" },
+    checks: [{ code: "risk", status: "Passed", message: "Within limits." }],
+    ...overrides
+  };
+}
+
+const submittedUnderPreview = { fundAccountId: FUND_ACCOUNT_ID, sessionIntent: "RegularOnly", clientOrderId: expect.stringMatching(/^meridian-/) };
+const submittedWithReason = { ...submittedUnderPreview, metadata: { operatorRationale: "desk rebalance" } };
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -240,6 +263,17 @@ describe("validateQuickTicket", () => {
   it("requires limit price for limit orders", () => {
     expect(validateQuickTicket({ side: "Buy", type: "Limit", quantity: "10", limitPrice: "" })).toMatch(/limit/i);
     expect(validateQuickTicket({ side: "Buy", type: "Limit", quantity: "10", limitPrice: "0" })).toMatch(/limit/i);
+  });
+
+  it("rejects exponent, hex, and signed numeric text instead of coercing it", () => {
+    for (const malformed of ["1e3", "0x10", "+5", "1,000", "Infinity"]) {
+      expect(validateQuickTicket({ side: "Buy", type: "Limit", quantity: malformed, limitPrice: "10" })).toBe(
+        "Enter a quantity greater than zero."
+      );
+      expect(validateQuickTicket({ side: "Buy", type: "Limit", quantity: "10", limitPrice: malformed })).toBe(
+        "Enter a limit price greater than zero."
+      );
+    }
   });
 
   it("does not require limit price for market orders", () => {
@@ -543,15 +577,19 @@ describe("useQuickTradeTicket", () => {
   it("ignores in-flight submit results after the active symbol changes", async () => {
     const order = deferred<OrderResult>();
     const submitOrder = vi.fn(() => order.promise);
+    const quickApi = { submitOrder, previewOrder: vi.fn().mockResolvedValue(serverPreview()) };
     const { result, rerender } = renderHook(
-      ({ symbol }: { symbol: string | null }) => useQuickTradeTicket(symbol, { submitOrder }),
+      ({ symbol }: { symbol: string | null }) => useQuickTradeTicket(symbol, quickApi, FUND_ACCOUNT_ID),
       { initialProps: { symbol: "AAPL" } }
     );
 
     act(() => {
       result.current.updateField("quantity", "10");
       result.current.updateField("limitPrice", "188.05");
-      result.current.setReviewAcknowledged(true);
+    });
+    await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
+    act(() => {
+      result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true);
     });
 
     let submitPromise!: Promise<void>;
@@ -567,7 +605,8 @@ describe("useQuickTradeTicket", () => {
       side: "Buy",
       type: "Limit",
       quantity: 10,
-      limitPrice: 188.05
+      limitPrice: 188.05,
+      ...submittedWithReason
     });
 
     rerender({ symbol: "MSFT" });
@@ -604,12 +643,16 @@ describe("useQuickTradeTicket", () => {
         ]
       });
     });
-    const { result } = renderHook(() => useQuickTradeTicket("AAPL", { submitOrder }));
+    const { result } = renderHook(() => useQuickTradeTicket(
+      "AAPL", { submitOrder, previewOrder: vi.fn().mockResolvedValue(serverPreview()) }, FUND_ACCOUNT_ID));
 
     act(() => {
       result.current.updateField("quantity", "1000");
       result.current.updateField("limitPrice", "188.05");
-      result.current.setReviewAcknowledged(true);
+    });
+    await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
+    act(() => {
+      result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true);
     });
 
     await act(async () => {
@@ -625,6 +668,176 @@ describe("useQuickTradeTicket", () => {
       "Order validation failed",
       "quantity: Reduce the share count before resubmitting."
     ]);
+  });
+});
+
+describe("useQuickTradeTicket review step", () => {
+  function fillTicket(result: { current: ReturnType<typeof useQuickTradeTicket> }) {
+    act(() => {
+      result.current.updateField("quantity", "10");
+      result.current.updateField("limitPrice", "188.05");
+    });
+  }
+
+  it("refuses to preview or submit without an operating fund account", async () => {
+    const quickApi = { submitOrder: vi.fn(), previewOrder: vi.fn().mockResolvedValue(serverPreview()) };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, null));
+    fillTicket(result);
+
+    await waitForAsyncEffects();
+    expect(quickApi.previewOrder).not.toHaveBeenCalled();
+    expect(result.current.reviewAcknowledgement.disabledReason).toBe(
+      "Choose a fund account in the scope bar before trading from Live Quotes.");
+    expect(result.current.submitCommand.disabled).toBe(true);
+    expect(result.current.consequence.fundAccountId).toBeNull();
+  });
+
+  it("previews under the fund account and blocks acknowledgement when execution controls would refuse", async () => {
+    const quickApi = {
+      submitOrder: vi.fn(),
+      previewOrder: vi.fn().mockResolvedValue(serverPreview({
+        canSubmit: false,
+        checks: [{ code: "buying-power", status: "Failed", message: "Insufficient buying power." }]
+      }))
+    };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
+    fillTicket(result);
+
+    await waitFor(() => expect(result.current.consequence.state).toBe("blocked"));
+    expect(quickApi.previewOrder.mock.calls[0]?.[0]).toMatchObject({ symbol: "AAPL", ...submittedUnderPreview });
+    expect(result.current.reviewAcknowledgement.disabled).toBe(true);
+    expect(result.current.reviewAcknowledgement.disabledReason).toContain("would refuse this order");
+    expect(result.current.consequence.checks).toEqual([
+      { code: "buying-power", status: "Failed", message: "Insufficient buying power." }
+    ]);
+  });
+
+  it("submits under the previewed client order id, keeps a receipt and previews again under a new id", async () => {
+    const quickApi = {
+      submitOrder: vi.fn().mockResolvedValue({ success: true, orderId: "ORD-9", reason: null }),
+      previewOrder: vi.fn().mockResolvedValue(serverPreview({ fingerprint: "fp-ack" }))
+    };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
+    fillTicket(result);
+    await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
+    act(() => { result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true); });
+    expect(result.current.ticket.acknowledgedPreview).toBe("fp-ack");
+
+    await act(async () => {
+      await result.current.submitTicket({ preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.submitTicket>[0]);
+    });
+
+    const previewedId = quickApi.previewOrder.mock.calls[0]?.[0].clientOrderId;
+    expect(quickApi.submitOrder.mock.calls[0]?.[0].clientOrderId).toBe(previewedId);
+    expect(result.current.ticket.receipt).toMatchObject({
+      outcome: "accepted",
+      order: "Buy 10 AAPL limit @ 188.05",
+      fundAccountId: FUND_ACCOUNT_ID,
+      clientOrderId: previewedId,
+      orderId: "ORD-9",
+      previewFingerprint: "fp-ack",
+      estimatedNotional: 18807,
+      rationale: "desk rebalance"
+    });
+    expect(result.current.ticket.rationale).toBe("");
+    await waitFor(() => expect(quickApi.previewOrder).toHaveBeenCalledTimes(2));
+    expect(quickApi.previewOrder.mock.calls[1]?.[0].clientOrderId).not.toBe(previewedId);
+  });
+
+  it("does not let an acknowledgement given against one preview submit another", () => {
+    const previewState = (fingerprint: string) => ({
+      preview: serverPreview({ fingerprint }), loading: false, error: null, expired: false,
+      clientOrderId: "meridian-1", blockedReason: null, renew: vi.fn()
+    });
+    const build = (fingerprint: string) => buildQuickTradeTicketViewModel({
+      activeSymbol: "AAPL",
+      fundAccountId: FUND_ACCOUNT_ID,
+      preview: previewState(fingerprint),
+      ticket: { ...initialQuickTicketState, quantity: "10", limitPrice: "188.05", acknowledged: true, acknowledgedPreview: "fp-first", rationale: "desk rebalance" },
+      seedTicket: vi.fn(),
+      updateField: vi.fn(),
+      setReviewAcknowledged: vi.fn(),
+      submitTicket: vi.fn(),
+      resetTicket: vi.fn()
+    });
+
+    expect(build("fp-first").submitCommand.disabled).toBe(false);
+    const superseded = build("fp-second");
+    expect(superseded.reviewAcknowledgement.checked).toBe(false);
+    expect(superseded.submitCommand.disabledReason).toBe("Review and acknowledge the ticket before submitting.");
+  });
+
+  it("re-runs expired checks for the unchanged ticket under a new client order id", async () => {
+    const quickApi = {
+      submitOrder: vi.fn(),
+      previewOrder: vi.fn()
+        .mockResolvedValueOnce(serverPreview({ fingerprint: "fp-old", expiresAt: "2000-01-01T00:00:00Z" }))
+        .mockResolvedValue(serverPreview({ fingerprint: "fp-new" }))
+    };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
+    fillTicket(result);
+    await waitFor(() => expect(result.current.consequence.state).toBe("expired"));
+    expect(result.current.consequence.canRerun).toBe(true);
+    expect(result.current.reviewAcknowledgement.disabled).toBe(true);
+
+    act(() => result.current.rerunChecks());
+
+    await waitFor(() => expect(result.current.consequence.state).toBe("ready"));
+    expect(result.current.consequence.canRerun).toBe(false);
+    expect(result.current.reviewAcknowledgement.disabled).toBe(false);
+    const [first, second] = quickApi.previewOrder.mock.calls.map((call) => call[0]);
+    expect(second).toMatchObject({ symbol: first.symbol, quantity: first.quantity, limitPrice: first.limitPrice });
+    expect(second.clientOrderId).not.toBe(first.clientOrderId);
+  });
+
+  it("requires a reason that is not part of the preview and sends it as order metadata", async () => {
+    const quickApi = {
+      submitOrder: vi.fn().mockResolvedValue({ success: true, orderId: "ORD-R", reason: null }),
+      previewOrder: vi.fn().mockResolvedValue(serverPreview())
+    };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
+    fillTicket(result);
+    await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
+    act(() => result.current.setReviewAcknowledged(true));
+
+    expect(result.current.submitCommand.disabledReason).toBe("Write the reason for this order. It is recorded with the order.");
+    act(() => result.current.setRationale("   "));
+    expect(result.current.rationale.problem).toContain("Write the reason");
+    act(() => result.current.setRationale("x".repeat(1001)));
+    expect(result.current.rationale.problem).toContain("1000 characters");
+
+    act(() => result.current.setRationale("  hedge the earnings print  "));
+    // Editing the reason neither re-previews nor withdraws the acknowledgement.
+    expect(result.current.reviewAcknowledgement.checked).toBe(true);
+    expect(result.current.submitCommand.disabled).toBe(false);
+    expect(quickApi.previewOrder).toHaveBeenCalledTimes(1);
+    expect(quickApi.previewOrder.mock.calls[0]?.[0].metadata).toBeUndefined();
+
+    await act(async () => {
+      await result.current.submitTicket({ preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.submitTicket>[0]);
+    });
+    expect(quickApi.submitOrder.mock.calls[0]?.[0].metadata).toEqual({ operatorRationale: "hedge the earnings print" });
+    expect(result.current.ticket.receipt?.rationale).toBe("hedge the earnings print");
+  });
+
+  it("records a parked order in the receipt with its escalation", async () => {
+    const quickApi = {
+      submitOrder: vi.fn().mockResolvedValue({
+        success: false, orderId: "ORD-P", reason: null, requiresApproval: true, escalationId: "esc-7"
+      }),
+      previewOrder: vi.fn().mockResolvedValue(serverPreview({ requiresApproval: true }))
+    };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
+    fillTicket(result);
+    await waitFor(() => expect(result.current.consequence.state).toBe("ready"));
+    expect(result.current.consequence.message).toContain("park for a risk approval");
+    act(() => { result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true); });
+    await act(async () => {
+      await result.current.submitTicket({ preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.submitTicket>[0]);
+    });
+
+    expect(result.current.ticket.phase).toBe("parked");
+    expect(result.current.ticket.receipt).toMatchObject({ outcome: "parked", escalationId: "esc-7", orderId: "ORD-P" });
   });
 });
 
@@ -663,7 +876,7 @@ describe("buildLiveQuotesMarketViewModel", () => {
     expect(formatMarketPrice(null)).toBe(LIVE_QUOTES_EMPTY_VALUE);
     expect(formatMarketSize(undefined)).toBe(LIVE_QUOTES_EMPTY_VALUE);
     expect(formatMarketTime("not-a-date")).toBe(LIVE_QUOTES_EMPTY_VALUE);
-    expect(formatMarketTime("2026-05-08T15:00:00.123Z")).toBe("15:00:00.123 UTC");
+    expect(formatMarketTime("2026-05-08T15:00:00.123Z")).toBe("May 8, 2026, 15:00:00.123 UTC");
 
     const vm = buildLiveQuotesMarketViewModel({
       activeSymbol: "AAPL",
@@ -711,7 +924,7 @@ describe("buildLiveQuotesMarketViewModel", () => {
       changeLabel: "+1.06 (+0.57%)",
       changeAriaLabel: "Day change +1.06 (+0.57%)",
       changeTone: "positive",
-      description: "Session 2026-05-08 quote evidence from 13:30:00.000 UTC to 14:59:59.000 UTC."
+      description: "Session 2026-05-08 quote evidence from May 8, 2026, 13:30:00.000 UTC to May 8, 2026, 14:59:59.000 UTC."
     });
     expect(sessionStats?.stats.map((stat) => [stat.label, stat.value])).toEqual([
       ["Open", "187.00"],
@@ -729,7 +942,7 @@ describe("buildLiveQuotesMarketViewModel", () => {
     });
 
     expect(flatSessionStats).toMatchObject({
-      changeLabel: "0.00 (—)",
+      changeLabel: "0.00 (Not available)",
       changeTone: "default"
     });
     expect(flatSessionStats?.stats.find((stat) => stat.id === "volume")?.value).toBe("950");
@@ -787,7 +1000,7 @@ describe("buildLiveQuotesMarketViewModel", () => {
       venueLabel: "NASDAQ"
     });
     expect(vm.venueLabel).toBe("NASDAQ");
-    expect(vm.lastUpdateLabel).toBe("15:00:00.000 UTC");
+    expect(vm.lastUpdateLabel).toBe("May 8, 2026, 15:00:00.000 UTC");
   });
 
   it("keeps recent-trade row selection and detail state in the view model", () => {
@@ -832,7 +1045,7 @@ describe("buildLiveQuotesMarketViewModel", () => {
       "Timestamp"
     ]);
     expect(vm.selectedTradeDetail?.fields.find((field) => field.label === "Timestamp")?.value)
-      .toBe("15:00:01.000 UTC");
+      .toBe("May 8, 2026, 15:00:01.000 UTC");
   });
 
   it("derives BBO, depth, quote metrics, and chart labels for the view", () => {
@@ -895,13 +1108,13 @@ describe("buildLiveQuotesMarketViewModel", () => {
       fields: expect.arrayContaining([
         { label: "Venue", value: "NASDAQ" },
         { label: "Sequence", value: "42" },
-        { label: "Timestamp", value: "15:00:00.000 UTC" }
+        { label: "Timestamp", value: "May 8, 2026, 15:00:00.000 UTC" }
       ])
     });
     expect(vm.tradeDisplayRows[0]).toMatchObject({
       aggressorLabel: "Sell",
       aggressorTone: "negative",
-      timeLabel: "15:00:00.000 UTC"
+      timeLabel: "May 8, 2026, 15:00:00.000 UTC"
     });
     expect(vm.priceChart).toMatchObject({
       title: "AAPL prints over 1s",
@@ -1081,17 +1294,17 @@ describe("buildLiveQuoteRefreshCommand", () => {
   it("hides refresh until a symbol is active and disables during refresh", () => {
     expect(buildLiveQuoteRefreshCommand(null, false)).toBeNull();
     expect(buildLiveQuoteRefreshCommand("AAPL", false)).toMatchObject({
-      label: "Refresh",
-      ariaLabel: "Refresh live data for AAPL",
+      label: "Fetch latest",
+      ariaLabel: "Fetch latest live data for AAPL",
       disabled: false,
       disabledReason: null,
       busy: false
     });
     expect(buildLiveQuoteRefreshCommand("AAPL", true)).toMatchObject({
-      label: "Refreshing",
-      ariaLabel: "Refreshing live data for AAPL",
+      label: "Fetching",
+      ariaLabel: "Fetching latest live data for AAPL",
       disabled: true,
-      disabledReason: "Live market data refresh is already running.",
+      disabledReason: "Live market data is already being fetched.",
       busy: true
     });
   });
@@ -1099,6 +1312,7 @@ describe("buildLiveQuoteRefreshCommand", () => {
 
 describe("LiveQuotesScreen quick trade", () => {
   beforeEach(() => {
+    vi.spyOn(executionApi, "previewExecutionOrder").mockResolvedValue(serverPreview());
     vi.spyOn(api, "getLiveQuote").mockResolvedValue(quoteFixture);
     vi.spyOn(api, "getLiveTrades").mockResolvedValue(tradesFixture);
     vi.spyOn(api, "getLiveOrderbook").mockResolvedValue(orderbookFixture);
@@ -1146,12 +1360,34 @@ describe("LiveQuotesScreen quick trade", () => {
   });
 
   it("shows freshness chips for the market panels and quote matrix after data loads", async () => {
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     await waitForAsyncEffects();
 
     expect(screen.getByLabelText(/Market panels updated/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Quote matrix updated/)).toBeInTheDocument();
+  });
+
+  it("opens the exact trade print from the chart even when it falls outside the tape table limit", async () => {
+    const user = userEvent.setup();
+    const trades = Array.from({ length: 30 }, (_, index) => ({
+      ...tradesWithPrintsFixture.trades[0],
+      timestamp: new Date(Date.UTC(2026, 4, 8, 15, 0, 30 - index)).toISOString(),
+      sequenceNumber: 30 - index,
+      price: 188 + index / 100
+    }));
+    vi.mocked(api.getLiveTrades).mockResolvedValue({ ...tradesFixture, trades, count: trades.length });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+
+    const chart = await screen.findByRole("group", { name: /Recent AAPL trade prices/ });
+    const oldest = within(chart).getByRole("button", { name: /^AAPL print 1\./ });
+    await user.hover(oldest);
+    const table = screen.getByRole("table", { name: "Recent trade prices chart data" });
+    expect(table).toHaveTextContent("188.29");
+    await user.click(screen.getByRole("link", { name: "Open trade print 1" }));
+    const detail = screen.getByRole("region", { name: "AAPL trade 1 detail" });
+    expect(detail).toHaveTextContent("188.29");
+    expect(detail).toHaveTextContent("15:00:01.000 UTC");
   });
 
   it("seeds a buy ticket at the ask price when ask is clicked and submits", async () => {
@@ -1162,7 +1398,7 @@ describe("LiveQuotesScreen quick trade", () => {
     });
 
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     await waitForAsyncEffects();
 
@@ -1180,7 +1416,12 @@ describe("LiveQuotesScreen quick trade", () => {
     await user.type(screen.getByLabelText("Order quantity in shares"), "100");
     const submitButton = screen.getByRole("button", { name: /Submit buy order for AAPL/i });
     expect(submitButton).toBeDisabled();
-    expect(submitButton).toHaveAttribute("title", "Review and acknowledge the ticket before submitting.");
+    await waitFor(() => expect(submitButton).toHaveAttribute("title", "Write the reason for this order. It is recorded with the order."));
+    const consequence = screen.getByTestId("quick-ticket-consequence");
+    expect(consequence).toHaveTextContent("Execution controls would accept this order.");
+    expect(within(consequence).getByText("18,807.00")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
+    await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
 
     await user.click(submitButton);
@@ -1191,7 +1432,8 @@ describe("LiveQuotesScreen quick trade", () => {
       side: "Buy",
       type: "Limit",
       quantity: 100,
-      limitPrice: 188.07
+      limitPrice: 188.07,
+      ...submittedWithReason
     });
 
     expect(await screen.findByText(/Order ORD-1 accepted/i)).toBeInTheDocument();
@@ -1209,12 +1451,14 @@ describe("LiveQuotesScreen quick trade", () => {
     });
 
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     await waitForAsyncEffects();
 
     await user.click(await screen.findByRole("button", { name: /Sell AAPL at bid/i }));
     await user.type(screen.getByLabelText("Order quantity in shares"), "10");
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
+    await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
     await user.click(screen.getByRole("button", { name: /Submit sell order for AAPL/i }));
 
@@ -1241,12 +1485,14 @@ describe("LiveQuotesScreen quick trade", () => {
     }));
 
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     await waitForAsyncEffects();
 
     await user.click(await screen.findByRole("button", { name: /Buy AAPL at ask/i }));
     await user.type(screen.getByLabelText("Order quantity in shares"), "10");
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
+    await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
     await user.click(screen.getByRole("button", { name: /Submit buy order for AAPL/i }));
 
@@ -1261,7 +1507,7 @@ describe("LiveQuotesScreen quick trade", () => {
     const submitSpy = vi.spyOn(api, "submitOrder");
 
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     await waitForAsyncEffects();
 
@@ -1305,23 +1551,54 @@ describe("LiveQuotesScreen quick trade", () => {
   });
 
   it("disables empty symbol lookup and describes the required input", () => {
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes"] });
+    vi.spyOn(api, "getSymbols").mockResolvedValue([]);
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes"] });
 
     const submitButton = screen.getByRole("button", { name: "View live quote" });
     expect(submitButton).toBeDisabled();
     expect(submitButton).toHaveAttribute("title", "Enter a symbol before loading live market data.");
     expect(screen.getByText("Enter a symbol to load live BBO, recent trades, and L2 depth.")).toBeInTheDocument();
+    // One explanation and one next step: no "No symbols" repeated across the strip, matrix and table.
     expect(screen.getByText("Start a quote list")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add starter symbols" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add starter symbols" })).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Import symbols from watchlist" })).toHaveAttribute("href", "/data/quotes?view=watchlist");
-    expect(screen.getByRole("button", { name: "Search symbol" })).toBeInTheDocument();
+    expect(screen.queryByText(/No symbols/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("treegrid", { name: "Live quote matrix" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Selected symbol detail" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open replay workflow" })).not.toBeInTheDocument();
     expect(api.getLiveQuote).not.toHaveBeenCalled();
   });
 
+  it("starts an empty quote list from the watchlist, skipping archived symbols", async () => {
+    const getSymbols = vi.spyOn(api, "getSymbols").mockResolvedValue([
+      { symbol: "MSFT", status: "Active" }, { symbol: "OLD", status: "Archived" }, { symbol: "NVDA", status: "Monitored" }
+    ] as never);
+    vi.spyOn(api, "getLiveQuote").mockResolvedValue(quoteFixture);
+    vi.spyOn(api, "getLiveTrades").mockResolvedValue(tradesFixture);
+    vi.spyOn(api, "getLiveOrderbook").mockResolvedValue(orderbookFixture);
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes"] });
+    expect(await screen.findByDisplayValue("MSFT, NVDA")).toBeInTheDocument();
+    await waitForAsyncEffects();
+    expect(screen.getByDisplayValue("MSFT, NVDA")).toBeInTheDocument();
+    // Read once per screen (StrictMode re-issues an aborted first read).
+    expect(getSymbols).toHaveBeenCalled();
+    expect(screen.queryByText("Start a quote list")).not.toBeInTheDocument();
+  });
+
+  it("does not claim a connection is healthy when no symbols are subscribed", () => {
+    vi.spyOn(api, "getSymbols").mockResolvedValue([]);
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes"] });
+    const strip = screen.getByLabelText("Market status strip");
+    expect(strip).toHaveTextContent("Connection: Connected · no symbols subscribed");
+    expect(strip).not.toHaveTextContent("Coverage");
+    expect(strip).toHaveTextContent("Market panels:");
+    expect(strip).toHaveTextContent("Quote matrix:");
+    expect(screen.getByRole("heading", { name: /Live quotes/ })).toBeInTheDocument();
+  });
+
   it("has no basic accessibility violations in the no-symbol state", async () => {
-    const { container } = renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes"] });
+    vi.spyOn(api, "getSymbols").mockResolvedValue([]);
+    const { container } = renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes"] });
 
     const results = await axe(container);
     expect(results.violations).toHaveLength(0);
@@ -1336,7 +1613,7 @@ describe("LiveQuotesScreen quick trade", () => {
     vi.spyOn(api, "getLiveTrades").mockReturnValue(trades.promise);
     vi.spyOn(api, "getLiveOrderbook").mockReturnValue(orderbook.promise);
 
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     await waitFor(() => expect(api.getLiveQuote).toHaveBeenCalledWith("AAPL", expect.objectContaining({ signal: expect.any(Object) })));
 
@@ -1353,7 +1630,7 @@ describe("LiveQuotesScreen quick trade", () => {
   });
 
   it("renders the session-stat banner from VM-owned labels and ARIA copy", async () => {
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     const sessionRegion = await screen.findByRole("region", { name: "AAPL session statistics" });
 
@@ -1379,12 +1656,13 @@ describe("LiveQuotesScreen quick trade", () => {
       .mockRejectedValueOnce(new Error("depth feed offline"));
 
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     expect(await screen.findByRole("button", { name: /Buy AAPL at ask 188\.07/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Sell AAPL at 188\.05/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Refresh live data for AAPL" }));
+    expect(screen.queryByRole("button", { name: /^Refresh/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Fetch latest live data for AAPL" }));
 
     expect(await screen.findByText("quote feed offline")).toBeInTheDocument();
     expect(screen.getByText("trade tape offline")).toBeInTheDocument();
@@ -1398,7 +1676,7 @@ describe("LiveQuotesScreen quick trade", () => {
     vi.spyOn(api, "getLiveTrades").mockResolvedValue(tradesWithTwoPrintsFixture);
 
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     const firstTrade = await screen.findByRole("row", { name: /Inspect AAPL trade 11 at 188\.08/i });
     const secondTrade = await screen.findByRole("row", { name: /Inspect AAPL trade 10 at 188\.06/i });
@@ -1406,7 +1684,7 @@ describe("LiveQuotesScreen quick trade", () => {
     expect(firstTrade).toHaveAttribute("aria-controls", "live-quotes-trade-detail");
     expect(firstTrade).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "AAPL trade 11 detail" })).toBeInTheDocument();
-    expect(screen.getByText("AAPL print 11")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "AAPL trade 11 detail" })).getByText("AAPL print 11")).toBeInTheDocument();
 
     await user.click(secondTrade);
 
@@ -1418,7 +1696,7 @@ describe("LiveQuotesScreen quick trade", () => {
 
   it("links order book levels to a persistent selected-depth detail panel", async () => {
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     const bidLevel = await screen.findByRole("button", {
       name: "Inspect AAPL bid level 1 at 188.05; Sell AAPL at 188.05"
@@ -1426,6 +1704,19 @@ describe("LiveQuotesScreen quick trade", () => {
     const askLevel = await screen.findByRole("button", {
       name: "Inspect AAPL ask level 1 at 188.07; Buy AAPL at 188.07"
     });
+
+    // The depth chart carries its own name and description: a single image (no wrapping
+    // role="img" around it), described by what it plots and where the levels are listed.
+    const depthCharts = screen.getAllByRole("img", { name: /depth profile/ });
+    expect(depthCharts).toHaveLength(1);
+    expect(depthCharts[0]).toHaveAccessibleName("Order-book depth profile for AAPL");
+    const depthGroup = screen.getByRole("group", { name: "Order-book depth profile for AAPL" });
+    expect(depthGroup).toContainElement(depthCharts[0]);
+    expect(depthCharts[0]).not.toContainElement(within(depthGroup).getByRole("button", { name: /mid-price marker/ }));
+    expect(depthCharts[0].parentElement?.closest('[role="img"]')).toBeNull();
+    expect(depthCharts[0]).toHaveAccessibleDescription(
+      "Cumulative bid and ask size. The quantity coverage table identifies fully and partly used displayed levels."
+    );
 
     expect(bidLevel).toHaveAttribute("aria-controls", "live-quotes-depth-level-detail");
     expect(bidLevel).toHaveAttribute("aria-expanded", "true");
@@ -1468,7 +1759,7 @@ describe("LiveQuotesScreen quick trade", () => {
     });
 
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     await waitFor(() => expect(api.getLiveQuote).toHaveBeenCalledWith("AAPL", expect.objectContaining({ signal: expect.any(Object) })));
     expect(quoteSignals[0]?.aborted).toBe(false);
@@ -1511,7 +1802,7 @@ describe("LiveQuotesScreen quick trade", () => {
     });
 
     const user = userEvent.setup();
-    renderWithRouter(<LiveQuotesScreen />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
+    renderWithRouter(<LiveQuotesScreen fundAccountId={FUND_ACCOUNT_ID} />, { initialEntries: ["/data/quotes?symbol=AAPL"] });
 
     await waitForAsyncEffects();
 
@@ -1523,6 +1814,8 @@ describe("LiveQuotesScreen quick trade", () => {
     expect(priceInput.disabled).toBe(true);
 
     await user.type(screen.getByLabelText("Order quantity in shares"), "5");
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
+    await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
 
     await user.click(screen.getByRole("button", { name: /Submit buy order for AAPL/i }));
@@ -1533,7 +1826,8 @@ describe("LiveQuotesScreen quick trade", () => {
       side: "Buy",
       type: "Market",
       quantity: 5,
-      limitPrice: null
+      limitPrice: null,
+      ...submittedWithReason
     });
   });
 });

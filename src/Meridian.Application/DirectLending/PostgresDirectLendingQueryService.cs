@@ -22,6 +22,16 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
         _rebuilder = rebuilder;
     }
 
+    // Statement previews and pre-claim checks must never repair a projection or write a snapshot.
+    internal Task<IReadOnlyList<Guid>> StatementLoanIdsAsync(CancellationToken ct) =>
+        _operationsStore.GetLoanIdsAsync(ct);
+
+    internal async Task<LoanAggregateSnapshotDto?> ReadStatementLoanAsync(Guid loanId, CancellationToken ct)
+    {
+        var stored = await _stateStore.LoadAsync(loanId, ct).ConfigureAwait(false);
+        return stored == null ? null : new(stored.LoanId, stored.AggregateVersion, stored.Contract, stored.Servicing);
+    }
+
     public async Task<LoanContractDetailDto?> GetLoanAsync(Guid loanId, CancellationToken ct = default)
     {
         var projected = await _stateStore.LoadContractProjectionAsync(loanId, ct).ConfigureAwait(false);
@@ -246,7 +256,9 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
                 contract.CurrentTerms.OriginationDate,
                 contract.CurrentTerms.MaturityDate,
                 servicing.LastAccrualDate,
-                servicing.LastPaymentDate));
+                servicing.LastPaymentDate,
+                servicing.Balances.PrepaidInterest,
+                servicing.Balances.UnappliedCash));
         }
 
         return LoanPortfolioSummaryBuilder.Build(summaries, collateral);

@@ -52,18 +52,31 @@ public sealed class ProviderBindingService
             var bindingId = string.IsNullOrWhiteSpace(request.BindingId)
                 ? Guid.NewGuid().ToString("N")
                 : request.BindingId;
+            var capability = ProviderRoutingMapper.ParseRequiredEnum<ProviderCapabilityKind>(request.Capability);
+            ProviderSafetyMode? safetyOverride = string.IsNullOrWhiteSpace(request.SafetyModeOverride)
+                ? null
+                : ProviderRoutingMapper.ParseRequiredEnum<ProviderSafetyMode>(request.SafetyModeOverride);
+            if (safetyOverride is ProviderSafetyMode requestedOverride)
+            {
+                var policyMode = ResolvePolicyMode(section, capability);
+                if (!ProviderSafetyModes.IsOverrideAllowed(capability, policyMode, requestedOverride))
+                {
+                    throw new ArgumentException(
+                        $"Safety override '{requestedOverride}' would relax policy mode '{policyMode}' for account capability '{capability}'. " +
+                        "Bindings may only tighten account-capability safety policies.",
+                        nameof(request));
+                }
+            }
 
             var next = new ProviderBindingConfig(
                 BindingId: bindingId,
-                Capability: ProviderRoutingMapper.ParseEnum(request.Capability, ProviderCapabilityKind.RealtimeMarketData),
+                Capability: capability,
                 ConnectionId: request.ConnectionId,
                 Target: ProviderRoutingMapper.ToBindingTarget(request.Target),
                 Priority: request.Priority,
                 Enabled: request.Enabled,
                 FailoverConnectionIds: request.FailoverConnectionIds,
-                SafetyModeOverride: string.IsNullOrWhiteSpace(request.SafetyModeOverride)
-                    ? null
-                    : ProviderRoutingMapper.ParseEnum(request.SafetyModeOverride, ProviderSafetyMode.HealthAwareFailover),
+                SafetyModeOverride: safetyOverride,
                 Notes: request.Notes);
 
             var existingIndex = bindings.FindIndex(b => string.Equals(b.BindingId, bindingId, StringComparison.OrdinalIgnoreCase));
@@ -109,5 +122,14 @@ public sealed class ProviderBindingService
             .Select(ProviderRoutingMapper.ToDto)
             .ToArray();
         return Task.FromResult<IReadOnlyList<ProviderPolicyDto>>(policies);
+    }
+
+    private static ProviderSafetyMode ResolvePolicyMode(ProviderConnectionsConfig section, ProviderCapabilityKind capability)
+    {
+        // Compare against the strictest configured policy for the capability, falling back to the default.
+        var configured = (section.Policies ?? []).Where(policy => policy.Capability == capability).ToArray();
+        return configured.Length > 0
+            ? configured.Select(static policy => policy.SafetyMode).MaxBy(ProviderSafetyModes.Strictness)
+            : ProviderSafetyPolicy.DefaultFor(capability).Mode;
     }
 }

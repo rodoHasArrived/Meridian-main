@@ -32,6 +32,8 @@ public static partial class WorkstationEndpoints
     /// </summary>
     internal static void MapSecurityMasterWorkbenchEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
+        MapSecurityMasterImpactEndpoints(app, jsonOptions);
+        MapPublishedSecurityImpacts(app, jsonOptions);
         var group = app.MapGroup(SecurityMasterApiRoutePrefix)
             .WithTags("SecurityMasterWorkbench")
             .RequireWorkstationTenantScope();
@@ -102,6 +104,191 @@ public static partial class WorkstationEndpoints
                 () => service.UpdateSecurityFieldAsync(bound, context.RequestAborted), jsonOptions).ConfigureAwait(false);
         })
         .WithName("SecurityMasterWorkbenchField").RequirePermission(UserPermission.ModifySecurityMaster)
+        .Produces<SecurityMasterEditResultDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status422UnprocessableEntity);
+
+        // Governed historical identifier window proposal (review F1). Imports cannot backdate an
+        // identifier, so a window before the ingest date is staged here as a Draft revision with its
+        // evidence and justification, then follows the submit → approve → publish routes below.
+        group.MapPost(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchHistoricalIdentifierWindow), async (
+            Guid securityId,
+            ProposeHistoricalIdentifierWindowRequest? request,
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchCommandService? service,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry) =>
+        {
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            if (service is null)
+            {
+                return WorkbenchServiceUnavailable();
+            }
+
+            if (request is null)
+            {
+                return WorkbenchMissingPayload("A ProposeHistoricalIdentifierWindowRequest body is required.");
+            }
+
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            {
+                return Results.Unauthorized();
+            }
+
+            // The proposal persists its fund profile on the draft revision, which later scopes publish
+            // impact, so it gets the same tenant guard and ownership reservation as the field-edit route.
+            var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (fundGuard is not null && !string.IsNullOrWhiteSpace(request.FundProfileId))
+            {
+                var fundDecision = await fundGuard
+                    .EvaluateAsync(tenantContext, request.FundProfileId, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (!fundDecision.IsAllowed)
+                {
+                    return EndpointHelpers.Forbidden();
+                }
+            }
+
+            if (!await ReserveFundOwnershipAsync(
+                    fundRegistry, tenantContext, request.FundProfileId, context).ConfigureAwait(false))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            // The proposer is server-derived from the session; it is recorded on the window and
+            // excluded from reviewing or approving it.
+            var bound = request with { SecurityId = securityId, Actor = actor };
+            return await ExecuteWorkbenchAsync(
+                () => service.ProposeHistoricalIdentifierWindowAsync(bound, context.RequestAborted), jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("SecurityMasterWorkbenchHistoricalIdentifierWindow").RequirePermission(UserPermission.ModifySecurityMaster)
+        .Produces<SecurityMasterEditResultDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status422UnprocessableEntity);
+
+        // Governed identifier change (review Priority 2): a ticker rename or CUSIP change is staged
+        // here as a Draft revision citing evidence or the announcing corporate action, then follows the
+        // submit → approve → publish routes below; publish rotates the identifier and keeps the SecurityId.
+        group.MapPost(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchIdentifierChange), async (
+            Guid securityId,
+            ProposeSecurityIdentifierChangeRequest? request,
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchCommandService? service,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry) =>
+        {
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            if (service is null)
+            {
+                return WorkbenchServiceUnavailable();
+            }
+
+            if (request is null)
+            {
+                return WorkbenchMissingPayload("A ProposeSecurityIdentifierChangeRequest body is required.");
+            }
+
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            {
+                return Results.Unauthorized();
+            }
+
+            // The proposal persists its fund profile on the draft revision, which later scopes publish
+            // impact, so it gets the same tenant guard and ownership reservation as the field-edit route.
+            var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (fundGuard is not null && !string.IsNullOrWhiteSpace(request.FundProfileId))
+            {
+                var fundDecision = await fundGuard
+                    .EvaluateAsync(tenantContext, request.FundProfileId, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (!fundDecision.IsAllowed)
+                {
+                    return EndpointHelpers.Forbidden();
+                }
+            }
+
+            if (!await ReserveFundOwnershipAsync(
+                    fundRegistry, tenantContext, request.FundProfileId, context).ConfigureAwait(false))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            // The proposer is server-derived from the session; it is recorded on the proposal and
+            // excluded from reviewing or approving it.
+            var bound = request with { SecurityId = securityId, Actor = actor };
+            return await ExecuteWorkbenchAsync(
+                () => service.ProposeIdentifierChangeAsync(bound, context.RequestAborted), jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("SecurityMasterWorkbenchIdentifierChange").RequirePermission(UserPermission.ModifySecurityMaster)
+        .Produces<SecurityMasterEditResultDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status422UnprocessableEntity);
+
+        // Security Master review Priority 3: a new security is staged here as a governed creation draft,
+        // validated as the create would be, then follows the submit → approve → publish routes; publish
+        // creates it. Under the Institutional profile this is the only operator create path.
+        group.MapPost(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchCreate), async (
+            ProposeSecurityCreationRequest? request,
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchCommandService? service,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry) =>
+        {
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            if (service is null)
+            {
+                return WorkbenchServiceUnavailable();
+            }
+
+            if (request?.Security is null)
+            {
+                return WorkbenchMissingPayload("A ProposeSecurityCreationRequest body with a Security is required.");
+            }
+
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            {
+                return Results.Unauthorized();
+            }
+
+            var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (fundGuard is not null && !string.IsNullOrWhiteSpace(request.FundProfileId))
+            {
+                var fundDecision = await fundGuard
+                    .EvaluateAsync(tenantContext, request.FundProfileId, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (!fundDecision.IsAllowed)
+                {
+                    return EndpointHelpers.Forbidden();
+                }
+            }
+
+            if (!await ReserveFundOwnershipAsync(
+                    fundRegistry, tenantContext, request.FundProfileId, context).ConfigureAwait(false))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            // The proposer is server-derived from the session and recorded on the draft.
+            var bound = request with { Actor = actor };
+            return await ExecuteWorkbenchAsync(
+                () => service.ProposeSecurityCreationAsync(bound, context.RequestAborted), jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("SecurityMasterWorkbenchCreate").RequirePermission(UserPermission.ModifySecurityMaster)
         .Produces<SecurityMasterEditResultDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status403Forbidden)
         .Produces(StatusCodes.Status409Conflict)
@@ -228,6 +415,81 @@ public static partial class WorkstationEndpoints
         .Produces(StatusCodes.Status403Forbidden)
         .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status422UnprocessableEntity);
+
+        // Review inbox (review P5/D1): revisions awaiting action across every security, oldest first,
+        // so a reviewer who is not the drafter can find and act on a colleague's submitted draft. With
+        // securityId the list narrows to that security (the passport editor uses it to show which open
+        // conflicts already wait on a "Use B" draft).
+        group.MapGet(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchPendingRevisions), async (
+            string? state,
+            int? limit,
+            Guid? securityId,
+            HttpContext context,
+            [FromServices] ISecurityMasterRevisionStore? revisions) =>
+        {
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ViewSecurityMaster)
+                && !EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            if (revisions is null)
+            {
+                return WorkbenchServiceUnavailable();
+            }
+
+            var states = new List<SecurityMasterRevisionStateDto>();
+            foreach (var token in (string.IsNullOrWhiteSpace(state) ? "Submitted,Approved" : state)
+                         .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!Enum.TryParse<SecurityMasterRevisionStateDto>(token, ignoreCase: true, out var parsed))
+                {
+                    return Results.BadRequest(new { error = $"Unknown revision state '{token}'." });
+                }
+
+                states.Add(parsed);
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var take = Math.Clamp(limit ?? 200, 1, 1000);
+            IReadOnlyList<SecurityMasterRevisionRecord> rows = securityId is { } scopedSecurityId && scopedSecurityId != Guid.Empty
+                ? (await revisions.ListBySecurityAsync(scopedSecurityId, context.RequestAborted).ConfigureAwait(false))
+                    .Where(row => states.Contains(row.State))
+                    .OrderBy(static row => row.UpdatedAt)
+                    .Take(take)
+                    .ToArray()
+                : await revisions.ListByStatesAsync(states, take, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(
+                rows.Select(row => ToPendingRevisionDto(row, now))
+                    .ToArray(),
+                jsonOptions);
+        })
+        .WithName("SecurityMasterWorkbenchPendingRevisions").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<IReadOnlyList<SecurityMasterPendingRevisionDto>>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden);
+
+        static SecurityMasterPendingRevisionDto ToPendingRevisionDto(SecurityMasterRevisionRecord row, DateTimeOffset now)
+        {
+            var isCandidateDraft = SecurityMasterWorkbenchCommandService.TryReadConflictCandidate(
+                row.FieldJustification, out var conflictId, out var candidateSource);
+            return new SecurityMasterPendingRevisionDto(
+                row.RevisionId,
+                row.SecurityId,
+                row.State,
+                row.Actor,
+                row.CreatedAt,
+                row.UpdatedAt,
+                row.FieldPath,
+                row.FieldValueRecorded ? row.FieldValue : null,
+                row.FieldJustification,
+                row.FundProfileId,
+                row.BaseVersion,
+                Math.Round((now - row.UpdatedAt).TotalHours, 1))
+            {
+                ConflictId = isCandidateDraft ? conflictId : null,
+                ConflictCandidateSource = isCandidateDraft ? candidateSource : null
+            };
+        }
 
         group.MapPost(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchDiscard), async (
             Guid securityId,
@@ -363,6 +625,10 @@ public static partial class WorkstationEndpoints
             var result = await action().ConfigureAwait(false);
             return Results.Json(result, jsonOptions, statusCode: StatusCodes.Status200OK);
         }
+        catch (SecurityMasterImpactPreviewException ex)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: ex.Code, detail: ex.Message);
+        }
         catch (SecurityMasterConcurrencyException ex)
         {
             // Stale expected version: the passport advanced since load. Surface the current version so
@@ -380,6 +646,30 @@ public static partial class WorkstationEndpoints
                 new { error = "publish-side-effect-failed", message = ex.Message },
                 jsonOptions,
                 statusCode: StatusCodes.Status500InternalServerError);
+        }
+        catch (StaleFieldProposalException ex)
+        {
+            // The approved proposal was drafted against a value that has since changed. The revision
+            // stays Approved but cannot publish; the operator discards it and stages the edit again.
+            return Results.Json(
+                new { error = "stale-field-proposal", message = ex.Message, baseVersion = ex.BaseVersion, currentVersion = ex.CurrentVersion },
+                jsonOptions,
+                statusCode: StatusCodes.Status409Conflict);
+        }
+        catch (FieldAlreadyStagedException ex)
+        {
+            return Results.Json(
+                new
+                {
+                    error = "field-already-staged",
+                    message = ex.Message,
+                    fieldPath = ex.FieldPath,
+                    revisionId = ex.RevisionId,
+                    stagedBy = ex.StagedBy,
+                    state = ex.State.ToString()
+                },
+                jsonOptions,
+                statusCode: StatusCodes.Status409Conflict);
         }
         catch (SecurityMasterRevisionStateException ex)
         {
@@ -401,7 +691,8 @@ public static partial class WorkstationEndpoints
                 jsonOptions,
                 statusCode: StatusCodes.Status422UnprocessableEntity);
         }
-        catch (InvalidOperationException ex)
+        // A terms capability floor refusal is the shared handler's 503, never this route's 409 (ADR-025).
+        catch (InvalidOperationException ex) when (ex is not SecurityMasterTermsCapabilityRefusedException)
         {
             // A domain-state precondition failed (security not found for edit, missing trust snapshot, or
             // an approval gate that blocked the transition).

@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Pre-push whitespace check for C#/VB sources in the commits being pushed.
+#
+# CI runs `dotnet format whitespace Meridian.sln --verify-no-changes`; a whitespace
+# miss costs a full quality-gate round trip. This hook checks only the C#/VB files
+# changed by the pushed commits, read from the pushed commit (not the working tree),
+# in folder mode so it needs no restore. It never formats, stages, or commits files.
+#
+# It also enforces generated-file freshness (agent-effectiveness-001). Regeneration
+# is too slow to run here, so `buildctl.py regen` records the working tree it left
+# behind in artifacts/maintained-generation/stamp.json. When a pushed commit touches
+# generator inputs, its tree must equal that stamp: regenerate on exactly what you push.
+# Humans may set MERIDIAN_SKIP_REGEN_CHECK=1 to skip that part; agents must not.
+
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+zero_sha="0000000000000000000000000000000000000000"
+empty_tree="$(git hash-object -t tree /dev/null)"
+
+snapshot="$(mktemp -d "${TMPDIR:-/tmp}/meridian-pre-push.XXXXXX")"
+trap 'rm -rf -- "$snapshot"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+status=0
+checked_any=0
+regen_refs=()
+
+cat > "$snapshot/refs"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -n "${local_sha:-}" ]] || continue
+  # Branch deletions push no content.
+  [[ "$local_sha" != "$zero_sha" ]] || continue
+
+  # Base: the remote tip when Git knows it; otherwise the parent of the oldest
+  # commit not yet on any remote-tracking ref (or the empty tree for a root commit).
+  base=""
+  if [[ "$remote_sha" != "$zero_sha" ]] && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+    base="$remote_sha"
+  else
+    git rev-list --reverse "$local_sha" --not --remotes > "$snapshot/new-commits"
+    oldest=""
+    IFS= read -r oldest < "$snapshot/new-commits" || true
+    if [[ -z "$oldest" ]]; then
+      continue
+    fi
+    if git cat-file -e "${oldest}^" 2>/dev/null; then
+      base="${oldest}^"
+    else
+      base="$empty_tree"
+    fi
+  fi
+
+  if ! git diff --quiet "$base" "$local_sha" -- src docs tests build .github; then
+    regen_refs+=("$local_ref $local_sha")
+  fi
+
+  git diff --name-only --diff-filter=ACMR -z "$base" "$local_sha" -- '*.cs' '*.vb' > "$snapshot/sources"
+  sources=()
+  include_paths=()
+  while IFS= read -r -d '' path; do
+    sources+=("$path")
+    include_paths+=("./$path")
+  done < "$snapshot/sources"
+
+  if [[ ${#sources[@]} -eq 0 ]]; then
+    continue
+  fi
+
+  if ! command -v dotnet >/dev/null 2>&1; then
+    echo "pre-push: dotnet CLI is required to check C#/VB formatting in ${local_ref}." >&2
+    exit 1
+  fi
+
+  # Formatting configuration from the pushed commit, so the check matches CI.
+  git ls-tree -r -z --name-only "$local_sha" > "$snapshot/all-paths"
+  configs=()
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      global.json|.editorconfig|*/.editorconfig|.globalconfig|*/.globalconfig) configs+=("$path") ;;
+    esac
+  done < "$snapshot/all-paths"
+
+  tree="$snapshot/tree"
+  rm -rf -- "$tree"
+  mkdir "$tree"
+  for path in "${sources[@]}" "${configs[@]}"; do
+    destination="$tree/$path"
+    mkdir -p -- "${destination%/*}"
+    git cat-file blob "${local_sha}:./$path" > "$destination"
+  done
+
+  checked_any=1
+  echo "pre-push: checking whitespace in ${#sources[@]} C#/VB file(s) pushed to ${remote_ref}."
+  if ! (
+    cd "$tree"
+    dotnet format whitespace . --folder --verify-no-changes --verbosity minimal --include "${include_paths[@]}"
+  ); then
+    echo "pre-push: whitespace check failed for ${local_ref}. From the repository root, run:" >&2
+    printf '  dotnet format whitespace --folder --include ' >&2
+    printf '%q ' "${include_paths[@]}" >&2
+    printf '\nThen commit the fix and push again. Do not bypass this hook with --no-verify.\n' >&2
+    status=1
+  fi
+done < "$snapshot/refs"
+
+if [[ $checked_any -eq 0 && $status -eq 0 ]]; then
+  echo "pre-push: no pushed C#/VB changes; skipping .NET formatting."
+fi
+
+# Fast ratchets (agent-effectiveness-003): run seconds-scale baseline checks so a ratchet miss
+# never costs a CI round trip. They read the working tree, so push from a clean checkout.
+ratchets=()
+for ratchet in check-file-size.py check-inline-sha256.py check-test-skip-register.py \
+               check-dashboard-type-barrel.py check-duplicate-helpers.py; do
+  [[ -f "build/scripts/ci/$ratchet" ]] && ratchets+=("$ratchet")
+done
+if [[ ${#regen_refs[@]} -gt 0 && ${#ratchets[@]} -gt 0 ]]; then
+  python_cmd="$(command -v python3 || command -v python || true)"
+  if [[ -z "$python_cmd" ]]; then
+    echo "pre-push: python is required for the fast ratchet checks." >&2
+    exit 1
+  fi
+  if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    echo "pre-push: warning: uncommitted changes; ratchets check the working tree, not the pushed commit." >&2
+  fi
+  for ratchet in "${ratchets[@]}"; do
+    if ! "$python_cmd" "build/scripts/ci/$ratchet" > "$snapshot/ratchet.log" 2>&1; then
+      cat "$snapshot/ratchet.log" >&2
+      echo "pre-push: ratchet $ratchet failed. See docs/ai/ai-known-errors.md, fix, commit, and push again." >&2
+      status=1
+    fi
+  done
+fi
+
+if [[ ${#regen_refs[@]} -gt 0 ]]; then
+  if [[ "${MERIDIAN_SKIP_REGEN_CHECK:-}" == "1" ]]; then
+    echo "pre-push: MERIDIAN_SKIP_REGEN_CHECK=1; skipping the generated-file freshness check."
+  else
+    stamp_file="artifacts/maintained-generation/stamp.json"
+    stamped_tree=""
+    if [[ -f "$stamp_file" ]]; then
+      stamped_tree="$(sed -n '/"tree"/{s/.*"tree": *"\([0-9a-f]*\)".*/\1/p;q;}' "$stamp_file")"
+    fi
+    for entry in "${regen_refs[@]}"; do
+      ref="${entry% *}"
+      sha="${entry##* }"
+      pushed_tree="$(git rev-parse "${sha}^{tree}")"
+      if [[ -n "$stamped_tree" && "$pushed_tree" == "$stamped_tree" ]]; then
+        echo "pre-push: generated files were regenerated on the pushed tree of ${ref}."
+        continue
+      fi
+      if [[ -z "$stamped_tree" ]]; then
+        echo "pre-push: no regeneration stamp found (${stamp_file})." >&2
+      else
+        echo "pre-push: ${ref} does not match the tree from the last regeneration." >&2
+      fi
+      echo "pre-push: run \`python build/python/cli/buildctl.py regen --fix\`, commit the result, and push again." >&2
+      echo "pre-push: CI fails stale reviewed generated files in verify-docs. Agents must not set MERIDIAN_SKIP_REGEN_CHECK." >&2
+      status=1
+    done
+  fi
+fi
+
+exit "$status"

@@ -10,22 +10,16 @@
 
   <ItemGroup>
     <!-- DI -->
-    <PackageReference Include="Microsoft.Extensions.Http.Polly" />
 
     <!-- Logging -->
     <PackageReference Include="Serilog" />
-    <PackageReference Include="Serilog.Sinks.Console" />
-    <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="Serilog.Extensions.Logging" />
-    <PackageReference Include="Serilog.Settings.Configuration" />
 
     <!-- Monitoring and Metrics -->
     <PackageReference Include="prometheus-net" />
-    <PackageReference Include="prometheus-net.AspNetCore" />
 
     <!-- Resilience -->
     <PackageReference Include="Polly" />
-    <PackageReference Include="Polly.Extensions" />
 
     <!-- ASP.NET Core (for web dashboard) -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -37,6 +31,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj" />
     <ProjectReference Include="..\Meridian.Infrastructure\Meridian.Infrastructure.csproj" />
     <ProjectReference Include="..\Meridian.Storage\Meridian.Storage.csproj" />
     <ProjectReference Include="..\Meridian.Core\Meridian.Core.csproj" />

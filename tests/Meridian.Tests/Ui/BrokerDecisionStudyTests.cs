@@ -21,8 +21,16 @@ public sealed class BrokerDecisionStudyTests
 
     private static OrderState Fill(string run, decimal shares) => new()
     {
-        OrderId = run, RunId = run, FundAccountId = Account, BrokerAccountId = "A", Symbol = "ABC",
-        Quantity = shares, FilledQuantity = shares, Side = OrderSide.Sell, Type = OrderType.Market, Status = OrderStatus.Filled
+        OrderId = run,
+        RunId = run,
+        FundAccountId = Account,
+        BrokerAccountId = "A",
+        Symbol = "ABC",
+        Quantity = shares,
+        FilledQuantity = shares,
+        Side = OrderSide.Sell,
+        Type = OrderType.Market,
+        Status = OrderStatus.Filled
     };
 
     [Fact]

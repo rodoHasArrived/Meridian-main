@@ -1,6 +1,6 @@
 using FluentAssertions;
 using Meridian.Ui.Services.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Ui.Tests.Services;
 
@@ -203,22 +203,25 @@ public sealed class FixtureDataServiceTests
     [Fact]
     public async Task SimulateNetworkDelayAsync_UsesConfiguredClockWithinSimulationDelayRange()
     {
-        var timeProvider = new Mock<TimeProvider>();
+        var timeProvider = Substitute.For<TimeProvider>();
         TimerCallback? fireTimer = null;
         object? timerState = null;
         TimeSpan? scheduledDelay = null;
         TimeSpan? scheduledPeriod = null;
-        timeProvider.Setup(clock => clock.CreateTimer(
-                It.IsAny<TimerCallback>(), It.IsAny<object?>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()))
-            .Callback<TimerCallback, object?, TimeSpan, TimeSpan>((callback, state, dueTime, period) =>
+        timeProvider.CreateTimer(
+                Arg.Any<TimerCallback>(), Arg.Any<object?>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>())
+            .Returns(Substitute.For<ITimer>()).AndDoes(callInfo =>
             {
+                var callback = callInfo.ArgAt<TimerCallback>(0);
+                var state = callInfo.ArgAt<object?>(1);
+                var dueTime = callInfo.ArgAt<TimeSpan>(2);
+                var period = callInfo.ArgAt<TimeSpan>(3);
                 fireTimer = callback;
                 timerState = state;
                 scheduledDelay = dueTime;
                 scheduledPeriod = period;
-            })
-            .Returns(Mock.Of<ITimer>());
-        var service = new FixtureDataService(timeProvider.Object);
+            });
+        var service = new FixtureDataService(timeProvider);
 
         var delay = service.SimulateNetworkDelayAsync();
 
@@ -238,11 +241,11 @@ public sealed class FixtureDataServiceTests
     [InlineData(true)]
     public async Task SimulateNetworkDelayAsync_HonorsCancellation(bool cancelBeforeStarting)
     {
-        var timeProvider = new Mock<TimeProvider>();
-        timeProvider.Setup(clock => clock.CreateTimer(
-                It.IsAny<TimerCallback>(), It.IsAny<object?>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()))
-            .Returns(Mock.Of<ITimer>());
-        var service = new FixtureDataService(timeProvider.Object);
+        var timeProvider = Substitute.For<TimeProvider>();
+        timeProvider.CreateTimer(
+                Arg.Any<TimerCallback>(), Arg.Any<object?>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>())
+            .Returns(Substitute.For<ITimer>());
+        var service = new FixtureDataService(timeProvider);
         using var cancellation = new CancellationTokenSource();
         if (cancelBeforeStarting)
         {
@@ -263,9 +266,8 @@ public sealed class FixtureDataServiceTests
             .Which.CancellationToken.Should().Be(cancellation.Token);
         if (cancelBeforeStarting)
         {
-            timeProvider.Verify(clock => clock.CreateTimer(
-                    It.IsAny<TimerCallback>(), It.IsAny<object?>(), It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>()),
-                Times.Never);
+            timeProvider.DidNotReceive().CreateTimer(
+                    Arg.Any<TimerCallback>(), Arg.Any<object?>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>());
         }
     }
 

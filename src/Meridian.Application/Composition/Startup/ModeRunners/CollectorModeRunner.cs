@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Meridian.Application.Backfill;
 using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
@@ -8,10 +9,13 @@ using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
 using Meridian.Platform.Results;
 using Meridian.Application.Services;
+using Meridian.Application.Subscriptions.Services;
+using Meridian.Application.UI;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.DataIntegration.Monitoring;
+using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure;
@@ -51,6 +55,8 @@ public sealed class CollectorModeRunner
             () => ctx.ConfigurationService.LoadAndPrepareConfig(ctx.ConfigPath));
 
         ConfigWatcher? watcher = null;
+        AutoResubscribePolicy? depthResubscribePolicy = null;
+        Action<DepthIntegrityEvent>? depthIntegrityHandler = null;
 
         await using var hostStartup = await HostStartupFactory
             .CreateAsync(ctx.Deployment, ctx.ConfigPath, ct)
@@ -86,6 +92,9 @@ public sealed class CollectorModeRunner
             return 0;
         }
 
+        // Read provider credentials asynchronously before the registry is first resolved, so
+        // its construction does not wait on credential storage.
+        await hostStartup.InitializeProvidersAsync(ct).ConfigureAwait(false);
         var providerRegistry = hostStartup.GetRequiredService<ProviderRegistry>();
         var failoverCfg = ctx.Config.DataSources;
         var failoverRules = failoverCfg?.FailoverRules ?? Array.Empty<FailoverRuleConfig>();
@@ -93,7 +102,11 @@ public sealed class CollectorModeRunner
 
         ConnectionHealthMonitor? healthMonitor = null;
         StreamingFailoverService? failoverService = null;
+        ProviderConfigReconciler? providerReconciler = null;
+        FailoverAwareMarketDataClient? failoverClient = null;
         IMarketDataClient dataClient;
+        var providerMap = new Dictionary<string, IMarketDataClient>(StringComparer.OrdinalIgnoreCase);
+        var startupFailures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var gapSources = new List<IReconnectionGapSource>();
 
         if (useFailover)
@@ -101,8 +114,6 @@ public sealed class CollectorModeRunner
             _log.Information("Streaming failover enabled with {RuleCount} rules", failoverRules.Length);
 
             healthMonitor = new ConnectionHealthMonitor();
-            var providerMap = new Dictionary<string, IMarketDataClient>(StringComparer.OrdinalIgnoreCase);
-            FailoverAwareMarketDataClient? failoverClient = null;
             try
             {
                 failoverService = new StreamingFailoverService(healthMonitor);
@@ -120,18 +131,25 @@ public sealed class CollectorModeRunner
                     var providerKind = source?.Provider ?? ctx.Config.DataSource;
                     try
                     {
-                        var client = providerRegistry.CreateStreamingClient(providerKind);
+                        var client = await providerRegistry.CreateStreamingClientAsync(providerKind, ct).ConfigureAwait(false);
                         providerMap[providerId] = client;
                         if (client is IReconnectionGapSource clientGapSource)
                             gapSources.Add(clientGapSource);
                         failoverService.RegisterProvider(providerId);
+                        if (source is { Enabled: false })
+                        {
+                            // The client exists so the source can be re-enabled live, but it is
+                            // excluded from failover selection while disabled.
+                            failoverService.SetProviderEnabled(providerId, enabled: false);
+                        }
                         _log.Information(
                             "Created streaming client for failover provider {ProviderId} ({Kind})",
                             providerId,
                             providerKind);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
+                        startupFailures.Add(providerId);
                         _log.Warning(
                             ex,
                             "Failed to create streaming client for provider {ProviderId}; skipping",
@@ -142,13 +160,11 @@ public sealed class CollectorModeRunner
                 if (providerMap.Count == 0)
                 {
                     _log.Error("No streaming providers could be created for failover; falling back to single provider");
-                    dataClient = providerRegistry.CreateStreamingClient(ctx.Config.DataSource);
+                    dataClient = await providerRegistry.CreateStreamingClientAsync(ctx.Config.DataSource, ct).ConfigureAwait(false);
                 }
                 else
                 {
-                    var initialProvider = providerMap.ContainsKey(rule.PrimaryProviderId)
-                        ? rule.PrimaryProviderId
-                        : providerMap.Keys.First();
+                    var initialProvider = SelectInitialProvider(rule, providerMap, failoverService);
 
                     failoverClient = new FailoverAwareMarketDataClient(
                         providerMap,
@@ -163,6 +179,11 @@ public sealed class CollectorModeRunner
                         {
                             [rule.Id] = initialProvider
                         });
+                    providerReconciler = new ProviderConfigReconciler(
+                        failoverService,
+                        providerMap.Keys,
+                        ctx.Config,
+                        _log);
                 }
             }
             catch
@@ -186,11 +207,32 @@ public sealed class CollectorModeRunner
         }
         else
         {
-            dataClient = providerRegistry.CreateStreamingClient(ctx.Config.DataSource);
+            dataClient = await providerRegistry.CreateStreamingClientAsync(ctx.Config.DataSource, ct).ConfigureAwait(false);
         }
 
         using var failoverResources = new FailoverResourceLease(failoverService, healthMonitor);
+        // Failover feeds its own monitor; publish it so the API host can serve connection health.
+        // Declared after the lease so it is withdrawn before the monitor is disposed.
+        using var failoverHealthPublication = healthMonitor is null
+            ? null
+            : ConnectionHealthRegistry.Process.Publish(healthMonitor);
+        // Declared after the resource lease so it is released first: endpoints stop seeing the
+        // coordinator and saves stop applying live before the coordinator is disposed.
+        await using var liveRuntime = PublishLiveRuntime(hostStartup, ctx.ConfigPath, ctx.Config,
+            failoverService, providerReconciler, ct);
         await using var dataClientDisposable = dataClient;
+        if (failoverClient is null)
+        {
+            var providerId = ProviderIdentity.NormalizeId(ctx.Config.DataSource.ToString());
+            providerMap[providerId] = dataClient;
+            startupFailures.Remove(providerId);
+        }
+        using var activation = new StreamingProviderActivation(ctx.ConfigPath, providerMap, startupFailures,
+            failoverClient, failoverService);
+        // Without failover nothing monitors the single connection; this lease starts a monitor fed
+        // from the client's transport diagnostics once it connects. Declared after the client so
+        // it stops (and unsubscribes) before the client is disposed.
+        using var singleProviderHealth = new SingleProviderHealthLease();
 
         // The failover wrapper is not itself a gap source; its inner clients were captured
         // above. In single-provider (or failover-fallback) mode the client is captured here.
@@ -235,6 +277,9 @@ public sealed class CollectorModeRunner
             using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
             await dataClient.ConnectAsync(connectTimeoutCts.Token);
+            activation.MarkConnected();
+            if (failoverClient is null)
+                singleProviderHealth.Start(dataClient, ctx.Config.DataSource.ToString(), _log);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -243,6 +288,7 @@ public sealed class CollectorModeRunner
         }
         catch (OperationCanceledException)
         {
+            activation.MarkConnectionFailed();
             _log.Error(
                 "Connection to {DataSource} timed out after 30 seconds. " +
                 "Check network connectivity, firewall rules, and provider credentials. " +
@@ -252,6 +298,7 @@ public sealed class CollectorModeRunner
         }
         catch (Exception ex)
         {
+            activation.MarkConnectionFailed();
             var errorCode = ErrorCodeExtensions.FromException(ex);
             if (errorCode == ErrorCode.Unknown)
                 errorCode = ErrorCode.ConnectionFailed;
@@ -273,6 +320,23 @@ public sealed class CollectorModeRunner
             var runtimeCfg = SharedStartupHelpers.EnsureDefaultSymbols(ctx.Config);
             await subscriptionManager.ApplyAsync(runtimeCfg, ct);
             var symbols = runtimeCfg.Symbols ?? Array.Empty<SymbolConfig>();
+
+            // A depth integrity failure leaves the symbol's book stale until it is reset and the
+            // provider replays it. The policy re-requests depth (rate-limited and circuit-broken);
+            // the simulated feed exercises a stale book on purpose and resets it itself.
+            if (!ctx.CliArgs.SimulateFeed)
+            {
+                var resubscribePolicy = new AutoResubscribePolicy(subscriptionManager);
+                // A stale book reports every rejected update; run at most one recovery per symbol.
+                var recovering = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+                depthResubscribePolicy = resubscribePolicy;
+                depthIntegrityHandler = evt =>
+                {
+                    if (recovering.TryAdd(evt.Symbol, 0))
+                        _ = RecoverDepthAsync(resubscribePolicy, evt, recovering, ct);
+                };
+                depthCollector.IntegrityDetected += depthIntegrityHandler;
+            }
             gapBackfillSymbols = symbols.Select(static s => s.Symbol).ToArray();
 
             if (ctx.Deployment.HotReloadEnabled)
@@ -298,9 +362,27 @@ public sealed class CollectorModeRunner
                         _ = statusWriter.WriteOnceAsync();
                         _log.Information("Applied hot-reloaded configuration: {Count} symbols", nextCfg.Symbols?.Length ?? 0);
                     }, TaskScheduler.Default);
+
+                    // Tolerance edits saved by a UI in another process reach this collector through the file.
+                    var qualityMonitor = hostStartup.GetService<DataQualityMonitoringService>();
+                    if (qualityMonitor is not null)
+                    {
+                        try
+                        {
+                            // UpdatePolicy validates; an out-of-bounds file edit keeps the current tolerances.
+                            qualityMonitor.CrossProvider.UpdatePolicy(CrossProviderTolerancePolicy.FromConfig(nextCfg));
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            _log.Warning(ex, "Ignored hot-reloaded cross-provider tolerances outside supported bounds");
+                        }
+                    }
+
+                    liveRuntime.Configuration.SignalReload();
                 }, ex => _log.Error(ex, "Configuration watcher error"));
 
-                _log.Information("Watching {ConfigPath} for subscription changes", ctx.ConfigPath);
+                liveRuntime.Configuration.SignalReload();
+                _log.Information("Watching {ConfigPath} for subscription and provider changes", ctx.ConfigPath);
             }
 
             if (ctx.CliArgs.SimulateFeed)
@@ -333,6 +415,12 @@ public sealed class CollectorModeRunner
         }
         finally
         {
+            if (depthIntegrityHandler is not null)
+                depthCollector.IntegrityDetected -= depthIntegrityHandler;
+
+            if (depthResubscribePolicy is not null)
+                await depthResubscribePolicy.DisposeAsync().ConfigureAwait(false);
+
             if (gapBackfill is not null)
             {
                 foreach (var gapSource in gapSources)
@@ -371,6 +459,105 @@ public sealed class CollectorModeRunner
         return 0;
     }
 
+    /// <summary>
+    /// Runs depth recovery off the provider callback thread. Failures are already counted by the
+    /// policy's breakers; this only keeps an unobserved task from surfacing them.
+    /// </summary>
+    private async Task RecoverDepthAsync(
+        AutoResubscribePolicy policy,
+        DepthIntegrityEvent evt,
+        ConcurrentDictionary<string, byte> recovering,
+        CancellationToken ct)
+    {
+        try
+        {
+            await Task.Yield();
+            await policy.OnDepthIntegrityEventAsync(evt, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Shutdown.
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Depth recovery for {Symbol} failed", evt.Symbol);
+        }
+        finally
+        {
+            recovering.TryRemove(evt.Symbol, out _);
+        }
+    }
+
+    /// <summary>
+    /// Picks the rule's primary when it has a client and is enabled, otherwise the first enabled
+    /// provider with a client. If every provider is disabled the primary (or first) is kept so the
+    /// collector still streams, and a warning is logged.
+    /// </summary>
+    internal static string SelectInitialProvider(
+        FailoverRuleConfig rule,
+        IReadOnlyDictionary<string, IMarketDataClient> providerMap,
+        StreamingFailoverService failoverService)
+    {
+        var ordered = new[] { rule.PrimaryProviderId }
+            .Concat(rule.BackupProviderIds ?? [])
+            .Where(providerMap.ContainsKey)
+            .ToArray();
+        var enabled = ordered.FirstOrDefault(failoverService.IsProviderEnabled);
+        if (enabled is not null)
+            return enabled;
+
+        var fallback = ordered.FirstOrDefault() ?? providerMap.Keys.First();
+        Log.ForContext<CollectorModeRunner>().Warning(
+            "Every streaming provider for failover rule {RuleId} is disabled; starting on {ProviderId} until one is enabled",
+            rule.Id,
+            fallback);
+        return fallback;
+    }
+
+    private LiveRuntimeRegistration PublishLiveRuntime(
+        HostStartup hostStartup,
+        string configPath,
+        AppConfig startup,
+        StreamingFailoverService? failoverService,
+        ProviderConfigReconciler? reconciler,
+        CancellationToken lifetime)
+    {
+        var store = new ConfigStore(configPath);
+        if (failoverService is null || reconciler is null)
+        {
+            var singleSource = new CollectorConfigurationRuntime(store, new SingleSourceProviderConfigApplier(), startup, _log, lifetime);
+            return new LiveRuntimeRegistration(null, null, singleSource, null);
+        }
+
+        var registry = hostStartup.GetService<StreamingFailoverRegistry>() ?? StreamingFailoverRegistry.Process;
+        registry.Service = failoverService;
+        if (!ReferenceEquals(registry, StreamingFailoverRegistry.Process))
+            StreamingFailoverRegistry.Process.Service = failoverService;
+
+        var configuration = new CollectorConfigurationRuntime(store, reconciler, startup, _log, lifetime);
+        _log.Information("Provider and failover settings saved to {ConfigPath} now apply to the running collector", configPath);
+        return new LiveRuntimeRegistration(registry, failoverService, configuration, reconciler);
+    }
+
+    private sealed class LiveRuntimeRegistration(
+        StreamingFailoverRegistry? registry,
+        StreamingFailoverService? service,
+        CollectorConfigurationRuntime configuration,
+        ProviderConfigReconciler? reconciler) : IAsyncDisposable
+    {
+        public CollectorConfigurationRuntime Configuration { get; } = configuration;
+
+        public async ValueTask DisposeAsync()
+        {
+            await Configuration.DisposeAsync().ConfigureAwait(false);
+            if (registry is not null && ReferenceEquals(registry.Service, service))
+                registry.Service = null;
+            if (ReferenceEquals(StreamingFailoverRegistry.Process.Service, service) && service is not null)
+                StreamingFailoverRegistry.Process.Service = null;
+            reconciler?.Dispose();
+        }
+    }
+
     private async ValueTask DisposeClientAsync(IMarketDataClient client)
     {
         try
@@ -380,6 +567,43 @@ public sealed class CollectorModeRunner
         catch (Exception ex)
         {
             _log.Warning(ex, "Streaming provider client raised an error during failed failover construction cleanup");
+        }
+    }
+
+    /// <summary>
+    /// Owns the monitor, diagnostics feed and registry publication for a collector streaming from
+    /// one provider without failover.
+    /// </summary>
+    private sealed class SingleProviderHealthLease : IDisposable
+    {
+        private ConnectionHealthMonitor? _monitor;
+        private ConnectionDiagnosticsHealthFeed? _feed;
+        private IDisposable? _publication;
+
+        public void Start(IMarketDataClient client, string providerName, ILogger log)
+        {
+            var connectionId = ProviderIdentity.NormalizeId(providerName);
+            var monitor = new ConnectionHealthMonitor();
+            var feed = ConnectionDiagnosticsHealthFeed.TryStart(client, monitor, connectionId, providerName);
+            if (feed is null)
+            {
+                monitor.Dispose();
+                log.Information(
+                    "Connection health is not tracked for {Provider}: its client does not report connection lifecycle diagnostics",
+                    providerName);
+                return;
+            }
+
+            _monitor = monitor;
+            _feed = feed;
+            _publication = ConnectionHealthRegistry.Process.Publish(monitor);
+        }
+
+        public void Dispose()
+        {
+            _publication?.Dispose();
+            _feed?.Dispose();
+            _monitor?.Dispose();
         }
     }
 

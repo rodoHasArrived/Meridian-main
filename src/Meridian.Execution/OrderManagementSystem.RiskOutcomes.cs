@@ -17,10 +17,7 @@ namespace Meridian.Execution;
 public sealed partial class OrderManagementSystem
 {
     /// <summary>
-    /// Terminal handling for an order a risk escalation parked for governed approval: the
-    /// order does not route, its tracked state mirrors a rejection (nothing is live at the
-    /// broker), but the audit action and typed result distinguish "awaiting approval" from
-    /// "rejected" so operators and downstream status surfaces do not count it as a breach.
+    /// Projects the durable approval entry without registering an order in the gateway book.
     /// </summary>
     private async Task<OrderResult> ParkOrderForApprovalAsync(
         string orderId,
@@ -31,22 +28,39 @@ public sealed partial class OrderManagementSystem
         string? correlationId,
         RiskValidationResult riskResult,
         string? sessionId,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? journalAttemptId,
+        OrderSubmissionAuthority authority)
     {
-        var parkedState = CreateRejectedState(orderId, request, riskResult.RejectReason);
+        var parked = riskResult.EscalationId is { } escalationId ? _escalationQueue?.TryGet(escalationId) : null;
+        if (parked is not { Status: RiskEscalationStatus.PendingApproval or RiskEscalationStatus.Approved } ||
+            !string.Equals(parked.Request.ClientOrderId, orderId, StringComparison.OrdinalIgnoreCase) ||
+            parked.Request.FundAccountId != request.FundAccountId)
+        {
+            return await RejectOrderAsync(orderId, request, actor, brokerName, runId, correlationId,
+                "No actionable governed approval was retained for the order.", sessionId, ct,
+                rejectionSource: "risk validator", reasonCode: "RISK_APPROVAL_UNAVAILABLE",
+                metadata: BuildRiskDecisionAuditMetadata(riskResult),
+                riskWarnings: riskResult.Warnings.Count > 0 ? riskResult.Warnings : null,
+                riskDecision: riskResult.ToSummary(), journalAttemptId: journalAttemptId, authority: authority)
+                .ConfigureAwait(false);
+        }
 
-        // The tracked state is terminal (nothing is working at the broker), but the client
-        // order id must not be reclaimable while the approval is live: another submission
-        // could take the id and later collide with the released order. Reserve it against
-        // the escalation so only that escalation's own release can reuse it.
-        if (riskResult.EscalationId is { } escalationId)
+        // The park normally retained the typed authority already: the OMS staged it with the
+        // queue before risk validation. Attaching afterwards is only a fallback for a validator
+        // that parks into the queue without that staging. Best effort like the rest of post-park
+        // bookkeeping: without it the release stays on the untyped path, which refuses live orders.
+        if (parked.Authority is null && authority.Origin != OrderCommandOrigin.Unattributed
+            && !_escalationQueue!.TryAttachAuthority(parked.EscalationId, authority.ToRecord()))
         {
-            _approvalReservations.Reserve(orderId, escalationId);
+            _logger.LogWarning(
+                "Order {OrderId} parked for approval ({EscalationId}) without its typed authority retained",
+                LogSanitizer.Sanitize(orderId),
+                LogSanitizer.Sanitize(parked.EscalationId));
         }
-        if (_orders.TryAdd(orderId, parkedState))
-        {
-            TrimRetainedOrdersIfNeeded();
-        }
+
+        _approvalReservations.Reserve(orderId, parked.EscalationId);
+        var parkedState = ProjectParkedOrder(_escalationQueue!.TryGet(parked.EscalationId) ?? parked);
 
         // The escalation is already committed to the governed queue and an operator can
         // act on it, so post-park bookkeeping must never turn that committed outcome into
@@ -120,10 +134,15 @@ public sealed partial class OrderManagementSystem
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<OrderState> GetExposureReservingOrders()
+    public IReadOnlyList<OrderState> GetExposureReservingOrders() => GetReservingOrders(largestQuantity: false);
+
+    /// <inheritdoc />
+    public IReadOnlyList<OrderState> GetUnitReservingOrders() => GetReservingOrders(largestQuantity: true);
+
+    private List<OrderState> GetReservingOrders(bool largestQuantity)
     {
         var reserving = new List<OrderState>(GetOpenOrders());
-        var amendments = GetAmendmentExposureReservations();
+        var amendments = GetAmendmentExposureReservations(largestQuantity);
         reserving.RemoveAll(order => _amendmentBook.Contains(order.OrderId));
         reserving.AddRange(amendments);
 
@@ -156,58 +175,99 @@ public sealed partial class OrderManagementSystem
         => _approvalReservations.WasRiskApprovalDeclined(orderId);
 
     /// <summary>
-    /// Cancels an order awaiting governed approval: the escalation is withdrawn so no
-    /// operator can later execute an order the submitter cancelled, and the cancellation
-    /// completes locally because no broker order exists. Returns null when the order is
-    /// not parked, leaving the ordinary gateway cancellation to run.
+    /// Withdraws the durable escalation without sending a cancellation command to a gateway.
     /// </summary>
-    private async Task<OrderResult?> TryCancelParkedOrderAsync(string orderId, CancellationToken ct)
+    private async Task<OrderResult> CancelParkedOrderAsync(RiskEscalationEntry parked, CancellationToken ct,
+        OrderSubmissionAuthority? authority = null, string? cancelAllIncidentId = null)
     {
-        if (TryWithdrawParkedEscalation(orderId) is not { } withdrawnState)
+        ct.ThrowIfCancellationRequested();
+        var parkedState = ProjectParkedOrder(parked);
+        var orderId = parkedState.OrderId;
+        RiskEscalationEntry? withdrawn;
+        try
         {
-            return null;
+            withdrawn = _approvalReservations.TryWithdrawEscalation(orderId, parked.EscalationId);
+        }
+        catch (InvalidOperationException exception)
+        {
+            _logger.LogWarning(exception, "Could not durably withdraw governed escalation for order {OrderId}",
+                LogSanitizer.Sanitize(orderId));
+            return new OrderResult
+            {
+                Success = false,
+                OrderId = orderId,
+                OrderState = parkedState,
+                ErrorMessage = "The approved order could not be withdrawn from durable storage."
+            };
+        }
+        if (withdrawn is null)
+        {
+            return new OrderResult
+            {
+                Success = false,
+                OrderId = orderId,
+                OrderState = GetOrder(orderId),
+                ErrorMessage = "The escalation could not be withdrawn. Verify whether it is being released."
+            };
         }
 
-        await RecordSessionOrderUpdateAsync(ResolveSessionId(orderId), withdrawnState, ct).ConfigureAwait(false);
-        await _executionAudit.RecordLifecycleAsync(
-            action: "OrderCancelled",
-            outcome: OrderStatus.Cancelled.ToString(),
-            orderId: orderId,
-            state: withdrawnState,
-            report: null,
-            message: "Cancelled while awaiting governed approval; the escalation was withdrawn.",
-            ct: ct).ConfigureAwait(false);
+        var withdrawnState = ProjectParkedOrder(withdrawn) with { Status = OrderStatus.Cancelled };
+        // Keep the result visible in the bounded order history without overwriting a newer
+        // submission that claimed the client id once the queue finished the withdrawal.
+        if (_orders.TryAdd(orderId, withdrawnState))
+            TrimRetainedOrdersIfNeeded();
+
+        string? sessionId = null;
+        if (!BindNativePaperSessions)
+            withdrawn.Request.Metadata?.TryGetValue("sessionId", out sessionId);
+        try
+        {
+            await RecordSessionOrderUpdateAsync(sessionId, withdrawnState, CancellationToken.None).ConfigureAwait(false);
+            await _executionAudit.RecordLifecycleAsync(
+                action: "OrderCancelled",
+                outcome: OrderStatus.Cancelled.ToString(),
+                orderId: orderId,
+                state: withdrawnState,
+                report: null,
+                message: "Cancelled while awaiting governed approval; the escalation was withdrawn.",
+                ct: CancellationToken.None,
+                authority: authority,
+                cancelAllIncidentId: cancelAllIncidentId).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Order {OrderId} was withdrawn but secondary cancellation evidence could not be recorded",
+                LogSanitizer.Sanitize(orderId));
+        }
 
         return new OrderResult { Success = true, OrderId = orderId, OrderState = withdrawnState };
     }
 
-    /// <summary>
-    /// Withdraws the governed-approval escalation holding <paramref name="orderId"/>, if
-    /// any, and marks the tracked order cancelled. Returns the cancelled state when the
-    /// order was parked (so the caller completes the cancellation locally), or null when
-    /// the order is not awaiting approval.
-    /// </summary>
-    private OrderState? TryWithdrawParkedEscalation(string orderId)
+    private static OrderState ProjectParkedOrder(RiskEscalationEntry entry)
     {
-        if (_approvalReservations.TryWithdrawEscalation(orderId) is not { } escalationId)
-            return null;
-
-        if (!_orders.TryGetValue(orderId, out var state))
+        var request = entry.Request;
+        return new OrderState
         {
-            return null;
-        }
-
-        var cancelled = state with
-        {
-            Status = OrderStatus.Cancelled,
-            LastUpdatedAt = DateTimeOffset.UtcNow
+            OrderId = request.ClientOrderId!,
+            Symbol = request.Symbol,
+            Side = request.Side,
+            Type = request.Type,
+            Quantity = request.Quantity,
+            LimitPrice = request.LimitPrice,
+            StopPrice = request.StopPrice,
+            Status = OrderStatus.AwaitingApproval,
+            IsUnadmittedOrder = true,
+            CreatedAt = entry.ParkedAt,
+            LastUpdatedAt = entry.ResolvedAt ?? entry.ParkedAt,
+            Origin = entry.Authority?.Origin ?? OrderCommandOrigin.Unattributed,
+            StrategyId = request.StrategyId,
+            IntentId = request.IntentId,
+            FundAccountId = request.FundAccountId,
+            RunId = entry.RunId,
+            StrategyArtifactId = entry.Authority is { } authority ? ExecutionJournal.OriginalAuthority(authority).StrategyArtifactId : null,
+            SecurityId = request.SecurityId,
+            SessionIntent = request.SessionIntent
         };
-        _orders[orderId] = cancelled;
-        _logger.LogInformation(
-            "Order {OrderId} cancelled while parked; escalation {EscalationId} withdrawn",
-            LogSanitizer.Sanitize(orderId),
-            escalationId);
-        return cancelled;
     }
 
     /// <summary>
@@ -265,6 +325,10 @@ public sealed partial class OrderManagementSystem
         CancellationToken ct)
     {
         var amendmentProbe = BuildAmendmentProbe(state, modification);
+        if (await _admissionPolicy.EvaluateSessionAsync(amendmentProbe, ct).ConfigureAwait(false) is { Status: "blocked" } session)
+            return new AmendmentGateResult(null, session.Message, null, null);
+        if (await _admissionPolicy.EvaluateMarketReferenceAsync(amendmentProbe, ct).ConfigureAwait(false) is { } reference)
+            return new AmendmentGateResult(null, reference.Reason, null, null);
         IReadOnlyList<string>? warnings = null;
         string? consumedApprovalId = null;
 
@@ -276,6 +340,13 @@ public sealed partial class OrderManagementSystem
         await _preTradeReservationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            var remaining = amendmentProbe with { Quantity = Math.Max(0m, amendmentProbe.Quantity - state.FilledQuantity) };
+            var permission = _admissionPolicy.CheckAccountPermissions(remaining, state.FundAccountId, orderId);
+            if (permission.Refusal is { } denied)
+                return new AmendmentGateResult(null, denied.Reason, null);
+            if (permission.Warning is { } warning)
+                warnings = [warning];
+
             var brokerageLimitRefusal = _admissionPolicy.EvaluateBrokerageNotionalLimit(amendmentProbe);
             if (brokerageLimitRefusal is not null)
             {
@@ -285,7 +356,8 @@ public sealed partial class OrderManagementSystem
             if (_riskValidator is not null)
             {
                 var amendedRisk = await _riskValidator.ValidateOrderAsync(amendmentProbe, ct).ConfigureAwait(false);
-                warnings = amendedRisk.Warnings.Count > 0 ? amendedRisk.Warnings : null;
+                if (amendedRisk.Warnings.Count > 0)
+                    warnings = warnings is null ? amendedRisk.Warnings : [.. warnings, .. amendedRisk.Warnings];
                 consumedApprovalId = amendedRisk.ConsumedApprovalId;
                 amendmentDecision = amendedRisk;
 
@@ -484,7 +556,8 @@ public sealed partial class OrderManagementSystem
         string brokerName,
         string? runId,
         string? correlationId,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? journalAttemptId)
     {
         var message = $"Duplicate client order id '{orderId}': an order with this id is already being tracked and is not in a terminal state.";
 
@@ -498,7 +571,8 @@ public sealed partial class OrderManagementSystem
             message,
             ct,
             rejectionSource: "duplicate client order id guard",
-            reasonCode: "DUPLICATE_CLIENT_ORDER_ID").ConfigureAwait(false);
+            reasonCode: "DUPLICATE_CLIENT_ORDER_ID",
+            journalAttemptId: journalAttemptId).ConfigureAwait(false);
 
         return new OrderResult
         {
@@ -511,10 +585,12 @@ public sealed partial class OrderManagementSystem
     private static OrderState CreateRejectedState(
         string orderId,
         OrderRequest request,
-        string? reason)
+        string? reason,
+        OrderCommandOrigin? origin = null)
     {
         return new OrderState
         {
+            Origin = origin,
             OrderId = orderId,
             Symbol = request.Symbol,
             Side = request.Side,
@@ -523,11 +599,11 @@ public sealed partial class OrderManagementSystem
             LimitPrice = request.LimitPrice,
             StopPrice = request.StopPrice,
             Status = OrderStatus.Rejected,
+            IsUnadmittedOrder = true,
             CreatedAt = DateTimeOffset.UtcNow,
             LastUpdatedAt = DateTimeOffset.UtcNow,
             StrategyId = request.StrategyId,
-            // Fund scope survives a rejection: a parked order's state is built here, and
-            // cancelling one withdraws its approval — authorized against this field.
+            IntentId = request.IntentId,
             FundAccountId = request.FundAccountId,
             AverageFillPrice = null,
             FilledQuantity = 0m

@@ -5,19 +5,25 @@ using Meridian.Contracts.Workstation;
 
 namespace Meridian.Strategies.Services;
 
-public sealed partial class FileReconciliationBreakQueueRepository
+public partial class ReconciliationBreakQueueRepository
 {
-    public async Task<IReconciliationCloseScopeLease> AcquireCloseScopeLeaseAsync(
+    public Task<IReconciliationCloseScopeLease> AcquireCloseScopeLeaseAsync(
         ReconciliationCloseScope scope,
         CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => AcquireCloseScopeLeaseOnceAsync(scope, ct), ct);
+
+    private async Task<IReconciliationCloseScopeLease> AcquireCloseScopeLeaseOnceAsync(
+        ReconciliationCloseScope scope,
+        CancellationToken ct)
     {
         ValidateCloseScope(scope);
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
-        FileStream? mutationLease = null;
+        IAsyncDisposable? mutationLease = null;
         try
         {
-            mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            mutationLease = await AcquireCloseScopeMutationLeaseAsync(
+                ReconciliationBreakQueueCommitIsolation.Serialized, ct).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
 
@@ -121,16 +127,22 @@ public sealed partial class FileReconciliationBreakQueueRepository
         }
     }
 
-    public async Task<ReconciliationCloseScopeCheckpoint> RecoverHardClosedScopeCheckpointAsync(
+    public Task<ReconciliationCloseScopeCheckpoint> RecoverHardClosedScopeCheckpointAsync(
         ReconciliationCloseScope scope,
         CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => RecoverHardClosedScopeCheckpointOnceAsync(scope, ct), ct);
+
+    private async Task<ReconciliationCloseScopeCheckpoint> RecoverHardClosedScopeCheckpointOnceAsync(
+        ReconciliationCloseScope scope,
+        CancellationToken ct)
     {
         ValidateCloseScope(scope);
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireCloseScopeMutationLeaseAsync(
+                ReconciliationBreakQueueCommitIsolation.CloseScopeScoped, ct).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
 
@@ -176,10 +188,16 @@ public sealed partial class FileReconciliationBreakQueueRepository
         }
     }
 
-    public async Task<ReconciliationCloseScopeReopenReceipt> ReopenCloseScopeAsync(
+    public Task<ReconciliationCloseScopeReopenReceipt> ReopenCloseScopeAsync(
         ReconciliationCloseScope scope,
         ReconciliationCloseScopeReopenCommand command,
         CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => ReopenCloseScopeOnceAsync(scope, command, ct), ct);
+
+    private async Task<ReconciliationCloseScopeReopenReceipt> ReopenCloseScopeOnceAsync(
+        ReconciliationCloseScope scope,
+        ReconciliationCloseScopeReopenCommand command,
+        CancellationToken ct)
     {
         ValidateCloseScope(scope);
         ValidateCloseScopeReopenCommand(command);
@@ -188,7 +206,8 @@ public sealed partial class FileReconciliationBreakQueueRepository
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireCloseScopeMutationLeaseAsync(
+                ReconciliationBreakQueueCommitIsolation.CloseScopeScoped, ct).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
 
@@ -286,7 +305,8 @@ public sealed partial class FileReconciliationBreakQueueRepository
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireCloseScopeMutationLeaseAsync(
+                ReconciliationBreakQueueCommitIsolation.CloseScopeScoped, ct).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
 
@@ -393,6 +413,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
         }
 
         ValidateCloseScopeLock(retained);
+        UseCommitIsolation(ReconciliationBreakQueueCommitIsolation.CloseScopeScoped);
         _closeScopeLocks[scopeKey] = retained with
         {
             State = CloseScopeLockState.HardClosed,
@@ -425,6 +446,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
         }
 
         ValidateCloseScopeLock(retained);
+        UseCommitIsolation(ReconciliationBreakQueueCommitIsolation.CloseScopeScoped);
         var priorGeneration = retained.History?.LastOrDefault();
         if (priorGeneration is null)
         {
@@ -792,14 +814,14 @@ public sealed partial class FileReconciliationBreakQueueRepository
             retained.CheckpointHashSha256,
             retained.Generation);
 
-    private enum CloseScopeLockState : byte
+    internal enum CloseScopeLockState : byte
     {
         Closing = 0,
         HardClosed = 1,
         Reopened = 2
     }
 
-    private sealed record CloseScopeLockRecord(
+    internal sealed record CloseScopeLockRecord(
         string ScopeKey,
         ReconciliationCloseScope Scope,
         CloseScopeLockState State,
@@ -811,14 +833,14 @@ public sealed partial class FileReconciliationBreakQueueRepository
         IReadOnlyList<ReconciliationCloseScopeHistoryEntry>? History = null);
 
     private sealed class CloseScopeLease(
-        FileReconciliationBreakQueueRepository owner,
+        ReconciliationBreakQueueRepository owner,
         string scopeKey,
         string token,
         ReconciliationCloseScope scope,
         IReadOnlyList<ReconciliationBreakQueueItem> items,
         string checkpointHashSha256,
         long generation,
-        FileStream mutationLease) : IReconciliationCloseScopeLease
+        IAsyncDisposable mutationLease) : IReconciliationCloseScopeLease
     {
         private bool _hardCloseCommitAttempted;
         private bool _checkpointSealed;

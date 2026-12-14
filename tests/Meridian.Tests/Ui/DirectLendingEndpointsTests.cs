@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
@@ -25,6 +26,77 @@ namespace Meridian.Tests.Ui;
 [Collection("Sequential")]
 public sealed class DirectLendingEndpointsTests
 {
+    [Fact]
+    public async Task Reconcile_OptionalTolerancesAreRetainedAndChangedRetryConflicts()
+    {
+        var service = new InMemoryDirectLendingService();
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service));
+        using var client = app.GetTestClient();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+        client.DefaultRequestHeaders.Add("X-Command-Id", Guid.NewGuid().ToString());
+        var route = $"/api/loans/{loan.LoanId}/reconcile";
+        var request = new ReconcileLoanRequest(0.01m, 1);
+        using var response = await client.PostAsJsonAsync(route, request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var run = await response.Content.ReadFromJsonAsync<ReconciliationRunDto>();
+        run!.AmountTolerance.Should().Be(0.01m);
+        run.DateToleranceDays.Should().Be(1);
+        using var retry = await client.PostAsJsonAsync(route, request);
+        (await retry.Content.ReadFromJsonAsync<ReconciliationRunDto>()).Should().Be(run);
+        using var conflict = await client.PostAsJsonAsync(route, new ReconcileLoanRequest(0.02m, 1));
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await service.GetReconciliationRunsAsync(loan.LoanId)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Obligations_ReadsRetainedRecordsWithoutMutation_AndValidatesTheWindow()
+    {
+        var service = new InMemoryDirectLendingService();
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service));
+        using var client = app.GetTestClient();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+
+        using var unavailable = await client.GetAsync($"/api/loans/{loan.LoanId}/obligations?asOf=2026-06-30&horizonDays=30");
+        unavailable.StatusCode.Should().Be(HttpStatusCode.OK);
+        var view = await unavailable.Content.ReadFromJsonAsync<LoanObligationFulfillmentDto>();
+        view!.Status.Should().Be("Unavailable");
+        view.AsOf.Should().Be(new DateOnly(2026, 6, 30));
+        view.HorizonDays.Should().Be(30);
+        (await service.GetProjectionsAsync(loan.LoanId)).Should().BeEmpty("the read never requests a projection");
+        (await service.GetReconciliationRunsAsync(loan.LoanId)).Should().BeEmpty();
+
+        using var badWindow = await client.GetAsync($"/api/loans/{loan.LoanId}/obligations?horizonDays=5000");
+        badWindow.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var missing = await client.GetAsync($"/api/loans/{Guid.NewGuid()}/obligations");
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ObligationAgenda_ListsUnprojectedLoansWithoutMutation_AndValidatesTheWindows()
+    {
+        var service = new InMemoryDirectLendingService();
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service));
+        using var client = app.GetTestClient();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+
+        using var response = await client.GetAsync("/api/loans/obligations/agenda?asOf=2026-06-30&horizonDays=30&dueSoonDays=5");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var agenda = await response.Content.ReadFromJsonAsync<LoanObligationAgendaDto>();
+        agenda!.AsOf.Should().Be(new DateOnly(2026, 6, 30));
+        agenda.HorizonDays.Should().Be(30);
+        agenda.DueSoonDays.Should().Be(5);
+        agenda.Status.Should().Be("Unavailable", "the only loan has no projection, which is not the same as nothing due");
+        agenda.Items.Should().BeEmpty();
+        agenda.Loans.Should().ContainSingle().Which.LoanId.Should().Be(loan.LoanId);
+        (await service.GetProjectionsAsync(loan.LoanId)).Should().BeEmpty("the agenda never requests a projection");
+        (await service.GetReconciliationRunsAsync(loan.LoanId)).Should().BeEmpty();
+
+        using var badHorizon = await client.GetAsync("/api/loans/obligations/agenda?horizonDays=5000");
+        badHorizon.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var badDueSoon = await client.GetAsync("/api/loans/obligations/agenda?dueSoonDays=91");
+        badDueSoon.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task DerivedWrites_ExhaustOwnedLimiter_Return429WithRetryAfterWithoutExtraMutation()
     {
@@ -71,6 +143,34 @@ public sealed class DirectLendingEndpointsTests
         }
         cashFlows.ReceivedCalls().Should().BeEmpty("throttling precedes calculation");
         runs.ReceivedCalls().Should().BeEmpty("throttling precedes retained-evidence reads or writes");
+    }
+
+    [Fact]
+    public async Task ContractualRuns_ListRetainedPacketsForTheLoanToViewers()
+    {
+        var service = new InMemoryDirectLendingService();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+        var request = new ContractualCashFlowRequest(new(2026, 6, 30), new(2026, 6, 30, 0, 0, 0, TimeSpan.Zero));
+        var contract = new ContractualCashFlowContract(new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), "USD",
+            [new("main", 1000, 3, Meridian.Contracts.SecurityMaster.DayCountConvention.Actual365, 0.10m)]);
+        var run = new ContractualCashFlowRun(Guid.NewGuid(), ContractualCashFlowSubjectKinds.Loan, loan.LoanId, request.KnowledgeCutoff,
+            contract, request, ContractualCashFlowEngine.Calculate(contract, request), "operator-a");
+        var runs = Substitute.For<IContractualCashFlowRunStore>();
+        runs.ListAsync(ContractualCashFlowSubjectKinds.Loan, loan.LoanId, Arg.Any<CancellationToken>())
+            .Returns(new ContractualCashFlowRunListing[] { new(run.RunId, run, null) });
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IDirectLendingService>(service);
+            services.AddSingleton(runs);
+        }, permissions: UserPermission.ViewDirectLending);
+        var client = app.GetTestClient();
+
+        using var response = await client.GetAsync($"/api/loans/{loan.LoanId}/projections/contractual-runs");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var summaries = await response.Content.ReadFromJsonAsync<ContractualCashFlowRunSummary[]>(new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        summaries!.Should().ContainSingle().Which.Should().Match<ContractualCashFlowRunSummary>(s => s.RunId == run.RunId && s.Verified && s.Actor == "operator-a");
+        (await client.GetAsync($"/api/loans/{Guid.NewGuid()}/projections/contractual-runs")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Theory]
@@ -164,7 +264,7 @@ public sealed class DirectLendingEndpointsTests
 
         var accrual = await accrualResponse.Content.ReadFromJsonAsync<DailyAccrualEntryDto>();
         accrual.Should().NotBeNull();
-        accrual!.InterestAmount.Should().BeApproximately(44.444444444m, 0.000000001m);
+        accrual!.InterestAmount.Should().Be(44.44m); // 44.4444 rounded to cents
 
         var getLoan = await client.GetFromJsonAsync<LoanContractDetailDto>($"/api/loans/{created.LoanId}");
         getLoan.Should().NotBeNull();
@@ -460,17 +560,21 @@ public sealed class DirectLendingEndpointsTests
             row.Severity == "Critical");
     }
 
-    [Fact]
-    public async Task DirectLendingEndpoints_ShouldPreviewImportAndApplyServicerStatementRows()
+    [Theory]
+    [InlineData("loanId")]
+    [InlineData("securityId")]
+    public async Task DirectLendingEndpoints_ShouldPreviewImportAndApplyServicerStatementRows(string identifierColumn)
     {
-        await using var app = await CreateAppAsync(services =>
+        var loan = BuildCreateRequest();
+        await using var app = await CreateServicerAppAsync(loan.LoanId!.Value);
+        using var client = app.GetTestClient();
+        var securityId = Guid.Parse("27d48044-c555-424e-b130-0c893e3fedfa");
+        var terms = loan.Terms with
         {
-            services.AddSingleton<IDirectLendingService, InMemoryDirectLendingService>();
-            services.AddSingleton<IDirectLendingServicerStatementService, DirectLendingServicerStatementService>();
-        });
-
-        var client = app.GetTestClient();
-        var createResponse = await client.PostAsJsonAsync("/api/loans", BuildCreateRequest());
+            SecurityMasterReference = new DirectLendingSecurityMasterReferenceDto(
+                securityId, "DL-TERM", "test-fixture", "approval", "ledger-map")
+        };
+        var createResponse = await client.PostAsJsonAsync("/api/loans", loan with { Terms = terms });
         var created = await createResponse.Content.ReadFromJsonAsync<LoanContractDetailDto>();
         created.Should().NotBeNull();
         var loanId = created!.LoanId;
@@ -480,17 +584,20 @@ public sealed class DirectLendingEndpointsTests
         (await client.PostAsJsonAsync($"/api/loans/{loanId}/drawdowns", new BookDrawdownRequest(100_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 24), "wire-servicer")))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
+        var reportedId = identifierColumn == "securityId" ? securityId : loanId;
         var request = new ServicerStatementImportRequestDto(
             ServicerStatementKind.Remittance,
             "Northwind Servicer",
             new DateOnly(2026, 4, 30),
             "csv",
             "remittance.csv",
-            "rowId,kind,loanId,statementDate,effectiveDate,grossAmount,principalAmount,interestAmount,feeAmount,penaltyAmount,currency,externalRef,applyMode\n" +
-            $"REM-1,Remittance,{loanId:D},2026-04-30,2026-04-30,10500.00,10000.00,500.00,0.00,0.00,USD,remit-1,ApplyMixedPayment",
+            $"rowId,kind,{identifierColumn},statementDate,effectiveDate,grossAmount,principalAmount,interestAmount,feeAmount,penaltyAmount,currency,externalRef,applyMode,sourceEventId\n" +
+            $"REM-1,Remittance,{reportedId:D},2026-04-30,2026-04-30,10500.00,10000.00,500.00,0.00,0.00,USD,remit-1,ApplyMixedPayment,PAY-0001",
             ImportedBy: "ops-user",
             FundAccountId: "fund-direct-lending",
-            CashAccountId: "cash-operating");
+            CashAccountId: "cash-operating",
+            SourceBindingId: "northwind",
+            SourceAccountId: "collections");
 
         var previewResponse = await client.PostAsJsonAsync("/api/loans/servicer-statements/preview", request);
         previewResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -523,7 +630,257 @@ public sealed class DirectLendingEndpointsTests
             row.BatchId == imported.BatchId &&
             row.AppliedRowCount == 1 &&
             row.EvidenceRoute == $"/api/loans/servicer-statements/{imported.BatchId:D}");
+
+        var wrongBook = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>(
+            $"/api/loans/operations?ledgerBookId={Guid.NewGuid():D}");
+        wrongBook!.ServicerStatements.Should().BeEmpty();
+
+        // A transport retry with a different locator is still the same event.
+        (await client.PostAsJsonAsync("/api/loans/servicer-statements/import",
+            request with { RawPayload = request.RawPayload!.Replace("REM-1,", "REM-2,", StringComparison.Ordinal) }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync("/api/loans/servicer-statements/preview",
+            request with { SourceAccountId = "forged" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var corrected = request with
+        {
+            RawPayload = request.RawPayload!.Replace("10500.00,10000.00", "10600.00,10100.00", StringComparison.Ordinal)
+        };
+        using var rejected = await client.PostAsJsonAsync("/api/loans/servicer-statements/import", corrected);
+        rejected.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var correction = await rejected.Content.ReadFromJsonAsync<ServicerStatementImportResultDto>();
+        correction!.Preview.Rows.Single().Identity!.Disposition.Should().Be("AppliedCorrection");
+        var afterCorrection = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations");
+        afterCorrection!.CloseBlockers.Should().ContainSingle(row =>
+            row.Route == $"/api/loans/servicer-statements/reviews/{correction.ReviewId:D}");
+        afterCorrection.ServicerStatements.Should().ContainSingle(row => row.AppliedRowCount == 1);
+
+        client.DefaultRequestHeaders.Add("X-Test-Company", "another-company");
+        (await client.GetAsync(imported.EvidenceRoute)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/servicer-reports/{imported.BatchId:D}/transaction-lines"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var other = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations");
+        other!.ServicerStatements.Should().BeEmpty();
     }
+
+    [Fact]
+    public void ServicerSourcePolicy_RechecksCompanyTenantBookAndActorForEveryRequest()
+    {
+        var loan = Guid.NewGuid();
+        var book = Guid.NewGuid();
+        var binding = new ServicerSourceBinding("tenant", "company", "provider", "external-account",
+            "fund", "cash", [loan], LedgerBookId: book, AuthorizedActors: ["reviewer", "loader"],
+            TrustedSubmitters: ["loader"]);
+        var caller = new ServicerSourceCaller("tenant", "company", "loader", book);
+        ServicerSourceCaller? current = caller;
+        var policy = new ServicerSourcePolicy([binding], () => current);
+        var source = policy.Resolve(null, null);
+        source!.StableEventIds.Should().BeTrue();
+        source.Allows(loan, "fund", "cash").Should().BeTrue();
+        source.Allows(loan, "fund", "other").Should().BeFalse();
+        source.Allows(Guid.NewGuid(), "fund", "cash").Should().BeFalse();
+        policy.Resolve("provider", null).Should().BeNull();
+        policy.Resolve("provider", "EXTERNAL-ACCOUNT").Should().BeNull();
+
+        current = caller with { Actor = "reviewer" };
+        policy.Resolve("provider", "external-account")!.StableEventIds.Should().BeFalse();
+        current = caller with { Actor = "unknown" };
+        policy.Resolve(null, null).Should().BeNull();
+        current = caller with { LedgerBookId = Guid.NewGuid() };
+        policy.Resolve(null, null).Should().BeNull();
+        current = caller with { TenantId = "another-tenant" };
+        policy.Resolve(null, null).Should().BeNull();
+        current = caller with { EntityId = "another-entity" };
+        policy.Resolve(null, null).Should().BeNull();
+        current = null;
+        policy.Resolve(null, null).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("/api/loans/servicer-statements/import", """{"kind":1,"Kind":0}""")]
+    [InlineData("/api/loans/servicer-statements/import", """{"command":{"rows":[{"sourceEventId":"A","SourceEventID":"B"}]}}""")]
+    [InlineData("/api/loans/servicer-statements/preview", """{"rows":[{"grossAmount":10,"GrossAmount":20}]}""")]
+    [InlineData("/api/loans/servicer-statements/preview", """{"command":{"rows":[{"loanId":"bad-guid"}]}}""")]
+    [InlineData("/api/loans/servicer-statements/28a16db3-0415-4411-8086-07a7ef647358/rows/R1/apply-outcome", """{"note":"Missing explicit outcome"}""")]
+    [InlineData("/api/servicer-reports", """{"transactionLines":[{}],"positionLines":[{"loanId":"28a16db3-0415-4411-8086-07a7ef647358"}]}""")]
+    [InlineData("/api/servicer-reports", """{"command":{"reportType":"Position","transactionLines":[{}]},"metadata":{"replayFlag":true}}""")]
+    public async Task ServicerRoutes_RejectAmbiguousOrBypassingInputBeforeAdmission(string path, string json)
+    {
+        await using var app = await CreateServicerAppAsync(Guid.NewGuid());
+        using var client = app.GetTestClient();
+        using var body = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync(path, body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task ServicerReports_AllowPositionOnlyAndHideEvidenceOutsideAuthorizedCompany()
+    {
+        var loanId = Guid.NewGuid();
+        await using var app = await CreateServicerAppAsync(loanId);
+        using var client = app.GetTestClient();
+        var request = new CreateServicerReportBatchRequest("Northwind", "Position", "CSV", new DateOnly(2026, 4, 30),
+            "position.csv", null, null, [new(loanId, 500m, null, null, null, null, null, null, null, "{}")], null);
+        client.DefaultRequestHeaders.Add("X-Source-System", "spoofed-operator");
+        using var result = await client.PostAsJsonAsync("/api/servicer-reports", request);
+        result.StatusCode.Should().Be(HttpStatusCode.Created);
+        var batch = await result.Content.ReadFromJsonAsync<ServicerReportBatchDto>();
+        batch!.LoadedBy.Should().Be("integration-user");
+        var path = $"/api/servicer-reports/{batch.ServicerReportBatchId:D}";
+        (await client.GetAsync(path + "/position-lines")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        client.DefaultRequestHeaders.Add("X-Test-Company", "another-company");
+        (await client.PostAsJsonAsync("/api/servicer-reports", request)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync(path + "/position-lines")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ServicerApply_ProductionHostRefusesProcessOnlyServicing()
+    {
+        var loan = BuildCreateRequest();
+        await using var app = await CreateServicerAppAsync(loan.LoanId!.Value, Environments.Production);
+        using var client = app.GetTestClient();
+        (await client.PostAsJsonAsync("/api/loans", loan)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var request = CreateRemittance(loan.LoanId.Value);
+        using var result = await client.PostAsJsonAsync("/api/loans/servicer-statements/import", request);
+        result.StatusCode.Should().Be(HttpStatusCode.Created);
+        var batch = await result.Content.ReadFromJsonAsync<ServicerStatementImportResultDto>();
+        using var apply = await client.PostAsJsonAsync(batch!.EvidenceRoute + "/apply",
+            new ServicerStatementApplyRequestDto(["R1"]));
+        apply.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await client.GetFromJsonAsync<ServicerStatementPreviewDto>(batch.EvidenceRoute))!.ReadyToApplyRowCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ServicerReview_RequiresAuthorizedCorroborationAndRecordsTheSessionActor()
+    {
+        var loan = BuildCreateRequest();
+        await using var app = await CreateServicerAppAsync(loan.LoanId!.Value);
+        using var client = app.GetTestClient();
+        (await client.PostAsJsonAsync("/api/loans", loan)).StatusCode.Should().Be(HttpStatusCode.Created);
+        client.DefaultRequestHeaders.Add("X-Test-Actor", "manual-operator");
+        var request = CreateRemittance(loan.LoanId.Value) with
+        {
+            ImportedBy = "integration-user",
+            SourceBindingId = "northwind",
+            SourceAccountId = "collections"
+        };
+
+        using var result = await client.PostAsJsonAsync("/api/loans/servicer-statements/import", new { command = request });
+        result.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var held = await result.Content.ReadFromJsonAsync<ServicerStatementImportResultDto>();
+        held!.BatchId.Should().BeEmpty();
+        held.ReviewId.Should().NotBeNull();
+        held.Preview.Rows.Single().Identity!.Disposition.Should().Be("IdentityReview");
+        const string queue = "/api/loans/servicer-statements/reviews";
+        var path = $"{queue}/{held.ReviewId:D}";
+        (await client.GetFromJsonAsync<ServicerRemittanceReviewDto[]>(queue)).Should()
+            .ContainSingle(row => row.ReviewId == held.ReviewId);
+        var operations = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations");
+        operations!.CloseBlockers.Should().ContainSingle(row => row.Route == path && row.Detail.Contains("IdentityReview"));
+        var review = await client.GetFromJsonAsync<ServicerRemittanceReviewDto>(path);
+        var decision = new ServicerRemittanceReviewRequestDto(
+            "ConfirmDistinct", review!.ExpectedVersion, "bank-receipt-42", "Verified against independent collection evidence.");
+
+        client.DefaultRequestHeaders.Add("X-Test-Company", "another-company");
+        (await client.GetFromJsonAsync<ServicerRemittanceReviewDto[]>(queue)).Should().BeEmpty();
+        (await client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync(path, decision)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        client.DefaultRequestHeaders.Remove("X-Test-Company");
+        (await client.PostAsJsonAsync(path, decision with { ExpectedVersion = review.ExpectedVersion + 1 }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.PostAsJsonAsync(path, decision with { Evidence = "" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(path, decision)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var receipt = await client.GetFromJsonAsync<ServicerRemittanceReviewDto>(path);
+        receipt!.Actor.Should().Be("manual-operator");
+        receipt.Decision.Should().Be("ConfirmDistinct");
+        (await client.GetFromJsonAsync<ServicerRemittanceReviewDto[]>(queue)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ServicerReview_ApprovedFacilityCorrectionRetainsOriginalAndReleasesCloseHold(bool revokeNumber)
+    {
+        var first = BuildCreateRequest();
+        var second = BuildCreateRequest();
+        await using var app = await CreateServicerAppAsync(first.LoanId!.Value, secondLoanId: second.LoanId!.Value);
+        using var client = app.GetTestClient();
+        (await client.PostAsJsonAsync("/api/loans", first)).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await client.PostAsJsonAsync("/api/loans", second)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        const string endpoint = "/api/loans/servicer-statements";
+        var request = CreateRemittance(first.LoanId.Value);
+        if (revokeNumber)
+        {
+            request = request with
+            {
+                RawPayload = request.RawPayload!.Replace("rowId,loanId", "rowId,servicerLoanNumber,loanId", StringComparison.Ordinal)
+                    .Replace("R1,", "R1,SVC-01,", StringComparison.Ordinal)
+            };
+        }
+        using var accepted = await client.PostAsJsonAsync(endpoint + "/import", request);
+        accepted.StatusCode.Should().Be(HttpStatusCode.Created);
+        var original = await accepted.Content.ReadFromJsonAsync<ServicerStatementImportResultDto>();
+        if (revokeNumber)
+        {
+            using var removed = await client.DeleteAsync(endpoint + "/loan-numbers?servicer=Northwind&number=SVC-01");
+            removed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            var revoked = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations");
+            revoked!.CloseBlockers.Should().ContainSingle(row => row.Route == original!.EvidenceRoute);
+        }
+        using var conflict = await client.PostAsJsonAsync(endpoint + "/import", CreateRemittance(second.LoanId.Value));
+        conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var held = await conflict.Content.ReadFromJsonAsync<ServicerStatementImportResultDto>();
+        held!.Preview.Rows.Single().Identity!.Disposition.Should().Be("AttributionConflict");
+        var before = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations");
+        before!.CloseBlockers.Should().ContainSingle(row => row.Route == original!.EvidenceRoute);
+
+        var decision = new ServicerRemittanceReviewRequestDto("AcceptReplacement", held.ExpectedVersion!.Value,
+            "correction-letter-42", "Servicer confirmed the receiving facility.");
+        using var resolved = await client.PostAsJsonAsync($"{endpoint}/reviews/{held.ReviewId:D}", decision);
+        resolved.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replacement = await resolved.Content.ReadFromJsonAsync<ServicerStatementImportResultDto>();
+        replacement!.Preview.Rows.Single().LoanId.Should().Be(second.LoanId);
+        replacement.Preview.AppliedRowCount.Should().Be(0);
+        var originalBatch = await client.GetFromJsonAsync<ServicerStatementPreviewDto>(original!.EvidenceRoute);
+        originalBatch!.Rows.Single().Identity!.Disposition.Should().Be("Superseded");
+        var after = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations");
+        after!.CloseBlockers.Should().NotContain(row => row.Route == original.EvidenceRoute);
+    }
+
+    private static ServicerStatementImportRequestDto CreateRemittance(Guid loanId)
+        => new(ServicerStatementKind.Remittance, "Northwind",
+            new DateOnly(2026, 4, 30), "csv", "remittance.csv",
+            "rowId,loanId,effectiveDate,grossAmount,principalAmount,currency,sourceEventId,applyMode\n" +
+            $"R1,{loanId:D},2026-04-30,50,50,USD,PAY-1,ApplyPrincipalPayment",
+            FundAccountId: "fund-direct-lending", CashAccountId: "cash-operating");
+
+    private static Task<WebApplication> CreateServicerAppAsync(
+        Guid loanId, string environmentName = "Development", Guid? secondLoanId = null)
+        => CreateAppAsync(services =>
+        {
+            var binding = new ServicerSourceBinding("tenant", "company", "northwind", "collections",
+                "fund-direct-lending", "cash-operating", secondLoanId.HasValue ? [loanId, secondLoanId.Value] : [loanId],
+                AuthorizedActors: ["integration-user", "manual-operator"], TrustedSubmitters: ["integration-user"]);
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MERIDIAN_DIRECT_LENDING_SERVICER_SOURCES"] = JsonSerializer.Serialize(new[] { binding }, JsonSerializerOptions.Web)
+            }).Build();
+            services.AddHttpContextAccessor();
+            services.AddSingleton<IWorkstationTenantContextAccessor, HttpContextWorkstationTenantContextAccessor>();
+            services.AddSingleton<IServicerSourcePolicy>(sp =>
+                WorkstationServiceCollectionExtensions.CreateServicerSourcePolicy(sp, new CompositionConfiguration(configuration)));
+            services.AddSingleton<IDirectLendingService, InMemoryDirectLendingService>();
+            services.AddSingleton<IDirectLendingServicerStatementService, DirectLendingServicerStatementService>();
+        }, environmentName: environmentName, configureRequest: context =>
+        {
+            context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant";
+            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = context.Request.Headers["X-Test-Company"].FirstOrDefault() ?? "company";
+        });
 
     [Fact]
     public async Task DirectLendingEndpoints_PortfolioRequiresDirectLendingViewOrManagePermission()

@@ -54,32 +54,51 @@ public sealed class StrategyRunReviewPacketService
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ct.ThrowIfCancellationRequested();
 
-        var runTask = scope is null
-            ? _runReadService.GetRunDetailAsync(runId, ct)
-            : _runReadService.GetRunDetailAsync(runId, scope, ct);
-        var continuityTask = scope is null
-            ? _continuityService.GetRunContinuityAsync(runId, ct)
-            : _continuityService.GetRunContinuityAsync(runId, scope, ct);
-        var fillsTask = scope is null
-            ? _runReadService.GetFillsAsync(runId, ct)
-            : _runReadService.GetFillsAsync(runId, scope, ct);
-        var attributionTask = scope is null
-            ? _runReadService.GetAttributionAsync(runId, ct)
-            : _runReadService.GetAttributionAsync(runId, scope, ct);
-        var brokerageTask = ResolveBrokerageStatusAsync(fundAccountId, ct);
-
-        await Task.WhenAll(runTask, continuityTask, fillsTask, attributionTask, brokerageTask).ConfigureAwait(false);
-
-        var run = await runTask.ConfigureAwait(false);
+        var run = scope is null
+            ? await _runReadService.GetRunDetailAsync(runId, ct).ConfigureAwait(false)
+            : await _runReadService.GetRunDetailAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
-        {
             return null;
-        }
 
+        var continuityTask = ReadOptionalAsync("continuity", scope is null
+            ? _continuityService.GetRunContinuityAsync(runId, ct)
+            : _continuityService.GetRunContinuityAsync(runId, scope, ct), ct);
+        var fillsTask = ReadOptionalAsync("fills", scope is null
+            ? _runReadService.GetFillsAsync(runId, ct)
+            : _runReadService.GetFillsAsync(runId, scope, ct), ct);
+        var attributionTask = ReadOptionalAsync("attribution", scope is null
+            ? _runReadService.GetAttributionAsync(runId, ct)
+            : _runReadService.GetAttributionAsync(runId, scope, ct), ct);
+        var brokerageTask = ReadOptionalAsync("brokerageSync",
+            ResolveBrokerageStatusAsync(fundAccountId == run.Summary.FundAccountId ? fundAccountId : null, ct), ct);
+
+        await Task.WhenAll(continuityTask, fillsTask, attributionTask, brokerageTask).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         var continuity = await continuityTask.ConfigureAwait(false);
         RecordContinuityMetrics(continuity);
+        var fills = await fillsTask.ConfigureAwait(false);
+        var attribution = await attributionTask.ConfigureAwait(false);
         var brokerageStatus = await brokerageTask.ConfigureAwait(false);
-        var workItems = BuildWorkItems(run, continuity, brokerageStatus, fundAccountId);
+        var sources = new List<StrategyRunEvidenceSourceDto>
+        {
+            new("run", StrategyRunEvidenceSourceDto.Observed, RunRoute(UiApiRoutes.RunsReviewPacket)),
+            new("continuity", continuity is null ? StrategyRunEvidenceSourceDto.Unavailable : StrategyRunEvidenceSourceDto.Observed,
+                RunRoute(UiApiRoutes.RunsContinuity)),
+            new("fills", CollectionState(fills?.FillRowsRetained == true
+                ? fills.Fills.Count : null), RunRoute(UiApiRoutes.RunsFills)),
+            new("attribution", CollectionState(attribution?.BySymbol.Count),
+                RunRoute(UiApiRoutes.RunsAttribution))
+        };
+        if (fundAccountId is { } accountId)
+        {
+            // A status record can exist for a link that has never delivered a snapshot.
+            // Even an empty successful sync has an observed status. Its counts are account-wide.
+            sources.Add(new("brokerageSync", brokerageStatus?.LastSuccessfulSyncAt is null
+                ? StrategyRunEvidenceSourceDto.Unavailable : StrategyRunEvidenceSourceDto.Observed,
+                UiApiRoutes.WithParam(UiApiRoutes.FundAccountBrokerageSyncStatus, "accountId", accountId.ToString())));
+        }
+
+        var workItems = BuildWorkItems(run, continuity, brokerageStatus, fundAccountId, sources);
         var warnings = workItems
             .Where(static item => item.Tone is OperatorWorkItemToneDto.Warning or OperatorWorkItemToneDto.Critical)
             .Select(static item => item.Detail)
@@ -91,11 +110,37 @@ public sealed class StrategyRunReviewPacketService
             GeneratedAt: DateTimeOffset.UtcNow,
             Run: run,
             Continuity: continuity,
-            Fills: await fillsTask.ConfigureAwait(false),
-            Attribution: await attributionTask.ConfigureAwait(false),
+            Fills: fills,
+            Attribution: attribution,
             BrokerageSync: brokerageStatus,
             WorkItems: workItems,
-            Warnings: warnings);
+            Warnings: warnings)
+        {
+            EvidenceSources = sources
+        };
+
+        string RunRoute(string route) => UiApiRoutes.WithParam(route, "runId", runId);
+    }
+
+    private static string CollectionState(int? count) => count switch
+    {
+        null => StrategyRunEvidenceSourceDto.Unavailable,
+        0 => StrategyRunEvidenceSourceDto.ObservedEmpty,
+        _ => StrategyRunEvidenceSourceDto.Observed
+    };
+
+    private async Task<T?> ReadOptionalAsync<T>(string source, Task<T?> read, CancellationToken ct) where T : class
+    {
+        try
+        {
+            return await read.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or System.Data.Common.DbException or HttpRequestException)
+        {
+            ct.ThrowIfCancellationRequested();
+            _logger.LogWarning(ex, "Unable to read optional run evidence source {Source}", source);
+            return null;
+        }
     }
 
     private static void RecordContinuityMetrics(StrategyRunContinuityDetail? continuity)
@@ -149,7 +194,8 @@ public sealed class StrategyRunReviewPacketService
         StrategyRunDetail run,
         StrategyRunContinuityDetail? continuity,
         WorkstationBrokerageSyncStatusDto? brokerageStatus,
-        Guid? fundAccountId)
+        Guid? fundAccountId,
+        IReadOnlyList<StrategyRunEvidenceSourceDto> sources)
     {
         var items = new List<OperatorWorkItemDto>();
         var runId = run.Summary.RunId;
@@ -214,13 +260,31 @@ public sealed class StrategyRunReviewPacketService
                 providerId: brokerageStatus.ProviderId));
         }
 
+        foreach (var source in sources.Where(static source => source.State == StrategyRunEvidenceSourceDto.Unavailable))
+        {
+            var label = source.Source switch
+            {
+                "brokerageSync" => "Brokerage sync",
+                "fills" => "Fill detail",
+                "attribution" => "Symbol attribution",
+                _ => "Run continuity"
+            };
+            items.Add(NewItem($"missing-{source.Source}", OperatorWorkItemKindDto.RunEvidenceGap,
+                $"{label} unavailable", $"{label} evidence is unavailable for this review.",
+                OperatorWorkItemToneDto.Warning, runId) with
+            {
+                TargetRoute = source.TargetRoute,
+                FundAccountId = source.Source == "brokerageSync" ? fundAccountId : null
+            });
+        }
+
         if (items.Count == 0)
         {
             items.Add(NewItem(
                 "review-packet-ready",
                 OperatorWorkItemKindDto.PromotionReview,
                 "Review packet ready",
-                "Run, continuity, fill, attribution, and optional brokerage evidence are available.",
+                "Each requested source has a retained observation.",
                 OperatorWorkItemToneDto.Success,
                 runId));
         }

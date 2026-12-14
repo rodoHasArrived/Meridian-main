@@ -8,7 +8,8 @@ using Meridian.PortfolioRecords.Accounts;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -553,6 +554,13 @@ public static partial class WorkstationEndpoints
                 ActionOrigin = EndpointAuthorization.DeriveActionOriginFromPrincipal(context)
             };
 
+            // Dismissing is not a claim that the books were corrected, so only Resolved is held.
+            if (trustedRequest.Status == ReconciliationBreakQueueStatus.Resolved &&
+                await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted).ConfigureAwait(false) is { } adjustmentBlocker)
+            {
+                return Results.BadRequest(new { error = adjustmentBlocker });
+            }
+
             var transition = await ResolveBreakAsync(repository, queueScope, trustedRequest, context.RequestAborted).ConfigureAwait(false);
             return transition.Status switch
             {
@@ -594,6 +602,16 @@ public static partial class WorkstationEndpoints
             var actor = TryResolveCurrentUser(context, out var currentUser)
                 ? currentUser
                 : string.IsNullOrWhiteSpace(request.Actor) ? "system" : request.Actor.Trim();
+            // The whole batch is refused, not part of it: a partially applied bulk resolve would
+            // leave the operator to work out which breaks still wait on their adjusting journal.
+            if (string.Equals(request.Action, "status", StringComparison.OrdinalIgnoreCase)
+                && request.Status == ReconciliationBreakQueueStatus.Resolved
+                && await FindAdjustmentResolutionBlockerAsync(context, queueScope, request.BreakIds, context.RequestAborted)
+                    .ConfigureAwait(false) is { } adjustmentBlocker)
+            {
+                return Results.BadRequest(new { error = adjustmentBlocker });
+            }
+
             var updated = new List<ReconciliationBreakQueueItem>();
             foreach (var breakId in request.BreakIds.Distinct(StringComparer.OrdinalIgnoreCase))
             {
@@ -742,11 +760,51 @@ public static partial class WorkstationEndpoints
             return accountGuard;
         }
 
-        var trustedRequest = request with { ImportedBy = currentUser };
         if (!TryResolveReconciliationBreakQueueScope(context, out var accessScope))
         {
             return EndpointHelpers.Forbidden();
         }
+
+        // A run reconciles against one ledger book and period. Resolve them through the same intake
+        // authority the statement-import routes use; never accept a client-supplied scope, and never
+        // create a run without one.
+        var intakeAuthority = context.RequestServices.GetService<IStatementReconciliationIntakeAuthority>();
+        if (intakeAuthority is null)
+        {
+            return Results.Problem(
+                "Statement runs require the statement intake authority to resolve their ledger book and period.",
+                statusCode: StatusCodes.Status501NotImplemented);
+        }
+
+        Meridian.Domain.Reconciliation.StatementAccountingScope accountingScope;
+        try
+        {
+            accountingScope = await intakeAuthority.ResolveAccountingScopeAsync(
+                    new StatementReconciliationIntakeScopeRequest(
+                        accessScope.TenantId,
+                        accessScope.CompanyId,
+                        request.FundAccountId,
+                        request.ExternalAccountId,
+                        request.SourceInstitution,
+                        request.StatementPeriodStart,
+                        request.StatementPeriodEnd),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+        }
+        catch (StatementReconciliationIntakeAuthorityException ex)
+        {
+            return Results.Conflict(new { error = ex.Message, code = ex.Code });
+        }
+
+        var trustedRequest = request with
+        {
+            ImportedBy = currentUser,
+            ResolvedAccountingScope = new StatementReconciliationAccountingScopeDto(
+                accountingScope.FundProfileId,
+                accountingScope.LedgerBookId,
+                accountingScope.AccountingPeriodId,
+                accountingScope.AsOfDate)
+        };
 
         var detail = await service
             .CreateStatementRunAsync(trustedRequest, accessScope, context.RequestAborted)

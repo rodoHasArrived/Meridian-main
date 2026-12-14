@@ -45,6 +45,18 @@ public sealed class QualityDropsEndpointTests : EndpointIntegrationTestBase
         Assert.True(root.TryGetProperty("totalDropped", out _), "Missing totalDropped field");
         Assert.True(root.TryGetProperty("dropsBySymbol", out _), "Missing dropsBySymbol field");
         Assert.True(root.TryGetProperty("timestamp", out _), "Missing timestamp field");
+
+        // A reader must be able to tell "nothing dropped" from "drops are not counted on this host".
+        Assert.True(root.TryGetProperty("configured", out var configured), "Missing configured field");
+        if (configured.GetBoolean())
+        {
+            Assert.True(root.TryGetProperty("auditRecordsNotWritten", out _), "Missing auditRecordsNotWritten field");
+        }
+        else
+        {
+            Assert.Equal(0L, root.GetProperty("totalDropped").GetInt64());
+            Assert.True(root.TryGetProperty("message", out _), "Missing message field");
+        }
     }
 
     [Fact]

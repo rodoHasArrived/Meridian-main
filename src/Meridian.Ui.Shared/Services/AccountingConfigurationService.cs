@@ -6,6 +6,7 @@ using Meridian.Contracts.Banking;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
 using Meridian.Storage.Archival;
@@ -25,6 +26,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
     private readonly IAccountingActionAuditStore _auditStore;
     private readonly ILedgerBookService? _ledgerBookService;
     private readonly IAccountingAuditPendingMarkerStore? _pendingAuditMarkers;
+    private readonly IAccountingConfigurationRevisionStore? _revisionStore;
 
     /// <summary>
     /// Serializes a whole audited mutation: recover, declare the marker, save, append, clear.
@@ -51,16 +53,22 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
     /// absent, the historical save-then-audit ordering applies and an append that fails after the
     /// mutation commits leaves the chain silently short of that mutation.
     /// </param>
+    /// <param name="revisionStore">
+    /// Retains each activated configuration as an immutable revision. When absent, activation keeps
+    /// its historical behavior and no revision history or impact baseline exists.
+    /// </param>
     public AccountingConfigurationService(
         IAccountingConfigurationStore store,
         IAccountingActionAuditStore auditStore,
         ILedgerBookService? ledgerBookService = null,
-        IAccountingAuditPendingMarkerStore? pendingAuditMarkers = null)
+        IAccountingAuditPendingMarkerStore? pendingAuditMarkers = null,
+        IAccountingConfigurationRevisionStore? revisionStore = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _auditStore = auditStore ?? throw new ArgumentNullException(nameof(auditStore));
         _ledgerBookService = ledgerBookService;
         _pendingAuditMarkers = pendingAuditMarkers;
+        _revisionStore = revisionStore;
     }
 
     /// <summary>
@@ -297,14 +305,35 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         ArgumentNullException.ThrowIfNull(request);
         var workspace = await LoadWorkspaceAsync(NormalizeFundProfileId(request.FundProfileId), request.LedgerBookId, ct, request.TenantId, request.CompanyId).ConfigureAwait(false);
         var beforeHash = Hash(workspace);
-        RequireText(request.Node.NodeId, nameof(request.Node.NodeId));
+        var nodeId = RequireText(request.Node.NodeId, nameof(request.Node.NodeId));
         RequireText(request.Node.Path, nameof(request.Node.Path));
         RequireText(request.Node.AccountName, nameof(request.Node.AccountName));
         RequireText(request.Node.AccountType, nameof(request.Node.AccountType));
 
-        var nodes = workspace.ChartOfAccounts
-            .Where(item => !string.Equals(item.NodeId, request.Node.NodeId, StringComparison.OrdinalIgnoreCase))
-            .Append(request.Node)
+        var existing = workspace.ChartOfAccounts.FirstOrDefault(item => string.Equals(item.NodeId, nodeId, StringComparison.OrdinalIgnoreCase));
+        var accountCode = NormalizeOptional(request.Node.AccountCode);
+        if (existing?.AccountCode is { } retainedCode)
+        {
+            if (accountCode is not null && !string.Equals(retainedCode, accountCode, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("An assigned account code is immutable. Use the existing code for this node.", nameof(request));
+            accountCode = retainedCode;
+        }
+
+        var otherNodes = workspace.ChartOfAccounts
+            .Where(item => !string.Equals(item.NodeId, nodeId, StringComparison.OrdinalIgnoreCase));
+        if (accountCode is not null && otherNodes.Any(item =>
+                string.Equals(item.AccountCode?.Trim(), accountCode, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("Account code is already assigned in this chart of accounts.", nameof(request));
+
+        var path = request.Node.Path.Trim();
+        if (otherNodes.Any(item =>
+                string.Equals(item.AccountCode?.Trim(), path, StringComparison.OrdinalIgnoreCase) ||
+                accountCode is not null && string.Equals(item.Path.Trim(), accountCode, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("An account code cannot overlap a different node's account path.", nameof(request));
+
+        var node = request.Node with { NodeId = existing?.NodeId ?? nodeId, AccountCode = accountCode };
+        var nodes = otherNodes
+            .Append(node)
             .OrderBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -432,6 +461,12 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             return workspace;
         }
 
+        // Maker-checker: whoever authored or saved this version cannot approve its promotion.
+        if (!PromotionApproverSeparationFor(existingRule, actor).CanApprove)
+        {
+            throw new UnauthorizedAccessException(SelfPromotionApprovalRefusal);
+        }
+
         var promotionTestCases = GetSavedRegressionTestsForRuleVersion(workspace.RuleTestCases, existingRule);
         if (promotionTestCases.Count == 0)
         {
@@ -462,10 +497,12 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         }
 
         var now = DateTimeOffset.UtcNow;
+        // The requester is the retained author of the version, never a value the client supplies.
+        var requestingVersion = CurrentRuleVersion(existingRule);
         var approval = new RulePromotionApprovalDto(
             approvalId,
-            NormalizeOptional(request.RequestedBy) ?? existingRule.PromotionApproval?.RequestedBy ?? actor,
-            request.RequestedAtUtc ?? existingRule.PromotionApproval?.RequestedAtUtc ?? now,
+            requestingVersion?.CreatedBy ?? existingRule.PromotionApproval?.RequestedBy ?? "Not recorded",
+            requestingVersion?.CreatedAtUtc ?? existingRule.PromotionApproval?.RequestedAtUtc ?? now,
             ManualJournalEntryStatusDto.Approved,
             ApprovedBy: actor,
             ApprovedAtUtc: now,
@@ -559,21 +596,22 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
                 ]);
         }
 
-        var chartByPath = BuildChartByPath(workspace.ChartOfAccounts);
+        var chartByPath = PostingChartAccounts.IndexByPath(workspace.ChartOfAccounts);
         var lines = template.Lines
             .Select(line =>
             {
-                chartByPath.TryGetValue(line.AccountPath, out var node);
+                var path = line.AccountPath ?? string.Empty;
+                chartByPath.TryGetValue(path.Trim(), out var node);
                 return new AccountingJournalPreviewLineDto(
-                    line.AccountPath,
-                    node?.AccountName ?? line.AccountPath,
+                    path,
+                    node?.AccountName ?? path,
                     line.Side,
                     line.Amount,
                     line.Currency,
                     line.Description);
             })
             .ToArray();
-        var issues = ValidateTemplate(template, workspace.ChartOfAccounts).ToArray();
+        var issues = ValidateTemplate(template, chartByPath).ToArray();
         var totalDebits = template.Lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount);
         var totalCredits = template.Lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount);
 
@@ -594,7 +632,18 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
         var workspace = await LoadWorkspaceAsync(NormalizeFundProfileId(request.FundProfileId), request.LedgerBookId, ct, request.TenantId, request.CompanyId).ConfigureAwait(false);
-        var chartByPath = BuildChartByPath(workspace.ChartOfAccounts);
+        return DryRunAgainst(workspace, request);
+    }
+
+    /// <summary>
+    /// Evaluates a source event against the supplied configuration content. Pure: reads nothing,
+    /// writes nothing, so a retained revision and the current workspace evaluate identically.
+    /// </summary>
+    private static RuleDryRunResultDto DryRunAgainst(
+        AccountingConfigurationWorkspaceDto workspace,
+        RuleDryRunRequestDto request)
+    {
+        var chartByPath = PostingChartAccounts.IndexByPath(workspace.ChartOfAccounts);
         var templateById = workspace.JournalTemplates
             .Where(static item => !item.IsArchived)
             .ToDictionary(static item => item.TemplateId, StringComparer.OrdinalIgnoreCase);
@@ -718,10 +767,11 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         var previewLines = generatedPostingLines
             .Select(line =>
             {
-                chartByPath.TryGetValue(line.AccountPath, out var account);
+                var path = line.AccountPath ?? string.Empty;
+                chartByPath.TryGetValue(path.Trim(), out var account);
                 return new AccountingJournalPreviewLineDto(
-                    line.AccountPath,
-                    account?.AccountName ?? line.AccountPath,
+                    path,
+                    account?.AccountName ?? path,
                     line.Side,
                     line.Amount,
                     line.Currency,
@@ -731,13 +781,21 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
 
         foreach (var line in generatedPostingLines)
         {
-            if (!chartByPath.TryGetValue(line.AccountPath, out var account))
+            if (!chartByPath.TryGetValue(line.AccountPath?.Trim() ?? string.Empty, out var account))
             {
                 issues.Add(Issue("rule.generated-account-missing", AccountingConfigurationValidationSeverityDto.Critical, $"Generated posting line '{line.LineId}' references missing account path '{line.AccountPath}'.", line.LineId, "Map generated postings to active chart accounts."));
+            }
+            else if (account is null)
+            {
+                issues.Add(AmbiguousPostingAccount(line.AccountPath, line.LineId));
             }
             else if (account.IsArchived)
             {
                 issues.Add(Issue("rule.generated-account-archived", AccountingConfigurationValidationSeverityDto.Critical, $"Generated posting line '{line.LineId}' references archived account path '{line.AccountPath}'.", line.LineId, "Map generated postings to active chart accounts."));
+            }
+            else if (ValidatePostingAccountType(account, line.LineId, templateLine: selectedRule?.GeneratedPostings.Count == 0) is { } typeIssue)
+            {
+                issues.Add(typeIssue);
             }
         }
 
@@ -842,7 +900,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         {
             LedgerBookId = request.LedgerBookId ?? workspace.LedgerBookId,
             Status = AccountingConfigurationStatusDto.Active,
-            ConfigurationVersion = $"v{DateTimeOffset.UtcNow:yyyyMMddHHmmss}",
+            ConfigurationVersion = $"v{DateTimeOffset.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}",
             ValidationIssues = issues,
             UpdatedAtUtc = DateTimeOffset.UtcNow
         };
@@ -892,6 +950,11 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             // attributed to the mutation that actually caused it rather than to this one.
             await RecoverPendingAuditCoreAsync(ct).ConfigureAwait(false);
 
+            // Retain the active configuration this mutation is about to supersede, if its
+            // activation did not already retain it. Read before the marker and the save, so it is
+            // the active content and a failure here leaves the audited pair untouched.
+            await RetainSupersededActiveRevisionAsync(finalWorkspace, ct).ConfigureAwait(false);
+
             var auditEvent = new AccountingActionAuditEventDto(
                 Guid.NewGuid(),
                 DateTimeOffset.UtcNow,
@@ -935,7 +998,18 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
                     .ConfigureAwait(false);
             }
 
-            await _store.SaveAsync(finalWorkspace, ct).ConfigureAwait(false);
+            try
+            {
+                await _store.SaveAsync(finalWorkspace, ct).ConfigureAwait(false);
+            }
+            catch (LedgerChartCodeConflictException)
+            {
+                // The store refused the replacement before committing. This declared mutation can
+                // never be recovered as a successful save, even when the request has cancelled.
+                if (_pendingAuditMarkers is not null)
+                    await _pendingAuditMarkers.ClearAsync(auditEvent.AuditEventId, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
 
             // The save returned, so retained state exists from here on and its later absence is a
             // loss rather than a mutation that never happened. Recorded before the append, because
@@ -958,6 +1032,11 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             if (_pendingAuditMarkers is not null)
             {
                 await _pendingAuditMarkers.ClearAsync(auditEvent.AuditEventId, ct).ConfigureAwait(false);
+            }
+
+            if (finalWorkspace.Status == AccountingConfigurationStatusDto.Active)
+            {
+                await RetainActivatedRevisionAsync(finalWorkspace, ct).ConfigureAwait(false);
             }
         }
         finally

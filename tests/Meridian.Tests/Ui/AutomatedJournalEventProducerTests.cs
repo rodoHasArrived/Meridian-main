@@ -150,6 +150,30 @@ public sealed class AutomatedJournalEventProducerTests
     }
 
     [Fact]
+    public async Task DividendProducer_CommitmentMeasuredLot_SkipsInsteadOfMultiplyingTheRateByCommittedCurrency()
+    {
+        // A private fund interest's lots are measured in commitment amount, so a per-unit dividend
+        // has no reading on the held quantity; the producer reports it instead of accruing.
+        var dividend = DividendAction(AaplSecurityId, new DateOnly(2026, 07, 02), 0.26m);
+        var securityMaster = new FakeSecurityMasterQueryService(
+            tickerToSecurityId: new Dictionary<string, Guid> { ["AAPL"] = AaplSecurityId },
+            corporateActions: [dividend],
+            assetClass: "PrivateFundInterest");
+        var producer = new CorporateActionDividendEventProducer(securityMaster);
+
+        var production = await producer.ProduceAsync(new CorporateActionDividendRequest(
+            [new DividendAccrualPosition("AAPL", Quantity: 1_000_000m)],
+            Currency: "USD",
+            WindowStart: new DateOnly(2026, 07, 01),
+            WindowEnd: new DateOnly(2026, 07, 31),
+            AsOf));
+
+        production.Events.Should().BeEmpty();
+        production.Skipped.Should().ContainSingle()
+            .Which.Reason.Should().Contain("Commitment");
+    }
+
+    [Fact]
     public async Task DividendProducer_UnresolvedTicker_SurfacesSkipAndContinues()
     {
         var dividend = DividendAction(AaplSecurityId, new DateOnly(2026, 07, 02), 0.26m);
@@ -1560,6 +1584,43 @@ public sealed class AutomatedJournalEventProducerTests
             !string.IsNullOrWhiteSpace(item.AfterHash));
     }
 
+    // Independent expectations (hand-calculated): 1,001 shares x JPY 7.5 = JPY 7,507.5, which is
+    // posted in whole yen as 7,508 (midpoint away from zero), and 15% withholding on 7,508 is 1,126.2
+    // -> JPY 1,126. 1,001 shares x KWD 0.0125 = KWD 12.5125 -> 12.513 fils-precision, withholding
+    // 15% of 12.513 = 1.87695 -> 1.877. Before currency-aware rounding these posted as 7,507.50 /
+    // 1,126.13 JPY and 12.51 / 1.88 KWD.
+    [Theory]
+    [InlineData("JPY", 7.5, 7_508, 1_126)]
+    [InlineData("jpy", 7.5, 7_508, 1_126)]
+    [InlineData("KWD", 0.0125, 12.513, 1.877)]
+    [InlineData("USD", 0.26, 260.26, 39.04)]
+    public async Task DividendProducer_RoundsDividendAndWithholdingToTheCurrencyMinorUnit(
+        string currency, double perShare, double expectedGross, double expectedWithholding)
+    {
+        var dividend = DividendAction(AaplSecurityId, new DateOnly(2026, 07, 02), (decimal)perShare) with
+        {
+            Currency = currency.ToUpperInvariant()
+        };
+        var securityMaster = new FakeSecurityMasterQueryService(
+            tickerToSecurityId: new Dictionary<string, Guid> { ["AAPL"] = AaplSecurityId },
+            corporateActions: [dividend]);
+        var producer = new CorporateActionDividendEventProducer(securityMaster);
+
+        var production = await producer.ProduceAsync(new CorporateActionDividendRequest(
+            [new DividendAccrualPosition("AAPL", Quantity: 1_001m)],
+            currency,
+            new DateOnly(2026, 07, 01),
+            new DateOnly(2026, 07, 31),
+            AsOf,
+            WithholdingTaxRate: 0.15m));
+
+        production.Skipped.Should().BeEmpty();
+        production.Events.Single(e => e.Kind == AutomatedJournalEventKind.DividendDeclared)
+            .Amount.Should().Be((decimal)expectedGross);
+        production.Events.Single(e => e.Kind == AutomatedJournalEventKind.WithholdingTaxAccrued)
+            .Amount.Should().Be((decimal)expectedWithholding);
+    }
+
     private static ChartOfAccountsNodeDto Node(string path, string name, string type)
         => new(NodeId: path, Path: path, AccountName: name, AccountType: type);
 
@@ -1654,13 +1715,16 @@ public sealed class AutomatedJournalEventProducerTests
     {
         private readonly IReadOnlyDictionary<string, Guid> _tickerToSecurityId;
         private readonly IReadOnlyList<CorporateActionDto> _corporateActions;
+        private readonly string _assetClass;
 
         public FakeSecurityMasterQueryService(
             IReadOnlyDictionary<string, Guid> tickerToSecurityId,
-            IReadOnlyList<CorporateActionDto> corporateActions)
+            IReadOnlyList<CorporateActionDto> corporateActions,
+            string assetClass = "Equity")
         {
             _tickerToSecurityId = tickerToSecurityId;
             _corporateActions = corporateActions;
+            _assetClass = assetClass;
         }
 
         public Task<SecurityDetailDto?> GetByIdentifierAsync(
@@ -1706,12 +1770,12 @@ public sealed class AutomatedJournalEventProducerTests
         public Task<ConvertibleEquityTermsDto?> GetConvertibleEquityTermsAsync(Guid securityId, CancellationToken ct = default)
             => Task.FromResult<ConvertibleEquityTermsDto?>(null);
 
-        private static SecurityDetailDto? Detail(Guid securityId)
+        private SecurityDetailDto? Detail(Guid securityId)
         {
             var emptyTerms = JsonDocument.Parse("{}").RootElement;
             return new SecurityDetailDto(
                 securityId,
-                "Equity",
+                _assetClass,
                 SecurityStatusDto.Active,
                 "Test Security",
                 "USD",

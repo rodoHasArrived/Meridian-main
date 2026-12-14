@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-08-01
+**Reviewed:** 2026-11-25
 
 This page is the canonical response procedure for every Meridian alert. Each section below is the
 link target of a Prometheus `runbook_url` annotation and of an `AlertRunbookEntry` in
@@ -31,7 +31,10 @@ Confirm these three things before acting on any alert:
 1. **Is the market open?** Several alerts are expected outside session hours. Check the trading
    calendar before treating an event gap as an incident.
 2. **What does the host say?** `GET /health/detailed` reports per-check state and is the fastest
-   discriminator between "process is unhealthy" and "one dependency is degraded".
+   discriminator between "process is unhealthy" and "one dependency is degraded". It needs a
+   signed-in principal with `ViewDiagnostics`, and `GET /health` needs an established principal;
+   only the probe routes (`/healthz`, `/readyz`, `/livez`, `/startupz`) and `/metrics` answer
+   anonymously.
 3. **Is this one alert or a cascade?** A provider disconnect produces freshness, gap, and quality
    alerts within minutes. Resolve the upstream cause, not each symptom.
 
@@ -93,7 +96,7 @@ supervisor commands, receipt locations, and state model.
 On an experimental container or systemd deployment — outside the supported envelope — the
 equivalent first two steps are `systemctl status meridian` and `journalctl -u meridian -n 200`.
 
-**Resolved when:** the health endpoint returns 200 within 30 seconds of restart and stays up for
+**Resolved when:** `GET /readyz` returns 200 within 30 seconds of restart and stays up for
 one full scrape interval.
 
 **Escalate if:** the process crashes again within 10 minutes of restart. Two crashes is a
@@ -162,6 +165,55 @@ very high inbound rate still loses a large number of events.
 2. Verify disk health on the data root.
 3. Pause non-critical subscriptions to shed load.
 
+## Pipeline Backlog
+
+Alert: `MeridianPipelineBacklogHigh` — severity warning, priority P2.
+
+The pipeline channel has been more than 70% full for two minutes
+(`mdc_pipeline_queue_utilization_ratio`, one series per `pipeline` label). Nothing has been
+dropped yet; [High drop rate](#high-drop-rate) and [Pipeline backpressure](#pipeline-backpressure)
+fire only once events are lost. Use this window to act before they do.
+
+**Probable causes:** storage sink slow or failing; a faulted consumer; a burst of market data; a
+channel capacity too small for the sustained inbound rate.
+
+**Immediate actions**
+
+1. Check `mdc_sink_write_failures_total` and disk latency on the data root. A sink that is failing
+   or slow is the most common cause; see [Sink write failures](#sink-write-failures).
+2. Check `mdc_pipeline_consumers_faulted`; a dead consumer stops draining the channel. See
+   [Pipeline consumer faulted](#pipeline-consumer-faulted).
+3. `GET /api/backpressure` for the live queue size and peak (`mdc_pipeline_peak_queue_depth`).
+4. If the sink is healthy and simply outpaced, shed non-critical subscriptions.
+
+**Resolved when:** `mdc_pipeline_queue_utilization_ratio` stays below 0.7 and
+`mdc_pipeline_queue_depth` trends down.
+
+## Pipeline Consumer Faulted
+
+Alert: `MeridianPipelineConsumerFaulted` — severity critical, priority P1, objective
+[SLO-ING-002](./service-level-objectives.md#slo-ing-002).
+
+A pipeline consumer task has terminated with a fault (`mdc_pipeline_consumers_faulted > 0`) and is
+no longer draining the channel. With a single consumer, nothing further is persisted; backlog and
+then drops follow.
+
+**Probable causes:** an unhandled exception in the consume loop; a storage sink throwing on every
+write; a validator or dedup-ledger failure.
+
+**Immediate actions**
+
+1. Read the `Pipeline consumer iteration failed` lines in `<data-root>/_logs` (category
+   `Meridian.Application.Pipeline.EventPipeline`) leading up to the fault. The task's own
+   terminating exception is logged when the pipeline shuts down (`Consumer task failed during
+   disposal`).
+2. Check `mdc_sink_write_failures_total` and disk health; a sink failure is the usual trigger.
+3. Restart the host once the cause is addressed. WAL recovery replays events that were not
+   committed to the sink.
+
+**Resolved when:** after restart `mdc_pipeline_consumers_faulted` is 0 and
+`mdc_pipeline_queue_depth` drains.
+
 ## No Events
 
 Alert: `MeridianNoEventsPublished` — severity warning, priority P2, objective
@@ -180,13 +232,21 @@ outage.
 3. Test provider connectivity directly before restarting anything.
 4. Re-subscribe if the connection is up but no subscriptions are active.
 
+`GET /health` reports the same condition: the `data_freshness` check turns `degraded` when no
+event has been accepted for 60 seconds while a US equity session (pre-market through after-hours)
+is open, and states "no market session active" otherwise. A separate `flush` check turns
+`degraded` when the periodic flusher has not completed for 60 seconds, which points at storage
+rather than the feed.
+
 ## Provider Disconnected
 
 Alert: `MeridianProviderDisconnected` — severity warning, priority P2, objective
 [SLO-PC-001](./service-level-objectives.md#slo-pc-001).
 
-The global provider circuit breaker is open: resubscription has failed repeatedly and the client
-has backed off.
+The global provider circuit breaker is open: depth resubscription after integrity failures has
+failed repeatedly and the client has backed off. The breaker exists only in collector and desktop
+modes, so this alert cannot fire for a workstation-mode host, and a plain disconnect that never
+produces a depth integrity event does not trip it.
 
 **Probable causes:** API key expired or invalid; provider service outage; network connectivity;
 rate limit exceeded.
@@ -197,7 +257,10 @@ rate limit exceeded.
 2. Verify API credentials have not expired — see
    [Provider Credentials and Access](./provider-credentials.md).
 3. Check rate limit counters; a breached limit looks identical to an outage from inside.
-4. Trigger a manual reconnect, or fail over to the backup provider.
+4. Trigger a manual reconnect, or fail over to the backup provider. To take a vendor out of
+   rotation without a restart, disable its data source in the workstation: a running collector
+   excludes it from failover and moves streaming to the next enabled backup (see
+   [Live provider and tolerance changes](#live-provider-and-tolerance-changes)).
 
 **Resolved when:** `mdc_circuit_breaker_state` returns to 0 and `mdc_symbols_circuit_open` reaches
 zero.
@@ -207,18 +270,47 @@ zero.
 Alert: `MeridianHighProviderLatency` — severity warning, priority P3, objective
 [SLO-ING-001](./service-level-objectives.md#slo-ing-001).
 
-The current alert uses `mdc_average_latency_microseconds`, a mean, because the P99 histogram
-has no event-path writer. See [Objectives awaiting instrumentation](service-level-objectives.md#objectives-awaiting-instrumentation).
-Treat sustained latency as a leading indicator for drops; this alert is not measured P99 evidence.
+The alert fires when the P99 of `mdc_processing_latency_microseconds` stays above 5000 µs for
+5 minutes, while at least 0.1 samples per second arrive. The histogram measures the pipeline
+itself: from an event's publish to the end of its batch's WAL append, sink append and flush,
+sampled one event in eight. Provider-side delay before publish is not included. The P99 is
+`histogram_quantile(0.99, sum by (le) (rate(mdc_processing_latency_microseconds_bucket[5m])))`;
+`mdc_average_latency_microseconds` is the mean of the same samples. Treat sustained latency as a
+leading indicator for drops.
 
-**Probable causes:** provider under load; network congestion; DNS resolution delays; WebSocket
-reconnection overhead.
+**Probable causes:** slow storage flushes or fsync on the data root; a growing channel backlog;
+WAL or validation work per batch; host CPU pressure.
 
 **Immediate actions**
 
-1. Check provider latency trends at `GET /api/providers/latency`.
-2. Verify network path quality to the provider endpoint.
-3. Consider switching to the backup provider if the degradation is provider-side.
+1. Check `mdc_pipeline_queue_utilization_ratio` and the Pipeline Queue panels: a filling queue
+   means events wait before processing.
+2. Check `mdc_sink_write_failures_total`, `Failed to flush` lines in `<data-root>/_logs`, and disk
+   latency and free space on the data root.
+3. For provider-side delay, which this alert does not measure, check `GET /api/providers/latency`.
+
+## Slow Requests
+
+Alert: `MeridianSlowRequests` — severity warning, priority P3.
+
+The 95th-percentile response time of an API route (`mdc_http_request_duration_seconds`, labelled by
+route template) has been above 2 seconds for 10 minutes, on a route averaging at least one request
+every 10 seconds. The threshold matches the default `ApiHost:SlowRequestThresholdMs`, so each slow
+request also has a `Slow request` Warning line in the log. It is a starting value: tune it per
+deployment once the histogram shows typical p95s.
+
+**Probable causes:** an expensive report or read-model query; storage latency; lock contention; a
+slow downstream dependency; host CPU or memory pressure.
+
+**Immediate actions**
+
+1. Find the route's `Slow request` lines in `<data-root>/_logs` (category
+   `Meridian.Ui.Shared.Endpoints.RequestTimingMiddleware`) for status codes and trace identifiers.
+2. Check host CPU and memory, and `mdc_pipeline_queue_utilization_ratio` for ingest pressure.
+3. Check storage latency and `mdc_disk_free_bytes`.
+4. When tracing is enabled, follow the trace identifiers to the slow span.
+
+**Resolved when:** the route's p95 stays below 2 seconds.
 
 ## Storage Write Errors
 
@@ -237,6 +329,9 @@ misconfigured.
 2. Verify storage path ownership and permissions.
 3. Check WAL integrity and capture the corrupted records before any repair — they are the only
    evidence of what was lost.
+   `--wal-repair` copies each segment it rewrites to that WAL directory's `quarantine/` folder
+   first; keep that folder with the incident record. "Incomplete final writes" in its output are
+   interrupted appends that were never acknowledged, not corruption.
 4. Review storage error logs for the root cause.
 
 **Do not** truncate or delete the WAL to clear the alert. That destroys the record of what failed
@@ -246,6 +341,113 @@ to persist. Follow [Failover and Recovery](./failover-and-recovery.md) instead.
 recovery with zero corrupted records. The alert reads the counter total, not a rate, so it stays
 firing for the life of the process that found the damage — it will not go quiet on its own while
 the corruption is still unreconciled.
+
+## Sink Write Failures
+
+Alert: `MeridianSinkWriteFailing` — severity critical, priority P1, objective
+[SLO-ST-001](./service-level-objectives.md#slo-st-001).
+
+The storage sink has failed three or more write attempts in five minutes, sustained for five
+minutes (`mdc_sink_write_failures_total`, labelled by `sink`). Failed batches are restored and
+retried, so a single failure that the next flush clears does not fire this alert. Sustained
+failures mean the data root is not accepting writes: events are held in memory and the WAL only.
+
+This is distinct from [Storage write errors](#storage-write-errors), which reports WAL corruption
+found at recovery.
+
+**Probable causes:** disk full; filesystem permissions; I/O errors; storage path unmounted or
+misconfigured.
+
+**Immediate actions**
+
+1. **Check free space on the data root.**
+2. Read the `Failed to flush` lines in `<data-root>/_logs` (category
+   `Meridian.Storage.Sinks.JsonlStorageSink`) for the failing path and exception.
+3. Verify path ownership, permissions and mount state.
+4. Prefer fixing the cause before restarting: failed batches stay buffered and are retried in
+   place, and the next successful flush writes them.
+
+**Resolved when:** `mdc_sink_write_failures_total` stops increasing and
+`mdc_pipeline_seconds_since_last_flush` returns to the configured flush interval.
+
+## Disk Space Low
+
+Alerts: `MeridianDiskSpaceLow` — severity warning, priority P3; `MeridianDiskSpaceCritical` —
+severity critical, priority P1, objective [SLO-ST-001](./service-level-objectives.md#slo-st-001).
+
+Free space on the volume holding the data root (`mdc_disk_free_bytes`, labelled by `path`) is below
+10 GiB for 15 minutes (low) or 2 GiB for 5 minutes (critical). The data root also holds the WAL, so
+a full volume stops both sink and WAL writes. The thresholds match the `disk_*` component of
+`GET /health/detailed`, which reports Degraded and Unhealthy at the same points.
+
+**Probable causes:** data growth without retention; a large backfill; log or archive accumulation;
+another process filling the volume.
+
+**Immediate actions**
+
+1. **Critical:** free space now: move cold data or archives off the volume, and pause backfills.
+2. Check `mdc_sink_write_failures_total`; if it is rising, also follow
+   [Sink write failures](#sink-write-failures).
+3. Check retention settings (`Storage` `RetentionDays` / `MaxTotalBytes`) and the size of `_logs`
+   and archive directories under the data root.
+4. To reclaim market data through retention, preview first. `GET
+   /api/storage/lifecycle/disposition-preview?retentionDays=<n>` (or the browser **Data → Storage
+   assurance → Market-data retention safety** panel) shows each file's decision and what keeps it:
+   a preservation hold, a retained backtest that read it, incomplete dependency coverage or an
+   unparseable partition. Then run `POST /api/admin/retention/apply` with `{ "dryRun": true }`, and
+   only then without it (`ManageStorage`). The apply route refuses with `409` when the host's sweep
+   is not guarded. Kept files are by design: do not release a hold or delete a run to free space
+   without the owner's decision. Receipts are at `GET /api/storage/lifecycle/disposition-receipts`;
+   they prove what was deleted but do not make it recoverable. Details:
+   [dependency-aware market-data disposal](../architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+
+**Resolved when:** `mdc_disk_free_bytes` is back above 10 GiB and `mdc_sink_write_failures_total`
+is not increasing.
+
+## Directory Fsync Failures
+
+Alert: `MeridianDirectoryFsyncFailures` — severity warning, priority P2. No objective is attached.
+
+Meridian could not open or fsync a storage directory (`operation="open"` or `"fsync"` on
+`mdc_storage_directory_fsync_failures_total`). A rename, create, or delete in that directory is not
+guaranteed to survive a power loss. The counter is recorded on Linux and macOS only; Windows
+journals directory metadata itself and never records a failure.
+
+What already happened depends on the path:
+
+- **Strict paths have already failed their operation.** Each of these syncs the directory before
+  it acknowledges a write or deletes the only other copy, and throws when the sync fails. Nothing
+  was acknowledged or deleted, and the caller saw an error:
+  - WAL segment creation, and the WAL archive step before truncation;
+  - `JsonlStorageSink` flushes that create a new file;
+  - dedup-ledger commits;
+  - tier migration and JSONL archiving, before the source is deleted.
+- **Best-effort paths are in place but not confirmed durable.** These include the sync after an
+  atomic write's rename and after a delete that has already happened. The change is visible now,
+  but a power loss before the volume recovers could undo it.
+
+`operation="fsync_unsupported"` is excluded from this alert. It means the filesystem cannot fsync a
+directory at all (`EINVAL`, `EBADF`, or `ENOTSUP`), for example procfs or some FUSE and 9p mounts.
+Meridian keeps running there, but no directory change on that mount is ever durable. If that
+series is non-zero, move the data root to a local filesystem.
+
+**Probable causes:** I/O errors on the device; disk full; file-descriptor exhaustion
+(`EMFILE`/`ENFILE`) that persisted after the one automatic retry; a failing volume.
+
+**Immediate actions**
+
+1. Check kernel and storage logs (`dmesg`, `journalctl -k`) for I/O errors on the data-root volume.
+2. Search Meridian logs for the Error lines `Directory fsync failed (errno …)` and
+   `Unable to open directory for fsync (errno …)`. The errno identifies the cause: 5 `EIO`,
+   28 `ENOSPC`, 24 `EMFILE`, 23 `ENFILE`. The same `Directory fsync failed` template at Warning
+   level is the unsupported-filesystem case, not this alert.
+3. Check free disk space and the process's open-file limit (`ulimit -n`, `/proc/<pid>/limits`).
+4. Once the volume is healthy, restart Meridian. Operations that failed on a strict path were never
+   acknowledged, so WAL recovery or the operation's next scheduled run retries them.
+
+**Resolved when:** the volume is healthy and the restarted process records no further `open` or
+`fsync` failures. Like `MeridianStorageWriteErrors`, the rule reads the counter total, so it keeps
+firing until the process restarts.
 
 ## Low Data Quality
 
@@ -261,11 +463,45 @@ data from the provider.
 
 1. Read the rejection breakdown by error type before acting — a single malformed field and a broad
    schema drift look identical in the aggregate.
-2. `GET /api/quality/gaps` for gap analysis.
-3. `GET /api/quality/comparison/{symbol}` to compare across providers for an affected symbol and
-   establish whether the fault is provider-specific. The symbol segment is required; the route
-   does not exist without it.
+2. In **Data → Storage assurance → Quality watch**, inspect a low-completeness symbol for its UTC
+   date. The score compares observed activity with expected activity. The gap inspector reads
+   `GET /api/quality/gap-analysis?symbol=...&date=yyyy-MM-dd` and shows intervals between events whose
+   duration reached the detector threshold. The date selects intervals by their UTC start.
+   Inspect the event type and provider before drawing a conclusion. Two streams may have overlapping
+   intervals. Estimated missed events depend on the expected event rate. An empty response means
+   the running host retained no matching interval. A restart or retention limit can remove older evidence. A failed read leaves coverage unresolved.
+   Inspecting or retrying the evidence read never schedules a backfill.
+3. In **Data → Review data diagnostics → Data quality**, expand a symbol and use the gap's
+   actions menu → **Compare across providers**. For an unacknowledged anomaly use its menu and
+   choose trades or quotes. The capability matrix describes provider support separately.
+   Check the ticker and UTC day. The initial date comes from the gap start or anomaly timestamp.
+   For a gap crossing midnight inspect each day separately. Results include observations outside
+   the exception. Escape returns to the queue without changing it.
+
+   Alternatively open **Source agreement** at `/records/instrument/{securityId}?tab=sources`.
+   The link keeps `sourceDate`, `sourceEvent` and `sourceSymbol`. Historical choices require a
+   ticker covering the full UTC day. Resolve unavailable or ambiguous identifiers before proceeding.
+   Streams are keyed by ticker text. A ticker alone cannot prove instrument identity, venue,
+   currency, adjustment basis or economic equivalence.
+
+   Distinguish no observations, a single source, nonconcurrent observations and actual comparisons.
+   Review alerts separately from informational differences. Pair, field and alert filters narrow
+   the returned sample only. The host returns up to 250 differences, alerts first and newest first.
+   Personal difference-table views can save those filters. Applying one reuses the selected day's
+   data and never restores evidence. An unavailable saved pair yields no matches. Clear filters
+   to recover. Compare the recorded percentage with its recorded threshold, which may differ from
+   today's policy. Agreement cannot prove correctness or identify the cause of a gap.
+
+   Desktop Data quality and scripts use the same read model via
+   `GET /api/quality/source-agreement/{symbol}?date=yyyy-MM-dd&eventType=Trade|Quote`.
+   The running host retains evidence in memory for a limited period and clears it on restart.
+   The older `GET /api/quality/comparison/{symbol}` remains for compatibility. Its recommended
+   provider, completeness score and zero latency are heuristics.
 4. Trigger a gap-fill backfill if the cause was an outage.
+5. If the discrepancies are expected for the instrument (for example illiquid preferreds), widen
+   that asset class's band under Data → data-quality watch → **Cross-provider tolerances** rather
+   than the global tolerance. Loosening requires a recorded reason and is audited; use **Preview**
+   first to see how many of the last 30 days the draft would have flagged.
 
 ## Freshness SLA Violation
 
@@ -316,6 +552,28 @@ issues.
 2. `GET /api/sla/metrics` for the trend — a slow decline and a step change have different causes.
 3. Evaluate provider health across all active providers, not just the primary.
 
+## Live provider and tolerance changes
+
+Every workstation save reports, per setting, what the running host did with it. The browser
+shows "Applied live", "Provider routing updated live" or "Pending host restart" with the reason
+for each deferred setting; `GET /api/config/changes` returns the same evidence in `lastApply`.
+
+| Change | Running collector | Notes |
+| --- | --- | --- |
+| Failover rule thresholds, latency limit, backup order among providers that already stream | Applied live | Takes effect on the next health evaluation; the active provider is kept. |
+| Health-check interval | Applied live | |
+| Disable or re-enable a source that already has a streaming client | Applied live | Disabling the active provider hands its subscriptions to the next enabled backup. If none can take over, the save says so and a restart is required. |
+| Source priority, name, description, tags, failover timeout, auto-recover | Saved, no runtime effect | The streaming runtime does not read these. |
+| Cross-provider tolerances (`DataQuality.CrossProvider`) | Applied live | Out-of-bounds values are refused at save time. |
+| Provider kind or ID, credentials, endpoints, new rules, removing the rule that drives streaming, `EnableFailover`, symbol mappings | Restart required | |
+
+Failover rules must name configured `DataSources.Sources` IDs; a rule that names an unknown ID is
+refused at save time. A save is confirmed live when the streaming collector runs in the same
+process as the UI server (desktop mode). A separate collector started with `--watch-config` also
+applies these changes when the file changes, but the UI cannot see that process and still reports
+"Pending host restart" for `DataSources` changes; check the collector log for
+`Provider configuration reconciled` instead.
+
 ## Incident Response
 
 **Severity and priority**
@@ -346,7 +604,7 @@ issues.
 | `MeridianHighDropRate`, `MeridianPipelineBackpressure`, `MeridianHighProviderLatency` | Provider Platform |
 | `MeridianNoEventsPublished`, `MeridianLowDataQuality`, `MeridianDataFreshnessViolation`, `MeridianSlaComplianceLow` | Provider Platform |
 | `MeridianProviderDisconnected` | Provider Platform |
-| `MeridianStorageWriteErrors` | Storage |
+| `MeridianStorageWriteErrors`, `MeridianDirectoryFsyncFailures` | Storage |
 
 ## Troubleshooting
 
@@ -360,10 +618,37 @@ For problems that did not arrive as an alert:
 | Report pack will not release | [Governed Reporting Operations](./governed-reporting-operations.md) |
 | Provider credentials rejected | [Provider Credentials and Access](./provider-credentials.md) |
 | Backfill gaps remain after recovery | [Provider Backfill Operations](./provider-backfill-operations.md) |
+| Need to review what a cancel-all or kill-switch sweep did | [Cancel-all incident review](#cancel-all-incident-review) |
+
+## Cancel-all incident review
+
+Every OMS cancel-all sweep (including kill-switch sweeps) is assigned an incident ID and its
+evidence is retained in the execution audit WAL. Use this when you need to know what a sweep
+actually observed, not what the book looks like now.
+
+1. Open **Trading → Risk** and select the execution fund account. Recent incidents are listed for
+   that account; use the exact-ID lookup for older records.
+2. Review each order's cancellation outcome, observed fills, possible remaining quantity,
+   unconfirmed replacements, and valuation coverage.
+3. Read the result conservatively:
+   - Quantities are historical observations at the recorded time, not current exposure. Confirm
+     current positions separately before acting.
+   - Unknown or missing broker quantities stay unknown; they are never shown as zero.
+   - A completed evidence record does not mean the book was fully cancelled. Incomplete broker
+     coverage remains unresolved.
+   - If the sweep reports `EvidenceRetained=false`, cancellation still ran but retention failed;
+     record the `EvidenceError` in the incident notes.
+4. The view is account-scoped and requires trade-view access. Other accounts and unattributed
+   broker-only orders are excluded from the projection. Reopening an incident never contacts or
+   acts on the broker.
+
+The same data is available from `GET /api/execution/cancel-incidents?fundAccountId=<id>` and
+`GET /api/execution/cancel-incidents/{incidentId}?fundAccountId=<id>`. Implementation details are
+in the [Execution README](../../src/Meridian.Execution/README.md#retained-cancel-all-incidents).
 
 ## Related
 
 - [Service Level Objectives](./service-level-objectives.md) — objectives, thresholds, RTO/RPO.
 - [Failover and Recovery](./failover-and-recovery.md) — recovery procedure and drill evidence.
 - [Operator Preflight Checklist](./preflight-checklist.md) — readiness gate before a release.
-- [Live Execution Controls](../operations/live-execution-controls.md) — execution kill-switch posture.
+- [Live execution manual override routes](../reference/provider-capability-matrix.md#live-execution-manual-override-routes) — execution override and kill-switch routes.

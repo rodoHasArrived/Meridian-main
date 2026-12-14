@@ -1,5 +1,5 @@
 using Meridian.Contracts.Workstation;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Services;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Services;
@@ -1133,5 +1133,18 @@ public sealed class OperatorReadinessConsoleViewModelTests
             ResolveReconciliationBreakRequest request,
             CancellationToken ct = default)
             => throw new NotSupportedException("The readiness console never mutates break state.");
+
+        public Task<ReconciliationTaxonomySnapshot?> GetCaseTaxonomyAsync(CancellationToken ct = default)
+            => Task.FromResult<ReconciliationTaxonomySnapshot?>(null);
+
+        public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+            string breakId,
+            string routeTemplate,
+            ReconciliationCaseworkCommand command,
+            CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Meridian.Strategies.Services.ReconciliationBreakQueueAuditEvent>?> GetAuditHistoryAsync(string breakId, CancellationToken ct = default)
+            => throw new NotSupportedException();
     }
 }

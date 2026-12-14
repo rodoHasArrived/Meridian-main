@@ -1,7 +1,9 @@
 using FluentAssertions;
+using Meridian.Contracts.Integrity;
 using Meridian.Execution;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
@@ -19,6 +21,9 @@ namespace Meridian.Tests.Execution;
 public sealed class OrderManagementSystemTests : IDisposable
 {
     private static readonly Guid LiveFundAccountId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+
+    /// <summary>Live routing refuses untyped orders; live-path tests submit as a promoted live run.</summary>
+    private static readonly LiveRunOrderAuthority LiveRuns = new(LiveFundAccountId);
 
     private readonly ExecutionGateway _gateway;
     private readonly OrderManagementSystem _oms;
@@ -75,6 +80,26 @@ public sealed class OrderManagementSystemTests : IDisposable
         completed.Should().BeEmpty("an accepted (open) limit order must not appear in the completed feed");
     }
 
+    [Fact]
+    public async Task PlaceOrderAsync_RetainsThePositionIntentFromMetadata()
+    {
+        // An amendment is rechecked from order state, so the routed intent must survive there.
+        var request = new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 10,
+            LimitPrice = 150m,
+            Metadata = new Dictionary<string, string> { ["position_intent"] = "buy_to_close" }
+        };
+
+        await _oms.PlaceOrderAsync(request);
+
+        _oms.GetOpenOrders().Should().ContainSingle(o => o.Symbol == "AAPL")
+            .Which.PositionIntent.Should().Be(PositionIntent.BuyToClose);
+    }
+
     // ---- GetCompletedOrders — filled orders are included ----
 
     [Fact]
@@ -106,8 +131,13 @@ public sealed class OrderManagementSystemTests : IDisposable
     public async Task PlaceOrderAsync_WithPaperTradingPortfolio_AppliesFillToSharedPortfolio()
     {
         var portfolio = new PaperTradingPortfolio(100_000m);
+        var feed = new Meridian.Execution.Adapters.LiveMarketDataCache();
+        feed.RecordTrade("MSFT", new Meridian.Contracts.Domain.Models.Trade(DateTimeOffset.UtcNow, "MSFT", 25m, 100, Meridian.Contracts.Domain.Enums.AggressorSide.Buy, 1));
+        await using var gateway = new ExecutionGateway(
+            NullLogger<ExecutionGateway>.Instance, liveFeed: feed,
+            costOptions: new Meridian.Execution.PaperMatching.PaperTradingCostOptions { CommissionRate = 0m });
         using var oms = new OrderManagementSystem(
-            _gateway,
+            gateway,
             NullLogger<OrderManagementSystem>.Instance,
             portfolioState: portfolio);
         await oms.StartAsync();
@@ -552,11 +582,13 @@ public sealed class OrderManagementSystemTests : IDisposable
             NullLogger<OrderManagementSystem>.Instance,
             auditTrail: auditTrail,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("robinhood"),
+            accountPermissions: LiveRuns,
+            strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: new RecordingLiveOrderReadinessGate(
                 LiveOrderReadinessDecision.Approved("audit://live/run-disconnected")));
         await oms.StartAsync();
 
-        var result = await oms.PlaceOrderAsync(new OrderRequest
+        var result = await oms.SubmitLiveRunAsync(new OrderRequest
         {
             Symbol = "AAPL",
             Side = OrderSide.Buy,
@@ -566,10 +598,11 @@ public sealed class OrderManagementSystemTests : IDisposable
             {
                 ["runId"] = "run-disconnected"
             }
-        });
+        }, LiveRuns);
 
         result.Success.Should().BeFalse();
         result.ErrorMessage.Should().Contain("not connected");
+        result.RequiresOrderReconciliation.Should().BeTrue();
         result.OrderState!.Status.Should().Be(OrderStatus.PendingNew,
             "an exception after invoking the gateway does not prove the broker rejected the order");
         oms.GetOpenOrders().Should().ContainSingle(order =>
@@ -647,7 +680,7 @@ public sealed class OrderManagementSystemTests : IDisposable
     }
 
     [Fact]
-    public async Task PlaceOrderAsync_WithLiveBrokerAndNoRunId_RejectsBeforeReadinessGate()
+    public async Task PlaceOrderAsync_UntypedLiveOrder_IsRefusedBeforeReadinessGate()
     {
         var gateway = Substitute.For<IExecutionGateway>();
         gateway.GatewayId.Returns("alpaca");
@@ -670,8 +703,8 @@ public sealed class OrderManagementSystemTests : IDisposable
         });
 
         result.Success.Should().BeFalse();
-        result.ErrorMessage.Should().Contain("requires runId metadata");
-        liveReadinessGate.Request.Should().BeNull("the OMS should fail closed before calling the readiness gate without a run id");
+        result.ErrorMessage.Should().Contain("typed order authority");
+        liveReadinessGate.Request.Should().BeNull("an untyped live order is refused before the readiness gate is consulted");
         await gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
     }
 
@@ -684,10 +717,12 @@ public sealed class OrderManagementSystemTests : IDisposable
         using var oms = new OrderManagementSystem(
             gateway,
             NullLogger<OrderManagementSystem>.Instance,
-            brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"));
+            brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
+            strategyRunAuthority: LiveRuns.Source);
         await oms.StartAsync();
 
-        var result = await oms.PlaceOrderAsync(new OrderRequest
+        var result = await oms.SubmitLiveRunAsync(new OrderRequest
         {
             Symbol = "AAPL",
             Side = OrderSide.Buy,
@@ -697,7 +732,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             {
                 ["runId"] = "run-live-001"
             }
-        });
+        }, LiveRuns);
 
         result.Success.Should().BeFalse();
         result.ErrorMessage.Should().Contain("requires a live order readiness gate");
@@ -716,10 +751,12 @@ public sealed class OrderManagementSystemTests : IDisposable
             gateway,
             NullLogger<OrderManagementSystem>.Instance,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
+            strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: liveReadinessGate);
         await oms.StartAsync();
 
-        var result = await oms.PlaceOrderAsync(new OrderRequest
+        var result = await oms.SubmitLiveRunAsync(new OrderRequest
         {
             Symbol = "AAPL",
             Side = OrderSide.Buy,
@@ -731,7 +768,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             {
                 ["runId"] = "run-live-001"
             }
-        });
+        }, LiveRuns);
 
         result.Success.Should().BeFalse();
         result.ErrorMessage.Should().Contain("W7 live-readiness evidence is incomplete");
@@ -753,10 +790,12 @@ public sealed class OrderManagementSystemTests : IDisposable
             gateway,
             NullLogger<OrderManagementSystem>.Instance,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
+            strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: liveReadinessGate);
         await oms.StartAsync();
 
-        var result = await oms.PlaceOrderAsync(new OrderRequest
+        var result = await oms.SubmitLiveRunAsync(new OrderRequest
         {
             Symbol = "AAPL",
             Side = OrderSide.Buy,
@@ -767,7 +806,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             {
                 ["runId"] = "run-live-001"
             }
-        });
+        }, LiveRuns);
 
         result.Success.Should().BeFalse();
         result.ErrorMessage.Should().Contain("without a retained evidence reference");
@@ -809,10 +848,12 @@ public sealed class OrderManagementSystemTests : IDisposable
             operatorControls: controls,
             auditTrail: auditTrail,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
+            strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: liveReadinessGate);
         await oms.StartAsync();
 
-        var result = await oms.PlaceOrderAsync(new OrderRequest
+        var result = await oms.SubmitLiveRunAsync(new OrderRequest
         {
             Symbol = "AAPL",
             Side = OrderSide.Sell,
@@ -827,7 +868,7 @@ public sealed class OrderManagementSystemTests : IDisposable
                 ["manualOverrideId"] = bypassOverride.OverrideId,
                 ["runId"] = "run-live-001"
             }
-        });
+        }, LiveRuns);
 
         result.Success.Should().BeFalse();
         result.ErrorMessage.Should().Contain("Operator halt");
@@ -838,7 +879,8 @@ public sealed class OrderManagementSystemTests : IDisposable
         auditEntries.Should().Contain(entry =>
             entry.Action == "OrderRejected" &&
             entry.Reason == "CIRCUIT_BREAKER_OPEN" &&
-            entry.CorrelationId == "act-live-forged-override" &&
+            // Strategy-run authority correlates by run id, as LiveStrategyRunSession always has.
+            entry.CorrelationId == "run-live-001" &&
             entry.Metadata != null &&
             entry.Metadata["rejectCode"] == "CIRCUIT_BREAKER_OPEN");
     }
@@ -872,10 +914,12 @@ public sealed class OrderManagementSystemTests : IDisposable
             gateway,
             NullLogger<OrderManagementSystem>.Instance,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
+            strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: liveReadinessGate);
         await oms.StartAsync();
 
-        var result = await oms.PlaceOrderAsync(new OrderRequest
+        var result = await oms.SubmitLiveRunAsync(new OrderRequest
         {
             Symbol = "912797AB1",
             Side = OrderSide.Buy,
@@ -891,7 +935,7 @@ public sealed class OrderManagementSystemTests : IDisposable
                 ["liveReadinessEvidenceReference"] = "forged-evidence-ref",
                 ["runId"] = "run-live-001"
             }
-        });
+        }, LiveRuns);
 
         result.Success.Should().BeTrue();
         liveReadinessGate.Request.Should().NotBeNull();
@@ -1382,6 +1426,167 @@ public sealed class OrderManagementSystemTests : IDisposable
             "a terminal order's client order id may be reclaimed, consistent with retention trimming");
         _oms.GetOrder("CLIENT-2")!.Symbol.Should().Be("GOOG");
     }
+
+    [Fact]
+    public async Task AmendmentCannotTurnCoveredSaleIntoShortSale()
+    {
+        var permissions = Substitute.For<IOrderAccountPermissionSource>();
+        var snapshot = new OrderAccountPermissions(DateTimeOffset.UtcNow, true, false, false, null, 10m);
+        permissions.GetPermissions(LiveFundAccountId, "AAPL", Arg.Any<string?>()).Returns(snapshot);
+        using var oms = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
+            accountPermissions: permissions);
+        await oms.StartAsync();
+        var placed = await oms.SubmitLiveRunAsync(new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Sell,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 10000m
+        }, LiveRuns);
+        placed.Success.Should().BeTrue(placed.ErrorMessage);
+
+        var amended = await oms.ModifyOrderAsync(placed.OrderId, new OrderModification { NewQuantity = 11m });
+
+        amended.Success.Should().BeFalse();
+        amended.ErrorMessage.Should().Contain("ShortingEnabled is false");
+        oms.GetOrder(placed.OrderId)!.Quantity.Should().Be(1m);
+    }
+
+    [Theory]
+    [InlineData("approved", true)]
+    [InlineData("chained", true)]
+    [InlineData("blocked", false)]
+    [InlineData("changed-account", false)]
+    [InlineData("changed-order", false)]
+    [InlineData("unclaimed", false)]
+    public async Task PermissionExceptionRequiresClaimedExactOrderAndCurrentSession(string scenario, bool routes)
+    {
+        var gateway = Substitute.For<IExecutionGateway, IBrokerageConnectionState>();
+        gateway.GatewayId.Returns("test");
+        gateway.IsConnected.Returns(true);
+        var session = (IBrokerageConnectionState)gateway;
+        session.ScopeIdentity.Returns("live:broker-A");
+        session.VerifiedDispatchAccountId.Returns("broker-A");
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var r = call.Arg<OrderRequest>();
+            return new ExecutionReport
+            {
+                OrderId = r.ClientOrderId!,
+                ClientOrderId = r.ClientOrderId,
+                ReportType = ExecutionReportType.New,
+                Symbol = r.Symbol,
+                Side = r.Side,
+                OrderStatus = OrderStatus.Accepted,
+                OrderQuantity = r.Quantity,
+                Timestamp = DateTimeOffset.UtcNow
+            };
+        });
+        var root = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        await using var queue = new RiskEscalationQueueService(NullLogger<RiskEscalationQueueService>.Instance,
+            options: new RiskEscalationQueueOptions(Path.Combine(root, "queue.json")));
+        var source = Substitute.For<IOrderAccountPermissionSource>();
+        source.GetOverrideScope(LiveFundAccountId, gateway).Returns(_ =>
+            new AccountPermissionOverrideScope("test", session.VerifiedDispatchAccountId!, session.ScopeIdentity!, 1, 1, LiveFundAccountId));
+        var snapshot = new OrderAccountPermissions(DateTimeOffset.UtcNow.AddMinutes(-5), false, false, true, 2, 0);
+        source.GetPermissions(LiveFundAccountId, "AAPL").Returns(_ => snapshot);
+        var risk = RiskValidatorSubstitute.Create();
+        var evaluations = 0;
+        risk.ValidateOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var order = call.Arg<OrderRequest>();
+            if (scenario == "chained" && ++evaluations == 2)
+                return RiskValidationResult.Escalated("Risk review", queue.Park(order, "Risk review", "test rule").EscalationId);
+            var consumed = queue.TryConsumeApprovals(order);
+            return RiskValidationResult.Approved() with
+            {
+                ConsumedApprovalId = RiskEscalationQueueService.JoinTokens(consumed.Select(e => e.EscalationId))
+            };
+        });
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, riskValidator: risk,
+            brokerageConfiguration: CreateEnabledBrokerageConfiguration("test"),
+            liveOrderReadinessGate: new RecordingLiveOrderReadinessGate(LiveOrderReadinessDecision.Approved("audit://ready")),
+            strategyRunAuthority: LiveRuns.Source, escalationQueue: queue, accountPermissions: source);
+        await oms.StartAsync();
+        var command = LiveRuns.Command(new OrderRequest
+        {
+            ClientOrderId = "permission-exception",
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1,
+            LimitPrice = 10
+        });
+        var result = await oms.SubmitAsync(command);
+
+        result.RequiresApproval.Should().BeTrue(result.ErrorMessage);
+        var id = result.EscalationId!;
+        var parked = queue.Approve(id, "operator", "verified exception")!;
+        if (scenario != "unclaimed")
+            queue.TryBeginRelease(id).Should().BeTrue();
+        var grant = new ExecutionAccountGrant(LiveFundAccountId, "operator", ExecutionAccountGrantSources.HttpPrincipal, DateTimeOffset.UtcNow);
+        var release = OrderSubmissionAuthority.ForEscalationRelease(command.Authority, "operator", "release", grant);
+        var metadata = new Dictionary<string, string>(parked.Request.Metadata!) { [RiskEscalationQueueService.ApprovalMetadataKey] = id };
+        if (scenario == "blocked")
+            snapshot = snapshot with { TradingBlocked = true };
+        if (scenario == "changed-account")
+            session.VerifiedDispatchAccountId.Returns("broker-B");
+        var request = parked.Request with { Metadata = metadata, Quantity = scenario == "changed-order" ? 2 : 1 };
+
+        var outcome = await oms.SubmitAsync(new OrderSubmitCommand(request, release));
+
+        if (scenario == "chained")
+        {
+            outcome.RequiresApproval.Should().BeTrue(outcome.ErrorMessage);
+            var next = queue.Approve(outcome.EscalationId!, "second-operator")!;
+            queue.TryBeginRelease(next.EscalationId).Should().BeTrue();
+            var nextMetadata = new Dictionary<string, string>(next.Request.Metadata!)
+            {
+                [RiskEscalationQueueService.ApprovalMetadataKey] = RiskEscalationQueueService.JoinTokens([id, next.EscalationId])
+            };
+            var nextAuthority = OrderSubmissionAuthority.ForEscalationRelease(release, "second-operator", "next",
+                new ExecutionAccountGrant(LiveFundAccountId, "second-operator", ExecutionAccountGrantSources.HttpPrincipal, DateTimeOffset.UtcNow));
+            outcome = await oms.SubmitAsync(new OrderSubmitCommand(next.Request with { Metadata = nextMetadata }, nextAuthority));
+        }
+
+        outcome.Success.Should().Be(routes, outcome.ErrorMessage);
+        queue.TryGet(id)!.Status.Should().Be(routes ? RiskEscalationStatus.Released : RiskEscalationStatus.Approved);
+        await gateway.Received(routes ? 1 : 0).SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task OptionLevelZeroRefusesBeforeDispatchAndRetainsAuditEvidence()
+    {
+        var account = Guid.NewGuid();
+        var source = Substitute.For<IOrderAccountPermissionSource>();
+        var observed = DateTimeOffset.UtcNow;
+        source.GetPermissions(account, "AAPL261218C00100000").Returns(
+            new OrderAccountPermissions(observed, true, false, true, 0, 0m));
+        var root = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        await using var audit = new ExecutionAuditTrailService(new ExecutionAuditTrailOptions(root),
+            NullLogger<ExecutionAuditTrailService>.Instance);
+        using var oms = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
+            auditTrail: audit, accountPermissions: source);
+        await oms.StartAsync();
+        var request = new OrderRequest
+        {
+            FundAccountId = account,
+            Symbol = "AAPL261218C00100000",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 1m
+        };
+
+        var result = await oms.SubmitLiveRunAsync(request, new LiveRunOrderAuthority(account));
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("OptionsApprovedLevel 0").And.Contain(observed.ToString("O"));
+        oms.GetOpenOrders().Should().BeEmpty();
+        var rejection = (await audit.GetRecentAsync(10)).Single(e => e.Action == "OrderRejected");
+        rejection.Message.Should().Be(result.ErrorMessage);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1457,13 +1662,17 @@ public sealed class OrderManagementSystemGateTests : IDisposable
             "only the active gateway may choose face-value sizing semantics");
         result.OrderState!.UsesFaceValuePercentageOfPar.Should().BeFalse();
     }
-
     [Fact]
     public async Task PlaceOrderAsync_WhenGateRejects_ReturnsFailureWithoutSubmittingToGateway()
     {
-        var gate = new RejectAllGate("UNKNWN is not in Security Master");
-        using var oms = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
-            securityMasterGate: gate);
+        const string reason = "UNKNWN is not in Security Master\r\nFORGED";
+        var gate = new RejectAllGate(reason);
+        var logger = new RecordingLogger<OrderManagementSystem>();
+        var root = Path.Combine(Path.GetTempPath(), "meridian-rejected-log-" + Guid.NewGuid().ToString("N"));
+        await using var auditTrail = new ExecutionAuditTrailService(
+            new ExecutionAuditTrailOptions(root), NullLogger<ExecutionAuditTrailService>.Instance);
+        using var oms = new OrderManagementSystem(_gateway, logger,
+            securityMasterGate: gate, auditTrail: auditTrail);
         await oms.StartAsync();
 
         var result = await oms.PlaceOrderAsync(new OrderRequest
@@ -1475,8 +1684,13 @@ public sealed class OrderManagementSystemGateTests : IDisposable
         });
 
         result.Success.Should().BeFalse("the gate rejected the symbol");
-        result.ErrorMessage.Should().Contain("UNKNWN");
+        result.ErrorMessage.Should().Be(reason);
         oms.GetOpenOrders().Should().BeEmpty("rejected orders must not be tracked");
+        var audit = (await auditTrail.GetRecentAsync(10)).Single(entry => entry.Action == "OrderRejected");
+        audit.Message.Should().Be(reason);
+        logger.Entries.Should().Contain(entry => entry.Message.Contains(Sha256Digest.ComputeUtf8(reason), StringComparison.Ordinal));
+        logger.Entries.Should().OnlyContain(entry => !entry.Message.Contains("FORGED", StringComparison.Ordinal)
+            && !entry.Message.Contains('\r') && !entry.Message.Contains('\n'));
     }
 
     [Fact]
@@ -1567,13 +1781,19 @@ public sealed class OrderManagementSystemGateTests : IDisposable
     [Fact]
     public async Task PlaceOrderAsync_RiskEscalation_ReturnsTypedParkedOutcome()
     {
+        await using var queue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance,
+            options: new RiskEscalationQueueOptions(
+                Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"escalations-{Guid.NewGuid():N}", "escalations.json")));
         var riskValidator = RiskValidatorSubstitute.Create();
         riskValidator.ValidateOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
-            .Returns(RiskValidationResult.Escalated("Parked for governed approval (esc-1): above band", "esc-1"));
+            .Returns(call => RiskValidationResult.Escalated("above band",
+                queue.Park(call.Arg<OrderRequest>(), "above band").EscalationId));
         using var oms = new OrderManagementSystem(
             _gateway,
             NullLogger<OrderManagementSystem>.Instance,
-            riskValidator: riskValidator);
+            riskValidator: riskValidator,
+            escalationQueue: queue);
         await oms.StartAsync();
 
         var result = await oms.PlaceOrderAsync(new OrderRequest
@@ -1587,9 +1807,14 @@ public sealed class OrderManagementSystemGateTests : IDisposable
 
         result.Success.Should().BeFalse("a parked order does not route");
         result.RequiresApproval.Should().BeTrue("an escalation awaits governed approval instead of hard-rejecting");
-        result.EscalationId.Should().Be("esc-1");
-        oms.GetOrder("CLIENT-PARKED")!.Status.Should().Be(OrderStatus.Rejected,
-            "nothing is live at the broker while the escalation awaits its decision");
+        result.EscalationId.Should().Be(queue.GetPending().Single().EscalationId);
+        result.OrderState!.Status.Should().Be(OrderStatus.AwaitingApproval);
+        oms.GetOrder("CLIENT-PARKED").Should().Be(result.OrderState);
+        // Neither input to the live portfolio fingerprint may change just because a cover parked.
+        oms.GetAllRetainedOrderStates().Should().BeEmpty();
+        oms.GetExposureReservingOrders().Should().BeEmpty();
+        oms.GetOpenOrders().Should().BeEmpty();
+        oms.GetCompletedOrders().Should().BeEmpty();
     }
 
     [Fact]
@@ -2246,7 +2471,7 @@ public sealed class OrderManagementSystemGateTests : IDisposable
         var modified = await oms.ModifyOrderAsync(placed.OrderId, new OrderModification { NewQuantity = 100m });
 
         modified.Success.Should().BeTrue();
-        modified.RiskWarnings.Should().ContainSingle()
+        modified.RiskWarnings.Should().ContainSingle(w => w.StartsWith("GrossExposure", StringComparison.Ordinal))
             .Which.Should().Contain("82%", "warnings describe the exposure the caller now holds, not only refusals");
     }
 
@@ -2540,9 +2765,8 @@ public sealed class OrderManagementSystemGateTests : IDisposable
 
         parkedResult.RequiresApproval.Should().BeTrue();
 
-        // Fill enough ordinary orders to push the parked entry well past the retention
-        // budget. A parked order is recorded Rejected, so before this fix the trimmer
-        // treated it as finished history and evicted it.
+        // Fill enough ordinary orders to pressure the OMS retention budget. The durable
+        // escalation remains the source for the order's parked state and scope.
         for (var i = 0; i < 6; i++)
         {
             (await oms.PlaceOrderAsync(new OrderRequest
@@ -2834,9 +3058,15 @@ public sealed class OrderManagementSystemGateTests : IDisposable
         });
         parked.RequiresApproval.Should().BeTrue();
 
-        // An operator approved but has not released. Cancelling must withdraw that
-        // approval, not merely report success while it stays releasable.
         queue.Approve(parked.EscalationId!, actor: "risk-desk", reason: "cleared");
+        queue.TryBeginRelease(parked.EscalationId!).Should().BeTrue();
+
+        var refused = await oms.CancelOrderAsync(parked.OrderId);
+        refused.Success.Should().BeFalse();
+        refused.OrderState!.Status.Should().Be(OrderStatus.AwaitingApproval);
+        queue.TryGet(parked.EscalationId!)!.Status.Should().Be(RiskEscalationStatus.Approved);
+
+        queue.EndRelease(parked.EscalationId!);
 
         var cancelled = await oms.CancelOrderAsync(parked.OrderId);
 
@@ -2844,6 +3074,108 @@ public sealed class OrderManagementSystemGateTests : IDisposable
         queue.TryGet(parked.EscalationId!)!.Status.Should().Be(
             RiskEscalationStatus.Denied,
             "an approved-but-unreleased escalation must be withdrawn when its order is cancelled");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestartedParkedOrder_CanBeWithdrawnByClientIdOrCancelAll(bool sweep)
+    {
+        var options = new RiskEscalationQueueOptions(
+            Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"escalations-{Guid.NewGuid():N}", "escalations.json"));
+        var scope = Guid.NewGuid();
+        var request = new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 2m,
+            LimitPrice = 100m,
+            ClientOrderId = "PARKED-ON-DISK",
+            FundAccountId = scope
+        };
+        RiskEscalationEntry entry;
+        await using (var originalQueue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options))
+        {
+            entry = originalQueue.Park(request, "above band", runId: "reviewed-run");
+            originalQueue.Approve(entry.EscalationId, "risk-desk").Should().NotBeNull();
+        }
+
+        await using var restartedQueue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options);
+        using var restarted = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
+            escalationQueue: restartedQueue);
+        await restarted.StartAsync();
+
+        var parked = restarted.GetOrder("parked-on-disk");
+        parked!.Status.Should().Be(OrderStatus.AwaitingApproval);
+        parked.FundAccountId.Should().Be(scope);
+        parked.RunId.Should().Be("reviewed-run");
+        parked.CreatedAt.Should().Be(entry.ParkedAt);
+        restarted.GetOpenOrders().Should().BeEmpty();
+
+        var refused = await restarted.CancelObservedOrderAsync(parked with { FundAccountId = Guid.NewGuid() });
+        refused.Success.Should().BeFalse();
+        restartedQueue.TryGet(entry.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Approved);
+
+        if (sweep)
+        {
+            var result = await restarted.CancelAllAsync();
+            result.StillWorking.Should().BeEmpty();
+        }
+        else
+        {
+            var result = await restarted.CancelOrderAsync("parked-on-disk");
+            result.Success.Should().BeTrue();
+            result.OrderState!.Status.Should().Be(OrderStatus.Cancelled);
+            result.OrderState.FundAccountId.Should().Be(scope);
+        }
+
+        await using var reopened = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options);
+        reopened.TryGet(entry.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Denied);
+        reopened.TryBeginRelease(entry.EscalationId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CancelParkedOrder_WhenWithdrawalCannotPersist_KeepsApprovalAndReservation()
+    {
+        var options = new RiskEscalationQueueOptions(
+            Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"escalations-{Guid.NewGuid():N}", "escalations.json"));
+        await using var queue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options);
+        var order = new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 100m,
+            ClientOrderId = "PARKED-WRITE-FAILED"
+        };
+        var parked = queue.Park(order, "above band");
+        using var oms = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
+            escalationQueue: queue);
+        await oms.StartAsync();
+
+        var backup = $"{options.SnapshotPath}.backup";
+        File.Move(options.SnapshotPath, backup);
+        Directory.CreateDirectory(options.SnapshotPath);
+        try
+        {
+            var refused = await oms.CancelOrderAsync(order.ClientOrderId);
+
+            refused.Success.Should().BeFalse();
+            refused.OrderState!.Status.Should().Be(OrderStatus.AwaitingApproval);
+            queue.TryGet(parked.EscalationId)!.Status.Should().Be(RiskEscalationStatus.PendingApproval);
+            (await oms.PlaceOrderAsync(order)).Success.Should().BeFalse("a failed withdrawal keeps the client id reserved");
+        }
+        finally
+        {
+            Directory.Delete(options.SnapshotPath);
+            File.Move(backup, options.SnapshotPath);
+        }
     }
 
     [Fact]
@@ -2924,6 +3256,12 @@ public sealed class OrderManagementSystemGateTests : IDisposable
             .Single(static p => p.Symbol == "AAPL");
 
         position.ContractMultiplier.Should().Be(100m);
+
+        // The premium is paid at quote x contracts x multiplier, the same scale the risk
+        // layer sizes the order at; commissions, if any, only take more cash.
+        var paper = portfolio.Accounts.Single().Positions["AAPL"];
+        paper.AverageCostBasis.Should().BePositive();
+        portfolio.Cash.Should().BeLessThanOrEqualTo(1_000_000m - 10m * paper.AverageCostBasis * 100m);
     }
 
     [Fact]

@@ -55,6 +55,15 @@ public interface ILedgerJournalStore
 
     Task<LedgerBookRecord> SaveLedgerBookAsync(LedgerBookRecord book, CancellationToken ct = default);
 
+    /// <summary>
+    /// The ledger books that have ever held a tax lot of <paramref name="securityId"/> (open or
+    /// closed). Restatement routing for a Security Master revision with no fund scope uses this to
+    /// find every book a correction could affect (review P4, owner decision 2026-11-25).
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListLedgerBookIdsHoldingSecurityAsync(Guid securityId, CancellationToken ct = default)
+        => Task.FromException<IReadOnlyList<Guid>>(
+            new NotSupportedException("This ledger journal store does not support security-scoped book discovery."));
+
     Task<LedgerAccountTaxLotPolicyRecord> SaveTaxLotPolicyAsync(
         LedgerAccountTaxLotPolicyRecord policy,
         CancellationToken ct = default)
@@ -124,6 +133,23 @@ public interface ILedgerJournalStore
             new NotSupportedException("This ledger journal store does not support asset-scoped tax-lot reads."));
 
     /// <summary>
+    /// Reconstructs daily face-value accrual entitlements from retained mutation evidence in one
+    /// scoped read. Closing acquisitions/disposals retain their existing timing; a same-day factor
+    /// paydown follows interest, including the final day of a full paydown that closes the lot.
+    /// Missing face terms or incomplete history refuses the whole read. Returned acquisition facts
+    /// and current version tokens are evidence, not writable historical lot records.
+    /// </summary>
+    Task<IReadOnlyList<Meridian.Contracts.SecurityMaster.FaceValueAccrualHolding>> ListTaxLotAccrualSnapshotsAsync(
+        Guid ledgerBookId,
+        Guid securityId,
+        Guid bookPositionId,
+        DateOnly from,
+        DateOnly through,
+        CancellationToken ct = default)
+        => Task.FromException<IReadOnlyList<Meridian.Contracts.SecurityMaster.FaceValueAccrualHolding>>(
+            new NotSupportedException("This ledger journal store does not support retained accrual-history reads."));
+
+    /// <summary>
     /// Resolves one immutable atomic tax-lot posting batch together with its journal and mutation
     /// evidence. Public Posted projections use this read to prove that a supplied mutation-batch
     /// identity is durable authority rather than caller-provided lifecycle metadata.
@@ -140,6 +166,14 @@ public interface ILedgerJournalStore
 /// </summary>
 public interface IAtomicLedgerPeriodCloseStore
 {
+    /// <summary>Returns the immutable latest or selected close version, scoped like period reads.</summary>
+    Task<LedgerPeriodCloseSnapshot?> GetCloseSnapshotAsync(
+        Guid periodId,
+        long? periodVersion = null,
+        CancellationToken ct = default)
+        => Task.FromException<LedgerPeriodCloseSnapshot?>(
+            new NotSupportedException("This ledger store does not retain close snapshots."));
+
     /// <summary>
     /// Hard-closes a retained period only after rechecking revenue and expense balances while
     /// holding the same exclusion boundary used by journal appends. The balance guard, period
@@ -159,6 +193,14 @@ public interface ITransactionalLedgerJournalStore :
     ILedgerJournalStore,
     IAtomicLedgerPeriodCloseStore
 {
+    /// <summary>Retain this scope through commit/rollback of the caller-owned transaction.</summary>
+    Task<IAsyncDisposable> AcquirePostingAuthorityAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IReadOnlyList<LedgerJournalEntryWrite> entries,
+        CancellationToken ct = default)
+        => Task.FromResult<IAsyncDisposable>(EmptyLedgerAuthorityLease.Instance);
+
     Task AppendAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
@@ -300,7 +342,15 @@ public sealed record LedgerJournalEntryQuery(
     Guid? SourceEventId = null,
     DateOnly? EffectiveFrom = null,
     DateOnly? EffectiveTo = null,
-    Guid? JournalEntryId = null);
+    Guid? JournalEntryId = null,
+    // Execution lineage: the fill and order a posting recorded in its metadata. OrderId is the
+    // execution journal's own identifier (the retained source.orderId tag), or its GUID form.
+    Guid? FillId = null,
+    string? OrderId = null,
+    Guid? SourceJournalEntryId = null)
+{
+    public string? JournalEntryIdPrefix { get; init; }
+}
 
 public sealed record LedgerJournalEntryRecord(
     JournalEntry Entry,
@@ -445,8 +495,35 @@ public enum AtomicTaxLotMutationKind
     CapitalReturn = 5,
     // Every open face lot of one (security, position) scope restated to a lower paydown factor,
     // its basis relieved pro rata; a new factor of zero closes the lots.
-    FactorPaydown = 6
+    FactorPaydown = 6,
+    // Security Master review F2: every open lot of one legacy ticker-keyed per-security account moved
+    // in place onto its SecurityId-keyed account, together with the governed balance reclass.
+    AccountRekey = 7
 }
+
+/// <summary>One open lot moved by an <see cref="AtomicTaxLotMutationKind.AccountRekey"/> batch, with its reviewed state.</summary>
+public sealed record LedgerAccountRekeyLot(
+    Guid TaxLotRecordId,
+    string LotId,
+    long ExpectedVersion,
+    decimal ExpectedOpenQuantity,
+    decimal ExpectedCostBasis,
+    Guid BookPositionId,
+    // Set only when LotId is already taken on the SecurityId-keyed account: the reviewed label the
+    // lot moves to (see LedgerAccountRekeyRules.RelabelCandidate). Null keeps the label.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? TargetLotId = null);
+
+/// <summary>
+/// The reviewed re-key of a legacy ticker-keyed per-security account onto its SecurityId-keyed
+/// account (Security Master review F2). <see cref="LegacyBalance"/> is the legacy account's whole
+/// balance at review, which the reclass journal moves and the listed lots' open basis must equal.
+/// </summary>
+public sealed record LedgerAccountRekeyInstruction(
+    LedgerAccount LegacyAccount,
+    LedgerAccount TargetAccount,
+    decimal LegacyBalance,
+    IReadOnlyList<LedgerAccountRekeyLot> Lots);
 
 public sealed record LedgerTaxLotDisposalSelection(
     Guid TaxLotRecordId,
@@ -490,7 +567,10 @@ public sealed record AtomicTaxLotJournalCommand(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     AtomicLotReferenceVersions? ReferenceVersions = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? FactorPaydown = null)
+    Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? FactorPaydown = null,
+    // Joins the fingerprint only when present, so every retained batch of another kind keeps its digest.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    LedgerAccountRekeyInstruction? AccountRekey = null)
 {
     public static AtomicTaxLotJournalCommand Create(
         Guid mutationBatchId,
@@ -512,7 +592,8 @@ public sealed record AtomicTaxLotJournalCommand(
         Meridian.Contracts.Accounting.Lots.OpenLotCapitalReturnInstructionDto? capitalReturn = null,
         OpenLotDirection direction = OpenLotDirection.Long,
         AtomicLotReferenceVersions? referenceVersions = null,
-        Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? factorPaydown = null)
+        Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? factorPaydown = null,
+        LedgerAccountRekeyInstruction? accountRekey = null)
     {
         var command = new AtomicTaxLotJournalCommand(
             mutationBatchId,
@@ -535,7 +616,8 @@ public sealed record AtomicTaxLotJournalCommand(
             capitalReturn,
             direction,
             referenceVersions,
-            factorPaydown);
+            factorPaydown,
+            accountRekey);
         return command.WithComputedFingerprint();
     }
 
@@ -587,4 +669,6 @@ public sealed record AtomicTaxLotJournalResult(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     Meridian.Contracts.Accounting.Lots.OpenLotCapitalReturnInstructionDto? CapitalReturn = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? FactorPaydown = null);
+    Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? FactorPaydown = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    LedgerAccountRekeyInstruction? AccountRekey = null);

@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Meridian.Contracts.Services;
 using Meridian.Ui.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Ui.Tests.Services;
 
@@ -36,10 +36,10 @@ public sealed class DataCalendarServiceTests
     {
         // A policy-supplied closure must affect both the day cell and its denominator.
         var closure = new DateOnly(2027, 3, 10);
-        var policy = new Mock<IOperationalTradingCalendar>(MockBehavior.Strict);
-        policy.Setup(calendar => calendar.IsTradingDay(closure, "US")).Returns(false);
-        policy.Setup(calendar => calendar.GetHolidays(closure.Year, "US")).Returns([closure]);
-        var completeness = new DataCompletenessService(ManifestService.Instance, policy.Object);
+        var policy = Substitute.For<IOperationalTradingCalendar>();
+        policy.IsTradingDay(closure, "US").Returns(false);
+        policy.GetHolidays(closure.Year, "US").Returns([closure]);
+        var completeness = new DataCompletenessService(ManifestService.Instance, policy);
         var calendar = new DataCalendarService(completeness);
 
         var cell = await calendar.GetDayDataAsync(closure, []);
@@ -49,7 +49,10 @@ public sealed class DataCalendarServiceTests
         cell.IsTradingDay.Should().BeFalse();
         report.ExpectedTradingDays.Should().Be(0);
         report.DaysWithGaps.Should().Be(0);
-        policy.Verify(calendar => calendar.IsTradingDay(closure, "US"), Times.AtLeast(2));
+        policy.ReceivedCalls()
+            .Count(call => call.GetMethodInfo().Name == nameof(IOperationalTradingCalendar.IsTradingDay)
+                && Equals(call.GetArguments()[0], closure) && Equals(call.GetArguments()[1], "US"))
+            .Should().BeGreaterThanOrEqualTo(2);
     }
 
     // ── CalendarYearData model ───────────────────────────────────────

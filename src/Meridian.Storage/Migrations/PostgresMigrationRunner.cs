@@ -45,6 +45,21 @@ public sealed class PostgresMigrationRunner
         }
 
         await EnsureMigrationLedgerAsync(connection, transaction, ct).ConfigureAwait(false);
+        var isUpgrade = _options.BeforeScriptAsync is not null
+                        && await HasAppliedMigrationsAsync(connection, transaction, ct).ConfigureAwait(false);
+
+        if (_options.TrackOrdinals)
+        {
+            var appliedOrdinals = await GetAppliedOrdinalsAsync(connection, transaction, ct).ConfigureAwait(false);
+            var refusal = FindUnappliedScriptBelowHighestApplied(
+                scripts.Select(static script => (script.FileName, script.Ordinal)).ToList(),
+                appliedOrdinals,
+                _options.DisplayName);
+            if (refusal is not null)
+            {
+                throw new InvalidOperationException(refusal);
+            }
+        }
 
         foreach (var script in scripts)
         {
@@ -77,6 +92,7 @@ public sealed class PostgresMigrationRunner
                     case AppliedMigrationAction.ExecuteAndUpdateChecksum:
                         // Explicitly repeatable migrations run on every startup; changed scripts in
                         // Reapply mode also run so their revised idempotent behavior takes effect.
+                        await BeforeScriptAsync(script.FileName, connection, transaction, isUpgrade, ct).ConfigureAwait(false);
                         await ExecuteScriptAsync(connection, transaction, sql, ct).ConfigureAwait(false);
                         await UpdateChecksumAsync(connection, transaction, script.FileName, checksum, ct)
                             .ConfigureAwait(false);
@@ -86,6 +102,7 @@ public sealed class PostgresMigrationRunner
                 }
             }
 
+            await BeforeScriptAsync(script.FileName, connection, transaction, isUpgrade, ct).ConfigureAwait(false);
             await ExecuteScriptAsync(connection, transaction, sql, ct).ConfigureAwait(false);
             await RecordMigrationAsync(connection, transaction, script, checksum, ct).ConfigureAwait(false);
         }
@@ -103,10 +120,213 @@ public sealed class PostgresMigrationRunner
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Compares the bundled scripts with the migration ledger without changing anything: no schema
+    /// or ledger is created, no lock is taken, no script runs, and the reads execute inside a
+    /// <c>read only</c> transaction that is rolled back. Use it to explain what the next host start
+    /// (or an upgrade) would apply; the governed migration path remains <see cref="EnsureMigratedAsync"/>.
+    /// </summary>
+    public async Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default)
+    {
+        var scripts = GetMigrationScripts();
+        var bundled = new List<(string FileName, string Checksum, int Ordinal)>(scripts.Count);
+        foreach (var script in scripts)
+        {
+            var sql = await File.ReadAllTextAsync(script.Path, ct).ConfigureAwait(false);
+            bundled.Add((script.FileName, Sha256Digest.ComputeUtf8(sql), script.Ordinal));
+        }
+
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using (var readOnly = connection.CreateCommand())
+            {
+                readOnly.Transaction = transaction;
+                readOnly.CommandText = "set transaction read only;";
+                await readOnly.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            bool ledgerExists;
+            await using (var exists = connection.CreateCommand())
+            {
+                exists.Transaction = transaction;
+                exists.CommandText =
+                    "select exists(select 1 from information_schema.tables where table_schema = @schema and table_name = @table);";
+                // Unquoted identifiers fold to lower case in PostgreSQL; quoted schemas keep their case.
+                exists.Parameters.AddWithValue("schema", _options.QuoteSchemaInScripts ? _options.Schema : _options.Schema.ToLowerInvariant());
+                exists.Parameters.AddWithValue("table", _options.LedgerTableName.ToLowerInvariant());
+                ledgerExists = (bool)(await exists.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+            }
+
+            var applied = new Dictionary<string, string?>(StringComparer.Ordinal);
+            if (ledgerExists)
+            {
+                await using var read = connection.CreateCommand();
+                read.Transaction = transaction;
+                read.CommandText = $"select {_options.LedgerKeyColumn}, checksum from {LedgerTable};";
+                await using var reader = await read.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    applied[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+                }
+            }
+
+            return CompareWithLedger(bundled, applied, ledgerExists);
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Pure comparison behind <see cref="InspectAsync"/>, using the same rules as
+    /// <see cref="EnsureMigratedAsync"/>: a null recorded checksum is adopted rather than treated as
+    /// drift, repeatable scripts under <see cref="MigrationDriftPolicy.Reapply"/> are expected to
+    /// change, and ordinal-tracked sets refuse an unapplied script below the highest applied one.
+    /// </summary>
+    internal PostgresMigrationInspection CompareWithLedger(
+        IReadOnlyList<(string FileName, string Checksum, int Ordinal)> bundled,
+        IReadOnlyDictionary<string, string?> applied,
+        bool ledgerExists)
+    {
+        var pending = new List<string>();
+        var changed = new List<string>();
+        foreach (var script in bundled)
+        {
+            if (!applied.TryGetValue(script.FileName, out var recorded))
+            {
+                pending.Add(script.FileName);
+                continue;
+            }
+
+            var repeatable = _options.DriftPolicy == MigrationDriftPolicy.Reapply
+                && _options.RepeatableMigrationFileNames.Contains(script.FileName);
+            if (!repeatable && recorded is not null && !string.Equals(recorded, script.Checksum, StringComparison.Ordinal))
+            {
+                changed.Add(script.FileName);
+            }
+        }
+
+        var bundledNames = bundled.Select(static script => script.FileName).ToHashSet(StringComparer.Ordinal);
+        var unknown = applied.Keys
+            .Where(name => !bundledNames.Contains(name))
+            .OrderBy(static name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        string? ordinalRefusal = null;
+        if (_options.TrackOrdinals)
+        {
+            var appliedOrdinals = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var name in applied.Keys)
+            {
+                var separator = name.IndexOf('_');
+                var prefix = separator > 0 ? name[..separator] : name;
+                if (int.TryParse(prefix, NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal))
+                {
+                    appliedOrdinals[name] = ordinal;
+                }
+            }
+
+            ordinalRefusal = FindUnappliedScriptBelowHighestApplied(
+                bundled.Select(static script => (script.FileName, script.Ordinal)).ToList(),
+                appliedOrdinals,
+                _options.DisplayName);
+        }
+
+        return new PostgresMigrationInspection(
+            _options.DisplayName,
+            _options.Schema,
+            ledgerExists,
+            bundled.Count,
+            applied.Count,
+            pending,
+            changed,
+            ChangedScriptsBlockStartup: changed.Count > 0 && _options.DriftPolicy == MigrationDriftPolicy.Throw,
+            unknown,
+            ordinalRefusal);
+    }
+
     private string RenderedSchema
         => _options.QuoteSchemaInScripts ? QuoteIdentifier(_options.Schema) : _options.Schema;
 
     private string LedgerTable => $"{RenderedSchema}.{_options.LedgerTableName}";
+
+    private Task BeforeScriptAsync(string fileName, NpgsqlConnection connection,
+        NpgsqlTransaction transaction, bool isUpgrade, CancellationToken ct)
+        => _options.BeforeScriptAsync?.Invoke(fileName, connection, transaction, isUpgrade, ct)
+           ?? Task.CompletedTask;
+
+    private async Task<bool> HasAppliedMigrationsAsync(NpgsqlConnection connection,
+        NpgsqlTransaction transaction, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"select exists(select 1 from {LedgerTable});";
+        return (bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+    }
+
+    private async Task<IReadOnlyDictionary<string, int>> GetAppliedOrdinalsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"select {_options.LedgerKeyColumn}, ordinal from {LedgerTable};";
+
+        var applied = new Dictionary<string, int>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            applied[reader.GetString(0)] = reader.GetInt32(1);
+        }
+
+        return applied;
+    }
+
+    /// <summary>
+    /// Ordinal-tracked migration sets are append-only: a script that has not been applied must sort
+    /// after every applied one. An unapplied script whose ordinal is below the highest applied
+    /// ordinal (a reused retired ordinal, a back-filled gap, or a branch that merged an older
+    /// number) would run out of order against a schema that already moved past it, so the run is
+    /// refused before any script executes. Returns the refusal message, or <see langword="null"/>
+    /// when the run may proceed.
+    /// </summary>
+    internal static string? FindUnappliedScriptBelowHighestApplied(
+        IReadOnlyList<(string FileName, int Ordinal)> scripts,
+        IReadOnlyDictionary<string, int> appliedOrdinalsByFileName,
+        string displayName)
+    {
+        if (appliedOrdinalsByFileName.Count == 0)
+        {
+            return null;
+        }
+
+        var highest = appliedOrdinalsByFileName
+            .OrderByDescending(static entry => entry.Value)
+            .ThenByDescending(static entry => entry.Key, StringComparer.Ordinal)
+            .First();
+
+        var offenders = scripts
+            .Where(script => script.Ordinal < highest.Value
+                             && !appliedOrdinalsByFileName.ContainsKey(script.FileName))
+            .Select(static script => script.FileName)
+            .ToList();
+
+        if (offenders.Count == 0)
+        {
+            return null;
+        }
+
+        return $"{displayName} migration ordinals are append-only: unapplied " +
+               $"{(offenders.Count == 1 ? "migration" : "migrations")} " +
+               string.Join(", ", offenders.Select(static name => $"'{name}'")) +
+               $" sort below the highest applied migration '{highest.Key}' (ordinal {highest.Value:D3}). " +
+               "Renumber the new migration above the highest applied ordinal; never reuse a retired " +
+               "ordinal (see database/migration-reservations.json).";
+    }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct)
     {

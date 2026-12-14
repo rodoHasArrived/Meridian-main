@@ -9,7 +9,7 @@ namespace Meridian.Ui.Shared.Services;
 /// risk rule. Retaining an observation here does not certify it as fresh or reconciled.
 /// </summary>
 public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService synchronization)
-    : IPortfolioState, IPositionTracker
+    : INonCumulativePnlPortfolioState, IPositionTracker
 {
     /// <summary>The local account owning the single retained broker observation.</summary>
     public Guid? FundAccountId => Observation()?.FundAccountId;
@@ -22,6 +22,8 @@ public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService sy
 
     // This projection does not maintain a separate session trade ledger. Realized P&L remains
     // with the existing accounting handoff; local fills must never mutate broker holdings.
+    // Because P&L here is open-position only, the type is marked INonCumulativePnlPortfolioState
+    // so drawdown is measured on equity rather than on this non-cumulative figure.
     public decimal RealisedPnl => 0m;
 
     public IReadOnlyDictionary<string, IPosition> Positions
@@ -37,9 +39,7 @@ public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService sy
                 position.UnrealizedPnl, 0m)
             {
                 ExactQuantity = position.Quantity,
-                ContractMultiplier = position.AssetClass == "us_option"
-                    ? LiveBrokeragePortfolioSyncService.GetObservedOptionMultiplier(observation, position.Symbol)
-                    : 1m,
+                ContractMultiplier = ContractMultiplierFor(position, observation),
                 OwnerQuantities = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
                 {
                     [observation.FundAccountId.ToString("D")] = position.Quantity
@@ -58,16 +58,16 @@ public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService sy
             : null;
         return position is null
             ? new PositionState { Symbol = symbol, LastUpdated = observation?.Snapshot?.RetrievedAt ?? DateTimeOffset.MinValue }
-            : Project(position, observation!.Snapshot!.RetrievedAt);
+            : Project(position, observation!);
     }
 
     public IReadOnlyDictionary<string, PositionState> GetAllPositions()
     {
-        var snapshot = Observation()?.Snapshot;
-        return snapshot is null
+        var observation = Observation();
+        return observation?.Snapshot is not { } snapshot
             ? new Dictionary<string, PositionState>(StringComparer.OrdinalIgnoreCase)
             : ProjectPositions(snapshot).ToDictionary(position => position.Symbol,
-                position => Project(position, snapshot.RetrievedAt), StringComparer.OrdinalIgnoreCase);
+                position => Project(position, observation), StringComparer.OrdinalIgnoreCase);
     }
 
     public decimal GetPortfolioValue() => PortfolioValue;
@@ -106,14 +106,27 @@ public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService sy
         }
     }
 
-    private static PositionState Project(BrokeragePositionSnapshotDto position, DateTimeOffset observedAt) => new()
+    private static PositionState Project(BrokeragePositionSnapshotDto position, LiveBrokeragePortfolioStatus observation) => new()
     {
         Symbol = position.Symbol,
         Quantity = position.Quantity,
         AverageCostBasis = position.AverageEntryPrice,
         MarketPrice = position.MarketPrice,
-        LastUpdated = observedAt
+        // Same multiplier the IPosition view carries, so PositionState's money fields match
+        // the broker's dollar market value and P&L rather than quote × contracts. Unlike that
+        // view, this projection must stay readable while an option's multiplier is unresolved
+        // (position limits still read its quantity), so an unresolved contract keeps the 1x
+        // quote scale; readiness is already blocked and the IPosition view still fails closed.
+        ContractMultiplier = LiveBrokeragePortfolioSyncService.IsAlpacaOptionCode(position.AssetClass)
+            ? observation.OptionContracts.TryGetValue(position.Symbol, out var contract) ? contract.Multiplier : 1m
+            : 1m,
+        LastUpdated = observation.Snapshot!.RetrievedAt
     };
+
+    private static decimal ContractMultiplierFor(BrokeragePositionSnapshotDto position, LiveBrokeragePortfolioStatus observation)
+        => LiveBrokeragePortfolioSyncService.IsAlpacaOptionCode(position.AssetClass)
+            ? LiveBrokeragePortfolioSyncService.GetObservedOptionMultiplier(observation, position.Symbol)
+            : 1m;
 
     private LiveBrokeragePortfolioStatus? Observation()
     {

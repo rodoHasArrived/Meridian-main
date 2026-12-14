@@ -1,0 +1,179 @@
+// Setup Assistant contracts. Mirrors src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs.
+// Readiness is evaluated by the Meridian host on every read; these types never carry secrets.
+
+export type SetupCapabilityStatus =
+  | "Ready"
+  | "AvailableUnverified"
+  | "Degraded"
+  | "NotConfigured"
+  | "ConfigurationIncomplete"
+  | "ConfigurationInvalid"
+  | "DependencyUnavailable"
+  | "Unverified"
+  | "RestrictedByAuthorization";
+
+export type SetupPrerequisiteStatus =
+  | "Satisfied"
+  | "ConfiguredUnverified"
+  | "Degraded"
+  | "NotConfigured"
+  | "Invalid"
+  | "Unavailable"
+  | "Pending"
+  | "Unverified"
+  | "Restricted";
+
+export type SetupConfigurationAuthority = "HostEnvironment" | "HostConfiguration" | "Governed";
+
+export interface SetupRemediationDto {
+  summary: string;
+  actionLabel: string | null;
+  route: string | null;
+  configurationKeys: string[];
+  requiresHostRestart: boolean;
+  documentationPath: string | null;
+}
+
+export interface SetupPrerequisiteDto {
+  id: string;
+  label: string;
+  status: SetupPrerequisiteStatus;
+  detail: string;
+  authority: SetupConfigurationAuthority;
+  remediation: SetupRemediationDto | null;
+  isDeferred: boolean;
+}
+
+export interface SetupCapabilityDto {
+  id: string;
+  label: string;
+  outcome: string;
+  status: SetupCapabilityStatus;
+  statusDetail: string;
+  requiredPrerequisiteIds: string[];
+  optionalPrerequisiteIds: string[];
+  limitations: string[];
+  firstUseLabel: string | null;
+  firstUseRoute: string | null;
+  usesSyntheticData: boolean;
+  isSelected: boolean;
+  wasPreviouslyVerified: boolean;
+  lastVerifiedAtUtc: string | null;
+  hasRegressed: boolean;
+}
+
+export interface SetupPlanStepDto {
+  order: number;
+  prerequisiteId: string;
+  label: string;
+  status: SetupPrerequisiteStatus;
+  detail: string;
+  remediation: SetupRemediationDto | null;
+  unblocksCapabilityIds: string[];
+  isDeferred: boolean;
+}
+
+export interface SetupProfileDto {
+  id: string;
+  label: string;
+  description: string;
+  capabilityIds: string[];
+}
+
+export interface SetupEnvironmentDto {
+  applicationVersion: string;
+  operatingSystem: string;
+  runtimeVersion: string;
+  configurationPath: string;
+  configurationFileExists: boolean;
+  dataRoot: string;
+  dataRootExists: boolean;
+  dataRootFreeBytes: number | null;
+  persistenceMode: string;
+  marketDataSource: string;
+  existingInstallationDetected: boolean;
+  existingInstallationSignals: string[];
+  /** The directory the running host uses; differs from dataRoot while a saved change awaits a restart. */
+  effectiveDataRoot: string | null;
+  dataRootChangePendingRestart: boolean;
+  dataRootAccessDenied: boolean;
+}
+
+export interface SetupAssistantPlanDto {
+  evaluatedAtUtc: string;
+  evaluatedBy: string;
+  selectedProfileId: string | null;
+  additionalCapabilityIds: string[];
+  environment: SetupEnvironmentDto;
+  profiles: SetupProfileDto[];
+  capabilities: SetupCapabilityDto[];
+  prerequisites: SetupPrerequisiteDto[];
+  plan: SetupPlanStepDto[];
+  notices: string[];
+}
+
+export interface UpdateSetupAssistantProgressRequestDto {
+  profileId: string | null;
+  additionalCapabilityIds: string[] | null;
+  deferredPrerequisiteIds: string[] | null;
+}
+
+export type SetupUpgradeCheckStatus = "Passed" | "Attention" | "Blocking" | "Unverified" | "NotApplicable";
+
+export type SetupUpgradeReadinessStatus = "TechnicallyPossibleRecoveryUnverified" | "NeedsAttention" | "Blocked";
+
+export interface SetupUpgradeCheckDto {
+  id: string;
+  category: string;
+  label: string;
+  status: SetupUpgradeCheckStatus;
+  detail: string;
+  items: string[];
+  remediation: SetupRemediationDto | null;
+}
+
+export interface SetupUpgradeReadinessDto {
+  evaluatedAtUtc: string;
+  applicationVersion: string;
+  status: SetupUpgradeReadinessStatus;
+  summary: string;
+  checks: SetupUpgradeCheckDto[];
+  notices: string[];
+}
+
+export type SetupDataRootFindingSeverity = "Info" | "Attention" | "Blocking";
+
+export type SetupDataRootPreviewStatus = "NoChange" | "CanApply" | "NeedsAcknowledgement" | "Rejected";
+
+export interface SetupDataRootFindingDto {
+  id: string;
+  severity: SetupDataRootFindingSeverity;
+  detail: string;
+  items: string[];
+}
+
+export interface SetupDataRootPreviewDto {
+  evaluatedAtUtc: string;
+  currentValue: string;
+  currentDirectory: string;
+  effectiveDirectory: string | null;
+  proposedValue: string;
+  proposedDirectory: string | null;
+  status: SetupDataRootPreviewStatus;
+  summary: string;
+  findings: SetupDataRootFindingDto[];
+  affectedCapabilityIds: string[];
+  requiresHostRestart: boolean;
+}
+
+export interface ApplySetupDataRootRequestDto {
+  proposedDataRoot: string;
+  expectedCurrentValue: string;
+  acknowledgeConsequences: boolean;
+}
+
+export interface SetupDataRootApplyResultDto {
+  applied: boolean;
+  message: string;
+  preview: SetupDataRootPreviewDto;
+}

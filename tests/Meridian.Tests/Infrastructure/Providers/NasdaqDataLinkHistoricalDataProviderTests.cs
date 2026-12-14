@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Exceptions;
 using Meridian.Infrastructure.Adapters.NasdaqDataLink;
 using Meridian.Tests.TestHelpers;
@@ -16,11 +18,56 @@ public sealed class NasdaqDataLinkHistoricalDataProviderTests
 {
     private const string ApiKey = "test-nasdaq-key";
 
+    [Fact]
+    public async Task IncompletePrimaryWithCompleteAdjustedSet_SelectsWholeCandleWithoutClaimingRawBasis()
+    {
+        const string response = """
+            {"dataset":{
+              "database_code":"CUSTOM","dataset_code":"AAPL","frequency":"daily",
+              "column_names":["Date","Open","High","Low","Close","Volume","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
+              "data":[["2024-01-02",100,null,90,100,1000,50,55,45,50,2000]]
+            }}
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var http = new HttpClient(handler);
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "CUSTOM", httpClient: http);
+        var session = new DateOnly(2024, 1, 2);
+
+        var bar = (await provider.GetAdjustedDailyBarsAsync("AAPL", session, session)).Should().ContainSingle().Subject;
+
+        (bar.Open, bar.High, bar.Low, bar.Close, bar.Volume).Should().Be((50m, 55m, 45m, 50m, 2000L));
+        bar.PriceBasis.Should().Be(HistoricalPriceBasis.Unknown);
+        bar.ToHistoricalBar().PriceBasis.Should().Be(HistoricalPriceBasis.Unknown);
+        var raw = () => bar.ToHistoricalBar(preferAdjusted: false);
+        raw.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task ComplementaryPartialPriceSets_RefuseToFabricateMixedCandle()
+    {
+        const string response = """
+            {"dataset":{
+              "database_code":"EOD","dataset_code":"AAPL","frequency":"daily",
+              "column_names":["Date","Open","High","Low","Close","Volume","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
+              "data":[["2024-01-02",100,110,90,null,1000,null,55,45,50,2000]]
+            }}
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(response));
+        using var http = new HttpClient(handler);
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD", httpClient: http);
+        var session = new DateOnly(2024, 1, 2);
+
+        var fetch = () => provider.GetAdjustedDailyBarsAsync("AAPL", session, session);
+
+        await fetch.Should().ThrowAsync<DataProviderException>().WithMessage("*no complete OHLC price set*");
+    }
+
     private static readonly string WikiDatasetResponse = """
         {
           "dataset": {
             "dataset_code": "BRK_B",
             "database_code": "EOD",
+            "frequency": "daily",
             "column_names": [
               "Date",
               "Open",
@@ -80,6 +127,8 @@ public sealed class NasdaqDataLinkHistoricalDataProviderTests
         bars[0].AdjustedClose.Should().Be(184.80m);
         bars[0].AdjustedVolume.Should().Be(3_860_000);
         bars[0].SequenceNumber.Should().Be(from.DayNumber);
+        bars[0].PriceBasis.Should().Be(HistoricalPriceBasis.Unknown);
+        bars[0].AdjustedPriceBasis.Should().Be(HistoricalPriceBasis.Unknown);
 
         bars[1].SessionDate.Should().Be(to);
         bars[1].AdjustedOpen.Should().Be(186.40m);
@@ -124,6 +173,110 @@ public sealed class NasdaqDataLinkHistoricalDataProviderTests
         bar.Low.Should().Be(188.45m);
         bar.Close.Should().Be(189.875m);
         bar.Volume.Should().Be(4_800_000);
+    }
+
+    [Theory]
+    [InlineData("OTHER", "AAPL", "daily")]
+    [InlineData("EOD", "MSFT", "daily")]
+    [InlineData("EOD", "AAPL", "weekly")]
+    [InlineData("EOD", "AAPL", "")]
+    public async Task DatasetMetadataMismatch_RefusesUnverifiedIdentityOrFrequency(
+        string database, string dataset, string frequency)
+    {
+        using var handler = new StubHttpMessageHandler(_ =>
+            JsonResponse(DatasetBody(database, dataset, frequency)));
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        await provider.Invoking(p => p.GetAdjustedDailyBarsAsync("AAPL", null, null))
+            .Should().ThrowAsync<DataProviderException>().WithMessage("*rejected*");
+    }
+
+    [Fact]
+    public async Task MissingDatasetIdentity_CannotAdmitHistoricalObservations()
+    {
+        using var handler = new StubHttpMessageHandler(_ =>
+            JsonResponse(DatasetBody(database: null)));
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        await provider.Invoking(p => p.GetAdjustedDailyBarsAsync("AAPL", null, null))
+            .Should().ThrowAsync<DataProviderException>();
+    }
+
+    [Theory]
+    [InlineData("Date,Open,Open,Low,Close,Volume")]
+    [InlineData("Date,Open,High,Low,Close,volume,Volume")]
+    [InlineData("Date,Open,High,Low,Close")]
+    public async Task DuplicateOrIncompleteColumns_RefusesAmbiguousSchema(string csvColumns)
+    {
+        using var handler = new StubHttpMessageHandler(_ =>
+            JsonResponse(DatasetBody(columns: csvColumns.Split(','))));
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        await provider.Invoking(p => p.GetAdjustedDailyBarsAsync("AAPL", null, null))
+            .Should().ThrowAsync<DataProviderException>();
+    }
+
+    [Theory]
+    [InlineData("""[["2024-01-02",10,12,9,"bad",100]]""")]
+    [InlineData("""[["2024-01-02",10,12,9,11,-5]]""")]
+    [InlineData("""[["2024-01-02",10,8,9,11,100]]""")]
+    [InlineData("""[["not-a-date",10,12,9,11,100]]""")]
+    [InlineData("""[["2024-01-02",10,12,9,11]]""")]
+    [InlineData("""[["2024-01-02",10,12,9,11,100],["2024-01-02",10,12,9,11,100]]""")]
+    public async Task MalformedOrDuplicateDailyRow_RefusesPartialDataset(string rows)
+    {
+        using var handler = new StubHttpMessageHandler(_ =>
+            JsonResponse(DatasetBody(rows: rows)));
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        await provider.Invoking(p => p.GetAdjustedDailyBarsAsync("AAPL", null, null))
+            .Should().ThrowAsync<DataProviderException>().WithMessage("*rejected*");
+    }
+
+    [Fact]
+    public async Task InvalidPricesOutsideRequestedWindow_DoNotInvalidateRequestedHistory()
+    {
+        var body = DatasetBody(rows: """
+            [["2024-01-01",0,0,0,0,-5],["2024-01-02",10,12,9,11,100]]
+            """);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(body));
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        var bars = await provider.GetAdjustedDailyBarsAsync("AAPL",
+            new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2));
+
+        bars.Should().ContainSingle().Which.Close.Should().Be(11m);
+    }
+
+    [Fact]
+    public async Task ExplicitlyEmptyDataset_ReturnsEmptyWithoutInventingCoverage()
+    {
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(DatasetBody(rows: "[]")));
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        (await provider.GetAdjustedDailyBarsAsync("AAPL", null, null)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CancellationDuringRetrieval_DoesNotBecomeUnavailableData()
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            cancellation.Cancel();
+            return JsonResponse(DatasetBody());
+        });
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        await provider.Invoking(p => p.GetAdjustedDailyBarsAsync("AAPL", null, null, cancellation.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -200,6 +353,45 @@ public sealed class NasdaqDataLinkHistoricalDataProviderTests
         rateLimitInfo.IsLimited.Should().BeTrue();
         rateLimitInfo.RetryAfter.Should().NotBeNull();
         rateLimitInfo.RetryAfter!.Value.Should().BeCloseTo(TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(1));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetAdjustedDailyBarsAsync_PartialHttpResponse_RefusesDataset(bool contentRangeOnly)
+    {
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = JsonResponse(WikiDatasetResponse);
+            if (contentRangeOnly)
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 9, 20);
+            else
+                response.StatusCode = HttpStatusCode.PartialContent;
+            return response;
+        });
+        using var provider = new NasdaqDataLinkHistoricalDataProvider(ApiKey, database: "EOD",
+            httpClient: new HttpClient(handler));
+
+        await provider.Invoking(p => p.GetAdjustedDailyBarsAsync("BRK.B", null, null))
+            .Should().ThrowAsync<DataProviderException>();
+    }
+
+    private static string DatasetBody(
+        string? database = "EOD", string? dataset = "AAPL", string? frequency = "daily",
+        string[]? columns = null, string rows = """[["2024-01-02",10,12,9,11,100]]""")
+    {
+        using var document = JsonDocument.Parse(rows);
+        return JsonSerializer.Serialize(new
+        {
+            dataset = new
+            {
+                database_code = database,
+                dataset_code = dataset,
+                frequency,
+                column_names = columns ?? ["Date", "Open", "High", "Low", "Close", "Volume"],
+                data = document.RootElement.Clone()
+            }
+        });
     }
 
     private static HttpResponseMessage JsonResponse(string json)

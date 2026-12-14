@@ -5,6 +5,7 @@ import {
   useOperatorReadinessConsoleViewModel,
   type OperatorReadinessConsoleServices
 } from "@/screens/operator-readiness-console.view-model";
+import { ApiError } from "@/lib/api-errors";
 import type { ApiRequestOptions } from "@/lib/api";
 import type {
   DataWorkspaceResponse,
@@ -16,6 +17,9 @@ import type {
   TradingWorkspaceResponse
 } from "@/types";
 import { requirePresent } from "@/test/fixtures";
+
+const firstAccount = "11111111-1111-1111-1111-111111111111";
+const secondAccount = "22222222-2222-2222-2222-222222222222";
 
 const readiness: TradingOperatorReadiness = {
   asOf: "2026-04-29T12:00:00Z",
@@ -88,7 +92,7 @@ const readiness: TradingOperatorReadiness = {
     operatorSignoff: null
   },
   brokerageSync: {
-    fundAccountId: "fund-1",
+    fundAccountId: firstAccount,
     providerId: "alpaca",
     externalAccountId: "PA-1",
     health: "Healthy",
@@ -124,7 +128,7 @@ const readiness: TradingOperatorReadiness = {
       tone: "Warning",
       createdAt: "2026-04-29T12:00:00Z",
       runId: "run-1",
-      fundAccountId: "fund-1",
+      fundAccountId: firstAccount,
       auditReference: "audit-promotion-1",
       workspace: "Trading",
       targetRoute: "/trading/readiness",
@@ -347,11 +351,11 @@ describe("operator readiness console view model", () => {
     expect(state.title).toBe("Operator Readiness Console");
     expect(state.overallLevel).toBe("blocked");
     expect(state.overallLabel).toBe("Blocked");
-    expect(state.asOf).toBe("Apr 29, 12:01 UTC");
-    expect(state.statusAnnouncement).toContain("as of Apr 29, 12:01 UTC");
+    expect(state.asOf).toBe("Apr 29, 2026, 12:01 UTC");
+    expect(state.statusAnnouncement).toContain("as of Apr 29, 2026, 12:01 UTC");
     expect(state.latestRuns[0]).toEqual(expect.objectContaining({ id: "run-1", value: "Needs Review" }));
     expect(state.activeSessionFacts[0]).toEqual(expect.objectContaining({ value: "paper-1", level: "ready" }));
-    expect(state.activeSessionFacts.find((row) => row.id === "paper-equity")?.meta).toBe("Created Apr 29, 11:00 UTC");
+    expect(state.activeSessionFacts.find((row) => row.id === "paper-equity")?.meta).toBe("Created Apr 29, 2026, 11:00 UTC");
     expect(state.providerTrustRows.some((row) => row.label === "DK1 provider trust")).toBe(true);
     expect(state.reconciliationRows[0]).toEqual(expect.objectContaining({ id: "run-1:cash", level: "blocked" }));
     expect(state.promotionRows.some((row) => row.label === "Promotion checklist")).toBe(true);
@@ -447,7 +451,7 @@ describe("operator readiness console view model", () => {
       action: expect.objectContaining({ route: "/accounting/reconciliation" })
     }));
     expect(state.selectedWorkItemDetail?.fields).toEqual(expect.arrayContaining([
-      { label: "Created", value: "Apr 29, 12:01 UTC" }
+      { label: "Created", value: "Apr 29, 2026, 12:01 UTC" }
     ]));
     expect(state.selectedWorkItemDetail?.ariaLabel).toBe("Selected operator work item: Cash break open");
     expect(state.nextAction).toEqual(expect.objectContaining({
@@ -464,8 +468,8 @@ describe("operator readiness console view model", () => {
       variant: "outline"
     });
     expect(state.workItems.find((item) => item.id === "promotion-review-run-1")).toEqual(expect.objectContaining({
-      createdAtLabel: "Apr 29, 12:00 UTC",
-      ariaLabel: expect.stringContaining("Created Apr 29, 12:00 UTC")
+      createdAtLabel: "Apr 29, 2026, 12:00 UTC",
+      ariaLabel: expect.stringContaining("Created Apr 29, 2026, 12:00 UTC")
     }));
     expect(state.panels.find((panel) => panel.id === "reporting-report-packs")).toEqual(expect.objectContaining({
       title: "Reporting report packs",
@@ -1153,16 +1157,16 @@ describe("operator readiness console view model", () => {
       inboxError: null
     });
 
-    expect(state.overallDetail).toContain("Strategy, Data, Accounting, or Reporting payloads");
+    expect(state.overallDetail).toContain("Strategy, Data, Accounting, or Reporting data");
     expect(state.reportPackFacts[0]).toEqual(expect.objectContaining({
       label: "Report-pack readiness",
-      detail: "Reporting payload has not loaded.",
+      detail: "Reporting data has not loaded.",
       meta: "Wait for the Reporting capability and durability checks to recover.",
       level: "review"
     }));
     expect(state.panels.find((panel) => panel.id === "reporting-report-packs")).toEqual(expect.objectContaining({
       title: "Reporting report packs",
-      emptyText: "No reporting readiness payload loaded."
+      emptyText: "No reporting readiness data loaded."
     }));
   });
 
@@ -1250,16 +1254,16 @@ describe("operator readiness console view model", () => {
       accounting,
       operatorInbox: null,
       inboxLoading: false,
-      inboxError: "Request failed for /api/workstation/operator/inbox (503)"
+      inboxError: "Meridian could not complete this request. Try again."
     });
 
-    expect(state.inboxErrorText).toContain("503");
+    expect(state.inboxErrorText).toContain("could not complete this request");
     expect(state.workItems).toHaveLength(1);
     expect(state.overallDetail).toContain("operator inbox failed to load");
     expect(state.statusAnnouncement).toContain("Operator inbox failed");
     expect(state.inboxErrorRecovery).toEqual({
       title: "Operator inbox unavailable",
-      detail: "Request failed for /api/workstation/operator/inbox (503). Retry the shared inbox before accepting readiness; fallback rows remain visible for triage.",
+      detail: "Meridian could not complete this request. Try again. Retry the shared inbox before accepting readiness; fallback rows remain visible for triage.",
       actionLabel: "Retry inbox",
       actionAriaLabel: "Retry loading operator inbox work items after failure"
     });
@@ -1296,7 +1300,7 @@ describe("operator readiness console view model", () => {
       accounting: cleanGovernance,
       operatorInbox: null,
       inboxLoading: false,
-      inboxError: "Request failed for /api/workstation/operator/inbox (503)"
+      inboxError: "Meridian could not complete this request. Try again."
     });
 
     const readyState = buildOperatorReadinessConsoleState({
@@ -1406,7 +1410,7 @@ describe("operator readiness console view model", () => {
       ...readyReadiness,
       brokerageSync: {
         ...requirePresent(readyReadiness.brokerageSync, "readiness.brokerageSync"),
-        fundAccountId: "fund-2"
+        fundAccountId: secondAccount
       }
     };
     const fundTwoTrading: TradingWorkspaceResponse = {
@@ -1414,7 +1418,7 @@ describe("operator readiness console view model", () => {
       readiness: fundTwoReadiness
     };
     const getOperatorInbox = vi.fn((fundAccountId?: string, _options?: ApiRequestOptions) => {
-      if (fundAccountId === "fund-1") {
+      if (fundAccountId === firstAccount) {
         return Promise.resolve(inbox);
       }
 
@@ -1442,15 +1446,61 @@ describe("operator readiness console view model", () => {
     rerender({ tradingPayload: fundTwoTrading });
 
     await waitFor(() => expect(getOperatorInbox).toHaveBeenLastCalledWith(
-      "fund-2",
+      secondAccount,
       expect.objectContaining({ signal: expect.any(Object) })
     ));
     await waitFor(() => expect(result.current.inboxLoadingLabel).toBe("Loading operator inbox..."));
-    expect(result.current.inboxSummary).toBe("Operator inbox not loaded; using workstation payload fallbacks where available.");
+    expect(result.current.inboxSummary).toBe("Operator inbox not loaded; using workstation data where available.");
     expect(result.current.workItems.map((item) => item.id)).not.toContain("reconciliation-break-run-1-cash");
 
     requirePresent<(value: OperatorInbox) => void>(resolveFundTwoInbox, "fund-two inbox resolver")(cleanInbox);
     await waitFor(() => expect(result.current.inboxSummary).toBe("No operator work items need attention."));
+  });
+
+  it.each(["invalid-account", "", "00000000-0000-0000-0000-000000000000"])(
+    "never widens an invalid selection %j to the embedded account or the whole inbox",
+    async (fundAccountId) => {
+      const services = { getOperatorInbox: vi.fn(), getTradingReadiness: vi.fn() };
+      const { result } = renderHook(() => useOperatorReadinessConsoleViewModel({
+        strategy, trading: readyTrading, data, accounting: cleanGovernance, fundAccountId
+      }, services));
+      await waitFor(() => expect(result.current.inboxErrorText).toContain("Select a valid fund account"));
+      expect(result.current.overallLabel).toBe("Readiness unavailable");
+      expect(services.getOperatorInbox).not.toHaveBeenCalled();
+      expect(services.getTradingReadiness).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["denied", "different account"])("withholds embedded readiness after a %s response", async (outcome) => {
+    const getTradingReadiness = vi.fn<NonNullable<OperatorReadinessConsoleServices["getTradingReadiness"]>>();
+    if (outcome === "denied") {
+      getTradingReadiness.mockRejectedValue(new ApiError({ path: "/api/workstation/trading/readiness", status: 403 }));
+    } else {
+      getTradingReadiness.mockResolvedValue({
+        ...readyReadiness,
+        brokerageSync: { ...requirePresent(readyReadiness.brokerageSync, "brokerage"), fundAccountId: secondAccount }
+      });
+    }
+    const services = { getOperatorInbox: vi.fn().mockResolvedValue(cleanInbox), getTradingReadiness };
+    const { result } = renderHook(() => useOperatorReadinessConsoleViewModel({
+      strategy, trading: readyTrading, data, accounting: cleanGovernance, fundAccountId: firstAccount
+    }, services));
+    expect(result.current.overallLabel).toBe("Loading readiness");
+    await waitFor(() => expect(result.current.overallLabel).toBe("Readiness unavailable"));
+    expect(getTradingReadiness).toHaveBeenCalledWith(expect.objectContaining({ fundAccountId: firstAccount }));
+    expect(result.current.overallLevel).not.toBe("ready");
+  });
+
+  it("withholds inbox work items for another account", async () => {
+    const getOperatorInbox = vi.fn().mockResolvedValue({
+      ...inbox, items: inbox.items.map(item => ({ ...item, fundAccountId: secondAccount }))
+    });
+    const services = { getOperatorInbox };
+    const { result } = renderHook(() => useOperatorReadinessConsoleViewModel({
+      strategy, trading: readyTrading, data, accounting: cleanGovernance, fundAccountId: firstAccount
+    }, services));
+    await waitFor(() => expect(result.current.inboxErrorText).toContain("does not match the selected account"));
+    expect(result.current.workItems).toHaveLength(0);
   });
 
   it("uses valid operating fund account scope before readiness brokerage fallback for inbox refresh", async () => {
@@ -1488,11 +1538,11 @@ describe("operator readiness console view model", () => {
       ...readyReadiness,
       brokerageSync: {
         ...requirePresent(readyReadiness.brokerageSync, "readiness.brokerageSync"),
-        fundAccountId: "fund-2"
+        fundAccountId: secondAccount
       }
     };
     const getOperatorInbox = vi.fn((fundAccountId?: string, _options?: ApiRequestOptions) => {
-      if (fundAccountId === "fund-1") {
+      if (fundAccountId === firstAccount) {
         return fundOneInbox;
       }
 
@@ -1514,7 +1564,7 @@ describe("operator readiness console view model", () => {
     );
 
     await waitFor(() => expect(getOperatorInbox).toHaveBeenCalledWith(
-      "fund-1",
+      firstAccount,
       expect.objectContaining({ signal: expect.any(Object) })
     ));
     const fundOneSignal = getOperatorInbox.mock.calls[0]?.[1]?.signal;
@@ -1528,7 +1578,7 @@ describe("operator readiness console view model", () => {
     });
 
     await waitFor(() => expect(getOperatorInbox).toHaveBeenLastCalledWith(
-      "fund-2",
+      secondAccount,
       expect.objectContaining({ signal: expect.any(Object) })
     ));
     expect(fundOneSignal?.aborted).toBe(true);
@@ -1552,8 +1602,7 @@ describe("operator readiness console view model", () => {
     }, services));
 
     await waitFor(() => expect(result.current.inboxErrorText).toBe("Operator inbox 503"));
-    expect(result.current.inboxRefreshLabel).toBe("Refresh inbox");
-    expect(result.current.inboxRefreshAriaLabel).toBe("Refresh operator inbox work items");
+    expect(result.current).not.toHaveProperty("inboxRefreshLabel");
     expect(result.current.inboxRefreshDisabled).toBe(false);
 
     await act(async () => {
@@ -1662,7 +1711,7 @@ describe("operator readiness console view model", () => {
     expect(activeSessionPanel?.selectedDetail?.fields).toEqual(expect.arrayContaining([
       { label: "Evidence ID", value: "paper-equity" },
       { label: "Attention", value: "Ready" },
-      { label: "Evidence", value: "Created Apr 29, 11:00 UTC" }
+      { label: "Evidence", value: "Created Apr 29, 2026, 11:00 UTC" }
     ]));
   });
 });

@@ -12,7 +12,7 @@ using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Fixture = Meridian.Tests.Ui.OnboardingWorkspaceServiceTests.Fixture;
 
 namespace Meridian.Tests.Ui;
@@ -74,9 +74,9 @@ public sealed class OnboardingComparisonSourceTests
         };
         await Assert.ThrowsAsync<OnboardingValidationException>(() => fixture.Source().CaptureAsync(workspace,
             new(workspace.Version, Fixture.January, "provider", "import", "map", "version")));
-        fixture.Accounts.Verify(query => query.GetBalanceTimelineAsync(It.IsAny<Guid>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Never);
-        fixture.Accounts.Verify(query => query.GetReconciliationRunsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Accounts.DidNotReceive().GetBalanceTimelineAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+        _ = fixture.Accounts.DidNotReceive().GetReconciliationRunsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -90,10 +90,10 @@ public sealed class OnboardingComparisonSourceTests
         {
             new(Guid.NewGuid(), runId, "Opening cash", false, "Balance", "Break", 102.001m, 100.001m, -2m, "Cash mismatch.")
         };
-        fixture.Accounts.Setup(query => query.GetReconciliationRunsAsync(fixture.Account.AccountId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([run]);
-        fixture.Accounts.Setup(query => query.GetReconciliationResultsAsync(runId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(results);
+        fixture.Accounts.GetReconciliationRunsAsync(fixture.Account.AccountId, Arg.Any<CancellationToken>())
+            .Returns([run]);
+        fixture.Accounts.GetReconciliationResultsAsync(runId, Arg.Any<CancellationToken>())
+            .Returns(results);
         var service = fixture.Service(fixture.Source());
         var workspace = await service.CreateAsync(fixture.Request, Fixture.Owner);
         workspace = await fixture.StoreFixture.Compare(service, workspace, Fixture.February, "missing-gl");
@@ -115,9 +115,9 @@ public sealed class OnboardingComparisonSourceTests
     public async Task PositionSourceFromAnotherAccountOrDate_CannotEnterTheRetainedPacket()
     {
         using var fixture = new SourceFixture();
-        fixture.Accounts.Setup(query => query.GetCustodianPositionsAsync(fixture.Account.AccountId,
-                It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Fixture.January,
+        fixture.Accounts.GetCustodianPositionsAsync(fixture.Account.AccountId,
+                Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns([new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Fixture.January,
                 "AAPL", "Ticker", 10m, 100m, "USD", "Apple", "Equity", false)]);
         var service = fixture.Service(fixture.Source());
         var workspace = await service.CreateAsync(fixture.Request, Fixture.Owner);
@@ -178,8 +178,8 @@ public sealed class OnboardingComparisonSourceTests
     {
         using var fixture = new SourceFixture();
         var (source, _) = await RetainProviderComparison(fixture, Fixture.January, 0m);
-        fixture.Accounts.Setup(query => query.GetCustodianPositionsAsync(fixture.Account.AccountId, It.IsAny<DateOnly>(),
-                It.IsAny<CancellationToken>())).ReturnsAsync([new(Guid.NewGuid(), Guid.NewGuid(), fixture.Account.AccountId,
+        fixture.Accounts.GetCustodianPositionsAsync(fixture.Account.AccountId, Arg.Any<DateOnly>(),
+                Arg.Any<CancellationToken>()).Returns([new(Guid.NewGuid(), Guid.NewGuid(), fixture.Account.AccountId,
                     Fixture.January, "AAPL", "Ticker", 12m, 120m, "USD", "Apple", "Equity", false)]);
         var service = fixture.Service(source);
         var workspace = await service.CreateAsync(fixture.Request, Fixture.Owner);
@@ -204,21 +204,21 @@ public sealed class OnboardingComparisonSourceTests
         var created = synced.AddMinutes(1);
         var book = new LedgerBookDto(scope.LedgerBookId, scope.FundProfileId, accountId,
             FundStructureNodeKindDto.Account, "Account book", "USD", created, created);
-        fixture.Books.Setup(query => query.GetBookAsync(scope.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
-        fixture.Books.Setup(query => query.ListBooksAsync(It.IsAny<LedgerBookQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([book]);
-        var fundAccounts = new Mock<IFundAccountService>(MockBehavior.Strict);
-        fundAccounts.Setup(query => query.GetAccountAsync(accountId, It.IsAny<CancellationToken>())).ReturnsAsync(account);
-        fixture.Accounts.Setup(query => query.GetBalanceTimelineAsync(accountId, It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(),
-                It.IsAny<CancellationToken>())).ReturnsAsync([new(Guid.NewGuid(), accountId, account.FundId, Fixture.January,
+        fixture.Books.GetBookAsync(scope.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+        fixture.Books.ListBooksAsync(Arg.Any<LedgerBookQuery>(), Arg.Any<CancellationToken>()).Returns([book]);
+        var fundAccounts = Substitute.For<IFundAccountService>();
+        fundAccounts.GetAccountAsync(accountId, Arg.Any<CancellationToken>()).Returns(account);
+        fixture.Accounts.GetBalanceTimelineAsync(accountId, Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(),
+                Arg.Any<CancellationToken>()).Returns([new(Guid.NewGuid(), accountId, account.FundId, Fixture.January,
                     "USD", 100m, 100m, accruedInterest, 0m, "retained-ledger", synced.AddHours(-1), "ledger:evidence")]);
-        fixture.Accounts.Setup(query => query.GetCustodianPositionsAsync(accountId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new(Guid.NewGuid(), Guid.NewGuid(), accountId, Fixture.January, "AAPL", "Ticker", 10m, 100m,
+        fixture.Accounts.GetCustodianPositionsAsync(accountId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns([new(Guid.NewGuid(), Guid.NewGuid(), accountId, Fixture.January, "AAPL", "Ticker", 10m, 100m,
                 "USD", "Apple", "Equity", false)]);
-        var sync = new BrokeragePortfolioSyncService(options, [], [], [], Mock.Of<IServiceProvider>(),
+        var sync = new BrokeragePortfolioSyncService(options, [], [], [], Substitute.For<IServiceProvider>(),
             NullLogger<BrokeragePortfolioSyncService>.Instance);
-        var providerComparisons = new ProviderLedgerReconciliationService(sync, fundAccounts.Object, options,
-            NullLogger<ProviderLedgerReconciliationService>.Instance, ledgerBookService: fixture.Books.Object,
-            fundProfileTenancyRegistry: fixture.Tenancy.Object);
+        var providerComparisons = new ProviderLedgerReconciliationService(sync, fundAccounts, options,
+            NullLogger<ProviderLedgerReconciliationService>.Instance, ledgerBookService: fixture.Books,
+            fundProfileTenancyRegistry: fixture.Tenancy);
         var rawPath = Path.Combine(root, "raw", "source.json");
         var projectionPath = Path.Combine(root, "projections", accountId.ToString("N"), "current.json");
         var detailPath = Path.Combine(root, "reconciliation", accountId.ToString("N"), "latest.json");
@@ -248,7 +248,7 @@ public sealed class OnboardingComparisonSourceTests
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(value, json));
         }
-        return (new(fixture.Accounting, fixture.Accounts.Object, fixture.Books.Object, fixture.Tenancy.Object,
+        return (new(fixture.Accounting, fixture.Accounts, fixture.Books, fixture.Tenancy,
             providerComparisons, brokerageSnapshots: sync, brokerageOptions: options), rawPath);
 
         static ProviderShadowBookComparisonLineDto Line(string dimension, decimal amount) => new(dimension, dimension,
@@ -258,9 +258,9 @@ public sealed class OnboardingComparisonSourceTests
     private sealed class SourceFixture : IDisposable
     {
         internal Fixture StoreFixture { get; } = new();
-        internal Mock<IAccountQueryService> Accounts { get; } = new(MockBehavior.Strict);
-        internal Mock<ILedgerBookService> Books { get; } = new(MockBehavior.Strict);
-        internal Mock<IFundProfileTenancyRegistry> Tenancy { get; } = new(MockBehavior.Strict);
+        internal IAccountQueryService Accounts { get; } = Substitute.For<IAccountQueryService>();
+        internal ILedgerBookService Books { get; } = Substitute.For<ILedgerBookService>();
+        internal IFundProfileTenancyRegistry Tenancy { get; } = Substitute.For<IFundProfileTenancyRegistry>();
         internal AccountingSystemIntegrationService Accounting { get; } = new([]);
         internal AccountSummaryDto Account { get; }
         internal CreateOnboardingWorkspaceRequestDto Request { get; }
@@ -275,20 +275,20 @@ public sealed class OnboardingComparisonSourceTests
                 null, scope.LedgerBookId.ToString("D"), null, null);
             var book = new LedgerBookDto(scope.LedgerBookId, Request.Scope.FundProfileId, fundId,
                 FundStructureNodeKindDto.Fund, "Selected book", "USD", Fixture.Now, Fixture.Now);
-            Books.Setup(query => query.GetBookAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => id == book.LedgerBookId ? book : null);
-            Tenancy.Setup(query => query.ResolveAsync(Request.Scope.FundProfileId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FundProfileOwnership(Request.Scope.FundProfileId, Fixture.Tenant, Fixture.Company));
-            Accounts.Setup(query => query.GetAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => id == Account.AccountId ? Account : null);
-            Accounts.Setup(query => query.GetBalanceTimelineAsync(Account.AccountId, It.IsAny<DateOnly?>(),
-                It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-            Accounts.Setup(query => query.GetCustodianPositionsAsync(Account.AccountId, It.IsAny<DateOnly>(),
-                It.IsAny<CancellationToken>())).ReturnsAsync([]);
-            Accounts.Setup(query => query.GetReconciliationRunsAsync(Account.AccountId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+            Books.GetBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return id == book.LedgerBookId ? book : null; });
+            Tenancy.ResolveAsync(Request.Scope.FundProfileId, Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership(Request.Scope.FundProfileId, Fixture.Tenant, Fixture.Company));
+            Accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return id == Account.AccountId ? Account : null; });
+            Accounts.GetBalanceTimelineAsync(Account.AccountId, Arg.Any<DateOnly?>(),
+                Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>()).Returns([]);
+            Accounts.GetCustodianPositionsAsync(Account.AccountId, Arg.Any<DateOnly>(),
+                Arg.Any<CancellationToken>()).Returns([]);
+            Accounts.GetReconciliationRunsAsync(Account.AccountId, Arg.Any<CancellationToken>()).Returns([]);
         }
 
-        internal OnboardingComparisonSource Source() => new(Accounting, Accounts.Object, Books.Object, Tenancy.Object);
+        internal OnboardingComparisonSource Source() => new(Accounting, Accounts, Books, Tenancy);
         internal OnboardingWorkspaceService Service(OnboardingComparisonSource source)
             => new(new FileOnboardingWorkspaceStore(StoreFixture.StorePath), source);
         public void Dispose() => StoreFixture.Dispose();

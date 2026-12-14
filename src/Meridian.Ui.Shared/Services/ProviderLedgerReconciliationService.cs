@@ -18,6 +18,7 @@ using Meridian.FSharp.Ledger;
 using Meridian.ProviderSdk;
 using Meridian.Storage.Archival;
 using Meridian.Storage.SecurityMaster;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Microsoft.Extensions.Logging;
 using static Meridian.Contracts.Text.TextPrimitives;
@@ -51,6 +52,7 @@ public sealed partial class ProviderLedgerReconciliationService
     private readonly ILedgerBookService? _ledgerBookService;
     private readonly IFundProfileTenancyRegistry? _fundProfileTenancyRegistry;
     private readonly ILogger<ProviderLedgerReconciliationService> _logger;
+    private readonly PostedLedgerAccountReconciliationSource? _postedLedgerSource;
 
     public ProviderLedgerReconciliationService(
         BrokeragePortfolioSyncService brokerageSync,
@@ -64,7 +66,8 @@ public sealed partial class ProviderLedgerReconciliationService
         IOperatorOverridesStore? operatorOverridesStore = null,
         ISecurityMasterConflictService? securityMasterConflictService = null,
         ILedgerBookService? ledgerBookService = null,
-        IFundProfileTenancyRegistry? fundProfileTenancyRegistry = null)
+        IFundProfileTenancyRegistry? fundProfileTenancyRegistry = null,
+        ILedgerJournalStore? postedJournalStore = null)
     {
         _brokerageSync = brokerageSync ?? throw new ArgumentNullException(nameof(brokerageSync));
         _fundAccountService = fundAccountService ?? throw new ArgumentNullException(nameof(fundAccountService));
@@ -78,6 +81,7 @@ public sealed partial class ProviderLedgerReconciliationService
         _securityMasterConflictService = securityMasterConflictService;
         _ledgerBookService = ledgerBookService;
         _fundProfileTenancyRegistry = fundProfileTenancyRegistry;
+        _postedLedgerSource = postedJournalStore is null ? null : new PostedLedgerAccountReconciliationSource(postedJournalStore);
     }
 
     public async Task<ProviderLedgerReconciliationDetailDto> RunAsync(
@@ -200,10 +204,9 @@ public sealed partial class ProviderLedgerReconciliationService
             catch (Exception ex)
             {
                 _logger.LogError(
-                    ex,
-                    "Provider-ledger reconciliation {OperationId} for account {AccountId} failed before terminal persistence",
-                    operationId,
-                    accountId);
+                    "Provider-ledger reconciliation {OperationHash} failed before terminal persistence ({FailureType})",
+                    Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(operationId),
+                    ex.GetType().Name);
                 var failed = BuildUnexpectedFailureDetail(
                     accountId,
                     activeIntent,
@@ -408,79 +411,8 @@ public sealed partial class ProviderLedgerReconciliationService
 
         if (providerProjection?.Balance is not null && internalSnapshot is not null)
         {
-            AddAmountCheck(
-                runId,
-                lifecycle,
-                checks,
-                breaks,
-                "cash-balance",
-                "Cash balance",
-                ReconciliationBreakCategory.CashMismatch,
-                "CASH_BALANCE_MISMATCH",
-                internalSnapshot.CashBalance,
-                providerProjection.Balance.Cash,
-                tolerance,
-                ReconciliationBreakSeverity.High,
-                "internal-ledger",
-                "provider-sync");
-
-            if (internalSnapshot.SecuritiesMarketValue is null)
-            {
-                AddBreak(
-                    runId,
-                    lifecycle,
-                    checks,
-                    breaks,
-                    "securities-market-value",
-                    "Securities market value",
-                    ProviderLedgerReconciliationCheckStatusDto.Blocked,
-                    "INTERNAL_SECURITIES_VALUE_MISSING",
-                    ReconciliationBreakCategory.MissingLedgerCoverage,
-                    ReconciliationBreakSeverity.High,
-                    "internal-ledger",
-                    "provider-sync",
-                    null,
-                    providerProjection.Positions.Sum(static position => position.MarketValue),
-                    "Internal account snapshot does not include securities market value.");
-            }
-            else
-            {
-                AddAmountCheck(
-                    runId,
-                    lifecycle,
-                    checks,
-                    breaks,
-                    "securities-market-value",
-                    "Securities market value",
-                    ReconciliationBreakCategory.AmountMismatch,
-                    "SECURITIES_MARKET_VALUE_MISMATCH",
-                    internalSnapshot.SecuritiesMarketValue.Value,
-                    providerProjection.Positions.Sum(static position => position.MarketValue),
-                    tolerance,
-                    ReconciliationBreakSeverity.High,
-                    "internal-ledger",
-                    "provider-sync");
-            }
-
-            var internalEquity = internalSnapshot.CashBalance
-                + (internalSnapshot.SecuritiesMarketValue ?? 0m)
-                + (internalSnapshot.AccruedInterest ?? 0m)
-                + (internalSnapshot.PendingSettlement ?? 0m);
-            AddAmountCheck(
-                runId,
-                lifecycle,
-                checks,
-                breaks,
-                "total-equity",
-                "Total equity",
-                ReconciliationBreakCategory.AmountMismatch,
-                "TOTAL_EQUITY_MISMATCH",
-                internalEquity,
-                providerProjection.Balance.Equity,
-                tolerance,
-                ReconciliationBreakSeverity.High,
-                "internal-ledger",
-                "provider-sync");
+            AddBalanceAmountChecks(runId, lifecycle, checks, breaks, internalSnapshot, providerProjection.Balance,
+                providerProjection.Positions, tolerance);
         }
         else if (providerProjection is not null && providerProjection.Balance is null)
         {
@@ -550,6 +482,28 @@ public sealed partial class ProviderLedgerReconciliationService
             internalSnapshot,
             custodianPositions,
             bankStatementLines);
+        if (_postedLedgerSource is not null && ledgerScope is not null && providerProjection is not null)
+        {
+            IReadOnlyList<ProviderShadowBookComparisonLineDto> postedLines;
+            try
+            {
+                postedLines = await _postedLedgerSource.CompareAsync(ledgerScope.Book, accountId, providerProjection, tolerance, ct);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException)
+            {
+                postedLines = [new("posted-ledger-population", "Posted ledger population", "posted-ledger", "provider-sync",
+                    null, null, null, ProviderLedgerReconciliationCheckStatusDto.Blocked, ex.Message)];
+            }
+            var allLines = shadowBookComparison.Lines.Concat(postedLines).ToArray();
+            shadowBookComparison = shadowBookComparison with
+            {
+                Lines = allLines,
+                ComparableLineCount = allLines.Count(l => l.Status != ProviderLedgerReconciliationCheckStatusDto.Blocked),
+                MatchedLineCount = allLines.Count(l => l.Status == ProviderLedgerReconciliationCheckStatusDto.Matched),
+                BreakLineCount = allLines.Count(l => l.Status == ProviderLedgerReconciliationCheckStatusDto.Break),
+                UnavailableLineCount = allLines.Count(l => l.Status == ProviderLedgerReconciliationCheckStatusDto.Blocked)
+            };
+        }
         AddShadowBookBreaks(runId, lifecycle, checks, breaks, shadowBookComparison);
         var corporateActionReadiness = BuildCorporateActionReadiness(
             providerProjection,
@@ -1496,9 +1450,8 @@ public sealed partial class ProviderLedgerReconciliationService
         catch (Exception ex)
         {
             _logger.LogWarning(
-                ex,
-                "Provider-ledger reconciliation authority verification failed for account {AccountId}",
-                accountId);
+                "Provider-ledger reconciliation authority verification failed ({FailureType})",
+                ex.GetType().Name);
             return ProviderLedgerAuthorityVerification.Failed(
                 "PROVIDER_RECONCILIATION_AUTHORITY_UNAVAILABLE",
                 "Provider-ledger reconciliation authority could not be verified.");

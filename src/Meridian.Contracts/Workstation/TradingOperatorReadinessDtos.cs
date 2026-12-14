@@ -14,7 +14,10 @@ public enum OperatorWorkItemKindDto
     ProviderTrustGate = 6,
     ExecutionControl = 7,
     LedgerPeriodClose = 8,
-    BrokerExecutionReconciliation = 9
+    BrokerExecutionReconciliation = 9,
+    RunEvidenceGap = 10,
+    /// <summary>A monitored discovery screen's shortlist changed, or its rerun failed, and awaits review.</summary>
+    DiscoveryMembershipChange = 11
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<OperatorWorkItemToneDto>))]
@@ -383,6 +386,44 @@ public sealed record TradingOperatorReadinessDto(
     public TradingExecutionReconciliationReadinessDto? ExecutionReconciliation { get; init; }
 
     public TradingBrokerageRecoveryDto? BrokerageRecovery { get; init; }
+
+    /// <summary>
+    /// Fill-to-ledger handoff posture. Null when the host composes no handoff status source.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TradingAccountingHandoffReadinessDto? AccountingHandoff { get; init; }
+}
+
+/// <summary>One accepted fill that is not yet booked to the ledger.</summary>
+public sealed record TradingAccountingHandoffIssueDto(
+    Guid FillId,
+    string OrderId,
+    string Symbol,
+    string Stage,
+    DateTimeOffset RetainedAt,
+    int FailureCount,
+    string LastFailure,
+    DateTimeOffset? LastAttemptAt);
+
+/// <summary>
+/// Whether fills on this host are booked to a ledger, and which accepted fills are not yet booked.
+/// <see cref="State"/> is one of NotConnected, Healthy, Degraded, Stopped or Unavailable.
+/// </summary>
+public sealed record TradingAccountingHandoffReadinessDto(
+    string State,
+    string Detail,
+    string? PostingScope,
+    int PendingPostingCount,
+    int FailedPostingCount,
+    int RetainedHandoffFailureCount,
+    IReadOnlyList<TradingAccountingHandoffIssueDto> Issues);
+
+/// <summary>Coverage of one requested read. TargetRoute is the scoped GET that supplies the evidence.</summary>
+public sealed record StrategyRunEvidenceSourceDto(string Source, string State, string TargetRoute)
+{
+    public const string Observed = "observed";
+    public const string ObservedEmpty = "observed-empty";
+    public const string Unavailable = "unavailable";
 }
 
 public sealed record StrategyRunReviewPacketDto(
@@ -394,4 +435,7 @@ public sealed record StrategyRunReviewPacketDto(
     RunAttributionSummary? Attribution,
     WorkstationBrokerageSyncStatusDto? BrokerageSync,
     IReadOnlyList<OperatorWorkItemDto> WorkItems,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    public IReadOnlyList<StrategyRunEvidenceSourceDto> EvidenceSources { get; init; } = [];
+}

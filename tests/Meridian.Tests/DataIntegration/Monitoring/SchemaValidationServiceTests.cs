@@ -271,6 +271,27 @@ public sealed class SchemaValidationServiceTests : IAsyncDisposable
         result.IncompatibleFileCount.Should().Be(2);
     }
 
+    [Fact]
+    public async Task PerformStartupCheckAsync_WhenCallerCancels_ThrowsAndLeavesCheckIncomplete()
+    {
+        // Arrange
+        var testFile = Path.Combine(_tempDir, "test.jsonl");
+        var invalidEvent = "{\"Timestamp\":\"2025-01-01T00:00:00Z\",\"Symbol\":\"AAPL\",\"Type\":1,\"SchemaVersion\":999}";
+        await File.WriteAllTextAsync(testFile, invalidEvent);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        var cancelled = () => _service.PerformStartupCheckAsync(cts.Token);
+
+        // Assert: a cancelled scan is not a pass, and it does not mark the check as done.
+        await cancelled.Should().ThrowAsync<OperationCanceledException>();
+
+        var result = await _service.PerformStartupCheckAsync();
+        result.Success.Should().BeFalse();
+        result.IncompatibleFileCount.Should().Be(1);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _service.DisposeAsync();

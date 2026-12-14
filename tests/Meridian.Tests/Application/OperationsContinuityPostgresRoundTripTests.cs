@@ -9,7 +9,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.Storage;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application;
 
@@ -223,11 +223,10 @@ public sealed class OperationsContinuityPostgresRoundTripTests
 
     private static OperationsContinuityWorkflowService CreateService(LedgerPostgresTestDatabase database)
     {
-        var securityMaster = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
+        var securityMaster = Substitute.For<ISecurityMasterQueryService>();
         var emptyObject = JsonSerializer.SerializeToElement(new { });
-        securityMaster
-            .Setup(service => service.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecurityDetailDto(
+        securityMaster.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new SecurityDetailDto(
                 SecurityId,
                 "Equity",
                 SecurityStatusDto.Active,
@@ -247,7 +246,7 @@ public sealed class OperationsContinuityPostgresRoundTripTests
             database.StatusDerivation,
             ledgerJournalStore: null,
             transactionalCommitStore: database.OperationsStore,
-            securityMasterQueryService: securityMaster.Object);
+            securityMasterQueryService: securityMaster);
     }
 
     private static async Task<OperationsContinuityWorkflowDto> CreateLedgerValidatedWorkflowAsync(

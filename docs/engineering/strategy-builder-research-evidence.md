@@ -1,0 +1,383 @@
+# Strategy builder: thesis, retained research and the readiness review
+
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-14
+
+The original review covered `85e7388ee`. The source comparison update builds on `8bd80e52`.
+The evidence uses synthetic stored
+daily bars imported by tests, no brokerage account and no live provider. This page covers what
+the Strategy Builder keeps from research, how the readiness review reads it, and where the
+strategy lifecycle stands after this change. The contracts and storage are described in the
+[Backtesting README](../../src/Meridian.Backtesting/README.md#strategy-builder).
+
+## What changed for the researcher
+
+Before this change the Strategy Builder kept one thing: the latest saved definition, overwritten
+in place. A backtest, sweep, walk-forward study or cost study was an in-memory answer to one
+request. Nothing recorded why the strategy existed, what had been run on which revision, or
+whether the revision now saved had been researched at all.
+
+| Step | Before | Now |
+| --- | --- | --- |
+| Write the idea down | Outside the application | A thesis on the saved definition: rationale, expected edge and the result that would disprove it. Earlier versions are kept. |
+| Keep a result | Copy figures out of the screen | **Record** runs the study on the saved revision on the server and keeps the result with its window, capital, costs and a snapshot of the definition. |
+| Know which revision a result belongs to | Not recorded | Every record carries the revision hash it was run on. Recording is refused when the saved definition has moved on. |
+| Edit the definition after research | Earlier results silently looked current | Evidence for a revision that trades differently stops counting, and the review lists what changed. A change of name, description or version label alone keeps it. |
+| Check a result still holds | Re-run by hand and compare | **Run again** re-runs a retained backtest on its own snapshot and records whether equity and fills were the same. |
+| Decide whether research is done | Judgement from memory | The readiness review lists each expected piece of evidence as satisfied, missing, stale or needing review. |
+| Delete or replace the definition | History gone | Retained records stay readable, including the definition as it was evaluated. |
+
+## Using it
+
+In the browser, open **Strategy → Strategy Builder**, save the definition, and use the
+**Retained research** panel below the studies. Recording uses the backtest settings and study
+inputs already entered on the screen. Unsaved edits disable recording, because evidence belongs
+to the saved revision. **Record source comparison** uses the price tolerance entered on the
+**Data sources** tab and compares every stored source; it is disabled while that tolerance is
+not a usable number.
+
+Over HTTP, with `ManageStrategies` to write and `ViewStrategies` or `ManageStrategies` to read,
+in the caller's tenant and company:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/workstation/strategy/builder/definitions/{definitionId}/research[?maxEvidenceAgeDays=N]` | Thesis, thesis history, evidence list and the readiness review. 404 when the scope has neither the definition nor any research under that identifier. |
+| `PUT …/research/thesis` | Record a thesis. 400 without a rationale, expected edge and falsification criterion; 404 when the definition is not saved. |
+| `POST …/research/evidence` | Run and keep a `Backtest`, `WalkForward`, `CostSensitivity`, `Sweep` or `SourceAgreement`. 409 with `currentRevision` when `expectedRevision` is not the saved revision; 400 when the body carries a definition or the study produces no result. A `SourceAgreement` request may carry `priceToleranceBasisPoints` (default 10) and `sources` (default: every stored source); 400 when a named source is not stored or the tolerance is outside 0 to 10000. |
+| `GET …/research/evidence/{evidenceId}` | One record with the definition it was run on. |
+| `POST …/research/evidence/{evidenceId}/reproduce` | Re-run a retained backtest and record the comparison. |
+
+## Reading walk-forward evidence
+
+In **Strategy → Strategy Builder**, set the training and test lengths, parameter choices
+and objective. Use **Run walk-forward study** to explore. Save the definition and choose
+**Record walk-forward** under **Retained research** to have the server run the study on
+that revision. This is a new run. Use **Inspect windows** to read the recorded choices
+later, including after a revision. The definition supplies unchanged parameters. Each
+row lists only the values selected from the grid.
+
+1. Check coverage first. Each window trains on earlier data and tests on the next period.
+   Test periods cannot overlap. A step longer than the test period leaves gaps. The last
+   test can be shorter. Each period starts with fresh capital, positions and indicator
+   history. Short tests can therefore miss trades.
+2. Inspect the training choices. Selection uses the highest finite training objective on
+   observed trading days, keeping the first tie. Failed runs, missing scores and empty
+   periods can shrink the choice set. The chart and means use only pairs with both scores
+   and observed test days. Scores in unlike regimes or periods of different length can
+   differ for reasons other than overfitting.
+3. Read the assessment separately from the selection objective. With rules, the amount
+   is net P&L minus the same simulation with rules off. Without rules it is net P&L.
+   Both are in simulated account units after modeled costs. A missing baseline can
+   leave a measurable net gain while the rule contribution remains unknown. A measured
+   zero counts. An empty test, failed test, missing selection or missing required baseline
+   leaves the assessment incomplete. Inspect available subtotals, then investigate the gap
+   and record a fresh study. With no observed tests the server refuses retention.
+4. For complete studies, add the amounts without compounding. With at least two tests,
+   subtract each amount from this sum in turn. The strongest test is the earliest maximum.
+   A gain of 1,250 followed by a loss of 625 leaves 625 overall and −625 without the
+   strongest period. A positive result that becomes zero or negative merits investigation.
+   This diagnostic keeps all other choices fixed. It does not retrain later windows, test
+   significance, correct for earlier experiments or change the positive-result threshold.
+   A satisfied line conveys neither future profitability nor permission to trade.
+
+See the [investment decision review](walk-forward-investment-review.md) for adjacent execution and portfolio risks.
+
+A measured period can contain instrument gaps. Check warnings, source comparisons and
+the session calendar. A sealed working set verifies its stored partitions and records a
+dataset identity. A missing weekday can be a holiday. Sealed grid runs read sequentially
+to respect replay leases. Unsealed bars can change even during a study. Imported dividends
+are frozen within the study. An identity for sealed bars does not freeze Security Master
+terms or establish point-in-time universe membership.
+
+The optional `diagnostics` property on the study response and saved walk-forward record
+uses zero-based indexes. `windowsScored` still counts observed tests. `measuredWindows`
+counts those with the required amount. The two objective means now use the same population.
+Available net and contribution subtotals exclude tests without observations. Only
+`diagnostics.total` requires complete measurement. The existing 1,000-run limit allows at
+most 500 test rows. The file holds neither the training simulations nor a second fill log.
+
+Older records remain readable. For rules, earlier totals cannot establish baseline coverage
+and need a new study for a favorable finding. For a hold-only strategy the earlier observed
+count can still establish net coverage. The store excludes structurally inconsistent
+receipts as unreadable. These checks do not authenticate file contents. Back up the research
+directory before downgrading. Earlier strict JSON readers can reject the new field.
+No database migration, new route or execution permission is needed.
+
+## How the review reads evidence
+
+The review is computed on each read from the retained records. It stores nothing.
+
+| Line | Mandatory | Satisfied when | Otherwise |
+| --- | --- | --- | --- |
+| Definition | Yes | The saved definition validates without errors | Missing |
+| Thesis | Yes | A thesis is recorded for the definition | Missing |
+| Backtest | Yes | A backtest of the saved revision is retained, within the age limit, and its latest re-run did not diverge | Missing, or stale when too old or diverged |
+| Out of sample | Yes | A walk-forward study of the saved revision is retained and the rules added to the baseline out of sample (the net result, for a definition without trade rules) | Missing or stale, or review when any test lacks the required amount, baseline coverage is unverified or the combined result is zero or negative |
+| Cost sensitivity | Yes | A cost study is retained and the break-even slippage is above the slippage the backtest assumed, or the result stays positive across levels that reach that assumed slippage | Missing, stale, or review when the break-even is at or below the assumed slippage or the rules add nothing at the cheapest level |
+| Rule contribution | No | The latest backtest's rules added to the rules-off baseline after costs | Review; not applicable without trade rules |
+| Variants tried | No | A sweep is retained, the saved parameters are the ones it selected, and the trials-adjusted probability is at least 0.95. The detail also reports the sweep's split-half overfitting share when it was measured; that figure does not change the status | Missing or review; not applicable without parameters |
+| Data findings | No | The latest backtest's data-quality report listed no findings; the run's other warnings stay with the record | Review |
+| Assumptions | No | The latest backtest charged slippage or commission, capped orders by a share of volume, and credited no cash events supplied with the request | Review, naming each assumption |
+| Data sources | No | A source comparison of the saved revision is retained, within the age limit; at least two sources ran and none was left out or failed; every stored source was compared; the new equity and fill comparison has no finding when available, every pair made the same trade decisions (`Identical` or `SameTradesDifferentResult`), on at least one day both hold and at least one trade, and neither the net result nor what the rules added changes sign or is unknown | Missing; stale when an agreeing comparison is too old; review when fewer than two sources ran, a stored source was not compared, a source lacked an instrument or its run failed, a pair made different trades, a sign differs or the rules' sign is unknown, or the pair shares no day or made no trade. A comparison that needs review still needs it when it is old |
+| Reproduction | No | The last completed re-run of the latest backtest gave the same result | Missing, review when no re-run has completed, stale when the last completed one diverged. An attempt that could not run never clears a divergence. |
+
+Outcome: `EvidenceIncomplete` when a mandatory line is missing or stale; `FindingsToReview`
+when everything mandatory is retained and current and at least one line needs a person's
+judgement; `EvidenceComplete` otherwise. The findings are listed line by line with their
+figures. They are not combined into a score.
+
+**What the data-sources line shows.** The line reads the latest retained source comparison:
+the saved revision run once per stored bar source, each on that source's bars alone. Its detail
+names each pair with the trades only one source made, the disputed days of the days both hold
+at the tolerance used, days only one of them holds, and the difference in net result. A
+comparison that ran on one source is kept and reads as needing review: with one source the
+dependence of the result on its data cannot be assessed, which is neither agreement nor a
+difference of zero. A satisfied line still says that only daily closes are compared and that
+agreement between sources does not show either is correct; both can carry the same error. Up
+to four pairs are described, those with a finding first; the rest are counted.
+
+The record keeps the list of every stored source beside the ones compared. A request that names
+a subset is kept, and the line then names the stored sources left out and asks for review, so a
+comparison cannot be made quiet by leaving out the source that disagrees.
+
+### Investigating identical exits with different risk
+
+In **Strategy Builder → Studies → Data sources**, set the same cash, dates, costs, corporate
+action treatment and rules. Leave **Choose a subset** unchecked to request every source. To
+restrict a study, enter two to six distinct source labels, one per line. **Compare sources**
+discovers names from the unrestricted replay. If more than six are found or a name is missing,
+select names from the returned list and try again. The list describes the last request and can
+change as stored history changes. UNKNOWN groups unrecorded provenance. It cannot establish
+an independent provider. A selected run never borrows missing bars from another source.
+
+**Show pairs** limits the visible evidence without changing the study. Compare days for each
+instrument and distinguish no overlap from zero disputed closes. The existing daily threshold
+uses the absolute difference divided by the absolute midpoint, times 10,000. Only values
+strictly over tolerance count. The engine reports zero when the midpoint is zero, so do not
+use that observation as proof of agreement for signed prices. Open a pair to inspect equity and
+simulated fills. To keep a finding, save the definition and choose **Record source comparison**
+in **Retained research**. Recording runs a fresh study on that revision. Choose **Inspect sources**
+on its evidence row to reopen the recorded values, dates, applicability and dataset scope.
+Review the tolerance, omitted sources and each run status. An older file without an inventory
+cannot establish which sources were omitted. Retained pair counts sum instrument-days across
+the instruments, so two instruments on the same date can contribute two observations.
+This last action reads the existing record without launching another run. The
+[decision review](../product/reviews/strategy-source-risk-2026-12-12.md) traces the study
+through portfolio planning, order controls and accounting boundaries.
+
+Suppose both runs buy 625 shares at 100 with starting cash of 100,000 and no fees. At closes of
+99 and 80 the portfolios are worth 99,375 and 87,500. The signed gap is −11,875. Selling at 99
+on both sources realizes the same loss of 625. Simulated maximum drawdown still differs,
+0.625% versus 12.5% if neither path has a deeper fall. Examine both bars and check for
+differences in coverage, basis, event timing or volume before relying on either result.
+
+**How to read the comparison**
+
+- The existing `agreement` value tests entry rule and date, exit date and reason, and an absolute
+  terminal P&L difference below 0.01. Even `Identical` can coexist with different simulated fills
+  or equity. Read `impact` alongside it. An absent impact means the comparison was never measured.
+- The paired observations use the dates of the strategy journal. Each side needs a close for
+  every instrument and a unique equity snapshot. Calendar-only snapshots, including weekends
+  without prints, cannot add observations. One-sided dates are counted separately. Incomplete
+  instruments or ambiguous snapshots are excluded and counted once per date. There is no
+  interpolation. Days absent on both sides cannot be inferred. Inspect coverage separately.
+- First and widest refer to nonzero differences at full decimal precision. The earliest date
+  wins absolute ties. Last shared can precede either terminal date. The engine supplies each
+  maximum drawdown as a fraction over the full run including starting capital. The close-price
+  tolerance in basis points only controls the disputed-close counts.
+- All monetary differences are second source less first, in simulated account units. There is
+  no FX conversion or cross-account aggregation. The before-commission difference equals the
+  net difference plus the change in commissions already charged. Other frictions remain embedded.
+  This arithmetic cannot prove which observation caused a change.
+- A fill match requires identical date, symbol, quantity, price and commission with the same
+  multiplicity. Sequence within a day is ignored. Missing lists or a count beyond the 5,000
+  listed fills leave the number of differing dates unknown. Repeated bars in either restricted
+  run can affect execution and which close wins. Their results remain descriptive and flagged.
+- The advisory line asks for review for incomplete coverage, different observed equity, drawdown,
+  simulated fills or commissions. An exact difference is a reason to inspect, not a materiality
+  threshold. A human determines materiality. Existing required checks, operator permissions,
+  order admission, risk limits, ledger and promotion authority are unchanged.
+
+**Storage and rollback**
+
+`POST /api/workstation/strategy/builder/provider-sensitivity` and retained `SourceAgreement`
+share the bounded pair result. At most six sources produce fifteen pairs. Each pair keeps counts,
+up to three equity observations and summary measurements. No extra full series or fill store is
+created. A sealed working set supplies `datasetIdentity` from the verified manifest. Successful
+runs must agree on that identity. Within one sealed provider study, each source finishes
+before the next begins. This avoids checking a partition while another run in the same
+study holds its exclusive replay lease. Six sources may therefore take longer. Every run
+still verifies the full requested partition scope, including files for omitted providers.
+Concurrent independent requests can still encounter a busy partition. Inspect the run status
+and retry only after checking the dataset. Unsealed data can change between reads. Identity alone cannot
+guarantee identical providers, economically compatible inputs, or point-in-time availability of
+all external terms. Recording preserves the study assumptions and definition snapshot.
+
+Earlier files stay readable with their original advisory behavior. They have no path details
+and the browser says so. Older binaries reject unknown JSON fields and can count new files as
+unreadable. Upgrade readers together. Before rollback, preserve the research directory and use
+a compatible reader for the new records. Never strip evidence fields or rewrite historical files.
+No database migration is required.
+
+**Which evidence counts.** A record counts toward the saved revision when it was run on that
+revision, or on one with the same economic fingerprint: the revision hash computed with the
+name, description and version label blanked. Those three fields do not reach the engine
+(`ComposedStrategy` reads the name only as a label). Any other difference supersedes the
+record. The review reports how many records were superseded and the differences between the
+most recent superseded revision and the saved one.
+
+**What a diverged re-run shows.** The same definition and the same assumptions gave a different
+daily equity or different fills. Something the run reads has changed: stored bars, imported
+dividends, corporate actions, Security Master records, or the engine. The comparison does not
+identify which, and says so.
+
+**What the review is not.** It does not approve, promote or authorize anything. The Strategy
+Builder has no path to paper or live execution; promotion remains the governed Strategy
+Designer and promotion-service path. A complete review is a statement about retained research
+for one revision, not about future returns.
+
+## Probability of backtest overfitting
+
+A sweep also reports `overfitting`, the probability of backtest overfitting by combinatorially
+symmetric cross-validation (Bailey, Borwein, López de Prado and Zhu, "The Probability of Backtest
+Overfitting", *Journal of Computational Finance*, 2017). It complements the deflated Sharpe
+ratio: the deflated figure assumes independent runs, while this check uses the runs' own
+weekday returns (on the same basis as their Sharpe ratios, over the rules-off baseline when
+there is one).
+
+- The returns are cut into the largest even number of consecutive blocks, at most 16, that
+  leaves every block at least 10 returns; the earliest returns that do not divide evenly are
+  left out. Fewer than 40 returns are not assessed.
+- Every choice of half the blocks is one split. On the chosen half, the run with the highest
+  Sharpe ratio (earliest on a tie) is picked; on the other half it is ranked among all runs,
+  tied ranks averaged. The reported probability is the share of splits in which that rank is
+  at or below the median (logit of the relative rank at or below zero).
+- Also reported: the share of splits in which the picked run's Sharpe ratio on the other half
+  was negative, the median logit, and the picked run's average annualized Sharpe ratio on both
+  halves.
+- Runs that failed are not trials. Runs whose returns are missing or cover other days or another
+  basis are left out and counted in `runsLeftOut`. A missing figure is never reported as zero.
+- The sweep warns at 0.5 or above. The figure is retained with a recorded sweep. It describes
+  this sample, is not a forecast, and grants no authority to trade.
+
+Code: `SelectionBiasStatistics.ProbabilityOfBacktestOverfitting`,
+`StrategyBuilderResearchService.AssessOverfitting`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderOverfittingTests.cs`.
+
+## Limits
+
+- Evidence is kept only when a researcher records it. Studies run from the existing buttons
+  still keep nothing, so the number of variants tried is on record only as far as sweeps were
+  recorded or `priorTrials` was declared.
+- Only backtests can be re-run for comparison. Walk-forward, cost, sweep and source-comparison
+  records are kept as run.
+- A retained source comparison holds counts and signs: per source the status, net result, total
+  return, trade counts and rule contribution, and per pair the agreement, trade counts,
+  differences, sign flags and the shared, disputed and one-sided days summed over the
+  instruments. The lists of one-sided trades and the per-instrument rows, including the date of
+  the widest difference, are not kept; run the study from the **Data sources** tab to see them.
+- The source comparison sets daily closes against each other. Sources that differ only in a
+  day's open, high, low or volume show as a different result or different trades with no
+  disputed day. The review does not say which source is right.
+- Which sources a comparison covers depends on what was stored when it was recorded. Bars from
+  a new source stored later do not make the record stale before the age limit; record the
+  comparison again.
+- The outcome fingerprint covers daily equity beside the baseline, what the rules contributed,
+  the headline figures and the fills listed in the response (the first 5,000). It detects a changed result, not an unchanged result reached from changed inputs.
+- The store serializes writes within one process. Two hosts writing the same data root at once
+  are not coordinated.
+- A definition deleted and later recreated under the same identifier shows the earlier records
+  as superseded.
+- At most 500 evidence records, 200 thesis versions and 1,000 re-runs are kept per definition;
+  further recording is refused before any research runs.
+- The window, costs and cash events of a recorded study come from the researcher. The review
+  names zero costs, uncapped participation and request-supplied income, and cannot judge
+  whether a window was chosen to flatter the result.
+- The thesis belongs to the definition identifier, not to one revision.
+- The WPF workstation does not show the panel yet; see the
+  [WPF alignment plan](plans/wpf-web-ui-alignment-plan.md).
+
+## Lifecycle position
+
+Stage maturity at the reviewed baseline, with the change this page describes marked **new**.
+"Builder" is the generic data-described strategy lane; "Designer" is the governed cell-document
+lane that reaches paper execution.
+
+| Stage | Standing | Evidence |
+| --- | --- | --- |
+| 1. Investment assessment | Builder: **new**, thesis with history. Designer: none. | `StrategyBuilderEvidenceService.SaveThesisAsync` |
+| 2. Strategy formation | Implemented in both lanes; three authoring routes are partway to one artifact identity. | `StrategyDefinition`, `StrategyArtifact` |
+| 3. Research preparation | Partial. Replay coverage and per-run data-quality report. Builder: **new**, a comparison of the stored sources can be retained for a revision and is read by the review. It is run on request, not as a check before every run. | `BacktestPreflightService`, `ComposedDataQualityReport`, `StrategyBuilderResearchService.ProviderSensitivityAsync` |
+| 4. Historical simulation | Implemented. | `BacktestEngine`, `StrategyBuilderBacktestService` |
+| 5. Robustness | Implemented for the builder: sweep with selection evidence, walk-forward, cost sensitivity. | `StrategyBuilderResearchService` |
+| Research retention (between 5 and 7) | Builder: **new**, revision-bound records and re-runs. Designer: run library. | `StrategyBuilderEvidenceStore`, `StrategyRunStore` |
+| 6. Portfolio feasibility | Backend only: order admission and readiness checks. No shared capital budget across strategies. | `OrderAdmissionPolicy` |
+| 7. Qualification | Builder: **new**, readiness review (advisory). Designer: promotion checklist. | `StrategyBuilderEvidenceService.Review`, `PromotionApprovalChecklist` |
+| 8. Execution preparation | Designer only, bounded. No reusable deployment draft. Builder: none. | `StrategyLiveAuthorizationService` |
+| 9. Governance and approval | Implemented for Designer runs. | `PromotionService` |
+| 10 to 13. Deployment, signals, order intent, execution | Implemented for the Designer paper lane within a bounded envelope. | `StrategyLifecycleManager`, `LiveTradingEngine` |
+| 14 to 15. Monitoring and performance | Implemented per run; evidence-gap work is open in PR #3938. | `StrategyRunReviewPacketService` |
+| 16. Adaptation | Builder: **new**, revision change list and superseded evidence. Designer: artifact diff. | `StrategyDefinitionChanges`, `StrategyArtifactDiff` |
+| 17. Suspension or retirement | Run-level controls exist. Builder: retained research survives deletion (**new**). | `StrategyLifecycleEndpoints` |
+
+The largest remaining break is between stage 7 and stage 8 for the builder: a definition with
+complete evidence has no governed way to become a paper deployment. That is deliberate in this
+change. Bridging it needs the builder definition to join the shared artifact identity and the
+promotion service to accept builder evidence, which is a governance decision.
+
+## Scenarios exercised
+
+Each is a test in `tests/Meridian.Tests/Ui/StrategyBuilderEvidenceEndpointsTests.cs`,
+`tests/Meridian.Backtesting.Tests/StrategyBuilderEvidenceReviewTests.cs` or
+`tests/Meridian.Backtesting.Tests/StrategyBuilderSourceEvidenceTests.cs`.
+
+| Scenario | Expected behaviour |
+| --- | --- |
+| A saved definition with no research | Review is incomplete; thesis, backtest, walk-forward and cost study are each reported missing. |
+| A thesis is rewritten | Both versions are kept in order. A thesis without a falsification criterion is refused. |
+| Evidence is recorded | The retained summary equals the server's own run of the saved revision; assumptions are kept as run. |
+| The caller sends its own definition, a stale revision, or a window with no bars | Refused; nothing is written. |
+| The definition is relabelled after research | Evidence still counts and the review says the label changed. |
+| A parameter is changed after research | All three records are superseded, the mandatory lines return to missing, and the change is listed as `entry_z changed from … to …`. |
+| The definition is revised, then deleted | The record still returns the definition as evaluated, hashing to its original revision. |
+| A vendor corrects five closes from 25.00 to 26.00 | The re-run reports 0.00 then and 3,600.00 now on 3,600 shares; the backtest line turns stale. |
+| Evidence is 91 days old | Stale at the default 90 days; satisfied when the reviewer accepts 365. |
+| A sweep chose different parameters than the saved revision | The variants line needs review and counts declared earlier trials. |
+| Rules lose to the baseline, lose out of sample, or break even inside the assumed slippage | Outcome is findings to review, with the line that raised it. |
+| A walk-forward study, cost study, sweep or source comparison over a window with no trading days | Refused; nothing is kept. |
+| Two sources hold the same closes; 625 shares bought at 100.00 and sold at 99.00 on each | The comparison is kept as identical, with 0 of 30 shared days disputed; the data-sources line is satisfied and carries the caveats. |
+| Each source prints a dip to 80.00 the other does not; one run loses 625.00 and the other gains 2,500.00 | Kept as different trades, 2 of 30 days disputed, net result 3,125.00 apart with opposite signs; the line needs review. |
+| One stored source | The comparison is kept with one source and no pair; the line needs review and says the comparison could not be made. |
+| A source comparison names a source that is not stored, or a negative tolerance | Refused; nothing is kept. |
+| A source lacked an instrument, or its run failed, while two others agreed | The line needs review and names the source. |
+| An agreeing source comparison is 91 days old, or was run on a revision whose parameter then changed | Stale; superseded and the line returns to missing. Neither changes the outcome, because the line is advisory. |
+| A source comparison with a result of opposite sign is 91 days old | Still needs review, and says it is also old. The outcome stays findings to review. |
+| Two of three stored sources are named and agree | Kept; the line needs review and names the third as stored and not compared. |
+| Two sources agree but share no day, or neither made a trade | Needs review: nothing was tested. |
+| A record written before source comparisons existed | Still read; no record is counted unreadable. |
+| A cost study whose levels stop below the slippage the backtest charged | The cost line needs review. |
+| A re-run diverges, then a later attempt cannot run | The backtest stays stale. |
+| A definition with no trade rules | Cost and walk-forward lines are read on the net result; the review does not fail on the missing baseline. |
+| A backtest with zero costs, uncapped volume and supplied dividends | The assumptions line needs review and names each one. |
+| A stored record's definition snapshot is edited on disk | The record is counted unreadable and is not read. |
+| A view-only operator, or another tenant | Reads but cannot record; another tenant sees nothing. |
+
+## Opportunities considered
+
+Ranked for this batch and after it. Research and review items are advisory; anything that
+touches execution authority needs its own governance review.
+
+| Rank | Opportunity | Standing |
+| --- | --- | --- |
+| 1 | Retain builder research per revision, with a thesis and a readiness review | **This change.** |
+| 2 | Revision change impact: which evidence a change invalidates | **This change** for the builder. Designer artifacts and deployment assumptions remain open (PR #3938 names it next). |
+| 3 | Reproducible re-runs that detect corrected input data | **This change** for backtests. |
+| 4 | Builder definition joins the shared `StrategyArtifact` identity and the promotion checklist reads builder evidence | Next. Governance decision: what the promotion service may accept from this lane. |
+| 5 | Data-trust check before a run: provider disagreement and gaps as a per-run fingerprint | Partly done: a source comparison can be retained for a revision and the review reads it. The per-run fingerprint is next; it would let a re-run say whether bars changed, instead of only that something did. |
+| 6 | Automatic trial ledger: count every study run on a definition, not only recorded sweeps | Next. Removes the reliance on a declared `priorTrials`. |
+| 7 | Deployment draft: saved, immutable combination of revision, account, capital and risk limits, validated without dispatch | Later. Needs item 4. |
+| 8 | Expected-versus-realized comparison of a paper run against the retained evidence for its revision | Later. Needs items 4 and 7. |
+| 9 | Shared capital budget preview across strategies | Later. Needs reservation ownership, settlement and currency decisions. |
+| 10 | Scheduled re-runs of retained evidence with a notice on divergence | Experiment. Read-only, uses the re-run added here. |
+| — | A universal lifecycle status or engine | Leave unchanged. Research standing, approval, runtime health and reconciliation are separate facts owned by separate services. |

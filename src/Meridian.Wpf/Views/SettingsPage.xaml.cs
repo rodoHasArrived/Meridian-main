@@ -40,37 +40,6 @@ public partial class SettingsPage : Page
         _viewModel.RefreshStoragePreview(naming, compression);
     }
 
-    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        var selectedTheme = GetSelectedTag(ThemeCombo) switch
-        {
-            "Dark" => AppTheme.Dark,
-            "Light" => AppTheme.Light,
-            _ => WpfServices.ThemeService.Instance.GetSystemTheme()
-        };
-
-        WpfServices.ThemeService.Instance.SetTheme(selectedTheme);
-    }
-
-    // Credential test/remove delegates — tag carries resource or name string.
-    private void TestCredential_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string resource })
-            _viewModel.TestCredentialCommand.Execute(resource);
-    }
-
-    private void RemoveCredential_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string name })
-            _viewModel.RemoveCredentialCommand.Execute(name);
-    }
-
-    private void ProfileCard_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string profileId })
-            _viewModel.SelectProfileCommand.Execute(profileId);
-    }
-
     private void GlobalHotkeysEnabled_Click(object sender, RoutedEventArgs e)
     {
         WpfServices.GlobalHotkeyService.Instance.IsEnabled = GlobalHotkeysEnabledCheckBox.IsChecked ?? true;

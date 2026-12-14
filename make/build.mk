@@ -6,7 +6,7 @@
         build build-quick build-web-workstation run run-backfill run-selftest \
         lint format format-check \
         watch watch-build \
-        install-hooks setup-dev \
+        install-hooks hooks-status uninstall-hooks push-readiness pr-overlap setup-dev \
         clean \
         benchmark bench-quick bench-filter bench-velocity \
         publish publish-linux publish-windows publish-macos \
@@ -23,8 +23,8 @@ build-web-workstation: ## Fast isolated browser workstation host build (Debug, n
 
 bootstrap: setup-dev ## Canonical lane: bootstrap local development prerequisites and quick validation
 
-verify-fast: pre-pr ## Canonical lane: format + fast unit checks
-	@echo "$(GREEN)verify-fast lane complete$(NC)"
+verify-fast: ## Run the canonical .NET and browser validation lanes
+	bash scripts/ci.sh --lane verify-fast
 
 verify-full: pre-pr-full ## Canonical lane: full pre-PR validation with coverage
 	@echo "$(GREEN)verify-full lane complete$(NC)"
@@ -65,24 +65,42 @@ watch-build: ## Watch for changes and rebuild
 	@echo "$(BLUE)Watching for changes... (Ctrl+C to stop)$(NC)"
 	dotnet watch build --project $(PROJECT)
 
-install-hooks: ## Enable the tracked pre-commit hook (including linked worktrees)
-	@./scripts/dev/install-git-hooks.sh
+ifeq ($(strip $(FORCE)),1)
+install-hooks: private override hook_install_arg := --force
+else
+install-hooks: private override hook_install_arg :=
+endif
+install-hooks: ## Enable the tracked hooks; refuses to replace other hooks (FORCE=1 to override)
+	@./scripts/dev/install-git-hooks.sh $(hook_install_arg)
 
-setup-dev: install-hooks setup-config ## Full local dev setup (hooks, config, restore, build)
+hooks-status: ## Report whether the tracked hooks are active (read-only)
+	@./scripts/dev/install-git-hooks.sh --check
+
+uninstall-hooks: ## Remove Meridian's core.hooksPath and restore any previous value
+	@./scripts/dev/install-git-hooks.sh --uninstall
+
+push-readiness: ## Predict pre-push hook results and publication readiness (read-only; BASE=origin/main)
+	@$(BUILDCTL) push-readiness --base $(or $(BASE),origin/main)
+
+pr-overlap: ## List open PRs touching the same src/<Project>/ dirs and new uses of removed names (read-only; BASE=origin/main)
+	@$(BUILDCTL) pr-overlap --base $(or $(BASE),origin/main)
+
+setup-dev: ## Check prerequisites, then configure, build, and run focused tests
 	@echo "$(BLUE)Setting up development environment...$(NC)"
 	@echo ""
 	@echo "$(BLUE)[1/4] Checking prerequisites...$(NC)"
 	@$(BUILDCTL) doctor --profile unit-test
 	@echo ""
-	@echo "$(BLUE)[2/4] Restoring packages and building sequentially...$(NC)"
-	@python3 build/python/cli/buildctl.py build --project Meridian.sln --configuration Debug --verbosity quiet
+	@echo "$(BLUE)[2/4] Configuring hooks and local settings...$(NC)"
+	@$(MAKE) install-hooks
+	@$(MAKE) setup-config
+	@echo ""
+	@echo "$(BLUE)[3/4] Restoring packages and building sequentially...$(NC)"
+	@$(BUILDCTL) build --project Meridian.sln --configuration Debug --verbosity quiet
 	@echo "  $(GREEN)Restore + build succeeded$(NC)"
 	@echo ""
-	@echo "$(BLUE)[3/4] Running quick test...$(NC)"
-	@python3 build/python/cli/buildctl.py test --project $(TEST_PROJECT) --configuration Debug --verbosity quiet --filter "Category!=Integration" --queue
-	@echo ""
-	@echo "$(BLUE)[4/4] Shared build workflow configured...$(NC)"
-	@echo "  $(GREEN)Sequential restore/build is now the default setup path$(NC)"
+	@echo "$(BLUE)[4/4] Running quick test...$(NC)"
+	@$(BUILDCTL) test --project $(TEST_PROJECT) --configuration Debug --verbosity quiet --filter "Category!=Integration" --queue
 	@echo ""
 	@echo "$(GREEN)Development environment ready!$(NC)"
 	@echo "  Run 'make watch' to start test-on-save mode"
@@ -127,7 +145,7 @@ publish-windows: ## Publish for Windows x64
 publish-macos: ## Publish for macOS x64
 	./build/scripts/publish/publish.sh osx-x64
 
-pre-pr: lint test ## Run pre-PR checks (format + tests) — run before pushing
+pre-pr: lint test ## Run formatting and the CI .NET test roster before pushing
 	@echo ""
 	@echo "$(GREEN)All pre-PR checks passed!$(NC)"
 	@echo "Ready to push and open a pull request."

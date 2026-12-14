@@ -136,7 +136,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
                 throw new LedgerValidationException("Successor security authority contains inconsistent expected versions or hashes.");
             var expected = group.First();
             var actual = await securities.LockForLotPostingAsync(connection, transaction, group.Key, ct).ConfigureAwait(false);
-            if (actual is null || actual.Version != expected.Version || OpenLotAmortization.SecurityHash(actual) != expected.Hash
+            if (actual is null || actual.Version != expected.Version || !OpenLotAmortization.AcceptedSecurityHashes(actual).Contains(expected.Hash)
                 || actual.Currency != source.Acquisition.AcquisitionCurrency || actual.Status != SecurityStatusDto.Active
                 || DateOnly.FromDateTime(actual.EffectiveFrom.UtcDateTime) > effectiveDate
                 || (actual.EffectiveTo is { } until && DateOnly.FromDateTime(until.UtcDateTime) < effectiveDate))
@@ -253,7 +253,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
         guard.CommandText = $"""
             select tax_lot_record_id from {Qualified("tax_lots")}
             where ledger_book_id = @book and account_name = @account_name and account_type = @account_type
-              and coalesce(symbol, '') = coalesce(@symbol, '')
+              and {AccountInstrumentMatch()}
               and lower(coalesce(financial_account_id, '')) = lower(coalesce(@financial_account_id, ''))
               and lot_id = any(@labels)
             order by tax_lot_record_id

@@ -17,6 +17,7 @@ using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Storage.Operations;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 using ExecutionSdk = Meridian.Execution.Sdk;
 
@@ -64,8 +65,8 @@ public sealed class StrategySessionShutdownTests
         var paused = await fixture.ReloadRunAsync(run.RunId);
         StrategyRunRepositoryOrdering.MapStatus(paused!).Should().Be(StrategyRunStatus.Paused);
 
-        var resumeContext = new Moq.Mock<IExecutionContext>(Moq.MockBehavior.Strict);
-        var resumedOutcome = await fixture.Manager.StartAsync(StrategyId, resumeContext.Object, RunType.Paper)
+        var resumeContext = Substitute.For<IExecutionContext>();
+        var resumedOutcome = await fixture.Manager.StartAsync(StrategyId, resumeContext, RunType.Paper)
             .WaitAsync(WaitBudget);
 
         AssertSuccess(resumedOutcome);
@@ -78,6 +79,7 @@ public sealed class StrategySessionShutdownTests
         fixture.Engine.ActiveRunIds.Should().Equal(run.RunId);
         strategy.CurrentExecutionContext.Should().BeSameAs(warmedContext);
         strategy.StartCount.Should().Be(1, "resuming must reuse the warmed strategy and its execution context");
+        resumeContext.ReceivedCalls().Should().BeEmpty("the offered execution context is never used on resume");
         var runs = await fixture.Store.QueryRunsAsync(new StrategyRunRepositoryQuery(StrategyId: StrategyId));
         runs.Should().ContainSingle().Which.RunId.Should().Be(run.RunId);
 
@@ -242,8 +244,11 @@ public sealed class StrategySessionShutdownTests
         AssertSuccess(outcome);
         (await runStop.WaitAsync(WaitBudget)).Should().BeEquivalentTo(outcome);
         var retained = await fixture.ReloadRunAsync(run.RunId);
-        retained!.Metrics!.Metrics.TotalTrades.Should().Be(1);
+        retained!.Metrics!.Metrics.TotalTrades.Should().Be(0, "the admitted entry fill is not a completed trade outcome");
         retained.Metrics.Fills.Should().ContainSingle(fill => fill.Symbol == "AAPL" && fill.FilledQuantity == 3);
+        double.IsNaN(retained.Metrics.Metrics.WinRate).Should().BeTrue();
+        double.IsNaN(retained.Metrics.Metrics.ProfitFactor).Should().BeTrue();
+        retained.Metrics.EngineMetadata!.ResultKind.Should().Be(BacktestResultKinds.SummaryOnly);
         strategy.StopCount.Should().Be(1);
         fixture.Orders.Requests.Should().ContainSingle();
     }
@@ -432,14 +437,17 @@ public sealed class StrategySessionShutdownTests
                 Strategies.Enqueue(strategy);
                 return strategy;
             });
-            var gateway = new Meridian.Execution.Adapters.PaperTradingGateway(
-                NullLogger<Meridian.Execution.Adapters.PaperTradingGateway>.Instance,
+            var gateway = new OmsGovernedExecutionOrderGateway(new Meridian.Execution.PaperTradingGateway(
+                NullLogger<Meridian.Execution.PaperTradingGateway>.Instance,
                 securityMaster: null,
                 options: null,
-                liveFeed: _cache);
+                liveFeed: _cache));
             Engine = new LiveTradingEngine(
                 catalog, Feed, _cache, gateway, Orders,
-                new Meridian.Execution.Services.PaperTradingPortfolio(100_000m), Repository,
+                new Meridian.Execution.Services.PaperTradingPortfolio([
+                    new Meridian.Execution.Services.AccountDefinition(_fundAccountId.ToString("D"),
+                        "Shutdown test account", Meridian.Execution.Models.AccountKind.Brokerage, 100_000m)
+                ]), Repository,
                 options: new LiveTradingEngineOptions { AllowLiveRuns = true },
                 lifecycleManager: Manager,
                 brokerageConfiguration: new ExecutionSdk.BrokerageConfiguration { LiveExecutionEnabled = true });
@@ -702,6 +710,10 @@ public sealed class StrategySessionShutdownTests
     private sealed class FilledOrderManager : ExecutionSdk.IOrderManager
     {
         public ConcurrentQueue<ExecutionSdk.OrderRequest> Requests { get; } = new();
+
+        // Strategy runs with a fund account submit under typed authority; record the order the same way.
+        public Task<ExecutionSdk.OrderResult> SubmitAsync(ExecutionSdk.OrderSubmitCommand command, CancellationToken ct = default) =>
+            PlaceOrderAsync(command.Order, ct);
 
         public Task<ExecutionSdk.OrderResult> PlaceOrderAsync(ExecutionSdk.OrderRequest request, CancellationToken ct = default)
         {

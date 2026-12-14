@@ -12,6 +12,32 @@ useDefault = true
 # they can hide real credentials in unrelated source files.
 # ---------------------------------------------------------------------------
 [[allowlists]]
+id          = "design-system-key-value-grid-source-hash"
+description = "Verified SHA-256 digests of components/data/KeyValueGrid.jsx recorded in design-system build provenance (one per revision of that file)"
+condition   = "AND"
+paths       = [
+    '''^Meridian Design System/(release-build\.json|_ds_bundle\.js)$''',
+]
+regexTarget = "secret"
+regexes     = [
+    '''^869b90a742954586f725e346e596aab4930239f0c4411acfd2e32448460f6632$''',
+    '''^94656a4ba732dfcae2adc551d11e548d0fae2c6a4d067e7578b5ec13dd0be9c7$''',
+]
+
+[[allowlists]]
+id          = "design-system-api-content-hashes"
+description = "Design-system API manifests map file paths and evidence keys to SHA-256 content digests, never credentials"
+condition   = "AND"
+paths       = [
+    '''^Meridian Design System/api/(project-compatibility|dashboard-validation|source-contract-results)\.json$''',
+]
+# Match the whole JSON entry, not only the value, so a non-hash string in these files still reports.
+regexTarget = "line"
+regexes     = [
+    '''^\s*"[^"]+":\s*"(sha256:)?[0-9a-f]{64}",?\s*$''',
+]
+
+[[allowlists]]
 id          = "generated-database-catalog-fingerprints"
 description = "Deterministic generated database catalog contains schema fingerprints and key metadata, never credentials"
 paths       = [
@@ -27,6 +53,17 @@ paths       = [
 ]
 stopwords   = [
     "correlation-42",
+]
+
+[[allowlists]]
+id          = "tax-lot-rekey-test-lot-label"
+description = "Account re-key tests label a fixture tax lot; the generic rule reads the preceding LegacyRekeyAccount argument as a key name"
+condition   = "AND"
+paths       = [
+    '''^tests/Meridian\.Tests/Storage/AtomicTaxLotJournalStoreTests\.AccountRekey\.cs$''',
+]
+stopwords   = [
+    "lot-legacy-20260512",
 ]
 
 [[allowlists]]

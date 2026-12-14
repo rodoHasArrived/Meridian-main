@@ -312,7 +312,7 @@ public sealed class PaymentApprovalTests
             PaymentRequest(1_250m, new DateOnly(2026, 2, 10), null, null, Currency: "eur"));
         await service.ApprovePaymentAsync(
             pending.PendingPaymentId,
-            new ApprovePaymentRequest(null, "reviewer@example.com"));
+            new ApprovePaymentRequest("Approved for the test", "reviewer@example.com"));
 
         var retained = await service.RecordPaymentBankEvidenceAsync(
             pending.PendingPaymentId,
@@ -452,7 +452,7 @@ public sealed class PaymentApprovalTests
         var pending = await service.InitiatePaymentAsync(
             Guid.NewGuid(),
             PaymentRequest(500m, new DateOnly(2026, 2, 10), null, null));
-        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, "reviewer"));
+        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
 
         var act = () => service.RecordPaymentBankEvidenceAsync(
             pending.PendingPaymentId,
@@ -473,7 +473,7 @@ public sealed class PaymentApprovalTests
             cts.Token);
         await service.ApprovePaymentAsync(
             pending.PendingPaymentId,
-            new ApprovePaymentRequest(null, "reviewer"),
+            new ApprovePaymentRequest("Approved for the test", "reviewer"),
             cts.Token);
         var request = new RecordPaymentBankEvidenceRequest(
             "BankConfirmation",
@@ -510,7 +510,7 @@ public sealed class PaymentApprovalTests
         var pending = await service.InitiatePaymentAsync(
             entityId,
             PaymentRequest(900m, new DateOnly(2026, 2, 10), null, null));
-        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, "reviewer"));
+        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
         var original = new RecordPaymentBankEvidenceRequest(
             "BankConfirmation",
             ExternalRef: "bank-original",
@@ -534,7 +534,7 @@ public sealed class PaymentApprovalTests
         var pending = await service.InitiatePaymentAsync(
             entityId,
             PaymentRequest(900m, new DateOnly(2026, 2, 10), null, null));
-        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, "reviewer"));
+        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
@@ -710,7 +710,7 @@ public sealed class PaymentApprovalTests
     public async Task ApprovePaymentAsync_ShouldReturnNull_WhenIdNotFound()
     {
         var service = BuildService();
-        var result = await service.ApprovePaymentAsync(Guid.NewGuid(), new ApprovePaymentRequest(null, null));
+        var result = await service.ApprovePaymentAsync(Guid.NewGuid(), new ApprovePaymentRequest("Approved for the test", null));
         result.Should().BeNull();
     }
 
@@ -725,7 +725,7 @@ public sealed class PaymentApprovalTests
 
         await service.RejectPaymentAsync(pending.PendingPaymentId, new RejectPaymentRequest("Wrong amount", null));
 
-        var act = () => service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, null));
+        var act = () => service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", null));
 
         var ex = await Assert.ThrowsAsync<BankingConflictException>(act);
         ex.Message.Should().Contain("not in Pending status");
@@ -867,7 +867,7 @@ public sealed class PaymentApprovalTests
         var pending = await service.InitiatePaymentAsync(
             entityId, PaymentRequest(1_000m, new DateOnly(2026, 1, 10), null, null));
 
-        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, null));
+        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", null));
 
         var act = () => service.RejectPaymentAsync(
             pending.PendingPaymentId, new RejectPaymentRequest("Too late", null));

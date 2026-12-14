@@ -1,0 +1,88 @@
+# Reference Rate Sources
+
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-07
+
+Meridian connects to two public reference-rate publishers. Neither needs an account or a
+credential, and neither is a market-data adapter: they publish official fixings, not tradable
+prices.
+
+| Source | Name in requests | What it publishes | Units and convention | Used by |
+|---|---|---|---|---|
+| Federal Reserve Bank of New York, markets data API | `nyfed` | SOFR, BGCR, TGCR, EFFR, OBFR and the 30, 90 and 180-day SOFR averages | Percent per year, dated by the day the rate applies to. Published the next business day. | Loan index fixings (Portfolio → Loan book), Security Master rate observations and observed bond fixings |
+| European Central Bank, Data Portal (`EXR` daily spot series) | `ecb` | Euro reference exchange rates for about 30 currencies | Units of the currency per one euro, set once per TARGET business day around 14:15 CET | FX rate sets (Accounting → entity FX), `GET /api/reference-rates/fx/*` |
+
+FRED remains available for the same US rates when a FRED key is configured (`fred`); it
+republishes the New York Fed's figures with vintages.
+
+## When Meridian contacts them
+
+Only when an operator asks: comparing loan fixings, recording fixings, filling an FX quote, or
+calling one of the reference-rate routes. There is no background job. A host with no outbound
+internet access shows the request as failed; nothing else is affected.
+
+## Rules that hold
+
+- **A day without a fixing has no rate.** Weekends and publisher holidays are absent. Nothing is
+  carried forward into them. The FX lookup names the last earlier fixing date instead, and the
+  operator must ask for that date to use it.
+- **Values are kept as published.** The New York Fed's percent and the ECB's per-euro figure are
+  stored with their original text. A rate between two non-euro currencies is the ratio of two ECB
+  fixings of the same date, rounded to 10 decimal places; a rate into euros is the reciprocal,
+  also rounded to 10 places. The evidence text says which.
+- **A response that cannot be trusted is rejected whole.** A row of the wrong series, a duplicated
+  date, a value that is not a number, or an ECB rate not quoted against the euro rejects the
+  whole response. An ECB row whose status is anything other than a normal value is excluded and
+  counted, never used.
+- **Nothing is recorded without the operator.** An FX quote filled from the ECB still has to be
+  approved in its rate set. Loan fixings are recorded only for the dates ticked.
+
+## Loan index fixings
+
+Portfolio → Loan book → **Index fixings against the publisher**. Choose the loan index (for
+example `SOFR`), the publisher and, if the publisher names the series differently, the series.
+Each date in the window shows what the publisher states and what is recorded:
+
+| Status | Meaning | Offered for recording |
+|---|---|---|
+| Published, not yet recorded | Published, nothing recorded | Yes, ticked by default |
+| Agrees | Recorded value equals the published value | No |
+| Differs | Recorded value differs; the difference is shown in basis points | Only if you tick **Replace** for that date; a new revision is written and the old one kept |
+| Recorded, not published | Recorded for a day the publisher did not fix | No |
+| Publisher ambiguous | The publisher returned two different values for the date | No |
+
+When recording, the server reads the publisher again and writes what it says, through the same
+command as a hand-entered fixing. The fixing's source reference names the publisher, series,
+date, published text and retrieval time, and the operator is recorded as its author.
+
+Recording a fixing does not change a reset that was already applied. A scheduled reset reads the
+fixing for its observation date when it runs.
+
+Only observed rate fixings in a rate unit can be recorded. A constant-maturity Treasury yield or
+an index level from FRED is refused.
+
+## FX rate sets
+
+Accounting → entity FX → **Approve a new FX rate set**. Enter the source currency, the
+destination currency and the quote date, then **Fill quote N from the ECB reference rate**. The
+exact rate and an evidence line (fixings used, derivation, rounding, retrieval time and response
+digest) are written into the quote. Choose the method (closing, transaction date and so on)
+yourself; the publisher's fixing does not decide it. The set is retained only when you approve it.
+
+## Permissions
+
+| Action | Permission |
+|---|---|
+| List sources, read FX fixings or a resolved rate | Any of view or manage Security Master, Direct Lending or ledger reports, or AdminMaintenance |
+| Compare loan fixings with a publisher | ViewDirectLending or ManageDirectLending |
+| Record published loan fixings | ManageDirectLending, in a fund-scoped write tenant |
+
+## Limits
+
+- No ECB fixing, ECB rate or New York Fed rate is retained by Meridian except as an FX quote you
+  approve or a loan fixing you record. The raw response is not archived; its SHA-256 digest is
+  part of the FX evidence text.
+- Term SOFR and other licensed term rates are not published by either source.
+- The ECB publishes no fixing for some currencies; those report "not published".
+- These sources have no retry beyond the shared HTTP policy and no rate limiting of their own.

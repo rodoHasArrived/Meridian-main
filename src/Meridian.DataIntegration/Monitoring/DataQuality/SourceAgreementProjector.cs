@@ -1,0 +1,158 @@
+using Meridian.Contracts.Api.Quality;
+using Meridian.Core.Config;
+
+namespace Meridian.DataIntegration.Monitoring.DataQuality;
+
+/// <summary>
+/// Projects a <see cref="CrossProviderComparison"/> into the source-agreement read model shared by
+/// the browser and desktop workstations.
+/// </summary>
+/// <remarks>
+/// The projection reports what was recorded and how it was compared. It deliberately drops the
+/// comparison's recommended provider, heuristic completeness score and unmeasured latency: none of
+/// them is evidence that one source is right, and an unmeasured latency must not read as zero.
+/// </remarks>
+public static class SourceAgreementProjector
+{
+    /// <summary>Spacing between consecutive observations that the tracker counts as an interval over threshold.</summary>
+    public const int GapThresholdSeconds = 60;
+
+    /// <summary>Most disagreement rows returned; counts always cover every recorded row.</summary>
+    public const int MaxDisagreementRows = 250;
+
+    /// <summary>Builds the read model for one symbol, event type and UTC date.</summary>
+    /// <param name="comparison">Recorded comparison for the symbol and date.</param>
+    /// <param name="config">Comparison window and retention settings of the monitor.</param>
+    /// <param name="currentResolution">Tolerances that apply to the symbol now.</param>
+    public static SourceAgreementResponse Project(
+        CrossProviderComparison comparison,
+        CrossProviderConfig config,
+        CrossProviderToleranceResolution currentResolution)
+    {
+        ArgumentNullException.ThrowIfNull(comparison);
+        ArgumentNullException.ThrowIfNull(config);
+
+        var providers = comparison.Providers
+            .OrderBy(p => p.Provider, StringComparer.OrdinalIgnoreCase)
+            .Select(p => new SourceAgreementProviderResponse(
+                Provider: p.Provider,
+                ObservationCount: p.EventCount,
+                FirstObservedAt: p.FirstEvent,
+                LastObservedAt: p.LastEvent,
+                ObservedSpanSeconds: Math.Round(p.Coverage.TotalSeconds, 3),
+                IntervalsOverGapThreshold: p.GapCount))
+            .ToArray();
+
+        var alerting = comparison.Discrepancies.Count(d => !d.IsInformational);
+        var informational = comparison.Discrepancies.Count - alerting;
+        var disagreements = comparison.Discrepancies
+            .OrderByDescending(d => d.IsInformational ? 0 : 1)
+            .ThenByDescending(d => d.Timestamp)
+            .Take(MaxDisagreementRows)
+            .Select(ToResponse)
+            .ToArray();
+
+        var status = ResolveStatus(providers.Length, comparison.ComparisonCount, alerting);
+        var tolerances = currentResolution.Tolerances;
+        var method = new SourceAgreementMethodResponse(
+            ComparisonWindowSeconds: config.ComparisonWindowSeconds,
+            GapThresholdSeconds: GapThresholdSeconds,
+            RetentionDays: config.RetentionDays,
+            PriceTolerancePercent: tolerances.PriceTolerancePercent,
+            QuoteTolerancePercent: tolerances.QuoteTolerancePercent,
+            VolumeTolerancePercent: tolerances.VolumeTolerancePercent,
+            VolumeMode: tolerances.VolumeMode.ToString(),
+            AssetClass: currentResolution.AssetClass,
+            Retention: $"Held in memory by this host for up to {config.RetentionDays} days and cleared when the host restarts. " +
+                "Only streamed observations that named their provider are compared.");
+
+        return new SourceAgreementResponse(
+            Symbol: comparison.Symbol,
+            UtcDate: comparison.Date,
+            EventType: comparison.EventType,
+            Status: status,
+            StatusExplanation: Explain(status, comparison, providers, alerting, informational, config),
+            ComparisonsPerformed: comparison.ComparisonCount,
+            AlertingDisagreementCount: alerting,
+            InformationalDifferenceCount: informational,
+            DisagreementsReturned: disagreements.Length,
+            Providers: providers,
+            Disagreements: disagreements,
+            Method: method,
+            ComparedAt: comparison.ComparedAt);
+    }
+
+    private static string ResolveStatus(int providerCount, int comparisonCount, int alerting)
+    {
+        if (alerting > 0)
+        {
+            return SourceAgreementStatuses.DisagreementRecorded;
+        }
+
+        return providerCount switch
+        {
+            0 => SourceAgreementStatuses.NoObservations,
+            1 => SourceAgreementStatuses.SingleSource,
+            _ => comparisonCount > 0
+                ? SourceAgreementStatuses.WithinTolerance
+                : SourceAgreementStatuses.NoConcurrentObservations
+        };
+    }
+
+    private static string Explain(
+        string status,
+        CrossProviderComparison comparison,
+        IReadOnlyList<SourceAgreementProviderResponse> providers,
+        int alerting,
+        int informational,
+        CrossProviderConfig config)
+    {
+        var scope = $"{comparison.EventType.ToLowerInvariant()} observations for {comparison.Symbol} on {comparison.Date:yyyy-MM-dd} (UTC)";
+        var informationalNote = informational > 0
+            ? $" {informational} difference(s) were recorded for information only and are not alerts."
+            : string.Empty;
+
+        return status switch
+        {
+            SourceAgreementStatuses.NoObservations =>
+                $"No provider recorded {scope} in the retained comparison history.",
+            SourceAgreementStatuses.SingleSource =>
+                $"Only {providers[0].Provider} recorded {scope}. Agreement cannot be assessed from one source.",
+            SourceAgreementStatuses.NoConcurrentObservations =>
+                $"{providers.Count} providers recorded {scope}, but their observations never arrived within {config.ComparisonWindowSeconds} seconds of each other while this host was comparing them, so no values were compared.",
+            SourceAgreementStatuses.WithinTolerance =>
+                $"{providers.Count} providers recorded {scope}. Their latest observations were compared {comparison.ComparisonCount:N0} time(s) and " +
+                "no difference above tolerance was recorded. This is agreement between sources, not proof that either value is correct." + informationalNote,
+            _ =>
+                $"{alerting} difference(s) above tolerance were recorded between providers for {scope}." + informationalNote
+        };
+    }
+
+    private static SourceAgreementDisagreementResponse ToResponse(ProviderDiscrepancy discrepancy)
+    {
+        var resolution = discrepancy.PolicyResolution;
+        return new SourceAgreementDisagreementResponse(
+            ObservedAt: discrepancy.Timestamp,
+            Field: discrepancy.Field,
+            Provider1: discrepancy.Provider1,
+            Value1: discrepancy.Value1,
+            Provider2: discrepancy.Provider2,
+            Value2: discrepancy.Value2,
+            AbsoluteDifference: discrepancy.Difference,
+            RelativeDifferencePercent: discrepancy.RelativeDifferencePercent is { } relative
+                ? Math.Round(relative, 6, MidpointRounding.ToEven)
+                : null,
+            TolerancePercent: resolution is { } r ? ToleranceFor(discrepancy.Field, r.Tolerances) : null,
+            AssetClass: resolution?.AssetClass,
+            Severity: discrepancy.Severity.ToString(),
+            Informational: discrepancy.IsInformational);
+    }
+
+    private static double? ToleranceFor(string field, CrossProviderTolerances tolerances) => field switch
+    {
+        "Price" => tolerances.PriceTolerancePercent,
+        "BidPrice" or "AskPrice" => tolerances.QuoteTolerancePercent,
+        "Volume" => tolerances.VolumeTolerancePercent,
+        _ => null
+    };
+}

@@ -1,5 +1,11 @@
+import { humanizeIdentifiersInText } from "@/lib/display-labels";
 import { useState } from "react";
-import { presentMarkFreshness, markFreshnessFields, type MarkFreshnessPresentation } from "@/lib/mark-freshness";
+import { resolveKpi } from "@/lib/kpi-registry";
+import { isBondAssetClass } from "@/lib/fixed-income-navigation";
+import { measureDisplayedPositionAmounts, type PositionValueMeasurement } from "@/lib/position-value-graphic";
+import { presentMarkFreshness, markFreshnessFields, markPriceField, type MarkFreshnessPresentation } from "@/lib/mark-freshness";
+import { useLinkedRecordSelection } from "@/hooks/use-linked-record-selection";
+import { findUniqueRecord, positionRecordIdentity, positionReference, type RecordIdentity } from "@/lib/record-workspace-context";
 import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import {
   buildMultiAssetCoverageGroups,
@@ -8,23 +14,23 @@ import {
   multiAssetStatusLabel,
   multiAssetStatusTone
 } from "./portfolio-screen.multi-asset-coverage";
+import { formatCount, formatCurrencyAmount, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
+import { buildHoldingsModel, holdingRowFigures, holdingsTotalLine, type HoldingFigure, type HoldingsTotalLine } from "@/lib/holdings-model";
 import { PORTFOLIO_API_ENDPOINTS, WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import {
-  comparisonToneForPnl,
+  formatBrokeragePositionAmounts,
   formatCountLabel,
-  formatCurrency,
-  formatCurrencyPrecise,
   formatDateTime,
-  formatNumber,
   formatRatioAsPercent,
-  formatSignedCurrency,
+  nextBrokerageAccountKey,
+  numericPnlTone,
   pnlFieldTone,
   pnlTone,
   riskFieldTone,
   riskTone,
-  runStatusTone,
-  sumNumericStrings
+  runStatusTone
 } from "@/screens/portfolio-screen.presentation";
+import { brokerageAccountAmounts, householdCurrencyLabel, householdTotalLabel } from "@/lib/brokerage-household-totals";
 import type {
   BrokerageConnectionStatus,
   BrokerageHouseholdAccount,
@@ -46,6 +52,8 @@ import type {
   TradingWorkspaceResponse
 } from "@/types";
 
+export { resolveBrokerageAccountFilterKeyCommand } from "@/screens/portfolio-screen.presentation";
+
 type PortfolioRiskState = TradingWorkspaceResponse["risk"];
 type PortfolioBrokerageStatus = TradingWorkspaceResponse["brokerage"];
 type PortfolioSourceRun = {
@@ -64,6 +72,23 @@ type PortfolioSourceRun = {
 };
 
 export interface PortfolioPositionRow {
+  securityId?: string | null;
+  averagePriceExact?: string | null;
+  markPriceExact?: string | null;
+  unrealizedPnlExact?: string | null;
+  exposureExact?: string | null;
+  /** Display values from the shared holdings model; the `*Figure` fields carry reason and staleness. */
+  marketValue: string;
+  marketValueFigure: HoldingFigure;
+  currency: string | null;
+  currencyFigure: HoldingFigure;
+  weight: string;
+  weightFigure: HoldingFigure;
+  weightBasis: string | null;
+  /** Absolute exposure as a plain decimal; the screenshot check sums these against the headline. */
+  exposureAmount: string | null;
+  exposureGraphic: PositionValueMeasurement | null;
+  pnlGraphic: PositionValueMeasurement | null;
   markFreshness: MarkFreshnessPresentation;
   id: string;
   symbol: string;
@@ -141,6 +166,9 @@ export interface PortfolioBrokerageAccountRow {
 
 export interface PortfolioBrokeragePositionRow {
   markFreshness: MarkFreshnessPresentation;
+  amountPassports?: BrokerageHouseholdPosition["amountPassports"];
+  quantityUnit: string;
+  currency: string | null;
   id: string;
   accountLabel: string;
   accountKind: string;
@@ -307,10 +335,15 @@ interface PortfolioRunContinuityBlocker {
 }
 
 export interface PortfolioPositionDetail {
+  securityId?: string | null;
   id: string;
+  record: RecordIdentity;
+  linkedRef: string;
   title: string;
   subtitle: string;
   ariaLabel: string;
+  /** The one status shown beside the holding's name; null when there is nothing to flag. */
+  statusLabel: string | null;
   statusTitle: string;
   statusDetail: string;
   statusTone: "default" | "success" | "warning" | "danger";
@@ -367,6 +400,8 @@ export interface PortfolioRunDrillInSummary {
   cards: PortfolioRunComparisonCard[];
   bridgeRows: PortfolioRunBridgeRow[];
   tradeEvidenceRows: PortfolioRunTradeEvidenceRow[];
+  /** Shown instead of the trade evidence rows when the run's fill rows were not retained. */
+  tradeEvidenceNotice: string | null;
 }
 
 export interface PortfolioRunBridgeRow {
@@ -390,6 +425,7 @@ export interface PortfolioRunTradeEvidenceRow {
 
 export interface PortfolioBrokeragePositionDetail {
   id: string;
+  bondSecurityId: string | null;
   title: string;
   subtitle: string;
   ariaLabel: string;
@@ -472,6 +508,7 @@ export interface PortfolioScreenViewModel {
   hasPositions: boolean;
   positionRows: PortfolioPositionRow[];
   positionListLabel: string;
+  holdingsTotal: HoldingsTotalLine;
   positionCountLabel: string;
   positionDetailId: string;
   selectedPositionChip: PortfolioHeaderChip;
@@ -479,6 +516,7 @@ export interface PortfolioScreenViewModel {
   positionDetailEmptyTitle: string;
   positionEmptyText: string;
   /** Where an operator with no holdings goes next; null when there is nothing honest to offer. */
+  hasPositionPopulation: boolean;
   positionEmptyAction: PortfolioPositionEmptyAction | null;
   selectedPosition: PortfolioPositionDetail | null;
   selectPosition: (id: string) => void;
@@ -500,15 +538,23 @@ export interface PortfolioScreenViewModel {
   openPositionCount: number;
 }
 
+/** Resolve display copy only from the retained run's exact identity. */
+export function resolveRetainedPortfolioRunLabel(
+  runId: string | undefined,
+  portfolio?: PortfolioWorkspaceResponse | null,
+  strategy?: StrategyWorkspaceResponse | null
+): string {
+  if (!runId) return "Retained run";
+  const portfolioRun = portfolio?.runs.find((run) => run.runId === runId);
+  const strategyRun = strategy?.runs.find((run) => run.id === runId);
+  const name = portfolioRun?.strategyName.trim() || strategyRun?.strategyName.trim();
+  if (name) return name;
+  return /^\d+$/.test(runId) ? `Run ${runId}` : "Retained run";
+}
+
 export function buildPortfolioExplorerPresentation(
   explorer: FinancialRecordExplorerDto | null,
-  {
-    sourceLabel,
-    runLabel
-  }: {
-    sourceLabel: string;
-    runLabel: string;
-  }
+  formatRunLabel: (runId: string) => string = (runId) => resolveRetainedPortfolioRunLabel(runId)
 ): FinancialRecordExplorerDto | null {
   if (!explorer) {
     return null;
@@ -522,15 +568,14 @@ export function buildPortfolioExplorerPresentation(
       .map((item) => item.value)
   ].join(" ");
   const usesDemoData = /\b(?:demo|fixture|no-host)\b/i.test(rawSourceCopy);
-  const operatorSourceLabel = usesDemoData ? "Demo portfolio data" : sourceLabel.trim() || "Portfolio records";
-  const operatorRunLabel = runLabel.trim() || "Linked strategy run";
+  const retainedSource = explorer.scopeItems.find((item) => item.label.trim().toLowerCase() === "source")?.value;
+  const operatorSourceLabel = usesDemoData ? "Demo portfolio data" : retainedSource?.trim() || "Retained portfolio records";
+  const retainedRunId = explorer.scopeItems.find((item) => /^(run|run id)$/i.test(item.label.trim()))?.value;
+  const operatorRunLabel = retainedRunId ? formatRunLabel(retainedRunId) : "Retained run";
   const presentFilter = (filter: FinancialRecordExplorerDto["filters"][number]) => {
     const filterKind = (filter.label || filter.filterId).trim().toLowerCase();
     if (filterKind === "source") {
       return { ...filter, value: operatorSourceLabel };
-    }
-    if (filterKind === "run" || filterKind === "run id") {
-      return { ...filter, value: operatorRunLabel };
     }
     return filter;
   };
@@ -538,16 +583,15 @@ export function buildPortfolioExplorerPresentation(
   return {
     ...explorer,
     description: "Explore retained account and aggregate position records.",
-    sourceState: usesDemoData
-      ? `Demo portfolio data and ${operatorRunLabel} evidence are ready for review.`
-      : `${operatorSourceLabel} records and ${operatorRunLabel} evidence are ready for review.`,
+    sourceState: explorer.isBlocked
+      ? retainedRunId && !/^\d+$/.test(retainedRunId) ? explorer.sourceState.replaceAll(retainedRunId, operatorRunLabel) : explorer.sourceState
+      : usesDemoData
+        ? `Demo portfolio data and ${operatorRunLabel} evidence are ready for review.`
+        : `${operatorSourceLabel} records and ${operatorRunLabel} evidence are ready for review.`,
     scopeItems: explorer.scopeItems.map((item) => {
       switch (item.label.trim().toLowerCase()) {
         case "source":
           return { ...item, value: operatorSourceLabel };
-        case "run":
-        case "run id":
-          return { ...item, value: operatorRunLabel };
         case "as of":
           return { ...item, value: formatDateTime(item.value) };
         default:
@@ -555,14 +599,7 @@ export function buildPortfolioExplorerPresentation(
       }
     }),
     filters: explorer.filters.map(presentFilter),
-    recordGraph: {
-      ...explorer.recordGraph,
-      nodes: explorer.recordGraph.nodes.map((node) =>
-        node.nodeType.trim().toLowerCase() === "run"
-          ? { ...node, label: operatorRunLabel }
-          : node
-      )
-    }
+    recordGraph: explorer.recordGraph
   };
 }
 
@@ -575,10 +612,12 @@ export function buildPortfolioScreenViewModel({
   brokeragePortfolio,
   multiAssetCoverage,
   selectedPositionId = null,
+  requestedPositionRef = null,
   selectedRunId = null,
   selectedRunContinuity = null,
   selectedRunDrillIn = null,
   selectedBrokeragePositionId = null,
+  requestedBrokeragePositionId = null,
   selectedBrokerageAccountKey = "all",
   pathname = WORKSTATION_ROUTE_CATALOG.portfolio,
   selectPosition = () => {},
@@ -594,10 +633,12 @@ export function buildPortfolioScreenViewModel({
   brokeragePortfolio?: BrokerageHouseholdPortfolio | null;
   multiAssetCoverage?: MultiAssetCoverageSummary | null;
   selectedPositionId?: string | null;
+  requestedPositionRef?: string | null;
   selectedRunId?: string | null;
   selectedRunContinuity?: StrategyRunContinuityDto | null;
   selectedRunDrillIn?: PortfolioRunDrillInData | null;
   selectedBrokeragePositionId?: string | null;
+  requestedBrokeragePositionId?: string | null;
   selectedBrokerageAccountKey?: string;
   pathname?: string;
   selectPosition?: (id: string) => void;
@@ -605,7 +646,7 @@ export function buildPortfolioScreenViewModel({
   selectBrokeragePosition?: (id: string) => void;
   selectBrokerageAccount?: (key: string) => void;
 }): PortfolioScreenViewModel {
-  const positions = portfolio?.positions ?? trading?.positions ?? [];
+  const positions = portfolio?.positions ?? [];
   const runs = portfolio
     ? portfolio.runs.map(toPortfolioRunRecord)
     : strategy?.runs ?? [];
@@ -627,12 +668,11 @@ export function buildPortfolioScreenViewModel({
   };
   const brokeragePositions = (brokeragePortfolio?.positions ?? [])
     .filter((position) => selectedBrokerageKey === "all" || position.fundAccountId === selectedBrokerageKey);
-  const selectedBrokerageStableId =
-    brokeragePositions.find((position) => brokeragePositionId(position) === selectedBrokeragePositionId) !== undefined
-      ? selectedBrokeragePositionId
-      : brokeragePositions.length > 0
-        ? brokeragePositionId(brokeragePositions[0])
-        : null;
+  const selectedBrokeragePositionRecord = brokeragePositions.find((position) => brokeragePositionId(position) === selectedBrokeragePositionId)
+    ?? (requestedBrokeragePositionId
+      ? findUniqueRecord(brokeragePositions, (position) => brokeragePositionId(position) === requestedBrokeragePositionId)
+      : brokeragePositions[0]);
+  const selectedBrokerageStableId = selectedBrokeragePositionRecord ? brokeragePositionId(selectedBrokeragePositionRecord) : null;
   const brokerageConnectionState = brokerageConnection?.state ?? "NotConfigured";
   const brokerageConnectionWarnings = [
     ...(brokerageConnection?.warnings ?? []),
@@ -645,12 +685,15 @@ export function buildPortfolioScreenViewModel({
     warningCount: brokerageWarningRows.length,
     connectionState: brokerageConnectionState
   });
-  const selectedId =
-    positions.find((p, index) => positionId(p.symbol, p.side, index) === selectedPositionId) !== undefined
-      ? selectedPositionId
-      : positions.length > 0
-        ? positionId(positions[0].symbol, positions[0].side, 0)
-        : null;
+  const positionKeys = positions.map((position, index) => ({
+    position,
+    id: positionId(position.symbol, position.side, index),
+    ref: positionReference(position)
+  }));
+  const selectedPositionKey = positionKeys.find((row) => row.id === selectedPositionId) ?? (requestedPositionRef
+    ? findUniqueRecord(positionKeys, (row) => row.ref === requestedPositionRef)
+    : positionKeys[0]);
+  const selectedId = selectedPositionKey?.id ?? null;
   const selectedRunStableId =
     runs.find((run) => run.id === selectedRunId) !== undefined
       ? selectedRunId
@@ -658,8 +701,13 @@ export function buildPortfolioScreenViewModel({
         ? runs[0].id
         : null;
 
-  const positionRows: PortfolioPositionRow[] = positions.map((p, index) => {
-    const id = positionId(p.symbol, p.side, index);
+  const positionCurrencies = positions.map((position) => position.currency);
+  const exposureGraphics = measureDisplayedPositionAmounts(positions.map((position) => position.exposure), positionCurrencies);
+  const pnlGraphics = measureDisplayedPositionAmounts(positions.map((position) => position.unrealizedPnl), positionCurrencies);
+  // One model feeds the table rows, the headline figures and the holding detail panel.
+  const holdings = buildHoldingsModel(portfolio);
+  const positionRows: PortfolioPositionRow[] = positionKeys.map(({ position: p, id }, index) => {
+    const holding = holdings.rows[index];
     const tone = pnlTone(p.unrealizedPnl);
     const isSelected = id === selectedId;
 
@@ -668,18 +716,26 @@ export function buildPortfolioScreenViewModel({
       symbol: p.symbol,
       side: p.side,
       quantity: p.quantity,
+      securityId: p.markFreshness?.securityId,
+      averagePriceExact: p.averagePriceExact,
+      markPriceExact: p.markPriceExact,
+      unrealizedPnlExact: p.unrealizedPnlExact,
+      exposureExact: p.exposureExact,
       avgPrice: p.averagePrice,
+      ...holdingRowFigures(holding),
       markFreshness: presentMarkFreshness(p.markFreshness),
       markPrice: p.markPrice,
       dayPnl: p.dayPnl,
       unrealizedPnl: p.unrealizedPnl,
       exposure: p.exposure,
+      exposureGraphic: exposureGraphics[index],
+      pnlGraphic: pnlGraphics[index],
       pnlTone: tone,
       isSelected,
       expanded: isSelected,
       detailPanelId: "portfolio-position-detail",
       selectAriaLabel: `Inspect ${p.symbol} ${p.side} holding`,
-      ariaLabel: `${p.symbol} ${p.side} position: ${p.quantity} shares, exposure ${p.exposure}, unrealized P&L ${p.unrealizedPnl}`
+      ariaLabel: `${p.symbol} ${p.side} position: ${p.quantity} units, exposure ${p.exposure}, unrealized P&L ${p.unrealizedPnl}`
     };
   });
 
@@ -710,11 +766,20 @@ export function buildPortfolioScreenViewModel({
     };
   });
 
-  const totalExposure = sumNumericStrings(positions.map((p) => p.exposure));
-  const totalUnrealizedPnl = sumNumericStrings(positions.map((p) => p.unrealizedPnl));
+  const exposureKpi = holdings.totalExposure;
+  const unrealizedPnlKpi = holdings.totalUnrealizedPnl;
+  const positionCountKpi = holdings.openPositions;
+  const chipValue = (metric: MetricSnapshot) => metric.financialValue && metric.delta
+    ? `${metric.value} · ${metric.delta}` : metric.value;
+  const totalExposure = chipValue(exposureKpi);
+  const totalUnrealizedPnl = chipValue(unrealizedPnlKpi);
   const selectedRow = positionRows.find((row) => row.id === selectedId) ?? null;
-  const selectedPosition = selectedRow
-    ? buildSelectedPositionDetail(selectedRow, risk, brokerage)
+  const selectedPosition = selectedRow && selectedPositionKey
+    ? buildSelectedPositionDetail(
+      selectedRow, risk, brokerage,
+      positionRecordIdentity(selectedPositionKey.position, selectedRow.markFreshness),
+      selectedPositionKey.ref
+    )
     : null;
   const selectedRunRow = runRows.find((row) => row.id === selectedRunStableId) ?? null;
   const selectedContinuity = resolveSelectedRunContinuity(selectedRunRow, selectedRunContinuity);
@@ -736,30 +801,23 @@ export function buildPortfolioScreenViewModel({
   const selectedBrokerageAccount = selectedBrokerageAccountRecord
     ? buildSelectedBrokerageAccountDetail(selectedBrokerageAccountRecord, providerLabel)
     : buildAllBrokerageAccountsDetail(brokerageAccounts, brokeragePortfolio, providerLabel);
-  const selectedBrokeragePositionRecord =
-    brokeragePositions.find((position) => brokeragePositionId(position) === selectedBrokerageStableId) ?? null;
   const selectedBrokeragePosition = selectedBrokeragePositionRecord
     ? buildSelectedBrokeragePositionDetail(selectedBrokeragePositionRecord, brokerageAccounts, providerLabel)
     : null;
 
-  const fallbackStats = buildPortfolioFallbackMetrics({
-    openPositionCount: positions.length,
-    totalExposure,
-    totalUnrealizedPnl
-  });
-  const cashVarianceLabel = cashFlow !== null ? formatCurrency(cashFlow.netVariance) : null;
+  const fallbackStats = buildPortfolioFallbackMetrics(portfolio, holdings);
+  const cashVarianceLabel = cashFlow !== null ? formatCurrencyAmount(cashFlow.netVariance, null, { context: "summary" }) : null;
 
   return {
-    metricsFromTrading: portfolio == null && trading !== null,
-    metricCards: portfolio?.metrics ?? trading?.metrics ?? [],
+    metricsFromTrading: false,
+    metricCards: portfolio?.metrics ?? [],
     multiAssetCoveragePanel: buildMultiAssetCoveragePanel(multiAssetCoverage),
-    positionSourceLabel: portfolio ? "Portfolio workspace" : trading ? "Trading workspace" : "Unavailable",
+    positionSourceLabel: portfolio ? "Portfolio workspace" : VALUE_STATE_LABELS.unavailable,
     fallbackStats,
     headerChips: buildPortfolioHeaderChips({
-      openPositionCount: positions.length,
+      positionCountValue: positionCountKpi.value,
       totalExposure,
       totalUnrealizedPnl,
-      hasPositions: positions.length > 0,
       cashVarianceLabel,
       brokeragePortfolio,
       providerLabel
@@ -769,6 +827,7 @@ export function buildPortfolioScreenViewModel({
       risk,
       brokerage,
       openPositionCount: positions.length,
+      positionCountValue: positionCountKpi.value,
       totalExposure,
       totalUnrealizedPnl,
       cashFlow,
@@ -808,7 +867,7 @@ export function buildPortfolioScreenViewModel({
     selectBrokeragePosition,
     brokerageEmptyText: brokeragePortfolio
       ? `No ${providerLabel} positions are available for the selected account.`
-      : `${providerLabel} portfolio sync has not produced a household projection yet.`,
+      : `${providerLabel} portfolio sync has not produced a household view yet.`,
     brokerageSetupAction: buildBrokerageSetupAction({
       connection: brokerageConnection,
       portfolio: brokeragePortfolio,
@@ -817,24 +876,23 @@ export function buildPortfolioScreenViewModel({
     hasPositions: positionRows.length > 0,
     positionRows,
     positionListLabel: "Open positions",
-    positionCountLabel: `${positionRows.length} position${positionRows.length === 1 ? "" : "s"}`,
+    holdingsTotal: holdingsTotalLine(holdings),
+    hasPositionPopulation: positionCountKpi.status === "available",
+    positionCountLabel: positionCountKpi.status === "unavailable" ? "Position count unavailable"
+      : `${positionRows.length} position${positionRows.length === 1 ? "" : "s"}`,
     positionDetailId: "portfolio-position-detail",
     selectedPositionChip: { label: "Selected detail", value: selectedPosition?.title ?? "None" },
     runEvidenceChip: { label: "Run evidence", value: buildLinkedRunEvidenceLabel(runRows.length) },
     positionDetailEmptyTitle: "No holding selected",
-    positionEmptyText: trading
-      ? "No open positions in the active paper session. Positions appear here once an order fills."
-      : portfolio
-        ? "No holdings yet. Import a statement or holdings file, or connect a provider, and they appear here."
-        : "Portfolio workspace data unavailable.",
+    positionEmptyText: portfolio && positionCountKpi.status !== "unavailable"
+      ? "No holdings yet. Import a statement or holdings file, or connect a provider, and they appear here."
+      : "Portfolio workspace data unavailable.",
     // Only offered where there is a true next step: a loaded workspace with nothing in it yet, or a
-    // paper session waiting on a fill. "Unavailable" is a failure to load, not an empty desk, so it
+    // paper session waiting on a fill. VALUE_STATE_LABELS.unavailable is a failure to load, not an empty desk, so it
     // gets no button -- routing an operator elsewhere would just hide the problem.
-    positionEmptyAction: trading
-      ? { label: "Open the trading desk", route: WORKSTATION_ROUTE_CATALOG.trading }
-      : portfolio
-        ? { label: "Import a statement", route: WORKSTATION_ROUTE_CATALOG.accountingStatementImport }
-        : null,
+    positionEmptyAction: portfolio && positionCountKpi.status !== "unavailable"
+      ? { label: "Import a statement", route: WORKSTATION_ROUTE_CATALOG.accountingStatementImport }
+      : null,
     selectedPosition,
     selectPosition,
     hasRuns: runRows.length > 0,
@@ -860,48 +918,16 @@ export function buildPortfolioScreenViewModel({
   };
 }
 
-export function buildPortfolioFallbackMetrics({
-  openPositionCount,
-  totalExposure,
-  totalUnrealizedPnl
-}: {
-  openPositionCount: number;
-  totalExposure: number;
-  totalUnrealizedPnl: number;
-}): MetricSnapshot[] {
-  const hasPositions = openPositionCount > 0;
-
+/** Keep header, inspector and table on the same source-owned metric observations. */
+export function buildPortfolioFallbackMetrics(
+  portfolio: PortfolioWorkspaceResponse | null | undefined,
+  holdings = buildHoldingsModel(portfolio)
+): MetricSnapshot[] {
   return [
-    {
-      id: "portfolio-total-exposure",
-      label: "Total exposure",
-      value: hasPositions ? formatCurrency(totalExposure) : "—",
-      delta: hasPositions ? "From open positions" : "No holdings",
-      tone: "default"
-    },
-    {
-      id: "portfolio-unrealized-pnl",
-      label: "Unrealized P&L",
-      value: hasPositions
-        ? (totalUnrealizedPnl >= 0 ? "+" : "") + formatCurrency(totalUnrealizedPnl)
-        : "—",
-      delta: hasPositions ? "Open position mark" : "No holdings",
-      tone: hasPositions ? numericPnlTone(totalUnrealizedPnl) : "default"
-    },
-    {
-      id: "portfolio-cash",
-      label: "Cash",
-      value: "—",
-      delta: "Awaiting portfolio cash feed",
-      tone: "warning"
-    },
-    {
-      id: "portfolio-open-positions",
-      label: "Open positions",
-      value: String(openPositionCount),
-      delta: hasPositions ? "Selectable detail" : "No holdings",
-      tone: hasPositions ? "success" : "default"
-    }
+    { ...holdings.totalExposure, id: "portfolio-total-exposure" },
+    { ...holdings.totalUnrealizedPnl, id: "portfolio-unrealized-pnl" },
+    { ...resolveKpi("portfolio.cash", { portfolio }), id: "portfolio-cash" },
+    { ...holdings.openPositions, id: "portfolio-open-positions" }
   ];
 }
 
@@ -951,14 +977,14 @@ function buildBrokerageTrustSnapshot({
       statusTone: connectionState === "NotConfigured" ? "warning" : "default",
       summary: `No ${providerLabel} household snapshot has loaded yet. Connect the provider or run brokerage sync before accepting live portfolio state.`,
       chips: [
-        { label: "Snapshot", value: "Unavailable" },
+        { label: "Snapshot", value: VALUE_STATE_LABELS.unavailable },
         { label: "Connection", value: brokerageConnectionLabel(connectionState) },
         { label: "Issues", value: formatCountLabel(warningCount, "issue") }
       ],
       fields: [
-        { label: "As of", value: "Unavailable", tone: "warning" },
-        { label: "Accounts", value: "0", tone: "muted" },
-        { label: "Positions", value: "0", tone: "muted" },
+        { label: "As of", value: VALUE_STATE_LABELS.unavailable, tone: "warning" },
+        { label: "Accounts", value: VALUE_STATE_LABELS.unavailable, tone: "muted" },
+        { label: "Positions", value: VALUE_STATE_LABELS.unavailable, tone: "muted" },
         { label: "Warnings", value: formatCountLabel(warningCount, "warning"), tone: warningCount > 0 ? "warning" : "muted" }
       ]
     };
@@ -988,18 +1014,17 @@ function buildBrokerageTrustSnapshot({
     title: `${providerLabel} household snapshot`,
     statusLabel,
     statusTone,
-    summary: `${providerLabel} snapshot was generated at ${formatDateTime(portfolio.asOf)} with ${formatCurrency(portfolio.totalEquity)} equity, ${formatCurrency(portfolio.totalCash)} cash, and ${formatCurrency(portfolio.totalBuyingPower)} buying power.`,
+    summary: `${providerLabel} snapshot was generated at ${formatDateTime(portfolio.asOf)} with ${householdTotalLabel(portfolio, "equity")} equity and ${householdTotalLabel(portfolio, "cash")} cash. Buying power is reported per account.`,
     chips: [
       { label: "Accounts", value: formatCountLabel(portfolio.accounts.length, "account") },
       { label: "Positions", value: formatCountLabel(portfolio.positions.length, "position") },
-      { label: "Currency", value: portfolio.currency },
+      { label: "Currency", value: householdCurrencyLabel(portfolio) },
       { label: "Issues", value: formatCountLabel(issueCount, "issue") }
     ],
     fields: [
       { label: "As of", value: formatDateTime(portfolio.asOf), tone: "muted" },
-      { label: "Total equity", value: formatCurrency(portfolio.totalEquity), tone: "default" },
-      { label: "Cash", value: formatCurrency(portfolio.totalCash), tone: "default" },
-      { label: "Buying power", value: formatCurrency(portfolio.totalBuyingPower), tone: "default" },
+      { label: "Total equity", value: householdTotalLabel(portfolio, "equity"), tone: "default" },
+      { label: "Cash", value: householdTotalLabel(portfolio, "cash"), tone: "default" },
       { label: "Account health", value: accountHealthLabel, tone: unhealthyCount > 0 ? "warning" : "success" },
       { label: "Warnings", value: formatCountLabel(warningCount, "warning"), tone: warningCount > 0 ? "warning" : "success" }
     ]
@@ -1018,27 +1043,10 @@ export function buildPortfolioRunComparisonSummary(
   runs: PortfolioRunRow[],
   selectedRun: PortfolioRunRow | null
 ): PortfolioRunComparisonSummary {
-  const rankedByPnl = runs
-    .map((run) => ({ run, pnl: parseNumericValue(run.pnl), sharpe: parseNumericValue(run.sharpe) }))
-    .filter((item) => item.pnl !== null || item.sharpe !== null);
-  const bestPnl = rankedByPnl
-    .filter((item) => item.pnl !== null)
-    .sort((a, b) => (b.pnl ?? Number.NEGATIVE_INFINITY) - (a.pnl ?? Number.NEGATIVE_INFINITY))[0] ?? null;
-  const weakestPnl = rankedByPnl
-    .filter((item) => item.pnl !== null)
-    .sort((a, b) => (a.pnl ?? Number.POSITIVE_INFINITY) - (b.pnl ?? Number.POSITIVE_INFINITY))[0] ?? null;
-  const bestSharpe = rankedByPnl
-    .filter((item) => item.sharpe !== null)
-    .sort((a, b) => (b.sharpe ?? Number.NEGATIVE_INFINITY) - (a.sharpe ?? Number.NEGATIVE_INFINITY))[0] ?? null;
+  // Runs expose display-only P&L, sometimes a return, with no comparable currency
+  // or period. Keep the individual results visible without inventing a money ranking.
   const modeSet = distinctNormalizedValues(runs.map((run) => run.mode));
   const engineSet = distinctNormalizedValues(runs.map((run) => run.engine));
-  const selectedPnl = selectedRun ? parseNumericValue(selectedRun.pnl) : null;
-  const selectedRank = selectedRun && selectedPnl !== null
-    ? rankedByPnl
-      .filter((item) => item.pnl !== null)
-      .sort((a, b) => (b.pnl ?? Number.NEGATIVE_INFINITY) - (a.pnl ?? Number.NEGATIVE_INFINITY))
-      .findIndex((item) => item.run.id === selectedRun.id) + 1
-    : 0;
   const hasCrossMode = modeSet.length > 1;
   const hasCrossEngine = engineSet.length > 1;
 
@@ -1053,32 +1061,30 @@ export function buildPortfolioRunComparisonSummary(
       {
         id: "selected-rank",
         label: "Selected rank",
-        value: selectedRun && selectedRank > 0 ? `#${selectedRank}` : "—",
-        detail: selectedRun
-          ? `${selectedRun.strategyName} vs ${formatCountLabel(runs.length, "linked run")} by P&L.`
-          : "Select a run to compare it against the portfolio run set.",
-        tone: selectedRank === 1 ? "success" : selectedRank > 0 ? "default" : "warning"
+        value: VALUE_STATE_LABELS.unavailable,
+        detail: selectedRun ? "Ranking requires comparable monetary results." : "Select a run to compare it against the portfolio run set.",
+        tone: "warning"
       },
       {
         id: "best-pnl",
         label: "Best P&L",
-        value: bestPnl ? bestPnl.run.pnl : "—",
-        detail: bestPnl ? `${bestPnl.run.strategyName} (${bestPnl.run.mode}, ${bestPnl.run.engine})` : "No comparable P&L values.",
-        tone: bestPnl ? comparisonToneForPnl(bestPnl.run.pnl) : "warning"
+        value: VALUE_STATE_LABELS.unavailable,
+        detail: "No comparable P&L values.",
+        tone: "warning"
       },
       {
         id: "weakest-pnl",
         label: "Weakest P&L",
-        value: weakestPnl ? weakestPnl.run.pnl : "—",
-        detail: weakestPnl ? `${weakestPnl.run.strategyName} (${weakestPnl.run.mode}, ${weakestPnl.run.engine})` : "No comparable P&L values.",
-        tone: weakestPnl ? comparisonToneForPnl(weakestPnl.run.pnl) : "warning"
+        value: VALUE_STATE_LABELS.unavailable,
+        detail: "No comparable P&L values.",
+        tone: "warning"
       },
       {
         id: "best-sharpe",
         label: "Best Sharpe",
-        value: bestSharpe ? bestSharpe.run.sharpe : "—",
-        detail: bestSharpe ? `${bestSharpe.run.strategyName} risk-adjusted lead.` : "No comparable Sharpe values.",
-        tone: bestSharpe ? "success" : "warning"
+        value: VALUE_STATE_LABELS.unavailable,
+        detail: "No comparable Sharpe values.",
+        tone: "warning"
       },
       {
         id: "coverage",
@@ -1116,6 +1122,8 @@ export function buildPortfolioRunDrillInSummary(
 
   const bridgeRows = buildPortfolioRunBridgeRows(attribution, cashFlow, trades);
   const tradeEvidenceRows = buildPortfolioRunTradeEvidenceRows(trades);
+  const tradeRowsNotRetained = trades !== null && !trades.fillRowsRetained;
+  const tradeEvidenceNotice = trades && tradeRowsNotRetained ? describeFillRowsNotRetained(trades) : null;
 
   return {
     ariaLabel: "Selected run portfolio drill-in evidence",
@@ -1138,42 +1146,45 @@ export function buildPortfolioRunDrillInSummary(
       {
         id: "attribution",
         label: "Attribution",
-        value: attribution ? formatSignedCurrency(attribution.totalRealizedPnl + attribution.totalUnrealizedPnl) : "—",
+        value: attribution ? formatCurrencyAmount(attribution.totalRealizedPnl + attribution.totalUnrealizedPnl, null, { signed: true, context: "summary" }) : VALUE_STATE_LABELS.unavailable,
         detail: attribution
-          ? `Realized ${formatSignedCurrency(attribution.totalRealizedPnl)}; unrealized ${formatSignedCurrency(attribution.totalUnrealizedPnl)}; ${formatCountLabel(attribution.bySymbol.length, "symbol")}.`
+          ? `Realized ${formatCurrencyAmount(attribution.totalRealizedPnl, null, { signed: true, context: "summary" })}; unrealized ${formatCurrencyAmount(attribution.totalUnrealizedPnl, null, { signed: true, context: "summary" })}; ${formatCountLabel(attribution.bySymbol.length, "symbol")}.`
           : "Run attribution has not been loaded.",
         tone: attribution ? numericPnlTone(attribution.totalRealizedPnl + attribution.totalUnrealizedPnl) : "warning"
       },
       {
         id: "drawdown",
         label: "Drawdown",
-        value: drawdown ? formatRatioAsPercent(drawdown.maxDrawdownPercent) : "—",
+        value: drawdown ? formatRatioAsPercent(drawdown.maxDrawdownPercent) : VALUE_STATE_LABELS.unavailable,
         detail: drawdown
-          ? `${formatCountLabel(drawdown.points.length, "equity point")}; recovery ${drawdown.maxDrawdownRecoveryDays} days; final equity ${formatCurrency(drawdown.finalEquity)}.`
+          ? `${formatCountLabel(drawdown.points.length, "equity point")}; recovery ${drawdown.maxDrawdownRecoveryDays} days; final equity ${formatCurrencyAmount(drawdown.finalEquity, null, { context: "summary" })}.`
           : "Equity curve and drawdown profile have not been loaded.",
         tone: drawdown ? drawdown.maxDrawdownPercent > 0.1 ? "danger" : drawdown.maxDrawdownPercent > 0.03 ? "warning" : "success" : "warning"
       },
       {
         id: "cash-flow",
         label: "Cash-flow",
-        value: cashFlow ? formatSignedCurrency(cashFlow.netCashFlow) : "—",
+        value: cashFlow ? formatCurrencyAmount(cashFlow.netCashFlow, null, { signed: true, context: "summary" }) : VALUE_STATE_LABELS.unavailable,
         detail: cashFlow
-          ? `${cashFlow.totalEntries} cash-flow ${cashFlow.totalEntries === 1 ? "entry" : "entries"}; inflows ${formatCurrency(cashFlow.totalInflows)}; outflows ${formatCurrency(cashFlow.totalOutflows)}.`
+          ? `${cashFlow.totalEntries} cash-flow ${cashFlow.totalEntries === 1 ? "entry" : "entries"}; inflows ${formatCurrencyAmount(cashFlow.totalInflows, null, { context: "summary" })}; outflows ${formatCurrencyAmount(cashFlow.totalOutflows, null, { context: "summary" })}.`
           : "Cash-flow projection has not been loaded.",
         tone: cashFlow ? numericPnlTone(cashFlow.netCashFlow) : "warning"
       },
       {
         id: "trades",
         label: "Trades",
-        value: trades ? trades.totalFills.toLocaleString() : "—",
+        value: trades ? formatCount(trades.totalFills) : VALUE_STATE_LABELS.unavailable,
         detail: trades
-          ? `${formatCountLabel(trades.fills.length, "fill")} with ${formatCurrency(trades.totalCommissions)} commissions.`
+          ? tradeRowsNotRetained
+            ? `${describeFillRowsNotRetained(trades)} Run-level commissions ${formatCurrencyAmount(trades.totalCommissions, null, { context: "summary" })}.`
+            : `${formatCountLabel(trades.fills.length, "fill")} with ${formatCurrencyAmount(trades.totalCommissions, null, { context: "summary" })} commissions.`
           : "Trade-level fill evidence has not been loaded.",
-        tone: trades ? trades.totalFills > 0 ? "success" : "warning" : "warning"
+        tone: trades ? trades.totalFills > 0 && !tradeRowsNotRetained ? "success" : "warning" : "warning"
       }
     ],
     bridgeRows,
-    tradeEvidenceRows
+    tradeEvidenceRows,
+    tradeEvidenceNotice
   };
 }
 
@@ -1194,25 +1205,25 @@ function buildPortfolioRunBridgeRows(
     rows.push({
       id: "realized-pnl",
       label: "Realized bridge",
-      value: formatSignedCurrency(attribution.totalRealizedPnl),
+      value: formatCurrencyAmount(attribution.totalRealizedPnl, null, { signed: true, context: "summary" }),
       detail: topSymbol
-        ? `${topSymbol.symbol} contributes ${formatSignedCurrency(topSymbol.realizedPnl)} realized P&L across ${formatCountLabel(topSymbol.tradeCount, "trade")}.`
+        ? `${topSymbol.symbol} contributes ${formatCurrencyAmount(topSymbol.realizedPnl, null, { signed: true, context: "summary" })} realized P&L across ${formatCountLabel(topSymbol.tradeCount, "trade")}.`
         : "No per-symbol realized attribution rows were returned.",
       tone: numericPnlTone(attribution.totalRealizedPnl)
     });
     rows.push({
       id: "unrealized-pnl",
       label: "Unrealized bridge",
-      value: formatSignedCurrency(attribution.totalUnrealizedPnl),
+      value: formatCurrencyAmount(attribution.totalUnrealizedPnl, null, { signed: true, context: "summary" }),
       detail: topSymbol
-        ? `${topSymbol.symbol} carries ${formatSignedCurrency(topSymbol.unrealizedPnl)} unrealized P&L into the selected portfolio view.`
+        ? `${topSymbol.symbol} carries ${formatCurrencyAmount(topSymbol.unrealizedPnl, null, { signed: true, context: "summary" })} unrealized P&L into the selected portfolio view.`
         : "No per-symbol unrealized attribution rows were returned.",
       tone: numericPnlTone(attribution.totalUnrealizedPnl)
     });
     rows.push({
       id: "commission-drag",
       label: "Commission drag",
-      value: formatCurrency(attribution.totalCommissions),
+      value: formatCurrencyAmount(attribution.totalCommissions, null, { context: "summary" }),
       detail: `${formatCountLabel(attribution.bySymbol.length, "symbol")} contributes to attribution after commissions and margin-interest allocation.`,
       tone: attribution.totalCommissions > 0 ? "warning" : "success"
     });
@@ -1222,23 +1233,30 @@ function buildPortfolioRunBridgeRows(
     rows.push({
       id: "cash-flow-bridge",
       label: "Cash-flow bridge",
-      value: formatSignedCurrency(cashFlow.netCashFlow),
-      detail: `${formatCountLabel(cashFlow.totalEntries, "cash-flow entry")} tie inflows ${formatCurrency(cashFlow.totalInflows)} to outflows ${formatCurrency(cashFlow.totalOutflows)}.`,
+      value: formatCurrencyAmount(cashFlow.netCashFlow, null, { signed: true, context: "summary" }),
+      detail: `${formatCountLabel(cashFlow.totalEntries, "cash-flow entry")} tie inflows ${formatCurrencyAmount(cashFlow.totalInflows, null, { context: "summary" })} to outflows ${formatCurrencyAmount(cashFlow.totalOutflows, null, { context: "summary" })}.`,
       tone: numericPnlTone(cashFlow.netCashFlow)
     });
   }
 
   if (trades) {
+    const rowsRetained = trades.fillRowsRetained;
     rows.push({
       id: "trade-evidence",
       label: "Trade evidence",
       value: formatCountLabel(trades.totalFills, "fill"),
-      detail: `${formatCountLabel(trades.fills.length, "retained fill")} available for order, account, fill-price, and commission review.`,
-      tone: trades.totalFills > 0 ? "success" : "warning"
+      detail: rowsRetained
+        ? `${formatCountLabel(trades.fills.length, "retained fill")} available for order, account, fill-price, and commission review.`
+        : `${describeFillRowsNotRetained(trades)} Order, account, and fill-price review is unavailable.`,
+      tone: trades.totalFills > 0 && rowsRetained ? "success" : "warning"
     });
   }
 
   return rows;
+}
+
+function describeFillRowsNotRetained(trades: RunFillSummary): string {
+  return `Fill rows not retained for this research run (${formatCountLabel(trades.retainedFillCount, "fill")}).`;
 }
 
 function buildPortfolioRunTradeEvidenceRows(trades: RunFillSummary | null): PortfolioRunTradeEvidenceRow[] {
@@ -1253,42 +1271,38 @@ function buildPortfolioRunTradeEvidenceRows(trades: RunFillSummary | null): Port
     .map((fill) => ({
       id: fill.fillId,
       symbol: fill.symbol,
-      quantity: fill.filledQuantity.toLocaleString(),
-      price: formatCurrencyPrecise(fill.fillPrice),
-      commission: formatCurrencyPrecise(fill.commission),
+      quantity: formatCount(fill.filledQuantity),
+      price: formatCurrencyAmount(fill.fillPrice, null),
+      commission: formatCurrencyAmount(fill.commission, null),
       filledAt: formatDateTime(fill.filledAt),
       accountId: fill.accountId ?? "No account",
-      ariaLabel: `${fill.symbol} fill ${fill.fillId}: ${fill.filledQuantity.toLocaleString()} at ${formatCurrencyPrecise(fill.fillPrice)} on ${formatDateTime(fill.filledAt)}`
+      ariaLabel: `${fill.symbol} fill ${fill.fillId}: ${formatCount(fill.filledQuantity)} at ${formatCurrencyAmount(fill.fillPrice, null)} on ${formatDateTime(fill.filledAt)}`
     }));
 }
 
 function buildPortfolioHeaderChips({
-  openPositionCount,
+  positionCountValue,
   totalExposure,
   totalUnrealizedPnl,
-  hasPositions,
   cashVarianceLabel,
   brokeragePortfolio,
   providerLabel
 }: {
-  openPositionCount: number;
-  totalExposure: number;
-  totalUnrealizedPnl: number;
-  hasPositions: boolean;
+  positionCountValue: string;
+  totalExposure: string;
+  totalUnrealizedPnl: string;
   cashVarianceLabel: string | null;
   brokeragePortfolio: BrokerageHouseholdPortfolio | null | undefined;
   providerLabel: string;
 }): PortfolioHeaderChip[] {
   const chips: PortfolioHeaderChip[] = [
-    { label: `${providerLabel} equity`, value: brokeragePortfolio ? formatCurrency(brokeragePortfolio.totalEquity) : "—" },
-    { label: `${providerLabel} cash`, value: brokeragePortfolio ? formatCurrency(brokeragePortfolio.totalCash) : "—" },
-    { label: "Open positions", value: String(openPositionCount) },
-    { label: "Exposure", value: hasPositions ? formatCurrency(totalExposure) : "—" },
+    { label: `${providerLabel} equity`, value: householdTotalLabel(brokeragePortfolio, "equity") },
+    { label: `${providerLabel} cash`, value: householdTotalLabel(brokeragePortfolio, "cash") },
+    { label: "Open positions", value: positionCountValue },
+    { label: "Exposure", value: totalExposure },
     {
       label: "Unrealized P&L",
-      value: hasPositions
-        ? (totalUnrealizedPnl >= 0 ? "+" : "") + formatCurrency(totalUnrealizedPnl)
-        : "—"
+      value: totalUnrealizedPnl
     }
   ];
 
@@ -1309,6 +1323,10 @@ export function usePortfolioScreenViewModel({
   multiAssetCoverage,
   selectedRunContinuity = null,
   selectedRunDrillIn = null,
+  requestedPositionRef = null,
+  requestedBrokerageAccount = null,
+  requestedBrokeragePositionId = null,
+  onBrokerageAccountChange,
   pathname = WORKSTATION_ROUTE_CATALOG.portfolio
 }: {
   portfolio?: PortfolioWorkspaceResponse | null;
@@ -1320,12 +1338,16 @@ export function usePortfolioScreenViewModel({
   multiAssetCoverage?: MultiAssetCoverageSummary | null;
   selectedRunContinuity?: StrategyRunContinuityDto | null;
   selectedRunDrillIn?: PortfolioRunDrillInData | null;
+  requestedPositionRef?: string | null;
+  requestedBrokerageAccount?: string | null;
+  requestedBrokeragePositionId?: string | null;
+  onBrokerageAccountChange?: (key: string) => void;
   pathname?: string;
 }): PortfolioScreenViewModel {
-  const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
+  const [selectedPositionId, setSelectedPositionId] = useLinkedRecordSelection(requestedPositionRef);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
-  const [selectedBrokeragePositionId, setSelectedBrokeragePositionId] = useState<string | null>(null);
-  const [selectedBrokerageAccountKey, setSelectedBrokerageAccountKey] = useState<string>("all");
+  const [selectedBrokeragePositionId, setSelectedBrokeragePositionId] = useLinkedRecordSelection(requestedBrokeragePositionId);
+  const [selectedBrokerageAccountKey, setSelectedBrokerageAccountKey] = useLinkedRecordSelection(requestedBrokerageAccount);
 
   return buildPortfolioScreenViewModel({
     portfolio,
@@ -1339,13 +1361,15 @@ export function usePortfolioScreenViewModel({
     selectedRunDrillIn,
     pathname,
     selectedPositionId,
+    requestedPositionRef,
     selectedRunId,
     selectedBrokeragePositionId,
-    selectedBrokerageAccountKey,
+    requestedBrokeragePositionId,
+    selectedBrokerageAccountKey: selectedBrokerageAccountKey ?? requestedBrokerageAccount ?? "all",
     selectPosition: setSelectedPositionId,
     selectRun: setSelectedRunId,
     selectBrokeragePosition: setSelectedBrokeragePositionId,
-    selectBrokerageAccount: setSelectedBrokerageAccountKey
+    selectBrokerageAccount: onBrokerageAccountChange ?? setSelectedBrokerageAccountKey
   });
 }
 
@@ -1492,51 +1516,6 @@ function toPortfolioRunRecord(run: PortfolioWorkspaceResponse["runs"][number]): 
   };
 }
 
-export function resolveBrokerageAccountFilterKeyCommand(
-  key: string
-): "next" | "previous" | "first" | "last" | null {
-  if (key === "ArrowRight" || key === "ArrowDown") {
-    return "next";
-  }
-
-  if (key === "ArrowLeft" || key === "ArrowUp") {
-    return "previous";
-  }
-
-  if (key === "Home") {
-    return "first";
-  }
-
-  if (key === "End") {
-    return "last";
-  }
-
-  return null;
-}
-
-function nextBrokerageAccountKey(
-  options: PortfolioBrokerageAccountOption[],
-  selectedKey: string,
-  direction: "next" | "previous" | "first" | "last"
-): string {
-  if (options.length === 0) {
-    return selectedKey;
-  }
-
-  if (direction === "first") {
-    return options[0].key;
-  }
-
-  if (direction === "last") {
-    return options[options.length - 1].key;
-  }
-
-  const selectedIndex = Math.max(0, options.findIndex((option) => option.key === selectedKey));
-  const offset = direction === "next" ? 1 : -1;
-  const nextIndex = (selectedIndex + offset + options.length) % options.length;
-  return options[nextIndex].key;
-}
-
 function toBrokerageAccountRow(
   account: BrokerageHouseholdAccount,
   selectedAccountKey: string
@@ -1544,15 +1523,14 @@ function toBrokerageAccountRow(
   const kind = accountKindLabel(account.accountKind);
   const isSelected = account.fundAccountId === selectedAccountKey;
   const warningCount = account.warnings.length;
+  const amounts = brokerageAccountAmounts(account);
   return {
     id: account.fundAccountId,
     label: account.displayName,
     kind,
     health: account.health,
     healthBadgeVariant: brokerageAccountHealthBadgeVariant(account.health),
-    equity: formatCurrency(account.equity),
-    cash: formatCurrency(account.cash),
-    buyingPower: formatCurrency(account.buyingPower),
+    ...amounts,
     syncedAt: formatDateTime(account.syncedAt),
     positionCount: formatCountLabel(account.positionCount, "position"),
     warningCount: formatCountLabel(warningCount, "warning"),
@@ -1563,7 +1541,7 @@ function toBrokerageAccountRow(
     expanded: isSelected,
     detailPanelId: "portfolio-brokerage-account-detail",
     selectAriaLabel: `Filter brokerage positions to ${kind} account`,
-    ariaLabel: `${kind} brokerage account ${account.displayName}: ${account.health}, equity ${formatCurrency(account.equity)}, cash ${formatCurrency(account.cash)}, ${formatCountLabel(warningCount, "warning")}`
+    ariaLabel: `${kind} brokerage account ${account.displayName}: ${account.health}, equity ${amounts.equity}, cash ${amounts.cash}, buying power ${amounts.buyingPower}, ${formatCountLabel(warningCount, "warning")}`
   };
 }
 
@@ -1603,6 +1581,7 @@ function buildSelectedBrokerageAccountDetail(
   account: BrokerageHouseholdAccount,
   providerLabel: string
 ): PortfolioBrokerageAccountDetail {
+  const amounts = brokerageAccountAmounts(account);
   const kind = accountKindLabel(account.accountKind);
   const warningCount = account.warnings.length;
   const statusTone: PortfolioBrokerageAccountDetail["statusTone"] = warningCount > 0
@@ -1613,7 +1592,7 @@ function buildSelectedBrokerageAccountDetail(
     title: kind,
     subtitle: `${providerLabel} / ${account.displayName}`,
     ariaLabel: `${kind} brokerage account detail`,
-    statusTitle: warningCount > 0 ? "Account sync warning" : "Account sync posture",
+    statusTitle: warningCount > 0 ? "Account sync warning" : "Account sync status",
     statusDetail: warningCount > 0
       ? account.warnings.join(" ")
       : `${kind} account is ${account.health.toLowerCase()} with ${formatCountLabel(account.positionCount, "position")} and ${formatCountLabel(account.cashTransactionCount, "cash transaction")} in the latest household snapshot.`,
@@ -1623,9 +1602,9 @@ function buildSelectedBrokerageAccountDetail(
     fields: [
       { label: "Fund account", value: account.fundAccountId, tone: "muted" },
       { label: "External account", value: account.externalAccountId, tone: "muted" },
-      { label: "Equity", value: formatCurrency(account.equity), tone: "default" },
-      { label: "Cash", value: formatCurrency(account.cash), tone: "default" },
-      { label: "Buying power", value: formatCurrency(account.buyingPower), tone: "default" },
+      { label: "Equity", value: amounts.equity, tone: "default" },
+      { label: "Cash", value: amounts.cash, tone: "default" },
+      { label: "Buying power", value: amounts.buyingPower, tone: "default" },
       { label: "Positions", value: formatCountLabel(account.positionCount, "position"), tone: "muted" },
       { label: "Cash activity", value: formatCountLabel(account.cashTransactionCount, "cash transaction"), tone: "muted" },
       { label: "Synced", value: formatDateTime(account.syncedAt), tone: "muted" }
@@ -1661,12 +1640,11 @@ function buildAllBrokerageAccountsDetail(
     statusBadgeLabel: hasAccounts ? (warningCount > 0 ? "Review" : "Synced") : "Missing",
     statusBadgeVariant: brokerageAccountStatusBadgeVariant(statusTone),
     fields: [
-      { label: "Accounts", value: formatCountLabel(accounts.length, "account"), tone: hasAccounts ? "default" : "warning" },
-      { label: "Equity", value: formatCurrency(portfolio?.totalEquity ?? sumAccountValue(accounts, "equity")), tone: "default" },
-      { label: "Cash", value: formatCurrency(portfolio?.totalCash ?? sumAccountValue(accounts, "cash")), tone: "default" },
-      { label: "Buying power", value: formatCurrency(portfolio?.totalBuyingPower ?? sumAccountValue(accounts, "buyingPower")), tone: "default" },
+      { label: "Accounts", value: portfolio ? formatCountLabel(accounts.length, "account") : VALUE_STATE_LABELS.unavailable, tone: hasAccounts ? "default" : "warning" },
+      { label: "Equity", value: householdTotalLabel(portfolio, "equity"), tone: "default" },
+      { label: "Cash", value: householdTotalLabel(portfolio, "cash"), tone: "default" },
       { label: "Warnings", value: formatCountLabel(warningCount, "warning"), tone: warningCount > 0 ? "warning" : "success" },
-      { label: "Latest sync", value: latestSync, tone: latestSync === "—" ? "warning" : "muted" }
+      { label: "Latest sync", value: latestSync, tone: isUnavailableLabel(latestSync) ? "warning" : "muted" }
     ]
   };
 }
@@ -1677,12 +1655,6 @@ function brokerageAccountStatusBadgeVariant(
   return tone === "default" ? "outline" : tone;
 }
 
-function sumAccountValue(
-  accounts: BrokerageHouseholdAccount[],
-  key: "equity" | "cash" | "buyingPower"
-): number {
-  return accounts.reduce((sum, account) => sum + account[key], 0);
-}
 
 function latestAccountSync(accounts: BrokerageHouseholdAccount[]): string {
   const latest = accounts
@@ -1690,7 +1662,7 @@ function latestAccountSync(accounts: BrokerageHouseholdAccount[]): string {
     .filter((date) => !Number.isNaN(date.getTime()))
     .sort((a, b) => b.getTime() - a.getTime())[0];
 
-  return latest ? formatDateTime(latest.toISOString()) : "—";
+  return latest ? formatDateTime(latest.toISOString()) : VALUE_STATE_LABELS.unavailable;
 }
 
 function toBrokeragePositionRow(
@@ -1699,22 +1671,20 @@ function toBrokeragePositionRow(
   selectedId: string | null
 ): PortfolioBrokeragePositionRow {
   const account = accounts.find((candidate) => candidate.fundAccountId === position.fundAccountId);
-  const pnl = formatSignedCurrency(position.unrealizedPnl);
+  const amounts = formatBrokeragePositionAmounts(position);
   const id = brokeragePositionId(position);
   const accountKind = accountKindLabel(position.accountKind);
   const accountLabel = account?.displayName ?? accountKind;
   return {
     id,
+    amountPassports: position.amountPassports,
+    currency: position.currency,
     accountLabel,
     accountKind,
     symbol: position.symbol,
-    quantity: formatNumber(position.quantity),
-    averagePrice: formatCurrencyPrecise(position.averageEntryPrice),
-    markPrice: formatCurrencyPrecise(position.marketPrice),
+    ...amounts,
     markFreshness: presentMarkFreshness(position.markFreshness),
-    marketValue: formatCurrency(position.marketValue),
-    unrealizedPnl: pnl,
-    pnlTone: pnlTone(pnl),
+    pnlTone: pnlTone(amounts.unrealizedPnl),
     assetClass: position.assetClass,
     securityCoverage: position.security ? "Covered" : "Missing",
     rowClassName: position.security ? "bg-background/50" : "bg-warning/5",
@@ -1722,11 +1692,11 @@ function toBrokeragePositionRow(
     detailPanelId: "portfolio-brokerage-position-detail",
     expanded: id === selectedId,
     selectAriaLabel: `Inspect ${position.symbol} ${accountKind} live position`,
-    ariaLabel: `${position.symbol} ${accountKind} brokerage position: ${formatNumber(position.quantity)} shares, market value ${formatCurrency(position.marketValue)}, unrealized P&L ${pnl}`
+    ariaLabel: `${position.symbol} ${accountKind} brokerage position in ${accountLabel}: ${amounts.quantity}, average entry ${amounts.averagePrice}, mark ${amounts.markPrice}, market value ${amounts.marketValue}, unrealized P&L ${amounts.unrealizedPnl}`
   };
 }
 
-function brokeragePositionId(position: BrokerageHouseholdPosition): string {
+export function brokeragePositionId(position: BrokerageHouseholdPosition): string {
   return `${position.fundAccountId}-${position.symbol}-${position.positionId ?? "position"}`;
 }
 
@@ -1739,8 +1709,8 @@ function buildSelectedBrokeragePositionDetail(
   const account = accounts.find((candidate) => candidate.fundAccountId === position.fundAccountId);
   const accountKind = accountKindLabel(position.accountKind);
   const accountLabel = account?.displayName ?? accountKind;
-  const pnl = formatSignedCurrency(position.unrealizedPnl);
-  const pnlStatusTone = numericPnlTone(position.unrealizedPnl);
+  const amounts = formatBrokeragePositionAmounts(position);
+  const pnlStatusTone = pnlTone(amounts.unrealizedPnl);
   const coverageTone: PortfolioBrokeragePositionDetail["statusTone"] = position.security ? "success" : "warning";
   const statusTone = position.security ? pnlStatusTone : "warning";
   const statusBadgeVariant = coverageTone === "success" ? "success" : "warning";
@@ -1748,28 +1718,31 @@ function buildSelectedBrokeragePositionDetail(
 
   return {
     id: brokeragePositionId(position),
+    bondSecurityId: position.security && isBondAssetClass(position.security.assetClass) ? position.security.securityId : null,
     title: position.symbol,
     subtitle: `${providerLabel} / ${accountLabel} / ${position.assetClass}`,
     ariaLabel: `${position.symbol} brokerage position detail`,
     statusTitle: "Brokerage position inspector",
-    statusDetail: `${mark.label}: ${mark.reason} Recorded ${formatNumber(position.quantity)} ${position.symbol} shares in ${accountLabel} with ${formatCurrency(position.marketValue)} market value and ${pnl} unrealized P&L.`,
+    statusDetail: `${mark.label}: ${mark.reason} Recorded ${amounts.quantity} of ${position.symbol} in ${accountLabel} with ${amounts.marketValue} market value and ${amounts.unrealizedPnl} unrealized P&L.`,
     statusTone,
     statusBadgeLabel: coverageLabel,
     statusBadgeVariant,
     fields: [
       { label: "Account", value: accountLabel, tone: "default" },
       { label: "Account kind", value: accountKind, tone: "muted" },
-      { label: "Quantity", value: formatNumber(position.quantity), tone: "default" },
-      { label: "Average entry", value: formatCurrencyPrecise(position.averageEntryPrice), tone: "muted" },
-      { label: "Recorded mark price", value: formatCurrencyPrecise(position.marketPrice), tone: "muted" },
+      { label: "Quantity", value: amounts.quantity, tone: "default" },
+      { label: "Average entry", value: amounts.averagePrice, tone: "muted" },
+      position.marketPriceValue?.availability === "Unavailable" || isUnavailableLabel(amounts.markPrice)
+        ? { label: "Mark price", value: amounts.markPrice, tone: "warning" }
+        : markPriceField(amounts.markPrice, mark),
       ...markFreshnessFields(mark),
-      { label: "Market value", value: formatCurrency(position.marketValue), tone: "default" },
-      { label: "Unrealized P&L", value: pnl, tone: pnlStatusTone },
+      { label: "Market value", value: amounts.marketValue, tone: "default" },
+      { label: "Unrealized P&L", value: amounts.unrealizedPnl, tone: isUnavailableLabel(amounts.unrealizedPnl) ? "muted" : pnlStatusTone },
       { label: "Security coverage", value: coverageLabel, tone: coverageTone },
-      { label: "Currency", value: position.currency ?? "Unavailable", tone: "muted" }
+      { label: "Currency", value: position.currency ?? VALUE_STATE_LABELS.unavailable, tone: "muted" }
     ],
     technicalFields: [
-      { label: "Position ID", value: position.positionId ?? "Unavailable", tone: position.positionId ? "muted" : "warning" }
+      { label: "Position ID", value: position.positionId ?? VALUE_STATE_LABELS.unavailable, tone: position.positionId ? "muted" : "warning" }
     ]
   };
 }
@@ -1860,7 +1833,7 @@ function brokerageConnectionDetail(
   providerLabel: string
 ): string {
   if (connection?.isConnected && portfolio) {
-    return `${portfolio.accounts.length} ${providerLabel} account${portfolio.accounts.length === 1 ? "" : "s"} synced with ${formatCurrency(portfolio.totalEquity)} total equity.`;
+    return `${portfolio.accounts.length} ${providerLabel} account${portfolio.accounts.length === 1 ? "" : "s"} synced with ${householdTotalLabel(portfolio, "equity")} total equity.`;
   }
 
   if (connection?.authorizationUrl) {
@@ -1911,6 +1884,7 @@ function buildWorkflowTaskPanel({
   risk,
   brokerage,
   openPositionCount,
+  positionCountValue,
   totalExposure,
   totalUnrealizedPnl,
   cashFlow,
@@ -1923,8 +1897,9 @@ function buildWorkflowTaskPanel({
   risk: PortfolioRiskState | null;
   brokerage: PortfolioBrokerageStatus | null;
   openPositionCount: number;
-  totalExposure: number;
-  totalUnrealizedPnl: number;
+  positionCountValue: string;
+  totalExposure: string;
+  totalUnrealizedPnl: string;
   cashFlow: GovernanceCashFlowSummary | null;
   cashVarianceLabel: string | null;
   selectedRunId: string | null;
@@ -1937,6 +1912,7 @@ function buildWorkflowTaskPanel({
       risk,
       brokerage,
       openPositionCount,
+      positionCountValue,
       totalExposure,
       totalUnrealizedPnl,
       cashFlow,
@@ -1969,14 +1945,14 @@ function buildWorkflowTaskPanel({
     : "Provider unavailable";
   const accountLabel = brokerage?.account ?? "Account unavailable";
   const selectedSummary = !hasPosture
-    ? "Portfolio workspace data is unavailable; refresh the workstation backend before accepting brokerage-sync posture."
+    ? "Portfolio workspace data is unavailable; refresh the workstation backend before accepting brokerage-sync status."
     : `${providerLabel} account ${accountLabel} is ${brokerage?.connection ?? "unavailable"} with order ingress ${brokerage?.orderIngress ?? "unknown"} and fill feed ${brokerage?.fillFeed ?? "unknown"}.`;
 
   return {
     regionLabel: "Brokerage sync task",
     eyebrow: "Portfolio workflow",
     title: "Brokerage sync review",
-    description: "Review account connection, execution feed health, exposure, and risk posture before accepting portfolio state.",
+    description: "Review account connection, execution feed health, exposure, and risk status before accepting portfolio state.",
     statusLabel,
     statusTone,
     selectedSummary,
@@ -1984,26 +1960,24 @@ function buildWorkflowTaskPanel({
     chips: [
       { label: "Provider", value: providerLabel },
       { label: "Account", value: accountLabel },
-      { label: "Positions", value: String(openPositionCount) },
-      { label: "Exposure", value: openPositionCount > 0 ? formatCurrency(totalExposure) : "—" },
+      { label: "Positions", value: positionCountValue },
+      { label: "Exposure", value: totalExposure },
       {
         label: "Unrealized P&L",
-        value: openPositionCount > 0
-          ? (totalUnrealizedPnl >= 0 ? "+" : "") + formatCurrency(totalUnrealizedPnl)
-          : "—"
+        value: totalUnrealizedPnl
       }
     ],
     statusRows: [
-      { label: "Connection", value: brokerage?.connection ?? "Unavailable", tone: connected ? "success" : "warning" },
-      { label: "Order ingress", value: brokerage?.orderIngress ?? "Unavailable", tone: brokerage?.orderIngress === "healthy" ? "success" : "warning" },
-      { label: "Fill feed", value: brokerage?.fillFeed ?? "Unavailable", tone: brokerage?.fillFeed === "healthy" ? "success" : "warning" },
-      { label: "Last heartbeat", value: brokerage?.lastHeartbeat ?? "—", tone: "muted" },
-      { label: "Risk state", value: risk?.state ?? "Unavailable", tone: riskFieldTone(risk?.state) },
-      { label: "Buying power", value: risk?.buyingPowerUsed ?? "—", tone: "muted" },
-      { label: "Cash variance", value: cashVarianceLabel ?? "—", tone: cashVarianceLabel ? "warning" : "muted" },
+      { label: "Connection", value: brokerage?.connection ?? VALUE_STATE_LABELS.unavailable, tone: connected ? "success" : "warning" },
+      { label: "Order ingress", value: brokerage?.orderIngress ?? VALUE_STATE_LABELS.unavailable, tone: brokerage?.orderIngress === "healthy" ? "success" : "warning" },
+      { label: "Fill feed", value: brokerage?.fillFeed ?? VALUE_STATE_LABELS.unavailable, tone: brokerage?.fillFeed === "healthy" ? "success" : "warning" },
+      { label: "Last heartbeat", value: brokerage?.lastHeartbeat ?? VALUE_STATE_LABELS.unavailable, tone: "muted" },
+      { label: "Risk state", value: risk?.state ?? VALUE_STATE_LABELS.unavailable, tone: riskFieldTone(risk?.state) },
+      { label: "Buying power", value: risk?.buyingPowerUsed ?? VALUE_STATE_LABELS.unavailable, tone: "muted" },
+      { label: "Cash variance", value: cashVarianceLabel ?? VALUE_STATE_LABELS.unavailable, tone: cashVarianceLabel ? "warning" : "muted" },
       {
         label: "Guardrails",
-        value: risk?.activeGuardrails.length ? risk.activeGuardrails.join(" · ") : "No active guardrails",
+        value: risk?.activeGuardrails.length ? risk.activeGuardrails.map((guardrail) => humanizeIdentifiersInText(guardrail)).join(" · ") : "No active guardrails",
         tone: risk?.activeGuardrails.length ? "warning" : "success"
       }
     ],
@@ -2026,6 +2000,7 @@ function buildPortfolioReadinessTaskPanel({
   risk,
   brokerage,
   openPositionCount,
+  positionCountValue,
   totalExposure,
   totalUnrealizedPnl,
   cashFlow,
@@ -2037,8 +2012,9 @@ function buildPortfolioReadinessTaskPanel({
   risk: PortfolioRiskState | null;
   brokerage: PortfolioBrokerageStatus | null;
   openPositionCount: number;
-  totalExposure: number;
-  totalUnrealizedPnl: number;
+  positionCountValue: string;
+  totalExposure: string;
+  totalUnrealizedPnl: string;
   cashFlow: GovernanceCashFlowSummary | null;
   cashVarianceLabel: string | null;
   selectedRunId: string | null;
@@ -2071,15 +2047,15 @@ function buildPortfolioReadinessTaskPanel({
     : "Provider unavailable";
   const accountLabel = brokerage?.account ?? "Account unavailable";
   const selectedSummary = !hasPosture
-    ? "Portfolio posture is unavailable. Repair provider setup or refresh workstation data before accepting holdings."
+    ? "Portfolio status is unavailable. Repair provider setup or refresh workstation data before accepting holdings."
     : continuityBlockers.length > 0
-      ? `${providerLabel} account ${accountLabel} is the current portfolio source. Resolve ${formatCountLabel(continuityBlockers.length, "selected-run continuity blocker")} before accepting the portfolio-to-ledger handoff.`
+      ? `${providerLabel} account ${accountLabel} is the current portfolio source. Resolve ${formatCountLabel(continuityBlockers.length, "selected-run continuity blocker")} before accepting the portfolio into the ledger.`
     : `${providerLabel} account ${accountLabel} is the current portfolio source. Review brokerage sync, trading readiness, cash variance, and linked run evidence before accepting holdings.`;
 
   return {
-    regionLabel: "Portfolio readiness handoff",
+    regionLabel: "Portfolio readiness review",
     eyebrow: "Portfolio readiness",
-    title: "Portfolio acceptance handoff",
+    title: "Portfolio acceptance review",
     description: "Review brokerage sync, paper readiness, cash variance, and linked run evidence before accepting portfolio state.",
     statusLabel,
     statusTone,
@@ -2088,26 +2064,24 @@ function buildPortfolioReadinessTaskPanel({
     chips: [
       { label: "Provider", value: providerLabel },
       { label: "Account", value: accountLabel },
-      { label: "Positions", value: String(openPositionCount) },
-      { label: "Exposure", value: openPositionCount > 0 ? formatCurrency(totalExposure) : "—" },
+      { label: "Positions", value: positionCountValue },
+      { label: "Exposure", value: totalExposure },
       {
         label: "Unrealized P&L",
-        value: openPositionCount > 0
-          ? (totalUnrealizedPnl >= 0 ? "+" : "") + formatCurrency(totalUnrealizedPnl)
-          : "—"
+        value: totalUnrealizedPnl
       }
     ],
     statusRows: [
-      { label: "Connection", value: brokerage?.connection ?? "Unavailable", tone: connected ? "success" : "warning" },
-      { label: "Order ingress", value: brokerage?.orderIngress ?? "Unavailable", tone: brokerage?.orderIngress === "healthy" ? "success" : "warning" },
-      { label: "Fill feed", value: brokerage?.fillFeed ?? "Unavailable", tone: brokerage?.fillFeed === "healthy" ? "success" : "warning" },
-      { label: "Risk state", value: risk?.state ?? "Unavailable", tone: riskFieldTone(risk?.state) },
-      { label: "Buying power", value: risk?.buyingPowerUsed ?? "—", tone: "muted" },
+      { label: "Connection", value: brokerage?.connection ?? VALUE_STATE_LABELS.unavailable, tone: connected ? "success" : "warning" },
+      { label: "Order ingress", value: brokerage?.orderIngress ?? VALUE_STATE_LABELS.unavailable, tone: brokerage?.orderIngress === "healthy" ? "success" : "warning" },
+      { label: "Fill feed", value: brokerage?.fillFeed ?? VALUE_STATE_LABELS.unavailable, tone: brokerage?.fillFeed === "healthy" ? "success" : "warning" },
+      { label: "Risk state", value: risk?.state ?? VALUE_STATE_LABELS.unavailable, tone: riskFieldTone(risk?.state) },
+      { label: "Buying power", value: risk?.buyingPowerUsed ?? VALUE_STATE_LABELS.unavailable, tone: "muted" },
       buildRunContinuityStatusRow(selectedRunId, selectedRunContinuity, continuityBlockers),
-      { label: "Cash variance", value: cashVarianceLabel ?? "—", tone: hasCashVariance ? "warning" : "success" },
+      { label: "Cash variance", value: cashVarianceLabel ?? VALUE_STATE_LABELS.unavailable, tone: hasCashVariance ? "warning" : "success" },
       {
         label: "Guardrails",
-        value: risk?.activeGuardrails.length ? risk.activeGuardrails.join(" · ") : "No active guardrails",
+        value: risk?.activeGuardrails.length ? risk.activeGuardrails.map((guardrail) => humanizeIdentifiersInText(guardrail)).join(" · ") : "No active guardrails",
         tone: risk?.activeGuardrails.length ? "warning" : "success"
       }
     ],
@@ -2148,7 +2122,7 @@ function buildPortfolioReadinessActions({
       label: "Repair provider setup",
       href: WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup,
       ariaLabel: "Repair Alpaca provider setup from Portfolio readiness",
-      detail: "Verify credentials and connection posture before accepting portfolio state.",
+      detail: "Verify credentials and connection status before accepting portfolio state.",
       detailId: portfolioWorkflowTaskActionDetailId("readiness", "provider-setup"),
       variant: "default"
     });
@@ -2212,7 +2186,7 @@ function buildWorkflowTaskActions({
       label: "Repair provider setup",
       href: WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup,
       ariaLabel: `Repair ${providerSetupTarget} from brokerage sync review`,
-      detail: "Verify credentials and connection posture before accepting brokerage-sync state.",
+      detail: "Verify credentials and connection status before accepting brokerage-sync state.",
       detailId: portfolioWorkflowTaskActionDetailId("brokerage-sync", "provider-setup"),
       variant: "default"
     });
@@ -2267,29 +2241,8 @@ function positionId(symbol: string, side: string, index: number): string {
   return `${symbol.toLowerCase()}-${side.toLowerCase()}-${index}`;
 }
 
-function parseNumericValue(value: string): number | null {
-  const normalizedPercent = value.trim().endsWith("%");
-  const cleaned = value.replace(/[$+,%]/g, "").trim();
-  if (!cleaned || cleaned === "—") {
-    return null;
-  }
-
-  const parsed = Number.parseFloat(cleaned);
-  if (!Number.isFinite(parsed)) {
-    return null;
-  }
-
-  return normalizedPercent ? parsed / 100 : parsed;
-}
-
 function distinctNormalizedValues(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter((value) => value.length > 0))].sort();
-}
-
-function numericPnlTone(value: number): "success" | "danger" | "default" {
-  if (value > 0) return "success";
-  if (value < 0) return "danger";
-  return "default";
 }
 
 function modeBadgeVariant(mode: string): "paper" | "live" | "outline" {
@@ -2301,35 +2254,48 @@ function modeBadgeVariant(mode: string): "paper" | "live" | "outline" {
 function buildSelectedPositionDetail(
   position: PortfolioPositionRow,
   risk: PortfolioRiskState | null,
-  brokerage: PortfolioBrokerageStatus | null
+  brokerage: PortfolioBrokerageStatus | null,
+  record: RecordIdentity,
+  linkedRef: string
 ): PortfolioPositionDetail {
   const statusTone = position.markFreshness.reviewRequired ? "warning" : riskTone(risk?.state, position.pnlTone);
   const guardrailSummary = risk?.activeGuardrails.length
-    ? risk.activeGuardrails.join(" · ")
+    ? risk.activeGuardrails.map((guardrail) => humanizeIdentifiersInText(guardrail)).join(" · ")
     : "No active guardrails";
 
   return {
     id: position.id,
+    securityId: position.securityId,
+    record,
+    linkedRef,
     title: position.symbol,
-    subtitle: `${position.side} · ${position.quantity} shares`,
+    subtitle: `${position.side} · Quantity ${position.quantity}`,
     ariaLabel: `${position.symbol} holding detail`,
+    statusLabel: position.markFreshness.reviewRequired ? "Review required" : risk?.state ?? null,
     statusTitle: position.markFreshness.reviewRequired ? `${position.symbol} · Review required` : `${position.symbol} selected`,
     statusDetail: `${position.markFreshness.reason} Recorded: ${position.exposure} exposure with ${position.unrealizedPnl} unrealized P&L. ${risk?.summary ?? "Risk context unavailable."}`,
     statusTone,
     fields: [
       { label: "Side", value: position.side, tone: "default" },
       { label: "Quantity", value: position.quantity, tone: "default" },
+      { label: "Currency", value: position.currencyFigure.display, tone: "muted" },
       { label: "Average price", value: position.avgPrice, tone: "muted" },
-      { label: "Recorded mark price", value: position.markPrice, tone: "muted" },
+      markPriceField(position.markPrice, position.markFreshness),
       ...markFreshnessFields(position.markFreshness),
+      {
+        label: "Market value",
+        value: position.marketValueFigure.staleLabel ? `${position.marketValue} (${position.marketValueFigure.staleLabel})` : position.marketValue,
+        tone: position.marketValueFigure.stale ? "warning" : "default"
+      },
+      { label: "Weight", value: position.weight, tone: "muted" },
       { label: "Exposure", value: position.exposure, tone: "default" },
       { label: "Day P&L", value: position.dayPnl, tone: pnlFieldTone(position.dayPnl) },
       { label: "Unrealized P&L", value: position.unrealizedPnl, tone: pnlFieldTone(position.unrealizedPnl) },
-      { label: "Risk state", value: risk?.state ?? "Unavailable", tone: riskFieldTone(risk?.state) },
-      { label: "Buying power", value: risk?.buyingPowerUsed ?? "—", tone: "muted" },
+      { label: "Risk state", value: risk?.state ?? VALUE_STATE_LABELS.unavailable, tone: riskFieldTone(risk?.state) },
+      { label: "Buying power", value: risk?.buyingPowerUsed ?? VALUE_STATE_LABELS.unavailable, tone: "muted" },
       { label: "Guardrails", value: guardrailSummary, tone: risk?.activeGuardrails.length ? "warning" : "success" },
-      { label: "Brokerage", value: brokerage ? `${brokerage.provider} · ${brokerage.environment}` : "—", tone: "muted" },
-      { label: "Last heartbeat", value: brokerage?.lastHeartbeat ?? "—", tone: "muted" }
+      { label: "Brokerage", value: brokerage ? `${brokerage.provider} · ${brokerage.environment}` : VALUE_STATE_LABELS.unavailable, tone: "muted" },
+      { label: "Last heartbeat", value: brokerage?.lastHeartbeat ?? VALUE_STATE_LABELS.unavailable, tone: "muted" }
     ]
   };
 }
@@ -2452,8 +2418,8 @@ function buildRunContinuityBlockers(continuity: StrategyRunContinuityDto | null)
 
   const blockers: PortfolioRunContinuityBlocker[] = [];
   const status = continuity.continuityStatus;
-  addMissingContinuityBlocker(blockers, !status.hasPortfolio, "missing-portfolio", "Portfolio coverage", "Portfolio read model is missing for the selected run.", "danger");
-  addMissingContinuityBlocker(blockers, !status.hasLedger, "missing-ledger", "Ledger coverage", "Ledger read model is missing for the selected run.", "danger");
+  addMissingContinuityBlocker(blockers, !status.hasPortfolio, "missing-portfolio", "Portfolio coverage", "Portfolio data is missing for the selected run.", "danger");
+  addMissingContinuityBlocker(blockers, !status.hasLedger, "missing-ledger", "Ledger coverage", "Ledger data is missing for the selected run.", "danger");
   addMissingContinuityBlocker(blockers, !status.hasCashFlow, "missing-cash-flow", "Cash-flow coverage", "Cash-flow digest is missing for the selected run.", "warning");
   addMissingContinuityBlocker(blockers, !status.hasReconciliation, "missing-reconciliation", "Reconciliation coverage", "Reconciliation summary is missing for the selected run.", "warning");
   addMissingContinuityBlocker(blockers, status.openReconciliationBreaks > 0, "open-reconciliation-breaks", "Open reconciliation breaks", `${formatCountLabel(status.openReconciliationBreaks, "reconciliation break")} remain open for the selected run.`, "warning");

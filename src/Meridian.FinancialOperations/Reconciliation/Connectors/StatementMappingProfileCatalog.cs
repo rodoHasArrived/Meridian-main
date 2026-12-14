@@ -46,9 +46,20 @@ public sealed class StatementMappingProfileCatalog(IStatementMappingProfileStore
     /// Builds the runtime registry consumed by the legacy reconciliation paths. Captured at
     /// startup by singleton services; the connector paths read the catalog live instead.
     /// </summary>
+    public async Task<StatementMappingProfileRegistry> BuildRegistryAsync(CancellationToken ct = default)
+        => ToRegistry(await ListAsync(ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Synchronous form for the dependency-injection factory, which cannot await. Every await
+    /// on the file store's read path uses <c>ConfigureAwait(false)</c>, so blocking here holds
+    /// one thread for a single startup read and cannot deadlock on a UI or request context.
+    /// Prefer <see cref="BuildRegistryAsync"/> wherever the caller can await.
+    /// </summary>
     public StatementMappingProfileRegistry BuildRegistry()
+        => ToRegistry(ListAsync().ConfigureAwait(false).GetAwaiter().GetResult());
+
+    private static StatementMappingProfileRegistry ToRegistry(IReadOnlyList<StatementMappingProfileDocument> documents)
     {
-        var documents = ListAsync().GetAwaiter().GetResult();
         var profiles = new List<StatementMappingProfile>(documents.Count);
         foreach (var document in documents)
         {
@@ -117,7 +128,16 @@ public sealed class StatementMappingProfileCatalog(IStatementMappingProfileStore
             return;
         }
 
-        var accepted = string.Join(FingerprintSeparator, fingerprint.NormalizedColumns);
+        // Persist the column set in a stable, de-duplicated, sorted form. Drift detection compares sets,
+        // but this equality check is ordinal on the stored text, so a source that only reordered its
+        // columns would otherwise rewrite the profile on every commit.
+        var accepted = string.Join(
+            FingerprintSeparator,
+            fingerprint.NormalizedColumns
+                .Select(static column => column.Trim())
+                .Where(static column => column.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase));
         if (string.Equals(profile.LastAcceptedFingerprint, accepted, StringComparison.OrdinalIgnoreCase))
         {
             return;

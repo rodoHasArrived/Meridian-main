@@ -1,5 +1,7 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { buildWorkflowContinuityViewModel } from "@/app-shell.workflow-continuity-view-model";
+import type { AppShellWorkspacePayload } from "@/app-shell.view-model";
 import { workspaceForPath } from "@/lib/workspace";
 
 function buildViewModel(pathname: string, hash = "") {
@@ -28,7 +30,6 @@ describe("workflow continuity view model route modes", () => {
         contextValue: `${workspaceLabel} / Choose a task`,
         routeLabel: pathname,
         stepsLabel: `${workspaceLabel} task workflow steps`,
-        ariaLabel: `${workspaceLabel} task choice`,
         nextActionLabel: "Choose a task",
         nextActionAriaLabel: `Choose a task in ${workspaceLabel}`,
         nextActionHref: pathname,
@@ -84,5 +85,84 @@ describe("workflow continuity view model route modes", () => {
       active: true,
       href: "/reporting/report-packs"
     });
+  });
+});
+
+describe("decision evidence attribution", () => {
+  function forPayload(payload: Partial<AppShellWorkspacePayload>) {
+    return buildWorkflowContinuityViewModel("/", "", "", workspaceForPath("/"), {
+      loading: false, error: null, workflowError: null, workspaceErrors: {},
+      payload: {
+        session: null, strategy: null, trading: null, data: null, accounting: null, reporting: null,
+        workflowSummary: null, overview: null, portfolio: null, ...payload
+      }
+    });
+  }
+
+  const issue = {
+    category: "Cash", breakId: "break-a", status: "Open", reason: "Investigate cash.", signoffStatus: "Pending",
+    lastUpdatedAt: "2026-05-01T10:15:00Z"
+  };
+  const accounting = {
+    breakQueue: [issue],
+    reconciliationQueue: [{
+      strategyName: "Hedge", status: "Completed", reconciliationStatus: "Open",
+      runId: "review-b", openBreakCount: 1, breakCount: 2, lastUpdated: "2026-05-02T11:50:00Z"
+    }]
+  } as unknown as AppShellWorkspacePayload["accounting"];
+  const overview = {
+    recentEvents: Array.from({ length: 5 }, (_, index) => ({
+      id: `fill-${index}`, type: "info", message: "Paper fill received", source: "Trading",
+      timestamp: `2026-05-03T12:0${index}:00Z`
+    }))
+  } as unknown as AppShellWorkspacePayload["overview"];
+
+  it("retains exact break, reconciliation and backfill proof outside the four most recent events", () => {
+    const shell = forPayload({
+      accounting, overview,
+      data: {
+        backfills: [{ jobId: "job:1", status: "Review", scope: "MSFT", provider: "Demo", updatedAt: "2026-05-01T08:05:00Z" }]
+      } as unknown as AppShellWorkspacePayload["data"]
+    });
+    expect(shell.evidenceTimelineItems).toHaveLength(4);
+    expect(shell.evidenceTimelineItems.every((item) => item.workspaceLabel === "Trading")).toBe(true);
+    expect(shell.decisionBrief.evidenceLabel).toBe("Linked evidence: Accounting 2026-05-01 10:15 UTC");
+    expect(shell.operatorFocusCommandItems[0].signoffStatus).toBe("Pending");
+    expect(shell.operatorFocusCommandItems.map((item) => [item.id, item.proof?.id])).toEqual([
+      ["break:break-a", "accounting-break:break-a"],
+      ["reconciliation-run:review-b", "accounting-reconciliation:review-b"],
+      ["backfill:job:1", "data-backfill:job:1"]
+    ]);
+  });
+
+  it.each([issue.lastUpdatedAt, ""])("withholds proof for duplicate keys, including a missing timestamp (%s)", (lastUpdatedAt) => {
+    const shell = forPayload({
+      accounting: {
+        ...accounting,
+        breakQueue: [{ ...issue, lastUpdatedAt }, { ...issue, reason: "Unrelated record", lastUpdatedAt: "2026-05-02T12:00:00Z" }]
+      } as unknown as AppShellWorkspacePayload["accounting"]
+    });
+    expect(shell.evidenceTimelineItems[0].detail).toBe("Unrelated record");
+    expect(shell.decisionBrief.reason).toBe("Investigate cash.");
+    expect(shell.decisionBrief.evidenceLabel).toBe("No evidence linked to this item");
+    expect(shell.operatorFocusCommandItems[0].proof).toBeNull();
+    expect(shell.operatorFocusCommandItems[0].signoffStatus).toBeNull();
+  });
+
+  it("treats a symbol inferred from fills as a suggestion without attributing unrelated evidence", () => {
+    const shell = forPayload({
+      overview,
+      trading: { fills: [{ symbol: "MSFT", side: "Buy" }] } as unknown as AppShellWorkspacePayload["trading"]
+    });
+    expect(shell.subjectSymbol).toBeNull();
+    expect(shell.operatingScope.hasScope).toBe(false);
+    expect(shell.decisionBrief.summary).toContain("Suggested symbol MSFT");
+    expect(shell.decisionBrief.evidenceLabel).toBe("No evidence linked to this context");
+  });
+
+  it("shows a global event when reviewing that event is the whole decision", () => {
+    const shell = forPayload({ overview });
+    expect(shell.decisionBrief.title).toBe("Review latest evidence");
+    expect(shell.decisionBrief.evidenceLabel).toBe("Latest evidence: Trading 2026-05-03 12:04 UTC");
   });
 });

@@ -1,0 +1,135 @@
+using System.Globalization;
+
+namespace Meridian.Mcp.Tools;
+
+/// <summary>
+/// Read-only strategy-run investigation: which runs exist, how a paper or live run is behaving
+/// beside the backtest it descends from, what changed between strategy versions and whether the
+/// change was assessed, where a run's P&amp;L came from, and the run's review packet. Every tool is a
+/// GET through the operator's own workstation session, so the API's permissions, tenant and company
+/// scope and per-run access decide what is visible. No tool starts, stops, promotes, approves or
+/// submits anything.
+/// </summary>
+[McpServerToolType]
+public sealed class StrategyRunTools(LedgerApiClient api)
+{
+    /// <summary>Names of <c>StrategyRunMode</c>; the server drops an unknown mode and returns every run, so it is refused here.</summary>
+    internal static readonly string[] RunModes = ["Backtest", "Paper", "Live"];
+
+    /// <summary>Names of <c>StrategyRunStatus</c>; an unknown status fails model binding with an unexplained 400, so it is refused here.</summary>
+    internal static readonly string[] RunStatuses = ["Pending", "Running", "Paused", "Completed", "Failed", "Cancelled", "Stopped"];
+
+    [McpServerTool(Name = "list_strategy_runs")]
+    [Description("List retained strategy runs visible to the operator, newest first, optionally filtered by mode (Backtest, Paper, Live; comma-separated for several), status or strategy. Each run carries its identifiers, mode, engine, status, dataset, timestamps, headline metrics and lineage (parent run). Use it to find the run identifiers the other strategy-run tools take. Simulated (Backtest, Paper) and Live results are different kinds of evidence: never add or average them together.")]
+    public Task<string> ListStrategyRunsAsync(
+        [Description("Optional mode filter: Backtest, Paper or Live, or a comma-separated list such as 'Paper,Live'")] string? mode = null,
+        [Description("Optional status: Pending, Running, Paused, Completed, Failed, Cancelled or Stopped")] string? status = null,
+        [Description("Optional strategy identifier")] string? strategyId = null,
+        [Description("Maximum runs, 1 to 500 (default 50)")] int limit = 50,
+        CancellationToken ct = default)
+    {
+        if (limit is < 1 or > 500)
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 500.");
+        return ReadAsync("Strategy run history", "api/workstation/runs/history", null, new Dictionary<string, string?>
+        {
+            ["mode"] = NormalizeModes(mode),
+            ["status"] = status is null ? null : RequireOneOf(status, RunStatuses, nameof(status)),
+            ["strategyId"] = OptionalBoundedFilter(strategyId, nameof(strategyId)),
+            ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
+        }, ct);
+    }
+
+    [McpServerTool(Name = "compare_run_with_research")]
+    [Description("Compare how a paper or live run is trading with the backtest it descends from (the nearest backtest among its parents, or the one named): fills and traded notional per weekday, fill size, commission per unit traded and drawdown, each with the research figure, the observed figure, their ratio, the range read as consistent and a reading (within-range, above-range, below-range, small-sample, not-judged, unavailable). Status says whether a comparison was possible (compared, not-a-deployed-run, no-research-run, observed-result-unavailable, research-result-unavailable). Readings are observations, not a statistical test and not a cause: explain them with the measure's detail and the method, and say when the sample is small. A within-range reading does not mean the strategy will remain profitable.")]
+    public Task<string> CompareRunWithResearchAsync(
+        [Description("Paper or live strategy run identifier")] string runId,
+        [Description("Optional backtest run identifier to compare with instead of the nearest backtest ancestor")] string? researchRunId = null,
+        CancellationToken ct = default) =>
+        ReadAsync("Research comparison", "api/workstation/runs/{runId}/research-comparison",
+            RunRoute(runId), new Dictionary<string, string?> { ["researchRunId"] = OptionalRunId(researchRunId, nameof(researchRunId)) }, ct);
+
+    [McpServerTool(Name = "get_strategy_revision_assessment")]
+    [Description("Read the server's assessment of a strategy revision: the strategy version a run used against the version of an earlier run (its parent unless named), whether they are identical, which inputs changed, the retained evidence lines for each version, runs not attributed to either, whether an earlier approval may be reused, and the server's authority statement. Use it after compare_run_with_research reports a different strategy version, before attributing a behaviour difference to the market.")]
+    public Task<string> GetStrategyRevisionAssessmentAsync(
+        [Description("Strategy run identifier whose revision is assessed")] string runId,
+        [Description("Optional earlier run identifier to assess against")] string? againstRunId = null,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy revision assessment", "api/workstation/runs/{runId}/revision-assessment",
+            RunRoute(runId), new Dictionary<string, string?> { ["againstRunId"] = OptionalRunId(againstRunId, nameof(againstRunId)) }, ct);
+
+    [McpServerTool(Name = "get_strategy_version_diff")]
+    [Description("Read the line-level difference between the strategy version a run used and the version of an earlier run (its parent unless named): which parameters and definition lines changed. Use it to see exactly what was edited between research and deployment.")]
+    public Task<string> GetStrategyVersionDiffAsync(
+        [Description("Strategy run identifier")] string runId,
+        [Description("Optional earlier run identifier to compare against")] string? againstRunId = null,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy version diff", "api/workstation/runs/{runId}/strategy-version-diff",
+            RunRoute(runId), new Dictionary<string, string?> { ["againstRunId"] = OptionalRunId(againstRunId, nameof(againstRunId)) }, ct);
+
+    [McpServerTool(Name = "get_strategy_run_attribution")]
+    [Description("Read a run's P&L attribution: total realized P&L, unrealized P&L and commissions, and the same figures by symbol, in the run's own currency. Use it to say which instruments drove a result. Realized and unrealized P&L are different and must not be presented as cash.")]
+    public Task<string> GetStrategyRunAttributionAsync(
+        [Description("Strategy run identifier")] string runId,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy run attribution", "api/workstation/runs/{runId}/attribution", RunRoute(runId), null, ct);
+
+    [McpServerTool(Name = "get_strategy_run_review_packet")]
+    [Description("Read a run's review packet: run detail, continuity (lineage, status, warnings), fill summary, attribution, brokerage sync status, the operator work items for the run, warnings and the evidence sources the packet was built from. Optionally scoped to one fund account. The packet reports retained evidence; it does not approve or promote the run.")]
+    public Task<string> GetStrategyRunReviewPacketAsync(
+        [Description("Strategy run identifier")] string runId,
+        [Description("Optional fund account identifier (GUID)")] string? fundAccountId = null,
+        CancellationToken ct = default)
+    {
+        string? account = null;
+        if (!string.IsNullOrWhiteSpace(fundAccountId))
+        {
+            if (!Guid.TryParse(fundAccountId.Trim(), out var parsed) || parsed == Guid.Empty)
+                throw new ArgumentException("A non-empty GUID identifier is required.", nameof(fundAccountId));
+            account = parsed.ToString("D");
+        }
+        return ReadAsync("Strategy run review packet", "api/workstation/runs/{runId}/review-packet",
+            RunRoute(runId), new Dictionary<string, string?> { ["fundAccountId"] = account }, ct);
+    }
+
+    private Task<string> ReadAsync(string subject, string route, IReadOnlyDictionary<string, string>? routeValues,
+        IReadOnlyDictionary<string, string?>? query, CancellationToken ct) =>
+        WorkstationReads.ReadAsync(api, subject, route, routeValues, query, ct);
+
+    private static Dictionary<string, string> RunRoute(string runId) => new() { ["runId"] = runId };
+
+    private static string? OptionalRunId(string? value, string parameter)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        LedgerApiClient.ValidateSegment(value, parameter);
+        if (value.Any(char.IsControl))
+            throw new ArgumentException("A run identifier must not contain control characters.", parameter);
+        return value.Trim();
+    }
+
+    private static string? NormalizeModes(string? mode)
+    {
+        if (string.IsNullOrWhiteSpace(mode))
+            return null;
+        var modes = mode.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(token => RequireOneOf(token, RunModes, nameof(mode)))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return modes.Length == 0 ? null : string.Join(',', modes);
+    }
+
+    private static string RequireOneOf(string value, IReadOnlyList<string> allowed, string parameter)
+    {
+        var match = allowed.FirstOrDefault(candidate => string.Equals(candidate, value.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? throw new ArgumentException($"Unsupported value. Accepted values: {string.Join(", ", allowed)}.", parameter);
+    }
+
+    private static string? OptionalBoundedFilter(string? value, string parameter)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        if (value.Length > 256 || value.Any(char.IsControl))
+            throw new ArgumentException("Filter values must be at most 256 characters without control characters.", parameter);
+        return value.Trim();
+    }
+}

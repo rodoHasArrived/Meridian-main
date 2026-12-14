@@ -9,7 +9,7 @@ This guide explains how assistants should orient inside Meridian before they sta
 Meridian is large enough that broad recursive searching creates avoidable cost, misses authoritative docs, and increases architecture mistakes. The navigation layer solves that by publishing the same routing truth for every AI surface:
 
 - generated markdown for humans and prompt-driven tools
-- generated JSON for MCP resources/tools and programmatic consumers
+- generated JSON for programmatic consumers and explicitly provided MCP integrations
 - lightweight agent and skill wrappers that consume the same generated artifacts
 
 ---
@@ -29,8 +29,8 @@ The generator is the source of truth. Do not manually edit the generated files.
 
 ## Routing Order
 
-1. Identify the likely subsystem with the generated repo map or the MCP `find-subsystem` tool.
-2. Use `route-task` to map the natural-language request to a high-signal route.
+1. Identify the likely subsystem with the generated repo map.
+2. Match the request to the generated `taskRoutes` entries to locate projects and documents.
 3. Read the authoritative docs for that route.
 4. Inspect the first entrypoints and contracts named by the route.
 5. Hand off to the relevant specialist skill or agent.
@@ -42,6 +42,11 @@ For host tracing configuration or disconnected pipeline/backfill spans, start wi
 [`Tracing` configuration contract](../../reference/appsettings-schema.md#tracing), then inspect
 `src/Meridian.Platform/Tracing/`, shared host composition under
 `src/Meridian.Application/Composition/`, and the pipeline/backfill owners in the source registry.
+
+For workstation backfill quotas, start with [Provider Backfill Operations](../../operators/provider-backfill-operations.md#workstation-quota-and-receipts).
+`BackfillQuotaPlanner` and `WorkstationBackfillQueue` in `Meridian.Application/Backfill` own the
+estimate and admission. `BackfillExecutionContractProjection` exposes tenant-scoped execution
+receipts to the Data workstation.
 
 For Evidence Vault storage quotas, start with
 [`Meridian.Documents`](../../../src/Meridian.Documents/README.md#evidence-storage-quota-configuration):
@@ -59,19 +64,63 @@ sustained-load soak remains separate.
 
 ---
 
+## Coverage and financial ownership
+
+The JSON `projectIndex` inventories source and test projects independently of curated routing.
+The `dependencies` graph contains every declared **source-to-source** `ProjectReference` edge in
+that index, including projects without navigation seeds. Test references remain in the index's
+`projectReferences` and `covers` fields; they do not become production graph edges. These are XML
+declarations, not evaluated MSBuild dependencies, and do not prove test coverage or runtime activation.
+
+Existing hand-written project seeds and task routes remain curated starting points. Three
+additional financial routes select module IDs from `docs/source/data/source-modules.yml`, then
+read current project identity, path, purpose and README from the registered owners:
+
+| Task | Start owners | Boundary to preserve |
+| --- | --- | --- |
+| Accounting preparation, reconciliation and close | FinancialOperations, Storage.Accounting, Ledger | Prepared instructions and projections do not become posted accounting truth. |
+| Instrument economics and cash-flow projections | Instruments, ReferenceData | Economic projections retain Security Master identity and do not grant execution or posting authority. |
+| Governed reporting and retained populations | Reporting, Reporting.ReadModels | Reporting consumes retained evidence and keeps release/restatement controls. |
+
+These registry-backed owners also classify their recent source changes. Updating a selected
+module's path, purpose or README updates its navigation record on regeneration; do not duplicate
+those fields in a second registry. An owner without its project and README is not advertised.
+Other unseeded projects stay visible in the full index and graph even when they have no task route.
+
+Validate navigation changes with deterministic synthetic workspaces, current-source assertions,
+and checks that committed source edges and route payloads match the generator. Volatile timestamps
+and recent-change history are excluded from those artifact checks:
+
+```bash
+python3 -m unittest tests.scripts.test_ai_navigation_completeness
+python3 -m unittest discover -s build/scripts/tests -p test_generate_ai_navigation.py
+```
+
+---
+
 ## MCP Surface
 
-If MCP is available, prefer these navigation resources/tools:
+The repository MCP host (`src/Meridian.Mcp/`) serves the committed JSON through
+`RepoNavigationResources` and the read-only `RepoNavigationTools`. Answers come only from the
+committed dataset, carry its `generatedAt` stamp, and say so when nothing matches; scoring mirrors
+`build/scripts/ai/context_budget.py`, so the MCP tools and the Python task-context workflow agree.
+Use the catalog's domain terms. Matching is case-insensitive and uses literal words and phrases.
+ASCII letters and digits belong to the same term. Punctuation and underscores separate terms, so
+`ui` does not match inside `liquidity`. Each distinct target path adds evidence once. Both slash styles
+are supported, and dot-directories such as `.github` keep their leading dot.
+Hosts without the Meridian MCP server should read the generated artifacts directly.
+`tests/Meridian.Tests/Mcp/McpGuidanceDriftTests.cs` fails if this table, or any skill or agent,
+names a tool or `mdc://` resource the host does not register.
 
 | Type | Name | Purpose |
 |------|------|---------|
 | Resource | `mdc://repo-navigation/catalog` | Full generated navigation dataset |
 | Resource | `mdc://repo-navigation/quick-start` | Condensed orientation view |
-| Tool | `find-subsystem` | Match a topic to a subsystem |
-| Tool | `route-task` | Route a natural-language task to projects, docs, and specialist guidance |
-| Tool | `find-entrypoints` | Find key contracts, shell files, and coordinator files |
-| Tool | `find-related-projects` | Surface cross-project edges and neighboring projects |
-| Tool | `find-authoritative-docs` | Return the docs that should be read first |
+| Tool | `find_subsystem` | Match a topic to a subsystem |
+| Tool | `route_task` | Route a natural-language task to projects, docs, and specialist guidance |
+| Tool | `find_entrypoints` | Find key contracts, shell files, and coordinator files |
+| Tool | `find_related_projects` | Surface cross-project edges and neighboring projects |
+| Tool | `find_authoritative_docs` | Return the docs that should be read first |
 
 ---
 
@@ -82,7 +131,7 @@ If MCP is available, prefer these navigation resources/tools:
 | Codex | [`.codex/skills/meridian-repo-navigation/SKILL.md`](../../../.codex/skills/meridian-repo-navigation/SKILL.md) |
 | Copilot | [`.github/agents/repo-navigation-agent.md`](../../../.github/agents/repo-navigation-agent.md) |
 | Claude | [`.claude/agents/meridian-repo-navigation.md`](../../../.claude/agents/meridian-repo-navigation.md) |
-| MCP clients | `RepoNavigationResources` and `RepoNavigationTools` in `src/Meridian.Mcp/` |
+| MCP integrations | `src/Meridian.Mcp` resources and tools listed above |
 
 ---
 
@@ -97,6 +146,10 @@ python3 build/scripts/docs/generate-ai-navigation.py \
   --recent-changes-output docs/ai/generated/recent-changes.md \
   --summary
 ```
+
+This generator is a separate refresh step; the general `buildctl.py regen --fix` command does not
+refresh these three navigation artifacts. Run the command above before maintained regeneration
+when changing navigation inputs.
 
 Refresh the repo map whenever:
 
@@ -115,4 +168,4 @@ If the user’s question is mainly about finding the right owner, files, docs, o
 
 The generated artifacts in `../generated/` are governed by the same generated-doc policy as other registry outputs. Do not hand-edit them.
 
-_Last Updated: 2026-05-31_
+_Last Updated: 2026-12-05_

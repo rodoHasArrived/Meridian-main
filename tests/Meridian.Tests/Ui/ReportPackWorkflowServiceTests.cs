@@ -160,6 +160,79 @@ public sealed class ReportPackWorkflowServiceTests
     }
 
     [Fact]
+    public void TemplateRegistry_ReportWriterFormulaValidation_ReadsHyphenBetweenKnownMetricsAsSubtraction()
+    {
+        var svc = new ReportTemplateRegistryService();
+        var draft = svc.CreateDraft(
+            new ReportTemplateDraftRequestDto(
+                "hyphen-formula-grid",
+                "Hyphen Formula Grid",
+                [],
+                [],
+                Family: "CustomReport",
+                Rationale: "Validate hyphen handling in no-code formulas",
+                Grids:
+                [
+                    new ReportWriterGridDefinitionDto(
+                        "formula-grid",
+                        "Formula Grid",
+                        ReportWriterGridKindDto.Pivot,
+                        RowFields: ["sector"],
+                        Metrics:
+                        [
+                            new ReportWriterMetricDefinitionDto("pnl", "pnl"),
+                            new ReportWriterMetricDefinitionDto("fees", "fees"),
+                            new ReportWriterMetricDefinitionDto("net-pnl", "net-pnl")
+                        ],
+                        Formulas:
+                        [
+                            new ReportWriterFormulaDefinitionDto("afterFees", "pnl-fees"),
+                            new ReportWriterFormulaDefinitionDto("hyphenField", "net-pnl-fees"),
+                            new ReportWriterFormulaDefinitionDto("missing", "pnl-costs")
+                        ])
+                ]),
+            "report.author");
+
+        draft.ValidationIssues.Should().Equal(
+            "Report writer grid 'formula-grid' formula 'missing' references unknown metric or formula 'costs'.");
+    }
+
+    [Fact]
+    public void TemplateRegistry_ReportWriterFormulaValidation_RecognisesMedianAndStdevAsFunctions()
+    {
+        var svc = new ReportTemplateRegistryService();
+        var draft = svc.CreateDraft(
+            new ReportTemplateDraftRequestDto(
+                "stats-formula-grid",
+                "Stats Formula Grid",
+                [],
+                [],
+                Family: "CustomReport",
+                Rationale: "Validate statistics helpers in no-code formulas",
+                Grids:
+                [
+                    new ReportWriterGridDefinitionDto(
+                        "formula-grid",
+                        "Formula Grid",
+                        ReportWriterGridKindDto.Pivot,
+                        RowFields: ["sector"],
+                        Metrics:
+                        [
+                            new ReportWriterMetricDefinitionDto("pnl", "pnl"),
+                            new ReportWriterMetricDefinitionDto("fees", "fees")
+                        ],
+                        Formulas:
+                        [
+                            new ReportWriterFormulaDefinitionDto("middle", "median({pnl}, {fees}, 0)"),
+                            new ReportWriterFormulaDefinitionDto("spread", "STDEV(pnl, fees)")
+                        ])
+                ]),
+            "report.author");
+
+        draft.ValidationIssues.Should().BeEmpty();
+    }
+
+    [Fact]
     public void TemplateRegistry_ReportWriterFormulaValidation_BlocksUnknownAndCircularReferences()
     {
         var svc = new ReportTemplateRegistryService();
@@ -241,6 +314,65 @@ public sealed class ReportPackWorkflowServiceTests
             "controller.admin");
 
         approved.Status.Should().Be(ReportTemplateLifecycleStatusDto.Approved);
+    }
+
+    [Fact]
+    public void TemplateRegistry_DraftWithIfFormula_PassesGovernanceValidationAndRenders()
+    {
+        var svc = new ReportTemplateRegistryService();
+        var draft = svc.CreateDraft(
+            new ReportTemplateDraftRequestDto(
+                "conditional-formula-grid",
+                "Conditional Formula Grid",
+                [],
+                [],
+                Family: "CustomReport",
+                Rationale: "Allow simple conditional bucketing without pre-processing the dataset",
+                Grids:
+                [
+                    new ReportWriterGridDefinitionDto(
+                        "strategy-conditional",
+                        "Strategy Conditional",
+                        ReportWriterGridKindDto.Pivot,
+                        RowFields: ["strategy"],
+                        Metrics:
+                        [
+                            new ReportWriterMetricDefinitionDto("marketValue", "marketValue"),
+                            new ReportWriterMetricDefinitionDto("pnl", "pnl")
+                        ],
+                        Formulas:
+                        [
+                            new ReportWriterFormulaDefinitionDto("returnPct", "if({marketValue} = 0, 0, round({pnl} / {marketValue} * 100, 2))"),
+                            new ReportWriterFormulaDefinitionDto("isLoss", "if(returnPct < 0, 1, 0)")
+                        ])
+                ]),
+            "report.author");
+
+        draft.ValidationIssues.Should().BeEmpty(
+            "'if' is a formula function, not an unknown metric reference");
+
+        svc.Submit(draft.Definition.TemplateId, "report.author", "ready");
+        svc.Approve(
+            draft.Definition.TemplateId,
+            new ReportTemplateDecisionRequestDto("Controller approved conditional formulas", "APP-FORMULA-IF"),
+            "controller.admin");
+        var rendered = svc.Render(new RenderReportTemplateRequestDto(
+            draft.Definition.TemplateId,
+            new Dictionary<string, string>(),
+            [
+                new Dictionary<string, string> { ["strategy"] = "Core", ["marketValue"] = "200", ["pnl"] = "10" },
+                new Dictionary<string, string> { ["strategy"] = "Credit", ["marketValue"] = "100", ["pnl"] = "-5" },
+                new Dictionary<string, string> { ["strategy"] = "Flat", ["marketValue"] = "0", ["pnl"] = "0" }
+            ]));
+
+        var grid = rendered.Grids.Should().ContainSingle().Subject;
+        grid.Warnings.Should().BeEmpty();
+        grid.Rows.Should().Contain(row =>
+            row.Values["strategy"] == "Core" && row.Values["returnPct"] == "5" && row.Values["isLoss"] == "0");
+        grid.Rows.Should().Contain(row =>
+            row.Values["strategy"] == "Credit" && row.Values["returnPct"] == "-5" && row.Values["isLoss"] == "1");
+        grid.Rows.Should().Contain(row =>
+            row.Values["strategy"] == "Flat" && row.Values["returnPct"] == "0" && row.Values["isLoss"] == "0");
     }
 
     [Fact]
@@ -664,10 +796,10 @@ public sealed class ReportPackWorkflowServiceTests
         var grid = rendered.Grids.Should().ContainSingle().Subject;
         grid.Columns.Select(static column => column.Key).Should().Equal(
             "sector",
-            "US:marketValue",
-            "US:pnl",
             "EU:marketValue",
             "EU:pnl",
+            "US:marketValue",
+            "US:pnl",
             "returnPct");
         grid.Rows.Should().HaveCount(2);
         grid.Rows.Should().Contain(row =>
@@ -681,8 +813,8 @@ public sealed class ReportPackWorkflowServiceTests
             row.Values["sector"] == "Rates" &&
             row.Values["US:marketValue"] == "40" &&
             row.Values["US:pnl"] == "-2" &&
-            row.Values["EU:marketValue"] == "0" &&
-            row.Values["EU:pnl"] == "0" &&
+            row.Values["EU:marketValue"] == "" &&
+            row.Values["EU:pnl"] == "" &&
             row.Values["returnPct"] == "-5");
         grid.Lineage.Should().NotBeNull();
         grid.Lineage!.SourceFields.Should().Equal("marketValue", "pnl", "region", "sector");
@@ -1237,6 +1369,46 @@ public sealed class ReportPackWorkflowServiceTests
         record.Publication!.ManifestId.Should().Be("manifest-1");
         record.Restatement!.ReasonCode.Should().Be("NAV_CORRECTION");
         record.AuditTrail.Select(static entry => entry.Action).Should().ContainInOrder("create", "inreview", "approved", "published", "restated");
+    }
+
+    [Fact]
+    public void ListAccessibleRecords_ShouldFilterBeforeApplyingLimit()
+    {
+        var svc = new ReportPackWorkflowService();
+        var caller = BoundAccessContext("report.viewer");
+        var authorized = svc.Create(
+            "fund-owned",
+            "acct-owned",
+            "2026-03",
+            new VersionedReportTemplateIdDto("board-pack", 1),
+            "report.viewer",
+            accessContext: caller);
+        var foreign = new ReportAccessQueryContext(
+            ActorPrincipalId: "foreign.author",
+            CompanyId: "company-foreign",
+            TenantId: "tenant-foreign",
+            RequireBoundScope: true);
+        SpinWait.SpinUntil(
+            () => DateTimeOffset.UtcNow > authorized.UpdatedAt,
+            TimeSpan.FromSeconds(1)).Should().BeTrue();
+
+        for (var i = 0; i < 200; i++)
+        {
+            svc.Create(
+                $"fund-foreign-{i}",
+                $"acct-foreign-{i}",
+                "2026-03",
+                new VersionedReportTemplateIdDto("board-pack", 1),
+                "foreign.author",
+                accessContext: foreign);
+        }
+
+        svc.ListRecords(200).Should().NotContain(
+            item => item.ReportId == authorized.ReportId,
+            "the global cap must exclude the older authorized row in this fixture");
+        svc.ListAccessibleRecords(200, caller)
+            .Should().ContainSingle()
+            .Which.ReportId.Should().Be(authorized.ReportId);
     }
 
     [Fact]
@@ -2943,6 +3115,47 @@ public sealed class ReportPackWorkflowServiceTests
     }
 
     [Fact]
+    public void ReportingPayload_PortfolioCutWithoutReportedNav_LeavesShadowNavVarianceUnavailable()
+    {
+        // Shadow NAV 1,000,000 and no reported-NAV line: there is nothing to compare against, so
+        // the variance is unknown. It used to read 0 - "reconciled" - for a cut nobody compared,
+        // and that zero was then summed into the company consolidation.
+        var workflow = new ReportPackWorkflowService();
+        var created = workflow.Create(
+            "fund-beta",
+            "acct-main",
+            "2026-05",
+            new VersionedReportTemplateIdDto("shadow-nav-pack", 1),
+            "report.author",
+            [
+                SourcePortfolioReportingLine("portfolio.gross-exposure", "evidence-gross", "1000000"),
+                SourcePortfolioReportingLine("portfolio.shadow-nav", "evidence-shadow-nav", "1000000")
+            ]);
+        workflow.Transition(created.ReportId, ReportPackWorkflowStateDto.InReview, "reviewer", "reviewer");
+        workflow.Transition(created.ReportId, ReportPackWorkflowStateDto.Approved, "approver", "approver");
+        workflow.Publish(
+            created.ReportId,
+            "publisher",
+            "publisher",
+            "controller",
+            "sha256:portfolio-cut-no-reported-nav",
+            "manifest-portfolio-no-reported-nav",
+            "vault/report-packs/manifest-portfolio-no-reported-nav.json",
+            CompleteLineProvenanceEvidenceLinks("evidence-gross", "evidence-shadow-nav"));
+
+        var payload = new ReportPackRunReadService(
+            new DefaultReportingTemplateCatalog(),
+            workflowService: workflow).BuildPayload();
+
+        var cut = payload.PortfolioCuts.Should().NotBeNull().And.ContainSingle().Subject;
+        cut.ShadowNav.Should().Be(1_000_000m);
+        cut.ShadowNavVariance.Should().BeNull();
+        payload.CrossFundConsolidations.Should().NotBeNull();
+        payload.CrossFundConsolidations!.Should().OnlyContain(row => row.ShadowNavVariance == null,
+            "one cut without a comparison leaves the consolidated variance unknown");
+    }
+
+    [Fact]
     public void ReportingPayload_SourceBackedPortfolioCuts_SurfaceExposureCashPnlAndShadowNav()
     {
         var workflow = new ReportPackWorkflowService();
@@ -4303,11 +4516,11 @@ public sealed class ReportPackWorkflowServiceTests
                 Grids:
                 [
                     new ReportWriterGridDefinitionDto(
-                        "strategy-pivot",
-                        "Strategy Pivot",
+                        "account-pivot",
+                        "Account Pivot",
                         ReportWriterGridKindDto.Pivot,
-                        RowFields: ["strategy"],
-                        Metrics: [new ReportWriterMetricDefinitionDto("marketValue", "marketValue")])
+                        RowFields: ["account"],
+                        Metrics: [new ReportWriterMetricDefinitionDto("debit", "debit")])
                 ],
                 AccessPolicy: new ReportAccessPolicyDto(
                     ReportAccessModeDto.Restricted,
@@ -4369,10 +4582,10 @@ public sealed class ReportPackWorkflowServiceTests
                         "audit-source-grid",
                         "Audit Source Grid",
                         ReportWriterGridKindDto.Pivot,
-                        RowFields: ["kind"],
+                        RowFields: ["account"],
                         Metrics:
                         [
-                            new ReportWriterMetricDefinitionDto("grossExposure", "grossExposure", ReportWriterAggregateFunctionDto.Sum, "Gross exposure")
+                            new ReportWriterMetricDefinitionDto("debit", "debit", ReportWriterAggregateFunctionDto.Sum, "Debit")
                         ])
                 ]),
             "report.author",
@@ -4392,7 +4605,6 @@ public sealed class ReportPackWorkflowServiceTests
                 draft.Definition.TemplateId.Name,
                 new DateOnly(2026, 5, 5),
                 JobId: "audit-visible-run",
-                DatasetSourceId: "portfolio-reporting-cuts",
                 Parameters: BuildEndpointScheduleRunParameters()),
             ServerJsonOptions);
 
@@ -4580,14 +4792,22 @@ public sealed class ReportPackWorkflowServiceTests
         var workbookXml = await workbookReader.ReadToEndAsync();
         workbookXml.Should().Contain("DataDictionary");
         workbookXml.Should().Contain("Validation");
+        xlsAliasWorkbook.Should().Equal(workbook);
+        using var clientWorkbook = new ClosedXML.Excel.XLWorkbook(new MemoryStream(workbook));
+        var sheet = clientWorkbook.Worksheet("ReportWriterGrid");
+        sheet.Cell("A1").GetString().Should().Be("Account");
+        sheet.Cell("B1").GetString().Should().Be("Debit");
+        var cashRow = sheet.RowsUsed().Single(row => row.Cell(1).GetString() == "Cash");
+        cashRow.Cell(2).GetDouble().Should().Be(100);
+        cashRow.Cell(3).GetDouble().Should().Be(0);
 
         pdfResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         pdfResponse.Content.Headers.ContentType?.MediaType.Should().Be("application/pdf");
         pdfResponse.Content.Headers.ContentDisposition?.FileName.Should().Be($"{run.Run.RunId}-account-balance.pdf");
         var pdf = await pdfResponse.Content.ReadAsByteArrayAsync();
-        pdf.Should().StartWith(System.Text.Encoding.ASCII.GetBytes("%PDF-1.4"));
-        System.Text.Encoding.ASCII.GetString(pdf).Should().Contain("Account Balance");
-        System.Text.Encoding.ASCII.GetString(pdf).Should().Contain("Cash | 100 | 0 | 100");
+        pdf.Should().StartWith(System.Text.Encoding.ASCII.GetBytes("%PDF-"));
+        var repeatedPdf = await client.GetByteArrayAsync($"/api/fund-structure/reporting/runs/{run.Run.RunId}/report-writer-grids/account-balance?format=pdf");
+        repeatedPdf.Should().Equal(pdf);
     }
 
     [Fact]
@@ -4606,11 +4826,11 @@ public sealed class ReportPackWorkflowServiceTests
                 Grids:
                 [
                     new ReportWriterGridDefinitionDto(
-                        "private-sector-pnl",
-                        "Private Sector P&L",
+                        "private-account-balance",
+                        "Private Account Balance",
                         ReportWriterGridKindDto.Pivot,
-                        RowFields: ["sector"],
-                        Metrics: [new ReportWriterMetricDefinitionDto("pnl", "pnl")])
+                        RowFields: ["account"],
+                        Metrics: [new ReportWriterMetricDefinitionDto("debit", "debit")])
                 ],
                 AccessPolicy: new ReportAccessPolicyDto(ReportAccessModeDto.Private, OwnerPrincipalId: "owner.user")),
             "owner.user",
@@ -4647,12 +4867,12 @@ public sealed class ReportPackWorkflowServiceTests
             await runResponse.Content.ReadAsStringAsync());
         var run = await runResponse.Content.ReadFromJsonAsync<ReportingRunResultDto>(ServerJsonOptions);
         run.Should().NotBeNull();
-        run!.Run.GeneratedReportWriterGrids.Should().ContainSingle(grid => grid.GridId == "private-sector-pnl");
+        run!.Run.GeneratedReportWriterGrids.Should().ContainSingle(grid => grid.GridId == "private-account-balance");
 
         client.DefaultRequestHeaders.Remove("X-Meridian-Test-User");
         client.DefaultRequestHeaders.Add("X-Meridian-Test-User", "viewer.user");
 
-        var response = await client.GetAsync($"/api/fund-structure/reporting/runs/{run.Run.RunId}/report-writer-grids/private-sector-pnl");
+        var response = await client.GetAsync($"/api/fund-structure/reporting/runs/{run.Run.RunId}/report-writer-grids/private-account-balance");
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }

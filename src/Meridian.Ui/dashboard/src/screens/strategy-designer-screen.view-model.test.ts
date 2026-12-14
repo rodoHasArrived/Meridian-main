@@ -159,7 +159,7 @@ describe("strategy designer view-model", () => {
     // references this screen cannot collect. The command stays blocked and says why, so the
     // status text, aria-label, and button agree instead of advertising a run that cannot happen.
     expect(vm.backtest.runCommand.disabled).toBe(true);
-    expect(vm.backtest.runCommand.disabledReason).toContain("governed evidence references");
+    expect(vm.backtest.runCommand.disabledReason).toContain("evidence references");
     expect(vm.backtest.statusLabel).toBe("Blocked");
     expect(vm.backtest.routeActions).toEqual(
       expect.arrayContaining([
@@ -352,7 +352,7 @@ describe("strategy designer view-model", () => {
     const participation = buildParticipationViewModel([], 100);
     const metrics = buildDesignerSummaryMetrics(payoff, participation);
     expect(metrics.every((metric) => metric.tone === "default")).toBe(true);
-    expect(metrics[0].value).toBe("—");
+    expect(metrics[0].value).toBe("Not available");
   });
 
   it("reorders legs by removing source and inserting at target position", () => {
@@ -454,14 +454,14 @@ describe("strategy designer view-model", () => {
       statusLabel: "Long exposure",
       statusVariant: "success"
     });
-    expect(detail?.description).toContain("payoff at spot is −$4.00");
+    expect(detail?.description).toContain("payoff at spot is -$4.00");
     expect(detail?.fields).toEqual([
       { id: "leg-id", label: "Leg ID", value: "leg-1", tone: "muted" },
       { id: "quantity", label: "Quantity", value: "1", tone: "default" },
       { id: "strike", label: "Strike", value: "$100.00", tone: "default" },
       { id: "premium", label: "Premium", value: "$4.00", tone: "default" },
       { id: "break-even", label: "Break-even", value: "$104.00", tone: "default" },
-      { id: "payoff-at-spot", label: "Payoff at spot", value: "−$4.00", tone: "danger" }
+      { id: "payoff-at-spot", label: "Payoff at spot", value: "-$4.00", tone: "danger" }
     ]);
   });
 

@@ -1,16 +1,12 @@
-import {
-  formatNumber as formatNumberAmount,
-  formatRatioAsPercent as formatRatioAsPercentAmount,
-  formatPrefixedCurrency,
-  formatSignedCurrency as formatSignedCurrencyAmount,
-  pluralizeCount
-} from "@/lib/format";
-import type { TradingWorkspaceResponse } from "@/types";
+import { brokerageMoney } from "@/lib/brokerage-household-totals";
+import { formatFinancialValue } from "@/lib/financial-value-format";
+import { formatNumber, formatRatioAsPercent as formatRatioAsPercentAmount, pluralizeCount, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import type { BrokerageHouseholdPosition, TradingWorkspaceResponse, WorkstationFinancialValueDto } from "@/types";
 import type {
+  PortfolioBrokerageAccountOption,
   PortfolioDetailField,
   PortfolioPositionDetail,
   PortfolioPositionRow,
-  PortfolioRunComparisonCard,
   PortfolioRunDetail,
   PortfolioRunRow
 } from "@/screens/portfolio-screen.view-model";
@@ -21,14 +17,13 @@ export function pnlTone(value: string): "success" | "danger" | "default" {
   return "default";
 }
 
-export function pnlFieldTone(value: string): PortfolioDetailField["tone"] {
-  const tone = pnlTone(value);
-  if (tone === "success") return "success";
-  if (tone === "danger") return "danger";
+export function numericPnlTone(value: number): "success" | "danger" | "default" {
+  if (value > 0) return "success";
+  if (value < 0) return "danger";
   return "default";
 }
 
-export function comparisonToneForPnl(value: string): PortfolioRunComparisonCard["tone"] {
+export function pnlFieldTone(value: string): PortfolioDetailField["tone"] {
   const tone = pnlTone(value);
   if (tone === "success") return "success";
   if (tone === "danger") return "danger";
@@ -65,33 +60,61 @@ export function riskTone(
   return "default";
 }
 
-export function sumNumericStrings(values: string[]): number {
-  return values.reduce((sum, value) => {
-    const cleaned = value.replace(/[$+,]/g, "");
-    const parsed = parseFloat(cleaned);
-    return sum + (Number.isNaN(parsed) ? 0 : parsed);
-  }, 0);
-}
-
-export function formatCurrency(value: number): string {
-  return formatPrefixedCurrency(value, { maximumFractionDigits: 0 });
-}
-
-export function formatSignedCurrency(value: number): string {
-  return formatSignedCurrencyAmount(value, { maximumFractionDigits: 0 });
-}
-
-export function formatCurrencyPrecise(value: number): string {
-  return formatPrefixedCurrency(value, { minimumFractionDigits: 2 });
-}
-
 /** Input is a fraction of 1 (0.425 -> "42.5%"), not percent units. */
 export function formatRatioAsPercent(value: number): string {
   return formatRatioAsPercentAmount(value);
 }
 
-export function formatNumber(value: number): string {
-  return formatNumberAmount(value, { maximumFractionDigits: 4 });
+function brokerageQuantityUnit(position: BrokerageHouseholdPosition): string {
+  if (position.quantityUnit !== undefined) return position.quantityUnit?.trim() || "units";
+  // Legacy snapshots can still identify common classes. Never infer a unit from a ticker.
+  switch (position.assetClass?.trim().toLowerCase()) {
+    case "equity":
+    case "us_equity":
+    case "stock":
+      return "shares";
+    case "option":
+    case "options":
+    case "us_option":
+    case "future":
+    case "futures":
+      return "contracts";
+    default:
+      return "units";
+  }
+}
+
+export function formatBrokeragePositionAmounts(position: BrokerageHouseholdPosition) {
+  // A retained passport can supply the exact value on an older response. Explicit
+  // missing evidence must never fall through to a defaulted numeric field.
+  function evidence(field: string, value: WorkstationFinancialValueDto | null | undefined) {
+    const proof = position.amountPassports?.[field];
+    if (proof?.origin === "unavailable" && value?.availability !== "Unavailable") return null;
+    if (value !== undefined || !proof) return value;
+    if (proof.origin !== "sourced" || proof.exactValue == null) return null;
+    if (proof.freshness != null && proof.freshness !== "current" && proof.freshness !== "stale") return null;
+    return {
+      exactValue: proof.exactValue, currency: proof.currency,
+      availability: proof.freshness === "stale" ? "Stale" : "Complete"
+    } satisfies WorkstationFinancialValueDto;
+  }
+
+  const currency = position.currency?.trim().toUpperCase() || null;
+  const quantityValue = evidence("quantity", position.quantityValue);
+  const quantityUnit = brokerageQuantityUnit(position);
+  const quantity = quantityValue !== undefined
+    ? formatFinancialValue(quantityValue, "quantity", { quantityUnit })
+    : Number.isFinite(position.quantity) && Math.abs(position.quantity) <= Number.MAX_SAFE_INTEGER
+      ? `${formatNumber(position.quantity, { maximumFractionDigits: 28 })} ${quantityUnit}`
+      : VALUE_STATE_LABELS.unavailable;
+  return {
+    quantityUnit,
+    quantity,
+    averagePrice: brokerageMoney(evidence("average-price", position.averageEntryPriceValue), position.averageEntryPrice, currency, { decimals: 2 }),
+    markPrice: brokerageMoney(evidence("mark", position.marketPriceValue), position.marketPrice, currency, { decimals: 2 }),
+    marketValue: brokerageMoney(evidence("market-value", position.marketValueAmount), position.marketValue, currency),
+    unrealizedPnl: brokerageMoney(evidence("unrealized-pnl", position.unrealizedPnlValue), position.unrealizedPnl, currency, { signed: true })
+  };
 }
 
 export function formatCountLabel(count: number, noun: string): string {
@@ -101,12 +124,51 @@ export function formatCountLabel(count: number, noun: string): string {
 export function formatDateTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "—"
-    : `${UTC_MONTH_LABELS[date.getUTCMonth()]} ${date.getUTCDate()}, ${padUtc(date.getUTCHours())}:${padUtc(date.getUTCMinutes())} UTC`;
+    ? VALUE_STATE_LABELS.unavailable
+    : formatTimestamp(date);
 }
 
-const UTC_MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function resolveBrokerageAccountFilterKeyCommand(
+  key: string
+): "next" | "previous" | "first" | "last" | null {
+  if (key === "ArrowRight" || key === "ArrowDown") {
+    return "next";
+  }
 
-function padUtc(value: number): string {
-  return value.toString().padStart(2, "0");
+  if (key === "ArrowLeft" || key === "ArrowUp") {
+    return "previous";
+  }
+
+  if (key === "Home") {
+    return "first";
+  }
+
+  if (key === "End") {
+    return "last";
+  }
+
+  return null;
+}
+
+export function nextBrokerageAccountKey(
+  options: PortfolioBrokerageAccountOption[],
+  selectedKey: string,
+  direction: "next" | "previous" | "first" | "last"
+): string {
+  if (options.length === 0) {
+    return selectedKey;
+  }
+
+  if (direction === "first") {
+    return options[0].key;
+  }
+
+  if (direction === "last") {
+    return options[options.length - 1].key;
+  }
+
+  const selectedIndex = Math.max(0, options.findIndex((option) => option.key === selectedKey));
+  const offset = direction === "next" ? 1 : -1;
+  const nextIndex = (selectedIndex + offset + options.length) % options.length;
+  return options[nextIndex].key;
 }

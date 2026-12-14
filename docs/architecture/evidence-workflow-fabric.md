@@ -44,8 +44,13 @@ The shared UI endpoint layer exposes:
 - `GET /api/workstation/evidence/subjects/{subjectKind}/{subjectId}/graph`
 - `POST /api/workstation/evidence/subjects/{subjectKind}/{subjectId}/validate`
 - `POST /api/workstation/evidence/subjects/{subjectKind}/{subjectId}/export-manifest`
-- `GET /api/workstation/evidence/vault/{vaultId}/manifest`
 - `GET /api/workstation/evidence/templates`
+
+The retained manifest for a vault id is served outside the `/api` prefix, at
+`GET /workstation/evidence/vault/{vaultId}`. It needs one of `ViewReporting`, `ViewLedgerReports`,
+`ManageLedgerReports`, `ManageDirectLending` or `AdminMaintenance` plus a tenant-company scope, and
+returns `409` (`ledger-amount-proof-stale`) when retained amount evidence changed after the proof
+was taken.
 
 Unsupported subject kinds return `400`. Missing subjects return `404`. Missing optional services
 return a packet with warnings when a subject can still be resolved.

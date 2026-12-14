@@ -1,3 +1,4 @@
+import { TableWorkbench } from "@/components/meridian/table-workbench";
 /**
  * Banking payment-approval queue for Accounting → Approvals.
  *
@@ -21,11 +22,18 @@ import {
   rejectPendingPayment
 } from "@/lib/api/banking-payments.api";
 import {
+  buildPaymentDecisionReceipt,
   buildPaymentQueueSummary,
   buildPendingPaymentRow,
-  type PaymentApprovalTone
+  validatePaymentDecisionText,
+  type PaymentApprovalTone,
+  type PaymentDecisionReceipt
 } from "@/screens/accounting-screen.payment-approvals.view-model";
+import { DetailFields } from "@/components/meridian/detail-pane";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import type { BankTransaction, PendingPayment } from "@/types/banking-payments.types";
+import { cn } from "@/lib/utils";
+import { usesTrackedCaps } from "@/design-system/label-case";
 
 type DecisionKind = "approve" | "reject";
 
@@ -67,6 +75,7 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<PaymentDecisionReceipt | null>(null);
   const [decision, setDecision] = useState<{ id: string; kind: DecisionKind } | null>(null);
   const [decisionText, setDecisionText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -106,7 +115,7 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
     };
   }, [refresh]);
 
-  const rows = useMemo(() => payments.map(buildPendingPaymentRow), [payments]);
+  const rows = useMemo(() => payments.map(payment => ({ ...buildPendingPaymentRow(payment), source: payment })), [payments]);
   const summary = useMemo(() => buildPaymentQueueSummary(payments, transactions), [payments, transactions]);
 
   async function submitDecision() {
@@ -115,10 +124,11 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
     }
 
     const reason = decisionText.trim();
-    // The server requires a reason to reject; sending an empty one would record a
-    // decision with no rationale behind it.
-    if (decision.kind === "reject" && !reason) {
-      setError("A rejection needs a reason; it is retained with the decision.");
+    // The server requires notes to approve and a reason to reject; sending an empty one
+    // would record a decision with no rationale behind it.
+    const problem = validatePaymentDecisionText(decision.kind, decisionText);
+    if (problem) {
+      setError(problem);
       return;
     }
 
@@ -127,12 +137,14 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
     setBusy(true);
     setError(null);
     setNotice(null);
+    setReceipt(null);
     try {
       const result = decision.kind === "approve"
-        ? await approvePendingPayment(decision.id, entityId, { reviewNotes: reason || null, actionOrigin: "HumanOperator" }, { signal: controller.signal })
+        ? await approvePendingPayment(decision.id, entityId, { reviewNotes: reason, actionOrigin: "HumanOperator" }, { signal: controller.signal })
         : await rejectPendingPayment(decision.id, entityId, { reason, actionOrigin: "HumanOperator" }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setNotice(`Payment ${result.pendingPaymentId} is now ${buildPendingPaymentRow(result).statusLabel}.`);
+      setReceipt(buildPaymentDecisionReceipt(result));
       setDecision(null);
       setDecisionText("");
       await refresh();
@@ -167,6 +179,7 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
         {!entityId ? <StatusBanner tone="warning" title="Select an entity to review payments" detail="Payment decisions and bank evidence belong to the selected entity." /> : null}
         {error ? <StatusBanner tone="danger" title="Payment queue needs attention" detail={error} /> : null}
         {notice ? <StatusBanner tone="success" title="Payment decision recorded" detail={notice} /> : null}
+        {receipt ? <PaymentDecisionReceiptPanel receipt={receipt} /> : null}
         {summary.unremediatedCount > 0 ? (
           <StatusBanner
             tone="warning"
@@ -175,53 +188,38 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
           />
         ) : null}
 
-        <div className="grid gap-2 md:grid-cols-3" aria-label="Payment approval posture">
+        <div className="grid gap-2 md:grid-cols-3" aria-label="Payment approval status">
           <Metric label="Awaiting review" value={String(summary.pendingCount)} />
           <Metric label="Pending value" value={summary.pendingValueLabel} />
           <Metric label="Evidence recorded" value={String(summary.evidenceCount)} />
         </div>
 
-        <table className="w-full text-sm" aria-label="Payment intents">
-          <thead>
-            <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <th className="py-2">Amount</th>
-              <th>Effective</th>
-              <th>Reference</th>
-              <th>Status</th>
-              <th className="sr-only">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="py-4 text-center text-muted-foreground">
-                  {!entityId ? "Select an entity to load payment intents." : loading ? "Loading payment intents…" : summary.emptyMessage}
-                </td>
-              </tr>
-            ) : rows.map((row) => (
-              <tr key={row.pendingPaymentId} className="border-t border-border/60" aria-label={row.ariaLabel}>
-                <td className="py-2">
-                  <div className="font-mono text-xs">{row.amount}</div>
-                  <div className={row.currencyMissing ? "text-xs text-warning" : "text-xs text-muted-foreground"}>
-                    {row.currencyLabel}
-                  </div>
-                </td>
-                <td className="font-mono text-xs">{row.effectiveDate}</td>
-                <td className="max-w-[16rem] break-words text-xs text-muted-foreground">{row.externalRef}</td>
-                <td>
-                  <Badge variant={badgeVariant(row.statusTone)}>{row.statusLabel}</Badge>
+        <TableWorkbench<(typeof rows)[number]> tableClassName={"w-full text-sm"} maxVisibleRows={null}  workbenchId="accounting-payment-intents" sourceKey={entityId ?? "unselected"}
+ rows={rows} columns={[{id:"amount",label:"Amount",exportValue: row => row.source.amount,render: row => <>
+<div className="font-mono text-xs">{row.amount}</div>
+
+</>},{id:"currency",label:"Currency",exportValue:row=>row.source.currency ?? "Currency not retained",render:row=><span className={row.currencyMissing ? "text-xs text-warning" : "text-xs text-muted-foreground"}>{row.currencyLabel}</span>},{id:"effective",label:"Effective",exportValue: row => row.source.effectiveDate,render: row => <>
+{row.effectiveDate}
+</>},{id:"reference",label:"Reference",exportValue: row => row.source.externalRef,render: row => <>
+{row.externalRef}
+</>},{id:"requested",label:"Requested by",exportValue: row => row.initiatedByLabel,render: row => <>
+<div className="text-xs">{row.initiatedByLabel}</div>
+<div className="mt-1 text-xs text-muted-foreground">{row.notes}</div>
+</>},{id:"status",label:"Status",exportValue: row => row.statusLabel,render: row => <>
+<Badge variant={badgeVariant(row.statusTone)}>{row.statusLabel}</Badge>
                   {row.decisionSummary ? (
                     <div className="mt-1 text-xs text-muted-foreground">{row.decisionSummary}</div>
                   ) : null}
-                </td>
-                <td className="text-right">
-                  {row.canDecide ? (
+</>},{id:"actions",label:"Actions",render: row => <>
+{row.canDecide ? (
                     decision?.id === row.pendingPaymentId ? (
                       <span className="flex flex-wrap items-center justify-end gap-2">
                         <Input
                           aria-label={decision.kind === "approve" ? "Approval notes" : "Rejection reason"}
                           className="h-8 w-48"
                           value={decisionText}
+                          maxLength={1000}
+                          placeholder={decision.kind === "approve" ? "Required: why this payment is right" : "Required: why it is refused"}
                           onChange={(event) => setDecisionText(event.target.value)}
                         />
                         <Button size="sm" disabled={busy} onClick={() => void submitDecision()}>
@@ -232,9 +230,16 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
                         </Button>
                       </span>
                     ) : (
-                      <span className="flex items-center justify-end gap-2">
+                      <span className="flex flex-wrap items-center justify-end gap-2">
+                        {row.approveBlockedReason ? (
+                          <span id={`payment-separation-${row.pendingPaymentId}`} className="w-full text-right text-xs text-warning">
+                            {row.approveBlockedReason}
+                          </span>
+                        ) : null}
                         <Button
                           size="sm"
+                          disabled={row.approveBlockedReason !== null}
+                          aria-describedby={row.approveBlockedReason ? `payment-separation-${row.pendingPaymentId}` : undefined}
                           onClick={() => { setDecision({ id: row.pendingPaymentId, kind: "approve" }); setDecisionText(""); }}
                         >
                           Approve
@@ -249,20 +254,46 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
                       </span>
                     )
                   ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+</>}]} getRowId={row => row.pendingPaymentId} getRowAriaLabel={row => row.ariaLabel}
+ getSearchText={row => `${row.externalRef} ${row.currencyLabel} ${row.effectiveDate} ${row.statusLabel} ${row.initiatedByLabel}`}
+ completePopulation={Boolean(entityId && !loading && !error)} sourceDescription="All payment intents returned by the authorized entity payment queue. Decisions remain in the payment approval workflow."
+ exportContext={{ Entity: entityId ?? "Unselected" }}
+ emptyText={!entityId ? "Select an entity to load payment intents." : loading ? "Loading payment intents…" : summary.emptyMessage}
+ ariaLabel="Payment intents" />
       </CardContent>
     </Card>
+  );
+}
+
+/** The server's record of the decision just made, kept on screen after the queue refreshes. */
+function PaymentDecisionReceiptPanel({ receipt }: { receipt: PaymentDecisionReceipt }) {
+  const decidedAt = receipt.decidedAt && !Number.isNaN(Date.parse(receipt.decidedAt))
+    ? formatTimestamp(receipt.decidedAt, { precision: "second" })
+    : VALUE_STATE_LABELS.unavailable;
+  return (
+    <section aria-label="Payment decision receipt" className="space-y-2 rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-sm" data-testid="payment-decision-receipt">
+      <h3 className="text-sm font-medium">Receipt</h3>
+      <DetailFields
+        label="Recorded payment decision"
+        columns="auto"
+        fields={[
+          { label: "Decision", value: receipt.decision, kind: "text" },
+          { label: "Amount", value: `${receipt.amount} ${receipt.currencyLabel}`, kind: "number" },
+          { label: "Initiated by", value: receipt.initiatedBy, kind: "text" },
+          { label: "Decided by", value: receipt.decidedBy, kind: "text" },
+          { label: "Decided at", value: decidedAt, kind: "text" },
+          { label: "Notes", value: receipt.notes, kind: "text" },
+          { label: "Payment ID", value: receipt.pendingPaymentId, kind: "id" }
+        ]}
+      />
+    </section>
   );
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-[2px] border border-border bg-secondary/20 p-3">
-      <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className={cn("text-xs text-muted-foreground", usesTrackedCaps(label) && "uppercase tracking-wide")}>{label}</div>
       <div className="mt-1 text-xl font-semibold">{value}</div>
     </div>
   );

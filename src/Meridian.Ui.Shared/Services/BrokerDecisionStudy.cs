@@ -1,6 +1,6 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Integrity;
 using Meridian.Execution.Sdk;
 using Meridian.Strategies.DecisionAnalysis;
 
@@ -88,9 +88,19 @@ internal static class BrokerDecisionStudy
         if (Math.Abs(balance.Cash + net - balance.Equity) > 0.01m)
             throw new InvalidDataException("Cash plus holdings does not reconcile to broker equity.");
 
-        var version = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { account, provider, externalAccount, stamps, balance, holdings, input, retainedOrders,
-                snapshot.AccountSnapshot })));
+        var version = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(
+            new
+            {
+                account,
+                provider,
+                externalAccount,
+                stamps,
+                balance,
+                holdings,
+                input,
+                retainedOrders,
+                snapshot.AccountSnapshot
+            }));
         var scope = new StudyScope(account.ToString("D"), balance.Currency, version,
             now, stamps.Max(), stamps.Min() + maximumAge);
         ShortCase? carry = null;
@@ -173,7 +183,8 @@ internal static class BrokerDecisionStudy
         foreach (var (symbol, rows) in bySymbol)
         {
             var quantity = rows.Where(o => o.RunId == terms.RunId).Sum(Signed);
-            if (quantity == 0) continue;
+            if (quantity == 0)
+                continue;
             if (rows.Sum(Signed) == 0)
                 throw new InvalidDataException("An offset position lacks a current market mark.");
             removed.Add(symbol, quantity);

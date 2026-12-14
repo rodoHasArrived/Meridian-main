@@ -30,8 +30,158 @@ using Meridian.Wpf.Workstation.Models;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
-public sealed class FundLedgerViewModelTests
+public sealed partial class FundLedgerViewModelTests
 {
+    /// <summary>
+    /// A counterpart-journal deep link opens the Journal tab with the requested entry selected, and says plainly
+    /// when this fund's loaded ledger view does not hold that journal.
+    /// </summary>
+    [Fact]
+    public void LoadAsync_WithJournalDeepLink_SelectsTheRequestedEntryOrExplainsItIsAbsent()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var storagePath = Path.Combine(
+                Path.GetTempPath(),
+                "meridian-fund-ledger-tests",
+                $"{Guid.NewGuid():N}.json");
+
+            try
+            {
+                var navigation = NavigationService.Instance;
+                navigation.ResetForTests();
+                navigation.Initialize(new Frame());
+
+                var fundContext = new FundContextService(storagePath);
+                await fundContext.UpsertProfileAsync(new FundProfileDetail(
+                    FundProfileId: "alpha-fund",
+                    DisplayName: "Alpha Fund",
+                    LegalEntityName: "Alpha Fund LP",
+                    BaseCurrency: "USD",
+                    DefaultWorkspaceId: "governance",
+                    DefaultLandingPageTag: "FundLedger",
+                    DefaultLedgerScope: FundLedgerScope.Consolidated,
+                    EntityIds: ["entity-alpha"],
+                    SleeveIds: ["sleeve-credit"],
+                    VehicleIds: ["vehicle-master"],
+                    IsDefault: true));
+                await fundContext.SelectFundProfileAsync("alpha-fund");
+
+                var lookup = new StubSecurityReferenceLookup();
+                lookup.Register("AAPL", new WorkstationSecurityReference(
+                    SecurityId: Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                    DisplayName: "Apple Inc.",
+                    AssetClass: "Equity",
+                    Currency: "USD",
+                    Status: SecurityStatusDto.Active,
+                    PrimaryIdentifier: "AAPL"));
+
+                var store = new StrategyRunStore();
+                await store.RecordRunAsync(BuildFundScopedRun("run-fund-ops"));
+
+                var portfolioReadService = new PortfolioReadService(lookup);
+                var ledgerReadService = new LedgerReadService(lookup);
+                var runReadService = new StrategyRunReadService(store, portfolioReadService, ledgerReadService);
+                var workspaceService = new StrategyRunWorkspaceService(store, runReadService, fundContext);
+                var fakeApiClient = new FakeWorkstationReconciliationApiClient(
+                [
+                    BuildBreakQueueItem("run-fund-ops")
+                ],
+                [
+                    BuildStrategyDetail("run-fund-ops")
+                ]);
+
+                var fundAccountService = new InMemoryFundAccountService();
+                var fundId = ToFundId("alpha-fund");
+                var entityId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+                var sleeveId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+                var vehicleId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+                var accountId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+
+                await fundAccountService.CreateAccountAsync(new CreateAccountRequest(
+                    AccountId: accountId,
+                    AccountType: AccountTypeDto.Custody,
+                    AccountCode: "CUST-001",
+                    DisplayName: "Primary Custody",
+                    BaseCurrency: "USD",
+                    EffectiveFrom: DateTimeOffset.UtcNow.AddDays(-10),
+                    CreatedBy: "test",
+                    EntityId: entityId,
+                    FundId: fundId,
+                    SleeveId: sleeveId,
+                    VehicleId: vehicleId,
+                    Institution: "Northern Trust"));
+                await fundAccountService.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
+                    AccountId: accountId,
+                    AsOfDate: new DateOnly(2026, 3, 21),
+                    Currency: "USD",
+                    CashBalance: 750m,
+                    Source: "test",
+                    RecordedBy: "test",
+                    SecuritiesMarketValue: 250m));
+
+                var fundAccountReadService = new FundAccountReadService(fundAccountService);
+                var cashFinancingReadService = new CashFinancingReadService(workspaceService, fundAccountReadService);
+                var reconciliationRepository = new InMemoryReconciliationRunRepository();
+                var strategyReconciliationService = new ReconciliationRunService(
+                    runReadService: runReadService,
+                    projectionService: new ReconciliationProjectionService(),
+                    repository: reconciliationRepository);
+                var reconciliationReadService = new ReconciliationReadService(
+                    workspaceService,
+                    fakeApiClient);
+                var workbenchService = new FundReconciliationWorkbenchService(
+                    reconciliationReadService,
+                    fundAccountService,
+                    workspaceService,
+                    fakeApiClient);
+                var fundLedgerReadService = new FundLedgerReadService(workspaceService, fundContext, fundAccountReadService);
+                var fundOperationsWorkspaceReadService = CreateFundOperationsWorkspaceReadService(
+                    fundAccountService,
+                    store,
+                    portfolioReadService,
+                    strategyReconciliationService);
+
+                using var viewModel = new FundLedgerViewModel(
+                    fundLedgerReadService,
+                    fundContext,
+                    navigation,
+                    fundAccountReadService,
+                    cashFinancingReadService,
+                    workbenchService,
+                    fundOperationsWorkspaceReadService,
+                    workspaceService);
+
+                await viewModel.LoadAsync();
+                viewModel.Journal.Should().NotBeEmpty();
+                var requested = viewModel.Journal[^1].JournalEntryId;
+
+                await viewModel.LoadAsync(new FundOperationsNavigationContext(
+                    Tab: FundOperationsTab.Journal,
+                    FundProfileId: "alpha-fund",
+                    JournalEntryId: requested));
+
+                viewModel.SelectedTabIndex.Should().Be((int)FundOperationsTab.Journal);
+                viewModel.SelectedJournalEntry!.JournalEntryId.Should().Be(requested);
+                viewModel.StatusText.Should().Contain("is selected on the Journal tab");
+
+                var absent = Guid.Parse("99999999-8888-7777-6666-555555555555");
+                await viewModel.LoadAsync(new FundOperationsNavigationContext(
+                    Tab: FundOperationsTab.Journal,
+                    FundProfileId: "alpha-fund",
+                    JournalEntryId: absent));
+                viewModel.StatusText.Should().Contain($"Journal {absent:D} is not in this fund's loaded ledger view");
+            }
+            finally
+            {
+                if (File.Exists(storagePath))
+                {
+                    File.Delete(storagePath);
+                }
+            }
+        });
+    }
+
     [Fact]
     [Trait("Category", "W4Acceptance")]
     public void LoadAsync_PopulatesStructureLabels_SecurityCoverage_AndStrategyLevelReconciliation()
@@ -222,6 +372,11 @@ public sealed class FundLedgerViewModelTests
                 viewModel.CanResolveSelectedBreak.Should().BeFalse();
                 viewModel.ReconciliationNoteText = "Investigating ledger drift";
                 viewModel.ReconciliationSection.NoteText.Should().Be("Investigating ledger drift");
+                viewModel.CanDismissSelectedBreak.Should().BeTrue();
+                viewModel.CanResolveSelectedBreak.Should().BeFalse("resolve also needs a governed root cause and resolution code");
+                viewModel.SelectedReconciliationRootCauseCode = "LedgerClassification";
+                viewModel.SelectedReconciliationResolutionCode = "EvidenceAccepted";
+                viewModel.ReconciliationEvidenceText = "evidence:broker-statement-2026-06";
                 viewModel.CanResolveSelectedBreak.Should().BeTrue();
                 viewModel.OverviewStatusText.Should().Contain("unresolved security mapping");
             }
@@ -334,6 +489,22 @@ public sealed class FundLedgerViewModelTests
                     viewModel.SelectedBreakQueueItem?.Status == ReconciliationBreakQueueStatus.InReview &&
                     viewModel.ReconciliationDetailLifecycleText.Contains("active review", StringComparison.OrdinalIgnoreCase));
 
+                // reconciliation-001: resolve records a governed root cause and resolution code, and the
+                // evidence that code requires, against the case version the operator reviewed.
+                viewModel.ReconciliationRootCauseOptions.Select(option => option.Code)
+                    .Should().NotContain(["DismissedFalsePositive"], "dismissal has its own action");
+                viewModel.ReconciliationResolutionCodeOptions.Select(option => option.Code)
+                    .Should().NotContain(["DismissedFalsePositive", "LegacyResolved"]);
+                viewModel.CanResolveSelectedBreak.Should().BeFalse("no root cause or resolution code is chosen yet");
+                viewModel.CanDismissSelectedBreak.Should().BeTrue("dismiss needs only an operator and a note");
+                viewModel.SelectedReconciliationRootCauseCode = "CustodianPositionLag";
+                viewModel.SelectedReconciliationResolutionCode = "LedgerAdjusted";
+                viewModel.CanResolveSelectedBreak.Should().BeFalse("LedgerAdjusted needs a journal or ledger-event reference");
+                viewModel.ReconciliationResolutionRequirementText.Should().Contain("journal:");
+                viewModel.ReconciliationEvidenceText = "journal:JE-1042";
+                viewModel.CanResolveSelectedBreak.Should().BeTrue();
+                var reviewedVersion = viewModel.SelectedBreakQueueItem!.Version;
+
                 await viewModel.ResolveSelectedBreakAsync();
                 await WaitForConditionAsync(() =>
                     viewModel.SelectedBreakQueueItem?.Status == ReconciliationBreakQueueStatus.Resolved &&
@@ -344,12 +515,17 @@ public sealed class FundLedgerViewModelTests
                 viewModel.ReconciliationBreakQueueItems.Should().ContainSingle(item =>
                     item.BreakId == "run-fund-ops:price-gap" &&
                     item.Status == ReconciliationBreakQueueStatus.Resolved &&
-                    item.ResolutionNote == "Reviewed custodian statement and matched ledger adjustment.");
+                    item.ResolutionNote == "Reviewed custodian statement and matched ledger adjustment. Evidence: journal:JE-1042");
+                var resolveRequest = fakeApiClient.ResolveRequests.Should().ContainSingle().Subject;
+                resolveRequest.ExpectedVersion.Should().Be(reviewedVersion);
+                resolveRequest.RootCauseCode.Should().Be("CustodianPositionLag");
+                resolveRequest.ResolutionCode.Should().Be("LedgerAdjusted");
+                resolveRequest.OperatorRationale.Should().Be("Reviewed custodian statement and matched ledger adjustment.");
                 viewModel.ReconciliationDetailSignoffText.Should().Contain("Decision captured");
                 viewModel.ReconciliationDetailSignoffText.Should().Contain("close approval blocked");
                 viewModel.ReconciliationAuditRows.Should().Contain(row =>
                     row.Title == "Break closed" &&
-                    row.Description == "Reviewed custodian statement and matched ledger adjustment.");
+                    row.Description == "Reviewed custodian statement and matched ledger adjustment. Evidence: journal:JE-1042");
                 viewModel.ReconciliationActionFeedbackText.Should().StartWith("Break resolved and audit note captured.");
                 viewModel.ReconciliationActionFeedbackText.Should().Contain("completed with warnings");
                 viewModel.ReconciliationActionFeedbackText.Should().Contain("supporting-evidence-stale");
@@ -358,6 +534,146 @@ public sealed class FundLedgerViewModelTests
                 viewModel.ReconciliationActionFeedbackText.Should().Contain("Refresh supporting evidence");
                 viewModel.ReconciliationActionFeedbackText.Should().Contain(
                     "Attach a current source statement before close sign-off.");
+            }
+            finally
+            {
+                if (File.Exists(storagePath))
+                {
+                    File.Delete(storagePath);
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void Casework_actions_gate_on_server_requirements_and_walk_waive_signoff_reopen_assign()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var storagePath = Path.Combine(
+                Path.GetTempPath(),
+                "meridian-fund-ledger-tests",
+                $"{Guid.NewGuid():N}.json");
+
+            try
+            {
+                var navigation = NavigationService.Instance;
+                navigation.ResetForTests();
+                navigation.Initialize(new Frame());
+
+                var fundContext = new FundContextService(storagePath);
+                await fundContext.UpsertProfileAsync(new FundProfileDetail(
+                    FundProfileId: "alpha-fund",
+                    DisplayName: "Alpha Fund",
+                    LegalEntityName: "Alpha Fund LP",
+                    BaseCurrency: "USD",
+                    DefaultWorkspaceId: "governance",
+                    DefaultLandingPageTag: "FundLedger",
+                    DefaultLedgerScope: FundLedgerScope.Consolidated,
+                    EntityIds: ["entity-alpha"],
+                    SleeveIds: ["sleeve-credit"],
+                    VehicleIds: ["vehicle-master"],
+                    IsDefault: true));
+                await fundContext.SelectFundProfileAsync("alpha-fund");
+
+                var store = new StrategyRunStore();
+                await store.RecordRunAsync(BuildFundScopedRun("run-fund-ops"));
+
+                var portfolioReadService = new PortfolioReadService();
+                var ledgerReadService = new LedgerReadService();
+                var runReadService = new StrategyRunReadService(store, portfolioReadService, ledgerReadService);
+                var workspaceService = new StrategyRunWorkspaceService(store, runReadService, fundContext);
+                var fakeApiClient = new FakeWorkstationReconciliationApiClient(
+                    [BuildBreakQueueItem("run-fund-ops")],
+                    [BuildStrategyDetail("run-fund-ops")]);
+                var fundAccountService = new InMemoryFundAccountService();
+                var fundAccountReadService = new FundAccountReadService(fundAccountService);
+                var cashFinancingReadService = new CashFinancingReadService(workspaceService, fundAccountReadService);
+                var strategyReconciliationService = new ReconciliationRunService(
+                    runReadService: runReadService,
+                    projectionService: new ReconciliationProjectionService(),
+                    repository: new InMemoryReconciliationRunRepository());
+                var workbenchService = new FundReconciliationWorkbenchService(
+                    new ReconciliationReadService(workspaceService, fakeApiClient),
+                    fundAccountService,
+                    workspaceService,
+                    fakeApiClient);
+
+                using var viewModel = new FundLedgerViewModel(
+                    new FundLedgerReadService(workspaceService, fundContext, fundAccountReadService),
+                    fundContext,
+                    navigation,
+                    fundAccountReadService,
+                    cashFinancingReadService,
+                    workbenchService,
+                    CreateFundOperationsWorkspaceReadService(fundAccountService, store, portfolioReadService, strategyReconciliationService),
+                    workspaceService);
+
+                await viewModel.LoadAsync();
+                await WaitForConditionAsync(() => viewModel.SupportsSelectedBreakActions);
+                var breakId = viewModel.SelectedBreakQueueItem!.BreakId;
+                viewModel.ReconciliationOperatorText = "ops-1";
+
+                // Waive: reason, evidence, approval reference, and an approver who is not the operator.
+                viewModel.CanWaiveSelectedBreak.Should().BeFalse();
+                viewModel.CaseworkRequirementText.Should().Contain("approver other than you");
+                viewModel.CaseworkReasonText = "Below materiality threshold.";
+                viewModel.CaseworkEvidenceText = "evidence:memo-7";
+                viewModel.CaseworkApprovalReferenceText = "APPROVAL-9";
+                viewModel.CaseworkApprovalActorText = "OPS-1";
+                viewModel.CanWaiveSelectedBreak.Should().BeFalse("the operator cannot approve their own waiver");
+                viewModel.CaseworkApprovalActorText = "controller-2";
+                viewModel.CanWaiveSelectedBreak.Should().BeTrue();
+                viewModel.CanSupersedeSelectedBreak.Should().BeFalse("supersede also needs a successor break id");
+                viewModel.CanSignOffSelectedBreak.Should().BeFalse("only resolved cases can be signed off");
+
+                await viewModel.WaiveSelectedBreakAsync();
+                await WaitForConditionAsync(() =>
+                    viewModel.SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.Resolved);
+                fakeApiClient.CaseworkRequests.Should().ContainSingle()
+                    .Which.Command.ApprovalActor.Should().Be("controller-2");
+                viewModel.ReconciliationActionFeedbackText.Should().StartWith("Case waived");
+
+                // Sign-off by the resolver needs privileged override with a reason.
+                viewModel.CanSignOffSelectedBreak.Should().BeFalse("ops-1 resolved the case");
+                viewModel.CaseworkPrivileged = true;
+                viewModel.CanSignOffSelectedBreak.Should().BeTrue();
+                await viewModel.SignOffSelectedBreakAsync();
+                await WaitForConditionAsync(() =>
+                    viewModel.SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.SignedOff);
+
+                // Reopen is privileged and needs a reason.
+                viewModel.CaseworkPrivileged = false;
+                viewModel.CanReopenSelectedBreak.Should().BeFalse();
+                viewModel.CaseworkPrivileged = true;
+                viewModel.CanReopenSelectedBreak.Should().BeTrue();
+                await viewModel.ReopenSelectedBreakAsync();
+                await WaitForConditionAsync(() =>
+                    viewModel.SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.Reopened);
+
+                viewModel.CanAssignSelectedBreak.Should().BeFalse("no assignee is entered");
+                viewModel.CaseworkAssigneeText = "ops-2";
+                await viewModel.AssignSelectedBreakAsync();
+                await WaitForConditionAsync(() => fakeApiClient.CaseworkRequests.Count == 4);
+                fakeApiClient.CaseworkRequests.Select(request => request.Command.Action).Should().Equal(
+                    ReconciliationCaseworkAction.Waive,
+                    ReconciliationCaseworkAction.SignOff,
+                    ReconciliationCaseworkAction.Reopen,
+                    ReconciliationCaseworkAction.Assign);
+                fakeApiClient.CaseworkRequests.Select(request => request.Command.ExpectedVersion)
+                    .Should().BeInAscendingOrder().And.OnlyHaveUniqueItems("each action sends the version it reviewed");
+
+                fakeApiClient.AuditHistory[breakId] =
+                [
+                    new Meridian.Strategies.Services.ReconciliationBreakQueueAuditEvent("e1", breakId, "Waived",
+                        ReconciliationBreakQueueStatus.Open, ReconciliationBreakQueueStatus.Resolved,
+                        ReconciliationCaseLifecycleState.Open, ReconciliationCaseLifecycleState.Resolved,
+                        DateTimeOffset.UtcNow, null, null, "ops-1", "Below materiality threshold.", Actor: "ops-1")
+                ];
+                await viewModel.LoadSelectedBreakAuditAsync();
+                viewModel.ReconciliationCaseAuditRows.Should().ContainSingle()
+                    .Which.LifecycleText.Should().Be("Open -> Resolved");
+                viewModel.ReconciliationCaseAuditStatusText.Should().Contain("1 retained audit event");
             }
             finally
             {
@@ -608,6 +924,9 @@ public sealed class FundLedgerViewModelTests
                 await WaitForConditionAsync(() => viewModel.ReconciliationEntryRows.Count > 0 && viewModel.ReconciliationSourceDataRows.Count > 0);
 
                 viewModel.CanMatchSelectedReconciliationItems.Should().BeFalse();
+                viewModel.SelectedReconciliationRootCauseCode = "LedgerClassification";
+                viewModel.SelectedReconciliationResolutionCode = "EvidenceAccepted";
+                viewModel.ReconciliationEvidenceText = "evidence:tsla-custodian-statement";
                 viewModel.ReconciliationEntryRows.Should().ContainSingle(row => row.CheckLabel == "TSLA market value");
                 viewModel.ReconciliationSourceDataRows.Should().ContainSingle(row => row.CheckLabel == "TSLA market value");
 
@@ -1966,7 +2285,7 @@ public sealed class FundLedgerViewModelTests
                 var consolidatedView = viewModel.LedgerDimensions.Single(view => view.Key == "consolidated");
                 viewModel.SelectedLedgerDimension = consolidatedView;
 
-                viewModel.SelectedLedgerDimensionDisplayText.Should().Be("Consolidated Fund View");
+                viewModel.SelectedLedgerDimensionDisplayText.Should().Be("Gross Fund View");
                 viewModel.VisibleTrialBalance.Should().HaveCount(viewModel.TrialBalance.Count);
                 viewModel.VisibleJournal.Should().HaveCount(viewModel.Journal.Count);
 
@@ -2329,6 +2648,7 @@ public sealed class FundLedgerViewModelTests
             FundReconciliationBreakQueueRow breakRow,
             string operatorName,
             string note,
+            FundReconciliationResolutionDecision decision,
             CancellationToken ct = default)
             => throw new NotSupportedException();
 
@@ -2336,6 +2656,16 @@ public sealed class FundLedgerViewModelTests
             FundReconciliationBreakQueueRow breakRow,
             string operatorName,
             string note,
+            CancellationToken ct = default)
+            => throw new NotSupportedException();
+        public Task<WorkstationReconciliationActionResult> ApplyCaseworkAsync(
+            FundReconciliationBreakQueueRow breakRow,
+            FundReconciliationCaseworkRequest request,
+            CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<FundReconciliationAuditRow>> GetAuditHistoryAsync(
+            FundReconciliationBreakQueueRow breakRow,
             CancellationToken ct = default)
             => throw new NotSupportedException();
     }
@@ -2657,13 +2987,13 @@ public sealed class FundLedgerViewModelTests
         ]);
         PostBalancedEntry(ledger, new DateTimeOffset(2026, 3, 21, 16, 10, 0, 0, TimeSpan.Zero), "Buy AAPL",
         [
-            (LedgerAccounts.Securities("AAPL", financialAccountId), 400m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"), financialAccountId), 400m, 0m),
             (financialAccountId is null ? LedgerAccounts.Cash : LedgerAccounts.CashAccount(financialAccountId), 0m, 400m)
         ]);
         PostBalancedEntry(ledger, new DateTimeOffset(2026, 3, 21, 16, 20, 0, 0, TimeSpan.Zero), "Open TSLA short",
         [
             (financialAccountId is null ? LedgerAccounts.Cash : LedgerAccounts.CashAccount(financialAccountId), 150m, 0m),
-            (LedgerAccounts.ShortSecuritiesPayable("TSLA", financialAccountId), 0m, 150m)
+            (LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("TSLA"), financialAccountId), 0m, 150m)
         ]);
         return ledger;
     }

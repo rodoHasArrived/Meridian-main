@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -98,7 +98,7 @@ describe("LotsTrackerPanel", () => {
     const price = screen.getByLabelText("Price");
     const note = screen.getByLabelText("Note");
 
-    expect(screen.getByRole("group", { name: "Add purchase lot for AAPL" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Add lot for AAPL" })).toBeInTheDocument();
     expect(quantity).toHaveAttribute(
       "aria-describedby",
       "security-lots-aapl-draft-quantity-help security-lots-aapl-draft-quantity-error"
@@ -120,6 +120,52 @@ describe("LotsTrackerPanel", () => {
       "aria-describedby",
       "security-lots-aapl-draft-status"
     );
+  });
+
+  it("identifies browser-only lots and the manual valuation price", () => {
+    window.localStorage.setItem("meridian.security.overrides.AAPL", JSON.stringify({ marketPrice: "192" }));
+    render(<LotsTrackerPanel securityId="AAPL" currency="USD" />);
+
+    expect(screen.getByRole("heading", { name: "Local lot tracker" })).toBeInTheDocument();
+    expect(screen.getByTestId("lots-local-only-badge")).toHaveTextContent("Browser only · not in ledger");
+    expect(screen.getByText(/stored in this browser per security, without account or book scope/)).toBeInTheDocument();
+    expect(screen.getByText(/Manual valuation price: 192.00 USD per unit/)).toBeInTheDocument();
+    expect(screen.getByText("Estimated unrealised P/L")).toBeInTheDocument();
+  });
+
+  it("compares offsetting open lots, inspects the short entry and restores the saved worksheet", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(lotsKey, JSON.stringify([{ ...lots[0], quantity: 10, price: 100, fees: 2 }]));
+    window.localStorage.setItem("meridian.security.overrides.AAPL", JSON.stringify({ marketPrice: "110" }));
+    const view = render(<LotsTrackerPanel securityId="AAPL" currency="USD" />);
+    await user.type(screen.getByLabelText("Quantity"), "-10");
+    await user.type(screen.getByLabelText("Price"), "120");
+    await user.type(screen.getByLabelText("Fees"), "3");
+    await user.click(screen.getByRole("button", { name: "Add lot" }));
+
+    const long = within(screen.getByRole("region", { name: "Long lots" }));
+    const short = within(screen.getByRole("region", { name: "Short lots" }));
+    expect(long.getByText("1,002.00 USD")).toBeVisible();
+    expect(long.getByText("100.20 USD")).toBeVisible();
+    expect(long.getByText("98.00 USD")).toBeVisible();
+    expect(short.getByText("1,197.00 USD")).toBeVisible();
+    expect(short.getByText("119.70 USD")).toBeVisible();
+    expect(short.getByText("97.00 USD")).toBeVisible();
+    expect(screen.getByText("Net worksheet units")).toHaveTextContent("0");
+
+    const filter = screen.getByRole("combobox", { name: "Show lots" });
+    await user.selectOptions(filter, "short");
+    expect(screen.queryByRole("row", { name: /Inspect AAPL lot from 2026-04-01/ })).toBeNull();
+    expect(screen.getByText("Net proceeds")).toBeVisible();
+    await user.selectOptions(filter, "all");
+    expect(screen.getByRole("row", { name: "Inspect AAPL lot from 2026-04-01" })).toBeVisible();
+
+    view.rerender(<LotsTrackerPanel securityId="OTHER" currency="EUR" />);
+    expect(screen.queryByRole("region", { name: "Short lots" })).toBeNull();
+    expect(window.localStorage.getItem("meridian.security.lots.OTHER")).toBeNull();
+    view.rerender(<LotsTrackerPanel securityId="AAPL" currency="USD" />);
+    expect(within(screen.getByRole("region", { name: "Short lots" })).getByText("97.00 USD")).toBeVisible();
+    expect(JSON.parse(window.localStorage.getItem(lotsKey) ?? "[]")).toHaveLength(2);
   });
 
   it("requires confirmation before removing a cost-basis lot", async () => {
@@ -209,5 +255,62 @@ describe("SecurityDetailsPanel", () => {
       "security-detail-sec-1-issuer-editor-help"
     );
     expect(screen.getByRole("button", { name: "Save Issuer" })).toBeEnabled();
+  });
+
+  it("compares the source, override and effective value and restores the source when cleared", async () => {
+    const overridesService: OperatorOverridesService = {
+      get: vi.fn<OperatorOverridesService["get"]>().mockResolvedValue({
+        ...operatorOverrides,
+        values: { ticker: "APPLE" }
+      }),
+      patch: vi.fn<OperatorOverridesService["patch"]>().mockResolvedValue({ ...operatorOverrides, values: {} })
+    };
+    const user = userEvent.setup();
+    render(
+      <SecurityDetailsPanel entry={securityEntry} identity={securityIdentity} tradingParameters={null} overridesService={overridesService} />
+    );
+    await screen.findByText("Synced");
+    const inspect = screen.getByRole("button", { name: "Inspect source and override for Ticker" });
+    inspect.focus();
+    await user.keyboard("{Enter}");
+
+    const inspection = screen.getByRole("region", { name: "Ticker value inspection" });
+    expect(inspect).toHaveAttribute("aria-expanded", "true");
+    expect(inspect).toHaveAttribute("aria-controls", inspection.id);
+    expect(within(inspection).getByText("Loaded source value").nextElementSibling).toHaveTextContent("AAPL");
+    expect(within(inspection).getByText("Operator override").nextElementSibling).toHaveTextContent("APPLE");
+    expect(within(inspection).getByText("Effective value in this panel").nextElementSibling).toHaveTextContent("APPLE");
+    expect(within(inspection).getByText(/Latest override-set edit/)).toHaveTextContent("ops @ 2026-05-19T09:00:00Z");
+    expect(within(inspection).getByText(/Governed Passport terms use the separate draft and approval workflow/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear override for Ticker" }));
+    await waitFor(() => expect(overridesService.patch).toHaveBeenCalledWith("sec-1", { removeKeys: ["ticker"] }));
+    expect(within(inspection).getByText("Operator override").nextElementSibling).toHaveTextContent("No override");
+    expect(within(inspection).getByText("Effective value in this panel").nextElementSibling).toHaveTextContent("AAPL");
+    await user.click(inspect);
+    expect(screen.queryByRole("region", { name: "Ticker value inspection" })).not.toBeInTheDocument();
+  });
+
+  it("clears inspection and prior edit attribution when switching to an offline security", async () => {
+    const overridesService: OperatorOverridesService = {
+      get: vi.fn<OperatorOverridesService["get"]>()
+        .mockResolvedValueOnce(operatorOverrides)
+        .mockRejectedValueOnce(new Error("Unavailable")),
+      patch: vi.fn<OperatorOverridesService["patch"]>()
+    };
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <SecurityDetailsPanel entry={securityEntry} identity={securityIdentity} tradingParameters={null} overridesService={overridesService} />
+    );
+    await screen.findByText("Synced");
+    await user.click(screen.getByRole("button", { name: "Inspect source and override for Issuer" }));
+    expect(screen.getByRole("region", { name: "Issuer value inspection" })).toBeInTheDocument();
+
+    rerender(
+      <SecurityDetailsPanel entry={{ ...securityEntry, securityId: "sec-2" }} identity={null} tradingParameters={null} overridesService={overridesService} />
+    );
+    await screen.findByText("Offline (local only)");
+    expect(screen.queryByRole("region", { name: "Issuer value inspection" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/last edit by ops/)).not.toBeInTheDocument();
   });
 });

@@ -10,7 +10,7 @@ namespace Meridian.Application.SecurityMaster;
 /// <summary>
 /// Published-revision side effect (<c>Order = 5</c>, runs before the projection rebuild): merges an
 /// approved <c>assetSpecificTerms.*</c> field edit into the CANONICAL security terms by emitting a
-/// complete economic-definition amendment through <see cref="ISecurityMasterAmender"/> — the current
+/// complete economic-definition amendment through <see cref="IGovernedPublicationAmender"/> — the current
 /// definition plus the one typed field change — so replay stays correct and the approved correction
 /// reaches cash-flow projection, amortization, pricing, and NAV instead of living only in the
 /// override overlay. Paths outside the asset-terms namespace stay overlay annotations by design
@@ -33,23 +33,24 @@ namespace Meridian.Application.SecurityMaster;
 ///
 /// <para>No-op in composition roots without a Security Master backend (no projection store).</para>
 /// </summary>
-public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevisionPublishedHandler
+public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevisionPublishedHandler, ISecurityMasterCanonicalMergeOutcomeReporter
 {
-    private const string OperatorSourceSystem = "operator-workbench";
+    private const string OperatorSourceSystem = SecurityMasterWriteAuthority.WorkbenchSourceSystem;
     private const string ProfileFieldsKey = "profileFields";
 
     private readonly ISecurityMasterRevisionStore _revisions;
     private readonly ILogger<ApprovedFieldEditCanonicalMergeHandler> _logger;
     private readonly ISecurityMasterStore? _projectionStore;
-    private readonly ISecurityMasterAmender? _amender;
+    private readonly IGovernedPublicationAmender? _amender;
     private readonly ISecurityMasterConflictService? _conflictService;
     private readonly Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? _assetProfileCatalog;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SecurityMasterCanonicalMergeOutcomeDto> _outcomes = new();
 
     public ApprovedFieldEditCanonicalMergeHandler(
         ISecurityMasterRevisionStore revisions,
         ILogger<ApprovedFieldEditCanonicalMergeHandler> logger,
         ISecurityMasterStore? projectionStore = null,
-        ISecurityMasterAmender? amender = null,
+        IGovernedPublicationAmender? amender = null,
         ISecurityMasterConflictService? conflictService = null,
         Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null)
     {
@@ -67,13 +68,30 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
     /// </summary>
     public int Order => 5;
 
+    /// <inheritdoc />
+    public SecurityMasterCanonicalMergeOutcomeDto? TakeOutcome(Guid revisionId)
+        => _outcomes.TryRemove(revisionId, out var outcome) ? outcome : null;
+
     public async Task HandleAsync(SecurityMasterRevisionPublishedEvent evt, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(evt);
+        _outcomes.TryRemove(evt.RevisionId, out _);
 
         if (_projectionStore is null || _amender is null)
         {
             // No Security Master backend is configured, so there are no canonical terms to merge into.
+            return;
+        }
+
+        if (evt.ChangedFields.Any(SecurityMasterHistoricalIdentifierWindow.IsWindowPath))
+        {
+            // ApprovedHistoricalIdentifierWindowHandler applies and reports window proposals.
+            return;
+        }
+
+        if (evt.ChangedFields.Any(SecurityMasterIdentifierChange.IsChangePath))
+        {
+            // ApprovedIdentifierChangeHandler applies and reports identifier-change proposals.
             return;
         }
 
@@ -83,6 +101,8 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
         {
             // Annotation-surface paths stay overlay-only by design; lifecycle revisions without
             // field metadata have nothing to merge.
+            Record(evt, SecurityMasterCanonicalMergeOutcomeKind.NotApplicable,
+                "The revision changes no asset-specific term, so it stays an overlay annotation.");
             return;
         }
 
@@ -101,12 +121,16 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
             _logger.LogWarning(
                 "Revision {RevisionId} for {SecurityId} predates field-value persistence; its approved edit to {FieldPath} stays overlay-only.",
                 evt.RevisionId, evt.SecurityId, fieldPath);
+            Record(evt, SecurityMasterCanonicalMergeOutcomeKind.OverlayOnly,
+                "The revision predates field-value persistence, so its approved value stays overlay-only.");
             return;
         }
 
         if (revision.FieldValue is null)
         {
             // A CLEAR withdraws the overlay value and reveals the canonical one — nothing to merge.
+            Record(evt, SecurityMasterCanonicalMergeOutcomeKind.NotApplicable,
+                "The revision clears an overlay value, which reveals the canonical value; nothing is merged.");
             return;
         }
 
@@ -135,27 +159,16 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
             _logger.LogInformation(
                 "Approved edit to {FieldPath} on {SecurityId} nests deeper than the merge path models; it stays overlay-only.",
                 fieldPath, evt.SecurityId);
+            Record(evt, SecurityMasterCanonicalMergeOutcomeKind.OverlayOnly,
+                $"'{fieldPath}' nests deeper than the canonical merge models, so the approved value stays overlay-only.");
             return;
         }
 
         var original = JsonNode.Parse(projection.AssetSpecificTerms.GetRawText())?.AsObject()
             ?? throw new InvalidOperationException(
                 $"Security '{evt.SecurityId:D}' asset-specific terms could not be parsed for the merge.");
-        var merged = JsonNode.Parse(projection.AssetSpecificTerms.GetRawText())!.AsObject();
-
-        if (isProfileFieldsRoot && nestedPath.Length > 0)
-        {
-            ApplyProfileField(merged, projection, nestedPath, revision.FieldValue);
-        }
-        else if (isProfileFieldsRoot)
-        {
-            RemoveKeyVariants(merged, ProfileFieldsKey);
-            merged[ProfileFieldsKey] = JsonNode.Parse(revision.FieldValue);
-        }
-        else
-        {
-            ApplyDeclaredTerm(merged, projection.AssetClass, key, revision.FieldValue);
-        }
+        var proposed = new SecurityMasterProposedTermsBuilder(_assetProfileCatalog).Build(projection, revision);
+        var merged = JsonNode.Parse(proposed.GetRawText())!.AsObject();
 
         if (JsonNode.DeepEquals(original, merged))
         {
@@ -163,8 +176,16 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
             _logger.LogInformation(
                 "Approved edit to {FieldPath} on {SecurityId} already matches the canonical terms; no amendment needed.",
                 fieldPath, evt.SecurityId);
+            Record(evt, SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical,
+                "The canonical terms already hold the approved value.", projection.Version);
             return;
         }
+
+        // A proposal drafted against an older canonical value must not overwrite a newer one. The
+        // revision recorded the stored keys this merge overwrites; if they changed since the draft,
+        // refuse instead of merging. Changes to other fields leave the snapshot equal and still merge
+        // onto the fresh projection below. Revisions without a recorded base publish as before.
+        EnsureProposalIsNotStale(evt, revision, projection, fieldPath);
 
         var mergeStartedAt = DateTimeOffset.UtcNow;
         var amendRequest = new AmendSecurityTermsRequest(
@@ -182,126 +203,87 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
                 ? $"Approved workbench revision {revision.RevisionId:D} merged into canonical terms."
                 : revision.FieldJustification);
 
-        var detail = await _amender.AmendTermsAsync(amendRequest, ct).ConfigureAwait(false);
+        var detail = await _amender.AmendApprovedRevisionAsync(amendRequest, ct).ConfigureAwait(false);
 
         _logger.LogInformation(
             "Merged approved field edit {FieldPath} (revision {RevisionId}) into canonical terms for {SecurityId}; canonical version advanced to {Version}.",
             fieldPath, evt.RevisionId, evt.SecurityId, detail.Version);
+        Record(evt, SecurityMasterCanonicalMergeOutcomeKind.Merged,
+            $"The approved value was merged into the canonical terms at version {detail.Version}.", detail.Version);
 
-        await TryResolveWorkbenchChallengerConflictsAsync(evt, fieldPath, mergeStartedAt).ConfigureAwait(false);
+        await PostgresSecurityMasterMutation.AfterCommitAsync(evt.SecurityId,
+            () => TryResolveWorkbenchChallengerConflictsAsync(evt, fieldPath, mergeStartedAt)).ConfigureAwait(false);
+        await PostgresSecurityMasterMutation.AfterCommitAsync(evt.SecurityId,
+            () => TryResolveAdoptedCandidateConflictAsync(evt, revision)).ConfigureAwait(false);
+    }
+
+    private void Record(
+        SecurityMasterRevisionPublishedEvent evt,
+        SecurityMasterCanonicalMergeOutcomeKind outcome,
+        string detail,
+        long? canonicalVersion = null)
+        => _outcomes[evt.RevisionId] = new SecurityMasterCanonicalMergeOutcomeDto(outcome, detail, canonicalVersion);
+
+    private void EnsureProposalIsNotStale(
+        SecurityMasterRevisionPublishedEvent evt,
+        SecurityMasterRevisionRecord revision,
+        SecurityProjectionRecord projection,
+        string fieldPath)
+    {
+        if (!revision.FieldBaseRecorded)
+        {
+            _logger.LogInformation(
+                "Revision {RevisionId} for {SecurityId} recorded no canonical base, so its approved edit to {FieldPath} merges without a stale-proposal check.",
+                evt.RevisionId, evt.SecurityId, fieldPath);
+            return;
+        }
+
+        if (projection.Version == revision.BaseVersion)
+        {
+            return;
+        }
+
+        var current = SecurityAssetTermsFieldSnapshot.Capture(projection.AssetClass, projection.AssetSpecificTerms, fieldPath);
+        if (string.Equals(current, revision.FieldBaseSnapshot, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new StaleFieldProposalException(
+            evt.SecurityId, evt.RevisionId, fieldPath, revision.BaseVersion!.Value, projection.Version);
     }
 
     /// <summary>
-    /// Applies a top-level declared term with the JSON shape its declared schema type demands —
-    /// string-valued types (String, Date, Guid) STAY strings even when the text parses as a JSON
-    /// literal, matching the workbench's effective-overlay typing — and removes the declared key's
-    /// casing variants and legacy aliases so a stale alias spelling cannot shadow the merged value.
+    /// Review D3: a draft staged by resolving a conflict to its non-current candidate carries a marker
+    /// naming the conflict and the adopted source. Once its value is canonical, the conflict resolves
+    /// to that source (the persisted-value check in the resolve path verifies it). Best-effort, like the
+    /// cleanup below: a failure leaves the conflict open for an operator.
     /// </summary>
-    private static void ApplyDeclaredTerm(JsonObject merged, string assetClass, string key, string value)
+    private async Task TryResolveAdoptedCandidateConflictAsync(SecurityMasterRevisionPublishedEvent evt, SecurityMasterRevisionRecord revision)
     {
-        var field = SecurityAssetTermsSchema.Field(assetClass, key);
-        var canonicalKey = field?.Key ?? key;
-
-        RemoveKeyVariants(merged, canonicalKey);
-        if (field is not null)
+        if (_conflictService is null
+            || !SecurityMasterWorkbenchCommandService.TryReadConflictCandidate(revision.FieldJustification, out var conflictId, out var source))
         {
-            foreach (var alias in field.Aliases)
-            {
-                RemoveKeyVariants(merged, alias);
-            }
+            return;
         }
 
-        merged[canonicalKey] = field?.Type
-            is SecurityAssetTermFieldType.String
-            or SecurityAssetTermFieldType.Date
-            or SecurityAssetTermFieldType.Guid
-            ? JsonValue.Create(value)
-            : field?.Type is SecurityAssetTermFieldType.Object or SecurityAssetTermFieldType.Array
-                ? JsonNode.Parse(value.Trim())
-                : TryParseJsonNode(value.Trim()) ?? JsonValue.Create(value);
-        if (field?.Type is SecurityAssetTermFieldType.Object or SecurityAssetTermFieldType.Array)
-        {
-            // The approved whole-container edit explicitly authors this declaration. Match the
-            // staging preflight's stamp promotion so repairing an old row's stray container does
-            // not become an unrelated amendment by the time it reaches canonical validation.
-            var replacement = JsonSerializer.SerializeToElement(new Dictionary<string, JsonNode?> { [canonicalKey] = merged[canonicalKey]?.DeepClone() });
-            var since = SecurityAssetTermsSchema.PopulatedTermsAbove(assetClass, replacement, 1)
-                .Where(term => term.Field.SinceTermsVersion <= SecurityAssetClassCatalog.GetTermsVersion(assetClass))
-                .Select(term => term.Field.SinceTermsVersion).DefaultIfEmpty(1).Max();
-            var stamp = merged[SecurityTermsEnvelope.AssetClassTermsVersionKey]?.GetValue<int>() ?? 1;
-            if (since > stamp)
-                merged[SecurityTermsEnvelope.AssetClassTermsVersionKey] = since;
-        }
-    }
-
-    /// <summary>
-    /// Applies one profile-governed field inside the <c>profileFields</c> envelope, typed by the
-    /// record's pinned profile definition when the catalog resolves it (a Text/Date field whose
-    /// value happens to parse as a number must stay a string); undeclared keys keep the
-    /// parse-then-string fallback the dynamic pass-through surface uses.
-    /// </summary>
-    private void ApplyProfileField(JsonObject merged, SecurityProjectionRecord projection, string key, string value)
-    {
-        if (merged[ProfileFieldsKey] is not JsonObject profileFields)
-        {
-            RemoveKeyVariants(merged, ProfileFieldsKey);
-            profileFields = new JsonObject();
-            merged[ProfileFieldsKey] = profileFields;
-        }
-
-        var canonicalKey = key;
-        SecurityAssetProfileFieldTypeDto? declaredType = null;
-        if (_assetProfileCatalog is not null
-            && projection.AssetSpecificTerms.TryGetProperty("customProfileId", out var profileId)
-            && profileId.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(profileId.GetString())
-            && projection.AssetSpecificTerms.TryGetProperty("profileVersion", out var versionElement)
-            && versionElement.TryGetInt32(out var profileVersion)
-            && _assetProfileCatalog.TryGetProfile(profileId.GetString()!, profileVersion, out var profile))
-        {
-            var declared = profile.Fields.FirstOrDefault(
-                f => string.Equals(f.Key, key, StringComparison.OrdinalIgnoreCase));
-            if (declared is not null)
-            {
-                canonicalKey = declared.Key;
-                declaredType = declared.FieldType;
-            }
-        }
-
-        RemoveKeyVariants(profileFields, canonicalKey);
-        profileFields[canonicalKey] = declaredType switch
-        {
-            SecurityAssetProfileFieldTypeDto.Decimal or SecurityAssetProfileFieldTypeDto.Integer =>
-                TryParseJsonNode(value.Trim()) is JsonNode numeric && numeric.GetValueKind() == JsonValueKind.Number
-                    ? numeric
-                    : JsonValue.Create(value),
-            SecurityAssetProfileFieldTypeDto.Boolean =>
-                bool.TryParse(value.Trim(), out var parsedBool) ? JsonValue.Create(parsedBool) : JsonValue.Create(value),
-            null => TryParseJsonNode(value.Trim()) ?? JsonValue.Create(value),
-            _ => JsonValue.Create(value),
-        };
-    }
-
-    private static void RemoveKeyVariants(JsonObject envelope, string key)
-    {
-        foreach (var variantKey in envelope
-            .Where(property => string.Equals(property.Key, key, StringComparison.OrdinalIgnoreCase))
-            .Select(static property => property.Key)
-            .ToArray())
-        {
-            envelope.Remove(variantKey);
-        }
-    }
-
-    private static JsonNode? TryParseJsonNode(string value)
-    {
         try
         {
-            return JsonNode.Parse(value);
+            await _conflictService.ResolveAsync(
+                new ResolveConflictRequest(
+                    conflictId,
+                    Resolution: "Resolve",
+                    ResolvedBy: evt.Actor,
+                    Reason: $"Resolved by approved workbench revision {evt.RevisionId:D}, which adopted {source}'s value.",
+                    ChosenWinnerSource: source),
+                CancellationToken.None).ConfigureAwait(false);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return null;
+            _logger.LogWarning(
+                ex,
+                "Resolving conflict {ConflictId} after revision {RevisionId} adopted {Source}'s value failed; it stays open for operator resolution.",
+                conflictId, evt.RevisionId, source);
         }
     }
 

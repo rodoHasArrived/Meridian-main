@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -80,9 +81,22 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     private long _recoveredCount;
     private long _rejectedCount;
     private long _deduplicatedCount;
+
+    // data-pipeline-009: the aggregate count alone cannot show which feed or event type dedup is
+    // suppressing, so a broken identity rule (data-pipeline-006) was indistinguishable from real
+    // redelivery. Keyed by (source, type); both are small closed sets.
+    private readonly ConcurrentDictionary<(string Source, MarketEventType Type), long> _deduplicatedBySourceAndType = new();
     private long _peakQueueSize;
     private long _totalProcessingTimeNs;
     private long _lastFlushTimestamp;
+    // Stamped on every accepted publish; meaningful only once _publishedCount > 0.
+    private long _lastPublishTimestamp;
+
+    // Processing latency is reported for one persisted event in this many (power of two).
+    private const long LatencySampleStride = 8;
+    // Consumer-side sample counter. Consumers may race on it; a lost increment only shifts which
+    // event is sampled, never what is measured.
+    private long _latencySampleCounter;
     private bool _highWaterMarkWarned;
 
     // WAL tracking: last sequence committed to primary storage
@@ -95,6 +109,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
     // Configuration
     private readonly TimeSpan _flushInterval;
+    private readonly TimeProvider _timeProvider;
     private readonly int _batchSize;
     private readonly int _maxAdaptiveBatchSize;
     private readonly bool _enablePeriodicFlush;
@@ -107,6 +122,10 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     // Reader.Count sampling: check queue size every 64 events to reduce per-publish overhead.
     // Uses a bitmask (& 63) for a branch-friendly, division-free sampling check.
     private const int ReaderCountSampleMask = 63; // sample every 64th event
+
+    // Attempts to dead-letter one validation-rejected event before the reject is discarded so
+    // the rest of its batch can proceed.
+    private const int MaxDeadLetterAdmissionAttempts = 3;
 
     /// <summary>
     /// Default maximum time to wait for the final flush during shutdown before giving up.
@@ -160,7 +179,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         IEventValidator? validator = null,
         DeadLetterSink? deadLetterSink = null,
         IDedupStore? dedupLedger = null,
-        int consumerCount = 1)
+        int consumerCount = 1,
+        TimeProvider? timeProvider = null)
         : this(
             sink,
             new EventPipelinePolicy(capacity, fullMode),
@@ -176,7 +196,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             validator,
             deadLetterSink,
             dedupLedger,
-            consumerCount)
+            consumerCount,
+            timeProvider)
     {
     }
 
@@ -214,9 +235,11 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         IEventValidator? validator = null,
         DeadLetterSink? deadLetterSink = null,
         IDedupStore? dedupLedger = null,
-        int consumerCount = 1)
+        int consumerCount = 1,
+        TimeProvider? timeProvider = null)
     {
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<EventPipeline>.Instance;
         _auditTrail = auditTrail;
         _wal = wal;
@@ -241,7 +264,16 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         _enablePeriodicFlush = enablePeriodicFlush;
         _consumerCount = DetermineConsumerCount(consumerCount, _wal, _validator, _deadLetterSink, _dedupLedger, _logger);
 
-        _channel = policy.CreateChannel<TracedMarketEvent>(singleReader: _consumerCount == 1, singleWriter: false);
+        // In the evicting modes a write succeeds while the channel silently discards an event
+        // that was already queued, so the producer path never sees the loss. Count those
+        // evictions through the channel's drop callback; DropWrite is already counted by the
+        // capacity pre-check in TryPublish and must not be counted twice.
+        _channel = _fullMode is BoundedChannelFullMode.DropOldest or BoundedChannelFullMode.DropNewest
+            ? policy.CreateChannel<TracedMarketEvent>(
+                evicted => RecordDrop(evicted.Event),
+                singleReader: _consumerCount == 1,
+                singleWriter: false)
+            : policy.CreateChannel<TracedMarketEvent>(singleReader: _consumerCount == 1, singleWriter: false);
 
         // Start one or more long-running consumers. Multi-consumer mode is enabled only
         // when WAL / dedup / validation side effects are disabled so ordering-sensitive
@@ -260,7 +292,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             _flusher = PeriodicFlushAsync();
         }
 
-        Interlocked.Exchange(ref _lastFlushTimestamp, Stopwatch.GetTimestamp());
+        Interlocked.Exchange(ref _lastFlushTimestamp, _timeProvider.GetTimestamp());
     }
 
     private static int DetermineConsumerCount(
@@ -307,6 +339,13 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     /// <summary>Gets the total number of duplicate events filtered by the dedup ledger.</summary>
     public long DeduplicatedCount => Interlocked.Read(ref _deduplicatedCount);
 
+    /// <summary>
+    /// Suppressed duplicates broken down by event source and type, for diagnosing which feed or
+    /// identity rule is responsible for <see cref="DeduplicatedCount"/>.
+    /// </summary>
+    public IReadOnlyDictionary<(string Source, MarketEventType Type), long> GetDeduplicatedBySourceAndType()
+        => new Dictionary<(string Source, MarketEventType Type), long>(_deduplicatedBySourceAndType);
+
     /// <summary>Gets whether deduplication is enabled for this pipeline.</summary>
     public bool IsDeduplicationEnabled => _dedupLedger != null;
 
@@ -344,8 +383,23 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         get
         {
             var lastTs = Interlocked.Read(ref _lastFlushTimestamp);
-            return TimeSpan.FromTicks((long)((Stopwatch.GetTimestamp() - lastTs) *
-                (TimeSpan.TicksPerSecond / (double)Stopwatch.Frequency)));
+            return _timeProvider.GetElapsedTime(lastTs);
+        }
+    }
+
+    /// <summary>
+    /// Gets the time since an event was last accepted into the channel, or <c>null</c> when nothing
+    /// has been published yet. Unlike <see cref="TimeSinceLastFlush"/>, which the periodic flusher
+    /// refreshes on every interval whether or not events arrived, this grows while a feed is stalled.
+    /// </summary>
+    public TimeSpan? TimeSinceLastPublish
+    {
+        get
+        {
+            if (Interlocked.Read(ref _publishedCount) == 0)
+                return null;
+
+            return _timeProvider.GetElapsedTime(Volatile.Read(ref _lastPublishTimestamp));
         }
     }
 
@@ -676,6 +730,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
         if (written)
         {
+            Volatile.Write(ref _lastPublishTimestamp, _timeProvider.GetTimestamp());
             var count = Interlocked.Increment(ref _publishedCount);
             if (_metricsEnabled)
             {
@@ -709,7 +764,10 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         return _highWaterMarkWarned ? PublishResult.AcceptedUnderPressure : PublishResult.Accepted;
     }
 
-    /// <summary>Records a dropped event — shared by DropWrite pre-check and Wait-mode TryWrite failure.</summary>
+    /// <summary>
+    /// Records a dropped event — shared by the DropWrite pre-check, a Wait-mode TryWrite failure,
+    /// and the channel's eviction callback in DropOldest/DropNewest mode.
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // keep off the hot inlined path
     private void RecordDrop(in MarketEvent evt)
     {
@@ -752,6 +810,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     public async ValueTask PublishAsync(MarketEvent evt, CancellationToken ct = default)
     {
         await _channel.Writer.WriteAsync(CaptureTraceContext(evt), ct).ConfigureAwait(false);
+        Volatile.Write(ref _lastPublishTimestamp, _timeProvider.GetTimestamp());
         var count = Interlocked.Increment(ref _publishedCount);
         if (_metricsEnabled)
         {
@@ -862,7 +921,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         }
 
         await _sink.FlushAsync(ct).ConfigureAwait(false);
-        Interlocked.Exchange(ref _lastFlushTimestamp, Stopwatch.GetTimestamp());
+        Interlocked.Exchange(ref _lastFlushTimestamp, _timeProvider.GetTimestamp());
 
         // Warn callers if events were dropped during this flush window so they
         // understand that the returned flush is not a full-fidelity confirmation.
@@ -905,8 +964,21 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             ActiveConsumers: Volatile.Read(ref _activeConsumers),
             FaultedConsumers: _consumers.Count(static t => t.IsFaulted),
             ConsumerIterationFailures: Interlocked.Read(ref _consumerIterationFailures),
-            LastConsumerFaultAtUtc: lastFaultTicks > 0 ? new DateTimeOffset(lastFaultTicks, TimeSpan.Zero) : null
+            LastConsumerFaultAtUtc: lastFaultTicks > 0 ? new DateTimeOffset(lastFaultTicks, TimeSpan.Zero) : null,
+            TimeSinceLastPublish: TimeSinceLastPublish
         );
+    }
+
+    internal async ValueTask<bool> HasDurableBackfillRowAsync(MarketEvent row, CancellationToken ct)
+    {
+        if (_dedupLedger is null)
+            return false;
+
+        // Recovery trusts only identities committed after the primary sink flushed.
+        var lookup = await _dedupLedger.TryReserveAsync(row, DedupLookupScope.WalRecovery, ct).ConfigureAwait(false);
+        if (lookup.IsReserved)
+            _dedupLedger.Release(lookup.Reservation);
+        return lookup.Status == DedupReservationStatus.Duplicate;
     }
 
     // Each consumer reuses its own scratch storage, including when listeners sample
@@ -956,6 +1028,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             var walBatchFlushed = false;
             var sinkBatchFlushed = false;
             var dedupBatchCommitted = false;
+            var deadLetterAdmissionFailures = 0;
 
             while (retryPendingBatch || await _channel.Reader.WaitToReadAsync(_cts.Token).ConfigureAwait(false))
             {
@@ -979,6 +1052,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                         walBatchFlushed = false;
                         sinkBatchFlushed = false;
                         dedupBatchCommitted = false;
+                        deadLetterAdmissionFailures = 0;
                         while (batchBuffer.Count < targetBatchSize && _channel.Reader.TryRead(out var evt))
                         {
                             batchBuffer.Add(evt);
@@ -1050,7 +1124,30 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                                 {
                                     if (_deadLetterSink != null)
                                     {
-                                        await _deadLetterSink.RecordAsync(evt, validationResult.Errors, _cts.Token).ConfigureAwait(false);
+                                        try
+                                        {
+                                            await _deadLetterSink.RecordAsync(evt, validationResult.Errors, _cts.Token).ConfigureAwait(false);
+                                            deadLetterAdmissionFailures = 0;
+                                        }
+                                        catch (Exception deadLetterEx) when (deadLetterEx is not OperationCanceledException)
+                                        {
+                                            // A dead-letter fault concerns this one rejected event.
+                                            // Retry it a few times with the batch retained; if the
+                                            // sink stays down, give up on recording this reject only
+                                            // — the valid events around it must still be persisted.
+                                            if (++deadLetterAdmissionFailures < MaxDeadLetterAdmissionAttempts)
+                                            {
+                                                throw new AdmissionDependencyException(
+                                                    "Dead-letter recording failed during batch admission; the batch is retained and retried.",
+                                                    deadLetterEx);
+                                            }
+
+                                            deadLetterAdmissionFailures = 0;
+                                            _logger.LogError(deadLetterEx,
+                                                "Dead-letter recording failed {Attempts} times for a validation-rejected {EventType} event " +
+                                                "for {Symbol} (sequence {Sequence}); the rejected event is discarded without a dead-letter record",
+                                                MaxDeadLetterAdmissionAttempts, GetEventTypeName(evt.Type), evt.EffectiveSymbol, evt.Sequence);
+                                        }
                                     }
 
                                     Interlocked.Increment(ref _rejectedCount);
@@ -1064,8 +1161,24 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                             // claim is pending and memory-only until the sink flush confirms it.
                             if (_dedupLedger != null)
                             {
-                                var reservationResult = await _dedupLedger
-                                    .TryReserveAsync(evt, DedupLookupScope.LiveIngress, _cts.Token).ConfigureAwait(false);
+                                DedupReservationResult reservationResult;
+                                try
+                                {
+                                    reservationResult = await _dedupLedger
+                                        .TryReserveAsync(evt, evt.BackfillRevisionId is null
+                                            ? DedupLookupScope.LiveIngress : DedupLookupScope.WalRecovery, _cts.Token).ConfigureAwait(false);
+                                }
+                                catch (Exception dedupEx) when (dedupEx is not OperationCanceledException)
+                                {
+                                    // Nothing in this batch has reached the sink, so abandoning it
+                                    // would discard every event in it over a store hiccup. An
+                                    // unavailable identity store is treated like an unavailable
+                                    // WAL: the batch waits, resuming admission at this event.
+                                    throw new AdmissionDependencyException(
+                                        "Dedup reservation failed during batch admission; the batch is retained and retried.",
+                                        dedupEx);
+                                }
+
                                 if (reservationResult.IsSuppressed)
                                 {
                                     // A pending claim justifies discarding this delivery only when
@@ -1094,6 +1207,9 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                                     }
 
                                     Interlocked.Increment(ref _deduplicatedCount);
+                                    var dedupSource = string.IsNullOrWhiteSpace(evt.Source) ? "unknown" : evt.Source;
+                                    _deduplicatedBySourceAndType.AddOrUpdate((dedupSource, evt.Type), 1, static (_, count) => count + 1);
+                                    PrometheusMetrics.RecordDeduplicated(dedupSource, evt.Type);
                                     batchBuffer[i] = tracedEvent with { Suppressed = true };
                                     admittedThroughIndex = i + 1;
                                     continue; // Skip duplicate events
@@ -1257,6 +1373,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                     }
 
                     Interlocked.Add(ref _consumedCount, batchBuffer.Count);
+                    RecordBatchLatency(batchBuffer);
                     retryPendingBatch = false;
                     Volatile.Write(ref _retainedBatchEventCount, 0);
                     admittedThroughIndex = 0;
@@ -1284,7 +1401,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                         (sinkBatchFlushed && _dedupLedger != null && !dedupBatchCommitted &&
                          batchBuffer.Any(static traced => traced.Reservation.IsHeld)) ||
                         ex is PendingExternalDedupClaimException ||
-                        ex is WalAdmissionException;
+                        ex is WalAdmissionException ||
+                        ex is AdmissionDependencyException;
                     // A retained batch is outstanding work that is no longer visible in the
                     // channel and not yet counted as consumed: publish it so FlushAsync's
                     // idle check cannot acknowledge a flush while its events are undelivered.
@@ -1520,7 +1638,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         {
             while (!_cts.Token.IsCancellationRequested)
             {
-                await Task.Delay(_flushInterval, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(_flushInterval, _timeProvider, _cts.Token).ConfigureAwait(false);
 
                 try
                 {
@@ -1530,7 +1648,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                     flushTimeoutCts.CancelAfter(_sinkFlushTimeout);
 
                     await _sink.FlushAsync(flushTimeoutCts.Token).ConfigureAwait(false);
-                    Interlocked.Exchange(ref _lastFlushTimestamp, Stopwatch.GetTimestamp());
+                    Interlocked.Exchange(ref _lastFlushTimestamp, _timeProvider.GetTimestamp());
 
                     // Periodically truncate committed WAL files to reclaim disk space
                     if (_wal != null && _lastCommittedWalSequence > 0)
@@ -1590,8 +1708,26 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
                 await _cts.CancelAsync().ConfigureAwait(false);
 
-                // Give a short grace period after force-cancel
-                await Task.WhenAny(allConsumers, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+                // Cancellation moves each consumer into its final flush and WAL commit, which
+                // allow themselves _finalFlushTimeout. Wait that long (plus scheduling slack)
+                // before the sink and WAL are disposed below; a shorter grace would dispose them
+                // underneath a flush that is still legitimately running.
+                var afterCancel = await Task.WhenAny(
+                    allConsumers,
+                    Task.Delay(_disposeTaskTimeout)).ConfigureAwait(false);
+
+                if (afterCancel == allConsumers)
+                {
+                    await allConsumers.ConfigureAwait(false); // Observe any exception
+                }
+                else
+                {
+                    _logger.LogError(
+                        "{ConsumerCount} consumer task(s) still running {TimeoutSeconds}s after force-cancel; " +
+                        "disposing the sink and WAL underneath them. The final flush did not honour its timeout " +
+                        "and buffered events may be lost. Published: {PublishedCount}, consumed: {ConsumedCount}",
+                        _consumerCount, _disposeTaskTimeout.TotalSeconds, _publishedCount, _consumedCount);
+                }
             }
             else
             {
@@ -1671,7 +1807,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             ? evt.StampTraceContext(traceContext.ParentContext)
             : evt;
 
-        return new TracedMarketEvent(tracedEvent, traceContext);
+        // The publish timestamp feeds per-event processing latency once the batch completes.
+        return new TracedMarketEvent(tracedEvent, traceContext, PublishedTimestamp: Stopwatch.GetTimestamp());
     }
 
     private static Dictionary<string, object?> CreateLogScope(
@@ -1704,6 +1841,31 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    /// <summary>
+    /// Reports per-event processing latency (publish to the end of the batch's WAL, sink append and
+    /// flush) for a sample of a completed batch's persisted events, through the injected
+    /// <see cref="IEventMetrics"/>. One event in <see cref="LatencySampleStride"/> is sampled, on a
+    /// counter that runs across batches, so a slow feed still reports and a fast one pays for a
+    /// fraction of its events. Runs on the consumer, never on the publish path.
+    /// </summary>
+    private void RecordBatchLatency(List<TracedMarketEvent> batch)
+    {
+        if (!_metricsEnabled)
+            return;
+
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var traced = batch[i];
+            if (traced.Suppressed || traced.PublishedTimestamp == 0)
+                continue;
+
+            if ((_latencySampleCounter++ & (LatencySampleStride - 1)) != 0)
+                continue;
+
+            _metrics.RecordLatency(traced.PublishedTimestamp);
+        }
+    }
+
     private void TrackQueueDepthOnPublish(long publishedCount)
     {
         if ((publishedCount & ReaderCountSampleMask) != 0)
@@ -1771,6 +1933,20 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         }
     }
 
+    /// <summary>
+    /// Raised when a dependency consulted before the WAL append (the dead-letter sink or the
+    /// dedup store) fails during batch admission. Retryable by design: no event in the batch has
+    /// been persisted on account of this step, so abandoning the batch would turn a transient
+    /// dependency fault into the loss of every event in it.
+    /// </summary>
+    private sealed class AdmissionDependencyException : InvalidOperationException
+    {
+        public AdmissionDependencyException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+    }
+
     private void ReleaseReservationAt(List<TracedMarketEvent> batchBuffer, int index)
     {
         if (_dedupLedger == null)
@@ -1807,5 +1983,6 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         long WalSequence = 0,
         DedupReservation Reservation = default,
         bool Suppressed = false,
-        ActivityContext ProcessContext = default);
+        ActivityContext ProcessContext = default,
+        long PublishedTimestamp = 0);
 }

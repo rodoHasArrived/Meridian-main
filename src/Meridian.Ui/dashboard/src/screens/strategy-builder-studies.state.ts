@@ -1,0 +1,297 @@
+// State and commands for the Strategy Builder's research studies. Each study reuses the backtest
+// settings already entered and runs as the builder's one request in flight; decisions live in
+// the studies view-model.
+import { useCallback, useMemo, useState } from "react";
+import {
+  getStrategyBuilderDefinition,
+  runStrategyBuilderCombination,
+  runStrategyBuilderCostSensitivity,
+  runStrategyBuilderPeriods,
+  runStrategyBuilderProviderSensitivity,
+  runStrategyBuilderSweep,
+  runStrategyBuilderWalkForward
+} from "@/lib/api";
+import { isAbortError } from "@/lib/api-errors";
+import type {
+  StrategyBuilderBacktestRequest,
+  StrategyBuilderCombinationResponse,
+  StrategyBuilderCostSensitivityResponse,
+  StrategyBuilderObjective,
+  StrategyBuilderPeriodLength,
+  StrategyBuilderPeriodResponse,
+  StrategyBuilderProviderSensitivityResponse,
+  StrategyBuilderSweepResponse,
+  StrategyBuilderWalkForwardResponse
+} from "@/types";
+import { STUDY_SETTINGS_INVALID } from "@/screens/strategy-builder-screen.copy";
+import type { StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
+import { describeBuilderError } from "@/screens/strategy-builder-screen.view-model";
+import {
+  buildCombinationRequest,
+  MAX_SLEEVES,
+  planCombination,
+  type SleeveDraft
+} from "@/screens/strategy-builder-portfolio-studies.view-model";
+import { DEFAULT_PRICE_TOLERANCE_BASIS_POINTS, parsePriceTolerance, planSources } from "@/screens/strategy-builder-source-study.view-model";
+import {
+  createParameterRangeDraft,
+  createWalkForwardForm,
+  DEFAULT_OBJECTIVE,
+  DEFAULT_SLIPPAGE_LEVELS,
+  parsePriorTrials,
+  parseSlippageLevels,
+  planParameterRanges,
+  planSweep,
+  planWalkForward,
+  type ParameterRangeDraft,
+  type ParameterRangeDrafts,
+  type WalkForwardForm
+} from "@/screens/strategy-builder-studies.view-model";
+
+export type StudyKind = "sweep" | "walkForward" | "costSensitivity" | "providerSensitivity" | "periods" | "combination";
+
+interface StudyOutcome<T> {
+  /** Fingerprint of the definition the study ran on. */
+  fingerprint: string;
+  response: T;
+}
+
+interface StudySlot<T> {
+  outcome: StudyOutcome<T> | null;
+  /** Why the request failed, or why it was not sent. */
+  error: string | null;
+}
+
+const EMPTY_SLOT = { outcome: null, error: null };
+
+function viewSlot<T>(
+  slot: StudySlot<T>,
+  fingerprint: string
+) {
+  return {
+    result: slot.outcome?.response ?? null,
+    /** The definition changed after `result` was produced. */
+    stale: slot.outcome !== null && slot.outcome.fingerprint !== fingerprint,
+    error: slot.error
+  };
+}
+
+type BuilderSeam = Pick<StrategyBuilderState, "definition" | "fingerprint" | "backtestForm" | "busy" | "summary" | "checkedBacktestRequest" | "runStudy" | "saved">;
+
+export function useStrategyBuilderStudies(builder: BuilderSeam) {
+  const { definition, fingerprint, backtestForm, busy, summary, checkedBacktestRequest, runStudy, saved } = builder;
+
+  const [rangeDrafts, setRangeDrafts] = useState<ParameterRangeDrafts>({});
+  const [sweepObjective, setSweepObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
+  /** Runs already tried on this data before the sweep, as typed; blank means none. */
+  const [priorTrialsText, setPriorTrialsText] = useState("");
+  const [walkForwardForm, setWalkForwardForm] = useState<WalkForwardForm>(createWalkForwardForm);
+  const [walkForwardObjective, setWalkForwardObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
+  const [slippageLevels, setSlippageLevels] = useState(DEFAULT_SLIPPAGE_LEVELS);
+  const [sourceText, setSourceText] = useState<string | null>(null);
+  const sourcePlan = useMemo(() => planSources(sourceText), [sourceText]);
+  const [toleranceText, setToleranceText] = useState(DEFAULT_PRICE_TOLERANCE_BASIS_POINTS);
+  const [periodLength, setPeriodLength] = useState<StrategyBuilderPeriodLength>("Year");
+  /** Capital for the editor's definition in a combination, as typed; blank means the backtest's starting cash. */
+  const [ownCapitalText, setOwnCapitalText] = useState<string | null>(null);
+  const [sleeveDrafts, setSleeveDrafts] = useState<SleeveDraft[]>([]);
+  const [nextSleeveKey, setNextSleeveKey] = useState(1);
+
+  const [active, setActive] = useState<StudyKind | null>(null);
+  const [sweep, setSweep] = useState<StudySlot<StrategyBuilderSweepResponse>>(EMPTY_SLOT);
+  const [walkForward, setWalkForward] = useState<StudySlot<StrategyBuilderWalkForwardResponse>>(EMPTY_SLOT);
+  const [costSensitivity, setCostSensitivity] = useState<StudySlot<StrategyBuilderCostSensitivityResponse>>(EMPTY_SLOT);
+  const [providerSensitivity, setProviderSensitivity] = useState<StudySlot<StrategyBuilderProviderSensitivityResponse>>(EMPTY_SLOT);
+  const [periods, setPeriods] = useState<StudySlot<StrategyBuilderPeriodResponse>>(EMPTY_SLOT);
+  const [combination, setCombination] = useState<StudySlot<StrategyBuilderCombinationResponse>>(EMPTY_SLOT);
+
+  const parameterPlan = useMemo(() => planParameterRanges(definition, rangeDrafts), [definition, rangeDrafts]);
+  const priorTrials = useMemo(() => parsePriorTrials(priorTrialsText), [priorTrialsText]);
+  const sweepPlan = useMemo(() => planSweep(parameterPlan, priorTrials.error), [parameterPlan, priorTrials.error]);
+  const walkForwardPlan = useMemo(
+    () => planWalkForward(walkForwardForm, backtestForm.from, backtestForm.to, parameterPlan),
+    [backtestForm.from, backtestForm.to, parameterPlan, walkForwardForm]
+  );
+  const slippagePlan = useMemo(() => parseSlippageLevels(slippageLevels), [slippageLevels]);
+  const tolerancePlan = useMemo(() => parsePriceTolerance(toleranceText), [toleranceText]);
+  const ownCapital = ownCapitalText ?? backtestForm.initialCash;
+  const combinationPlan = useMemo(
+    () => planCombination(definition, ownCapital, sleeveDrafts, saved),
+    [definition, ownCapital, saved, sleeveDrafts]
+  );
+
+  /** The backtest settings these two studies reuse: window, cash, costs and corporate actions. */
+  const settingsKey = useMemo(() => JSON.stringify(backtestForm), [backtestForm]);
+  /** A source comparison is stale once the sources, tolerance or settings change. */
+  const providerInputs = JSON.stringify([sourceText, toleranceText.trim(), settingsKey]);
+  /** A period study is stale once the period or the settings change. */
+  const periodInputs = periodLength + settingsKey;
+  /** A combination is stale once a sleeve, its capital or the settings change. */
+  const combinationInputs = useMemo(() => JSON.stringify(combinationPlan.sleeves) + settingsKey, [combinationPlan.sleeves, settingsKey]);
+
+  const addSleeve = useCallback(() => {
+    setSleeveDrafts((current) => (current.length + 1 >= MAX_SLEEVES
+      ? current
+      : [...current, { key: nextSleeveKey, definitionId: "", capital: ownCapital }]));
+    setNextSleeveKey((key) => key + 1);
+  }, [nextSleeveKey, ownCapital]);
+
+  const updateSleeve = useCallback((key: number, patch: Partial<Omit<SleeveDraft, "key">>) => {
+    setSleeveDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
+  }, []);
+
+  const removeSleeve = useCallback((key: number) => {
+    setSleeveDrafts((current) => current.filter((draft) => draft.key !== key));
+  }, []);
+
+  const updateRangeDraft = useCallback((name: string, patch: Partial<ParameterRangeDraft>) => {
+    setRangeDrafts((current) => ({ ...current, [name]: { ...(current[name] ?? createParameterRangeDraft()), ...patch } }));
+  }, []);
+
+  const updateWalkForwardForm = useCallback((patch: Partial<WalkForwardForm>) => {
+    setWalkForwardForm((current) => ({ ...current, ...patch }));
+  }, []);
+
+  /** Why no study can start right now, whichever one it is; each adds what is wrong with its own inputs. */
+  const sharedBlocker = busy === "studying" ? "A study is running."
+    : busy !== null ? "Wait for the current request to finish."
+    : summary.checking ? "Wait for the definition to be checked."
+    : !summary.runnable ? "The definition is not runnable. Fix its errors first."
+    : null;
+
+  const start = useCallback(<T,>(
+    kind: StudyKind,
+    setSlot: (slot: StudySlot<T>) => void,
+    send: (backtest: StrategyBuilderBacktestRequest, signal: AbortSignal | undefined) => Promise<T>,
+    fallback: string,
+    /** What else the result depends on besides the definition, so a change to it marks the result stale. */
+    inputs = ""
+  ) => {
+    const backtest = checkedBacktestRequest();
+    if (!backtest) {
+      setSlot({ outcome: null, error: STUDY_SETTINGS_INVALID });
+      return;
+    }
+    const submitted = fingerprint + inputs;
+    setActive(kind);
+    void runStudy(async (signal) => {
+      setSlot(EMPTY_SLOT);
+      try {
+        const response = await send(backtest, signal);
+        if (!signal?.aborted) setSlot({ outcome: { fingerprint: submitted, response }, error: null });
+      } catch (error) {
+        if (signal?.aborted || isAbortError(error)) return;
+        setSlot({ outcome: null, error: describeBuilderError(error, "manage", fallback) });
+      }
+    }).finally(() => setActive(null));
+  }, [checkedBacktestRequest, fingerprint, runStudy]);
+
+  const runSweep = useCallback(() => {
+    if (sharedBlocker || sweepPlan.blocker) return;
+    start(
+      "sweep",
+      setSweep,
+      (backtest, signal) => runStrategyBuilderSweep({
+        backtest,
+        parameters: parameterPlan.ranges,
+        objective: sweepObjective,
+        ...(priorTrials.value > 0 ? { priorTrials: priorTrials.value } : {})
+      }, { signal }),
+      "The sweep could not be run."
+    );
+  }, [parameterPlan.ranges, priorTrials.value, sharedBlocker, start, sweepObjective, sweepPlan.blocker]);
+
+  const runWalkForward = useCallback(() => {
+    const settings = walkForwardPlan.settings;
+    if (sharedBlocker || walkForwardPlan.blocker || !settings) return;
+    start(
+      "walkForward",
+      setWalkForward,
+      (backtest, signal) => runStrategyBuilderWalkForward(
+        { backtest, parameters: parameterPlan.ranges, ...settings, objective: walkForwardObjective },
+        { signal }
+      ),
+      "The walk-forward study could not be run."
+    );
+  }, [parameterPlan.ranges, sharedBlocker, start, walkForwardObjective, walkForwardPlan.blocker, walkForwardPlan.settings]);
+
+  const runCostSensitivity = useCallback(() => {
+    if (sharedBlocker || slippagePlan.error) return;
+    start(
+      "costSensitivity",
+      setCostSensitivity,
+      (backtest, signal) => runStrategyBuilderCostSensitivity({ backtest, slippageBasisPoints: slippagePlan.levels }, { signal }),
+      "The cost sensitivity study could not be run."
+    );
+  }, [sharedBlocker, slippagePlan.error, slippagePlan.levels, start]);
+
+  const runProviderSensitivity = useCallback(() => {
+    const priceToleranceBasisPoints = tolerancePlan.basisPoints;
+    if (sharedBlocker || sourcePlan.error || priceToleranceBasisPoints === null) return;
+    start(
+      "providerSensitivity",
+      setProviderSensitivity,
+      (backtest, signal) => runStrategyBuilderProviderSensitivity({ backtest, priceToleranceBasisPoints, ...(sourcePlan.sources && { sources: sourcePlan.sources }) }, { signal }),
+      "The source comparison could not be run.",
+      providerInputs
+    );
+  }, [providerInputs, sharedBlocker, sourcePlan, start, tolerancePlan.basisPoints]);
+
+  const runPeriods = useCallback(() => {
+    if (sharedBlocker) return;
+    start(
+      "periods",
+      setPeriods,
+      (backtest, signal) => runStrategyBuilderPeriods({ backtest, period: periodLength }, { signal }),
+      "The period study could not be run.",
+      periodInputs
+    );
+  }, [periodInputs, periodLength, sharedBlocker, start]);
+
+  const runCombination = useCallback(() => {
+    if (sharedBlocker || combinationPlan.blocker) return;
+    start(
+      "combination",
+      setCombination,
+      async (backtest, signal) => {
+        // The saved definitions are read when the study runs, so it combines what is stored now.
+        const definitions = new Map<string, Awaited<ReturnType<typeof getStrategyBuilderDefinition>>["definition"]>();
+        for (const sleeve of combinationPlan.sleeves) {
+          if (sleeve.definitionId === null || definitions.has(sleeve.definitionId)) continue;
+          const stored = await getStrategyBuilderDefinition(sleeve.definitionId, { signal });
+          if (stored?.definition) definitions.set(sleeve.definitionId, stored.definition);
+        }
+        return runStrategyBuilderCombination(buildCombinationRequest(backtest, combinationPlan, definitions), { signal });
+      },
+      "The combination could not be run.",
+      combinationInputs
+    );
+  }, [combinationInputs, combinationPlan, sharedBlocker, start]);
+
+  return {
+    parameterNames: Object.keys(definition.parameters),
+    parameterDefaults: definition.parameters,
+    rangeDrafts, updateRangeDraft, parameterPlan,
+    sweepObjective, setSweepObjective, sweepPlan,
+    priorTrialsText, setPriorTrialsText, priorTrialsError: priorTrials.error, priorTrials: priorTrials.value,
+    walkForwardForm, updateWalkForwardForm, walkForwardObjective, setWalkForwardObjective, walkForwardPlan,
+    slippageLevels, setSlippageLevels, slippagePlan,
+    sharedBlocker,
+    /** The study in flight, if any. */
+    running: busy === "studying" ? active : null,
+    sweep: viewSlot(sweep, fingerprint),
+    walkForward: viewSlot(walkForward, fingerprint),
+    costSensitivity: viewSlot(costSensitivity, fingerprint),
+    toleranceText, setToleranceText, tolerancePlan, sourceText, setSourceText, sourcePlan,
+    providerSensitivity: viewSlot(providerSensitivity, fingerprint + providerInputs),
+    periodLength, setPeriodLength,
+    periods: viewSlot(periods, fingerprint + periodInputs),
+    savedDefinitions: saved,
+    ownCapital, setOwnCapital: setOwnCapitalText,
+    sleeveDrafts, addSleeve, updateSleeve, removeSleeve, combinationPlan,
+    combination: viewSlot(combination, fingerprint + combinationInputs),
+    runSweep, runWalkForward, runCostSensitivity, runProviderSensitivity, runPeriods, runCombination
+  };
+}
+
+export type StrategyBuilderStudiesState = ReturnType<typeof useStrategyBuilderStudies>;

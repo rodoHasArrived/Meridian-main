@@ -1,3 +1,4 @@
+using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -23,7 +24,10 @@ public sealed record StatementSourceDocument(
     string FileName,
     ReadOnlyMemory<byte> Content,
     string? MappingProfileId = null,
-    string? ExternalAccountId = null);
+    string? ExternalAccountId = null)
+{
+    public string? StatementSelector { get; init; }
+}
 
 public enum StatementMappingConfidence
 {
@@ -67,6 +71,17 @@ public sealed record StatementParseIssue(
 }
 
 /// <summary>
+/// Which booked balance a statement connector emits as its <see cref="StatementRecordKind.CashBalance"/> row.
+/// Reconciliation runs always use <see cref="Closing"/>; <see cref="Opening"/> is an explicit opt-in used only
+/// by shadow-mode onboarding to read the incumbent's opening booked balance (camt.053 OPBD, BAI2 010 only).
+/// </summary>
+public enum StatementBalanceRole
+{
+    Closing,
+    Opening
+}
+
+/// <summary>
 /// The kind of statement data a canonical record carries. Mirrors the Domain
 /// <c>StatementRowKind</c> taxonomy so mixed statements (positions + transactions +
 /// cash + fees + dividends) classify identically across every connector.
@@ -102,7 +117,17 @@ public sealed record StatementCanonicalRecord(
     string? ProviderActivityCode = null,
     string? RelatedTransactionId = null,
     string? OrderId = null,
-    string? Description = null);
+    string? Description = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReceiptAllocations { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObligationKey { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ProjectedCashFlowId { get; init; }
+}
 
 /// <summary>
 /// Structural fingerprint of a parsed source used for format-drift detection: when a
@@ -130,6 +155,9 @@ public sealed record StatementParseResult(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ExecutedMappingFingerprint { get; init; }
+
+    public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
+    public StatementChoiceDto? SelectedStatement { get; init; }
 
     public bool HasErrors => Issues.Any(static issue =>
         string.Equals(issue.Severity, StatementParseIssue.ErrorSeverity, StringComparison.OrdinalIgnoreCase));
@@ -160,6 +188,11 @@ public sealed record StatementParseResult(
 /// stable row-ingestion contract; this sidecar preserves account, cursor, options, borrow,
 /// and tax-lot detail without flattening missing values into zeroes.
 /// </summary>
+/// <param name="FundAccountId">
+/// The ownership-checked fund account the import was committed for. Readers that expose this
+/// evidence across tenants scope it by this owner; evidence retained before it was recorded has
+/// no owner and is shown to no tenant.
+/// </param>
 public sealed record StatementCanonicalEvidenceArtifact(
     string ConnectorId,
     string? ProfileId,
@@ -170,7 +203,12 @@ public sealed record StatementCanonicalEvidenceArtifact(
     IReadOnlyList<BrokerageActivityEventDto> ActivityEvents,
     IReadOnlyList<BrokerageActivityCursorDto> ActivityCursors,
     IReadOnlyList<BrokerageTaxLotSnapshotDto> TaxLots,
-    IReadOnlyList<BrokerageBorrowPositionSnapshotDto> BorrowPositions);
+    IReadOnlyList<BrokerageBorrowPositionSnapshotDto> BorrowPositions,
+    string? FundAccountId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementChoiceDto? SelectedStatement { get; init; }
+}
 
 /// <summary>
 /// Parses a source statement document into normalized statement entities and parse issues.

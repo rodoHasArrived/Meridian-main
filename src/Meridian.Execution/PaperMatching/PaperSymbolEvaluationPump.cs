@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Meridian.Execution.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Execution.PaperMatching;
@@ -73,7 +74,7 @@ internal sealed class PaperSymbolEvaluationPump : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Paper resting-order evaluation failed for {Symbol}.", symbol);
+                _logger.LogError(ex, "Paper resting-order evaluation failed for {Symbol}.", LogSanitizer.Sanitize(symbol));
             }
 
             // Transition Running -> Idle; a RunningDirty state means new data arrived while

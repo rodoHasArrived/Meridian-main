@@ -121,7 +121,10 @@ public sealed class OptionsEndpointTests : IClassFixture<EndpointTestFixture>
 
         var response = await _client.PostAsync("/api/options/refresh", content);
 
-        // 200 success, 400 invalid input, or 503 service unavailable
-        ((int)response.StatusCode).Should().BeOneOf(200, 400, 503);
+        // 200 chain, 400 invalid input, 404 provider returned no chain (never 200 with a null body),
+        // or 503 service unavailable.
+        ((int)response.StatusCode).Should().BeOneOf(200, 400, 404, 503);
+        if (response.StatusCode == HttpStatusCode.OK)
+            (await response.Content.ReadAsStringAsync()).Should().NotBe("null");
     }
 }

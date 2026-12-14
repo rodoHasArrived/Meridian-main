@@ -1,0 +1,254 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { FormGrid, FormRow } from "@/components/ui/form";
+import { Select } from "@/components/ui/select";
+import { StatusBanner } from "@/components/ui/status-banner";
+import {
+  analyzeAccountAssetLiability, compareAccountAssetLiabilityRuns, listAccountAssetLiabilityRuns, loadAccountAssetLiabilityRun
+} from "@/lib/api/asset-liability.api";
+import { describeApiError } from "@/lib/api-errors";
+import { bondDecimalText, DECIMAL_LITERAL } from "@/lib/bond-decimal-format";
+import type {
+  AlmBucketFrequency, AlmCurrencyLadder, AlmLiabilityDiscount, AlmLiabilityProfile, AlmOpeningLiquidity, AlmReinvestmentAssumption, AssetLiabilityAnalysisResult,
+  AssetLiabilityRunComparison, AssetLiabilityRunSummary
+} from "@/types/asset-liability.types";
+
+type Api = {
+  analyze?: typeof analyzeAccountAssetLiability; list?: typeof listAccountAssetLiabilityRuns;
+  load?: typeof loadAccountAssetLiabilityRun; compare?: typeof compareAccountAssetLiabilityRuns;
+};
+
+const statusLabel = { Met: "Met", NotMet: "Not met", Unavailable: "Unavailable" } as const;
+
+function fundingShortfall(ladder: AlmCurrencyLadder) {
+  if (ladder.firstShortfallDate) {
+    return ` · first end-of-day shortfall on ${ladder.firstShortfallDate} · largest known modeled shortfall ${bondDecimalText(ladder.largestShortfall)} ${ladder.currency}. Same-day receipts and payments are netted.`;
+  }
+  if (ladder.firstShortfallBucketEnd) {
+    return ` · first shortfall in bucket ending ${ladder.firstShortfallBucketEnd}, largest ${bondDecimalText(ladder.largestShortfall)}`;
+  }
+  return "";
+}
+
+function reinvestmentSummary(ladder: AlmCurrencyLadder) {
+  const path = ladder.reinvestment;
+  if (!path) return null;
+  const outcome = path.fundingDependsOnReinvestment === true
+    ? "Funding throughout the horizon relies on this hypothetical income; the contractual ladder is short."
+    : path.firstShortfallDate
+      ? `First shortfall on this path ${path.firstShortfallDate}, largest ${bondDecimalText(path.largestShortfall)} ${ladder.currency}.`
+      : path.fundingDependsOnReinvestment === false ? "No reliance on reinvestment income to meet the reserve." : "Reliance on reinvestment cannot be established.";
+  return `Hypothetical reinvestment at ${bondDecimalText(path.annualEffectiveRate)} (${path.label}): income ${bondDecimalText(path.reinvestmentIncome)}, closing ${bondDecimalText(path.closingLiquidity)}. ${outcome} Deficits are neither funded nor charged.`;
+}
+
+function parseTenors(text: string): number[] | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.toLowerCase() === "none") return [];
+  const values = trimmed.split(",").map((part) => part.trim());
+  if (values.some((part) => !/^\d{1,2}$/.test(part))) throw new Error("Key-rate tenors are whole years separated by commas, for example 1, 2, 5, 10, 20, 30.");
+  return values.map(Number);
+}
+
+/**
+ * Account asset-liability analysis: compares accepted bond holdings with a supplied liability profile.
+ * Every result is a retained hypothetical analysis; nothing here trades, transfers, posts or changes a mandate.
+ */
+export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = analyzeAccountAssetLiability, list = listAccountAssetLiabilityRuns, load = loadAccountAssetLiabilityRun, compare = compareAccountAssetLiabilityRuns }: {
+  bookId: string; accountId: string; asOf: string;
+} & Api) {
+  const id = useId();
+  const [liabilitySource, setLiabilitySource] = useState<"profile" | "arrangement">("profile");
+  const [arrangement, setArrangement] = useState("");
+  const [profile, setProfile] = useState(""); const [opening, setOpening] = useState("");
+  const [curveId, setCurveId] = useState(""); const [curveVersionId, setCurveVersionId] = useState("");
+  const [flatRate, setFlatRate] = useState(""); const [flatCurrency, setFlatCurrency] = useState(""); const [flatLabel, setFlatLabel] = useState("");
+  const [horizon, setHorizon] = useState(""); const [buckets, setBuckets] = useState<AlmBucketFrequency>("Monthly"); const [shock, setShock] = useState("100");
+  const [tenors, setTenors] = useState(""); const [reinvestment, setReinvestment] = useState("");
+  const [runId, setRunId] = useState(""); const [compareRunId, setCompareRunId] = useState("");
+  const [result, setResult] = useState<AssetLiabilityAnalysisResult | null>(null); const [history, setHistory] = useState<AssetLiabilityRunSummary[] | null>(null);
+  const [comparison, setComparison] = useState<AssetLiabilityRunComparison | null>(null);
+  const [error, setError] = useState<string | null>(null); const [pending, setPending] = useState(false);
+  const [context, setContext] = useState<AssetLiabilityAnalysisResult["context"] | null>(null);
+  const active = useRef<AbortController | null>(null); useEffect(() => () => active.current?.abort(), []);
+
+  function edit(change: () => void) { active.current?.abort(); setPending(false); setError(null); setResult(null); setComparison(null); setRunId(""); setContext(null); change(); }
+  async function guarded(work: (signal: AbortSignal) => Promise<void>, fallback: string) {
+    active.current?.abort(); const controller = new AbortController(); active.current = controller; setError(null);
+    if (!bookId.trim() || !accountId.trim() || !asOf) { setError("Enter an account, ledger book and planning start date first."); return; }
+    setPending(true);
+    try { await work(controller.signal); }
+    catch (failure) { if (!controller.signal.aborted) setError(describeApiError(failure, fallback).summary); }
+    finally { if (!controller.signal.aborted) setPending(false); }
+  }
+
+  function discount(): AlmLiabilityDiscount | null {
+    const curve = curveId.trim() || curveVersionId.trim(); const flat = flatRate.trim();
+    if (curve && flat) throw new Error("Select either a retained discount curve version or a flat rate assumption, not both.");
+    if (curve) {
+      if (!curveId.trim() || !curveVersionId.trim()) throw new Error("A curve basis needs both the curve ID and the exact retained version ID.");
+      return { curveId: curveId.trim(), curveVersionId: curveVersionId.trim() };
+    }
+    if (flat) {
+      if (!DECIMAL_LITERAL.test(flat) || !/^[A-Z]{3}$/.test(flatCurrency.trim()) || !flatLabel.trim()) throw new Error("A flat assumption needs a decimal annual rate (0.04 for 4%), an ISO currency and a stated label.");
+      return { flatAnnualEffectiveRate: flat, currency: flatCurrency.trim(), assumptionLabel: flatLabel.trim() };
+    }
+    return null;
+  }
+
+  const run = () => guarded(async (signal) => {
+    let liabilities: AlmLiabilityProfile | null = null;
+    let liquidity: AlmOpeningLiquidity[];
+    try {
+      if (liabilitySource === "profile") liabilities = JSON.parse(profile);
+      liquidity = JSON.parse(opening || "[]");
+    } catch { throw new Error("Liability profile and opening liquidity must be valid JSON."); }
+    if (liabilitySource === "profile" && !Array.isArray(liabilities?.flows)) throw new Error("The liability profile needs a flows array.");
+    if (!Array.isArray(liquidity)) throw new Error("Opening liquidity must be an array.");
+    if (liabilitySource === "arrangement" && !arrangement.trim()) throw new Error("Enter a financial arrangement definition.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(horizon) || !DECIMAL_LITERAL.test(shock.trim())) throw new Error("Enter a horizon date and a decimal parallel shock in basis points.");
+    const keyRateTenorsYears = parseTenors(tenors);
+    let reinvestmentRows: AlmReinvestmentAssumption[] | undefined;
+    if (reinvestment.trim()) {
+      try { reinvestmentRows = JSON.parse(reinvestment); } catch { throw new Error("Reinvestment assumptions must be valid JSON."); }
+      if (!Array.isArray(reinvestmentRows)) throw new Error("Reinvestment assumptions must be an array.");
+    }
+    const identity = runId.trim() || crypto.randomUUID(); setRunId(identity);
+    const cutoffs = context ?? { asOf: `${asOf}T00:00:00Z`, settlementDate: asOf, knownAt: new Date().toISOString() }; setContext(cutoffs);
+    const response = await analyze(bookId.trim(), accountId.trim(), {
+      context: cutoffs,
+      liabilities, arrangementDefinition: liabilitySource === "arrangement" ? arrangement : undefined,
+      openingLiquidity: liquidity, liabilityDiscount: discount(), horizonEnd: horizon, buckets, parallelShiftBps: shock.trim(),
+      dv01MatchTolerancePercent: "10", runId: identity,
+      ...(keyRateTenorsYears ? { keyRateTenorsYears } : {}), ...(reinvestmentRows ? { reinvestment: reinvestmentRows } : {})
+    }, { signal });
+    if (signal.aborted) return;
+    if (response.scope.accountId.toLowerCase() !== accountId.trim().toLowerCase() || response.scope.bookId.toLowerCase() !== bookId.trim().toLowerCase()) throw new Error("The analysis returned a different account or book.");
+    setResult(response);
+  }, "Asset-liability analysis unavailable.");
+
+  const loadHistory = () => guarded(async (signal) => { const rows = await list(bookId.trim(), accountId.trim(), { signal }); if (!signal.aborted) setHistory(rows); }, "Retained analyses unavailable.");
+  const reopen = (target: string) => guarded(async (signal) => {
+    const saved = await load(bookId.trim(), accountId.trim(), target, { signal }); if (signal.aborted) return;
+    if (saved.result.runId !== target) throw new Error("The retained analysis returned a different run identity.");
+    setResult(saved.result); setRunId(target); setContext(saved.request.context); setComparison(null);
+  }, "Retained analysis unavailable.");
+  const compareRuns = () => guarded(async (signal) => {
+    if (!result || !compareRunId.trim()) throw new Error("Open a retained analysis and enter the run to compare against.");
+    const response = await compare(bookId.trim(), accountId.trim(), result.runId, compareRunId.trim(), { signal }); if (!signal.aborted) setComparison(response);
+  }, "Run comparison unavailable.");
+
+  return <details className="rounded border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Asset-liability analysis</summary><div className="mt-3 space-y-3">
+    <p className="text-xs text-muted-foreground">Compare the accepted bond holdings with a supplied liability profile: a native-currency funding ladder, economic liability value on an explicitly selected discount basis, surplus, DV01 and rate scenarios. Results are retained hypothetical analyses — not accounting, statutory or regulatory measures — and nothing here places orders, moves cash or changes a mandate.</p>
+    <FormRow label="Liability source" labelFor={`${id}-liability-source`}>
+      <Select id={`${id}-liability-source`} value={liabilitySource}
+        onChange={(e) => edit(() => setLiabilitySource(e.target.value as "profile" | "arrangement"))}>
+        <option value="profile">Manual liability profile</option>
+        <option value="arrangement">Hypothetical borrower arrangement</option>
+      </Select>
+    </FormRow>
+    {liabilitySource === "profile" ? <>
+    <label htmlFor={`${id}-profile`} className="block text-xs">Liability profile JSON: profileId, name, version, source, assumptions, flows (flowId, paymentDate, currency, amount or null when unavailable, basis Contractual or Projected, category)</label>
+    <textarea id={`${id}-profile`} value={profile} onChange={(e) => edit(() => setProfile(e.target.value))} className="min-h-24 w-full rounded border border-border bg-background p-2 font-mono text-xs" />
+    </> : <FormRow label="Arrangement definition JSON" labelFor={`${id}-arrangement`}
+      hint="Paste the definition downloaded from the arrangement builder. Use fixed-rate borrower terms with unadjusted dates and no calls. Enter settled opening cash before any fee the scenario still deducts.">
+      <textarea id={`${id}-arrangement`} value={arrangement} onChange={(e) => edit(() => setArrangement(e.target.value))}
+        className="min-h-24 w-full rounded border border-border bg-background p-2 font-mono text-xs" />
+    </FormRow>}
+    <label htmlFor={`${id}-opening`} className="block text-xs">Settled opening liquidity JSON: one row per currency with currency, amount, source and optional minimumReserve</label>
+    <textarea id={`${id}-opening`} value={opening} onChange={(e) => edit(() => setOpening(e.target.value))} className="min-h-16 w-full rounded border border-border bg-background p-2 font-mono text-xs" />
+    <FormGrid columns={2}>
+      <FormRow label="Liability discount curve ID" labelFor={`${id}-curve`}><Input id={`${id}-curve`} value={curveId} onChange={(e) => edit(() => setCurveId(e.target.value))} /></FormRow>
+      <FormRow label="Retained curve version ID" labelFor={`${id}-version`}><Input id={`${id}-version`} value={curveVersionId} onChange={(e) => edit(() => setCurveVersionId(e.target.value))} /></FormRow>
+      <FormRow label="Or flat annual rate assumption" labelFor={`${id}-flat`} hint="A fraction: 0.04 is 4%."><Input id={`${id}-flat`} value={flatRate} inputMode="decimal" onChange={(e) => edit(() => setFlatRate(e.target.value))} /></FormRow>
+      <FormRow label="Assumption currency" labelFor={`${id}-flat-currency`}><Input id={`${id}-flat-currency`} value={flatCurrency} onChange={(e) => edit(() => setFlatCurrency(e.target.value.toUpperCase()))} /></FormRow>
+      <FormRow label="Assumption label" labelFor={`${id}-flat-label`}><Input id={`${id}-flat-label`} value={flatLabel} onChange={(e) => edit(() => setFlatLabel(e.target.value))} /></FormRow>
+      <FormRow label="Horizon end" labelFor={`${id}-horizon`}><Input id={`${id}-horizon`} type="date" value={horizon} onChange={(e) => edit(() => setHorizon(e.target.value))} /></FormRow>
+      <FormRow label="Ladder buckets" labelFor={`${id}-buckets`}><Select id={`${id}-buckets`} value={buckets} onChange={(e) => edit(() => setBuckets(e.target.value as AlmBucketFrequency))}><option value="Monthly">Monthly</option><option value="Quarterly">Quarterly</option><option value="Annual">Annual</option></Select></FormRow>
+      <FormRow label="Parallel rate shock (bp)" labelFor={`${id}-shock`}><Input id={`${id}-shock`} value={shock} inputMode="decimal" onChange={(e) => edit(() => setShock(e.target.value))} /></FormRow>
+      <FormRow label="Key-rate tenors (years)" labelFor={`${id}-tenors`} hint="Blank uses 1, 2, 5, 10, 20, 30. Enter none to skip."><Input id={`${id}-tenors`} value={tenors} onChange={(e) => edit(() => setTenors(e.target.value))} /></FormRow>
+    </FormGrid>
+    <label htmlFor={`${id}-reinvestment`} className="block text-xs">Optional reinvestment assumptions JSON: one row per currency with currency, annualEffectiveRate (0.03 for 3%) and label. Shown as a separate hypothetical path; the funding check never uses it.</label>
+    <textarea id={`${id}-reinvestment`} value={reinvestment} onChange={(e) => edit(() => setReinvestment(e.target.value))} className="min-h-12 w-full rounded border border-border bg-background p-2 font-mono text-xs" />
+    <FormRow label="Analysis run ID" labelFor={`${id}-run`} hint="Blank generates an ID. A retained run is never recalculated; changed inputs start a new run."><Input id={`${id}-run`} value={runId} onChange={(e) => { active.current?.abort(); setPending(false); setRunId(e.target.value); }} /></FormRow>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" disabled={pending} onClick={() => void run()}>Analyze assets against liabilities</Button>
+      <Button type="button" variant="outline" disabled={pending} onClick={() => void loadHistory()}>Load retained analyses</Button>
+    </div>
+    {error ? <StatusBanner role="alert" tone="danger" title="Asset-liability analysis unavailable" detail={error} /> : null}
+    {history ? <section aria-label="Retained asset-liability analyses" className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Retained analyses, newest first</caption><thead><tr>{["Run", "Generated", "Liability profile", "Coverage", "Surplus by currency", ""].map((label, index) => <th key={index} className="p-2">{label}</th>)}</tr></thead><tbody>{history.map((row) => <tr key={row.runId} className="border-t border-border"><td className="break-all p-2 font-mono">{row.runId}</td><td className="p-2">{row.generatedAt}</td><td className="p-2">{row.liabilityProfileId} {row.liabilityProfileVersion}</td><td className="p-2">{row.isComplete ? "Complete" : "Incomplete"}</td><td className="p-2">{row.currencies.map((c) => `${c.currency} ${bondDecimalText(c.surplus)}`).join(" · ")}</td><td className="p-2"><Button type="button" variant="outline" disabled={pending} onClick={() => void reopen(row.runId)}>Open</Button></td></tr>)}</tbody></table></section> : null}
+    {result ? <section aria-label="Asset-liability analysis result" className="space-y-3">
+      <p className="text-sm font-medium">{result.isComplete ? "Complete coverage" : "Incomplete coverage — unavailable values are not treated as zero"} · run {result.runId} · {result.methodologyVersion}</p>
+      <p className="break-all text-xs text-muted-foreground">Start {result.analysisStart} · horizon {result.horizonEnd} · liabilities {result.liabilityProfileId} {result.liabilityProfileVersion} · discount {result.liabilityDiscount?.description ?? "not selected"} · holdings {result.holdingsBatchId ?? "unavailable"}</p>
+      {result.arrangementLiability ? <details>
+        <summary className="cursor-pointer text-sm">Projected borrower payments</summary>
+        <p className="break-all text-xs text-muted-foreground">Definition {result.arrangementLiability.definitionHash}</p>
+        <ul className="list-disc space-y-1 pl-5 pt-2 text-xs">{result.arrangementLiability.profile.assumptions.map((item) => <li key={item}>{item}</li>)}</ul>
+        <DenseDataTable
+          ariaLabel="Projected borrower payments" emptyText="No projected payments."
+          rows={result.arrangementLiability.profile.flows} getRowId={(flow) => flow.flowId}
+          columns={[
+            { id: "date", label: "Payment date", render: (flow) => flow.paymentDate },
+            { id: "component", label: "Component", render: (flow) => flow.category },
+            { id: "currency", label: "Currency", render: (flow) => flow.currency },
+            { id: "amount", label: "Projected amount", align: "right", className: "font-mono", render: (flow) => bondDecimalText(flow.amount) }
+          ]}
+        />
+      </details> : null}
+      {result.issues.length ? <StatusBanner tone="warning" title="Coverage gaps" detail={<ul>{result.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>} /> : null}
+      <DenseDataTable
+        ariaLabel="Economic position by currency" caption="Economic position by currency · currencies are not netted"
+        emptyText="No economic positions." rows={result.economicPositions} getRowId={(position) => position.currency}
+        columns={[
+          { id: "currency", label: "Currency", render: (position) => position.currency },
+          { id: "assetValue", label: "Assets", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.assetValue) },
+          { id: "liabilityValue", label: "Liabilities", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.liabilityValue) },
+          { id: "surplus", label: "Surplus", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.surplus) },
+          { id: "fundingRatio", label: "Funding ratio", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.fundingRatio) },
+          { id: "assetDv01", label: "Asset DV01", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.assetDv01) },
+          { id: "liabilityDv01", label: "Liability DV01", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.liabilityDv01) },
+          { id: "durationGap", label: "Duration gap", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.durationGap) },
+          { id: "firstOrderSurplusChange", label: "First-order surplus change", align: "right", className: "font-mono", render: (position) => bondDecimalText(position.firstOrderSurplusChange) }
+        ]}
+      />
+      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Full-revaluation rate scenarios</caption><thead><tr>{["Currency", "Scenario", "Assets", "Liabilities", "Surplus", "Change"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.economicPositions.flatMap((p) => p.scenarios.map((s) => <tr key={`${p.currency}-${s.scenario}`} className="border-t border-border"><td className="p-2">{p.currency}</td><td className="p-2">{s.scenario}</td><td className="p-2 font-mono">{bondDecimalText(s.assetValue)}</td><td className="p-2 font-mono">{bondDecimalText(s.liabilityValue)}</td><td className="p-2 font-mono">{bondDecimalText(s.surplus)}</td><td className="p-2 font-mono">{bondDecimalText(s.surplusChange)}</td></tr>))}</tbody></table></div>
+      {result.economicPositions.some((p) => p.keyRates?.length) ? <DenseDataTable
+        ariaLabel="Key-rate DV01 profile" caption="Key-rate DV01 profile · value lost per +1bp at each vertex · net is assets minus liabilities"
+        emptyText="No key-rate profile." rows={result.economicPositions.flatMap((p) => (p.keyRates ?? []).map((k) => ({ ...k, currency: p.currency })))}
+        getRowId={(row) => `${row.currency}-${row.tenor}`}
+        columns={[
+          { id: "currency", label: "Currency", render: (row) => row.currency },
+          { id: "tenor", label: "Key rate", render: (row) => row.tenor },
+          { id: "date", label: "Vertex date", render: (row) => row.date },
+          { id: "assetDv01", label: "Asset DV01", align: "right", className: "font-mono", render: (row) => bondDecimalText(row.assetDv01) },
+          { id: "liabilityDv01", label: "Liability DV01", align: "right", className: "font-mono", render: (row) => bondDecimalText(row.liabilityDv01) },
+          { id: "netDv01", label: "Net DV01", align: "right", className: "font-mono", render: (row) => bondDecimalText(row.netDv01) }
+        ]}
+      /> : null}
+      {result.ladders.map((ladder) => <div key={ladder.currency} className="space-y-1"><DenseDataTable
+        ariaLabel={`${ladder.currency} funding ladder`} caption={`${ladder.currency} funding ladder · opening ${bondDecimalText(ladder.openingLiquidity)}${fundingShortfall(ladder)}`}
+        emptyText="No ladder buckets." rows={ladder.buckets} getRowId={(b) => b.start}
+        getRowClassName={(b) => (b.belowMinimum ? "text-danger" : undefined)}
+        columns={[
+          { id: "bucket", label: "Bucket", render: (b) => `${b.start} – ${b.end}` },
+          { id: "contractual", label: "Contractual receipts", align: "right", className: "font-mono", render: (b) => bondDecimalText(b.assetContractualReceipts) },
+          { id: "forecast", label: "Forecast receipts", align: "right", className: "font-mono", render: (b) => bondDecimalText(b.assetForecastReceipts) },
+          { id: "payments", label: "Liability payments", align: "right", className: "font-mono", render: (b) => `${bondDecimalText(b.knownLiabilityPayments)}${b.unavailableLiabilityFlows ? ` + ${b.unavailableLiabilityFlows} unavailable` : ""}` },
+          { id: "net", label: "Net", align: "right", className: "font-mono", render: (b) => bondDecimalText(b.netFlow) },
+          { id: "closing", label: "Closing liquidity", align: "right", className: "font-mono", render: (b) => `${bondDecimalText(b.closingLiquidity)}${b.belowMinimum ? " · shortfall" : ""}` },
+          ...(ladder.reinvestment ? [
+            { id: "reinvestmentIncome", label: "Hypothetical reinvestment income", align: "right" as const, className: "font-mono", render: (b: AlmCurrencyLadder["buckets"][number]) => bondDecimalText(b.reinvestmentIncome) },
+            { id: "reinvestedClosing", label: "Closing with reinvestment", align: "right" as const, className: "font-mono", render: (b: AlmCurrencyLadder["buckets"][number]) => bondDecimalText(b.reinvestedClosingLiquidity) }
+          ] : [])
+        ]}
+      />{ladder.reinvestment ? <p className="text-xs text-muted-foreground">{reinvestmentSummary(ladder)}</p> : null}{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}
+      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Immunization checks · meeting every check is not a guarantee</caption><thead><tr>{["Currency", "Condition", "Status", "Detail"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.immunization.map((c, index) => <tr key={index} className="border-t border-border"><td className="p-2">{c.currency}</td><td className="p-2">{c.condition}</td><td className="p-2">{statusLabel[c.status]}</td><td className="p-2">{c.detail}</td></tr>)}</tbody></table></div>
+      <details><summary className="cursor-pointer text-sm">Methodology and limitations</summary><ul className="list-disc space-y-1 pl-5 pt-2 text-xs">{result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
+      <FormRow label="Compare with retained run ID" labelFor={`${id}-compare`}><Input id={`${id}-compare`} value={compareRunId} onChange={(e) => { setComparison(null); setCompareRunId(e.target.value); }} /></FormRow>
+      <Button type="button" variant="outline" disabled={pending} onClick={() => void compareRuns()}>Compare retained runs</Button>
+    </section> : null}
+    {comparison ? <section aria-label="Asset-liability run comparison" className="space-y-2 text-xs"><p>Inputs changed: holdings {comparison.holdingsChanged ? "yes" : "no"} · liability profile {comparison.liabilityProfileChanged ? "yes" : "no"} · discount basis {comparison.discountBasisChanged ? "yes" : "no"} · economic date {comparison.economicDateChanged ? "yes" : "no"}</p><ul>{comparison.currencies.map((c) => <li key={c.currency}>{c.currency}: surplus {bondDecimalText(c.surplusBase)} → {bondDecimalText(c.surplusCompare)} (change {bondDecimalText(c.surplusChange)}) · funding ratio {bondDecimalText(c.fundingRatioBase)} → {bondDecimalText(c.fundingRatioCompare)} · largest shortfall {bondDecimalText(c.largestShortfallBase, "No amount reported")} → {bondDecimalText(c.largestShortfallCompare, "No amount reported")}</li>)}</ul><ul className="text-muted-foreground">{comparison.notes.map((note, index) => <li key={index}>{note}</li>)}</ul></section> : null}
+  </div></details>;
+}

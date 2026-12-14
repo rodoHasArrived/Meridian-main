@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using FluentAssertions;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Tenancy;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
@@ -19,10 +20,11 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
-public sealed class LedgerBookServiceTests
+public sealed partial class LedgerBookServiceTests
 {
     private static readonly JsonSerializerOptions ServerJsonOptions = new()
     {
@@ -867,7 +869,7 @@ public sealed class LedgerBookServiceTests
     [Fact]
     public async Task LedgerEndpoints_PeriodReportingRoutes_RetainTrialBalanceDimensions()
     {
-        await using var app = await CreateAppAsync();
+        await using var app = await CreateAppAsync(withRetainedOwnership: true);
         var client = app.GetTestClient();
         var store = (InMemoryLedgerJournalStore)app.Services.GetRequiredService<ILedgerJournalStore>();
 
@@ -957,6 +959,30 @@ public sealed class LedgerBookServiceTests
         var journalEntries = await client.GetFromJsonAsync<IReadOnlyList<LedgerJournalEntryDto>>(
             UiApiRoutes.WithParam(UiApiRoutes.LedgerPeriodJournalEntries, "periodId", period.PeriodId.ToString()),
             ServerJsonOptions);
+        var runningBalanceRoute = UiApiRoutes.WithParam(UiApiRoutes.LedgerPeriodAccountRunningBalance, "periodId", period.PeriodId.ToString());
+        var runningBalance = await client.GetFromJsonAsync<LedgerAccountRunningBalanceDto>(
+            $"{runningBalanceRoute}?account=Management%20fees",
+            ServerJsonOptions);
+        runningBalance.Should().NotBeNull();
+        runningBalance!.AccountType.Should().Be("Revenue");
+        runningBalance.Points.Select(point => point.Balance).Should().Equal(100m, 300m);
+        runningBalance.EndingBalance.Should().Be(300m);
+        runningBalance.TotalCredits.Should().Be(300m);
+        (await client.GetAsync(runningBalanceRoute)).StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        // Each trial-balance row drills down to its own postings when its dimension set is sent back.
+        foreach (var revenueRow in trialBalance!.Where(row => row.AccountName == "Management fees"))
+        {
+            var scopedDimensions = Uri.EscapeDataString(JsonSerializer.Serialize(revenueRow.Dimensions, ServerJsonOptions));
+            var scopedRunningBalance = await client.GetFromJsonAsync<LedgerAccountRunningBalanceDto>(
+                $"{runningBalanceRoute}?account=Management%20fees&dimensions={scopedDimensions}",
+                ServerJsonOptions);
+            scopedRunningBalance!.EndingBalance.Should().Be(revenueRow.Balance);
+            scopedRunningBalance.Points.Should().ContainSingle();
+        }
+        (await client.GetAsync($"{runningBalanceRoute}?account=Management%20fees&dimensions=%7Bnot-json"))
+            .StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        (await client.GetFromJsonAsync<LedgerAccountRunningBalanceDto>($"{runningBalanceRoute}?account=NoSuchAccount", ServerJsonOptions))!
+            .Points.Should().BeEmpty();
         var filteredJournalEntries = await client.GetFromJsonAsync<IReadOnlyList<LedgerJournalEntryDto>>(
             $"{UiApiRoutes.WithParam(UiApiRoutes.LedgerPeriodJournalEntries, "periodId", period.PeriodId.ToString())}?{investmentOpsDimensionFilter}",
             ServerJsonOptions);
@@ -1521,7 +1547,8 @@ public sealed class LedgerBookServiceTests
     }
 
     private static async Task<WebApplication> CreateAppAsync(
-        UserPermission permissions = UserPermission.ViewTrades | UserPermission.ManageDirectLending)
+        UserPermission permissions = UserPermission.ViewTrades | UserPermission.ManageDirectLending,
+        bool withRetainedOwnership = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -1531,6 +1558,13 @@ public sealed class LedgerBookServiceTests
         builder.Services.AddRateLimiter(options =>
             options.AddPolicy(UiEndpoints.MutationRateLimitPolicy, _ =>
                 RateLimitPartition.GetNoLimiter("ledger-tests")));
+        if (withRetainedOwnership)
+        {
+            var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+            tenancy.ResolveAsync("alpha-fund", Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership("alpha-fund", "ledger-test-tenant", "ledger-test-company"));
+            builder.Services.AddSingleton(tenancy);
+        }
         builder.Services.AddSingleton<IOperatorInboxService, InMemoryOperatorInboxService>();
         builder.Services.AddSingleton<ILedgerJournalStore, InMemoryLedgerJournalStore>();
         builder.Services.AddSingleton<ILedgerBookService>(sp =>

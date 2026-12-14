@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.DirectLending;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Application.DirectLending;
 
@@ -14,6 +15,7 @@ public sealed partial class InMemoryDirectLendingService
     private readonly Dictionary<Guid, List<ReconciliationRunDto>> _reconciliationRuns = new();
     private readonly Dictionary<Guid, List<ReconciliationResultDto>> _reconciliationResults = new();
     private readonly List<ReconciliationExceptionDto> _reconciliationExceptions = new();
+    private readonly Dictionary<Guid, string> _reservedReports = new();
     private readonly Dictionary<Guid, ServicerReportBatchDto> _servicerBatches = new();
     private readonly Dictionary<Guid, List<ServicerPositionReportLineDto>> _servicerPositionLines = new();
     private readonly Dictionary<Guid, List<ServicerTransactionReportLineDto>> _servicerTransactionLines = new();
@@ -34,27 +36,33 @@ public sealed partial class InMemoryDirectLendingService
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
-            var resolution = DirectLendingServiceSupport.ResolveMixedPayment(ToServicingState(stored), request.Amount, request.Breakdown);
+            ValidateRemittance(stored, metadata, "loan.mixed-payment-applied", request);
+            var terms = stored.TermsVersions[^1].Terms;
+            var resolution = DirectLendingServiceSupport.ResolveMixedPayment(ToServicingState(stored), terms, request.Amount, request.Breakdown, request.EffectiveDate);
             var breakdown = resolution.Breakdown;
-            ApplyPaymentToLots(stored.Servicing.DrawdownLots, breakdown.ToPrincipal);
+            var principalReduction = breakdown.ToPrincipal + resolution.ExcessToPrincipal;
+            ApplyPaymentToLots(stored.Servicing.DrawdownLots, principalReduction);
+            var balances = stored.Servicing.Balances;
             stored.Servicing = stored.Servicing with
             {
-                TotalDrawn = Math.Max(0m, stored.Servicing.TotalDrawn - breakdown.ToPrincipal),
-                AvailableToDraw = Meridian.FSharp.DirectLendingInterop.DirectLendingInterop.CalculateAvailableToDraw(stored.Servicing.CurrentCommitment, Math.Max(0m, stored.Servicing.TotalDrawn - breakdown.ToPrincipal)),
-                Balances = stored.Servicing.Balances with
+                TotalDrawn = Math.Max(0m, stored.Servicing.TotalDrawn - principalReduction),
+                AvailableToDraw = Meridian.FSharp.DirectLendingInterop.DirectLendingInterop.CalculateAvailableToDraw(stored.Servicing.CurrentCommitment, Math.Max(0m, stored.Servicing.TotalDrawn - principalReduction)),
+                Balances = balances with
                 {
-                    PrincipalOutstanding = Math.Max(0m, stored.Servicing.Balances.PrincipalOutstanding - breakdown.ToPrincipal),
-                    InterestAccruedUnpaid = Math.Max(0m, stored.Servicing.Balances.InterestAccruedUnpaid - breakdown.ToInterest),
-                    CommitmentFeeAccruedUnpaid = Math.Max(0m, stored.Servicing.Balances.CommitmentFeeAccruedUnpaid - breakdown.ToCommitmentFee),
-                    FeesAccruedUnpaid = Math.Max(0m, stored.Servicing.Balances.FeesAccruedUnpaid - breakdown.ToFees),
-                    PenaltyAccruedUnpaid = Math.Max(0m, stored.Servicing.Balances.PenaltyAccruedUnpaid - breakdown.ToPenalty)
+                    PrincipalOutstanding = Math.Max(0m, balances.PrincipalOutstanding - principalReduction),
+                    InterestAccruedUnpaid = Math.Max(0m, balances.InterestAccruedUnpaid - breakdown.ToInterest),
+                    CommitmentFeeAccruedUnpaid = Math.Max(0m, balances.CommitmentFeeAccruedUnpaid - breakdown.ToCommitmentFee),
+                    FeesAccruedUnpaid = Math.Max(0m, balances.FeesAccruedUnpaid - breakdown.ToFees),
+                    PenaltyAccruedUnpaid = Math.Max(0m, balances.PenaltyAccruedUnpaid - breakdown.ToPenalty) + resolution.PrepaymentPenaltyCharged,
+                    PrepaidInterest = balances.PrepaidInterest + resolution.ExcessToPrepaidInterest,
+                    UnappliedCash = balances.UnappliedCash + resolution.UnappliedAmount
                 },
                 LastPaymentDate = request.EffectiveDate
             };
             AppendRevision(stored, "InternalEvent", request.EffectiveDate, $"Mixed payment applied for {request.Amount:0.00}.");
             AppendEvent(stored, "loan.mixed-payment-applied", request.EffectiveDate, new { loanId, request.Amount, request.EffectiveDate, resolution }, metadata);
 
-            var cashTxn = new CashTransactionDto(Guid.NewGuid(), loanId, "MixedPayment", request.EffectiveDate, request.EffectiveDate, request.EffectiveDate, request.Amount, stored.TermsVersions[^1].Terms.BaseCurrency, request.ExternalRef, stored.History[^1].EventId, DateTimeOffset.UtcNow, false);
+            var cashTxn = new CashTransactionDto(Guid.NewGuid(), loanId, "MixedPayment", request.EffectiveDate, request.EffectiveDate, request.EffectiveDate, request.Amount, terms.BaseCurrency, request.ExternalRef, stored.History[^1].EventId, DateTimeOffset.UtcNow, false);
             GetList(_cashTransactions, loanId).Add(cashTxn);
             var allocations = GetList(_paymentAllocations, loanId);
             var seq = allocations.Count + 1;
@@ -63,6 +71,10 @@ public sealed partial class InMemoryDirectLendingService
             AddAllocation(breakdown.ToFees, "FeeBalance");
             AddAllocation(breakdown.ToPenalty, "PenaltyAccrued");
             AddAllocation(breakdown.ToPrincipal, "PrincipalOutstanding");
+            // PRD-115: routed excess gets its own rows, so allocations always sum to the cash received.
+            AddAllocation(resolution.ExcessToPrincipal, "PrincipalPrepayment");
+            AddAllocation(resolution.ExcessToPrepaidInterest, "PrepaidInterest");
+            AddAllocation(resolution.UnappliedAmount, "UnappliedCash");
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
 
             void AddAllocation(decimal amount, string targetType)
@@ -89,6 +101,7 @@ public sealed partial class InMemoryDirectLendingService
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            ValidateRemittance(stored, metadata, "loan.fee-assessed", request);
             stored.Servicing = stored.Servicing with
             {
                 Balances = stored.Servicing.Balances with
@@ -97,7 +110,15 @@ public sealed partial class InMemoryDirectLendingService
                 }
             };
             AppendRevision(stored, "InternalEvent", request.EffectiveDate, $"Fee assessed for {request.Amount:0.00}.");
-            AppendEvent(stored, "loan.fee-assessed", request.EffectiveDate, new { loanId, request.FeeType, request.Amount, request.EffectiveDate, request.Note }, metadata);
+            AppendEvent(stored, "loan.fee-assessed", request.EffectiveDate, new
+            {
+                loanId,
+                request.FeeType,
+                request.Amount,
+                request.EffectiveDate,
+                request.Note,
+                ServicingRevision = stored.Servicing.RevisionHistory[^1]
+            }, metadata);
             GetList(_feeBalances, loanId).Add(new FeeBalanceDto(Guid.NewGuid(), loanId, request.FeeType, request.EffectiveDate, request.Amount, request.Amount, stored.History[^1].EventId, request.Note, DateTimeOffset.UtcNow));
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
         }
@@ -130,8 +151,119 @@ public sealed partial class InMemoryDirectLendingService
                 }
             };
             AppendRevision(stored, "InternalEvent", request.EffectiveDate, request.Reason);
-            AppendEvent(stored, "loan.write-off-applied", request.EffectiveDate, new { loanId, Amount = amount, request.EffectiveDate, request.Reason }, metadata);
+            AppendEvent(stored, "loan.write-off-applied", request.EffectiveDate, new
+            {
+                loanId,
+                Amount = amount,
+                request.EffectiveDate,
+                request.Reason,
+                ServicingRevision = stored.Servicing.RevisionHistory[^1]
+            }, metadata);
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+        }
+    }
+
+    public Task<LoanServicingStateDto?> ApplyUnappliedCashAsync(Guid loanId, ApplyUnappliedCashRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        lock (_gate)
+        {
+            if (!_loans.TryGetValue(loanId, out var stored))
+            {
+                return Task.FromResult<LoanServicingStateDto?>(null);
+            }
+
+            EnsureActive(stored);
+            if (IsCommittedReplay(stored, loanId, metadata, "loan.unapplied-cash-applied", request.Amount, request.EffectiveDate, request.ExternalRef))
+            {
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            }
+
+            ThrowIfInvalid(DirectLendingServiceSupport.ValidateUnappliedCashAmount(request.Amount, stored.Servicing.Balances.UnappliedCash, "apply"));
+
+            var terms = stored.TermsVersions[^1].Terms;
+            var allocated = DirectLendingServiceSupport.AllocateToAmountsOwed(ToServicingState(stored), terms, request.Amount, request.Breakdown, request.EffectiveDate);
+            var breakdown = allocated.Breakdown;
+            var applied = breakdown.TotalAllocated;
+            ApplyPaymentToLots(stored.Servicing.DrawdownLots, breakdown.ToPrincipal);
+            var balances = stored.Servicing.Balances;
+            stored.Servicing = stored.Servicing with
+            {
+                TotalDrawn = Math.Max(0m, stored.Servicing.TotalDrawn - breakdown.ToPrincipal),
+                AvailableToDraw = Meridian.FSharp.DirectLendingInterop.DirectLendingInterop.CalculateAvailableToDraw(stored.Servicing.CurrentCommitment, Math.Max(0m, stored.Servicing.TotalDrawn - breakdown.ToPrincipal)),
+                Balances = balances with
+                {
+                    PrincipalOutstanding = Math.Max(0m, balances.PrincipalOutstanding - breakdown.ToPrincipal),
+                    InterestAccruedUnpaid = Math.Max(0m, balances.InterestAccruedUnpaid - breakdown.ToInterest),
+                    CommitmentFeeAccruedUnpaid = Math.Max(0m, balances.CommitmentFeeAccruedUnpaid - breakdown.ToCommitmentFee),
+                    FeesAccruedUnpaid = Math.Max(0m, balances.FeesAccruedUnpaid - breakdown.ToFees),
+                    PenaltyAccruedUnpaid = Math.Max(0m, balances.PenaltyAccruedUnpaid - breakdown.ToPenalty),
+                    UnappliedCash = balances.UnappliedCash - applied
+                }
+            };
+            AppendRevision(stored, "InternalEvent", request.EffectiveDate, $"Unapplied cash applied for {applied:0.00}.");
+            AppendEvent(stored, "loan.unapplied-cash-applied", request.EffectiveDate, new { loanId, request.Amount, AppliedAmount = applied, request.EffectiveDate, request.ExternalRef, Breakdown = breakdown, allocated.ResolutionBasis }, metadata);
+            return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+        }
+    }
+
+    public Task<LoanServicingStateDto?> RefundUnappliedCashAsync(Guid loanId, RefundUnappliedCashRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        lock (_gate)
+        {
+            if (!_loans.TryGetValue(loanId, out var stored))
+            {
+                return Task.FromResult<LoanServicingStateDto?>(null);
+            }
+
+            EnsureActive(stored);
+            if (IsCommittedReplay(stored, loanId, metadata, "loan.unapplied-cash-refunded", request.Amount, request.EffectiveDate, request.ExternalRef))
+            {
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            }
+
+            ThrowIfInvalid(DirectLendingServiceSupport.ValidateUnappliedCashAmount(request.Amount, stored.Servicing.Balances.UnappliedCash, "refund"));
+            ThrowIfInvalid(string.IsNullOrWhiteSpace(request.ExternalRef) ? "A refund needs an external reference for the outgoing payment." : null);
+            var duplicate = DirectLendingServiceSupport.FindDuplicateRefund(GetList(_cashTransactions, loanId), request.ExternalRef);
+            if (duplicate is not null)
+            {
+                throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Conflict, duplicate));
+            }
+
+            stored.Servicing = stored.Servicing with
+            {
+                Balances = stored.Servicing.Balances with { UnappliedCash = stored.Servicing.Balances.UnappliedCash - request.Amount }
+            };
+            AppendRevision(stored, "InternalEvent", request.EffectiveDate, $"Unapplied cash refunded for {request.Amount:0.00}.");
+            AppendEvent(stored, "loan.unapplied-cash-refunded", request.EffectiveDate, new { loanId, request.Amount, request.EffectiveDate, request.ExternalRef }, metadata);
+            GetList(_cashTransactions, loanId).Add(new CashTransactionDto(
+                Guid.NewGuid(), loanId, DirectLendingServiceSupport.UnappliedCashRefundTransactionType, request.EffectiveDate, request.EffectiveDate, request.EffectiveDate,
+                request.Amount, stored.TermsVersions[^1].Terms.BaseCurrency, request.ExternalRef, stored.History[^1].EventId, DateTimeOffset.UtcNow, false));
+            return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+        }
+    }
+
+    /// <summary>
+    /// PRD-115: a retried Apply or Refund that already committed returns the current state instead
+    /// of moving the held cash again; reusing its command id for a different request is a conflict.
+    /// </summary>
+    private static bool IsCommittedReplay(
+        StoredLoan stored, Guid loanId, DirectLendingCommandMetadataDto? metadata, string eventType, decimal amount, DateOnly effectiveDate, string? externalRef)
+        => DirectLendingServiceSupport.FindCommittedCommand(stored.History, metadata?.CommandId, eventType, amount, effectiveDate, externalRef) switch
+        {
+            CommittedCommandMatch.Replay => true,
+            CommittedCommandMatch.Conflict => throw new DirectLendingCommandException(new DirectLendingCommandError(
+                DirectLendingErrorCode.Conflict,
+                $"Direct lending command id {metadata!.CommandId} was already used for a different mutation on loan {loanId}.")),
+            _ => false
+        };
+
+    private static void ThrowIfInvalid(string? error)
+    {
+        if (error is not null)
+        {
+            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, error));
         }
     }
 
@@ -150,6 +282,7 @@ public sealed partial class InMemoryDirectLendingService
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            ValidateRemittance(stored, metadata, "loan.prepayment-penalty-charged", request);
             if (!stored.TermsVersions[^1].Terms.PrepaymentAllowed)
             {
                 throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Prepayment is not permitted under the current loan terms."));
@@ -240,95 +373,42 @@ public sealed partial class InMemoryDirectLendingService
     }
 
     public Task<ReconciliationRunDto?> ReconcileAsync(Guid loanId, CancellationToken ct = default, DirectLendingCommandMetadataDto? metadata = null)
+        => ReconcileAsync(loanId, new ReconcileLoanRequest(0m, 0), ct, metadata);
+
+    public Task<ReconciliationRunDto?> ReconcileAsync(Guid loanId, ReconcileLoanRequest request, CancellationToken ct = default, DirectLendingCommandMetadataDto? metadata = null)
     {
+        request = LoanCashReconciliation.Normalize(request);
+        ct.ThrowIfCancellationRequested();
         lock (_gate)
         {
             if (!_loans.ContainsKey(loanId))
-            {
-                throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found."));
-            }
+                throw new DirectLendingCommandException(new(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found."));
             var runId = DirectLendingServiceSupport.CreateRunIdentity(loanId, "reconciliation", metadata);
             var existing = GetList(_reconciliationRuns, loanId).FirstOrDefault(item => item.ReconciliationRunId == runId);
             if (existing is not null)
+            {
+                LoanCashReconciliation.EnsureReplay(existing, request);
                 return Task.FromResult<ReconciliationRunDto?>(existing);
-            var latestProjection = GetList(_projectionRuns, loanId).OrderByDescending(static x => x.GeneratedAt).FirstOrDefault();
-            if (latestProjection is null)
-            {
-                latestProjection = CreateProjectionLocked(loanId, null);
             }
-
-            var run = new ReconciliationRunDto(runId, loanId, latestProjection.ProjectionRunId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Completed");
-            var flows = _projectedCashFlows.TryGetValue(latestProjection.ProjectionRunId, out var projected) ? projected : [];
-            var cashTransactions = GetList(_cashTransactions, loanId);
-            var results = new List<ReconciliationResultDto>();
-
-            foreach (var flow in flows)
+            var projection = GetList(_projectionRuns, loanId).OrderByDescending(static item => item.GeneratedAt).FirstOrDefault()
+                ?? CreateProjectionLocked(loanId, null);
+            var observedAt = DateTimeOffset.UtcNow;
+            var asOf = DateOnly.FromDateTime(observedAt.UtcDateTime);
+            var flows = _projectedCashFlows.TryGetValue(projection.ProjectionRunId, out var projected) ? projected : [];
+            var results = LoanCashReconciliation.Match(runId, loanId, asOf, observedAt, flows,
+                GetList(_cashTransactions, loanId), GetList(_paymentAllocations, loanId), request,
+                _loans[loanId].History, _loans[loanId].TermsVersions[^1].Terms.BaseCurrency).ToList();
+            results.Add(new(Guid.NewGuid(), runId, loanId, null, null, "LedgerCoverageUnavailable", null, null, null,
+                asOf, null, "CanonicalRole:population", null, ["The in-memory demonstration has no authoritative journal population."], observedAt)
+            { MeasurementKind = "ledger-balance:population", AsOfDate = asOf });
+            var run = new ReconciliationRunDto(runId, loanId, projection.ProjectionRunId, observedAt, observedAt, "Completed")
             {
-                var cash = cashTransactions.FirstOrDefault(x => x.SettlementDate == flow.DueDate && x.Amount == flow.Amount);
-                var result = new ReconciliationResultDto(
-                    Guid.NewGuid(),
-                    runId,
-                    loanId,
-                    flow.ProjectedCashFlowId,
-                    cash?.CashTransactionId,
-                    cash is null ? "MissingCash" : "Matched",
-                    flow.Amount,
-                    cash?.Amount,
-                    cash is null ? flow.Amount : 0m,
-                    flow.DueDate,
-                    cash?.SettlementDate,
-                    cash is null ? "ExpectedFlowVsCash" : "ExactAmountDate",
-                    "{\"amountTolerance\":0,\"dateToleranceDays\":0}",
-                    cash is null ? ["Projected flow did not match cash transaction."] : ["Matched."],
-                    DateTimeOffset.UtcNow);
-                results.Add(result);
-
-                if (cash is null)
-                {
-                    _reconciliationExceptions.Add(new ReconciliationExceptionDto(
-                        Guid.NewGuid(),
-                        result.ReconciliationResultId,
-                        "MissingCash",
-                        "High",
-                        "Open",
-                        null,
-                        null,
-                        DateTimeOffset.UtcNow,
-                        null));
-                }
-            }
-
-            foreach (var cash in cashTransactions.Where(cash => flows.All(flow => flow.DueDate != cash.SettlementDate || flow.Amount != cash.Amount)))
-            {
-                var result = new ReconciliationResultDto(
-                    Guid.NewGuid(),
-                    runId,
-                    loanId,
-                    null,
-                    cash.CashTransactionId,
-                    "UnexpectedCash",
-                    null,
-                    cash.Amount,
-                    cash.Amount,
-                    null,
-                    cash.SettlementDate,
-                    "UnexpectedCash",
-                    "{\"amountTolerance\":0,\"dateToleranceDays\":0}",
-                    ["Cash transaction did not match any projected flow."],
-                    DateTimeOffset.UtcNow);
-                results.Add(result);
-                _reconciliationExceptions.Add(new ReconciliationExceptionDto(
-                    Guid.NewGuid(),
-                    result.ReconciliationResultId,
-                    "UnexpectedCash",
-                    "Medium",
-                    "Open",
-                    null,
-                    null,
-                    DateTimeOffset.UtcNow,
-                    null));
-            }
-
+                RequestHash = LoanCashReconciliation.RequestHash(request),
+                AsOfDate = asOf,
+                AmountTolerance = request.AmountTolerance,
+                DateToleranceDays = request.DateToleranceDays
+            };
+            _reconciliationExceptions.AddRange(LoanCashReconciliation.Exceptions(results, observedAt));
             _reconciliationResults[runId] = results;
             GetList(_reconciliationRuns, loanId).Add(run);
             return Task.FromResult<ReconciliationRunDto?>(run);
@@ -364,18 +444,48 @@ public sealed partial class InMemoryDirectLendingService
     {
         lock (_gate)
         {
-            var batchId = Guid.NewGuid();
+            var batchId = request.ReservedBatchId ?? Guid.NewGuid();
+            if (batchId == Guid.Empty)
+                throw new DirectLendingCommandException(new(DirectLendingErrorCode.Validation, "Invalid report identity."));
+
+            if (request.ReservedBatchId.HasValue)
+            {
+                var digest = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(request));
+                if (_servicerBatches.TryGetValue(batchId, out var existing))
+                {
+                    if (!_reservedReports.TryGetValue(batchId, out var previous) || digest != previous)
+                        throw new DirectLendingCommandException(new(DirectLendingErrorCode.Conflict, "The reserved report identity already has different evidence."));
+                    return Task.FromResult(existing);
+                }
+                _reservedReports[batchId] = digest;
+            }
+
             var batch = new ServicerReportBatchDto(batchId, request.ServicerName, request.ReportType, request.SourceFormat, request.ReportAsOfDate, DateTimeOffset.UtcNow, request.FileName, request.FileHash, (request.PositionLines?.Count ?? 0) + (request.TransactionLines?.Count ?? 0), "Loaded", metadata?.SourceSystem, request.Notes);
             _servicerBatches[batchId] = batch;
             _servicerPositionLines[batchId] = (request.PositionLines ?? []).Select(line => new ServicerPositionReportLineDto(Guid.NewGuid(), batchId, line.LoanId, request.ReportAsOfDate, line.PrincipalOutstanding, line.InterestAccruedUnpaid, line.FeesAccruedUnpaid, line.PenaltyAccruedUnpaid, line.CommitmentAvailable, line.NextDueDate, line.NextDueAmount, line.DelinquencyStatus, line.RawPayloadJson)).ToList();
-            _servicerTransactionLines[batchId] = (request.TransactionLines ?? []).Select(line => new ServicerTransactionReportLineDto(Guid.NewGuid(), batchId, line.LoanId, null, line.TransactionType, line.EffectiveDate, line.TransactionDate, line.SettlementDate, line.GrossAmount, line.PrincipalAmount, line.InterestAmount, line.FeeAmount, line.PenaltyAmount, line.Currency, line.ExternalRef, line.RawPayloadJson)).ToList();
+            _servicerTransactionLines[batchId] = (request.TransactionLines ?? []).Select(line => new ServicerTransactionReportLineDto(Guid.NewGuid(), batchId, line.LoanId, line.ServicerTransactionId, line.TransactionType, line.EffectiveDate, line.TransactionDate, line.SettlementDate, line.GrossAmount, line.PrincipalAmount, line.InterestAmount, line.FeeAmount, line.PenaltyAmount, line.Currency, line.ExternalRef, line.RawPayloadJson)).ToList();
             return Task.FromResult(batch);
         }
     }
 
-    public Task<ServicerReportBatchDto?> GetServicerReportBatchAsync(Guid batchId, CancellationToken ct = default) => Task.FromResult(_servicerBatches.TryGetValue(batchId, out var batch) ? batch : null);
-    public Task<IReadOnlyList<ServicerPositionReportLineDto>> GetServicerPositionLinesAsync(Guid batchId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ServicerPositionReportLineDto>>((_servicerPositionLines.TryGetValue(batchId, out var lines) ? lines : []).ToArray());
-    public Task<IReadOnlyList<ServicerTransactionReportLineDto>> GetServicerTransactionLinesAsync(Guid batchId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ServicerTransactionReportLineDto>>((_servicerTransactionLines.TryGetValue(batchId, out var lines) ? lines : []).ToArray());
+    public Task<ServicerReportBatchDto?> GetServicerReportBatchAsync(Guid batchId, CancellationToken ct = default)
+    {
+        lock (_gate)
+            return Task.FromResult(_servicerBatches.GetValueOrDefault(batchId));
+    }
+
+    public Task<IReadOnlyList<ServicerPositionReportLineDto>> GetServicerPositionLinesAsync(Guid batchId, CancellationToken ct = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<ServicerPositionReportLineDto>>(_servicerPositionLines.GetValueOrDefault(batchId)?.ToArray() ?? []);
+    }
+
+    public Task<IReadOnlyList<ServicerTransactionReportLineDto>> GetServicerTransactionLinesAsync(Guid batchId, CancellationToken ct = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<ServicerTransactionReportLineDto>>(_servicerTransactionLines.GetValueOrDefault(batchId)?.ToArray() ?? []);
+    }
+
     public Task<IReadOnlyList<RebuildCheckpointDto>> GetRebuildCheckpointsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<RebuildCheckpointDto>>(_checkpoints.ToArray());
 
     public Task<IReadOnlyList<LoanAggregateSnapshotDto>> RebuildAllAsync(CancellationToken ct = default)

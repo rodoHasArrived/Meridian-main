@@ -3,7 +3,7 @@
 **Status:** active
 **Owner:** core-team
 **Reviewed:** 2026-06-04
-**Last Updated:** 2026-05-20
+**Last Updated:** 2026-11-14
 
 This file tracks repeated AI-agent mistakes so future agents can avoid introducing the same failures.
 
@@ -42,7 +42,7 @@ label alone will update this file.
 - **Verification commands**: `command-1`; then `command-2`. — *one line, as above*
   - `command` with commentary for human readers
 - **Source issue**: #123
-- **Status**: open | mitigated | closed
+- **Status**: open | mitigated | fixed | closed
 
 > **Put every field's substance on the `- **Field**:` line itself.** `load_known_errors`
 > (`build/scripts/ai-repo-updater.py:1141-1150`) matches `- \*\*(\w[\w\s]*)\*\*:\s*(.*)` per line and
@@ -54,9 +54,41 @@ label alone will update this file.
 > must repeat rather than replace what the field line says. Verify with the `known-errors` command
 > above after adding an entry.
 
+> **Status is checked.** Each `### AI-` entry needs exactly one `- **Status**:` line whose value is
+> exactly `open`, `mitigated`, `fixed`, or `closed`, with nothing after it; put detail in a separate
+> `- **Fixed in**:` line. `python3 build/scripts/docs/check-ai-inventory.py --summary` reports any
+> other value as `known-error-status` drift and exits non-zero.
+
 ---
 
 ## Known issues
+
+### AI-20261118-unbound-ledger-transitional
+- **Area**: runtime/accounting/ledger
+- **Symptoms**: A new posting path accepts an invented account (for example `new LedgerAccount("Plug", Asset)`) or posts lines with no currency, and nothing fails until a report or reconciliation disagrees.
+- **Root cause**: `new Ledger()` creates an unbound ledger that accepts any account and currency-less lines for legacy fund, partnership, consolidation, lending and workbench callers.
+- **Prevention checklist**: (1) Create new posting ledgers with `new Ledger(LedgerPolicy.Trading(currency))` or another `LedgerPolicy`. (2) Resolve every account through `IChartOfAccounts.Resolve`; add a `LedgerAccountRole` instead of constructing a `LedgerAccount`. (3) When building `LedgerEntry` lines directly for a bound ledger, pass `ledger.Policy.FunctionalAmount(debit, credit)` as the currency. (4) Do not add constructor-time balance checks to `JournalEntry`: reporting builds deliberately partial journal slices.
+- **Verification commands**: `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -c Release --filter "FullyQualifiedName~LedgerPolicyStrictnessTests|FullyQualifiedName~FileLedgerJournalLogTests"`.
+- **Source issue**: Durable, strictly validated ledger work; no external issue created.
+- **Status**: mitigated
+
+### AI-20261114-configured-loan-policy-pin
+- **Area**: runtime/accounting/direct-lending
+- **Symptoms**: Configured loan journals used a global default policy instead of the selected book's custom policy and were rejected by the authoritative book guard.
+- **Root cause**: The configured chart/book path was added after an existing unscoped Primary policy lookup, leaving two different sources of posting authority.
+- **Prevention checklist**: (1) Resolve configured book, accounting basis and exact policy ID/version together before projection. (2) Use the retained fund/node scope. (3) Test a custom scoped v7 policy against a competing later default v8. (4) Keep legacy unconfigured selection separate and preserve append guards.
+- **Verification commands**: `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -p:EnableWindowsTargeting=true --filter FullyQualifiedName~ConfiguredLoanProjection_UsesPinnedChartRetainedOwnerAndExactCustomBookPolicy`.
+- **Source issue**: Local integration review and synthetic configured-book regression; no external issue created.
+- **Status**: mitigated
+
+### AI-20261114-canonical-fill-lineage
+- **Area**: runtime/accounting/Execution
+- **Symptoms**: Real PostgreSQL canonical fill workflows rejected acquisition journals with missing Security Master provenance and later rejected sales with incorrectly instrument-scoped gain accounts, although in-memory tests passed.
+- **Root cause**: The new producer supplied typed security and lot references but omitted the durable journal boundary's separate lineage metadata and native account identity conventions. A reporting fixture also reused a generic mapping that was not tied to its resolved instrument.
+- **Prevention checklist**: (1) Trace every producer through the actual append guards, including metadata, evidence and exact account identities. (2) Derive lineage from the resolved security and book-position versions. (3) Validate supported chart mappings before execution. (4) Run real PostgreSQL acquisition, disposal and fee workflows; use valid instrument-bound lineage in negative fixtures so they reach the intended guard. (5) Preserve existing append validation.
+- **Verification commands**: With a synthetic `MERIDIAN_LEDGER_CONNECTION_STRING`, run `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -p:EnableWindowsTargeting=true --filter "FullyQualifiedName~SyntheticFillWorkflow|FullyQualifiedName~SyntheticAccountingWorkflow|FullyQualifiedName~ReportingOpenPositions"`.
+- **Source issue**: Local regression reproduced by the named PostgreSQL tests during the scoped accounting integration implementation; no external issue created.
+- **Status**: mitigated
 
 ### AI-20260205-missing-error-memory
 - **Area**: process/documentation
@@ -149,7 +181,8 @@ label alone will update this file.
   - `dotnet build src/Meridian.Wpf/Meridian.Wpf.csproj -c Release -p:TargetFramework=net10.0-windows` (on Windows)
   - `dotnet build src/Meridian.Wpf/Meridian.Wpf.csproj -c Release -p:TargetFramework=net10.0-windows` (on Windows)
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/21851485930/job/63058846153
-- **Status**: fixed (commit cec548e)
+- **Status**: fixed
+- **Fixed in**: commit cec548e
 
 ### AI-20260212-codecov-directory-mismatch
 - **Area**: CI/GitHub Actions/codecov
@@ -166,7 +199,8 @@ label alone will update this file.
   - `grep -A3 "codecov-action" .github/workflows/pr-checks.yml | grep -E "(directory|files)"`
   - `dotnet test Meridian.sln --collect:"XPlat Code Coverage" --results-directory ./test-results && ls -la ./test-results/**/coverage.cobertura.xml`
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/21938525658/job/63358083776#step:5:1
-- **Status**: fixed (commit ad97ee2)
+- **Status**: fixed
+- **Fixed in**: commit ad97ee2
 
 ### AI-20260212-conditional-job-dependency
 - **Area**: workflows/GitHub Actions
@@ -183,7 +217,8 @@ label alone will update this file.
   - `grep -A5 "needs:" .github/workflows/*.yml | grep -B5 "if:"`
   - `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/desktop-builds.yml'))"`
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/21958711610/job/63429967664
-- **Status**: fixed (commit 4f6088f)
+- **Status**: fixed
+- **Fixed in**: commit 4f6088f
 
 ---
 
@@ -204,7 +239,8 @@ label alone will update this file.
   - `grep -r "using Meridian.Wpf.Services;" src/Meridian.Wpf/Views/`
   - `grep -r "using UiServices" src/Meridian.Wpf/Services/`
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/21959216554/job/63431802067
-- **Status**: fixed (commit 5ea62c8)
+- **Status**: fixed
+- **Fixed in**: commit 5ea62c8
 
 ### AI-20260213-nullable-value-property-misuse
 - **Area**: build/C#/nullable types
@@ -250,7 +286,8 @@ label alone will update this file.
   - https://github.com/rodoHasArrived/Meridian/actions/runs/21988186038/job/63527798918#step:5:1 (original)
   - https://github.com/rodoHasArrived/Meridian/actions/runs/21996212289/job/63556782046 (variant)
   - https://github.com/rodoHasArrived/Meridian/actions/runs/21998525615/job/63564824033#step:5:1 (regression)
-- **Status**: fixed structurally (commit 49b2916 - changed API to eliminate nullable generic out parameter)
+- **Status**: fixed
+- **Fixed in**: commit 49b2916 — changed API to eliminate nullable generic out parameter
 - **Note**: This issue regressed multiple times (1e2ea1d, 5756479, 1802ea9, bf67ed5, e920c34) when using workarounds. The structural fix eliminates the problem at the API design level.
 
 ---
@@ -269,8 +306,8 @@ label alone will update this file.
   - `CI=true python3 build/python/cli/buildctl.py build --configuration Release` (should pass preflight even without config file)
   - `python3 -c "import os; os.environ['CI']='true'; from pathlib import Path; import sys; sys.path.insert(0,'build/python'); from diagnostics.preflight import run_preflight; print(run_preflight(Path('.')))"` (should return (True, []))
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/22014850305/job/63614949528#step:5:1
-- **Status**: fixed (commit 55d2827)
-- **Fixed in**: build/python/diagnostics/preflight.py - Added CI detection to skip config check when CI=true or GITHUB_ACTIONS=true
+- **Status**: fixed
+- **Fixed in**: commit 55d2827; build/python/diagnostics/preflight.py - Added CI detection to skip config check when CI=true or GITHUB_ACTIONS=true
 
 ### AI-20260215-maintenance-endpoint-500-for-missing-schedule
 - **ID**: AI-20260215-maintenance-endpoint-500-for-missing-schedule
@@ -351,7 +388,7 @@ label alone will update this file.
   - `dotnet test tests/Meridian.Tests -c Release /p:EnableWindowsTargeting=true --filter "Domain"`
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/22709535738/job/65984383245#step:6:1
 - **Status**: fixed
-- **Fixed in**: `src/Meridian.Domain/Collectors/TradeDataCollector.cs` line 381 — added `(ushort)` cast: `state.TradeCount = (ushort)Math.Max(0, state.TradeCount - 1);`. Also `src/Meridian.Application/Results/ErrorCode.cs` — changed backing from `byte` to `int` since error codes use values up to 8005, which exceeds `byte.MaxValue` (255).
+- **Fixed in**: `src/Meridian.Domain/Collectors/TradeDataCollector.cs` line 381 — added `(ushort)` cast: `state.TradeCount = (ushort)Math.Max(0, state.TradeCount - 1);`. Also `src/Meridian.Platform/Results/ErrorCode.cs` (then `src/Meridian.Application/Results/`) — changed backing from `byte` to `int` since error codes use values up to 8005, which exceeds `byte.MaxValue` (255).
 
 ### AI-20260220-regex-hyphen-character-class
 - **ID**: AI-20260220-regex-hyphen-character-class
@@ -382,11 +419,11 @@ label alone will update this file.
   - [ ] Check all tests that cast integer literals to the enum (e.g., `(DataSourceKind)999`): literals must fit in the backing type
 - **Verification commands**:
   - `dotnet build Meridian.sln -c Release /p:EnableWindowsTargeting=true`
-  - `grep -E ': byte' src/Meridian.Application/Results/ErrorCode.cs` (should return no results — backing type must be int)
+  - `grep -E ': byte' src/Meridian.Platform/Results/ErrorCode.cs` (should return no results — backing type must be int)
   - `grep -E 'ErrorCode\.' src/ -r --include="*.cs" | grep -v '//\|\.cs:' | head -5`
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/22710880501/job/65983564475#step:6:1
 - **Status**: fixed
-- **Fixed in**: `src/Meridian.Application/Results/ErrorCode.cs` — changed `: byte` to `: int`; `src/Meridian.Domain/Collectors/TradeDataCollector.cs` — added `(ushort)` cast on `Math.Max(0, TradeCount - 1)`; `tests/…/MarketDataClientFactoryTests.cs` — changed `(DataSourceKind)999` to `(DataSourceKind)200` (999 > 255); `tests/…/OptionContractSpecTests.cs` — removed `[InlineData(-1)]` (ushort cannot be negative); `tests/…/CanonicalizationGoldenFixtureTests.cs` — added `(byte)` cast for `canonicalizationVersion` comparison
+- **Fixed in**: `src/Meridian.Platform/Results/ErrorCode.cs` (then `src/Meridian.Application/Results/`) — changed `: byte` to `: int`; `src/Meridian.Domain/Collectors/TradeDataCollector.cs` — added `(ushort)` cast on `Math.Max(0, TradeCount - 1)`; `tests/…/MarketDataClientFactoryTests.cs` — changed `(DataSourceKind)999` to `(DataSourceKind)200` (999 > 255); `tests/…/OptionContractSpecTests.cs` — removed `[InlineData(-1)]` (ushort cannot be negative); `tests/…/CanonicalizationGoldenFixtureTests.cs` — added `(byte)` cast for `canonicalizationVersion` comparison
 
 ### AI-20260317-cs0104-backtesting-marketevent-ambiguity
 - **ID**: AI-20260317-cs0104-backtesting-marketevent-ambiguity
@@ -405,7 +442,7 @@ label alone will update this file.
   - `grep "Contracts.Domain.Events" src/Meridian.Backtesting/GlobalUsings.cs` (should return no results after fix)
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/23176103636, #2005
 - **Status**: fixed
-- **Fixed in**: `src/Meridian.Backtesting/GlobalUsings.cs` — removed `global using Meridian.Contracts.Domain.Events;`; also added `[assembly: InternalsVisibleTo("Meridian.Backtesting.Tests")]` following the pattern in `Application/GlobalUsings.cs`
+- **Fixed in**: `src/Meridian.Backtesting/GlobalUsings.cs` — removed `global using Meridian.Contracts.Domain.Events;`; also added `[assembly: InternalsVisibleTo("Meridian.Backtesting.Tests")]` following the pattern in `src/Meridian.Application/GlobalUsings.cs`
 
 ### AI-20260318-cs0433-compile-include-contracts-ambiguity
 - **ID**: AI-20260318-cs0433-compile-include-contracts-ambiguity
@@ -453,6 +490,7 @@ label alone will update this file.
     about this entry.
 - **Source issue**: PR #2857
 - **Status**: mitigated
+- **Fixed in**: Partially fixed in `build/scripts/docs/generate-health-dashboard.py` (2026-11-09). The tracked dashboard no longer records `total_lines`, `average_lines` or per-file `line_count`; only the untracked `--volatile-json-output` payload has them. The line-count part of this drift is therefore gone. The `todo_count` coupling through `repository-structure.md` is gone since 2026-11-25: that file is now a CI-built output in `delivery.ci_files`, and the dashboard skips every `delivery` output.
 - **Fixed in**: Documented here; the coupling itself is unchanged. A durable fix has to reach **both** generators, because each discovers files independently. (1) `generate-structure-docs` should render only tracked paths — `_git_visible_files` (`:153`) already runs `git ls-files`, so the remedy is to stop merging the filesystem walk into that result, not to filter it; merely honoring `.gitignore` would close this instance without making the output a function of the committed repository, since any untracked-but-unignored file would still enter the tree. (2) `generate-health-dashboard` needs the same treatment on its own scan — it walks the filesystem directly (`os.walk` at `:360-373`) with only directory and pattern exclusions, and consults git solely for last-commit dates (`:146-179`), never for discovery, so an untracked unignored `.md` file shifts `total_files`, line and TODO counts, and orphan counts locally while being absent on a clean CI checkout no matter what the structure generator does.
   - `generate-structure-docs` should render only tracked paths. `_git_visible_files` (`:153`) already runs `git ls-files`, so the remedy is to stop merging the filesystem walk into that result rather than to filter it. Merely honoring `.gitignore` would close this instance without making the output a function of the committed repository, since any untracked-but-unignored file would still enter the tree.
   - `generate-health-dashboard` needs the same treatment on its own scan. It walks the filesystem directly (`os.walk` at `:360-373`) with only directory and pattern exclusions, and consults git only for last-commit dates (`:146-179`) — never for discovery. So an untracked, unignored `.md` file shifts `total_files`, line and TODO counts, and orphan counts locally while being absent on a clean CI checkout, no matter what the structure generator does.
@@ -461,7 +499,7 @@ label alone will update this file.
 - **ID**: AI-20260828-pr-body-rewrite-drops-phase-marker
 - **Area**: ci/governance
 - **Symptoms**: `scope-gate` reds on a PR that has been passing it for many pushes, with `##[error]No phase declaration found. Provide --phase/--dispatch-phase, a 'phase:PRx' label, or a PR body marker like '<!-- phase:PR2 -->'.` Nothing in the diff touches roadmap tooling or workflows, and the immediately preceding pushes on the same branch passed the same check.
-- **Root cause**: The phase is declared by an HTML comment marker (`<!-- phase:PRx -->`, `PR1` on the PR that produced this entry) in the pull-request body. HTML comments are invisible in every rendered view of the PR, so rewriting the body — to refresh a stale summary, say — silently drops the marker unless it is deliberately carried across. The check does not fail on the push that removed it if that was a body-only edit; it fails on the *next* code push, which makes the two events easy to disconnect.
+- **Root cause**: The phase is declared by an HTML comment marker (`<!-- phase:PRx -->`, `PR1` on the PR that produced this entry) in the pull-request body. HTML comments are invisible in every rendered view of the PR, so rewriting the body — to refresh a stale summary, say — silently drops the marker unless it is deliberately carried across. When this entry was first written the check did not run on body edits, so a rewrite that dropped the marker only failed on the *next* code push, which made the two events easy to disconnect. The workflow now also runs on `edited`, `labeled`, `unlabeled` and `ready_for_review` (`roadmap-source-docs.yml:13`), but it skips the job entirely while the PR is a draft (`:52`). So on a ready PR a marker-dropping edit fails immediately, and on a draft PR the failure surfaces when the PR is marked ready for review.
 - **Prevention checklist**: (1) When rewriting a PR body, write `<!-- phase:PRx -->` as the first line unconditionally, using the phase THIS PR declares — never a hardcoded one; hardcoding `PR1` onto a PR2–PR9 PR silently narrows scope and onto a PR0 PR silently widens it. (2) Establish the phase from `--phase`/dispatch input, the `phase:PRx` label, or the roadmap phase the change belongs to — if you can determine none of these, do not rewrite the body at all. (3) Prefer a `phase:PRx` label: it is visible in the UI, survives body rewrites, and outranks the body in `resolve_phase`. (4) Never confirm the marker via GitHub MCP `pull_request_read` method `get` — it strips HTML comments, so a marker that IS present returns invisible. (5) Never treat the latest `scope-gate` log as evidence about the current body. (6) A job re-run will not clear the failure. Ordering matters: the first three remove the need to detect the marker at all, and everything that tries to read it back has failed at least once. Detail below.
   - [ ] **Write the marker unconditionally — for *this PR's* phase, never a hardcoded one.** When rewriting a PR body, emit `<!-- phase:PRx -->` as the first line without first checking whether it is there, where `PRx` is the phase this pull request actually declares. It is idempotent and removes the read-back entirely. This is the primary rule: construct, do not verify. **Hardcoding a phase is worse than the bug it fixes** — `resolve_phase` prefers a label but otherwise takes the body value (`enforce_phase_scope.py:134-150`), so writing `PR1` onto a PR2–PR9 PR silently rejects in-scope changes against PR1's narrower allowlist, and writing it onto a PR0 PR silently *broadens* the allowed scope
   - [ ] **Establish the phase from a source you can actually read**, in this order: an explicit `--phase`/dispatch input; the `phase:PRx` label; or the roadmap phase the change belongs to, which the author knows independently of the body. **If you cannot determine the phase and cannot read the body, do not rewrite the body at all** — a rewrite is exactly the operation that can silently downgrade or widen scope, and no summary refresh is worth that
@@ -469,25 +507,23 @@ label alone will update this file.
   - [ ] Do not expect a job re-run to clear a failure once it happens — see the recovery note below
   - [ ] Do not try to confirm the marker by reading the body through GitHub MCP `pull_request_read` (method `get`): it returns the body with HTML comments **stripped**, so a marker that is really there comes back invisible. This recurred on PR #2857 *after* this entry was written — the returned body began `\n\n## Summary`, the two leading newlines being exactly where `<!-- phase:PR1 -->` sat
   - [ ] Do not treat the latest `scope-gate` log as evidence about the *current* body either — see below for why it is a post-push confirmation only
-- **Verification commands**: there is no sound pre-push check — two successive attempts to write one were both unsound, so rely on constructing the marker, not confirming it. POST-PUSH ONLY: read the `scope-gate` job log for `Phase scope gate passed for PRx (source: …)` and check the phase named is the one the PR intends — a wrong phase passes just as loudly, against the wrong allowlist; `source:` names what the gate resolved (`pr_body`, `labels`, `dispatch`). That log is evidence about the commit that triggered the run, NOT about the body as it now stands: `roadmap-source-docs.yml` declares `pull_request:` with `paths:` and no `types:` (`:10-20`), so it takes the default set (`opened`, `synchronize`, `reopened`) and a body-only edit emits `edited`, which triggers nothing — after such an edit the latest log still describes the pre-edit body. So the marker is unverified until the next `synchronize` push. Detail below.
+- **Verification commands**: there is no sound pre-push check — two successive attempts to write one were both unsound, so rely on constructing the marker, not confirming it. POST-PUSH ONLY: read the `scope-gate` job log for `Phase scope gate passed for PRx (source: …)` and check the phase named is the one the PR intends — a wrong phase passes just as loudly, against the wrong allowlist; `source:` names what the gate resolved (`pr_body`, `labels`, `dispatch`). That log is evidence about the event payload that triggered the run (`PR_BODY`/`PR_LABELS` at `roadmap-source-docs.yml:84-85`). The workflow lists `types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]` (`:13`), so on a non-draft PR a body edit or label change starts a fresh run against the current body and labels; read the log of the run triggered by your latest edit. On a draft PR the `scope-gate` job is skipped for every event (`:52`), so a `skipped` conclusion proves nothing about the marker; the first real evaluation is the `ready_for_review` run. Detail below.
   - **Post-push confirmation** — the only sound read. After a push, read the `scope-gate` job log for
     `Phase scope gate passed for PRx (source: …)`. Check the phase it names is the one the PR intends —
     a wrong phase passes the gate just as loudly as a right one, against the wrong allowlist.
     `source:` names the declaration the gate actually
-    resolved (`pr_body`, `labels`, or `dispatch`). This is valid evidence **about the commit that
-    triggered that run, not about the body as it stands now**: `roadmap-source-docs.yml` declares
-    `pull_request:` with a `paths:` filter and no `types:` (`:10-20`), so it takes the default activity
-    set — `opened`, `synchronize`, `reopened`. A body-only edit emits `edited`, which triggers nothing,
-    so after such an edit the latest log still describes the *pre-edit* body.
-  - Consequently: after a body-only rewrite the marker's presence is **unverified until the next
-    `synchronize` push**. Treat that push's `scope-gate` as the confirmation. If it errors with
-    `No phase declaration found`, restore the marker and recover by the route your role allows — the
-    two differ, so read the recovery note below rather than assuming:
-    - *Automated contributors* fold the restoration into the next real change. Never an empty commit,
-      and never close/reopen — that restriction is the agent rule, not a property of the repository.
-    - *Human authors* may close and reopen the pull request, which needs no commit at all and is the
-      documented recovery when the marker is noticed after the last intended change. The recovery note
-      explains why `reopened` clears it where a job re-run cannot.
+    resolved (`pr_body`, `labels`, or `dispatch`). This is valid evidence **about the event payload
+    that triggered that run**. The workflow now triggers on `edited`, `labeled`, `unlabeled` and
+    `ready_for_review` as well as `opened`, `synchronize` and `reopened` (`:13`), so on a non-draft PR
+    each body or label change produces its own run against the current body. Match the run to your
+    latest edit before trusting it. While the PR is a draft the job is skipped (`:52`); a `skipped`
+    conclusion is not a pass.
+  - Consequently: on a non-draft PR, the run triggered by your body edit is the confirmation. If it
+    errors with `No phase declaration found`, restore the marker by editing the body again (or add a
+    `phase:PRx` label). That edit emits a fresh `edited` or `labeled` event carrying the current
+    payload, so it needs no commit and no close/reopen, for automated contributors and human authors
+    alike. On a draft PR, write the marker before marking it ready; the `ready_for_review` run is the
+    first evaluation. See the recovery note below for why a job re-run cannot substitute.
   - `grep -n "PHASE_BODY\|PHASE_LABEL" tools/roadmap/enforce_phase_scope.py` to confirm the accepted forms.
   - **Why no pre-push check is listed.** A raw, comment-preserving read of the current body would be
     the right check, but no tool available in this environment performs one: MCP `pull_request_read`
@@ -502,11 +538,12 @@ label alone will update this file.
     present. When a check is hard to get right twice, stop trying to observe the state and make the
     state unconditional instead.
 - **Source issue**: PR #2857
-- **Status**: mitigated
-- **Fixed in**: Documented here. The recovery is the part worth recording, because the obvious one does not work: `.github/workflows/roadmap-source-docs.yml:74-75` passes `PR_LABELS` and `PR_BODY` from `github.event.pull_request.*`, which is the **event payload captured when the run was triggered**. Re-running the failed job replays that same stale payload, so neither restoring the body marker nor adding a label takes effect on a re-run. Clearing it requires a fresh `pull_request` event, and there are two ways to get one. (1) **A `synchronize` push** — fold the marker restoration in with whatever genuine change is next; never push an empty commit to manufacture one. (2) **Close and reopen the PR**, which needs no commit: the workflow declares `pull_request:` with `paths:` and no `types:` (`:10-15`), so it takes the default set — `opened`, `synchronize`, `reopened` — and `reopened` carries the CURRENT body and labels; reach for this when the marker is noticed after the last intended code change, so a finished PR does not sit blocked on a stale required check. ROLE-SENSITIVE: automated contributors under a "never close and reopen a PR to kick CI" rule must use path (1) only — that rule exists to stop re-running checks hoping for a different result, and although this case differs in kind (the check is deterministic and reads stale input), the safe reading is to fold the fix into the next real change and leave reopening to a human author.
-  - **A `synchronize` push** — fold the marker restoration in with whatever genuine change is next, or with an entry like this one recording the trap. Never push an empty commit to manufacture one.
-  - **Close and reopen the pull request**, which needs no commit at all. The workflow declares `pull_request:` with a `paths:` filter and **no `types:`** (`:10-15`), so it takes the default activity set — `opened`, `synchronize`, `reopened` — and the `reopened` event carries the *current* body and labels. This is the recovery to reach for when the marker is noticed after the last intended code change, since otherwise a finished PR sits blocked on a stale required check, or its author invents a content change purely to emit `synchronize`.
-  Note for automated contributors: agents operating under a "never close and reopen a PR to kick CI" rule should use the first path only. That rule exists to stop re-running checks in the hope of a different result; this case is different in kind — the check is deterministic and reads stale input — but the safe reading is to fold the fix into the next real change and leave reopening to a human author.
+- **Status**: fixed
+- **Fixed in**: Retired 2026-11-26 — the `scope-gate` job and `tools/roadmap/enforce_phase_scope.py` were removed, so pull requests no longer declare a phase. The detail below is kept as history.
+- **Fixed in**: Documented here. The recovery is the part worth recording, because the obvious one does not work: `.github/workflows/roadmap-source-docs.yml:84-85` passes `PR_LABELS` and `PR_BODY` from `github.event.pull_request.*`, which is the **event payload captured when the run was triggered**. Re-running the failed job replays that same stale payload, so neither restoring the body marker nor adding a label takes effect on a re-run. Clearing it requires a fresh `pull_request` event. The workflow now declares `types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]` (`:13`), so **editing the PR body to restore the marker, or adding a `phase:PRx` label, is itself the fresh event**: it carries the current body and labels, needs no commit, and needs no close/reopen. Use it whatever your role. A genuine `synchronize` push also works; never push an empty commit to manufacture one. On a draft PR the job is skipped (`:52`) until `ready_for_review`. Correction recorded 2026-11-25: earlier versions of this entry said the workflow used the default `types` set, so a body edit triggered nothing and the only recoveries were the next code push or a human close/reopen. That stopped being true once `edited`, `labeled` and `unlabeled` were added to `types`, which predates the 2026-11-25 review. The draft skip and `ready_for_review` trigger came later, in #3781.
+  - **Edit the PR body (or add a `phase:PRx` label).** The `edited` or `labeled` event starts a fresh run with the current payload (`:13`). This is the recovery for everyone, automated contributors included: it needs no commit and no close/reopen.
+  - **A `synchronize` push** also works when a genuine change is next. Never push an empty commit to manufacture one.
+  - **Draft PRs:** the job is skipped on every event while the PR is a draft (`:52`). Restore the marker before marking the PR ready; the `ready_for_review` run evaluates it.
 
 ### AI-20260916-phase-scope-check-passes-vacuously-on-staged-changes
 - **ID**: AI-20260916-phase-scope-check-passes-vacuously-on-staged-changes
@@ -515,6 +552,18 @@ label alone will update this file.
 - **Root cause**: `get_changed_files` runs `git diff --name-only <base>...<head>` (`enforce_phase_scope.py:105-106`) with `--head-ref` defaulting to `GITHUB_SHA` or `HEAD` (`:164`). A **staged but uncommitted** change is in the index, not in `HEAD`, so the three-dot diff sees none of it: the gate evaluates an empty file list and passes vacuously. Running the check after `git add -A` but before `git commit` — the natural moment, right when you are assembling the change — is exactly when it is blind. The same applies to unstaged edits.
 - **Prevention checklist**: (1) Run the gate **after committing**, never between `git add` and `git commit`. (2) Pass the refs explicitly — `--base-ref origin/main --head-ref HEAD` — and `git fetch origin main` first, so the base is not a stale local ref. (3) Sanity-check that the run is not vacuous: a passing run on a real change prints an allowlist; if you cannot see the change reflected, assume it saw nothing. (4) Remember the allowlists are **cumulative and path-prefixed** (`:26-41`): `PR7` is `PR6 + src/**`, so a top-level directory such as `Meridian Design System/` is covered by **no tier below `PR9` (`**`)** — vendored packages outside `docs/`, `src/`, `build/`, `tests/`, `scripts/`, `schemas/` and `.github/` all fall in that gap.
 - **Source issue**: PR #2977
-- **Status**: mitigated
+- **Status**: fixed
+- **Fixed in**: Retired 2026-11-26 — the `scope-gate` job and `tools/roadmap/enforce_phase_scope.py` were removed, so pull requests no longer declare a phase. The detail below is kept as history.
 - **Fixed in**: Documented here. The failure mode is a verification that answers a question about `HEAD` while the author is asking about the working tree — the same shape as `AI-20260828-pr-body-rewrite-drops-phase-marker`, where the check read a sanitized or stale copy of the thing it claimed to be checking. When a local gate and its hosted counterpart disagree, suspect the inputs differ before suspecting the logic does.
 
+
+### AI-20261130-ci-ratchets-trip-on-first-push
+- **ID**: AI-20261130-ci-ratchets-trip-on-first-push
+- **Area**: ci/ratchets
+- **Symptoms**: A first push reds `verify-dotnet` or `verify-browser` on a ratchet the change never meant to touch. Four of 20 failed Claude runs in the 2026-11-29 agent-effectiveness review: the god-file limit on `workstation-endpoints.ts`, `rawBrowseTable`, the inline-SHA256 baseline, the versioned container-key literal, and the Ui.Shared service growth ceiling.
+- **Root cause**: Each ratchet only allows its count to stay level or shrink. The change grew a file past its cap, added a new instance of a pattern the baseline is burning down, or added a type to a folder with a ceiling. The agent did not run the ratchet locally, because the ratchets run inside the `scripts/ci.sh` lanes rather than in the test project it was focused on.
+- **Prevention checklist**: Before the first push, run the ratchets for each lane you touched and use the shared fix, not a baseline bump. (1) **God-file limit**: `check-file-size.py` fails any non-baselined file over 2,000 lines and any baselined file above its cap in `build/config/file-size-baseline.json`. Split the file by responsibility, for example into a `name.part.ts` module or a C# partial; do not raise the cap. (2) **`rawBrowseTable`, `adHocStatusBadge` and `localDisplayFormatter`** (`src/Meridian.Ui/dashboard/scripts/workstation-governance.mjs`): render browse tables with the shared `TableWorkbench` or `DenseDataTable` primitives in `src/components/meridian/`, use the shared status badge, and format numbers and dates with `@/lib/format`. (3) **Inline SHA-256** (`check-inline-sha256.py`): call `Meridian.Contracts.Integrity.Sha256Digest` instead of `SHA256.HashData` or `SHA256.Create()` (`ComputeAsync` and `ComputeBytesAsync` take a stream). (4) **Versioned container-key literal** (`VersionedContainerKeyLiteralRatchetTests`): read the key constants on `SecurityVersionedTerms` instead of spelling `scheduleConventions`, `callSchedule` or `putSchedule`. (5) **Ui.Shared service growth** (`UiSharedServiceGrowthRatchetTests`): put new service-like types in their destination project, not `src/Meridian.Ui.Shared/Services/` or `Evidence/`. When a PR moves types out, lower the ceiling in the same PR. (6) **Dashboard type barrel** (`check-dashboard-type-barrel.py`): re-export each new dashboard `src/types/*.ts` module from `src/types.ts` or list it in `STANDALONE_MODULES` with a reason. (7) **Consolidated-helper ratchet** (`check-duplicate-helpers.py`): call the shared helper instead of copying a private one.
+- **Verification commands**: `python3 build/scripts/ci/check-file-size.py`; `python3 build/scripts/ci/check-inline-sha256.py`; `python3 build/scripts/ci/check-dashboard-type-barrel.py`; `python3 build/scripts/ci/check-duplicate-helpers.py`; `npm --prefix src/Meridian.Ui/dashboard run check:workstation`; `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~Meridian.Tests.Architecture"`. Or run the whole lane: `bash scripts/ci.sh --lane verify-fast`.
+- **Source issue**: agent-effectiveness-003 (2026-11-29 review)
+- **Status**: open
+- **Fixed in**: Documented here; CLAUDE.md Critical Rule 14 points agents to this entry before the first push.

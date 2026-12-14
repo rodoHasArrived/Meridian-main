@@ -19,6 +19,12 @@
 
 <!-- shared-context:begin — identical in .claude/, .codex/, and .agents/ copies; check-ai-inventory.py enforces it -->
 
+## Generated file delivery
+
+Run `python build/python/cli/buildctl.py regen --fix` after merging. Commit reviewed views only;
+declared machine inventories and workstation builds are CI artifacts. Preserve reviewed source
+hashes. See `docs/engineering/generated-output-delivery.md` for the exact ownership policy.
+
 ## Platform Snapshot
 
 - Meridian is a .NET 10 operational-finance and trading-platform codebase in active delivery; fund
@@ -44,7 +50,7 @@
 - `src/Meridian.Ui/dashboard/` remains an active browser-based workstation lane, with production
   assets built into `src/Meridian.Ui/wwwroot/workstation/`.
 - `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/` provide shared API/read-model layers
-  that should support the browser workstation and retained WPF compatibility without duplicating
+  that should support the browser workstation and the active WPF workstation without duplicating
   business logic.
 - **No mobile development lane:** do not create mobile applications, mobile-specific product
   surfaces, native iOS/Android clients, MAUI clients, React Native clients, Flutter clients, or
@@ -87,8 +93,8 @@ Read these before changing skills, agents, or workflow guidance:
 - Active documentation is organized around `docs/start/`, `docs/product/`, `docs/engineering/`,
   `docs/operators/`, `docs/ai/`, `docs/roadmap/`, `docs/source/`, `docs/reference/`, and
   `docs/generated/`. Treat `docs/status/`, `docs/development/`, and `docs/operations/` as canonical
-  only when linked from those indexes or registry-owned workflows. `docs/plans/` holds redirect stubs
-  only; every plan is listed in the Plans and Blueprints Register.
+  only when linked from those indexes or registry-owned workflows. Use the Plans and Blueprints
+  Register at `docs/engineering/blueprints/README.md` to find active and historical plans.
 - Roadmap truth lives in `docs/roadmap/data/*.yml`; generated roadmap views live in
   `docs/roadmap/generated/`.
 - Source/module truth lives in `docs/source/data/*.yml`; registered modules have local
@@ -143,7 +149,8 @@ the full `bash scripts/ci.sh` aggregate is optional at Level 1, recommended at L
 practical at Level 3 or for build/CI-tooling changes; state which checks ran and which did not.
 GitHub Actions `Meridian CI / quality-gate` is the authoritative merge result. Local work may happen on `main` when the user explicitly requests
 it or the checkout is intentionally operating there, but PR-ready publishing should flow through a
-`codex/<short-task-name>` branch and PR targeting `main` unless GitHub repository rules explicitly
+`codex/<short-task-name>` or `claude/<short-task-name>` branch (either agent prefix is accepted)
+and PR targeting `main` unless GitHub repository rules explicitly
 allow the requested protected-branch flow.
 When local CPU, memory, disk, dependency restore, or MSBuild lock contention makes validation
 unreliable, push the branch and use the GitHub-hosted `Targeted Test` workflow as the remote proof
@@ -176,7 +183,8 @@ validation.
 - `src/Meridian.QuantScript/`: strategy analytics scripting and charting-oriented tooling
 - `src/Meridian.Mcp/`: active MCP host, tools, and resources
 - `src/Meridian.Ui/dashboard/`: browser-based operator workstation
-- `src/Meridian.Ui/wwwroot/workstation/`: built web workstation assets served by `Meridian.Ui`
+- `src/Meridian.Ui/wwwroot/workstation/`: built web workstation assets served by the
+  `src/Meridian/` host (`src/Meridian.Ui/` is a folder with no project file)
 - `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/`, `src/Meridian.Wpf/`: shared UI
   services, workstation endpoints, and the active WPF desktop shell
 - `tests/`: cross-platform, F#, UI-service, and WPF test projects
@@ -192,6 +200,37 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
 
 - Main host: `src/Meridian/Meridian.csproj`
 - Minimal MCP host: `src/Meridian.Mcp/Meridian.Mcp.csproj`
+- Ledger reads over MCP: for a question about a strategy run's ledger (keyed by `runId`), use
+  `get_run_trial_balance`, `get_ledger_trial_balance`, `get_ledger_accounts`,
+  `get_ledger_running_balance`, `get_ledger_journal`, `get_symbol_ledger` or
+  `get_run_ledger_integrity`. For the posted accounting books (keyed by `periodId`), use
+  `get_posted_ledger_journal`, `get_posted_trial_balance`, `get_posted_running_balance` or
+  `get_ledger_completeness`. To see which accounting policy and rule posting would select for a fund
+  scope, use `explain_accounting_policy_resolution`; to compare two policy versions, use
+  `compare_accounting_policy_versions`. All are read-only and go through the workstation API. Never read journal
+  files directly. The question-to-tool table is under "Ledger tool routing" in
+  `src/Meridian.Mcp/README.md`.
+- Operations reads over MCP: to triage a session or investigate an exception, use
+  `get_operator_inbox`, `get_feature_capabilities`, `list_reconciliation_breaks`, `get_reconciliation_break`,
+  `get_reconciliation_break_history`, `get_close_readiness`, `search_security_master`,
+  `get_security_master_record`, `get_security_master_history` or `search_audit_trail`. They are
+  GET-only through the operator's own workstation session; none assigns, resolves, approves or
+  posts. A "not found or not visible" answer is not evidence that a record does not exist. The
+  question-to-tool table is under "Operations tool routing" in `src/Meridian.Mcp/README.md`.
+- Capability reads over MCP: before proposing an order or a data, pricing or accounting action, use
+  `get_execution_order_terms`, `get_execution_gateway_health`, `get_provider_capability_matrix` or
+  `get_multi_asset_coverage` to check what the routed gateway accepts, whether it is connected, which
+  provider implements a capability for an instrument type, and which workflows an asset class is
+  ready for. Declared support is not configuration, entitlement, connection or authority; use
+  `get_setup_readiness` for prerequisites. The table is under "Capability tool routing" in
+  `src/Meridian.Mcp/README.md`.
+- Strategy-run reads over MCP: to find runs or ask whether a paper or live run is behaving like its
+  research, use `list_strategy_runs`, `compare_run_with_research`,
+  `get_strategy_revision_assessment`, `get_strategy_version_diff`, `get_strategy_run_attribution` or
+  `get_strategy_run_review_packet`. They are GET-only through the operator's session; none starts,
+  stops, promotes or approves a run. Comparison readings are observations, not a statistical test or
+  a cause. The question-to-tool table is under "Strategy-run tool routing" in
+  `src/Meridian.Mcp/README.md`.
 - Web workstation dashboard: `src/Meridian.Ui/dashboard`
 - Host-served workstation route: `http://localhost:8080/workstation/`
 - Active WPF desktop workstation: `src/Meridian.Wpf/Meridian.Wpf.csproj`
@@ -235,8 +274,8 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
 - `src/Meridian.Strategies/Interfaces/IStrategyLifecycle.cs`: strategy lifecycle contract
 - `src/Meridian.Strategies/Services/StrategyRunReadService.cs`: shared run read-model seam
 - `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs`: shared workstation surface
-- `src/Meridian.Wpf/Shell/`: retained WPF shell route, launch, session, refresh, and presentation seams
-- `src/Meridian.Wpf/ViewModels/MainPageViewModel.cs`: retained WPF desktop shell view model and
+- `src/Meridian.Wpf/Shell/`: WPF shell route, launch, session, refresh, and presentation seams
+- `src/Meridian.Wpf/ViewModels/MainPageViewModel.cs`: WPF desktop shell view model and
   workstation navigation anchor
 
 ---
@@ -258,6 +297,8 @@ CI/CD ownership: Meridian CI runs the four canonical `scripts/ci.sh` lanes; lega
 runs Secret Scan and nightly/manual coverage. See `docs/engineering/ci-cd-optimization.md`
 for measurement gates, human governance review, and the separate administrator rollout.
 
+Require a successful `Meridian CI / quality-gate` on the exact PR head SHA before merge.
+A pending, cancelled, skipped, or missing check does not qualify.
 The four-lane `Meridian CI / quality-gate` keeps its identity. The always-reported
 `Meridian CI / integration-gate` companion reports service-backed PostgreSQL tests shared with
 Production Certification, including pull requests and merge groups.
@@ -365,7 +406,6 @@ and choose the narrowest lane that matches the user's request:
 | Review | `meridian-code-review` | Report bugs, regressions, missing tests, and architecture drift before summaries. |
 | Test | `meridian-test-writer` | Add scenario-first tests in the right project and validation lane. |
 | Provider | `meridian-provider-builder` | Build or extend provider adapters and hand off to assurance for rollout proof. |
-| Archive | `meridian-archive-organizer` | Classify and move stale material with reference evidence. |
 | Roadmap | `meridian-roadmap-strategist` | Reconcile product direction, waves, and target-state docs from repo evidence. |
 | Cleanup | `meridian-cleanup` | Preserve behavior while removing dead code, duplication, or stale guidance. |
 | Simulated user review | `meridian-simulated-user-panel` | Critique concrete artifacts with canonical roles, label simulation, and separate verified evidence, inference, and missing proof. |

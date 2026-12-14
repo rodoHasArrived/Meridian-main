@@ -1,13 +1,13 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Meridian.Core.Config;
 using Meridian.Core.Exceptions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Stooq;
 using Meridian.Infrastructure.Adapters.YahooFinance;
-using Moq;
-using Moq.Protected;
+using Meridian.Tests.TestHelpers;
 using Xunit;
 
 namespace Meridian.Tests.Backfill;
@@ -363,21 +363,14 @@ public class HistoricalProviderContractTests
     }
 
     [Fact]
-    public async Task Stooq_WithMalformedRows_SkipsInvalidLines()
+    public async Task Stooq_WithMalformedRows_ThrowsInsteadOfReturningPartialHistory()
     {
-        // Arrange
         var httpClient = CreateMockHttpClient(StooqResponses.ResponseWithMalformedRows);
-        var provider = new StooqHistoricalDataProvider(httpClient);
+        using var provider = new StooqHistoricalDataProvider(httpClient);
 
-        // Act
-        var bars = await provider.GetDailyBarsAsync("SPY", null, null);
+        var fetch = () => provider.GetDailyBarsAsync("SPY", null, null);
 
-        // Assert
-        bars.Should().HaveCount(2); // Only valid rows
-        bars.Should().AllSatisfy(bar =>
-        {
-            bar.Open.Should().BeGreaterThan(0);
-        });
+        await fetch.Should().ThrowAsync<DataProviderException>();
     }
 
     [Fact]
@@ -424,21 +417,19 @@ public class HistoricalProviderContractTests
     public async Task Stooq_NormalizesSymbol_ConvertsDotToHyphen()
     {
         // Arrange - The URL should have the normalized symbol
-        var mockHandler = new Mock<HttpMessageHandler>();
         string? capturedUrl = null;
+        // One response instance for every call, as ReturnsAsync(instance) gave.
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(StooqResponses.ValidSpyResponse, Encoding.UTF8, "text/csv")
+        };
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            capturedUrl = req.RequestUri?.ToString();
+            return response;
+        });
 
-        mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .Callback<HttpRequestMessage, CancellationToken>((req, _) => capturedUrl = req.RequestUri?.ToString())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(StooqResponses.ValidSpyResponse, Encoding.UTF8, "text/csv")
-            });
-
-        var httpClient = new HttpClient(mockHandler.Object);
+        var httpClient = new HttpClient(handler);
         var provider = new StooqHistoricalDataProvider(httpClient);
 
         // Act
@@ -457,11 +448,14 @@ public class HistoricalProviderContractTests
     {
         // Arrange
         using var provider = new YahooFinanceHistoricalDataProvider();
+        var defaults = new YahooFinanceConfig();
 
         // Assert
         provider.Name.Should().Be("yahoo");
         provider.DisplayName.Should().Contain("Yahoo");
-        provider.Priority.Should().Be(22);
+        provider.Priority.Should().Be(defaults.Priority);
+        provider.MaxRequestsPerWindow.Should().Be(defaults.RateLimitPerHour);
+        provider.GetRateLimitInfo().MaxRequests.Should().Be(defaults.RateLimitPerHour);
         provider.SupportsAdjustedPrices.Should().BeTrue();
         provider.SupportsDividends.Should().BeTrue();
         provider.SupportsSplits.Should().BeTrue();
@@ -497,20 +491,14 @@ public class HistoricalProviderContractTests
 
     private static HttpClient CreateMockHttpClient(string responseContent, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
-        var mockHandler = new Mock<HttpMessageHandler>();
-        mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(() =>
-            {
-                var response = new HttpResponseMessage(statusCode);
-                response.Content = new StringContent(responseContent, Encoding.UTF8, "application/json");
-                return response;
-            });
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = new HttpResponseMessage(statusCode);
+            response.Content = new StringContent(responseContent, Encoding.UTF8, "application/json");
+            return response;
+        });
 
-        return new HttpClient(mockHandler.Object);
+        return new HttpClient(handler);
     }
 
     #endregion

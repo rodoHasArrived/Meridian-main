@@ -1701,6 +1701,13 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             var exception = await act.Should().ThrowAsync<ArgumentException>();
             exception.Which.Message.Should().Contain("'seeded' data-provenance");
             exception.Which.Message.Should().Contain("cannot persist in the 'Validated' state");
+
+            var publishAct = () => repository.SaveAsync(
+                snapshot with { Status = GovernanceReportPackStatusDto.Published },
+                []);
+
+            var publishException = await publishAct.Should().ThrowAsync<ArgumentException>();
+            publishException.Which.Message.Should().Contain("cannot persist in the 'Published' state");
         }
         finally
         {
@@ -2212,7 +2219,7 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         lineDimensions);
         PostBalancedEntry(ledger, new DateTimeOffset(2026, 4, 11, 14, 10, 0, TimeSpan.Zero), "Buy AAPL",
         [
-            (LedgerAccounts.Securities("AAPL"), 400m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL")), 400m, 0m),
             (LedgerAccounts.Cash, 0m, 400m)
         ],
         lineDimensions);

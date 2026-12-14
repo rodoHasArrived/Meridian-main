@@ -10,17 +10,68 @@ public sealed record PaymentBreakdownDto(
     public decimal TotalAllocated => ToInterest + ToCommitmentFee + ToFees + ToPenalty + ToPrincipal;
 }
 
+/// <summary>
+/// How a mixed payment was applied. <see cref="Breakdown"/> is the allocation to amounts owed (the
+/// automatic waterfall, or a manual breakdown capped at the amount owed). Any cash left over is
+/// routed by the loan's <see cref="ExcessPaymentApplication"/> rule (PRD-115).
+/// <see cref="UnappliedAmount"/> is the amount held as unapplied cash after that routing. The
+/// excess before routing is <c>ExcessToPrincipal + ExcessToPrepaidInterest + UnappliedAmount</c>.
+/// Events recorded before PRD-115 carry none of the excess members, which read as 0 or null.
+/// </summary>
 public sealed record MixedPaymentResolutionDto(
     PaymentBreakdownDto Breakdown,
     string ResolutionBasis,
     string? RuleVersion,
-    decimal UnappliedAmount);
+    decimal UnappliedAmount)
+{
+    /// <summary>Excess applied to principal as a prepayment, in addition to <c>Breakdown.ToPrincipal</c>.</summary>
+    public decimal ExcessToPrincipal { get; init; }
+
+    /// <summary>Excess credited to the prepaid-interest balance, which later accruals consume.</summary>
+    public decimal ExcessToPrepaidInterest { get; init; }
+
+    /// <summary>The rule in force when there was excess to route; null when the payment had no excess.</summary>
+    public ExcessPaymentApplication? ExcessRuleApplied { get; init; }
+
+    /// <summary>Why some or all of the excess was held unapplied instead of following the rule; see <see cref="ExcessPaymentRuleNotes"/>.</summary>
+    public string? ExcessRuleNote { get; init; }
+
+    /// <summary>Prepayment penalty charged on <see cref="ExcessToPrincipal"/> (rounded half away from zero to 2 dp).</summary>
+    public decimal PrepaymentPenaltyCharged { get; init; }
+}
+
+/// <summary>Notes recorded on <see cref="MixedPaymentResolutionDto.ExcessRuleNote"/>; shared so the C# and F# resolvers agree exactly.</summary>
+public static class ExcessPaymentRuleNotes
+{
+    public const string PrepaymentNotAllowed =
+        "Prepayment is not permitted under the current loan terms; excess held as unapplied cash.";
+
+    public const string ExceedsOutstandingPrincipal =
+        "Excess above the outstanding principal held as unapplied cash.";
+}
 
 public sealed record ApplyMixedPaymentRequest(
     decimal Amount,
     DateOnly EffectiveDate,
     PaymentBreakdownDto? Breakdown,
     string? ExternalRef);
+
+/// <summary>
+/// PRD-115: applies part of the loan's unapplied cash to amounts owed, by the automatic waterfall
+/// or a manual <see cref="Breakdown"/> capped at what is owed. Whatever cannot be allocated stays
+/// unapplied; no new cash is received.
+/// </summary>
+public sealed record ApplyUnappliedCashRequest(
+    decimal Amount,
+    DateOnly EffectiveDate,
+    PaymentBreakdownDto? Breakdown,
+    string? ExternalRef);
+
+/// <summary>PRD-115: returns unapplied cash to the borrower (Dr UnappliedCashLiability / Cr Cash).</summary>
+public sealed record RefundUnappliedCashRequest(
+    decimal Amount,
+    DateOnly EffectiveDate,
+    string ExternalRef);
 
 public sealed record AssessFeeRequest(
     string FeeType,
@@ -166,7 +217,13 @@ public sealed record ReconciliationRunDto(
     Guid? ProjectionRunId,
     DateTimeOffset RequestedAt,
     DateTimeOffset? CompletedAt,
-    string Status);
+    string Status)
+{
+    public string? RequestHash { get; init; }
+    public DateOnly? AsOfDate { get; init; }
+    public decimal? AmountTolerance { get; init; }
+    public int? DateToleranceDays { get; init; }
+}
 
 public sealed record ReconciliationResultDto(
     Guid ReconciliationResultId,
@@ -183,7 +240,16 @@ public sealed record ReconciliationResultDto(
     string? MatchRule,
     string? ToleranceJson,
     IReadOnlyList<string> Notes,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt)
+{
+    public string? MeasurementKind { get; init; }
+    public string? Currency { get; init; }
+    public DateOnly? AsOfDate { get; init; }
+    public Guid? LedgerBookId { get; init; }
+    public long? ServicingRevision { get; init; }
+    public Guid? PaymentAllocationId { get; init; }
+    public IReadOnlyList<Guid> JournalEntryIds { get; init; } = [];
+}
 
 public sealed record ReconciliationExceptionDto(
     Guid ExceptionId,
@@ -209,7 +275,12 @@ public sealed record CreateServicerReportBatchRequest(
     string? FileHash,
     string? Notes,
     IReadOnlyList<ServicerPositionReportLineImportDto>? PositionLines,
-    IReadOnlyList<ServicerTransactionReportLineImportDto>? TransactionLines);
+    IReadOnlyList<ServicerTransactionReportLineImportDto>? TransactionLines)
+{
+    /// <summary>Server-side reservation only. A payload cannot choose or replace a report.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? ReservedBatchId { get; init; }
+}
 
 public sealed record ServicerReportBatchDto(
     Guid ServicerReportBatchId,
@@ -263,7 +334,10 @@ public sealed record ServicerStatementImportRequestDto(
     string? CashAccountId = null,
     string? StatementRunId = null,
     IReadOnlyList<ServicerStatementRowDto>? Rows = null,
-    string? Notes = null);
+    string? Notes = null,
+    string? SourceBindingId = null,
+    string? SourceAccountId = null,
+    Guid? ImportOperationId = null);
 
 public sealed record ServicerStatementPreviewDto(
     Guid? BatchId,
@@ -284,7 +358,9 @@ public sealed record ServicerStatementPreviewDto(
     IReadOnlyList<ServicerStatementValidationIssueDto> Issues,
     IReadOnlyList<string> SuggestedActions,
     string? EvidenceRoute = null,
-    string? StatementRunId = null);
+    string? StatementRunId = null,
+    string? SourceBindingId = null,
+    string? SourceAccountId = null);
 
 public sealed record ServicerStatementValidationIssueDto(
     string IssueCode,
@@ -326,19 +402,35 @@ public sealed record ServicerStatementRowDto(
     string RawPayloadJson,
     ServicerStatementApplyMode? SuggestedApplyMode = null,
     IReadOnlyList<ServicerStatementValidationIssueDto>? Issues = null,
-    string? EvidenceRoute = null);
+    string? EvidenceRoute = null,
+    string? SourceEventId = null,
+    string? SourceRevision = null,
+    string? CorrectsSourceEventId = null,
+    ServicerRemittanceIdentityDto? Identity = null);
 
 public sealed record ServicerStatementImportResultDto(
     Guid BatchId,
     string Status,
     string EvidenceRoute,
-    ServicerStatementPreviewDto Preview);
+    ServicerStatementPreviewDto Preview,
+    Guid? ReviewId = null,
+    long? ExpectedVersion = null);
 
 public sealed record ServicerStatementApplyRequestDto(
     IReadOnlyList<string> RowIds,
     ServicerStatementApplyMode? DefaultMode = null,
     string? AppliedBy = null,
     string? Rationale = null);
+
+/// <summary>
+/// What an operator found on the loan for a row whose application has no recorded outcome.
+/// </summary>
+public sealed record ServicerStatementApplyOutcomeRequestDto(
+    bool WasApplied,
+    string Note,
+    Guid? AttemptId = null,
+    long? ExpectedVersion = null,
+    string? Evidence = null);
 
 public sealed record ServicerStatementApplyResultDto(
     Guid BatchId,
@@ -389,7 +481,8 @@ public sealed record ServicerTransactionReportLineImportDto(
     decimal? PenaltyAmount,
     CurrencyCode? Currency,
     string? ExternalRef,
-    string RawPayloadJson);
+    string RawPayloadJson,
+    string? ServicerTransactionId = null);
 
 public sealed record ServicerTransactionReportLineDto(
     Guid ServicerTransactionLineId,

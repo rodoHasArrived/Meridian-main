@@ -114,7 +114,7 @@ internal sealed class PackageCommands : ICliCommand
             };
         }
 
-        var packager = new PortableDataPackager(_cfg.DataRoot);
+        var packager = PortableLedgerPackaging.CreatePackager(_cfg.DataRoot);
         packager.ProgressChanged += (_, progress) =>
         {
             var percent = progress.TotalFiles > 0
@@ -178,7 +178,7 @@ internal sealed class PackageCommands : ICliCommand
         var validateChecksums = !CliArguments.HasFlag(args, "--skip-validation");
         var mergeWithExisting = CliArguments.HasFlag(args, "--merge");
 
-        var packager = new PortableDataPackager(_cfg.DataRoot);
+        var packager = PortableLedgerPackaging.CreatePackager(_cfg.DataRoot);
         packager.ProgressChanged += (_, progress) =>
         {
             var percent = progress.TotalFiles > 0
@@ -223,7 +223,7 @@ internal sealed class PackageCommands : ICliCommand
     {
         _log.Information("Listing package contents: {PackagePath}", packagePath);
 
-        var packager = new PortableDataPackager(".");
+        var packager = PortableLedgerPackaging.CreatePackager(".");
 
         try
         {
@@ -264,8 +264,20 @@ internal sealed class PackageCommands : ICliCommand
     {
         _log.Information("Validating package: {PackagePath}", packagePath);
 
-        var packager = new PortableDataPackager(".");
-        var result = await packager.ValidatePackageAsync(packagePath, ct);
+        var packager = PortableLedgerPackaging.CreatePackager(".");
+        PackageValidationResult result;
+        try
+        {
+            result = await packager.ValidatePackageAsync(packagePath, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // An interrupted validation has no verdict. Report it here with a non-zero code: left
+            // to propagate, host shutdown handling would exit 0 and a script would read success.
+            Console.WriteLine($"  Package: {packagePath} - validation cancelled before a result was reached");
+            _log.Warning("Package validation cancelled: {PackagePath}", packagePath);
+            return CliResult.Fail(ErrorCode.Cancelled);
+        }
 
         if (result.IsValid)
         {

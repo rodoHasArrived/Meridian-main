@@ -138,12 +138,21 @@ public sealed record StrategyRunExecutionSummary(
     int WinningTrades,
     int LosingTrades,
     decimal TotalCommissions,
-    decimal TotalMarginInterest,
+    /// <summary>
+    /// Margin interest charged to the run, or <see langword="null"/> when financing coverage is
+    /// unavailable (see <c>FinancingCoverageStatus</c>): a zero here would read as a measured zero.
+    /// </summary>
+    decimal? TotalMarginInterest,
     decimal TotalShortRebates,
     bool HasPortfolio,
     bool HasLedger,
     bool HasAuditTrail,
-    string? AuditReference);
+    string? AuditReference)
+{
+    public string? FinancingCoverageStatus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public decimal? RunAttributedMarginInterest { get; init; }
+}
 
 /// <summary>
 /// Shared promotion summary used by Strategy, Trading, and Accounting workflows.
@@ -233,7 +242,13 @@ public sealed record StrategyRunSummary(
     string? SweepObjective = null,
     // PR-02: paper/live-compatible status shapes
     StrategyRunLiveStatus? LiveStatus = null,
-    StrategyRunPaperStatus? PaperStatus = null);
+    StrategyRunPaperStatus? PaperStatus = null,
+    IReadOnlyDictionary<string, string>? Parameters = null)
+{
+    public string? StrategyVersionSha256 { get; init; }
+    public string? DataProvenanceToken { get; init; }
+    public Guid? FundAccountId { get; init; }
+}
 
 public sealed record StrategySweepObjectiveRanking(
     string RunId,
@@ -251,7 +266,10 @@ public sealed record StrategySweepResultGroup(
     DateTimeOffset StartedAt,
     int RunCount,
     IReadOnlyList<StrategyRunSummary> Runs,
-    IReadOnlyList<StrategySweepObjectiveRanking> ObjectiveRankings);
+    IReadOnlyList<StrategySweepObjectiveRanking> ObjectiveRankings,
+    bool ComparisonContextVerified = false,
+    bool HistoryMayBeTruncated = false,
+    string CoverageDescription = "Expected grid was not retained; missing cells are inferred from observed parameter values.");
 
 /// <summary>
 /// One disclosed simulation assumption or detected data-quality issue for a backtest run.
@@ -459,13 +477,35 @@ public sealed record StrategyRunDetail(
     IReadOnlyList<StrategyRunGovernanceHook>? GovernanceHooks = null,
     BiasDisclosureDto? BiasDisclosure = null)
 {
+    /// <summary>Summary imports cannot distinguish sourced metrics from normalization defaults.</summary>
+    public bool HasSummaryOnlyResult { get; init; }
+
+    /// <summary>Retained fill count, including a known zero. Null when neither count nor fills were retained.</summary>
+    public int? ObservedFillCount { get; init; }
+
+    public string? StrategyArtifactId { get; init; }
+
     private IReadOnlyList<StrategyRunAcceptanceChecklistItemDto> _acceptanceChecklist = [];
+
+    /// <summary>Observed replay sources and verified backfill revisions from a completed run.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyRunReplayProvenanceDto? ReplayProvenance { get; init; }
 
     /// <summary>
     /// Optional W6 evidence-loop projection. Kept outside the primary constructor so the
     /// established CLR constructor and deconstruction signatures remain compatible.
     /// </summary>
     public StrategyRunEvidenceLoop? EvidenceLoop { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Operations.ProviderProvenanceReceipt? ProviderProvenance { get; init; }
+
+    /// <summary>
+    /// Cost, fill, and corporate-action assumptions the run's numbers depend on. Null for runs with
+    /// no recorded or derivable backtest request (for example paper and live sessions).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyRunExecutionAssumptionsDto? ExecutionAssumptions { get; init; }
 
     /// <summary>
     /// Read-only canonical promotion requirements and their durable decision posture. Kept outside
@@ -478,6 +518,62 @@ public sealed record StrategyRunDetail(
         init => _acceptanceChecklist = value ?? [];
     }
 }
+
+/// <summary>Where a run's execution assumptions were read from.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<StrategyRunExecutionAssumptionsOrigin>))]
+public enum StrategyRunExecutionAssumptionsOrigin
+{
+    /// <summary>The realism descriptor stored with the run when it was recorded.</summary>
+    Recorded,
+
+    /// <summary>Derived from the backtest request retained with the run's result.</summary>
+    DerivedFromRequest
+}
+
+/// <summary>
+/// Read-only projection of the execution-realism settings that determine a backtest's numbers.
+/// Enum-valued settings are carried as their names so this contract does not depend on the
+/// backtesting SDK. Commission rate units depend on <see cref="CommissionKind"/>: dollars per share
+/// for <c>PerShare</c>, basis points of notional for <c>Percentage</c>, and unused for <c>Free</c>.
+/// <see cref="CommissionMaximum"/> is null when the commission is uncapped. <see cref="CostPreset"/> names the
+/// preset version the run used, when it was launched from one.
+/// </summary>
+public sealed record StrategyRunExecutionAssumptionsDto(
+    StrategyRunExecutionAssumptionsOrigin Origin,
+    string ExecutionModel,
+    string FillTiming,
+    string FillConservatism,
+    string CommissionKind,
+    decimal CommissionRate,
+    decimal CommissionMinimum,
+    decimal? CommissionMaximum,
+    decimal SlippageBasisPoints,
+    decimal MaxParticipationRate,
+    decimal MarketImpactCoefficient,
+    bool AdjustForCorporateActions,
+    string DelistingPolicy,
+    decimal DelistingHaircutPercent,
+    int DelistingGraceDays,
+    double RiskFreeRate,
+    double AnnualMarginRate,
+    double AnnualShortRebateRate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    CostAndFillPresetReferenceDto? CostPreset = null);
+
+public sealed record StrategyRunReplayProvenanceDto(
+    IReadOnlyList<StrategyRunReplaySourceCountDto> SourceMix,
+    IReadOnlyList<StrategyRunReplayRevisionDto> Revisions,
+    string? SourceMixHash,
+    string? CompletedInputHashSha256)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Meridian.Contracts.Operations.MarketDataQualityWarningDto>? DataQualityWarnings { get; init; }
+}
+
+public sealed record StrategyRunReplaySourceCountDto(string Symbol, string Source, long Bars);
+
+public sealed record StrategyRunReplayRevisionDto(
+    string RevisionId, string ContentHash, string ServingProvider, string Instrument, string Granularity);
 
 /// <summary>
 /// Security Master coverage state associated with a workstation security reference.
@@ -537,7 +633,11 @@ public sealed record PortfolioSummary(
     decimal RealizedPnl,
     decimal UnrealizedPnl,
     decimal Commissions,
-    decimal Financing,
+    /// <summary>
+    /// Margin interest less short rebates, or <see langword="null"/> when financing coverage is
+    /// unavailable (see <see cref="FinancingCoverageStatus"/>), so no consumer reads it as a measured zero.
+    /// </summary>
+    decimal? Financing,
     IReadOnlyList<PortfolioPositionSummary> Positions,
     int SecurityResolvedCount = 0,
     int SecurityMissingCount = 0,
@@ -555,7 +655,21 @@ public sealed record PortfolioSummary(
     string? RuleId = null,
     string? RuleVersion = null,
     string? SourceEventId = null,
-    Guid? SourceJournalEntryId = null);
+    Guid? SourceJournalEntryId = null)
+{
+    /// <summary>Bound ledger denomination declared by the snapshot, independent of position quote currency.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LedgerCurrency { get; init; }
+
+    public IReadOnlyList<StrategyPositionAccountingEvidence> AccountingPositions { get; init; } = [];
+
+    /// <summary>An explicitly retained empty population is authoritative; legacy absence is not.</summary>
+    public bool HasRetainedAccountingPositionPopulation { get; init; }
+
+    public string? FinancingCoverageStatus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public decimal? RunAttributedMarginInterest { get; init; }
+}
 
 /// <summary>
 /// Shared position row for workstation portfolio views.
@@ -576,7 +690,12 @@ public sealed record PortfolioPositionSummary(
     [property: JsonPropertyName("sleeveScopeDisplayName")] string? SleeveScopeDisplayName = null,
     [property: JsonPropertyName("vehicleScopeId")] string? VehicleScopeId = null,
     [property: JsonPropertyName("vehicleScopeDisplayName")] string? VehicleScopeDisplayName = null,
-    MarkFreshnessAssessmentDto? MarkFreshness = null);
+    MarkFreshnessAssessmentDto? MarkFreshness = null)
+{
+    /// <summary>Unrounded position size when retained by the producing snapshot.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactQuantity { get; init; }
+}
 
 /// <summary>
 /// Shared ledger rollup for workstation Accounting and audit surfaces.
@@ -604,7 +723,15 @@ public sealed record LedgerSummary(
     [property: JsonPropertyName("sleeveScopeDisplayName")] string? SleeveScopeDisplayName = null,
     [property: JsonPropertyName("vehicleScopeId")] string? VehicleScopeId = null,
     [property: JsonPropertyName("vehicleScopeDisplayName")] string? VehicleScopeDisplayName = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    public IReadOnlyList<StrategyPositionAccountingEvidence> AccountingPositions { get; init; } = [];
+    public bool HasUnresolvedValuation { get; init; }
+    public decimal? HistoricalCostNetAssets { get; init; }
+    /// <summary>Why a run activity population cannot prove complete financial-account cash or NAV.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BalanceComparisonUnavailableReason { get; init; }
+}
 
 /// <summary>
 /// Shared trial-balance row for workstation ledger views.
@@ -625,7 +752,10 @@ public sealed record LedgerTrialBalanceLine(
     [property: JsonPropertyName("sleeveScopeDisplayName")] string? SleeveScopeDisplayName = null,
     [property: JsonPropertyName("vehicleScopeId")] string? VehicleScopeId = null,
     [property: JsonPropertyName("vehicleScopeDisplayName")] string? VehicleScopeDisplayName = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    public string BalanceExact => Balance.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
 
 /// <summary>
 /// Shared journal row for workstation audit surfaces.
@@ -667,7 +797,15 @@ public sealed record StrategyRunComparison(
     bool HasLedger = false,
     bool HasAuditTrail = false,
     IReadOnlyList<string>? CompatibilityWarnings = null,
-    StrategyRunArtifactCompleteness? ArtifactCompleteness = null);
+    StrategyRunArtifactCompleteness? ArtifactCompleteness = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceMixHash { get; init; }
+
+    public string? FinancingCoverageStatus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public decimal? RunAttributedMarginInterest { get; init; }
+}
 
 /// <summary>
 /// Completeness indicator for run artifacts used by comparison workflows.
@@ -780,7 +918,11 @@ public sealed record RunComparisonDto(
     int LosingTrades,
     int FillCount,
     decimal TotalCommissions,
-    decimal TotalMarginInterest,
+    /// <summary>
+    /// Margin interest charged to the run, or <see langword="null"/> when financing coverage is
+    /// unavailable (see <c>FinancingCoverageStatus</c>): a zero here would read as a measured zero.
+    /// </summary>
+    decimal? TotalMarginInterest,
     decimal TotalShortRebates,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double? Xirr,
     EquityCurveSummary? EquityCurve,
@@ -795,7 +937,15 @@ public sealed record RunComparisonDto(
     string LedgerCoverageStatus = "Missing",
     string CashFlowHealth = "Missing",
     IReadOnlyList<string>? CompatibilityWarnings = null,
-    StrategyRunArtifactCompleteness? ArtifactCompleteness = null);
+    StrategyRunArtifactCompleteness? ArtifactCompleteness = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceMixHash { get; init; }
+
+    public string? FinancingCoverageStatus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public decimal? RunAttributedMarginInterest { get; init; }
+}
 
 /// <summary>Request to compare multiple strategy runs side by side.</summary>
 public sealed record RunComparisonRequest(
@@ -828,7 +978,36 @@ public sealed record StrategyRunDiff(
     string? BaseStrategyVersion = null,
     string? TargetStrategyVersion = null,
     string LineageRelation = "Unrelated",
-    string CompatibilityLevel = "Compatible");
+    string CompatibilityLevel = "Compatible")
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BaseStrategyArtifactId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetStrategyArtifactId { get; init; }
+
+    /// <summary>Retained rows whose symbol or financial basis prevents a unique comparison.</summary>
+    public IReadOnlyList<UnresolvedPositionComparison> UnresolvedPositions { get; init; } = [];
+
+    /// <summary>
+    /// Cost, fill, and corporate-action settings that differ between the two runs, in display order.
+    /// Empty when both runs used the same assumptions; null when either run has none recorded or
+    /// derivable, so a difference cannot be ruled out. Kept outside the primary constructor so the
+    /// established CLR constructor and deconstruction signatures remain compatible.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ExecutionAssumptionChange>? AssumptionChanges { get; init; }
+}
+
+/// <summary>
+/// One execution-assumption setting that differs between two runs. Values are invariant-culture
+/// display text (for example <c>5 bps</c> or <c>Uncapped</c>) so both clients show them unchanged.
+/// </summary>
+public sealed record ExecutionAssumptionChange(
+    string Key,
+    string Label,
+    string BaseValue,
+    string TargetValue);
 
 /// <summary>A single position change between two runs.</summary>
 public sealed record PositionDiffEntry(
@@ -837,7 +1016,26 @@ public sealed record PositionDiffEntry(
     long TargetQuantity,
     decimal BasePnl,
     decimal TargetPnl,
-    string ChangeType);
+    string ChangeType)
+{
+    public PositionDiffObservation? BaseObservation { get; init; }
+    public PositionDiffObservation? TargetObservation { get; init; }
+    public IReadOnlyList<string> ChangedFields { get; init; } = [];
+}
+
+/// <summary>Reported snapshot values. Price and profit denominations are not established by this receipt.</summary>
+[JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
+public sealed record PositionDiffObservation(
+    decimal Quantity, decimal AverageCostBasis, decimal RealizedPnl, decimal UnrealizedPnl,
+    DateTimeOffset AsOf, string? LedgerCurrency, string? QuantityUnit)
+{
+    public decimal TotalPnl => RealizedPnl + UnrealizedPnl;
+}
+
+/// <summary>Unpaired observations, preserved without selecting a candidate or computing a delta.</summary>
+public sealed record UnresolvedPositionComparison(
+    string Symbol, string Reason,
+    IReadOnlyList<PositionDiffObservation> BaseObservations, IReadOnlyList<PositionDiffObservation> TargetObservations);
 
 /// <summary>A single parameter change between two runs.</summary>
 public sealed record ParameterDiff(
@@ -847,9 +1045,9 @@ public sealed record ParameterDiff(
 
 /// <summary>High-level metrics delta between two runs.</summary>
 public sealed record MetricsDiff(
-    decimal NetPnlDelta,
-    decimal TotalReturnDelta,
-    int FillCountDelta,
+    decimal? NetPnlDelta,
+    decimal? TotalReturnDelta,
+    int? FillCountDelta,
     decimal? BaseNetPnl,
     decimal? TargetNetPnl,
     decimal? BaseTotalReturn,
@@ -902,12 +1100,32 @@ public sealed record RunFillEntry(
     string? AccountId);
 
 /// <summary>Trade-level fill list for one run.</summary>
+/// <param name="RunId">The run the fills belong to.</param>
+/// <param name="Mode">The run mode.</param>
+/// <param name="TotalFills">
+/// Number of fills the run produced. For a run whose fill rows were not retained this is the
+/// true count recorded at retention time, not the (empty) length of <paramref name="Fills"/>.
+/// </param>
+/// <param name="TotalCommissions">
+/// Commissions across the run's fills. For a run whose fill rows were not retained this is the
+/// run-level commission total from the retained metrics, not a sum of <paramref name="Fills"/>.
+/// </param>
+/// <param name="Fills">The retained fill rows, ordered by fill time. Empty when rows were not retained.</param>
+/// <param name="FillRowsRetained">
+/// <c>false</c> when the run was size-bounded before storage (research runs) and its fill rows
+/// were dropped; <paramref name="Fills"/> is then empty even though the run filled.
+/// </param>
+/// <param name="RetainedFillCount">
+/// The number of fills the run actually produced, whether or not the rows were retained.
+/// </param>
 public sealed record RunFillSummary(
     string RunId,
     StrategyRunMode Mode,
     int TotalFills,
     decimal TotalCommissions,
-    IReadOnlyList<RunFillEntry> Fills);
+    IReadOnlyList<RunFillEntry> Fills,
+    bool FillRowsRetained,
+    int RetainedFillCount);
 
 /// <summary>Per-symbol P&amp;L attribution for one run.</summary>
 public sealed record SymbolAttributionEntry(

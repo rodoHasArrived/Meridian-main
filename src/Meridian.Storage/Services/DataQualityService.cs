@@ -899,7 +899,7 @@ public sealed class DataQualityService : IDataQualityService
 
                 try
                 {
-                    var doc = JsonDocument.Parse(line);
+                    using var doc = JsonDocument.Parse(line);
                     if (doc.RootElement.TryGetProperty("Sequence", out var seqProp))
                     {
                         var seq = seqProp.GetInt64();
@@ -993,7 +993,7 @@ public sealed class DataQualityService : IDataQualityService
 
                 try
                 {
-                    var doc = JsonDocument.Parse(line);
+                    using var doc = JsonDocument.Parse(line);
                     if (doc.RootElement.TryGetProperty("Sequence", out var seqProp))
                     {
                         var seq = seqProp.GetInt64();

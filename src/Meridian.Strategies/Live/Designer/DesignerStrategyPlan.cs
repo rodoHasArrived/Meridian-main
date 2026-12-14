@@ -20,7 +20,8 @@ internal enum DesignerSizingMethod
 }
 
 /// <summary>A named, compiled boolean gate traced back to the cell that produced it.</summary>
-internal sealed record DesignerGate(string CellId, string Label, DesignerExpression Expression);
+/// <param name="Source">The cell's authored expression, when the gate compiles one directly.</param>
+internal sealed record DesignerGate(string CellId, string Label, DesignerExpression Expression, string? Source = null);
 
 /// <summary>The single executable trade intent a designer document carries.</summary>
 internal sealed record DesignerTradeIntent(
@@ -450,7 +451,7 @@ internal sealed class DesignerStrategyPlan
                 return false;
             }
 
-            var compiled = new DesignerGate(cell.CellId, cell.Label, gate!);
+            var compiled = new DesignerGate(cell.CellId, cell.Label, gate!, cell.Source);
             branchGates[cell.CellId] = compiled;
             entryGates.Add(compiled);
             return true;
@@ -502,7 +503,7 @@ internal sealed class DesignerStrategyPlan
             return false;
         }
 
-        riskGuards.Add(new DesignerGate(cell.CellId, cell.Label, guard!));
+        riskGuards.Add(new DesignerGate(cell.CellId, cell.Label, guard!, cell.Source));
         failureReason = null;
         return true;
     }

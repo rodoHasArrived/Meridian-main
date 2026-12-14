@@ -183,6 +183,24 @@ Support bundles may include:
 - Redacted Meridian/provider-related environment variables.
 
 Bundles must exclude secrets and account numbers. Use status, counts, and masked summaries instead of raw sensitive data.
+
+Operators generate and retrieve bundles from the workstation rather than from the host's disk:
+
+| Surface | Entry point | Behavior |
+| --- | --- | --- |
+| Browser | Settings → Diagnostics → **Diagnostic bundle** | Choose logs, configuration, metrics, and environment variables plus a 1–30 day log window; inspect the file list; download now or later from the host's retained list. |
+| WPF | Settings → Diagnostics → **Diagnostic Bundle** card | Same choices; the archive is downloaded and saved atomically to `Documents\Meridian\Diagnostic Bundles`, and each stage (generate, download, save) reports its own failure. |
+| WPF | System Health → **Generate diagnostics** | Exports a default bundle through the same client; a refused or unreachable host is reported, never shown as a success. |
+
+API routes (all require `ViewDiagnostics`):
+
+- `POST /api/diagnostics/bundle` — generate with `{ includeLogs, includeConfiguration, includeMetrics, includeEnvironmentVariables, logDays }`; `logDays` outside 1–30 returns 400. The response carries `bundleId`, `fileName`, `sizeBytes`, `generatedAtUtc`, `filesIncluded`, `redactionApplied`, and `downloadUrl`, never a host-local path.
+- `GET /api/diagnostics/bundles` — bundles still retained on the host, newest first (up to 20).
+- `GET /api/diagnostics/bundles/{bundleId}/download` — the zip. Only identifiers in the generated `diag_yyyyMMdd_HHmmss_<hex>` shape resolve, so an identifier cannot name a file outside the bundle directory.
+- `GET /api/diagnostics/bundle` and `GET /api/health/diagnostics/bundle` remain for existing probes and generate a default bundle.
+
+Redaction is always applied by the host; clients have no switch to disable it. Bundles are written to
+`<temp>/meridian-diagnostic-bundles/` and are not pruned automatically.
 When `IEventMetrics` is registered, `metrics.json` and `runtime-summary.json` must include the
 same aggregate event counters used by `/api/diagnostics/metrics` so support bundles can explain
 pipeline throughput without requiring a live repro.

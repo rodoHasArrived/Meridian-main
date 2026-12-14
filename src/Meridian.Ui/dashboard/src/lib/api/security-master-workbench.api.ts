@@ -8,17 +8,47 @@
  * authoritative, so it is passed as an argument rather than trusted from the body.
  */
 
-import { apiPostJson } from "@/lib/api";
+import { apiGetJson, apiPostJson } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import {
   securityMasterWorkbenchApproveEndpoint,
+  securityMasterWorkbenchCreateEndpoint,
+  securityMasterWorkbenchDiscardEndpoint,
   securityMasterWorkbenchFieldEndpoint,
+  securityMasterWorkbenchPendingRevisionsEndpoint,
+  securityMasterWorkbenchHistoricalIdentifierWindowEndpoint,
   securityMasterWorkbenchPublishEndpoint,
   securityMasterWorkbenchResolveConflictEndpoint,
   securityMasterWorkbenchSubmitEndpoint
 } from "@/lib/workstation-endpoints";
 
 export type SecurityMasterRevisionState = "Draft" | "Submitted" | "Approved" | "Published" | "Rejected";
+
+/** One governed revision awaiting action, across securities (review inbox). */
+export interface SecurityMasterPendingRevision {
+  revisionId: string;
+  securityId: string;
+  state: SecurityMasterRevisionState;
+  actor: string;
+  createdAt: string;
+  updatedAt: string;
+  fieldPath: string | null;
+  fieldValue: string | null;
+  justification: string | null;
+  fundProfileId: string | null;
+  baseVersion: number | null;
+  ageHours: number;
+  /** Set on a review D3 "Use B" draft: the conflict it adopts a candidate for (open until it publishes). */
+  conflictId?: string | null;
+  /** The source whose value a "Use B" draft adopts. */
+  conflictCandidateSource?: string | null;
+}
+
+/** Withdraws an abandoned Draft or gate-rejected Submitted revision. `actor` is server-derived. */
+export interface DiscardSecurityMasterRevisionInput {
+  revisionId: string;
+  reason?: string | null;
+}
 
 export interface SecurityMasterChangeHistoryItem {
   changeId: string;
@@ -34,6 +64,12 @@ export interface SecurityMasterChangeHistoryItem {
   summary: string;
   changedFields: string[];
   changedFieldsSummary: string;
+  /** ADR-034 valid time: instant the event's full state applies from; absent for non-economic entries. */
+  validFromUtc?: string | null;
+  /** Exclusive end of the governed period as known now; absent when open-ended or never governing. */
+  validToUtc?: string | null;
+  /** Later same-valid-from recording that replaced this event for its whole period (a correction). */
+  supersededByStreamVersion?: number | null;
 }
 
 export interface SecurityMasterEditResult {
@@ -51,6 +87,8 @@ export interface SecurityMasterConflictResolution {
   isPolicyDeviation: boolean;
   reason: string;
   newVersion: number;
+  /** Set when choosing a non-current value staged a governed draft instead of resolving immediately. */
+  pendingRevisionId?: string | null;
 }
 
 export interface RestatementCandidate {
@@ -61,6 +99,19 @@ export interface RestatementCandidate {
   changedLines: unknown[];
 }
 
+/** What publishing an approved revision did to the canonical (golden) record. */
+export type SecurityMasterCanonicalMergeOutcomeKind =
+  | "NotApplicable"
+  | "OverlayOnly"
+  | "AlreadyCanonical"
+  | "Merged";
+
+export interface SecurityMasterCanonicalMergeOutcome {
+  outcome: SecurityMasterCanonicalMergeOutcomeKind;
+  detail: string;
+  canonicalVersion: number | null;
+}
+
 export interface SecurityMasterPublishResult {
   securityId: string;
   revisionId: string;
@@ -68,6 +119,8 @@ export interface SecurityMasterPublishResult {
   restatementRequired: boolean;
   restatementCandidates: RestatementCandidate[];
   invalidatedProjections: string[];
+  /** Null when no publish handler reported a canonical-merge outcome. */
+  canonicalMerge?: SecurityMasterCanonicalMergeOutcome | null;
 }
 
 /** Effective-dated edit to a single passport field. `actor` is server-derived and not supplied here. */
@@ -80,6 +133,24 @@ export interface UpdateSecurityFieldInput {
   sourceRecordId?: string | null;
   fundProfileId?: string | null;
   correlationId?: string | null;
+}
+
+/**
+ * Proposes a historical identifier window: an identifier the security carried before it was ingested.
+ * Imports stamp identifier validity with the ingest time, so history before that date is staged as a
+ * governed Draft that an independent reviewer approves. `actor` is server-derived (the caller is the
+ * recorded proposer and cannot review or approve the window). Dates are ISO-8601 instants.
+ */
+export interface ProposeHistoricalIdentifierWindowInput {
+  expectedVersion: number;
+  kind: string;
+  value: string;
+  provider?: string | null;
+  validFrom: string;
+  validTo?: string | null;
+  evidenceReference: string;
+  justification: string;
+  fundProfileId?: string | null;
 }
 
 /** Operator resolution of a source conflict. A deviation from the policy winner must be acknowledged. */
@@ -111,12 +182,60 @@ export interface ApproveSecurityMasterRevisionInput {
   rationale: string;
   reportPackId: string;
   correlationId?: string | null;
+  impactReceiptId?: string | null;
 }
 
 /** Publish an approved revision. `actor` is server-derived. */
 export interface PublishSecurityMasterRevisionInput {
   revisionId: string;
   correlationId?: string | null;
+  impactReceiptId?: string | null;
+}
+
+/** One identifier of a security to create. */
+export interface SecurityCreationIdentifierInput {
+  kind: string;
+  value: string;
+  isPrimary: boolean;
+  validFrom: string;
+  provider?: string | null;
+}
+
+/**
+ * The create request a governed creation draft applies (review Priority 3). Common and asset-specific
+ * terms are plain JSON documents, as the create route takes them.
+ */
+export interface SecurityCreationInput {
+  securityId?: string | null;
+  assetClass: string;
+  commonTerms: Record<string, unknown>;
+  assetSpecificTerms: Record<string, unknown>;
+  identifiers: SecurityCreationIdentifierInput[];
+  effectiveFrom: string;
+  sourceSystem: string;
+  updatedBy: string;
+  sourceRecordId?: string | null;
+  reason?: string | null;
+}
+
+/** Stage a new security as a governed creation draft. `actor` is server-derived. */
+export interface ProposeSecurityCreationInput {
+  security: SecurityCreationInput;
+  evidenceReference?: string | null;
+  justification: string;
+  fundProfileId?: string | null;
+}
+
+/**
+ * Stages a new security as a governed creation draft (`POST /api/security-master/workbench/create`). The
+ * server validates the terms as the create would; the draft then follows submit → approve → publish.
+ */
+export function proposeSecurityCreation(
+  input: ProposeSecurityCreationInput,
+  signal?: AbortSignal
+): Promise<SecurityMasterEditResult> {
+  // The server binds the proposer from the session; an empty actor keeps the body well-formed.
+  return apiPostJson<SecurityMasterEditResult>(securityMasterWorkbenchCreateEndpoint(), { ...input, actor: "" }, { signal });
 }
 
 export function updateSecurityField(
@@ -125,6 +244,18 @@ export function updateSecurityField(
   signal?: AbortSignal
 ): Promise<SecurityMasterEditResult> {
   return apiPostJson<SecurityMasterEditResult>(securityMasterWorkbenchFieldEndpoint(securityId), input, { signal });
+}
+
+export function proposeHistoricalIdentifierWindow(
+  securityId: string,
+  input: ProposeHistoricalIdentifierWindowInput,
+  signal?: AbortSignal
+): Promise<SecurityMasterEditResult> {
+  return apiPostJson<SecurityMasterEditResult>(
+    securityMasterWorkbenchHistoricalIdentifierWindowEndpoint(securityId),
+    input,
+    { signal }
+  );
 }
 
 export function resolveSourceConflict(
@@ -170,6 +301,8 @@ export function publishSecurityMasterRevision(
 export type WorkbenchWriteError =
   | { kind: "version-conflict"; currentVersion: number | null }
   | { kind: "revision-state-conflict"; message: string | null }
+  | { kind: "field-already-staged"; stagedBy: string | null; revisionId: string | null; message: string | null }
+  | { kind: "impact-review"; code: string; message: string | null }
   | { kind: "workflow-required" }
   | { kind: "unprocessable"; message: string | null }
   | { kind: "forbidden" }
@@ -178,8 +311,12 @@ export type WorkbenchWriteError =
 
 interface WorkbenchErrorBody {
   error?: unknown;
+  title?: unknown;
+  detail?: unknown;
   currentVersion?: unknown;
   message?: unknown;
+  stagedBy?: unknown;
+  revisionId?: unknown;
 }
 
 function parseErrorBody(responseBody: string | null): WorkbenchErrorBody {
@@ -195,6 +332,27 @@ function parseErrorBody(responseBody: string | null): WorkbenchErrorBody {
 }
 
 /**
+ * Lists revisions awaiting action, oldest first (default: Submitted and Approved): across every security,
+ * or only `securityId`'s when given.
+ */
+export function listPendingSecurityMasterRevisions(
+  states: readonly SecurityMasterRevisionState[] = ["Submitted", "Approved"],
+  signal?: AbortSignal,
+  securityId?: string | null
+): Promise<SecurityMasterPendingRevision[]> {
+  return apiGetJson<SecurityMasterPendingRevision[]>(securityMasterWorkbenchPendingRevisionsEndpoint(states, securityId), { signal });
+}
+
+/** Discards a revision so its staged overlay value no longer blocks the security's other edits. */
+export function discardSecurityMasterRevision(
+  securityId: string,
+  input: DiscardSecurityMasterRevisionInput,
+  signal?: AbortSignal
+): Promise<SecurityMasterEditResult> {
+  return apiPostJson<SecurityMasterEditResult>(securityMasterWorkbenchDiscardEndpoint(securityId), input, { signal });
+}
+
+/**
  * Maps a thrown {@link ApiError} from a workbench write to a discriminated recovery hint. Non-API errors
  * (network/abort) classify as `unknown` so callers always have a message to surface.
  */
@@ -204,8 +362,9 @@ export function classifyWorkbenchWriteError(error: unknown): WorkbenchWriteError
   }
 
   const body = parseErrorBody(error.responseBody);
-  const code = typeof body.error === "string" ? body.error : null;
-  const message = typeof body.message === "string" ? body.message : error.detail;
+  const code = typeof body.error === "string" ? body.error : typeof body.title === "string" ? body.title : null;
+  const message = typeof body.message === "string" ? body.message : typeof body.detail === "string" ? body.detail : error.detail;
+  if (code?.startsWith("Impact")) return { kind: "impact-review", code, message };
 
   switch (error.status) {
     case 401:
@@ -213,6 +372,14 @@ export function classifyWorkbenchWriteError(error: unknown): WorkbenchWriteError
     case 403:
       return { kind: "forbidden" };
     case 409:
+      if (code === "field-already-staged") {
+        return {
+          kind: "field-already-staged",
+          stagedBy: typeof body.stagedBy === "string" ? body.stagedBy : null,
+          revisionId: typeof body.revisionId === "string" ? body.revisionId : null,
+          message
+        };
+      }
       if (code === "version-conflict") {
         return {
           kind: "version-conflict",

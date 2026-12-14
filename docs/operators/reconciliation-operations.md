@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-07-18
+**Reviewed:** 2026-12-13
 
 This lane is the canonical operator procedure page for reconciliation exception response, recovery prioritization, and evidence capture.
 
@@ -13,6 +13,8 @@ This lane is the canonical operator procedure page for reconciliation exception 
 - Use [provider status artifacts](../reference/provider-integration-status.md) for provider-linked reconciliation impact.
 
 ## Reconciliation Triage Sequence
+
+For the new three-source workflow, see [Ledger, OMS and broker comparison](#ledger-oms-and-broker-comparison).
 
 Complete [preflight](preflight-checklist.md) first. Use the signed-in Windows workstation or, for
 API inspection, PowerShell 7 from the repository root with the preflight session in terminal 2.
@@ -60,6 +62,76 @@ are checked separately. For exact statement-to-report inputs, use the
 6. Open the returned Evidence Vault route to inspect retained source/canonical proof and open the
    returned reconciliation route for break or case review.
 
+When a file is scoped to an external account, use the same account for preview, validation and
+import. Meridian checks the account on canonical rows and account snapshots, and checks any explicit
+account on tax lots and borrow positions. If an account conflicts, verify the selected account and
+the institution's export before retrying. A file containing only supplemental evidence has no
+canonical rows to reconcile. A remote fetch carries the requested external account into validation.
+If the connector returns a different account, check the connection and account selection before retrying.
+
+To check a local statement before import, run Meridian with
+`--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
+A successful validation checks the document. Import still requires the appropriate account scope.
+
+### Selecting one statement from a camt.053 delivery
+
+Split mixed-account files by account at the source. For a delivery containing multiple statements
+for one account, set that external account before previewing. Choose a statement from the returned
+list, confirm its reporting period, and preview again before
+committing. Each selection reconciles separately. Use the original delivery for retries.
+
+From the CLI, run `--statement-validate --statement-broker custodian` with
+`--statement-source-path` and `--statement-external-account-id`. A delivery requiring selection
+returns a validation failure and prints a JSON object on each `statement-choice=` line. Pass the
+chosen object's `Selector` value to `--statement-selector` and validate again. To import, use
+`--statement-import` with the same file, selector and account, the target
+`--statement-fund-account-id`, and `--statement-source-institution`. The CLI uses period bounds declared on the
+selected statement. Supply missing bounds with `--statement-period-start` or `--statement-period-end` in YYYY-MM-DD format.
+Explicit dates must agree with source dates where present. Multipart preview and commit requests
+carry the chosen selector in `statementSelector`.
+
+From the repository root, this Bash example uses the synthetic BANK-EUR delivery, an isolated
+data directory and `jq`. Discovery reports January and February. The selected February statement
+contains a EUR 1,085 closing balance and a EUR 40 debit.
+
+```bash
+camt_demo=$(mktemp -d)
+camt_file="$PWD/tests/Meridian.Tests/TestData/Golden/statement-connectors/camt053-two-periods.xml"
+printf '{"DataRoot":"%s/data"}\n' "$camt_demo" > "$camt_demo/config.json"
+camt_cli=(dotnet run -c Release --project src/Meridian -- --config "$camt_demo/config.json"
+          --statement-broker custodian --statement-source-path "$camt_file"
+          --statement-source-institution "Synthetic Bank" --statement-external-account-id BANK-EUR)
+
+# Discovery leaves the delivery pending selection.
+"${camt_cli[@]}" --statement-validate > "$camt_demo/inventory.txt"
+camt_selector=$(sed -n 's/^statement-choice=//p' "$camt_demo/inventory.txt" |
+                jq -er 'select(.StatementId == "February") | .Selector')
+"${camt_cli[@]}" --statement-validate --statement-selector "$camt_selector" &&
+  "${camt_cli[@]}" --statement-import --statement-selector "$camt_selector" --statement-fund-account-id FUND
+```
+
+Selected validation reports `valid=True; rows=2`. Import prints the reconciliation run ID.
+Repeating the import with the same file, selection and scope returns that run ID.
+
+The canonical CSV retains `relatedTransactionId` for a receipt reversal's original provider payment.
+Optional receipt evidence extends the existing ordered column suffix after `marketValue` and
+`accruedInterest`: `securityId`, `receiptAllocations`, `obligationKey`, `projectedCashFlowId`.
+Earlier column prefixes remain accepted; absent metadata leaves existing retained row hashes
+unchanged. Supply either a single `obligationKey`, a single `projectedCashFlowId`, or a JSON
+`receiptAllocations` array such as `[{"obligationKey":"receipt-key","amount":40}]` in a CSV-quoted
+field. Each array leg requires exactly one of those identities and a positive amount; the legs
+must total the absolute payment amount, including for reversals. Duplicate identities, malformed
+IDs, conflicting allocation forms, and nonconserving amounts are refused during import. These
+fields retain source attribution; the receipt queue still verifies the canonical security,
+accepted obligation, currency, and original receipt before counting money.
+
+In Casework, use **Previous case** and **Next case** or press **K** and **J** to traverse the filtered
+queue. Press **Escape** to return to the queue. Use **Compare with an earlier retained case** when
+the lineage includes an earlier observation. The copied case link carries the selected comparison.
+The case rail holds the decision preview, affected outputs and retained activity. If the case changes
+during review, reload it and open a fresh preview. If a request ends before confirmation, use
+**Check outcome** with the retained command ID or **Check batch outcome** for a batch receipt.
+
 Statement ingress is bounded, and a breach is refused rather than truncated — no partially imported
 statement is ever committed. A refusal surfaces as a blocking issue on preview and validate, and as a
 failed commit, carrying one of `STATEMENT_DOCUMENT_TOO_LARGE` (over 20 MiB),
@@ -106,6 +178,438 @@ mapping profile, or uploaded file.
    Margin Control treats evidence older than 72 hours, or materially future-dated evidence, as stale
    and requires a fresh fetch before certification.
 
+### Securities borrow on each account
+
+Each account card shows a **Securities borrow (provider reported)** panel whenever the account
+has a short position or the evidence has a borrow row. Every figure comes from the broker's borrow
+section. Meridian estimates nothing in this panel and posts nothing to the ledger.
+
+- **Daily borrow cost** and **Borrow collateral** are totals of the broker's figures. If any row is
+  missing the figure, the panel shows `Not fully reported`. If the rows use different currencies,
+  it shows `Mixed currencies (not totalled)`. An unreported cost is never shown as zero.
+- **Shorts without borrow** lists each short symbol that has no matching borrow row.
+- The panel flags recalled and unavailable borrows. `Recall due` means the broker reports the
+  borrow as recalled, or its recall date is on or before the snapshot date. `Recall scheduled`
+  means the recall date falls within the next 5 calendar days. `Unavailable` covers both
+  `Unavailable` and `LocateRequired`.
+
+The panel raises these alerts:
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `BORROW_RECALLED` | Critical | The borrow is recalled or its recall date has passed. |
+| `BORROW_RECALL_SCHEDULED` | Warning | The recall date falls within 5 calendar days. |
+| `BORROW_UNAVAILABLE` | Warning | The borrow is unavailable or still needs a locate. |
+| `SHORT_WITHOUT_BORROW` | Warning | The broker reports borrows, but none for this short. |
+| `BORROW_NOT_REPORTED` | Info | The evidence has no borrow section, so the short is unverified. |
+| `BORROW_COST_INCOMPLETE` | Info | Some rows report no cost, or rows use different currencies. |
+
+A due recall raises a `Normal` account to `Warning`. It does not make the account `Critical`,
+because only the broker's own margin figures do that, so an account with a due recall can still
+be certified. Meridian never buys in or covers automatically. Confirm the borrow with the broker.
+
+## Compare Financing Costs Across Accounts
+
+The Margin Control Center (`/accounting/margin-control`) ends with **Financing costs by account**.
+It reads the same retained statement evidence as the margin view and shows what each broker
+reported charging: margin interest, stock borrow fees, credit interest and borrow rebates.
+
+1. Import or schedule statements that include the account section and the interest and borrow-fee
+   sections (Alpaca activity, or IB Flex `InterestDetails`, `InterestAccruals`, `BorrowFeeDetails`).
+2. Optionally set **From** and **To** (both inclusive, by the UTC date of the event) and choose
+   **Apply dates**. With no dates the panel shows every retained event.
+3. Read **Charged net** per account and currency. Amounts keep the provider's sign (negative is
+   cash out) and the provider's currency. Currencies are never added together.
+4. Reconcile each account's charged amounts to the financing expense posted in the ledger. The
+   panel posts nothing and does not create a break.
+
+How to read it:
+
+- **Not reported is not zero.** An empty amount means the provider reported no event of that kind.
+  **Margin loan (latest)** is the balance on the most recent statement, not an average for the
+  period, and the panel computes no interest rate from it.
+- **Accrued, not charged** holds interest the provider reported as an accrual. It is kept out of
+  **Charged net**, because the later charge for the same interest would count it twice.
+- **Basis not stated** holds interest from statements imported before the source section was
+  recorded. Re-import the statement to classify it.
+- **Repeated events counted once.** Overlapping statement periods repeat events; each provider
+  event id is counted once, from the most recently retained statement.
+- **Activity-only statements count.** A scheduled fetch that pulls activity without an account
+  section is attributed to the one account its rows name. If no retained statement carries that
+  account's balances, the charges still show and the margin loan reads as not reported.
+- **Events not tied to an account** come from a multi-account delivery whose event names no
+  account, or names one with no account section in the same file. They are counted and excluded.
+
+### Borrow fee check
+
+Below the borrow positions, **Borrow fee check** compares two broker figures for each borrowed
+symbol: the daily cost stated on the latest statement, and the borrow fee charged on the latest
+fee date for that symbol within the selected dates. Fees from several rows on the same date are
+added together. Earlier dates are never added, because the position may have been a different
+size then. Meridian posts nothing and does not create a break.
+
+| Check | Meaning |
+| --- | --- |
+| `Matched` | The latest daily fee is within 5% of the stated cost (at least 0.01). |
+| `Differs` | It is not. Ask the broker about the rate, the quantity or a missed charge. |
+| `No fee charged` | A borrow with a stated cost had no charged fee in the dates. Widen the dates, or check activity paging. |
+| `Fee without borrow` | A fee was charged for a symbol with no borrow on the latest statement, often a short that has since closed. |
+| `Cost not reported` | The borrow states no daily cost, so there is nothing to compare; it is not compared as zero. |
+| `Dates too far apart` | The latest fee date is more than 5 days from the borrow statement date, so they describe different positions. |
+
+Only charged fees count. Accrued borrow lines and fees in another currency never match a borrow.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/financing-costs?from=2026-07-01&to=2026-07-31" -WebSession $operatorSession
+```
+
+Expected result: one entry per provider and account the caller's tenant owns, each with one row
+per reported currency. A date that is not `yyyy-MM-dd`, or a start after the end, returns `400`.
+Evidence imported for a fund account the caller does not own is never returned.
+
+## Stress Margin Accounts Under Hypothetical Scenarios
+
+The Margin Control Center ends with **Stress scenarios (hypothetical)**. It applies price and
+financing shocks to the same latest retained account snapshots the screen shows and reports the
+modeled outcome per account. Every figure is a Meridian model estimate: it is not a balance, not
+a broker requirement and not a liquidation level, and nothing in the panel places orders, moves
+cash or collateral, changes borrowing, posts to the ledger or certifies a snapshot.
+
+1. Define one to eight scenarios: a name, a uniform price change in percent (`-20` is a 20% fall),
+   optional `SYMBOL=change` overrides, an optional long maintenance rate, optional base and
+   stressed annual financing rates, a horizon in days and an Actual/360 or Actual/365 basis.
+2. Choose **Run scenarios**. All scenarios run against one identical set of baselines, so they
+   compare. Tick **Retain this run** to keep the run, its baselines, assumptions, model identity
+   and results.
+3. Read each account row: modeled equity and change, modeled headroom (equity less modeled
+   maintenance), whether it falls below modeled maintenance, extra financing over the horizon, the
+   uniform price move at which modeled headroom reaches zero, and the break-even financing rate.
+   Select an account for position-level effects and warnings.
+4. **Verify** a retained run to recompute it from its own retained baselines with the current
+   model, and to see whether each account's evidence has changed since.
+
+How to read it:
+
+- **Equity starts from the provider's reported equity.** Only revalued positions move it. Cash and
+  the margin loan stay as reported; an asset loss never reduces what is owed.
+- **Coverage.** Options (OCC symbols), positions reported in another currency and positions with
+  no reported market value are listed but not revalued; the account reads **Partial**. A position
+  with no reported value leaves modeled maintenance and headroom unavailable rather than zero.
+- **Maintenance is modeled.** Defaults are Reg T 25% long and 130% short, portfolio margin 12%,
+  cash accounts 0%; a scenario may override the long rate. Provider maintenance stays the
+  authoritative figure above the panel.
+- **The reverse-stress move is exact only within the linear model.** It assumes every revalued
+  position moves by the same percentage and ignores symbol overrides.
+- **Totals stay within one currency.** Accounts reporting in different currencies are never added.
+- **A retained run is never rewritten.** A later run against changed evidence is a new run;
+  verification reports `Reproduced`, `NotReproduced`, `ModelVersionChanged` or
+  `RetainedBaselineAltered`, and each account's evidence as `Unchanged`, `Changed` or
+  `NotAvailable`.
+
+```powershell
+$body = @{ retain = $true; scenarios = @(@{ name = "Equity -20%"; equityPriceChangePercent = -20; horizonDays = 30; dayCountBasis = 360 }) } | ConvertTo-Json -Depth 5
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/margin-control/stress-runs" -Method Post -ContentType "application/json" -Body $body -WebSession $operatorSession
+```
+
+Expected result: one result per scenario and visible account. Invalid assumptions (a fall of 100%
+or more, an unknown day-count basis, duplicate scenario names) return `400`; an account the caller
+cannot see returns `404`. Retained runs are listed at `GET .../stress-runs`, read at
+`GET .../stress-runs/{runId}` and re-verified at `POST .../stress-runs/{runId}/verify`, and a run
+is shown only to callers who may see every account it was built from.
+
+## Trace Transfers Between A Fund's Own Accounts
+
+The Cash Ladder (`/portfolio/cash-ladder`) ends with **Cash in transit between accounts**. It pairs
+the outflow one institution reported with the inflow another reported, for transfers between
+accounts of the same fund: a bank wire to a broker, a broker withdrawal to the bank, or a journal
+between two brokers.
+
+Use it at a period end. A wire sent on the last day and credited on the first day of the next
+period is in neither account's closing balance, so adding the balances understates the fund's cash
+by that amount.
+
+1. Sync the brokerage accounts, or import their activity statements (Alpaca activity or IB Flex).
+   Broker deposits, withdrawals, cash transfers, ACATS cash and cash journals are the movements the
+   trace starts from. A broker event retained by both a sync and a statement is counted once.
+2. Keep bank lines current for the bank accounts (bank feed, Plaid sync, upload or a bank statement
+   import).
+3. Set **As of** to the period end and choose **Apply date**. With no date the position is stated
+   at today.
+4. Read **In transit** per currency. Then work the rows that are not **Both sides reported**
+   against the source statements.
+
+### Verify the bank evidence
+
+Before relying on a transfer, check **Statement lines**, **Feed lines** and **Excluded lines**
+in the account table. Those counts cover the booking window, including the matching days on
+either side, before movement deduplication and filtering for amount and currency. Excluded
+lines come from superseded revisions and feed transactions covered by a statement. Enable
+the **Evidence** column on the transfer table to identify the bank batch and, for a complete
+statement, its date and revision. A feed delivery date does not establish a closing balance.
+
+For example, if the bank corrects a 250,000 USD wire to 249,975 USD, a broker deposit of
+250,000 USD no longer pairs with the old debit. Check both institutions' records. Do not
+assume the difference is a fee. The trace uses the latest retained evidence even when a
+correction changes the booking date or arrives after period end.
+
+**Conflicting bank statements** identifies competing batches at the highest revision that
+could affect the window. Meridian withholds the whole affected fund because removing just
+one potential counterparty could make an ambiguous transfer look certain. Other funds
+remain visible. Compare the listed batches with the bank, obtain a verified replacement
+with a higher revision for the same statement date, and reload. Repeat if another conflict
+appears. The API returns the latest blocking date per affected account in `bankConflicts`.
+Case requests repeat the check and refuse keys absent from the new trace. Existing cases
+stay in the queue for review.
+
+### Interpret the result
+
+- **In transit** is confirmed by both institutions: out of one account on or before the date, into
+  the other after it. **Received before sent** is the reverse; adding balances counts it twice.
+- **Sent / Received, other side not seen** are one-sided observations. They are not added to
+  **In transit**. The other side may be an investor, a vendor or an account Meridian does not
+  observe.
+- **Waiting for the other statement** means another account of the fund has no evidence yet for
+  the days in which the other side could appear. Import that account's next statement and reload.
+- **Several possible matches** means more than one movement fits and nothing was paired. That
+  includes a sending account with two debits of the same amount when only one credit arrived: the
+  bank does not say which debit was the transfer. Compare references on the source statements.
+- **Other side not in these accounts** also names accounts that could not be checked because they
+  have no cash evidence, or none in the last 60 days.
+- **What pairs.** Same fund, same currency, exactly equal amount, booking dates within the window
+  (5 days unless `windowDays` is given), and at least one side typed as a transfer by its
+  institution. Two bank lines never pair with each other, because a bank does not say which lines
+  are transfers to the holder's own accounts. A transfer credited net of a wire fee does not pair;
+  it shows as two one-sided rows.
+- **No currency stated** movements are counted and left out. They are never assumed to be in the
+  account's currency.
+- **Nothing is posted.** A pairing is evidence for review. It creates no journal, no break and no
+  reconciliation decision. The trace uses everything retained today, including statements that
+  arrived after the as-of date.
+
+- **Live sync types.** A synced broker row is a transfer only when its type is a cash deposit,
+  withdrawal, transfer, ACATS cash or cash journal (Alpaca codes `CSD`, `CSW`, `TRANS`, `ACATC`,
+  `JNL`, `JNLC`). Interest, dividends, fees and any row naming a security are never transfers.
+
+To work a transfer that is not **Both sides reported**, choose **Raise case** on its row. That adds
+it to the reconciliation queue, where it is assigned, reviewed and resolved like any other case:
+
+| Row status | Case category |
+|---|---|
+| In transit, Received before sent | Timing mismatch, for the as-of date shown |
+| Several possible matches | Partial match |
+| Waiting for the other statement | Missing external statement coverage |
+| Other side not in these accounts | Missing cash coverage |
+
+Raising a case posts and adjusts nothing. Choosing **Raise case** again for the same transfer finds
+the existing case. An in-transit case belongs to its as-of date; the same wire viewed at an earlier
+period end is a separate case. The case records who raised it and the matching window used.
+
+These cases name external accounts, not a ledger book or accounting period, so the queue's
+closed-period lock does not apply to them. A case is not withdrawn automatically if the transfer
+later completes; resolve it in the queue.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/cash-transfers?asOf=2026-06-30&windowDays=5" -WebSession $operatorSession
+```
+
+Expected result: one row per traced transfer, one position per fund and currency, and one coverage
+row per account the caller's tenant owns. `asOf` must be `yyyy-MM-dd`, `windowDays` 1 to 30 and
+`lookbackDays` 1 to 366 (default 60); anything else returns `400`. Accounts and evidence of a fund
+the caller does not own are never read or returned.
+
+## Servicer Statements: Imported Once, Applied Once
+
+A statement row can identify a loan by its Security Master `securityId`. When several contracts share that ID, supply another matching loan reference. An unknown security ID, conflicting references, or a malformed or repeated CSV identifier column blocks the import. For a raw JSON statement, supply each loan or security ID property only once per row, including case variants. Correct the source row and preview the batch again.
+
+### Configure the collection source
+
+Set `MERIDIAN_DIRECT_LENDING_SERVICER_SOURCES` on the host to a JSON array. Replace all example
+values with approved assignments. Restart the host after changes.
+
+```json
+[
+  {
+    "tenantId": "tenant-example",
+    "entityId": "company-example",
+    "sourceBindingId": "northwind",
+    "sourceAccountId": "collections-001",
+    "fundAccountId": "fund-direct-lending",
+    "cashAccountId": "cash-operating",
+    "loanIds": ["85d3d906-5a20-4d40-90dd-7ad8b7b33190"],
+    "ledgerBookId": null,
+    "stableEventIds": true,
+    "authorizedActors": ["statement-loader", "loan-operator"],
+    "trustedSubmitters": ["statement-loader"]
+  }
+]
+```
+
+- Match the authenticated tenant and company, the Direct Lending posting book (use `null` only
+  for a host without a pinned book), the permitted facilities and the receiving accounts.
+  Operators need Direct Lending view or management permission to read evidence. Mutations
+  require a signed-in operator with `ManageDirectLending` and the appropriate fund scope.
+- Preserve the source binding and original collection account across renames, target changes
+  and mapping updates. Coordinate any scope migration before accepting new files. Changing a
+  display name has no effect on payment identity.
+- Set `stableEventIds` to `true` only when the provider guarantees a unique event ID, reused on
+  retries, with reliable correction links. Limit `trustedSubmitters` to authorized actors who can
+  attest to that provenance. For overlapping feeds or unverifiable identifiers set
+  `stableEventIds` to `false`. Manual submissions outside the trusted list require review even
+  when they include an ID. An unconfigured host cannot admit remittances via HTTP.
+
+### Preview, import and review
+
+Use `/api/loans/servicer-statements` as the base for these routes.
+
+1. POST `/preview` with the source selectors `sourceBindingId` and `sourceAccountId`, plus
+   either `rawPayload` or structured `rows`. Both selectors can be omitted when exactly one
+   profile is authorized. Keep `sourceEventId` and optional `sourceRevision` as supplied. For
+   a replacement ID, supply the previous ID in `correctsSourceEventId`. A row ID locates a
+   row within the delivery. A servicer loan number helps locate the facility.
+2. Inspect all validation issues and the suggested action for each row. Two equal payments
+   on different facilities can both proceed with independent verified event IDs. A different
+   loan on the same event requires investigation. Upload positions separately. Mixed files
+   are blocked, including a remittance carrying position balances. A payment split across
+   principal, interest, fees and penalties can still use `ApplyMixedPayment`. The lower-level
+   `POST /api/servicer-reports` accepts positions only.
+3. POST `/import`. A `201` returns the accepted batch. A `400` includes invalid submissions
+   and proven duplicates. A `403` requires checking source and target permissions. On `409`,
+   refresh the current evidence before taking further action. A held correction suspends
+   application of the earlier version. Preserve each returned review ID.
+4. GET `/reviews` for open cases. GET `/reviews/{reviewId}` to compare the proposed and prior
+   evidence. POST to the individual case route with `decision`, the current `expectedVersion`,
+   an independent `evidence` reference and a rationale in `note`. Use `LinkExisting` with
+   `linkOwnerId` for a verified match,
+   or `ConfirmDistinct` with a unique receipt for a separate payment. For an unapplied
+   correction, use `AcceptReplacement` or `RejectCorrection` as supported by the evidence.
+   Accepting a replacement requires a trusted submitter for a verified source.
+   Review records a decision without posting. Escalate a correction to an applied payment
+   for separately authorized reversal and rebooking.
+5. GET `/{batchId}` for current eligibility. POST `/{batchId}/apply` with selected ready
+   `rowIds` and the rationale. Check individual results and applied counts, including after
+   partial success. Keep the original evidence and command references for reconciliation.
+
+### Resolve unknown outcomes and incorrect mappings
+
+When an attempt has no confirmed outcome, stop retries. Check the exact command and the
+authoritative servicing receipt. A timeout or a loan balance alone cannot resolve the attempt.
+POST `/{batchId}/rows/{rowId}/apply-outcome` with `attemptId`, `expectedVersion`, `wasApplied`,
+`evidence` and `note`. Record a negative outcome only after establishing that the attempt
+cannot commit. Refresh on a conflict. If the evidence is inconclusive, leave the hold in place.
+Recording the outcome sends no new payment. For a proven non-commit, select the specific
+row for retry. An empty selection skips these rows. For distinct payments on one facility,
+a reused nonempty cash reference can still trigger the existing loan cash uniqueness check.
+Inspect the command and the first posting before resolving the exception.
+
+GET `/loan-numbers` to identify the row that established a servicer loan number. After verification,
+DELETE `/loan-numbers?servicer=Northwind%20Servicer&number=SVC-000123` for an incorrect mapping.
+Revalidate affected unapplied rows before applying them. A later independently identified
+facility can establish the corrected mapping.
+
+Production payments require durable loan servicing. The host rejects application to process-only
+loans outside development and test environments. Database-backed loan commands use the loan
+database for statement history. A standalone file deployment uses `direct-lending/servicer-statement-batches.json` under the workstation data
+directory with one writer. Preserve existing history during upgrades. If history is unreadable
+or an earlier file still requires migration, stop intake and restore or reconcile the history
+before resuming. Never delete the history to clear a hold.
+
+### Upgrade retained statement history
+
+1. Drain every writer. Record a SHA-256 digest of the original file bytes, preserve an
+   offline copy, and reconcile the batch, row, mapping, applied and open-attempt counts.
+   Identify the authoritative target loan database and ledger book for each profile.
+2. Apply forward migration 013 with the normal migration runner on a rehearsal database.
+   Check the two compatibility views against the original 005 keys. If 006 contains a
+   separate historical intake, or transaction reports have no corresponding evidence,
+   stop and reconcile the competing histories before enabling intake.
+3. From an offline maintenance host invoke `MigrateLegacyAsync(expectedSha256)` on the
+   destination statement store. Use `FileServicerStatementBatchStore` for an isolated
+   single-writer file, or `PostgresServicerStatementBatchStore` with the source directory
+   for database cutover. The service has no automatic migration on read. Keep the
+   `.backup-<digest>` copy, initialization marker and database cutover file together.
+   After interruption, resume with the same digest. Do not start an old writer.
+4. Compare IDs, report lines, counts, hashes and outcomes with the original evidence.
+   Legacy payment rows stay read-only. An unscoped legacy history requires independent
+   receipt evidence on new admissions. Reconcile open legacy attempts before cutover.
+   After a v2 write, recover by restoring consistent evidence and rolling forward.
+
+## Loan Due Obligations: Expected, Covered And Outstanding
+
+`Portfolio → Loan book → Facility for obligations and cash-flow scenarios` and the desktop
+`Direct Lending → Obligations` tab read `GET /api/loans/{loanId}/obligations?asOf=YYYY-MM-DD&horizonDays=90`.
+For each obligation in the loan's latest **completed** projection run that is due on or before
+`asOf + horizonDays`, it shows the expected amount, the retained receipts that cover it, what is
+outstanding and how many days it is past due.
+
+- **Expected is not received.** Expected amounts come from the projection run (run id, terms
+  version and engine are shown). Covered amounts come only from retained, non-voided receipts
+  settled on or before `asOf`. A passed due date never marks an obligation covered.
+- **Several receipts, one obligation.** A 100 obligation that receives 60 shows 60 covered and 40
+  outstanding. A later distinct 40 receipt covers it, and the row records how many days late the
+  last receipt settled.
+- **How receipts are attributed.** Each receipt is read through its retained allocations (the same
+  slices loan reconciliation reads). Within one component (interest, principal, fees, commitment
+  fee, penalty) and one currency, it covers the oldest-due obligation first. This is coverage for
+  review (`oldest-due-first-by-component-and-currency/v1`). It does not change the servicing
+  allocation, create a reconciliation run or case, or post anything.
+- **Receipts not counted** are listed with a reason: received beyond every obligation in the
+  window (an overpayment stays explicit), a different currency, no obligation in the window, held
+  as unapplied cash or prepayment, no component named, an invalid allocation, reversed (voided),
+  or a possible duplicate (same external reference, amount, currency and settlement date as an
+  earlier receipt). A possible duplicate covers nothing until the intake is reviewed.
+- **Amended terms.** When an earlier run was produced under different terms, each obligation shows
+  the prior expected amount where it differed, and obligations the new terms no longer expect are
+  listed separately. Both runs stay retained.
+- **Unavailable is not zero.** With no completed projection run the view says obligations are
+  unavailable. When a newer projection run did not complete, the earlier completed run is used and a
+  warning says so.
+- **Reconciliation context.** The latest loan reconciliation run's matched, unmatched and open
+  exception counts are shown. A warning appears when that run used a different projection run.
+  Loan reconciliation still pairs one projected flow with one receipt; a partly paid obligation
+  appears there as missing cash plus unexpected cash, and here as partly covered.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/loans/$loanId/obligations?asOf=2026-10-15&horizonDays=90" -WebSession $operatorSession
+```
+
+Expected result: `status` is `Current`, `Partial` (with `warnings`) or `Unavailable`. A horizon outside
+0–3660 days returns `400`; an unknown loan returns `404`. Reading requires `ViewDirectLending` or
+`ManageDirectLending` and changes nothing.
+
+### Debt-Service Agenda Across The Loan Book
+
+`Portfolio → Loan book → Debt-service agenda` reads
+`GET /api/loans/obligations/agenda?asOf=YYYY-MM-DD&horizonDays=90&dueSoonDays=7`. It places every
+facility's obligations from the view above on one dated list, so an operator can see what is past
+due, due today or due soon across the book without opening each facility. Selecting a row (or a
+facility under **Facilities to review**) opens that facility's own due obligations below the loan
+table.
+
+- **Same figures as the facility view.** Each row is the facility's own obligation view: same
+  projection run, receipts, attribution method, duplicate and reversal handling. The agenda adds no
+  calculation of its own.
+- **Attention.** `Past due` (due before `asOf` with an amount outstanding), `Due today`, `Due soon`
+  (outstanding and due within `dueSoonDays`, default 7), `Covered` (fully covered by retained
+  receipts) or `Scheduled`. The default filter shows only the first three; `Outstanding` and
+  `All in window` widen it. A passed due date never makes a row covered.
+- **Totals by component and currency.** Expected, covered, outstanding, past-due outstanding and
+  received-beyond-expected amounts are summed across facilities within one component and one
+  currency. Currencies are never combined.
+- **Unavailable is not zero.** A facility with no completed projection run is listed under
+  **Facilities to review** as having no established obligations; a facility whose read failed is
+  listed as could not be read. Neither adds a zero to the totals. The agenda `status` is `Current`,
+  `Partial` (some facility is partial, unavailable or unreadable) or `Unavailable` (no facility's
+  obligations could be established).
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/loans/obligations/agenda?asOf=2026-10-15&horizonDays=90&dueSoonDays=7" -WebSession $operatorSession
+```
+
+Expected result: a horizon outside 0–3660 days or a due-soon window outside 0–90 days returns `400`.
+Reading requires `ViewDirectLending` or `ManageDirectLending`; it requests no projection, runs no
+reconciliation, opens no case and posts nothing. The desktop client does not show the agenda yet;
+use the per-facility `Direct Lending → Obligations` tab there.
+
 ## Mandatory Checks
 
 - Confirm provider/provider-connection state is current.
@@ -129,6 +633,9 @@ Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/margin-contro
 
 - Support recovery commands follow per-provider policy in
   [provider validation evidence schema](../reference/provider-validation-evidence-schema.md).
+- [Reconciliation API Authorization and Refusals](../reference/reconciliation-api-authorization.md)
+  lists every reconciliation route with its required permission, the built-in roles that pass,
+  and the refusal codes it can return.
 
 ## Expected results and failure recovery
 
@@ -137,9 +644,26 @@ findings even when HTTP status is `200`. A completed import retains source/canon
 a reconciliation route. A resolved break needs retained evidence and an accepted correction or
 explanation; an empty queue or a successful fetch alone is insufficient.
 
+Prime summaries group visible account snapshots by provider and reported currency. A provider can
+have several rows. Each account contributes its latest retained snapshot, so the rows can span
+different observation times. Inspect account timestamps and evidence before comparing amounts.
+Unrecognized or absent currency produces a count-only row. A missing maintenance margin or excess
+liquidity value withholds that subtotal for the group. A reported zero contributes zero. These are
+native-currency subtotals with no FX conversion, netting agreement or transfer authority implied.
+Completeness is measured against the retained snapshot fields. For example, an IB Flex snapshot
+can already contain defaulted equity or calculated excess liquidity. Inspect the underlying
+statement when distinguishing a provider observation from a connector fallback.
+
+The margin control view and its certification require tenant and company scope. They show only
+provider accounts whose external account id is bound to an active fund account owned by your
+tenant and company (account code, custodian sub-account, bank account number or IBAN). A retained
+statement that is missing from the view usually means that binding is absent: fix the fund
+account's identifiers rather than the evidence.
+
 | Symptom | Next action |
 | --- | --- |
-| `401/403` or missing expected scope | Reauthenticate and verify permissions/company assignment before changing records. |
+| `401/403` or missing expected scope | Reauthenticate and verify permissions/company assignment before changing records. Mutations need `AdminMaintenance`, `ManageDirectLending` or `ModifySecurityMaster`; see the [route permissions](../reference/reconciliation-api-authorization.md#permissions-and-roles). |
+| Casework call returns `200` but the case did not change | Read `transitionStatus` and `errorCode` in the body. Only `Success` means the case changed; see [casework outcomes](../reference/reconciliation-api-authorization.md#casework-outcomes-arrive-in-the-body). |
 | Import limit or mapping refusal | Preserve the source/refusal, correct the export or mapping, and repeat preview before commit. |
 | Fetch failed or margin evidence stale/incomplete | Check the selected vault connection and provider completeness, then fetch again within the schedule policy. Keep certification blocked. |
 | Break remains after a correction | Reopen its retained source and authoritative records; follow [Verified Outcome Recovery](verified-outcome-recovery.md) before retrying a mutation with an uncertain result. |
@@ -156,6 +680,28 @@ explanation; an empty queue or a successful fetch alone is insufficient.
 
 - Legacy source: [archive/docs/operations/reconciliation-operations.md](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/operations/reconciliation-operations.md)  
 - Archive copy: [archive/docs/operations/reconciliation-operations.md](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/operations/reconciliation-operations.md)
+
+## Break queue persistence
+
+The reconciliation break queue (cases, casework receipts, audit evidence, bulk results and
+close-scope checkpoints) has two interchangeable stores with the same casework behavior:
+
+- **PostgreSQL** only when `MERIDIAN_RECONCILIATION_CONNECTION_STRING` is set. The ledger
+  connection string is not a fallback, because switching stores starts an empty queue (see below)
+  and must be deliberate. Tables live in the
+  `reconciliation_casework` schema (override with `MERIDIAN_RECONCILIATION_SCHEMA`) and are created
+  on first use by the `reconciliation-casework` migration set. Each case is one row with a version,
+  so several hosts can work on different cases at the same time. A decision made against a version
+  another host already changed is refused with the usual concurrency conflict, and the operator
+  reloads the case. Audit evidence is append-only: the database rejects updates and deletes.
+- **File** (`<DataRoot>/workstation/reconciliation-break-queue.json`) when that setting is not
+  set, in production as well. That file is the queue's existing book of record, so a host
+  without PostgreSQL keeps it. Hosts that share one file serialize every mutation.
+
+Selecting PostgreSQL does not import an existing file queue. Finish or export open casework first,
+or keep the file store until a reviewed migration path exists. Case identifiers stay unique across
+tenants, case-insensitively, in both stores. Cases created without a tenant and company are stored
+with empty scope columns and never appear in a tenant-scoped view.
 
 ## Reconciliation SLA calendar configuration
 
@@ -192,3 +738,134 @@ boundaries and traversal beyond 36,600 dates are refused. Correct the named poli
 restart the host, and retry; do not remove calendar IDs to make a refusal look on track. Existing
 pause and stop rules remain casework decisions. Source clearing does not resolve, approve or sign
 off a case, and does not remove close blockers.
+
+SLA posture is projected at read time for Open and In review cases: a quiet case moves to Warning or
+Breached as time passes without a write, and its breach time is pinned to the policy due time. Stopped
+cases keep their stored posture, and the projection never changes the case version.
+
+A Waive is held, like a Resolve, while the case's adjusting journal is still pending: post it or
+reject it first. When a difference persists into a later run, the new run's case inherits the open
+prior case's owner, team and root cause, and links to it as `reconciliation-break://{priorId}`
+evidence. The prior case stays open; an operator supersedes it. Case taxonomy version 2 adds the
+root-cause codes `DuplicateSourceRecord`, `FxRateSource`, `TradeBookingError`, `PricingSource` and
+`CounterpartyError`.
+
+The calibration summary (`/api/workstation/reconciliation/calibration-summary`) also lists cases per
+root-cause code under `rootCauses`, most cases first, with `Unassigned` last. Each row gives the case
+count, the active count, how many differences recurred under that code, and up to five counterparties
+and source systems with two or more cases. It counts cases only; variances are not summed, because a
+break can be measured in quantity or currency.
+
+## Ledger, OMS and broker comparison
+
+The bounded three-way workflow compares posted journal cash and canonical lot quantities/basis,
+independent per-account `PaperTradingPortfolio` observations, and normalized retained broker
+observations. It does not use the broker-backed `BrokeragePortfolioState` as independent OMS
+proof. The scope is one authorized USD primary book, account and accounting period, with long
+cash equities and the gross-trade-value/fees-expensed book cost convention.
+
+Use `POST /api/fund-accounts/{accountId}/brokerage-sync/reconcile-three-way` with `ledgerBookId`,
+`accountingPeriodId`, a stable `operationId`, and an optional UTC `cutoffUtc` (defaults to the current
+capture). The server derives tenant/company and validates account, entity, book, period and current
+broker linkage. Request bodies cannot supply source balances or snapshots. Retrieve the latest
+completed result using `GET /api/fund-accounts/{accountId}/brokerage-sync/three-way-reconciliation/latest`
+with both `ledgerBookId` and `accountingPeriodId` query parameters.
+
+Every run retains independent operands, their source times, evidence references, comparison results
+and a recovery receipt. Quantity tolerance is zero; cash and cost-basis tolerance are USD 0.01.
+The default source-age limit is 30 minutes and pairwise timestamp drift is five minutes. Missing
+opening cash, canonical lot history, independent OMS scope, source identity, freshness or cost
+comparability produces `Blocked`, never a fabricated zero or a matched result. Decimal amounts are
+serialized as exact strings. Paper and synthetic provenance remains visible in source, run and case
+records. Replay returns the frozen completed receipt; an existing operation within its exact scope
+cannot accept a changed cutoff. Use a new operation ID to compare newer source evidence.
+
+Broker cost convention defaults to `Unknown`. Set
+`Reconciliation:ThreeWay:BrokerCostBasisConvention` to `GrossTradeValueFeesExpensed` only where the
+selected adapter's cost operands have that declared meaning. This setting does not establish live
+provider verification. The server retains source history separately from the latest broker sync;
+relinking the account creates a different evidence partition. Coherent historical journal and lot
+capture is required; current lot basis is not substituted for historical basis.
+
+Every link and relink also appends an immutable, effective-dated record under
+`links/{fundAccountId}/history/` in the brokerage sync root; `links/{fundAccountId}.json` stays the
+current link that sync, status and carry-forward read. Read the history with
+`GET /api/fund-accounts/{accountId}/brokerage-sync/link/history`: each record carries the provider,
+external account, optional connection ID, actor, `effectiveFrom` and the link it supersedes, and the
+response derives each record's `effectiveTo` from its successor. A link made before history existed is
+seeded once, from the current link, the first time the history is read or the account is relinked.
+
+Daily execution shares the existing statement scheduler's minute tick. Configure an explicit list
+under `Reconciliation:ThreeWay:Schedules`, each with `TenantId`, `CompanyId`, `FinancialAccountId`,
+`LedgerBookId`, `AccountingPeriodId`, and `Enabled`. An empty list enables no background account
+access. The worker reauthorizes each scope, retains current independent observations on each tick,
+and after `DailyRunAfterUtc` (default `00:15:00`) compares the preceding UTC day's end under a stable
+`daily:yyyy-MM-dd` identity. Missing cutoff observations remain blocked; the worker does not replace
+them with a later snapshot. Period rollover requires updated explicit scope configuration. Restart
+the host after changing this configuration.
+
+Breaks enter the existing governed queue with stable subject identities, retained first-seen time,
+source operands and suggested investigative actions. A complete subsequent comparison may clear the
+source observation; it does not approve, resolve, waive or sign off casework. Missing fills should
+be recovered through their retained posting workflow. Independently evidenced adjustments continue
+through existing journal review and approval. Posting an adjustment alone does not prove agreement;
+rerun the comparison. These development scenarios are synthetic verification, not live activation.
+
+### Fill matching, broker refresh and monitoring
+
+When both the ledger and broker captures carry complete fill evidence for the period, the comparison
+also pairs each broker fill with a posted trade-fill journal. Pairing never crosses symbol or side:
+an exact broker activity id wins, then the client order id (partial fills pair by quantity, then
+time), then an economic match (same quantity, price within tolerance, execution within the drift
+window). Each fill check carries a classification and the exact `broker-activity:` and
+`journal-entry:` evidence ids it compared:
+
+| Classification | Meaning | Status |
+|---|---|---|
+| `MissingFillInLedger` | Broker fill with no posted Meridian fill | Break (`MissingLedgerCoverage`) |
+| `MissingFillAtBroker` | Posted fill with no broker fill | Break (`MissingExternalStatementCoverage`) |
+| `QuantityMismatch`, `PriceMismatch`, `FeeMismatch` | Paired fill with different economics | Break (`AmountMismatch`) |
+| `TimingOnly` | Economics agree; only observation or execution time differs | `Timing`, recorded, never queued |
+| `FillCoverageUnavailable` | One source lacks trustworthy fill evidence | `NotCompared`, recorded, never queued |
+
+Fee breaks are raised only when the broker reports a commission. Tolerances are
+`Reconciliation:ThreeWay:FillPriceTolerance` (default `0.0001`) and `FillFeeTolerance` (default
+`0.01`). When neither source captured fill evidence, the run is the balance-only comparison above.
+For `MissingFillInLedger`, replay the retained fill handoff; do not hand-post the trade.
+
+Set `Reconciliation:ThreeWay:BrokerRefreshInterval` (for example `00:15:00`) to have the schedule
+worker run the same broker sync as the operator endpoint before each capture. Unset, nothing is
+refreshed automatically. A failed refresh logs its failure type only; the retained broker observation
+stays old and the source-age check then blocks the daily run instead of comparing stale evidence.
+
+Prometheus at `/metrics` exposes `mdc_reconciliation_runs_total{status}`,
+`mdc_reconciliation_checks_total{classification,status}`, `mdc_reconciliation_last_run_breaks{account}`,
+`mdc_reconciliation_last_completed_cutoff_timestamp_seconds{account}` and
+`mdc_reconciliation_health{account}` (0 healthy, 1 degraded: blocked or no run within 36 hours,
+2 unhealthy: open `MissingFillInLedger` breaks in the latest run). Alert on health above 0.
+
+### Evidence-backed missing-fee draft
+
+The initial correction treatment supports one negative USD `FEE` activity with a stable broker
+transaction ID. Its independently retained amount must exactly explain the ledger-versus-broker
+cash difference, and all fee-like posted cash activity must have transaction identity coverage.
+Duplicate IDs, unknown coverage, multiple possible fees, unsupported currency or an unexplained
+residual produce `InsufficientEvidence`; the system does not invent a balancing entry.
+
+Configure `Reconciliation:ThreeWay:CashAccountPath` and `FeeExpenseAccountPath` with active chart
+paths in the selected tenant/company/book. Cash and expense mappings must have the correct types,
+no instrument symbol, and no conflicting financial-account binding. A ready proposal identifies
+its source fee, retained evidence hash, and reviewed accounting-period version. The browser's
+**Prepare draft** command calls
+`POST /api/fund-accounts/{accountId}/brokerage-sync/three-way-reconciliation/adjustments/prepare`
+with the retained `ledgerBookId`, `accountingPeriodId`, `operationId`, `checkId`,
+`expectedPeriodVersion`, and `evidenceHash`. Changed current journal, cash, broker or period evidence
+requires a new comparison and review before a new draft can be prepared.
+
+Preparation saves an adjusting expense/cash draft in the existing journal workbench. It does not
+submit, approve or post it. The draft retains its fee identity, original proof and simulation mark.
+Its economic identity uses tenant, provider/external account, financial account, book and fee ID,
+so a second comparison cannot create another monetary effect for the same fee. An uncertain
+response can retry the same request to recover the existing draft. Changed evidence for that same
+fee must be reviewed through the existing governed correction workflow. Independent journal
+approval and posting remain required, followed by another three-way comparison.

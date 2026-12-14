@@ -7,7 +7,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Meridian.Storage.Export;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
@@ -166,7 +166,7 @@ public sealed class JournalEntryEvidenceContributor : IEvidenceContributor
         foreach (var attachment in attachments)
         {
             artifacts.Add(BuildEvidenceArtifact(
-                $"{evidenceId}:attachment-{SanitizeNodePart(attachment.AttachmentId)}",
+                $"{evidenceId}:attachment-{EvidenceContributionHelpers.SanitizeNodePart(attachment.AttachmentId)}",
                 attachment.Uri,
                 generatedAt));
         }
@@ -191,11 +191,4 @@ public sealed class JournalEntryEvidenceContributor : IEvidenceContributor
            link.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? Artifact(artifactId, "retained-evidence-link", route: link, generatedAt: generatedAt, retained: true)
             : Artifact(artifactId, "retained-evidence-link", path: link, generatedAt: generatedAt, retained: true);
-
-    private static string SanitizeNodePart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }

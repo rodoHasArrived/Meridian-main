@@ -48,7 +48,9 @@ internal sealed class StudyReviews
             if (order.FundAccountId is not { } id || !_consumed.TryGetValue(id, out var review)
                 || review.ClientOrderId != order.ClientOrderId || review.Position.Symbol != order.Symbol
                 || order.Side != OrderSide.Buy || order.Type != OrderType.Market
-                || order.PositionIntent != PositionIntent.BuyToClose || -review.Position.Quantity != order.Quantity
+                || order.PositionIntent is not null || order.OptionContract is not null || order.Legs is { Count: > 0 }
+                || order.Metadata?.GetValueOrDefault("position_intent") != "buy_to_close"
+                || -review.Position.Quantity != order.Quantity
                 || order.Metadata?.GetValueOrDefault("studyReview") != review.Id.ToString("N")
                 || order.Metadata.GetValueOrDefault("decisionStudy") != review.EvidenceVersion)
                 return null;

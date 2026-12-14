@@ -9,6 +9,10 @@ This guide covers the optional JSONL readers and sample algorithm for QuantConne
 normal workstation build excludes these sources and packages. Enable them explicitly as described
 below; their presence does not certify a Lean deployment or Meridian production readiness.
 
+The workstation does not run or sync Lean itself. The host's `/api/lean/sync*` and
+`/api/lean/backtest/*` routes answer `501 Not Implemented`. The `marketdatacollector` folder name
+used by the readers is a legacy path that predates the Meridian name.
+
 ## Table of Contents
 
 1. [Overview](#overview)

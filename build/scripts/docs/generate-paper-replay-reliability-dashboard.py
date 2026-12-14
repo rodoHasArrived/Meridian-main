@@ -24,41 +24,41 @@ from dashboard_rendering import (
 )
 
 
-DATA_SOURCES = [
-    "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-    "docs/status/FEATURE_INVENTORY.md",
-    "src/Meridian.Execution/Services/PaperSessionPersistenceService.cs",
-    "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs",
-    "tests/Meridian.Tests/Ui/WorkstationEndpointsTests.cs",
-]
+REPLAY_RUNBOOK = "docs/testing/wave2-cockpit-reliability-evidence-runbook.md"
 
 CHECKS = [
     {
-        "id": "replay-plan",
+        "id": "replay-runbook",
         "category": "Acceptance Contract",
-        "label": "Reliability sprint records replay evidence and stale-readiness semantics",
-        "paths": ["docs/plans/paper-trading-cockpit-reliability-sprint.md"],
+        "label": "Evidence runbook records replay verification and stale-readiness semantics",
+        "paths": [REPLAY_RUNBOOK],
         "terms": ["replay verification", "paper-replay-stale", "fill, order, or ledger-entry counts"],
         "weight": 3,
-        "remediation": "Refresh the reliability sprint plan with current replay verification semantics.",
+        "remediation": "Update the Wave 2 evidence runbook with current replay verification semantics.",
+    },
+    {
+        "id": "readiness-procedure",
+        "category": "Acceptance Contract",
+        "label": "Evidence runbook directs operators to the trading readiness endpoint",
+        "paths": [REPLAY_RUNBOOK],
+        "terms": ["/api/workstation/trading/readiness", "ReviewRequired"],
+        "weight": 1,
+        "remediation": "Document the trading readiness endpoint and its stale-replay status in the Wave 2 runbook.",
     },
     {
         "id": "readiness-contract",
         "category": "Acceptance Contract",
-        "label": "Shared trading readiness endpoint remains the replay acceptance lane",
-        "paths": [
-            "docs/plans/paper-trading-cockpit-reliability-sprint.md",
-            "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
-        ],
-        "terms": ["/api/workstation/trading/readiness", "AcceptanceGates", "replay"],
-        "weight": 3,
-        "remediation": "Route replay posture through the shared trading readiness service and document it.",
+        "label": "Shared trading readiness service projects replay acceptance gates",
+        "paths": ["src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs"],
+        "terms": ["AcceptanceGates", "paper-replay-stale"],
+        "weight": 2,
+        "remediation": "Keep stale replay posture in the shared trading readiness service.",
     },
     {
         "id": "execution-replay-route",
         "category": "API Surface",
         "label": "Execution endpoints expose replay verification for sessions",
-        "paths": ["src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs"],
+        "paths": ["src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Sessions.cs"],
         "terms": ["replay", "VerifyReplay", "sessionId"],
         "weight": 2,
         "remediation": "Restore the execution replay verification endpoint or update the dashboard checks.",
@@ -73,24 +73,26 @@ CHECKS = [
         "remediation": "Keep replay verification grounded in durable order and ledger evidence.",
     },
     {
-        "id": "feature-inventory",
+        "id": "acceptance-criteria",
         "category": "Status",
-        "label": "Feature inventory describes paper cockpit replay and stale-coverage posture",
-        "paths": ["docs/status/FEATURE_INVENTORY.md"],
-        "terms": ["Paper-trading cockpit", "replay-audit metadata", "stale-coverage detection"],
+        "label": "Wave 2 acceptance criteria require replay evidence and staleness tracking",
+        "paths": ["docs/testing/WAVE2_ACCEPTANCE_TESTS.md"],
+        "terms": ["Gate 1: Replay Confidence", "counts, timestamps", "staleness tracking"],
         "weight": 2,
-        "remediation": "Update the feature inventory when replay reliability semantics change.",
+        "remediation": "Update the Wave 2 acceptance criteria when replay reliability requirements change.",
     },
     {
         "id": "endpoint-tests",
         "category": "Validation",
         "label": "Workstation endpoint tests cover replay readiness and operator inbox routing",
-        "paths": ["tests/Meridian.Tests/Ui/WorkstationEndpointsTests.cs"],
+        "paths": ["tests/Meridian.Tests/Ui/WorkstationEndpointsTests*.cs"],
         "terms": ["Replay", "OperatorInbox", "TradingReadiness"],
         "weight": 2,
         "remediation": "Add or restore endpoint tests for replay readiness and queue projection.",
     },
 ]
+
+DATA_SOURCES = list(dict.fromkeys(path for check in CHECKS for path in check["paths"]))
 
 
 def build_dashboard(root: Path) -> dict:
@@ -99,8 +101,8 @@ def build_dashboard(root: Path) -> dict:
         dashboard="paper-replay-reliability",
         title="Paper Replay Reliability Dashboard",
         description=(
-            "Tracks whether paper-session replay verification, stale-readiness detection, "
-            "and shared trading readiness evidence remain wired through docs, services, and tests."
+            "Checks source references for paper-session replay verification, stale-readiness detection, "
+            "and shared trading readiness. Record executed tests and operator evidence in the Wave 2 runbook's packet."
         ),
         checks=CHECKS,
     )

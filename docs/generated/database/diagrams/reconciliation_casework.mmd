@@ -1,0 +1,72 @@
+erDiagram
+    reconciliation_casework_reconciliation_break_audit {
+        bigint audit_sequence PK
+        text event_key
+        text event_id
+        text break_id
+        text tenant_id
+        text company_id
+        text event_type
+        timestamp_with_time_zone occurred_at
+        json payload
+        timestamp_with_time_zone recorded_at
+    }
+    reconciliation_casework_reconciliation_break_bulk_idempotency {
+        text idempotency_key_norm PK
+        text idempotency_key
+        text bulk_action_id
+        timestamp_with_time_zone recorded_at
+    }
+    reconciliation_casework_reconciliation_break_bulk_receipts {
+        text bulk_action_key PK
+        text bulk_action_id
+        text tenant_id
+        text company_id
+        json payload
+        timestamp_with_time_zone recorded_at
+    }
+    reconciliation_casework_reconciliation_break_bulk_results {
+        text bulk_action_key PK
+        text bulk_action_id
+        json payload
+        timestamp_with_time_zone recorded_at
+    }
+    reconciliation_casework_reconciliation_break_close_scope_locks {
+        text scope_key PK
+        bigint row_version
+        json payload
+        timestamp_with_time_zone updated_at
+    }
+    reconciliation_casework_reconciliation_break_command_receipts {
+        text command_key PK
+        text command_id
+        text break_id
+        text tenant_id
+        text company_id
+        json payload
+        timestamp_with_time_zone recorded_at
+    }
+    reconciliation_casework_reconciliation_break_items {
+        text break_key PK
+        text break_id
+        text tenant_id
+        text company_id
+        text tenant_key
+        text company_key
+        text status
+        bigint row_version
+        json payload
+        timestamp_with_time_zone updated_at
+    }
+    reconciliation_casework_reconciliation_break_queue_state {
+        smallint state_id PK
+        bigint revision
+        bigint audit_sequence
+        bigint close_scope_revision
+        timestamp_with_time_zone updated_at
+    }
+    reconciliation_casework_reconciliation_casework_schema_migrations {
+        text filename PK
+        text checksum
+        timestamp_with_time_zone applied_at
+    }

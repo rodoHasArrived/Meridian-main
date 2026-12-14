@@ -20,14 +20,14 @@ Read these in order:
 2. `../../../docs/ai/generated/repo-navigation.md`
 3. `../../../docs/ai/navigation/README.md`
 
-If MCP access is available, prefer the generated navigation resources/tools before broad codebase searching:
+When the Meridian MCP server (`src/Meridian.Mcp`) is connected, prefer its read-only navigation resources and tools before broad codebase searching; they answer from the committed `docs/ai/generated/repo-navigation.json` and say when nothing matches:
 - `mdc://repo-navigation/quick-start`
 - `mdc://repo-navigation/catalog`
-- `find-subsystem`
-- `route-task`
-- `find-entrypoints`
-- `find-related-projects`
-- `find-authoritative-docs`
+- `find_subsystem`
+- `route_task`
+- `find_entrypoints`
+- `find_related_projects`
+- `find_authoritative_docs`
 
 ## Roles
 

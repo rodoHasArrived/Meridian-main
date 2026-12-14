@@ -1,6 +1,6 @@
-using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Instruments.AssetOperations;
 
@@ -96,7 +96,7 @@ public static partial class PortfolioCashLadderEngine
             RatesDownScenarioId,
             "Rates -100bp",
             "Parallel 100bp downward shift applied to retained floating-rate flows only.",
-            ["Declared floating coupons reprice future forecast resets using contractual spread, caps and floors; observed resets stay fixed. Legacy undeclared flows retain proportional scaling and their historical zero floor."],
+            ["Declared floating coupons reprice future forecast resets using contractual spread, caps and floors; observed resets stay fixed. Legacy undeclared flows retain proportional scaling; unsupported negative interest blocks the scenario."],
             [
                 "Fixed-coupon flows are contractual and remain unchanged.",
                 "Flows are treated as floating only when the retained terms or flow payload identify a floating rate.",
@@ -204,14 +204,21 @@ public static partial class PortfolioCashLadderEngine
 
         var scenario = ResolveScenario(scenarioId, warnings);
         warnings.AddRange(inputs.PositionSourceNotices);
+        SecurityCashFlowBlockerDto? interestBlocker = null;
         if (inputs.DecisionBlockers.Count == 0)
         {
             try
-            { ValidateDeclaredScenario(inputs, scenario.ScenarioId, windowStart, windowEnd); }
+            {
+                ValidateUnsignedInterestScenario(inputs, scenario.ScenarioId, windowStart, windowEnd);
+                ValidateDeclaredScenario(inputs, scenario.ScenarioId, windowStart, windowEnd);
+            }
             catch (Exception error) when (error is InvalidOperationException or ArgumentException or ArithmeticException)
-            { inputs = inputs with { DecisionBlockers = [error.Message] }; }
+            {
+                interestBlocker = error is NegativeInterestScenarioException ? SecurityInterestSupport.NegativeInterestBlocker : null;
+                inputs = inputs with { DecisionBlockers = [error.Message] };
+            }
         }
-        if (inputs.DecisionBlockers.Count > 0)
+        PortfolioCashLadderDto Blocked(IReadOnlyList<string> reasons)
         {
             return new PortfolioCashLadderDto(
                 EngineVersion,
@@ -225,13 +232,17 @@ public static partial class PortfolioCashLadderEngine
                 Contributions: [],
                 ScenarioCatalog,
                 Assumptions: [],
-                Warnings: warnings.Concat(inputs.DecisionBlockers).Distinct(StringComparer.Ordinal).ToArray(),
+                Warnings: warnings.Concat(reasons).Distinct(StringComparer.Ordinal).ToArray(),
                 inputs.GeneratedAt ?? DateTimeOffset.UtcNow,
                 SecuritiesEvaluated: 0,
                 SecuritiesWithFlows: 0,
                 IsDecisionReady: false,
-                BlockingReasons: inputs.DecisionBlockers.Distinct(StringComparer.Ordinal).ToArray());
+                BlockingReasons: reasons.Distinct(StringComparer.Ordinal).ToArray())
+            { Blocker = interestBlocker };
         }
+
+        if (inputs.DecisionBlockers.Count > 0)
+            return Blocked(inputs.DecisionBlockers);
 
         var openingCash = inputs.CashBalances.Sum(static balance => balance.Amount);
 
@@ -291,13 +302,30 @@ public static partial class PortfolioCashLadderEngine
         assumptions.Add(
             "Each instrument contribution is traceable to its projection run and Security Master terms version.");
 
+        // The direct engine also supports illustrative 1:1 currency scenarios. Never
+        // turn those or a missing opening observation into a funding requirement.
+        var liquidity = inputs.CashBalances.Count > 0 && !string.IsNullOrWhiteSpace(inputs.BaseCurrency)
+            && foreignCashCurrencies.Length == 0 && foreignCurrencies.Length == 0
+            && contributions.All(static row => !string.IsNullOrWhiteSpace(row.Currency))
+            ? new DailyLiquidity(windowStart, openingCash, inputs.MinimumCashThreshold)
+            : null;
         var buckets = BuildBuckets(
             contributions,
             windowStart,
             windowEnd,
             bucketDays,
             openingCash,
-            inputs.MinimumCashThreshold);
+            inputs.MinimumCashThreshold,
+            liquidity);
+        PortfolioCashLiquidityDto? summary;
+        try
+        {
+            summary = liquidity?.Summary();
+        }
+        catch (OverflowException)
+        {
+            return Blocked(["The required funding exceeds the supported decimal range."]);
+        }
 
         var securitiesWithoutFlows = inputs.Positions.Count - securitiesWithFlows;
         if (securitiesWithoutFlows > 0)
@@ -327,7 +355,10 @@ public static partial class PortfolioCashLadderEngine
             inputs.Positions.Count,
             securitiesWithFlows,
             IsDecisionReady: true,
-            BlockingReasons: []);
+            BlockingReasons: [])
+        {
+            Liquidity = summary
+        };
     }
 
     /// <summary>
@@ -519,6 +550,27 @@ public static partial class PortfolioCashLadderEngine
             _ => contributions
         };
 
+    private sealed class NegativeInterestScenarioException() : InvalidOperationException(SecurityInterestSupport.NegativeInterestReason) { }
+
+    private static void ValidateUnsignedInterestScenario(PortfolioCashLadderInputs inputs, string scenarioId, DateOnly start, DateOnly end)
+    {
+        var shift = scenarioId == RatesUpScenarioId ? RateShiftPerHundredBps
+            : scenarioId == RatesDownScenarioId ? -RateShiftPerHundredBps : 0m;
+        foreach (var position in inputs.Positions.Where(static position => position.Quantity != 0m))
+        {
+            if (SelectProjectionRun(position.Operations)?.Blocker is { } blocker
+                && blocker.Code == SecurityInterestSupport.NegativeInterestUnsupported)
+                throw new NegativeInterestScenarioException();
+            if (HasDeclaredTerms(position.Operations))
+                continue; // Retained reset evidence applies contractual caps and floors below.
+            var floating = TermsIndicateFloatingRate(position.Operations, SelectProjectionRun(position.Operations));
+            foreach (var flow in SelectPositionFlows(position, start, end)
+                         .Where(flow => ResolveInstrumentLane(flow.FlowType) == CouponLane))
+                if (flow.AnnualRate is { } rate && (rate < 0m || floating && rate + shift < 0m))
+                    throw new NegativeInterestScenarioException();
+        }
+    }
+
     private static List<PortfolioCashLadderContributionDto> ApplyRateShift(
         List<PortfolioCashLadderContributionDto> contributions,
         PortfolioCashLadderInputs inputs,
@@ -549,7 +601,9 @@ public static partial class PortfolioCashLadderEngine
                 continue;
             }
 
-            var shiftedRate = Math.Max(0m, annualRate + rateShift);
+            var shiftedRate = annualRate + rateShift;
+            if (shiftedRate < 0m)
+                throw new NegativeInterestScenarioException();
             var adjusted = RoundCash(row.BaseAmount * (shiftedRate / annualRate));
             result.Add(row with
             {
@@ -775,81 +829,6 @@ public static partial class PortfolioCashLadderEngine
 
         return result;
     }
-
-    private static IReadOnlyList<PortfolioCashLadderBucketDto> BuildBuckets(
-        IReadOnlyList<PortfolioCashLadderContributionDto> contributions,
-        DateOnly windowStart,
-        DateOnly windowEnd,
-        int bucketDays,
-        decimal openingCash,
-        decimal minimumCashThreshold)
-    {
-        var buckets = new List<PortfolioCashLadderBucketDto>();
-        var cumulative = openingCash;
-        for (var bucketStart = windowStart; bucketStart < windowEnd; bucketStart = bucketStart.AddDays(bucketDays))
-        {
-            var bucketEndExclusive = bucketStart.AddDays(bucketDays);
-            if (bucketEndExclusive > windowEnd)
-            {
-                bucketEndExclusive = windowEnd;
-            }
-
-            var bucketEnd = bucketEndExclusive.AddDays(-1);
-            var rows = contributions
-                .Where(row => row.DueDate >= bucketStart && row.DueDate < bucketEndExclusive)
-                .ToArray();
-            var inflows = RoundCash(rows.Where(static row => row.Amount > 0m).Sum(static row => row.Amount));
-            var outflows = RoundCash(rows.Where(static row => row.Amount < 0m).Sum(static row => row.Amount));
-            var net = RoundCash(inflows + outflows);
-
-            // Track the running balance by due date within the bucket so a large intra-bucket
-            // outflow that is later offset by an inflow still registers a breach; netting the whole
-            // bucket first would hide the trough (e.g. a day-1 redemption covered by a day-6 coupon).
-            // Flows are netted per day first — with only DateOnly granularity, a same-day outflow and
-            // inflow settle together, so the day's net is what matters, not source order within it.
-            var intraBucketMinimum = cumulative;
-            var runningBalance = cumulative;
-            foreach (var day in rows.GroupBy(static row => row.DueDate).OrderBy(static group => group.Key))
-            {
-                runningBalance = RoundCash(runningBalance + day.Sum(static row => row.Amount));
-                if (runningBalance < intraBucketMinimum)
-                {
-                    intraBucketMinimum = runningBalance;
-                }
-            }
-
-            cumulative = RoundCash(cumulative + net);
-
-            var sources = rows
-                .GroupBy(static row => row.SourceLane, StringComparer.Ordinal)
-                .Select(static group => new PortfolioCashLadderSourceSliceDto(
-                    group.Key,
-                    RoundCash(group.Sum(static row => row.Amount)),
-                    group.Count()))
-                .OrderBy(static slice => slice.Source, StringComparer.Ordinal)
-                .ToArray();
-
-            buckets.Add(new PortfolioCashLadderBucketDto(
-                bucketStart,
-                bucketEnd,
-                FormatBucketLabel(bucketStart, bucketEnd),
-                inflows,
-                outflows,
-                net,
-                cumulative,
-                intraBucketMinimum < minimumCashThreshold,
-                sources));
-        }
-
-        return buckets;
-    }
-
-    private static string FormatBucketLabel(DateOnly bucketStart, DateOnly bucketEnd)
-        => bucketStart == bucketEnd
-            ? bucketStart.ToString("MMM d", CultureInfo.InvariantCulture)
-            : string.Create(
-                CultureInfo.InvariantCulture,
-                $"{bucketStart:MMM d} – {bucketEnd:MMM d}");
 
     private static string ResolveInstrumentLane(string flowType)
     {

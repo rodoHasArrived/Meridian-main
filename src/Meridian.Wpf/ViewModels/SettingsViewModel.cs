@@ -38,18 +38,16 @@ public sealed partial class SettingsViewModel : BindableBase
     private string _configPath = string.Empty;
     private string _configStatusText = "Valid";
     private SolidColorBrush _configStatusDot = new(Color.FromRgb(63, 185, 80));
-    private string _collectorStatusText = "Running";
-    private SolidColorBrush _collectorStatusDot = new(Color.FromRgb(63, 185, 80));
+    private string _collectorStatusText = "Checking…";
+    private SolidColorBrush _collectorStatusDot = new(Color.FromRgb(139, 148, 158));
     private string _credentialsStatusText = string.Empty;
     private SolidColorBrush _credentialsStatusDot = new(Color.FromRgb(63, 185, 80));
     private string _lastAuthText = "Never";
-    private string _lastSyncText = "2 min ago";
+    private string _lastSyncText = "Checking…";
     private string _storagePreviewText = string.Empty;
     private string _storageSizeEstimateText = string.Empty;
     private string _connectionTestResult = string.Empty;
     private SolidColorBrush _connectionTestBrush = new(Color.FromRgb(139, 148, 158));
-    private Visibility _noCredentialsVisibility = Visibility.Collapsed;
-    private Visibility _credentialListVisibility = Visibility.Visible;
     private bool _loadingDesktopPreferences;
     private bool _isConfigValid = true;
     private bool _hasUnsavedChanges;
@@ -85,7 +83,6 @@ public sealed partial class SettingsViewModel : BindableBase
         _assetProfileClient = assetProfileClient;
         _operationsControlClient = operationsControlClient;
         _demoTourService = demoTourService ?? WpfServices.DemoTourService.Instance;
-        StoredCredentials = new ObservableCollection<CredentialDisplayInfo>();
         RecentActivity = new ObservableCollection<SettingsActivityItem>();
         AssetProfileRows = new ObservableCollection<SettingsAssetProfileRow>();
         AssetProfileFieldInputs = new ObservableCollection<SettingsAssetProfileFieldInput>();
@@ -113,12 +110,6 @@ public sealed partial class SettingsViewModel : BindableBase
         ConfigureProviderCredentialCommand = new RelayCommand(() => WpfServices.NavigationService.Instance.NavigateTo("AddProviderWizard"));
         StartDemoTourCommand = new RelayCommand(StartDemoTour);
 
-        // Credential commands
-        TestCredentialCommand = new RelayCommand<string>(TestCredential);
-        RemoveCredentialCommand = new RelayCommand<string>(RemoveCredential);
-        TestAllCredentialsCommand = new RelayCommand(TestAllCredentials);
-        ClearAllCredentialsCommand = new RelayCommand(ClearAllCredentials);
-
         // Configuration commands
         OpenConfigFolderCommand = new RelayCommand(OpenConfigFolder);
         ReloadConfigCommand = new AsyncRelayCommand(ReloadConfigAsync);
@@ -132,9 +123,6 @@ public sealed partial class SettingsViewModel : BindableBase
         CheckForUpdatesCommand = new RelayCommand(CheckForUpdates);
         OpenDocumentationCommand = new RelayCommand(() => OpenUrl("https://github.com/example/meridian"));
         OpenIssuesCommand = new RelayCommand(() => OpenUrl("https://github.com/example/meridian/issues"));
-
-        // Profile command
-        SelectProfileCommand = new RelayCommand<string>(SelectProfile);
 
         // Security Master asset-profile governance commands
         RefreshAssetProfilesCommand = new AsyncRelayCommand(RefreshAssetProfilesAsync, CanUseAssetProfileWorkflow);
@@ -151,8 +139,6 @@ public sealed partial class SettingsViewModel : BindableBase
     }
 
     // ── Collections ───────────────────────────────────────────────────────────
-
-    public ObservableCollection<CredentialDisplayInfo> StoredCredentials { get; }
 
     /// <summary>
     /// Operator-visible activity feed. Intentionally empty until a real activity source is
@@ -270,18 +256,6 @@ public sealed partial class SettingsViewModel : BindableBase
         private set => SetProperty(ref _connectionTestBrush, value);
     }
 
-    public Visibility NoCredentialsVisibility
-    {
-        get => _noCredentialsVisibility;
-        private set => SetProperty(ref _noCredentialsVisibility, value);
-    }
-
-    public Visibility CredentialListVisibility
-    {
-        get => _credentialListVisibility;
-        private set => SetProperty(ref _credentialListVisibility, value);
-    }
-
     // ── Appearance / notification / performance settings ──────────────────────
 
     /// <summary>Selected index of the theme ComboBox (0 = system, 1 = light, 2 = dark).</summary>
@@ -325,7 +299,8 @@ public sealed partial class SettingsViewModel : BindableBase
         : "Standard keeps the full shell summary and spacing for review-heavy sessions.";
 
     /// <summary>
-    /// Whether Windows notifications are enabled.
+    /// Whether pop-up notifications are shown. Applied to the live notification settings at once and
+    /// saved with the operator's preferences, not with the host configuration file.
     /// The XAML NotificationSettingsPanel binds its Opacity to
     /// <see cref="NotificationsPanelOpacity"/> which is derived from this flag.
     /// </summary>
@@ -334,10 +309,9 @@ public sealed partial class SettingsViewModel : BindableBase
         get => _isNotificationsEnabled;
         set
         {
-            if (SetProperty(ref _isNotificationsEnabled, value))
+            if (SetNotificationChoice(ref _isNotificationsEnabled, value, (settings, on) => settings.Enabled = on))
             {
                 RaisePropertyChanged(nameof(NotificationsPanelOpacity));
-                MarkDirty();
             }
         }
     }
@@ -388,10 +362,6 @@ public sealed partial class SettingsViewModel : BindableBase
     public IRelayCommand ManageCredentialsCommand { get; }
     public IRelayCommand RunSetupWizardCommand { get; }
     public IRelayCommand ConfigureProviderCredentialCommand { get; }
-    public IRelayCommand<string> TestCredentialCommand { get; }
-    public IRelayCommand<string> RemoveCredentialCommand { get; }
-    public IRelayCommand TestAllCredentialsCommand { get; }
-    public IRelayCommand ClearAllCredentialsCommand { get; }
     public IRelayCommand OpenConfigFolderCommand { get; }
     public IAsyncRelayCommand ReloadConfigCommand { get; }
     public IAsyncRelayCommand ResetToDefaultsCommand { get; }
@@ -402,7 +372,6 @@ public sealed partial class SettingsViewModel : BindableBase
     public IRelayCommand CheckForUpdatesCommand { get; }
     public IRelayCommand OpenDocumentationCommand { get; }
     public IRelayCommand OpenIssuesCommand { get; }
-    public IRelayCommand<string> SelectProfileCommand { get; }
     public IAsyncRelayCommand RefreshAssetProfilesCommand { get; }
     public IAsyncRelayCommand DraftAssetProfileCommand { get; }
     public IAsyncRelayCommand ApproveAssetProfileCommand { get; }
@@ -416,16 +385,15 @@ public sealed partial class SettingsViewModel : BindableBase
     public void Initialize()
     {
         LoadDesktopPreferences();
+        LoadNotificationPreferences();
         _ = LoadConfigAsync();
         RefreshCapabilityToggles();
         ConfigPath = _configService.ConfigPath;
-        RefreshStoredCredentials();
         _ = RefreshCredentialVaultAsync();
         RefreshStoragePreview("BySymbol", "gzip");
-        RefreshProfiles();
         _ = RefreshAssetProfilesAsync();
         _ = RefreshOperationsControlAsync();
-        UpdateSystemStatus();
+        _ = RefreshSystemStatusAsync();
     }
 
     private void LoadDesktopPreferences()
@@ -484,7 +452,7 @@ public sealed partial class SettingsViewModel : BindableBase
         {
             ProviderId = s.ProviderId,
             DisplayName = s.DisplayName,
-            StatusMessage = s.StatusMessage,
+            StatusMessage = DescribeCredentialStatus(s),
             StatusBrush = s.State switch
             {
                 CredentialState.Configured => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
@@ -498,7 +466,86 @@ public sealed partial class SettingsViewModel : BindableBase
                 : Visibility.Collapsed,
         }).ToList();
 
+        var summary = SummarizeCredentialStatuses(statuses);
+        CredentialsStatusText = summary.Text;
+        CredentialsStatusDot = summary.Tone switch
+        {
+            CredentialSummaryTone.Healthy => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
+            CredentialSummaryTone.Attention => new SolidColorBrush(Color.FromRgb(210, 153, 34)),
+            _ => new SolidColorBrush(Color.FromRgb(139, 148, 158)),
+        };
+        LastAuthText = summary.LastVerifiedAt is { } verifiedAt
+            ? verifiedAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)
+            : "Never";
+
         RaisePropertyChanged(nameof(CredentialVaultItems));
+    }
+
+    internal enum CredentialSummaryTone
+    {
+        Unknown,
+        Healthy,
+        Attention,
+    }
+
+    internal readonly record struct CredentialSummary(string Text, CredentialSummaryTone Tone, DateTimeOffset? LastVerifiedAt);
+
+    /// <summary>
+    /// Describes one provider row from the credential vault, adding the real verification outcome
+    /// reported by the service. Never invents a test time.
+    /// </summary>
+    internal static string DescribeCredentialStatus(ProviderCredentialStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        if (status.State is CredentialState.NotRequired or CredentialState.Unavailable)
+            return status.StatusMessage;
+
+        var verification = status.VerificationState switch
+        {
+            ProviderVerificationStateDto.Verified when status.LastVerifiedAt is { } at =>
+                $"Verified {at.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)}",
+            ProviderVerificationStateDto.Verified => "Verified",
+            ProviderVerificationStateDto.Failed when status.LastVerifiedAt is { } at =>
+                $"Last test failed {at.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)}",
+            ProviderVerificationStateDto.Failed => "Last test failed",
+            ProviderVerificationStateDto.Stale => "Verification is out of date",
+            ProviderVerificationStateDto.NotVerified => "Not tested yet",
+            _ => null,
+        };
+
+        return string.IsNullOrWhiteSpace(verification)
+            ? status.StatusMessage
+            : $"{status.StatusMessage} • {verification}";
+    }
+
+    /// <summary>
+    /// Summarizes the credential vault for the system-status card. Providers whose status the
+    /// service could not report are never counted as configured.
+    /// </summary>
+    internal static CredentialSummary SummarizeCredentialStatuses(IReadOnlyList<ProviderCredentialStatus> statuses)
+    {
+        ArgumentNullException.ThrowIfNull(statuses);
+        var required = statuses
+            .Where(static s => s.State is not (CredentialState.NotRequired or CredentialState.Unavailable))
+            .ToArray();
+        var lastVerifiedAt = statuses
+            .Where(static s => s.VerificationState == ProviderVerificationStateDto.Verified && s.LastVerifiedAt.HasValue)
+            .Select(static s => s.LastVerifiedAt)
+            .Max();
+
+        if (required.Length == 0)
+        {
+            return statuses.Any(static s => s.State == CredentialState.Unavailable)
+                ? new CredentialSummary("Unavailable", CredentialSummaryTone.Unknown, lastVerifiedAt)
+                : new CredentialSummary("None required", CredentialSummaryTone.Healthy, lastVerifiedAt);
+        }
+
+        var configured = required.Count(static s => s.State == CredentialState.Configured);
+        var anyFailed = required.Any(static s => s.VerificationState == ProviderVerificationStateDto.Failed);
+        var tone = configured == required.Length && !anyFailed
+            ? CredentialSummaryTone.Healthy
+            : CredentialSummaryTone.Attention;
+        return new CredentialSummary($"{configured} of {required.Length} configured", tone, lastVerifiedAt);
     }
 
     private System.Collections.Generic.List<CredentialVaultItem> _credentialVaultItems = new();
@@ -518,118 +565,73 @@ public sealed partial class SettingsViewModel : BindableBase
         StorageSizeEstimateText = $"Estimated daily size: ~{estimate} for {symbols.Count} symbols";
     }
 
-    // ── Configuration Profiles ────────────────────────────────────────────────
-
-    private System.Collections.Generic.List<ConfigProfile> _profiles = new();
-    public System.Collections.Generic.List<ConfigProfile> Profiles
-    {
-        get => _profiles;
-        private set => SetProperty(ref _profiles, value);
-    }
-
-    public void RefreshProfiles()
-    {
-        Profiles = _settingsConfigService.GetProfiles().ToList();
-    }
-
-    private void SelectProfile(string? profileId)
-    {
-        if (string.IsNullOrEmpty(profileId))
-            return;
-        var profile = Profiles.FirstOrDefault(p => p.Id == profileId);
-        if (profile == null)
-            return;
-
-        _notificationService.ShowNotification(
-            "Profile Selected",
-            $"Applied \"{profile.Name}\" profile: {profile.Description}",
-            NotificationType.Info);
-    }
-
-    // ── Credential management ─────────────────────────────────────────────────
-
-    private void RefreshStoredCredentials()
-    {
-        StoredCredentials.Clear();
-
-        StoredCredentials.Add(new CredentialDisplayInfo
-        {
-            Name = "Alpaca API Credentials",
-            Status = "Valid • Last tested 2h ago",
-            Resource = "alpaca",
-            TestStatusColor = new SolidColorBrush(Color.FromRgb(63, 185, 80)),
-        });
-        StoredCredentials.Add(new CredentialDisplayInfo
-        {
-            Name = "Nasdaq Data Link API Key",
-            Status = "Valid • Last tested 1d ago",
-            Resource = "nasdaq",
-            TestStatusColor = new SolidColorBrush(Color.FromRgb(63, 185, 80)),
-        });
-
-        var hasCredentials = StoredCredentials.Count > 0;
-        CredentialListVisibility = hasCredentials ? Visibility.Visible : Visibility.Collapsed;
-        NoCredentialsVisibility = hasCredentials ? Visibility.Collapsed : Visibility.Visible;
-        CredentialsStatusText = hasCredentials ? $"{StoredCredentials.Count} stored" : "None";
-    }
-
-    private void TestCredential(string? resource)
-    {
-        if (string.IsNullOrEmpty(resource))
-            return;
-        _notificationService.ShowNotification("Credential Test", $"Testing {resource} credentials...", NotificationType.Info);
-    }
-
-    private void RemoveCredential(string? name)
-    {
-        if (string.IsNullOrEmpty(name))
-            return;
-
-        var result = MessageBox.Show(
-            $"Are you sure you want to remove the credential '{name}'?",
-            "Remove Credential",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-
-        if (result == MessageBoxResult.Yes)
-            RefreshStoredCredentials();
-    }
-
-    private void TestAllCredentials()
-    {
-        _notificationService.ShowNotification("Testing Credentials", "Testing all stored credentials...", NotificationType.Info);
-    }
-
-    private void ClearAllCredentials()
-    {
-        if (StoredCredentials.Count == 0)
-        {
-            MessageBox.Show("There are no stored credentials to clear.", "No Credentials", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        var result = MessageBox.Show(
-            $"Are you sure you want to remove all {StoredCredentials.Count} stored credential(s)?\n\nThis action cannot be undone.",
-            "Clear All Credentials",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (result == MessageBoxResult.Yes)
-        {
-            StoredCredentials.Clear();
-            RefreshStoredCredentials();
-        }
-    }
-
     // ── System status ─────────────────────────────────────────────────────────
 
-    private void UpdateSystemStatus()
+    internal enum SystemStatusTone
     {
-        ConfigStatusText = "Valid";
-        ConfigStatusDot = new SolidColorBrush(Color.FromRgb(63, 185, 80));
-        CollectorStatusText = "Running";
-        CollectorStatusDot = new SolidColorBrush(Color.FromRgb(63, 185, 80));
-        LastSyncText = "2 min ago";
+        Unknown,
+        Healthy,
+        Attention,
+        Failed,
+    }
+
+    internal readonly record struct CollectorStatusDescription(string CollectorText, SystemStatusTone Tone, string LastSyncText);
+
+    /// <summary>
+    /// Describes the collector from the host's live status. A null snapshot means the host did not
+    /// answer; nothing here is assumed or carried over from an earlier read.
+    /// </summary>
+    internal static CollectorStatusDescription DescribeCollectorStatus(Meridian.Ui.Services.Services.SimpleStatus? status)
+    {
+        if (status is null)
+            return new("Host unreachable", SystemStatusTone.Failed, "Unknown");
+
+        var provider = status.Provider;
+        var lastSync = provider?.LastMessageReceivedAt is { } receivedAt
+            ? receivedAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)
+            : "Not reported";
+        if (provider is null)
+            return new("Provider status unavailable", SystemStatusTone.Unknown, lastSync);
+
+        var name = string.IsNullOrWhiteSpace(provider.ActiveProvider) ? null : provider.ActiveProvider;
+        if (provider.IsConnected)
+            return new(name is null ? "Running" : $"Running · {name}", SystemStatusTone.Healthy, lastSync);
+        if (provider.IsReconnecting == true)
+            return new(name is null ? "Reconnecting" : $"Reconnecting · {name}", SystemStatusTone.Attention, lastSync);
+        return new(name is null ? "Provider disconnected" : $"Disconnected · {name}", SystemStatusTone.Attention, lastSync);
+    }
+
+    private int _systemStatusVersion;
+
+    private async Task RefreshSystemStatusAsync()
+    {
+        var version = ++_systemStatusVersion;
+        Meridian.Ui.Services.Services.SimpleStatus? status;
+        try
+        {
+            status = await _statusService.GetStatusAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or TaskCanceledException)
+        {
+            status = null;
+        }
+
+        if (version != _systemStatusVersion)
+            return;
+        ApplyCollectorStatus(DescribeCollectorStatus(status));
+    }
+
+    private void ApplyCollectorStatus(CollectorStatusDescription description)
+    {
+        CollectorStatusText = description.CollectorText;
+        CollectorStatusDot = description.Tone switch
+        {
+            SystemStatusTone.Healthy => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
+            SystemStatusTone.Attention => new SolidColorBrush(Color.FromRgb(210, 153, 34)),
+            SystemStatusTone.Failed => new SolidColorBrush(Color.FromRgb(248, 81, 73)),
+            _ => new SolidColorBrush(Color.FromRgb(139, 148, 158)),
+        };
+        LastSyncText = description.LastSyncText;
     }
 
     // ── Config file management ────────────────────────────────────────────────
@@ -729,7 +731,6 @@ public sealed partial class SettingsViewModel : BindableBase
             var settings = config.Settings ?? new AppSettingsDto();
             ApiBaseUrl = config.IBClientPortal?.BaseUrl ?? ApiEndpointDefaults.LocalApiBaseUrl;
             StatusRefreshInterval = settings.StatusRefreshIntervalSeconds.ToString();
-            IsNotificationsEnabled = settings.NotificationsEnabled;
             SelectedShellDensityMode = settings.CompactMode ? ShellDensityMode.Compact : ShellDensityMode.Standard;
             ThemeIndex = string.Equals(settings.Theme, "Dark", StringComparison.OrdinalIgnoreCase) ? 2 : string.Equals(settings.Theme, "Light", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             AccentColorIndex = 0;
@@ -769,7 +770,7 @@ public sealed partial class SettingsViewModel : BindableBase
     }
 
     private async Task SaveConfigAsync() => await SaveOrApplyConfigAsync("Configuration Saved");
-    private async Task ApplyConfigAsync() => await SaveOrApplyConfigAsync("Configuration Applied");
+    private async Task ApplyConfigAsync() => await SaveOrApplyConfigAsync("Configuration Saved");
     private async Task SaveOrApplyConfigAsync(string messageTitle)
     {
         var validation = await RefreshValidationAsync();
@@ -779,11 +780,25 @@ public sealed partial class SettingsViewModel : BindableBase
             return;
         }
 
-        var existingConfig = await _configService.LoadConfigFromDiskAsync();
-        var updatedConfig = BuildConfigDtoFromSettings(existingConfig);
-        await _configService.WriteConfigAsync(updatedConfig);
-        HasUnsavedChanges = false;
-        _notificationService.ShowNotification(messageTitle, "Settings have been written to disk.", NotificationType.Success);
+        try
+        {
+            var existingConfig = await _configService.LoadConfigFromDiskAsync();
+            var updatedConfig = BuildConfigDtoFromSettings(existingConfig);
+            await _configService.WriteConfigAsync(updatedConfig);
+            HasUnsavedChanges = false;
+            _notificationService.ShowNotification(messageTitle,
+                "Settings have been written to disk. Host activation is not confirmed; inspect the setting activation banner.", NotificationType.Success);
+        }
+        catch (Meridian.Ui.Shared.Services.UiConfigurationValidationException failure)
+        {
+            _notificationService.ShowNotification("Configuration not saved",
+                string.Join(Environment.NewLine, failure.Errors.SelectMany(entry => entry.Value.Select(message => $"{entry.Key}: {message}"))), NotificationType.Error);
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _notificationService.ShowNotification("Configuration not saved",
+                "The source configuration could not be read or validated. Repair or restore it explicitly before retrying. Your edits remain unsaved.", NotificationType.Error);
+        }
     }
 
     private async Task<WpfServices.ConfigServiceValidationResult> RefreshValidationAsync()
@@ -834,11 +849,6 @@ public sealed partial class SettingsViewModel : BindableBase
 
     // ── Test / support ────────────────────────────────────────────────────────
 
-    private void SendTestNotification()
-    {
-        _notificationService.ShowNotification("Test Notification", "This is a test notification from Meridian.", NotificationType.Info);
-    }
-
     private async Task TestConnectionAsync(CancellationToken ct = default)
     {
         ConnectionTestResult = "Testing...";
@@ -847,6 +857,8 @@ public sealed partial class SettingsViewModel : BindableBase
         try
         {
             var status = await _statusService.GetStatusAsync();
+            ++_systemStatusVersion;
+            ApplyCollectorStatus(DescribeCollectorStatus(status));
             if (status != null)
             {
                 ConnectionTestResult = "Connected";
@@ -932,6 +944,24 @@ public sealed class FeatureCapabilityToggleViewModel : BindableBase
 
     public bool CanToggle => !Descriptor.IsPermanent;
 
+    /// <summary>
+    /// What switching this capability off would fail to change (for example, no surface reads it
+    /// yet), so the checkbox does not read as a control that hides something it does not.
+    /// </summary>
+    public string? EnforcementGap => FeatureCapabilityResolver.DescribeEnforcementGap(Descriptor);
+
+    public bool HasEnforcementGap => EnforcementGap is not null;
+
+    /// <summary>
+    /// The Setup Assistant capability this feature depends on. Switching the feature on does not
+    /// configure it; the Setup Assistant says whether it can work here.
+    /// </summary>
+    public string? SetupDependency => Descriptor.SetupCapabilityId is { } setupId
+        ? "Needs setup: " + (Meridian.Application.Setup.SetupAssistantPlanner.GetCapabilityLabel(setupId) ?? setupId)
+        : null;
+
+    public bool HasSetupDependency => SetupDependency is not null;
+
     public string StateText => IsPermanent
         ? "Always on"
         : IsEnabled
@@ -954,7 +984,12 @@ public sealed class FeatureCapabilityToggleViewModel : BindableBase
             }
 
             RaisePropertyChanged(nameof(StateText));
-            _gate.SetEnabled(CapabilityKey, value);
+            // A property setter cannot await, and persisting the override can wait on the
+            // configuration file lock, so the save runs off the UI thread. A failed save is
+            // logged and shown to the operator by the guard.
+            _ = global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(
+                () => _gate.SetEnabledAsync(CapabilityKey, value),
+                nameof(IsEnabled));
         }
     }
 

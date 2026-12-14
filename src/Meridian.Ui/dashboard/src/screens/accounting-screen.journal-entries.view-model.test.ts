@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-errors";
 import {
   useManualJournalEntryWorkbenchViewModel,
 } from "@/screens/accounting-screen.view-model";
@@ -940,39 +941,39 @@ describe("accounting-screen journal-entry view model", () => {
     const { result } = renderHook(() => useManualJournalEntryWorkbenchViewModel(true, services));
     await waitFor(() => expect(result.current.draft.journalEntryId).toBe("manual-je-1"));
 
-    expect(result.current.totalDebitsLabel).toBe("$100");
-    expect(result.current.totalCreditsLabel).toBe("$100");
+    expect(result.current.totalDebitsLabel).toBe("$100.00");
+    expect(result.current.totalCreditsLabel).toBe("$100.00");
     expect(result.current.balanceStatusLabel).toBe("Balanced");
     expect(result.current.balanceImpactRows).toEqual([
       expect.objectContaining({
         accountPath: "Assets:Cash",
         accountName: "Cash",
-        debitLabel: "$100",
-        creditLabel: "$0",
-        netEffectLabel: "+$100",
-        balanceDirectionLabel: "This draft increases the debit-normal account balance by $100."
+        debitLabel: "$100.00",
+        creditLabel: "$0.00",
+        netEffectLabel: "+$100.00",
+        balanceDirectionLabel: "This draft increases the debit-normal account balance by $100.00."
       }),
       expect.objectContaining({
         accountPath: "Income:Interest",
         accountName: "Interest Income",
-        debitLabel: "$0",
-        creditLabel: "$100",
-        netEffectLabel: "+$100",
-        balanceDirectionLabel: "This draft increases the credit-normal account balance by $100."
+        debitLabel: "$0.00",
+        creditLabel: "$100.00",
+        netEffectLabel: "+$100.00",
+        balanceDirectionLabel: "This draft increases the credit-normal account balance by $100.00."
       })
     ]);
     act(() => result.current.updateLine("line-debit", { amount: 125 }));
-    expect(result.current.totalDebitsLabel).toBe("$125");
-    expect(result.current.totalCreditsLabel).toBe("$100");
-    expect(result.current.balanceStatusLabel).toBe("Out by $25");
+    expect(result.current.totalDebitsLabel).toBe("$125.00");
+    expect(result.current.totalCreditsLabel).toBe("$100.00");
+    expect(result.current.balanceStatusLabel).toBe("Out by $25.00");
     expect(result.current.balanceImpactRows.find((row) => row.accountPath === "Assets:Cash")).toMatchObject({
-      netEffectLabel: "+$125",
-      balanceDirectionLabel: "This draft increases the debit-normal account balance by $125."
+      netEffectLabel: "+$125.00",
+      balanceDirectionLabel: "This draft increases the debit-normal account balance by $125.00."
     });
     expect(result.current.canSubmit).toBe(false);
     act(() => result.current.updateLine("line-credit", { amount: 125 }));
-    expect(result.current.totalDebitsLabel).toBe("$125");
-    expect(result.current.totalCreditsLabel).toBe("$125");
+    expect(result.current.totalDebitsLabel).toBe("$125.00");
+    expect(result.current.totalCreditsLabel).toBe("$125.00");
     expect(result.current.balanceStatusLabel).toBe("Balanced");
 
     expect(result.current.getLineBadges("line-debit").map((badge) => badge.label)).toContain("Blocked");
@@ -1065,7 +1066,7 @@ describe("accounting-screen journal-entry view model", () => {
           roleLabel: "Requester",
           actorLabel: "ops-user",
           statusLabel: "Requested",
-          decidedLabel: "Jun 30, 00:00 UTC"
+          decidedLabel: "Jun 30, 2026, 00:00 UTC"
         },
         {
           sequenceLabel: "Step 2",
@@ -1116,7 +1117,7 @@ describe("accounting-screen journal-entry view model", () => {
       nextActionRouteLabel: "/api/ledger/private-capital/activity?fundProfileId=fund-alpha&fundEventId=fund-event%3Afund-alpha%3Acapital-call%3A20260630&capitalAccountId=capital-account%3Afund-alpha%3Alp-1&investorId=investor%3Alp-1",
       netActivityLabel: "+$100.00 USD",
       grossActivityLabel: "$100 USD",
-      capitalAccountRollForwardLabel: "$0 USD opening -> +$100.00 USD ending",
+      capitalAccountRollForwardLabel: "$0 USD opening → +$100.00 USD ending",
       memoLabel: "Manual close adjustment",
       referenceLabel: "payment:fund-alpha:capital-call:manual-je-1 / settlement:fund-alpha:capital-call:20260630",
       activityRouteLabel: "/api/ledger/private-capital/activity?fundProfileId=fund-alpha&fundEventId=fund-event%3Afund-alpha%3Acapital-call%3A20260630&capitalAccountId=capital-account%3Afund-alpha%3Alp-1&investorId=investor%3Alp-1",
@@ -1247,9 +1248,9 @@ describe("accounting-screen journal-entry view model", () => {
       evidenceLinks: ["/api/workstation/evidence/subjects/accounting-record/source-doc"]
     }));
     expect(result.current.draft.status).toBe("Posted");
-    expect(result.current.lifecycleStatusText).toBe("Post recorded: Approved -> Posted");
+    expect(result.current.lifecycleStatusText).toBe("Post recorded: Approved → Posted");
     expect(result.current.lifecycleTransitions[0]).toMatchObject({
-      title: "Post: Approved -> Posted",
+      title: "Post: Approved → Posted",
       auditLabel: "Audit transition-post",
       correlationLabel: "Correlation manual-je-post",
       evidenceLabel: "1 evidence link(s)",
@@ -1264,7 +1265,7 @@ describe("accounting-screen journal-entry view model", () => {
       expect.objectContaining({
         id: "post",
         value: "Posted",
-        detail: "browser-user posted the immutable entry on Jun 30, 02:00 UTC.",
+        detail: "browser-user posted the immutable entry on Jun 30, 2026, 02:00 UTC.",
         tone: "success"
       }),
       expect.objectContaining({
@@ -1288,7 +1289,7 @@ describe("accounting-screen journal-entry view model", () => {
       expect.objectContaining({
         id: "audit",
         value: "1 transition",
-        detail: "Lifecycle transitions retain audit id, correlation id, actor, notes, and evidence routes.",
+        detail: "Lifecycle transitions retain audit id, correlation id, actor, notes, and supporting record links.",
         tone: "success"
       })
     ]));
@@ -1591,7 +1592,7 @@ describe("accounting-screen journal-entry view model", () => {
     expect(services.saveDraft).not.toHaveBeenCalled();
     expect(services.applyLifecycleAction).not.toHaveBeenCalled();
     for (const action of ["Approve", "Post", "Reverse", "Rebook", "LockAfterClose"]) {
-      expect(result.current.lifecycleCommands.find((command) => command.action === action)?.disabledReason).toContain("governed asset workflow");
+      expect(result.current.lifecycleCommands.find((command) => command.action === action)?.disabledReason).toContain("asset workflow");
     }
     expect(result.current.lifecycleStatusText).toContain("generic approval, posting and corrections are unavailable");
   });
@@ -1607,7 +1608,7 @@ describe("accounting-screen journal-entry view model", () => {
     await act(async () => { await result.current.submit(); });
     expect(services.submitApproval).toHaveBeenCalledTimes(1);
     expect(result.current.draft.status).toBe("Submitted");
-    expect(result.current.lifecycleCommands.find((command) => command.action === "Approve")?.disabledReason).toContain("governed asset workflow");
+    expect(result.current.lifecycleCommands.find((command) => command.action === "Approve")?.disabledReason).toContain("asset workflow");
     expect(result.current.lifecycleCommands.find((command) => command.action === "Reject")?.disabledReason).toBeNull();
   });
 
@@ -1762,4 +1763,112 @@ describe("accounting-screen journal-entry view model", () => {
   });
 
 
+});
+
+function lifecycleResult(draft: ManualJournalEntryDraft): JournalEntryLifecycleActionResult {
+  return { journalEntry: draft, generatedJournalEntries: [], transition: {
+    transitionId: "guarded-post", action: "Post", fromStatus: "Approved", toStatus: "Posted",
+    actor: "browser-user", recordedAtUtc: "2026-06-30T03:00:00Z", correlationId: "manual-je-post", evidenceLinks: []
+  } };
+}
+
+describe("manual journal lifecycle response guards and conflicts", () => {
+  it("ignores a late lifecycle receipt after selecting another retained draft", async () => {
+    const target = { ...manualJournalDraft, journalEntryId: "other-journal", memo: "Other draft" };
+    let resolve!: (value: JournalEntryLifecycleActionResult) => void;
+    const services = createJournalServices({
+      getWorkbench: vi.fn().mockResolvedValue({ ...manualJournalWorkbench, drafts: [manualJournalDraft, target] }),
+      applyLifecycleAction: vi.fn().mockReturnValue(new Promise((done) => { resolve = done; }))
+    });
+    const { result } = renderHook(() => useManualJournalEntryWorkbenchViewModel(true, services));
+    await waitFor(() => expect(result.current.available).toBe(true));
+    let command!: Promise<void>;
+    act(() => { command = result.current.applyLifecycleAction("Post"); });
+    act(() => result.current.selectDraft(target.journalEntryId));
+    await act(async () => { resolve(lifecycleResult({ ...manualJournalDraft, status: "Posted", version: 2 })); await command; });
+    expect(result.current.draft.journalEntryId).toBe(target.journalEntryId);
+    expect(result.current.draft.memo).toBe("Other draft");
+    expect(result.current.lifecycleConflict).toBeNull();
+    expect(result.current.lifecycleStatusText).toBeNull();
+  });
+
+  it("ignores a late conflict after a route scope change and does not reread the old scope", async () => {
+    const other = { ...manualJournalDraft, fundProfileId: "fund-beta", ledgerBookId: "book-beta", journalEntryId: "beta-draft" };
+    let reject!: (error: Error) => void;
+    const services = createJournalServices({
+      getWorkbench: vi.fn().mockResolvedValueOnce(manualJournalWorkbench)
+        .mockResolvedValueOnce({ ...manualJournalWorkbench, fundProfileId: "fund-beta", ledgerBookId: "book-beta", drafts: [other] }),
+      applyLifecycleAction: vi.fn().mockReturnValue(new Promise((_done, fail) => { reject = fail; }))
+    });
+    const view = renderHook(({ search }) => useManualJournalEntryWorkbenchViewModel(true, services, search), { initialProps: { search: "" } });
+    await waitFor(() => expect(view.result.current.available).toBe(true));
+    let command!: Promise<void>;
+    act(() => { command = view.result.current.applyLifecycleAction("Post"); });
+    view.rerender({ search: "?fundProfileId=fund-beta&ledgerBookId=book-beta" });
+    await waitFor(() => expect(view.result.current.draft.journalEntryId).toBe("beta-draft"));
+    await act(async () => { reject(new ApiError({ path: "/journal/lifecycle", status: 409 })); await command; });
+    expect(view.result.current.draft.fundProfileId).toBe("fund-beta");
+    expect(view.result.current.errorText).toBeNull();
+    expect(view.result.current.lifecycleConflict).toBeNull();
+    expect(services.getWorkbench).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains edits made at the same version while a lifecycle action is pending", async () => {
+    let resolve!: (value: JournalEntryLifecycleActionResult) => void;
+    const services = createJournalServices({ applyLifecycleAction: vi.fn().mockReturnValue(new Promise((done) => { resolve = done; })) });
+    const { result } = renderHook(() => useManualJournalEntryWorkbenchViewModel(true, services));
+    await waitFor(() => expect(result.current.available).toBe(true));
+    let command!: Promise<void>;
+    act(() => { command = result.current.applyLifecycleAction("Post", "  reviewed exactly\n"); });
+    act(() => result.current.updateHeader("memo", "New local notes while posting"));
+    await act(async () => { resolve(lifecycleResult({ ...manualJournalDraft, status: "Posted", version: 2 })); await command; });
+    expect(result.current.draft.memo).toBe("New local notes while posting");
+    expect(result.current.draft.version).toBe(1);
+    expect(result.current.lifecycleConflict?.latest?.version).toBe(2);
+    expect(result.current.lifecycleConflict?.notes).toBe("  reviewed exactly\n");
+    expect(result.current.lifecycleStatusText).toContain("local draft changed");
+    expect(services.applyLifecycleAction).toHaveBeenCalledOnce();
+  });
+
+  it("rereads a 409 once, shows changes, preserves exact notes, and requires explicit latest review", async () => {
+    const latest = { ...manualJournalDraft, memo: "Other operator update", version: 3, status: "Approved" as const,
+      totalDebits: 200, totalCredits: 200, validationIssues: [], lines: manualJournalDraft.lines.map((line) => ({ ...line, amount: 200 })) };
+    const services = createJournalServices({
+      getWorkbench: vi.fn().mockResolvedValueOnce(manualJournalWorkbench).mockResolvedValueOnce({ ...manualJournalWorkbench, drafts: [latest] }),
+      applyLifecycleAction: vi.fn().mockRejectedValue(new ApiError({ path: "/journal/lifecycle", status: 409 }))
+    });
+    const { result } = renderHook(() => useManualJournalEntryWorkbenchViewModel(true, services));
+    await waitFor(() => expect(result.current.available).toBe(true));
+    await act(async () => result.current.applyLifecycleAction("Post", "  Exact operator note\nSecond line  "));
+    expect(result.current.draft.version).toBe(1);
+    expect(result.current.lifecycleConflict).toMatchObject({ notes: "  Exact operator note\nSecond line  ", loading: false, reviewedLatest: false,
+      latest: { version: 3 }, changes: expect.arrayContaining([{ label: "Version", before: "1", after: "3" }, { label: "Total debits", before: "100 USD", after: "200 USD" }]) });
+    expect(services.getWorkbench).toHaveBeenCalledTimes(2);
+    expect(services.getWorkbench).toHaveBeenLastCalledWith({ fundProfileId: "fund-alpha", ledgerBookId: "book-alpha", journalEntryId: "manual-je-1", periodId: "2026-06" });
+    expect(services.applyLifecycleAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ notes: "  Exact operator note\nSecond line  " }));
+    act(() => result.current.reviewLatestLifecycleDraft!());
+    expect(result.current.draft.version).toBe(3);
+    expect(result.current.validationIsCurrent).toBe(false);
+    expect(result.current.lifecycleConflict?.reviewedLatest).toBe(true);
+    expect(services.applyLifecycleAction).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the original draft when the conflict reread fails and discards only the decision", async () => {
+    const services = createJournalServices({
+      getWorkbench: vi.fn().mockResolvedValueOnce(manualJournalWorkbench).mockRejectedValueOnce(new Error("Unavailable")),
+      applyLifecycleAction: vi.fn().mockRejectedValue(new ApiError({ path: "/journal/lifecycle", status: 409 }))
+    });
+    const { result } = renderHook(() => useManualJournalEntryWorkbenchViewModel(true, services));
+    await waitFor(() => expect(result.current.available).toBe(true));
+    act(() => result.current.updateHeader("memo", "Unsaved local explanation"));
+    await act(async () => result.current.applyLifecycleAction("Post", "Keep these exact notes  "));
+    expect(result.current.draft.memo).toBe("Unsaved local explanation");
+    expect(result.current.lifecycleConflict?.latest).toBeNull();
+    expect(result.current.lifecycleConflict?.unavailableReason).toContain("no command was retried");
+    expect(result.current.lifecycleConflict?.notes).toBe("Keep these exact notes  ");
+    act(() => result.current.discardLifecycleConflict!());
+    expect(result.current.lifecycleConflict).toBeNull();
+    expect(result.current.draft.memo).toBe("Unsaved local explanation");
+    expect(services.applyLifecycleAction).toHaveBeenCalledOnce();
+  });
 });

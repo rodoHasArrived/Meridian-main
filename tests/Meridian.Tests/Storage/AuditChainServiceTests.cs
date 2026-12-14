@@ -52,6 +52,24 @@ public sealed class AuditChainServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task VerifyChainAsync_CallerCancellation_ThrowsInsteadOfReportingAnInvalidChain()
+    {
+        var dataPath = Path.Combine(_testRoot, "cancelled.jsonl");
+        await File.WriteAllTextAsync(dataPath, "line-1");
+        await _service.AppendEntryAsync(dataPath);
+        var chainLogPath = Path.Combine(_testRoot, "chain.log");
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // An interrupted verification read nothing; IsValid = false would read as tamper evidence.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _service.VerifyChainAsync(chainLogPath, cts.Token));
+
+        var result = await _service.VerifyChainAsync(chainLogPath);
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
     public async Task VerifyChainAsync_ValidChain_IsValid()
     {
         var dataPath = Path.Combine(_testRoot, "valid.jsonl");

@@ -50,6 +50,10 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | Documentation generation | `python3 build/scripts/docs/...` and `dotnet run --project build/dotnet/DocGenerator/...` | `make docs`, `make docs-all`, `make gen-*` |
 | Desktop validation | Windows: `pwsh ./scripts/dev/validate-wpf-dev.ps1 -Restore` | `make desktop-build`, `make desktop-test*` |
 | Environment diagnostics | `python3 build/python/cli/buildctl.py ...` | `make doctor*`, `make diagnose*`, `make collect-debug*` |
+| Isolated test PostgreSQL | `python3 build/python/cli/buildctl.py dev-db up\|status\|env\|down\|reset\|check` ([local dev tools](local-dev-tools.md)) | `make dev-db-up`, `make dev-db-down` |
+| Gated-test coverage for a change | `python3 build/python/cli/buildctl.py gated-tests [--base REF] [--unlaned]` | `make gated-tests` |
+| First-ring tests for a change | `python3 build/python/cli/buildctl.py first-ring [--base REF\|--from-git] [--explain] [--run]` | `make first-ring` |
+| Fixture and known-defect discovery | `python3 build/python/cli/buildctl.py fixtures [terms]`, `... defects [ID] [--run]` | `make fixtures`, `make defects` |
 
 ## 3) Generated artifacts and ownership
 
@@ -61,8 +65,9 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | `artifacts/docs/` and `docs/generated/` | generated docs and parity reports | `make gen-*`, `make check-workflow-docs-parity`, docs automation scripts | Core Team |
 | `artifacts/build-logs/` | CI build logs and warning reporting | `.github/workflows/meridian-ci.yml` | Core Team |
 
-Local build outputs and logs are disposable according to their retention policy. Tracked generated
-documentation and the tracked browser bundle must be regenerated and reviewed with their inputs;
+Local build outputs and logs are disposable according to their retention policy; the browser
+bundle under `src/Meridian.Ui/wwwroot/workstation/` is one of them and is not tracked. Tracked
+generated documentation must be regenerated and reviewed with its inputs;
 follow [documentation ownership](../documentation-ownership.md) and
 [generated merge recovery](../engineering/generated-merge-recovery.md). Do not delete a tracked
 artifact just because it was generated.
@@ -71,7 +76,7 @@ artifact just because it was generated.
 
 | CI workflow | Required local equivalent |
 | --- | --- |
-| `Meridian CI` (`.github/workflows/meridian-ci.yml`) | `bash scripts/ci.sh`; its `.NET`, browser, docs, and workflow lanes also have `--lane` selectors. The hosted integration companion runs service-backed tests; see [CI ownership](../engineering/ci-cd-optimization.md) |
+| `Meridian CI` (`.github/workflows/meridian-ci.yml`) | `bash scripts/ci.sh`; its `.NET`, browser, docs, and workflow lanes also have `--lane` selectors. The hosted integration companion runs service-backed tests; see [CI ownership](../engineering/ci-cd-optimization.md) and rehearse it locally with `python3 build/python/cli/buildctl.py integration-env run` ([guide](local-integration-gate.md)) |
 | Legacy `CI` (`.github/workflows/ci.yml`) | Secret Scan and nightly/manual coverage; use the [workflow guide](../../.github/workflows/README.md) for their inputs |
 | `Windows Desktop Build` | WPF restore/build/test commands in [Engineering → Desktop slices](../engineering/README.md#desktop-slices) |
 | `Golden Path Validation` | pilot-acceptance test + dashboard generation commands in `.github/workflows/README.md` |
@@ -116,8 +121,6 @@ Project-level migration policy:
 
 - `make ai-maintenance-light`
 - `make ai-maintenance-full`
-- `make ai-docs-archive`
-- `make ai-docs-archive-execute`
 
 The root `make help` output mirrors this split so contributors can distinguish blocking gates from optional tooling.
 
@@ -126,4 +129,4 @@ The root `make help` output mirrors this split so contributors can distinguish b
 - [Developer Quick Guides](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/developer/README.md)
 - [Build, Test, Run](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/developer/build-test-run.md)
 - [GitHub Actions Workflows - Summary](github-actions-summary.md)
-- [Tooling & Workflow Backlog](../../archive/docs/plans/tooling-workflow-backlog.md) (completed and archived; every MW item is delivered)
+- [Tooling & Workflow Backlog](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/tooling-workflow-backlog.md) (completed and archived; every MW item is delivered)

@@ -4,6 +4,10 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <WarnOn>3390;$(WarnOn)</WarnOn>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- An incomplete pattern match (FS0025) is an error: adding a case to a discriminated union
+         such as SecurityKind or BondCouponStructure must break the build at every match site that
+         does not handle it, not only surface a warning or a parity test failure. -->
+    <WarningsAsErrors>$(WarningsAsErrors);FS0025</WarningsAsErrors>
     <AssemblyName>Meridian.FSharp</AssemblyName>
     <RootNamespace>Meridian.FSharp</RootNamespace>
     <Version>1.0.0</Version>
@@ -29,6 +33,7 @@
     <Compile Include="Domain/CashFlowRules.fs" />
     <Compile Include="Domain/SecurityMasterLegacyUpgrade.fs" />
     <Compile Include="Domain/SecurityMasterEvents.fs" />
+    <Compile Include="Domain/SecurityKindPersistence.fs" />
     <Compile Include="Domain/SecurityMasterCommands.fs" />
     <Compile Include="Domain/FundStructure.fs" />
     <Compile Include="Domain/AccountReconciliation.fs" />
@@ -71,7 +76,12 @@
 
     <!-- C# interop helpers -->
     <Compile Include="Interop.CashFlow.fs" />
+    <Compile Include="Interop.BondWorkflow.fs" />
+    <Compile Include="Interop.SecurityTermsWriteVersion.fs" />
+    <Compile Include="Interop.SecurityFlatWriterParts.fs" />
+    <Compile Include="Interop.SecurityMaster.GeneratedWriter.fs" />
     <Compile Include="Interop.SecurityMaster.fs" />
+    <Compile Include="Interop.SecurityStructures.fs" />
     <Compile Include="Interop.DirectLending.fs" />
     <Compile Include="Interop.fs" />
   </ItemGroup>

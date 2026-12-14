@@ -1,12 +1,13 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getAccountingWorkspace, getReconciliationBreakQueue } from "@/lib/api";
+import { getAccountingWorkspace, getManualJournalEntryWorkbench, getReconciliationBreakDetail, getReconciliationBreakQueue } from "@/lib/api";
 import { RECONCILIATION_API_ENDPOINTS, WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import { getScenario, resolveScenarioResponse, scenarioPreviewUrl } from "@/scenarios";
 import { accountingPayload } from "@/scenarios/accounting-payload";
 import { ApprovalInboxScreen } from "@/screens/finance-standard-pages-screen";
 import { ReconciliationQueueSummaryCard } from "@/screens/accounting-screen.operations-panels";
 import { buildReconciliationQueuePanelViewState } from "@/screens/accounting-screen.reconciliation.view-model";
+import normalJournal from "@/test/fixtures/manual-journal-workbench.json";
 import { requireFirst } from "@/test/fixtures";
 import { renderWithRouter } from "@/test/render";
 import { installScenario } from "@/test/scenarios";
@@ -21,6 +22,7 @@ describe("shared accounting scenarios", () => {
   it.each([
     ["accounting.normal", 200],
     ["accounting.empty", 200],
+    ["accounting.non-usd", 200],
     ["accounting.delayed", 200],
     ["accounting.forbidden", 403],
     ["accounting.failed", 500]
@@ -31,6 +33,47 @@ describe("shared accounting scenarios", () => {
     const preview = new URL(scenarioPreviewUrl(scenario), "http://localhost");
     expect(preview.pathname).toBe("/workstation/accounting/reconciliation");
     expect(preview.searchParams.get("scenario")).toBe(id);
+  });
+
+  it("seeds a non-USD book with every USD currency rebooked to EUR", async () => {
+    installScenario("accounting.non-usd");
+    const workspace = await getAccountingWorkspace();
+    const serialized = JSON.stringify(workspace);
+    expect(serialized).toContain("\"EUR\"");
+    expect(serialized).not.toContain("\"USD\"");
+  });
+
+  it("serves a balanced EUR manual journal draft and EUR book only in the non-USD scenario", async () => {
+    installScenario("accounting.non-usd");
+    const workbench = await getManualJournalEntryWorkbench({ fundProfileId: "default-fund" });
+    const draft = requireFirst(workbench.drafts, "non-USD journal drafts");
+    expect(draft.currency).toBe("EUR");
+    expect(draft.lines.every((line) => line.currency === "EUR")).toBe(true);
+    expect(draft.totalDebits).toBe(draft.totalCredits);
+    expect(workbench.ledgerBooks.map((book) => book.baseCurrency)).toEqual(["EUR"]);
+    expect(JSON.stringify(workbench)).not.toContain("\"USD\"");
+
+    const normalScenario = getScenario("accounting.normal");
+    const { fundProfileId } = normalJournal;
+    installScenario({
+      ...normalScenario,
+      responses: [...normalScenario.responses, {
+        method: "GET", path: `${WORKSTATION_API_ENDPOINTS.manualJournalEntryWorkbench}?fundProfileId=${fundProfileId}`,
+        response: { status: 200, body: normalJournal }
+      }]
+    });
+    const normal = await getManualJournalEntryWorkbench({ fundProfileId });
+    expect(normal.fundProfileId).toBe(fundProfileId);
+    expect(normal.drafts.some((item) => item.currency === "EUR")).toBe(false);
+  });
+
+  it("serves each rebooked break to the case inspector's per-break read", async () => {
+    installScenario("accounting.non-usd");
+    const workspace = await getAccountingWorkspace();
+    const queued = requireFirst(workspace.breakQueue, "non-USD break queue");
+    const detail = await getReconciliationBreakDetail(queued.breakId);
+    expect(detail).toEqual(queued);
+    expect(JSON.stringify(detail)).not.toContain("\"USD\"");
   });
 
   it("passes the one accounting payload through the real API client and production queue card", async () => {
@@ -51,7 +94,7 @@ describe("shared accounting scenarios", () => {
     });
     expect(within(row).getByText(record.strategyName)).toBeVisible();
     expect(within(row).getByText(`${record.openBreakCount} open`)).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open Accounting reconciliation workstream" }))
+    expect(screen.getByRole("link", { name: "Open Accounting reconciliation area" }))
       .toHaveAttribute("href", "/accounting/reconciliation");
   });
 
@@ -89,7 +132,7 @@ describe("shared accounting scenarios", () => {
     installScenario("accounting.empty");
     const workspace = await getAccountingWorkspace();
     renderWithRouter(<ApprovalInboxScreen data={workspace} />);
-    expect(screen.getByText("No approvals in the supplied accounting scope")).toBeVisible();
+    expect(screen.getByText("No pending approvals in the supplied accounting scope")).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Approval queue" })).not.toBeInTheDocument();
   });
 

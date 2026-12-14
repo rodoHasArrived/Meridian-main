@@ -56,7 +56,9 @@ public static partial class ExecutionEndpoints
     {
         var id = review.Owner.Account;
         if (!HasExecutionTradingPermission(context, UserPermission.ExecuteTrades)
-            || await RequireScopedFundAccountOrderAccessAsync(context, id, UserPermission.ExecuteTrades) is not null)
+            || !TryResolveActor(context, out var actor) || actor != review.Owner.Actor
+            || await RequireExecutionFundAccountAccessAsync(id, UserPermission.ExecuteTrades, context, jsonOptions,
+                requireScopedDecision: true).ConfigureAwait(false) is not null)
             return EndpointHelpers.Forbidden();
 
         var p = review.Position;
@@ -68,6 +70,6 @@ public static partial class ExecutionEndpoints
             p.AverageEntryPrice, p.MarketPrice, p.MarketValue, p.UnrealizedPnl, 0,
             p.AssetClass, "Sell", SupportsUpsize: false);
         return await SubmitPositionActionAsync(position, $"decision-study:{review.EvidenceVersion}",
-            "ClosePosition", OrderSide.Buy, -p.Quantity, null, id, "Cover", jsonOptions, context, review);
+            "ClosePosition", OrderSide.Buy, -p.Quantity, null, id, "Cover", actor, jsonOptions, context, review);
     }
 }

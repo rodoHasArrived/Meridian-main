@@ -10,16 +10,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from generated_output_policy import ci_output_paths, delivery
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,9 @@ class Step:
 
 POLICY = "build/scripts/maintained-generation-outputs.json"
 REPORT = "artifacts/maintained-generation/report.json"
+# Read by .githooks/pre-push: the pushed commit's tree must equal the working tree
+# recorded here after the last successful regeneration.
+STAMP = "artifacts/maintained-generation/stamp.json"
 # Docker Hub's official PlantUML manifest: registry-1.docker.io/v2/plantuml/plantuml/manifests/latest
 # Verified Docker-Content-Digest against SHA-256(response body) on 2026-10-20.
 PLANTUML_IMAGE = "plantuml/plantuml@sha256:9b5071ab56a4192aac458ab4b0d42261c22c8109695894ae5be6013c3be6cac1"
@@ -45,7 +53,14 @@ BROWSER_STEPS = (
 # same required steps, ordering, bounded convergence, and write protection.
 # The core profile includes generate-workflow-manifest; do not run it twice.
 DOCS_STEPS = (
+    Step("Render public type reference", ("python3", "build/scripts/docs/render-public-type-reference.py")),
+    Step("Render HTTP declaration reference", ("python3", "build/scripts/docs/render-endpoint-reference.py")),
+    Step("Render route authorization reference", ("python3", "build/scripts/docs/render-route-authorization-reference.py")),
+    Step("Render configuration reference", ("python3", "build/scripts/docs/generate-configuration-reference.py")),
     Step("Validate roadmap registry", ("python3", "build/scripts/docs/validate-roadmap-registry.py", "--summary")),
+    Step("Generate source contract manifests and views", ("python3", "build/scripts/generate-contract-manifest.py")),
+    Step("Render production readiness", ("python3", "build/scripts/docs/render-production-readiness.py", "--summary")),
+    Step("Render program state summary", ("python3", "scripts/generate_program_state_summary.py")),
     Step("Validate source READMEs", ("python3", "build/scripts/docs/validate-source-readmes.py", "--summary")),
     Step("Scan source TODOs", ("python3", "build/scripts/docs/scan-source-todos.py", "--summary")),
     Step("Render adapter readiness", ("python3", "build/scripts/docs/render-adapter-readiness.py")),
@@ -64,6 +79,7 @@ DOCS_STEPS = (
         "python3", "build/scripts/docs/run-docs-automation.py", "--profile", "core",
         "--summary-output", "docs/status/docs-automation-summary.md",
         "--json-output", "docs/status/docs-automation-summary.json")),
+    Step("Export actual source hashes", ("python3", "build/scripts/docs/generate-source-inventory.py")),
 )
 
 
@@ -79,29 +95,34 @@ def discover_steps(root: Path, *, docs_only: bool = False) -> list[Step]:
 
 def load_policy(root: Path) -> dict:
     policy = json.loads((root / POLICY).read_text(encoding="utf-8"))
+    delivery(policy)
     modules = yaml.safe_load((root / "docs/source/data/source-modules.yml").read_text(encoding="utf-8"))
     for module in modules["modules"]:
         policy["hybrid_files"][module["readme"]] = [
             [f"<!-- {block}:begin module={module['id']} -->", f"<!-- {block}:end -->"]
             for block in ("source-roadmap-traceability", "source-todos")
         ]
+    delivery(policy)
     return policy
 
 
-def visible_paths(root: Path) -> list[str]:
+def visible_paths(root: Path, policy: dict | None = None, *, reject_symlinks: bool = True) -> list[str]:
     names = subprocess.check_output(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=root
     ).decode("utf-8").split("\0")
-    return sorted(set(names) - {""})
+    return sorted((set(names) - {""}) | set(ci_output_paths(root, policy or {}, reject_symlinks=reject_symlinks)))
 
 
-def snapshot(root: Path) -> dict[str, bytes]:
+def snapshot(root: Path, policy: dict | None = None, *,
+             reuse: dict[str, bytes] | None = None) -> dict[str, bytes]:
     """Capture content, including nonignored new files and materialized deletions.
 
     Git status alone is insufficient: already-dirty files can change again.
     Ignored dependency caches and artifacts are deliberately outside this view.
+    Every visible file is read again. Exactly equal immutable bytes may be shared
+    with the prior snapshot; path membership and changed content remain independent.
     """
-    names = visible_paths(root)
+    names = visible_paths(root, policy)
     for name in names:
         if (root / name).is_symlink():
             raise ValueError(f"Symlinks are not supported in generation snapshots: {name}")
@@ -109,7 +130,9 @@ def snapshot(root: Path) -> dict[str, bytes]:
     for name in names:
         path = root / name
         if path.is_file():
-            result[name] = path.read_bytes()
+            content = path.read_bytes()
+            previous = reuse.get(name) if reuse is not None else None
+            result[name] = previous if previous is not None and previous == content else content
     return result
 
 
@@ -208,7 +231,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
                    runner=execute_step) -> dict:
     if max_passes < 1:
         raise ValueError("max_passes must be positive")
-    before = snapshot(root)
+    before = snapshot(root, policy)
     before_modes = {path: stat.S_IMODE((root / path).stat().st_mode) for path in before}
     # Check hybrid boundaries before any subprocess can use an append fallback.
     for path in policy["hybrid_files"]:
@@ -216,6 +239,7 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
     report = {"successful": False, "converged": False, "passes": [], "failed_steps": [],
               "protection_violations": [], "changed_outputs": changes(before, before)}
     previous = before
+    latest = before
     optional_done = set()
     for number in range(1, max_passes + 1):
         iteration = {"number": number, "steps": [], "changed_outputs": {}}
@@ -239,10 +263,11 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
             if code:
                 report["failed_steps"].append({**result, "pass": number})
                 print(f"  {'Advisory' if step.optional else 'Required'} step failed ({code}); see {result['log']}")
-            links = [path for path in visible_paths(root) if (root / path).is_symlink()]
+            links = [path for path in visible_paths(root, policy, reject_symlinks=False) if (root / path).is_symlink()]
             if links:
                 restore_paths(root, before, links)
-            after = snapshot(root)
+            after = snapshot(root, policy, reuse=latest)
+            latest = after
             violations = validate_changes(before, after, policy)
             mode_changes = [
                 path for path in after
@@ -258,7 +283,8 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
                     (root / path).chmod(before_modes[path])
                 report["protection_violations"] = sorted(set(violations + links))
                 break
-        current = snapshot(root)
+        current = snapshot(root, policy, reuse=latest)
+        latest = current
         iteration["changed_outputs"] = changes(previous, current)
         report["changed_outputs"] = changes(before, current)
         if report["protection_violations"] or any(not step["optional"] for step in report["failed_steps"]):
@@ -272,6 +298,23 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
         report["error"] = ("Generation failed or changed protected content" if any(not step["optional"] for step in report["failed_steps"])
                            or report["protection_violations"] else f"No fixed point after {max_passes} passes")
     return report
+
+
+def working_tree_snapshot(root: Path) -> str:
+    """Return the tree id the working tree would commit as, without touching the real index."""
+    with tempfile.TemporaryDirectory(prefix="meridian-regen-stamp-") as temp:
+        environment = dict(os.environ, GIT_INDEX_FILE=str(Path(temp) / "index"))
+        for command in (["git", "read-tree", "HEAD"], ["git", "add", "--all", "--", "."]):
+            subprocess.run(command, cwd=root, env=environment, check=True, capture_output=True)
+        return subprocess.run(["git", "write-tree"], cwd=root, env=environment, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+
+def write_stamp(root: Path, docs_only: bool) -> None:
+    stamp_path = root / STAMP
+    stamp_path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = {"tree": working_tree_snapshot(root), "docs_only": docs_only}
+    stamp_path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> int:
@@ -304,6 +347,10 @@ def main() -> int:
         if report["protection_violations"]:
             print("Protected changes restored: " + ", ".join(report["protection_violations"]), file=sys.stderr)
         print(f"Report: {report_path.relative_to(root)}")
+        if report["successful"]:
+            write_stamp(root, args.docs_only)
+        else:
+            (root / STAMP).unlink(missing_ok=True)
         return 0 if report["successful"] else 1
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"Generation precondition failed: {exc}", file=sys.stderr)

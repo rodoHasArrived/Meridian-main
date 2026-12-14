@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Backtesting.Metrics;
 using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.WalkForward;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,6 +8,28 @@ namespace Meridian.Backtesting.Tests;
 
 public sealed class WalkForwardServiceTests
 {
+    [Fact]
+    public void ComputeStitchedOosMetrics_UsesCalendarBasisForWeekendSnapshots()
+    {
+        var start = new DateOnly(2024, 1, 5);
+        double[] returns = [0.01, 0, 0, -0.005];
+        var request = CreateBaseRequest(start, start.AddDays(3));
+        var window = new WalkForwardWindowResult
+        {
+            Window = new WalkForwardWindow(0, start.AddDays(-5), start.AddDays(-1), start, start.AddDays(3)),
+            TestResult = CreateResult(request, netPnl: 0m, dailyReturns: returns)
+        };
+
+        var metrics = WalkForwardService.ComputeStitchedOosMetrics([window], annualRiskFreeRate: 0.0365)!;
+
+        var excess = returns.Select(value => value - 0.0001).ToArray();
+        var mean = excess.Average();
+        var std = Math.Sqrt(excess.Sum(value => (value - mean) * (value - mean)) / excess.Length);
+        metrics.SharpeRatio.Should().BeApproximately(mean / std * Math.Sqrt(365), 1e-10);
+        var growth = returns.Aggregate(1.0, (balance, value) => balance * (1 + value));
+        metrics.AnnualizedReturn.Should().BeApproximately((decimal)(Math.Pow(growth, 365.0 / 4) - 1), 1e-10m);
+    }
+
     // ────────────────────────────────────────────────────────────────────────
     // Window construction
     // ────────────────────────────────────────────────────────────────────────
@@ -104,15 +127,20 @@ public sealed class WalkForwardServiceTests
     {
         // Training stub: objective (NetPnl) equals the parameter weight, so weight=3 must win
         // every window. OOS stub: each test run returns two +1% days.
+        var batch = new StubBatchService();
         var service = new WalkForwardService(
             NullLogger<WalkForwardService>.Instance,
-            new StubBatchService(),
+            batch,
             _ => null!,
             (_, runRequest, _, _) => Task.FromResult(CreateResult(runRequest, netPnl: 42m, dailyReturns: [0.01, 0.01])));
 
         var report = await service.RunAsync(new WalkForwardRequest
         {
-            BaseRequest = CreateBaseRequest(new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 20)),
+            BaseRequest = CreateBaseRequest(new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 20))
+            with
+            {
+                LedgerJournalScopeId = "sweep"
+            },
             ParameterGrid =
             [
                 new Dictionary<string, object> { ["Weight"] = 1m },
@@ -131,6 +159,10 @@ public sealed class WalkForwardServiceTests
         report.Windows.Should().OnlyContain(w => Convert.ToDecimal(w.SelectedParameters!["Weight"]) == 3m,
             "the parameter set with the highest training objective must be carried into every test window");
         report.Windows.Should().OnlyContain(w => w.TestResult != null);
+        batch.BaseJournalScopes.Should().Equal("sweep/walk-forward-training/0", "sweep/walk-forward-training/1",
+            "sweep/walk-forward-training/2");
+        report.Windows.Select(window => window.TestResult!.Request.LedgerJournalScopeId)
+            .Should().Equal("sweep/walk-forward-test/0", "sweep/walk-forward-test/1", "sweep/walk-forward-test/2");
         report.Windows.Should().OnlyContain(w => w.TrainObjective == 3.0);
 
         report.OosMetrics.Should().NotBeNull();
@@ -422,6 +454,26 @@ public sealed class WalkForwardServiceTests
         report.Disclosures.Should().Contain(item => item.Code == "walk-forward-failed-windows");
     }
 
+    [Fact]
+    public void ComputeStitchedOosMetrics_LargeShortWindowGain_CapsAnnualisedReturnInsteadOfOverflowing()
+    {
+        // One 50% out-of-sample day annualises to 1.5^365 (~2e64), past decimal.MaxValue. The
+        // unchecked decimal cast threw OverflowException and lost the whole walk-forward report.
+        var request = CreateBaseRequest(new DateOnly(2024, 1, 8), new DateOnly(2024, 1, 8));
+        var window = new WalkForwardWindowResult
+        {
+            Window = new WalkForwardWindow(0, new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 5), request.From, request.To),
+            TestResult = CreateResult(request, netPnl: 500m, dailyReturns: [0.5])
+        };
+
+        var act = () => WalkForwardService.ComputeStitchedOosMetrics([window], annualRiskFreeRate: 0.0);
+
+        act.Should().NotThrow();
+        var metrics = act()!;
+        metrics.TotalReturn.Should().Be(0.5m);
+        metrics.AnnualizedReturn.Should().Be((decimal)ReportedReturn.MaxMagnitude);
+    }
+
     // ────────────────────────────────────────────────────────────────────────
     // Helpers
     // ────────────────────────────────────────────────────────────────────────
@@ -471,11 +523,14 @@ public sealed class WalkForwardServiceTests
     /// </summary>
     private sealed class StubBatchService : IBatchBacktestService
     {
+        public List<string?> BaseJournalScopes { get; } = [];
+
         public Task<BatchBacktestSummary> RunBatchAsync(
             BatchBacktestRequest request,
             IProgress<BatchBacktestProgress> progress,
             CancellationToken ct)
         {
+            BaseJournalScopes.Add(request.BaseRequest.LedgerJournalScopeId);
             return Task.FromResult(CreateTrainingSummary(request));
         }
     }

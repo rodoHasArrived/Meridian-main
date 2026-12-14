@@ -1,5 +1,6 @@
 using Meridian.Contracts.Banking;
 using Meridian.Contracts.Operations;
+using Meridian.Contracts.Workstation;
 using Meridian.Storage.Banking;
 
 namespace Meridian.FinancialOperations.Banking;
@@ -12,10 +13,14 @@ public sealed class PostgresBankingService : IBankingService
 {
     private const int MaximumRemediationReasonLength = 1_000;
     private readonly IBankingStore _store;
+    private readonly IBookOfRecordGuard? _bookOfRecord;
 
-    public PostgresBankingService(IBankingStore store)
+    /// <param name="store">Durable banking store.</param>
+    /// <param name="bookOfRecord">Shadow-mode guard consulted before approving a ledger-book-bound intent.</param>
+    public PostgresBankingService(IBankingStore store, IBookOfRecordGuard? bookOfRecord = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _bookOfRecord = bookOfRecord;
     }
 
     // ── Payment initiation & approval workflow ───────────────────────────────
@@ -33,6 +38,7 @@ public sealed class PostgresBankingService : IBankingService
             throw new BankingException("Payment amount must be positive.");
 
         var currency = PaymentBankEvidenceFactory.NormalizeRequiredCurrency(request.Currency, "Payment");
+        var binding = PaymentBookOfRecordBinding.Resolve(request);
 
         var pending = new PendingPaymentDto(
             PendingPaymentId: Guid.NewGuid(),
@@ -46,7 +52,11 @@ public sealed class PostgresBankingService : IBankingService
             ReviewNotes: null,
             InitiatedAt: DateTimeOffset.UtcNow,
             ReviewedAt: null,
-            Currency: currency);
+            Currency: currency,
+            TenantId: binding.TenantId,
+            CompanyId: binding.CompanyId,
+            LedgerBookId: binding.LedgerBookId,
+            InitiatedBy: string.IsNullOrWhiteSpace(request.BoundInitiatedBy) ? null : request.BoundInitiatedBy.Trim());
 
         await _store.UpsertPendingPaymentAsync(pending, ct);
         return pending;
@@ -59,12 +69,22 @@ public sealed class PostgresBankingService : IBankingService
     {
         ArgumentNullException.ThrowIfNull(request);
         EnsureHumanOrigin(request.ActionOrigin, "approve payment requests");
+        var notes = PaymentApproverSeparation.NormalizeApprovalNotes(request.ReviewNotes);
 
+        // The binding is immutable once retained, so the stored intent names the book to check.
+        var retained = await _store.GetPendingPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
+        if (retained is { Status: PaymentApprovalStatus.Pending })
+        {
+            PaymentApproverSeparation.EnsureIndependent(retained, request.ReviewedBy);
+            await PaymentBookOfRecordBinding.EnsureBookOfRecordAsync(_bookOfRecord, retained, ct).ConfigureAwait(false);
+        }
+
+        // The store re-checks separation in the same statement that transitions the intent.
         var transitioned = await _store.TryTransitionPendingPaymentAsync(
             pendingPaymentId,
             PaymentApprovalStatus.Approved,
             request.ReviewedBy,
-            request.ReviewNotes,
+            notes,
             DateTimeOffset.UtcNow,
             ct).ConfigureAwait(false);
         if (transitioned is not null)
@@ -73,7 +93,8 @@ public sealed class PostgresBankingService : IBankingService
         return await ResolveFailedTransitionAsync(
             pendingPaymentId,
             PaymentApprovalStatus.Approved,
-            ct).ConfigureAwait(false);
+            ct,
+            request.ReviewedBy).ConfigureAwait(false);
     }
 
     public async Task<PendingPaymentDto?> RemediatePaymentCurrencyAsync(
@@ -300,11 +321,15 @@ public sealed class PostgresBankingService : IBankingService
     private async Task<PendingPaymentDto?> ResolveFailedTransitionAsync(
         Guid pendingPaymentId,
         PaymentApprovalStatus targetStatus,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? approver = null)
     {
         var current = await _store.GetPendingPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
         if (current is null)
             return null;
+
+        if (targetStatus == PaymentApprovalStatus.Approved && current.Status == PaymentApprovalStatus.Pending)
+            PaymentApproverSeparation.EnsureIndependent(current, approver);
 
         if (targetStatus == PaymentApprovalStatus.Approved
             && current.Status == PaymentApprovalStatus.Pending

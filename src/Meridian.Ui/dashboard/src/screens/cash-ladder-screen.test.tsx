@@ -2,16 +2,25 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { axe } from "jest-axe";
 import { getPortfolioCashLadder } from "@/lib/api/portfolio-cash-ladder.api";
+import { getAssetOperations } from "@/lib/api";
 import { CashLadderScreen } from "./cash-ladder-screen";
+import type { AssetOperationsDetail } from "@/types";
 import type { PortfolioCashLadder } from "@/types/portfolio-cash-ladder.types";
 
 vi.mock("@/lib/api/portfolio-cash-ladder.api", () => ({ getPortfolioCashLadder: vi.fn() }));
+vi.mock("@/lib/api", () => ({ getAssetOperations: vi.fn() }));
+// The cash-in-transit panel on this screen loads on its own; its behavior is covered in
+// cash-ladder-screen.cash-in-transit.test.tsx.
+vi.mock("@/lib/api/cash-transfers.api", () => ({ getCashTransferTrace: () => new Promise(() => {}) }));
 const getLadder = vi.mocked(getPortfolioCashLadder);
+const getOperations = vi.mocked(getAssetOperations);
 afterEach(() => vi.resetAllMocks());
 
 function ladder(account: string, minimumCashThreshold = 10000): PortfolioCashLadder {
   return {
+    isDecisionReady: true,
     engineVersion: `engine-${account}`, asOfDate: "2026-07-05", horizonDays: 7, baseCurrency: "USD",
     scenarioId: "base", openingCash: 50000, minimumCashThreshold,
     buckets: [{ bucketStart: "2026-07-05", bucketEnd: "2026-07-11", label: `Week ${account}`,
@@ -39,6 +48,162 @@ function deferred<T>() {
 }
 
 describe("Cash Ladder request scope", () => {
+  it("shows the server's daily trough, funding and recovery, then drills only into that day", async () => {
+    const projection = ladder("A", 0);
+    projection.liquidity = {
+      minimumCash: "-50000.0001", additionalFundingRequired: "50000.0001", minimumCashDate: "2026-07-07",
+      minimumAtOpening: false, firstBreachDate: "2026-07-07", firstRecoveryDate: "2026-07-10"
+    };
+    Object.assign(projection.buckets[0], { breachesMinimumBalance: true, inflows: 103500.0001, outflows: -100000.0001 });
+    projection.contributions.push({ ...projection.contributions[0], displayName: "Settlement due", amount: -100000.0001,
+      baseAmount: -100000.0001, flowType: "Redemption", dueDate: "2026-07-07" });
+    getLadder.mockResolvedValue(projection);
+    const user = userEvent.setup();
+    render(view());
+    const region = await screen.findByRole("region", { name: "Daily liquidity" });
+    expect(region).toHaveTextContent("-50,000.0001 USD");
+    expect(region).toHaveTextContent("50,000.0001 USD");
+    expect(region).toHaveTextContent(/Jul.*10.*2026/);
+    await user.click(within(region).getByRole("link", { name: "Inspect flows on the minimum date" }));
+    expect(await screen.findByText("Settlement due")).toBeInTheDocument();
+    expect(screen.queryByText("Bond A")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Week A/ }));
+    expect(await screen.findByText("Bond A")).toBeInTheDocument();
+  });
+
+  it("suppresses placeholder figures and drill controls when projection evidence is blocked", async () => {
+    getLadder.mockResolvedValue({ ...ladder("A"), isDecisionReady: false, openingCash: 0,
+      blockingReasons: ["Opening balance missing.", "Terms unavailable."] });
+    render(view());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Opening balance missing. Terms unavailable.");
+    expect(screen.queryByText("Opening cash")).not.toBeInTheDocument();
+    expect(screen.queryByText("Projected ending cash")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Week A/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Daily liquidity" })).not.toBeInTheDocument();
+  });
+
+  it("links an instrument and its source evidence and inspects the exact Asset Operations run", async () => {
+    const projection = ladder("A");
+    Object.assign(projection.contributions[0], { projectionRunId: "run-original", projectionEngineVersion: "engine-original",
+      termsVersionId: "terms-original", termsHash: "hash-original", sourceEntityId: "bond" });
+    getLadder.mockResolvedValue(projection);
+    getOperations.mockResolvedValue(operations());
+    const user = userEvent.setup();
+    const { container } = render(view("account-a"));
+    const engineVersion = await screen.findByText("engine-A");
+    expect(engineVersion).not.toBeVisible();
+    await user.click(screen.getByText("Projection details"));
+    expect(engineVersion).toBeVisible();
+    const chartInspector = screen.getByRole("region", { name: "Projected cash by bucket inspector" });
+    expect(chartInspector).toHaveTextContent("Projection through 2026-07-11 · Base projection.");
+    expect(chartInspector).not.toHaveTextContent("engine-A");
+    await user.click(await screen.findByRole("button", { name: /Week A/ }));
+    const table = within(screen.getByRole("table", { name: "Cash ladder contributing flows" }));
+    expect(table.getByRole("link", { name: "Bond A" })).toHaveAttribute("href", "/portfolio/asset-detail?securityId=bond");
+    expect(table.getByRole("link", { name: "Security Master evidence" })).toHaveAttribute("href", "/accounting/security-master?securityId=bond&tab=evidence");
+    await user.click(table.getByRole("button", { name: "Inspect projection run for Bond A" }));
+    const evidence = within(screen.getByRole("region", { name: "Projection evidence for Bond A" }));
+    await evidence.findByText("Matched terms evidence");
+    expect(evidence.getByText("run-original")).toBeInTheDocument();
+    expect(evidence.getByText("Retained original bond terms")).toBeInTheDocument();
+    expect(evidence.queryByText("Unrelated current terms")).not.toBeInTheDocument();
+    expect(getOperations).toHaveBeenCalledWith("bond", expect.objectContaining({ allowDevelopmentFallback: false, signal: expect.any(AbortSignal) }));
+    expect((await axe(container)).violations).toEqual([]);
+    await user.click(evidence.getByRole("button", { name: "Close projection evidence" }));
+    expect(screen.queryByRole("region", { name: "Projection evidence for Bond A" })).not.toBeInTheDocument();
+  });
+
+  it("withholds a newer run and reports that the contribution's exact run is unavailable", async () => {
+    const projection = ladder("A");
+    Object.assign(projection.contributions[0], { projectionRunId: "missing-run", projectionEngineVersion: "engine-original" });
+    getLadder.mockResolvedValue(projection);
+    getOperations.mockResolvedValue(operations());
+    const user = userEvent.setup();
+    render(view("account-a"));
+    await user.click(await screen.findByRole("button", { name: /Week A/ }));
+    await user.click(screen.getByRole("button", { name: "Inspect projection run for Bond A" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Exact projection evidence unavailable");
+    expect(screen.getByRole("alert")).toHaveTextContent("a newer run cannot substitute");
+    expect(screen.queryByText("Matched terms evidence")).not.toBeInTheDocument();
+  });
+
+  it("does not link capital activity to an invented instrument or projection", async () => {
+    const projection = ladder("A");
+    Object.assign(projection.contributions[0], { securityId: "investor-reference", assetClass: "CapitalActivity", sourceDomain: "PartnershipLedger", sourceEntityId: "investor-reference", projectionRunId: null });
+    getLadder.mockResolvedValue(projection);
+    const user = userEvent.setup();
+    render(view("account-a"));
+    await user.click(await screen.findByRole("button", { name: /Week A/ }));
+    const table = within(screen.getByRole("table", { name: "Cash ladder contributing flows" }));
+    expect(table.queryByRole("link")).not.toBeInTheDocument();
+    expect(table.queryByRole("button")).not.toBeInTheDocument();
+    expect(table.getByText("PartnershipLedger")).toBeInTheDocument();
+    expect(table.getByText("investor-reference")).toBeInTheDocument();
+  });
+
+  it("preserves the exact run but does not substitute a current terms version", async () => {
+    const projection = ladder("A");
+    Object.assign(projection.contributions[0], { projectionRunId: "run-original", projectionEngineVersion: "engine-original", termsVersionId: "terms-missing", termsHash: "hash-missing" });
+    getLadder.mockResolvedValue(projection);
+    getOperations.mockResolvedValue(operations());
+    const user = userEvent.setup();
+    render(view("account-a"));
+    await user.click(await screen.findByRole("button", { name: /Week A/ }));
+    await user.click(screen.getByRole("button", { name: "Inspect projection run for Bond A" }));
+    await screen.findByText("Exact terms evidence unavailable");
+    expect(screen.getByText("Run status")).toBeInTheDocument();
+    expect(screen.queryByText("Matched terms evidence")).not.toBeInTheDocument();
+    expect(screen.queryByText("Unrelated current terms")).not.toBeInTheDocument();
+  });
+
+  it("retains the source's blocker explanation on an exact blocked projection run", async () => {
+    const projection = ladder("A");
+    Object.assign(projection.contributions[0], { projectionRunId: "run-original", projectionEngineVersion: "engine-original" });
+    const source = operations();
+    Object.assign(source.cashFlowProjectionRuns[0], { status: "Blocked", blocker: { code: "CurveUnavailable", reason: "The projection requires the retained curve version." } });
+    getLadder.mockResolvedValue(projection);
+    getOperations.mockResolvedValue(source);
+    const user = userEvent.setup();
+    render(view("account-a"));
+    await user.click(await screen.findByRole("button", { name: /Week A/ }));
+    await user.click(screen.getByRole("button", { name: "Inspect projection run for Bond A" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("CurveUnavailable");
+    expect(screen.getByRole("alert")).toHaveTextContent("The projection requires the retained curve version.");
+  });
+
+  it("aborts projection evidence on account change and ignores its late response", async () => {
+    const projection = ladder("A");
+    Object.assign(projection.contributions[0], { projectionRunId: "run-original", projectionEngineVersion: "engine-original" });
+    getLadder.mockResolvedValueOnce(projection).mockResolvedValueOnce(ladder("B"));
+    const pending = deferred<AssetOperationsDetail>();
+    getOperations.mockReturnValue(pending.promise);
+    const user = userEvent.setup();
+    const { rerender } = render(view("account-a"));
+    await user.click(await screen.findByRole("button", { name: /Week A/ }));
+    await user.click(screen.getByRole("button", { name: "Inspect projection run for Bond A" }));
+    const signal = getOperations.mock.calls[0][1]!.signal!;
+    rerender(view("account-b"));
+    expect(signal.aborted).toBe(true);
+    await act(async () => pending.resolve(operations()));
+    expect(screen.queryByRole("region", { name: "Projection evidence for Bond A" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Retained original bond terms")).not.toBeInTheDocument();
+  });
+  it("exposes keyboard bucket selection within a named chart group", async () => {
+    getLadder.mockResolvedValue(ladder("A"));
+    const user = userEvent.setup();
+    render(view("account-a"));
+    const chart = await screen.findByRole("group", { name: /Portfolio cash ladder: stacked/ });
+    const bucket = within(chart).getByRole("button", { name: /Week A/ });
+    expect(bucket).toHaveAttribute("aria-pressed", "false");
+    bucket.focus();
+    await user.keyboard("{Enter}");
+    expect(bucket).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Bond A")).toBeInTheDocument();
+    await user.keyboard(" ");
+    expect(bucket).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByText("Bond A")).not.toBeInTheDocument();
+  });
+
   it("retains scenario choices through a delayed and failed refresh without retaining balances", async () => {
     const pending = deferred<PortfolioCashLadder>();
     getLadder.mockResolvedValueOnce(ladder("A")).mockReturnValueOnce(pending.promise)
@@ -180,3 +345,16 @@ describe("Cash Ladder request scope", () => {
     expect(screen.getByLabelText("Minimum cash balance threshold")).toHaveValue(30000);
   });
 });
+
+function operations(): AssetOperationsDetail {
+  return {
+    subject: { securityId: "bond", assetClass: "Bond", displayName: "Bond A", primaryIdentifier: null, operationalProfile: [] },
+    termsHistory: [
+      { securityId: "bond", termsVersionId: "terms-original", termsHash: "hash-original", versionNumber: 1, effectiveDate: "2026-01-01", recordedAt: "2026-01-01T12:00:00Z", sourceDomain: "SecurityMaster", sourceEntityId: "bond", summary: "Retained original bond terms" },
+      { securityId: "bond", termsVersionId: "terms-current", termsHash: "hash-current", versionNumber: 2, effectiveDate: "2026-02-01", recordedAt: "2026-02-01T12:00:00Z", sourceDomain: "SecurityMaster", sourceEntityId: "bond", summary: "Unrelated current terms" }
+    ],
+    cashFlowProjectionRuns: [{ projectionRunId: "run-original", securityId: "bond", projectionAsOf: "2026-07-05", engineVersion: "engine-original", status: "Completed", generatedAt: "2026-07-05T12:00:00Z", sourceDomain: "SecurityMaster", sourceEntityId: "bond" }],
+    lifecycleEvents: [], projectedCashFlows: [], actualActivity: [], reconciliationRuns: [], reconciliationResults: [], ledgerProjections: [], workflowAudit: [],
+    readiness: { securityId: "bond", status: "ReviewRequired", capabilities: [], readyCapabilities: [], missingCapabilities: [], blockers: [], evaluatedAt: "2026-07-05T12:00:00Z", sourceDomain: "SecurityMaster", sourceEntityId: "bond" }
+  };
+}

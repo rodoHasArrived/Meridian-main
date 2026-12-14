@@ -1,11 +1,13 @@
 # Meridian Cookbook
 
-Step-by-step recipes that bridge [PATTERNS.md](../PATTERNS.md) (principles) and the
-`templates/` (finished screens). Each recipe names the exact components in play and the order
-to assemble them. Import everything from the compiled bundle:
+Five **assembly recipes**: which components to reach for and in what order. This file owns the
+component-by-component sequence, nothing else — [guidelines/PATTERNS.md](../guidelines/PATTERNS.md)
+owns which component to pick, and [WORKSTATION_BLUEPRINT.md](WORKSTATION_BLUEPRINT.md) owns the
+composition law (archetype, surfaces, data states, quality gate). Every recipe assumes the frame
+is already a `WorkstationShell`; the code below shows what goes *inside* it.
 
 ```js
-const { WorkstationTopbar, DenseDataTable, /* … */ } = window.MeridianDesignSystem_4f61be;
+const { WorkstationShell, DataGrid, /* … */ } = window.MeridianDesignSystem_205d17;
 ```
 
 All examples assume the global stylesheet is loaded (`styles.css`) so tokens and fonts resolve.
@@ -17,44 +19,95 @@ All examples assume the global stylesheet is loaded (`styles.css`) so tokens and
 **Goal:** a list-driven monitoring surface where an operator scans a severity-ranked table,
 selects a row, and inspects it — the shape behind Alerting, Trading, and Data Ops.
 
-**Assemble:** `WorkstationTopbar` → `NavRail` → `Toolbar` (search + data-state) →
-`SplitPane` wrapping `DenseDataTable` (with `SeverityBadge` cells) and a `KeyValueGrid`
-inspector → `StatusBar`.
+**Assemble:** `WorkstationShell` (topbar + nav + status bar) → `Toolbar` (search + data-state) →
+`SplitPane` wrapping `DataGrid` (with `SeverityBadge` cells) and a `KeyValueGrid`
+inspector.
 
 ```jsx
-<WorkstationTopbar moduleLabel="Alerting" environment="PAPER" clock="14:32:08 UTC" />
-<div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-  <NavRail activeId="alerting" sections={SECTIONS} onSelect={go} />
-  <main style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10, padding: 14 }}>
+<WorkstationShell
+  archetype="monitor"
+  labelledBy="workspace-title"
+  topbar={<WorkstationTopbar moduleLabel="Alerting" environment="PAPER" clock="14:32:08 UTC" />}
+  nav={<NavRail activeId="alerting" sections={SECTIONS} onSelect={go} />}
+  statusBar={<StatusBar items={STATUS} />}
+>
+  <div style={{ height: "100%", minHeight: 0, boxSizing: "border-box",
+    display: "flex", flexDirection: "column", gap: 10, padding: 14 }}>
+    <h1 id="workspace-title">Alerts</h1>
     <Toolbar>{/* Input + SegmentedControl data-state */}</Toolbar>
     <SplitPane direction="horizontal" primary="end" initial={340} persistKey="triage">
-      <DenseDataTable columns={COLS} rows={rows} selectedIndex={i} onRowClick={(_, i) => setI(i)} />
+      <DataGrid columns={COLS} rows={rows} selectedIndex={i} onRowClick={(_, i) => setI(i)} />
       <KeyValueGrid columns={2} items={detailItems(rows[i])} />
     </SplitPane>
-  </main>
-</div>
-<StatusBar items={STATUS} />
+  </div>
+</WorkstationShell>
 ```
 
 **Rule:** always render the full data-state ladder — `SkeletonTable` (loading), `EmptyState`
-(empty / no-match), `StatusBanner` tone="danger" (error). Never show stale rows on error.
+(empty / no-match), `StatusBanner` tone="danger" (error). Never show stale rows on error. The
+shell renders the `<main>` landmark — don't add a second one.
 
 ---
 
-### Browser work queues and records
+### Record identity across workspaces
 
-Lead a working surface with its selectable queue or records. Keep source, scope, freshness,
-completeness, and blocker status visible in a compact summary; put explanations, receipts,
-and supporting tools in keyboard-accessible native disclosures. The browser adapter
-`OperationalTrustSummary` supports this with `disclosure`, while its default expanded view
-remains available for tasks that need fuller context. The disclosure must retain warning text
-and financially material values when closed, and recovery actions when opened.
+Use the browser `RecordIdentitySpine` at the top of an instrument, account, fund, or position
+detail. Give the operator a compact definition list with identifiers, asset class, entity or book,
+status, as-of date, and trust. Use source evidence for each fact and show when the source has no
+value. Use the keyboard-operable `Related work` disclosure for links to existing tasks.
+
+On a related route, use the shared `Originating record` header to keep the source record visible.
+Show its status and trust as captured at the origin, keep the retained filters in `Origin scope`,
+and offer an exact return link. Apply a scope as a destination filter only when the target owns
+that selector. For example, a quote desk accepts the instrument's ticker while a report library
+retains the source book and period for reference. Keep permissions and action availability tied
+to the destination's live read model.
 
 Use the shared dense-row/detail contract for selectable work: each row controls the selected
 inspector; Enter or Space selects it and moves focus into its panel, and Escape
 returns to its originating row. Keep the selected item's primary action before its supporting
 facts. Bind shareable selection to immutable item identity and current financial scope; show
 unavailable selection explicitly after removal rather than substituting another item's proof.
+
+### Asset records and source comparisons
+
+In the browser workstation, compose `ScreenLayout`, `AssetSwitcher`, `AssetPassportSummary`,
+and `AssetFinancialSummary` for record orientation, readiness, and exact-scope amounts. Keep
+instrument status separate from data trust. Use URL-controlled `Tabs` for shareable investigation;
+retain visited editors while hidden so tab changes do not discard inputs. Clear prior-asset data
+immediately on navigation and disclose input-reset behavior.
+
+Each data section owns loading, empty, error, and retry states. Unavailable evidence must not
+become a zero count or “not configured.” Amount rows show currency, basis, account/book, and
+as-of evidence; ambiguous positions require selection rather than cross-book totals. Quote
+snapshots and local estimates must remain distinguishable from retained financial amounts.
+
+Use the `SecurityDetailsPanel` field inspector to compare source, override, and effective panel
+value. The inspector is a labelled button with `aria-expanded`/`aria-controls`, opens inline with
+room for all three layers, and resets on asset changes. Attribute shared override-set metadata as
+such; never imply per-field history or governed economic approval from operator annotations.
+Browser-local lot tracking must declare storage/scope and manual-price calculation limits.
+
+Canonical economic terms use `SecurityInstrumentTerms`, separate from operator annotations.
+Its summary links to the full grouped read; nested schedules and raw JSON use native disclosures,
+with exact numeric text and distinct missing/null/invalid/ambiguous states. Version mismatches
+withhold the read and offer asset reload. `AssetMarketValuation` presents server-calculated metrics
+with currency and comparison basis, independent partial/error states, and inspectable model/input
+provenance. It must never reconstruct a missing amount from a symbol quote in the browser.
+
+### Shared unavailable-condition context
+
+Use browser `FinancialValue` for exact amounts with their supplied currency/unit, data condition,
+and proof. When several values share an unavailable condition, render one visible explanation
+with a `useId` identity and pass it as `conditionContextId` to each value. Individual reasons,
+basis, freshness, amount identity, and proof controls remain available; focused controls reference
+the shared explanation through `aria-describedby`. Other conditions keep their inline labels.
+The shared notice describes condition evidence, not whether an amount is present or reconciled.
+
+Keep immutable record IDs separate from display labels in read models. Use the exact ID for
+selection, commands, proof requests, and return links; retain it in a native technical disclosure.
+Render supplied business names, dates, and versions in primary summaries. Use the shared browser
+`Select` primitive so choices keep consistent labels, keyboard behavior, and focus treatment.
 
 ### Reconciliation queue–inspector pilot
 
@@ -78,6 +131,29 @@ current inspector. Success comes from the authoritative operation result, never 
 Use the shell's `WorkspaceStatus` disclosure for affected-area recovery detail. Retain distinct
 warnings for distinct problems, disable repeated retry while refreshing, and keep operating scope
 applicability explicit. These patterns add no new tokens or business-state vocabulary.
+
+### Financial investigation plots
+
+Add plots beside the existing record view and inspector. React owns selection and controls;
+lightweight SVG or HTML owns the geometry. Reuse surface, border, type and semantic-color tokens.
+These additions require no chart runtime and do not change the owning workflow's command authority.
+
+- Label the comparison, currency/unit, source date and any independent scales directly. Distinguish
+  provider observations, estimates, contractual dates, projections and provisional results.
+- Keep exact supplied amounts in the table or selected inspector. Convert to finite numbers only
+  for geometry; missing values are not zero and invalid dates are not assigned substitute dates.
+  Label display aggregations separately from authoritative balances or forecasts.
+- Use signs, a zero baseline, shapes and text as well as color. Disclose data omitted from a plot.
+  A chronological connector or legal relationship must not imply causality or economic ownership.
+- Provide Enter/Space selection, visible focus and an equivalent HTML selector or relation table
+  for overlapping marks. Essential values and warnings remain available without hover.
+- Keep dense plots and relation tables in local scroll regions. Inspect selection after a refresh
+  against the current source; clear it or show it unavailable when its record disappears.
+- Plot exploration never submits an order, changes a financial result, or promotes evidence state.
+  Existing evidence and command controls remain the route for investigation and governed action.
+
+Examples in the browser workstation include the options screening map, execution action trace,
+loan maturity concentration, bond exercise horizon, ownership relationships and tax-parcel map.
 
 ## 2 · Validated form
 
@@ -112,7 +188,7 @@ source of truth for validity — disable it, don't just warn.
 ## 3 · Monitoring wall
 
 **Goal:** an at-a-glance operations wall — headline metrics, feed health, and coverage — for a
-shared monitor. Terminal density (`data-theme-density="terminal"`) fits more per screen.
+shared monitor. The terminal density scope (`data-theme-density="terminal"`) fits the most per screen.
 
 **Assemble:** a `MetricCard` grid (KPIs with `Delta`) → a `FreshnessIndicator` row (provider
 health) → `Sparkline` trends → `CoverageMatrix` (data-availability heat) → `LogTail` (live run
@@ -140,8 +216,9 @@ status (green live / amber partial / red gap); never rely on text alone.
 **Goal:** an accounting view — a ledger, its reconciliation state, and the resulting statement.
 
 **Assemble:** `LedgerTable` (double-entry rows with `AmountCell`) → `ReconciliationPanel`
-(matched / unmatched) → `StatementTable` (rolled-up totals). `AmountCell` handles sign,
-alignment, and the debit/credit convention.
+(matched / unmatched) → `StatementTable` (rolled-up totals). Reach for `DataGrid` with `groupBy` when
+the rows roll up by account or strategy — group headers carry subtotals for every column declaring `total`,
+so group figures tie out.
 
 ```jsx
 <LedgerTable entries={journal} />
@@ -176,5 +253,5 @@ real-capital acknowledgement. Side is always a washed green/red — never a soli
 ---
 
 See the assembled versions under `templates/`: `alerting-workstation` (recipe 1),
-`report-scheduler` (2), `ingestion-operations` (3), `journaling-workstation` (4),
-`trading-desk` (5).
+`report-scheduler` (2), `ingestion-operations` (3), `accounting-workstation` (4 —
+journal posting as its GL compose mode), `trading-desk` (5).

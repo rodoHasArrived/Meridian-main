@@ -43,10 +43,12 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
 
 
 
-    public override int Priority => 15;
-    public override TimeSpan RateLimitDelay => TimeSpan.FromSeconds(1.5); // 50 requests/hour = ~72 seconds between requests
-    public override int MaxRequestsPerWindow => 50;
-    public override TimeSpan RateLimitWindow => TimeSpan.FromHours(1);
+    public override int Priority => RuntimeOptions?.Priority ?? Meridian.Core.Config.BackfillProviderCatalog.TiingoPriority;
+    public override TimeSpan RateLimitDelay => RuntimeOptions?.Requests is { } requests
+        ? TimeSpan.FromTicks((RuntimeOptions.Window ?? RateLimitWindow).Ticks / requests)
+        : TimeSpan.FromSeconds(1.5); // 50 requests/hour = ~72 seconds between requests
+    public override int MaxRequestsPerWindow => RuntimeOptions?.Requests ?? Meridian.Core.Config.BackfillProviderCatalog.TiingoPerHour;
+    public override TimeSpan RateLimitWindow => RuntimeOptions?.Window ?? TimeSpan.FromHours(1);
 
     /// <summary>
     /// Tiingo supports adjusted bars with corporate actions for multiple markets.
@@ -55,8 +57,8 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
         HistoricalDataCapabilities.BarsOnly.WithMarkets("US", "UK", "DE", "CA", "AU");
 
 
-    public TiingoHistoricalDataProvider(string? apiToken = null, HttpClient? httpClient = null, ILogger? log = null)
-        : base(httpClient, log)
+    public TiingoHistoricalDataProvider(string? apiToken = null, HttpClient? httpClient = null, ILogger? log = null, BackfillProviderRuntimeOptions? runtimeOptions = null)
+        : base(httpClient, log, runtimeOptions: runtimeOptions)
     {
         _apiToken = apiToken ?? Environment.GetEnvironmentVariable("TIINGO_API_TOKEN");
 
@@ -89,14 +91,22 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
         {
             // Quick health check with metadata endpoint
             var url = $"{BaseUrl}/AAPL?token={_apiToken}";
-            using var response = await Http.GetAsync(url, ct).ConfigureAwait(false);
+            using var response = await ExecuteGetAsync(url, "AAPL", "availability", ct).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
         }
         catch
         {
             return false;
         }
     }
+
+    /// <summary>Daily bars prefer the adjusted set (fully adjusted); rows without it fall back to raw prices and are refused by consumers that require fully adjusted bars.</summary>
+    public override HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
 
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol,
@@ -120,8 +130,6 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
         if (string.IsNullOrEmpty(_apiToken))
             throw new InvalidOperationException("Tiingo API token is required. Set TIINGO_API_TOKEN environment variable.");
 
-        await WaitForRateLimitSlotAsync(ct).ConfigureAwait(false);
-
         var normalizedSymbol = NormalizeSymbol(symbol);
 
         // Build URL with date range
@@ -134,7 +142,7 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
 
         try
         {
-            using var response = await Http.GetAsync(url, ct).ConfigureAwait(false);
+            using var response = await ExecuteGetAsync(url, symbol, "history", ct).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -145,16 +153,19 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                 if ((int)response.StatusCode == 429)
                 {
                     var retryAfter = HttpResponseHandler.ExtractRetryAfter(response) ?? TimeSpan.FromMinutes(1);
-                    RecordRateLimitHit(retryAfter);
-                    throw new RateLimitException(
+                    throw CreateRateLimitException(
                         $"Tiingo rate limit exceeded (429) for {symbol}",
-                        provider: Name,
-                        symbol: symbol,
-                        retryAfter: retryAfter);
+                        symbol,
+                        retryAfter,
+                        response);
                 }
 
                 throw new InvalidOperationException($"Tiingo returned {(int)response.StatusCode} for symbol {symbol}");
             }
+
+            // A partial body cannot prove which sessions the requested range contains.
+            if (CorporateActionFetchResult.IsPartialResponse(response))
+                throw InvalidResponse(symbol, "incomplete HTTP response");
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             var prices = DeserializeResponse<List<TiingoPriceData>>(json, symbol);
@@ -165,40 +176,52 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                 return Array.Empty<AdjustedHistoricalBar>();
             }
 
-            var bars = new List<AdjustedHistoricalBar>();
-
+            // Admit the whole response before filtering so a conflicting duplicate outside the
+            // requested range still rejects it: the vendor contradicted itself in this payload.
+            var admitted = new Dictionary<DateOnly, TiingoPriceData>();
             foreach (var price in prices)
             {
-                if (price.Date is null)
+                ct.ThrowIfCancellationRequested();
+                if (price is null)
+                    throw InvalidResponse(symbol, "null price record");
+                if (!TiingoSessionDate.TryParse(price.Date, out var parsedDate))
+                    throw InvalidResponse(symbol, "missing or malformed session date");
+                if (price.Volume is null)
+                    throw InvalidResponse(symbol, $"missing volume for session {parsedDate:yyyy-MM-dd}");
+
+                if (admitted.TryGetValue(parsedDate, out var existing))
+                {
+                    if (!existing.HasSameObservation(price))
+                        throw InvalidResponse(symbol, $"conflicting observations for session {parsedDate:yyyy-MM-dd}");
                     continue;
+                }
 
-                var sessionDate = DateOnly.ParseExact(price.Date[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                admitted[parsedDate] = price;
+            }
 
+            var bars = new List<AdjustedHistoricalBar>();
+
+            foreach (var (sessionDate, price) in admitted)
+            {
                 // Skip if outside requested range
                 if (from.HasValue && sessionDate < from.Value)
                     continue;
                 if (to.HasValue && sessionDate > to.Value)
                     continue;
 
+                // Only Tiingo's declared splitFactor is split evidence. The adjClose/close ratio
+                // also moves on dividends, so it is never used to infer a split.
+                var split = ProviderCorporateActionObservation.ClassifySplitFactor(price.SplitFactor);
+                if (split.State == CorporateActionObservationState.Invalid)
+                    throw InvalidResponse(symbol, $"invalid split factor for session {sessionDate:yyyy-MM-dd}");
+
+                var dividend = ProviderCorporateActionObservation.ClassifyCashDividend(price.DivCash);
+                if (dividend.State == CorporateActionObservationState.Invalid)
+                    throw InvalidResponse(symbol, $"invalid dividend cash for session {sessionDate:yyyy-MM-dd}");
+
                 // Validate OHLC using base class helper
                 if (!ValidateOhlc(price.Open, price.High, price.Low, price.Close, symbol, sessionDate))
                     continue;
-
-                // Calculate split factor from adjusted/raw close ratio
-                decimal? splitFactor = null;
-                if (price.AdjClose.HasValue && price.Close > 0)
-                {
-                    var factor = price.AdjClose.Value / price.Close;
-                    if (Math.Abs(factor - 1m) > 0.0001m)
-                    {
-                        splitFactor = factor;
-                    }
-                }
-
-                // Tiingo provides divCash directly
-                decimal? dividendAmount = price.DivCash.HasValue && price.DivCash.Value > 0
-                    ? price.DivCash.Value
-                    : null;
 
                 bars.Add(new AdjustedHistoricalBar(
                     Symbol: symbol.ToUpperInvariant(),
@@ -207,7 +230,7 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                     High: price.High,
                     Low: price.Low,
                     Close: price.Close,
-                    Volume: (long)(price.Volume ?? 0),
+                    Volume: (long)price.Volume!.Value,
                     Source: Name,
                     SequenceNumber: sessionDate.DayNumber,
                     AdjustedOpen: price.AdjOpen,
@@ -215,10 +238,10 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                     AdjustedLow: price.AdjLow,
                     AdjustedClose: price.AdjClose,
                     AdjustedVolume: price.AdjVolume.HasValue ? (long)price.AdjVolume.Value : null,
-                    SplitFactor: price.SplitFactor.HasValue && price.SplitFactor.Value != 1.0m
-                        ? price.SplitFactor.Value
-                        : splitFactor,
-                    DividendAmount: dividendAmount
+                    SplitFactor: split.Value,
+                    DividendAmount: dividend.Value,
+                    PriceBasis: HistoricalPriceBasis.Raw,
+                    AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted
                 ));
             }
 
@@ -233,8 +256,17 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
     }
 
 
+    private DataProviderException InvalidResponse(string symbol, string reason)
+        => new($"Tiingo historical response rejected: {reason}.", provider: Name, symbol: symbol);
+
     private sealed class TiingoPriceData
     {
+        public bool HasSameObservation(TiingoPriceData other)
+            => Open == other.Open && High == other.High && Low == other.Low && Close == other.Close
+               && Volume == other.Volume && AdjOpen == other.AdjOpen && AdjHigh == other.AdjHigh
+               && AdjLow == other.AdjLow && AdjClose == other.AdjClose && AdjVolume == other.AdjVolume
+               && DivCash == other.DivCash && SplitFactor == other.SplitFactor;
+
         [JsonPropertyName("date")]
         public string? Date { get; set; }
 

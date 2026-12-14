@@ -21,13 +21,24 @@ authority. Consolidation removes duplicate execution, never a validation purpose
 | Lifecycle supervisor and installer setup tests | Automatic Windows validation; release preflight remains |
 | Golden Path, schema control, providers and deterministic integrations/recovery | Existing specialist owners; production certification also callable by releases |
 | Workflow syntax, hygiene, manifest, skips and script tests | Meridian CI `verify-workflows` |
+| Design-system package freshness, export integrity, dashboard asset projection and Chromium regressions (previously run by hand) | Design System Package `package-integrity`, path-filtered; not a required check |
+| Design-system whole-release validator and retained Python suite | Design System Package `release-governance`, path-filtered; exits with the gates' real status; not a required check |
 
-The October 15 follow-up keeps the four lanes and both gate identities. Documentation Automation
-now covers PRs, main pushes and merge groups without path filters: any tracked file can affect
-repository-structure output. Its existing rules/example/AI checks and diagram generation remain;
-a docs-only maintained-generation pass converges the full documentation sequence before freshness
-validation. New generated files and deletions are included in the drift check, with
-`artifacts/docs/generated-repair.patch` and `drift.json` retained alongside generation evidence.
+Meridian CI retains the four verification lanes and both gate identities. `verify-docs` owns
+all automatic docs rules, memory validation, maintained generation, dashboard regression and
+freshness checks on PRs to any branch, main pushes and merge groups. Documentation Automation
+is now an explicit manual refresh using the same catalog and checker. The dashboard baseline
+uses the preceding commit; a `health_score` drop of more than 10 points still fails when the
+baseline exists. New generated files and deletions remain part of the drift check, with repair
+patches and generation evidence uploaded by the docs lane.
+
+For PRs, a complete local git diff classifies only root Markdown and recognized narrative,
+diagram and image assets under `docs/` and `archive/docs/` as documentation-only. Source,
+build inputs, workflows, metadata and unknown paths still run .NET, as do empty diffs.
+Main pushes, merge groups, manual and reusable release gates always run the full .NET lane.
+Change detection is a required dependency of the always-reporting quality gate: detection
+failure, a missing decision, failed/cancelled lanes or unexpected skips cannot turn green.
+Only a successful docs-only classification permits the .NET lane's skipped result.
 
 Maintenance PR/push runs delegate workflow hygiene, AI contract drift and navigation validation to
 the canonical lanes. Scheduled/manual Maintenance still repeats those checks; tooling metadata
@@ -38,27 +49,69 @@ coverage.
 CI and Maintenance concurrency separates event types. Scheduled/manual runs are not cancelled by
 ordinary pushes; manual runs have distinct run IDs. This avoids losing scheduled coverage while
 preserving cancellation of superseded PR/push validation. It does not establish additional runner
-capacity or alter release serialization.
+capacity or alter release serialization. Meridian CI and, since 2026-12-07, legacy CI never cancel
+a running `main` push run (see the November 25 runner-saturation entry below). Legacy CI runs only
+`Secret Scan` on a push, about three minutes, and that scan covers only the push's own commits, so
+cancelling it left those commits unscanned until the nightly full-history scan.
 
 Meridian CI retains exactly its four canonical `scripts/ci.sh` lanes and the existing
-`quality-gate` aggregation. Its additional `service-backed-integrations` job calls the same
-`service-backed-integrations.yml` implementation used by Production Certification. The
-always-reported `integration-gate` companion requires success and fails for failed, cancelled
-or skipped integration execution. It runs without path filters on pull requests (including
-forks), merge groups, main pushes and manual/reusable calls.
+`quality-gate` aggregation; the docs and workflow lanes run in one shared job. Its always-reported
+`integration-gate` job runs the `.github/actions/service-backed-integrations` composite action,
+the same implementation Production Certification runs through `service-backed-integrations.yml`,
+and fails for failed, cancelled or skipped integration execution or incomplete evidence, with one
+exception: a pull request that the job classifies as documentation-only, with the same steps as
+`verify-dotnet`, skips the suites, and the gate accepts exactly that result. It uses no path
+filters; main pushes, merge groups and manual/reusable calls always classify as requiring the tests.
 
 The shared implementation uses the certification `postgres:17` service, health checks and
 eight domain connection strings. The database and credentials are disposable within each
 job; no production secrets or privileged PR event are used. Checkout uses the event SHA with
-credentials persistence disabled and `contents: read`. Both project restores and test runs
-are attempted independently, so one failure cannot hide the other's result. TRX validation
+credentials persistence disabled and `contents: read`. Meridian, Direct Lending, Demo and
+acceptance-rehearsal project restores, builds and test runs are attempted independently, so one
+failure cannot hide another result. The acceptance-rehearsal suite (`rehearsal-integrations`,
+`W9-REHEARSAL-012`) writes one evidence bundle per scenario inside its results directory, so the
+integration receipt's file inventory binds the bundles to the commit and run attempt. The
+Meridian suite is built once and run as two concurrent processes (see the November 25 record
+below); the other three suites run one after another in a third concurrent lane against their own
+database (see the December 6 record below). TRX validation
 runs after failures and rejects missing required suite prefixes, failed/skipped/unknown
 outcomes and every file with zero discovered tests. Coverage and schema evidence retain the
 existing certification artifact contract (90 days); CI companion evidence is retained 14 days.
 
+Demo Smoke uses the focused `Meridian.Demo.Tests` project for the same 26 demo cases, avoiding
+compilation of the unrelated monolithic test sources. The solution and canonical runner retain
+the ordinary cases, while the shared PostgreSQL gate retains all eight demo integration cases
+in its required `demo-integrations` TRX and coverage suite. Evidence creation and reuse both
+require that suite. The CLI seed keeps normal restore/build behavior; serve and reset reuse
+the Release output with `--no-build`. Runner class, NuGet caching and check identities stay
+the same. Compare equivalent hosted runs before claiming a timing improvement.
+
 Administrators may add `integration-gate` as a required companion check after human governance
 review and a successful PR/merge-group rollout. This change does not alter repository rulesets
 or replace the existing `quality-gate` requirement.
+
+### Design System Package
+
+`design-system-package.yml` runs when a pull request or `main` push changes
+`Meridian Design System/**`, the dashboard asset synchronization script, or the workflow itself.
+It adds hosted coverage that did not exist; it replaces no lane and leaves the four canonical
+`scripts/ci.sh` lanes, `quality-gate` and `integration-gate` unchanged. It uses `contents: read`,
+no secrets, and a checkout without persisted credentials.
+
+`package-integrity` runs `build:check`, `release:check`, the release integrity tests, the
+dashboard asset projection check and its tests, then the Chromium regressions (`test:patches`,
+`test:agency`, `test:browser`). Chromium comes from the Playwright version in the package
+lockfile, installed with up to three attempts and cached by lockfile hash. It runs no apt
+step, so a package-mirror outage cannot fail the job before a test starts.
+
+`release-governance` runs the whole-release validator and the retained Python suite and exits
+with their real status. It carries no `continue-on-error`, baseline or skip: a green result
+there has to mean the gates passed. Both passed with zero findings when this workflow was
+last revised.
+
+Neither job is a required check. Administrators may add `package-integrity` as a required
+check for design-system paths after human governance review, and `release-governance` once
+it has stayed green on `main`. Rollback is deleting the workflow file.
 
 ## Local verification execution
 
@@ -66,14 +119,27 @@ The local aggregate `scripts/ci.sh` schedules .NET and browser verification with
 concurrent lanes and a resource-aware serial fallback; `--jobs 1` selects serial execution.
 Docs generation and workflow/script tests run after both lanes, preserving their shared-file
 ordering. Each aggregate invocation owns separate artifact roots and records every required lane
-result. Hosted leaf lanes and the four canonical check identities retain their existing behavior.
+result. The four canonical check identities remain stable; hosted .NET execution follows the PR
+change classification above.
 
 `--cold` measures a full gate with independent .NET build outputs while keeping dependency caches.
 Warm-profile recommendations and explicit edit-start timing are documented in
 [build observability](../development/build-observability.md#local-feedback-latency-and-observed-retries).
+`make verify-fast` delegates to the same full .NET/browser aggregate as `scripts/ci.sh`.
+`make test` and `make pre-pr` restore and invoke the default CI test runner roster; use
+`test-unit` for focused C# iteration.
 The canonical .NET roster includes `Meridian.Contracts.UnitTests` and `Meridian.Core.UnitTests`;
 the moved cases retain their namespaces and assertions, and host-dependent tests remain in
 `Meridian.Tests`. These execution changes require human governance review before merge.
+
+## Desktop workflow reuse
+
+SDK/cache setup already lives in `.github/actions/setup-dotnet-nuget`, and the automatic
+Windows build shares test slices through `run-windows-ci-tests.py`. A further reusable
+read-only validation workflow could expose full, dev-loop and routes modes. Keep signing,
+evaluation releases and screenshot PR publication separate: their permissions, protected
+environments and artifact/evidence contracts differ. This incremental change keeps those
+boundaries and does not combine release workflows.
 
 ## Measurement and promotion
 
@@ -147,7 +213,10 @@ Collect a bounded Actions history with `build/scripts/ci/collect-actions.py`, th
 snapshot to `ci-metrics.py`. Collection is read-only: it does not dispatch, rerun, cancel or
 delete workflows, modify checks or protections, or change concurrency. Keep the raw snapshot
 with the report so workflow/run/attempt/job IDs and collection gaps can be audited. A first-page
-or latest-attempt-only export is insufficient for rollout acceptance.
+or latest-attempt-only export is insufficient for rollout acceptance. After collecting jobs,
+the collector pages the same creation window again to verify run IDs and latest attempt numbers
+together. A changed inventory, retry counter or unreadable page marks run data incomplete and
+retains the observations already collected.
 
 The report separates PRs, main pushes and other events. It measures time from the first workflow
 creation for a change until all configured required checks finish, quality-gate latency,
@@ -375,6 +444,444 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Docs/workflow lane: one fewer generation pass, four script-test processes — December 7, 2026
+
+`verify-docs-workflows` took 13–15 minutes in one job: docs generation 6.6 and the repository
+script test suite 7.1 (run 47874446911).
+
+- *Generation converges in two passes, not three.* A fresh checkout's second pass changed only
+  `docs/status/example-validation.md`. `validate-examples.py` counted its own previous report,
+  and ran mid-profile, before nine Markdown outputs of the same `core` profile existed. It now
+  excludes its own report and runs last in `core`. A fresh worktree went from three passes
+  (4m38s) to two (3m28s), with the same files scanned less its own report.
+- *Script tests use four module processes in hosted CI.* The suite is about 805 module-seconds
+  led by `test_production_recovery` (247 s) and `test_recovery_evidence` (174 s), which already
+  start first. Two processes took about seven minutes; four approach the 247 s floor. Meridian
+  CI sets `MERIDIAN_CI_SCRIPT_TEST_WORKERS=4`; local runs keep two. Each module stays in its own
+  spawned interpreter with its own pwsh cache. This is not the .NET-process or Vitest-batch
+  promotion governed below; that is being measured separately by CI Concurrency Benchmark.
+
+Expected job time is about 9 minutes; confirm on post-merge runs.
+
+### Main-push fan-out and CodeQL build removal — December 7, 2026
+
+Runner queueing, not job execution, set PR wall-clock. Measured Meridian CI runs on December 7
+waited up to 175 minutes for a hosted runner and then ran for 10–18 minutes per job. In a
+2.25-hour window (17:21–19:36Z) the repository used 1,813 runner-minutes outside Meridian CI:
+
+- 649 (36%) went to runs started by pushes to `main` and cancelled by the next merge
+  (77 merges in 24 hours; CodeQL alone lost 194 minutes this way).
+- CodeQL used 591 (33%). `Analyze csharp` took a median 31 minutes, of which the traced
+  Release build was 12–19 minutes.
+- Windows Desktop Build used 428 (24%) on `windows-latest`.
+
+Changes, with no check renamed and Meridian CI unchanged:
+
+- CodeQL, Windows Desktop Build, Demo Smoke, Golden Path Validation and Pipeline Budget
+  Benchmark no longer run on every push to `main`. CodeQL analyzes `main` daily (the baseline
+  pull request alerts compare with) and the other four run nightly. Roadmap Source Docs is
+  pull-request and manual only; Meridian CI `verify-docs` still validates every `main` push.
+  Windows Desktop Build's smoke publish moved from `push` to the nightly `schedule`.
+- CodeQL C# uses `build-mode: none`. The SDK and restore remain so package references resolve.
+  Trade-off: source-generator output is no longer extracted; authored sources are.
+
+Meridian CI still validates every push to `main`, and the PR paths of every changed workflow are
+unchanged. Promote or revert using the same measurement on runs after the change.
+
+### Runner saturation relief — November 25, 2026 (ci-health-013)
+
+On November 25 every one of 16 pushes to `main` was cancelled by the next merge before
+`quality-gate` ran, so `main` had no completed Meridian CI run after November 24 12:16Z.
+Hosted jobs waited 60–76 minutes for a runner while 23 open PRs created about 300 workflow
+runs in 85 minutes, and the median wall-clock of a successful run grew from 29–43 to 160
+minutes. Three changes reduce demand without changing any check identity:
+
+- *Main is always verified.* Meridian CI no longer cancels in-progress `push` runs. GitHub still
+  replaces an older *pending* run in the group with the newest, so a burst of merges cannot queue
+  without bound. PR and merge-group runs still cancel superseded work. *Correction (November 26):*
+  this does not give every merge its own run; a merge that lands while a run is in progress is
+  covered only by the next run (see below).
+- *One fewer runner wait per run.* The `changes` job is gone. The reusable integration job
+  classifies the change in-job when Meridian CI passes `skip-when-docs-only: true`, using the same
+  detector as `verify-dotnet`; `integration-gate` requires the two decisions to agree, and
+  `evidence-gate` accepts a missing evidence artifact only for that opted-in docs-only decision.
+  The integration path drops from four serial runner waits to three. A docs-only PR now starts the
+  integration job (and its PostgreSQL service container) before its steps skip.
+- *Drafts skip high-volume workflows.* CodeQL, `Secret Scan`, Windows Desktop Build and Roadmap
+  Source Docs skip draft PRs at job level and run on `ready_for_review`. This deliberately accepts
+  what the step-level CodeQL skip below avoids for ready PRs: on a draft, the skipped matrix job
+  reports an unexpanded name, so the required `Analyze <language>` contexts stay expected until the
+  PR is marked ready. A draft cannot merge, so no merge can pass on a skipped scan. Meridian CI
+  and Generated Repair continue to run on drafts.
+
+Confirm with: a completed `quality-gate` for every merge to `main`, runner waits under five
+minutes, and successful-run wall-clock back in the 30–40 minute range. (Superseded by the
+November 26 target below.)
+
+### Fewer jobs per run, newest-only main verification — November 26, 2026 (ci-health-013)
+
+The first nightly after the November 25 change showed `main` completing runs again, but not
+every merge: runs for be2baba0, cb8be679, d91b5506 and ffff0037 were replaced while pending.
+Run 45742891814 at 983a2058 waited 56 minutes for the previous run in its group, its jobs waited
+23–49 minutes for runners, and `quality-gate` waited 30 minutes; execution itself took about
+23 minutes, so the 2 h 35 min wall-clock was almost all queueing. Two decisions follow:
+
+- *Newest-only verification of `main` is accepted.* The newest commit on `main` gets a completed
+  `quality-gate`; a merge that lands while a run is in progress is covered by the next run.
+- *Fewer jobs per run.* Meridian CI drops from eight jobs (plus a skipped reuse job) to five:
+  - `verify-docs` and `verify-workflows` run as one job, `verify-docs-workflows`. Both lanes are
+    short and Python-only. Each lane is still its own `scripts/ci.sh` run with its own artifact,
+    which release promotion requires; the workflow lane runs even when the docs lane fails; and
+    `quality-gate` reports both lanes and the shared job's result.
+  - `integration-gate` runs the service-backed suites itself, through the new
+    `.github/actions/service-backed-integrations` composite action, and validates its own evidence.
+    The integration path drops from three serial runner waits to one. Production Certification
+    runs the same action through `service-backed-integrations.yml`; its jobs, reuse and
+    `evidence-gate` are unchanged. The integration receipt's producer fingerprint now covers the
+    action, which holds the suite commands.
+  - `integration-gate` no longer waits for `verify-dotnet` to compare change decisions. It runs
+    `verify-dotnet`'s classification steps verbatim, and a contract test keeps them identical.
+
+The checks `verify-docs`, `verify-workflows` and the two `service-backed-integrations / …` checks
+no longer appear on Meridian CI runs. None is a documented required check; `quality-gate` and
+`integration-gate` keep their names.
+
+Confirm with: the newest commit on `main` gets a completed `quality-gate`, and Meridian CI jobs
+start within five minutes of being created.
+
+### Runner demand and hand-off cuts — November 26, 2026 (ci-health-013, -014, -019, -020, -021)
+
+The November 25 relief did not clear the queue. Every queued job waited 20 minutes to 3 hours,
+the two post-fix `main` runs took 7.2 h and 2.6 h for about 23 minutes of work, and 4 of 6 `main`
+merges went unchecked. The working hypothesis (medium confidence) is that PR fan-out saturates
+the account's concurrent-job limit: Generated Repair ran about 100 times in 9 hours and Meridian
+CI ran 341 PR runs on November 25. Each dependent-job hand-off adds a full queue wait.
+
+- *Generated Repair runs on request only (ci-health-013).* A PR update no longer starts it. It runs
+  for a ready PR labelled `generated-repair`, or when a PR's Meridian CI run fails because
+  `verify-docs` found stale generated files. The new `verify-docs` step
+  `Flag stale generated files for Generated Repair` fails only in that case, and Generated Repair's
+  `workflow_run` trigger reads it through the API. Drafts are skipped, extending #3781's draft skip.
+  The job condition is evaluated without a runner. The publisher ignores skipped runs and reapplies
+  the same rules (`generated_repair.relay_skip_reason`) before requesting a trusted dispatch, which
+  previously happened for every PR update. The main-advance refresh also skips drafts.
+- *One fewer integration hand-off (ci-health-013).* `integration-gate` verifies the fresh
+  integration job's completion (`fresh-succeeded`, set by a final implicit-success step, since
+  reusable-workflow outputs cannot expose a job result) and evidence outputs itself
+  (`caller-verifies-evidence: true`), so
+  `service-backed-integrations / require verified integration evidence` skips in Meridian CI.
+  The integration path goes from three serial runner waits to two. No check is renamed.
+  *Superseded by the five-job layout above:* `integration-gate` now runs the suites itself
+  through the composite action, so Meridian CI no longer calls the reusable workflow and the
+  `caller-verifies-evidence` input and `fresh-*` outputs were removed. The stale-files step now
+  lives in `verify-docs-workflows`, directly after the docs lane, and
+  `generated_repair.CI_DOCS_JOB` names that job.
+- *`review_required` is neutral (ci-health-019).* About 35% of Generated Repair runs failed on the
+  sandbox's own `review_required` status, and every failure re-queued work. The sandbox now
+  reports it in the job summary and exits 0. The publisher records a `review-required` outcome and
+  publishes nothing. The cause was confirmed: a branch created before #3778 (9293ac60) keeps
+  reviewed hashes in `source-hash-manifest.json`, which the merger did not read. Such a branch
+  that refreshed a module's hash also hit a modify/delete conflict outside the per-module
+  directory. The merger now reads the legacy file as the same evidence and retires it when the
+  incoming branch has the per-module layout. A combination that matches neither reviewed parent
+  still requires review.
+- *Nightly secret scan covers `main` only (ci-health-014).* Scheduled runs use
+  `scan-commit-secrets.py` on the checked-out `main` tip
+  (originally `--log-opts=--full-history -m <sha>`; three cheaper passes since
+  cicd-optimization-005, below) instead of the action's all-refs scan. The fixture
+  finding from an unmerged branch is addressed in its own PR (#3807).
+- *No single-package Microsoft.Extensions/AspNetCore majors (ci-health-020).* Every NuGet
+  Dependabot entry ignores `version-update:semver-major` for `Microsoft.Extensions.*` and
+  `Microsoft.AspNetCore.*` until the planned .NET 11 move.
+- *Testing-group update (ci-health-021).* #3795 bumps Moq 4.20.72 to 4.21.0. Moq 4.21 annotates
+  `IInvocation.Arguments` as nullable, so one test's `Arguments[2].ToString()!` became CS8602 and
+  the whole default roster failed to build (no test started). That line was made null-safe at the
+  source. The build error hid the real failure: Moq 4.21 also pulls Castle.Core 5.2.1, whose
+  proxies cannot invoke interface default members (castleproject/Core#684). With it,
+  `Meridian.Tests` failed 1,456 of 30,873 tests. 940 threw inside Castle's
+  `InheritanceInvocation`, and nearly all the rest were NSubstitute argument-matcher errors those
+  calls left behind. The mock setups were not wrong, and NSubstitute 6.2.0 does not avoid it.
+  5.2.1 is the newest Castle.Core. *Correction (2026-11-29):* this entry first described a
+  mock-setup fix. The resolution is to remove Moq: every test now uses NSubstitute, which depends
+  on Castle.Core 5.1.1. `tests/scripts/test_central_package_versions.py` keeps Moq out, and
+  `SubstituteProxyCompatibilityTests` fails if a dependency moves Castle.Core onto an affected
+  version. #3795 and #3802 are obsolete.
+
+Confirm with: `main` runs finishing in 30–40 minutes, job creation-to-start gaps under five
+minutes, a `quality-gate` for every `main` merge, a Generated Repair failure rate near 0% with
+`review_required` only in run summaries, a passing nightly `Secret Scan`, and no new
+single-package Microsoft.Extensions 11 PRs.
+
+### Critical-path restructuring — November 25, 2026
+
+Job timings from pull-request run
+[45483483086](https://github.com/rodoHasArrived/Meridian-main/actions/runs/45483483086)
+(31 minutes to `quality-gate`) showed that the gate's length was scheduling, not work:
+`verify-dotnet` (17 minutes) declared `needs: verify-browser` (13 minutes) only to obtain
+the workstation bundle; its 11.75 minutes of tests ran as about 1,420 process-seconds
+through two processes on one runner; and about 11 of the browser lane's 13 minutes were 84
+sequential ten-second Vitest batches. The changes below follow from those observations;
+none removes or narrows a validation.
+
+- **`build-workstation`** builds and validates the bundle with
+  `build/scripts/ensure-workstation-assets.py` and uploads it by immutable artifact ID. The
+  .NET shards consume it and start without waiting for browser tests. The browser lane still
+  builds, validates and retains its own bundle, and `quality-gate` still requires both lanes.
+- **`dotnet-shards`** runs the unchanged roster on two runners, each a complete
+  `scripts/ci.sh --lane verify-dotnet` restricted to a deterministic slice by
+  `MERIDIAN_CI_DOTNET_SHARD`. Shard 1 owns formatting, ratchets and the web-host build.
+- **`browser-shards`** runs the unchanged test files on two runners, each a complete
+  `scripts/ci.sh --lane verify-browser` restricted by `MERIDIAN_CI_BROWSER_SHARD`. Shard 1
+  owns lint, the strict typecheck and the production bundle.
+- **`verify-dotnet` and `verify-browser`** keep their names, their evidence artifact names
+  and their places in `quality-gate`. Each is now the verdict over its shards and fails
+  unless they together ran the complete roster, or every test file, exactly once.
+- **Pipeline Budget Benchmark** cancels the superseded run when a pull request receives a
+  newer push. Main pushes and manual dispatches still run to completion.
+
+This is runner fan-out, not the process-count or batch-size promotion governed below: every
+.NET runner keeps two test processes, Vitest keeps two workers and eight files per batch,
+and `tests/xunit.runner.json` is unchanged.
+
+**Shard counts are deliberately two.** A lane cannot finish before its longest test process
+(about 360 seconds for `core-ui-workstation-endpoints-map`), and two runners with two
+processes each already reach that floor; a third .NET runner would repeat the restore and
+build for no gain. Each additional shard repeats setup (about four minutes of restore and
+build for .NET, under a minute of install for the browser lane).
+
+**Fan-out helps only when runners are available.** While this change was prepared, the
+account had about 120 queued and 16 running workflow runs across roughly twenty open pull
+requests, and this change's own jobs waited in the queue. Under that saturation, run latency
+is set by total runner-seconds demanded, which this change raises slightly, not by any one
+run's critical path. A run that needs .NET now occupies up to five runners at once in these
+lanes instead of two, plus `build-workstation` and two short verdict jobs. If queueing
+dominates again, set a lane's `shard` matrix, its `K/N` suffix, its outputs and
+`--expected-shards` back to one together; the workflow contract tests keep them consistent.
+Rollback is reverting this change. The expected gate time is an estimate from one run until
+post-merge runs are measured.
+
+**Integration lane.** `service-backed-integrations` took 19 minutes in the same run: a
+five-minute build and one 11.5-minute `Meridian.Tests` step. Its TRX showed 1,290
+test-seconds, of which one class, `Meridian.Tests.Storage.AtomicTaxLotJournalStoreTests`
+(196 tests), took 445; xUnit runs a class serially, so that class alone was two thirds of
+the step's wall time. Two changes follow.
+
+- The suite now runs as two complementary processes declared once in
+  `integration_evidence.MERIDIAN_PROCESSES`: that class against a second database,
+  `meridian_tax_lot`, and every other test against `meridian`. The project is built once;
+  `run-meridian-integrations.py` (now `run-service-backed-integrations.py`) gives the second
+  process a copy of the built output, because
+  the coverage collector instruments assemblies in place, plus a private temporary directory
+  and rewritten connection strings. The receipt requires TRX and coverage from both
+  processes, rejects a test that ran in the wrong process, and requires schema evidence for
+  both databases. Expected test time is about 7.5 minutes (estimate; the class remains the
+  floor), for a job of about 15.
+- Documentation-only pull requests skip the job through the existing change classification.
+
+The schema evidence deserves a separate note. In the measured run the retained
+`database-table-inventory.csv` and `migration-ledger-inventory.csv` held only their header
+rows and `database-schema.sql` contained no `CREATE TABLE`: the tests create and remove
+their own schemas, so the dump records an empty database. Splitting the suite across two
+databases therefore changes the file set, not what the evidence proves. Whether
+certification should instead dump a freshly migrated database is an open owner decision
+that this change does not make.
+
+**Pre-migrated ledger template database — December 2026.** Every ledger integration test used
+to create a fresh schema and run the full ledger migration set (about 1.5 s), and the
+amortization and lot-reference fixtures also ran the Security Master and Asset Operations
+sets. `LedgerPostgresTestDatabase` and the tax-lot `AmortFixture` now clone a template instead:
+
+- **What it is.** `PostgresDatabaseTemplate` (in `tests/Meridian.TestSupport/`) builds, once per
+  server, a database named `meridian_tpl_ledger_full_<hash12>`. It holds the `ledger`,
+  `lot_security` and `lot_positions` schemas, migrated by the production runners.
+  `LedgerTestTemplate` defines it. The hash covers the three migration directories' file names and
+  bytes, the runner assemblies' MVIDs and a layout version, so any migration or runner change
+  builds a new template.
+- **Per test.** Each test gets `CREATE DATABASE meridian_t_<guid> TEMPLATE ...`, which is
+  dropped `WITH (FORCE)` on dispose, together with any schemas the test added. The ledger runner
+  still runs against the clone as a no-op verification. A whole-database clone is used instead
+  of a schema copy because migrated function bodies embed their literal schema name.
+- **Concurrency.** Concurrent processes (CI's two integration processes) each build under a
+  private `_b<guid>` name and rename it into place; the loser of the rename drops its copy. The
+  loser can see either `duplicate_database` (42P04) or a unique violation on
+  `pg_database_datname_index` (23505) when both renames land at once; only the rename treats
+  either as "another builder published first", and migration errors stay real failures. No
+  advisory locks are involved.
+- **Fallback.** Tests keep the old per-schema path when the server is container-backed, when
+  `MERIDIAN_TEST_POSTGRES_TEMPLATES=false`, or when the role lacks `CREATEDB`. CI's `postgres`
+  superuser needs no workflow change.
+- **Local cleanup.** Templates persist on a long-lived local server. Remove a stale one with
+  `ALTER DATABASE <name> IS_TEMPLATE false; DROP DATABASE <name>;`. A clone left by a killed
+  test process is a plain `meridian_t_*` database.
+- **Schema evidence is unaffected.** The certification dump lists every database in
+  `integration_evidence.DATABASES` by name.
+
+**Shard counts set to one — November 25, 2026.** After the change merged, none of the 40
+most recent Meridian CI runs (10:38 to 13:11 UTC) had completed: every run was cancelled,
+queued or pending, and the merge commit's own run was superseded before it started. With
+no free runner, a second shard buys no wall-clock time and repeats setup, so both lanes now
+run one shard. `build-workstation`, the verdict jobs, the two-process integration suite and
+the documentation-only skip are unchanged, and `quality-gate` no longer waits for browser
+tests before starting .NET. Restore two shards per lane, as described above, once runs start
+within a minute or two of being created.
+
+Two causes were visible and neither is addressed here. Pushes outpaced the queue: `main`
+received five pushes in about thirty minutes, each cancelling the previous run. And a
+cancelled run does not release its concurrency group until its `if: always()` gate jobs
+have themselves obtained a runner, so each supersession costs a full queue wait before the
+next run for that branch can start. The verdict jobs added on November 25 are two more such
+jobs per run. Skipping gates on cancellation is not a safe fix, because GitHub treats a
+skipped required check as passing.
+
+### Companion integration suites in their own lane — December 6, 2026 (cicd-optimization-002)
+
+**Measured problem.** Over 2026-11-22 to 2026-12-06, 253 attempt-one, full (non-docs-only)
+successful Meridian CI runs in the current job shape (192 pull requests, 61 main pushes) put
+`integration-gate` at a median of 19.2 minutes for pull requests (p90 24.3) against 16.2 for
+`verify-dotnet`; it was the last required check to finish in 48% of pull-request runs and 57% of
+main pushes. In main run 47600833993 (December 6) the job's composite step ran: setup and
+restores 31 s, `Meridian.Tests` build 3 min 58 s, the two concurrent Meridian processes 5 min
+11 s, then Direct Lending 49 s, Demo 1 min 29 s and the acceptance rehearsal 1 min 38 s one
+after another. Those three suites reported 3, 12 and 22 seconds of test time; the rest of their
+3 min 56 s was each project's incremental build and, mostly, coverage instrumentation of the
+Meridian assemblies in its output. They waited behind the Meridian processes only because they
+shared the `meridian` database.
+
+**Change.** `integration_evidence.SUITES` now gives every suite a database. The Meridian
+processes keep `meridian` and `meridian_tax_lot`; Direct Lending, Demo and the rehearsal use
+`meridian_companion`. `run-service-backed-integrations.py` (which replaces
+`run-meridian-integrations.py`) starts one lane per database: lanes run concurrently and a
+lane runs its processes one at a time in declaration order, so no two processes ever share a
+database at once. At most three test processes run, against two today. The action builds every
+suite's project in its own independent step first, so the runner only runs `dotnet test
+--no-build`, and creates both secondary databases. Each suite keeps its project, filter,
+results directory, TRX prefix, coverage settings and, for the rehearsal, its bundle directory.
+The runner attempts every process even after another fails or cannot be prepared, and fails if
+any did. All three suites migrate their own schemas against `TestServer` hosts, so they need
+nothing the Meridian suite leaves behind.
+
+**Evidence that stays the same.** Every TRX prefix, the zero-test, skip and failure rejection,
+per-suite coverage, the receipt's process ownership checks, the producer-file digest and the
+`integration-gate` and Production Certification callers are unchanged. The receipt now also
+requires schema evidence for `meridian_companion`, and the contract test keeps the workflow's
+database lists equal to `integration_evidence.DATABASES`.
+
+**Expected effect (estimate, not measured).** About 2.5 to 3.5 minutes off `integration-gate`
+(the serial 3 min 56 s, less any slowdown from a third concurrent process on the four-vCPU
+runner), and the same off Production Certification's integration job. In December pull
+requests (n=129) `integration-gate` had a median of 20.0 minutes against 16.5 for
+`verify-dotnet` and finished last in 56% of runs, so once it drops below `verify-dotnet` the .NET
+lane becomes the floor: the expected reduction in time to all required checks is about 1.5 to 3
+minutes at the median. Raw runner time falls by the same 2.5 to 3.5 minutes per full run.
+
+**Local same-machine comparison (not hosted evidence).** On one four-vCPU Linux container with a
+local PostgreSQL 16 server (CI uses 17), with warm ledger template databases and identical builds:
+the previous order (the two Meridian processes, then the three suites one after another, each
+`dotnet test` building incrementally) took 758 s; the new runner took 441 s, plus 18 s for the
+three incremental builds now done beforehand. The Meridian `remainder` process slowed from 399 s
+to 441 s under the extra process. The three suites passed on `meridian_companion` (20, 8 and 2
+tests). In both runs one `remainder` test failed and eight were skipped because the container
+has no Docker daemon for Testcontainers; hosted runners do.
+
+**Acceptance and rollback.** Accept after at least 30 attempt-one, full pull-request runs if
+the `integration-gate` median falls by at least 1.5 minutes against the 19.2-minute baseline
+with no new integration failure attributable to concurrency or database isolation. Revert the
+change if a companion suite fails only when run concurrently, if PostgreSQL connection limits
+are reached, or if the Meridian processes slow by more than the companion lane saves.
+
+### Nightly commit secret scan within its timeout — December 6, 2026 (cicd-optimization-005, ci-health-014)
+
+**Measured problem.** Every nightly CI run from 2026-11-23 to 2026-12-06 was red because of
+`Secret Scan` alone (`verify-full` passed on all 14). On the last 10 nights the scan was cancelled
+at its 10-minute job timeout (runs 45927446188 to 47597412292, each job 10.2 to 10.3 minutes) and
+produced no SARIF evidence, so the evidence upload also failed. The same scanner runs for merge
+groups, tags and `release-evidence` calls, and `verify-release-promotion.py` requires the
+`commit-secret-scan` artifact, so a release-evidence run would have timed out the same way.
+
+The scanner passed `--full-history -m <sha>`: every merge was diffed against every parent.
+Meridian's `main` history has 15,993 commits, 5,415 of them merges (2,498 pull-request merges and
+about 700 "merge main into branch" commits), so `-m` re-scans each branch's whole delta against
+the other parent. Measured locally on a four-vCPU container against a full clone of `main` at
+d3e32339, Gitleaks 8.25.1, the repository's `.gitleaks.toml`:
+
+| `--log-opts` | Wall time | Patch bytes | Findings |
+|---|---|---|---|
+| `--full-history -m` (previous) | 37 min 24 s | 16.5 GB | 1,604 |
+| `--full-history --diff-merges=first-parent` | 22 min 46 s | 10.4 GB | 1,392 |
+| `--full-history --diff-merges=remerge` | 10 min 12 s | 3.1 GB | 79 |
+| `--full-history --min-parents=3 -m` (4 octopus merges) | 8 s | 63 MB | 0 |
+| `--full-history --min-parents=2 --diff-merges=first-parent --no-renames` (merges only) | 17 min 40 s | 9.3 GB | 1,400 |
+
+**Change.** `scan-commit-secrets.py` runs three passes and folds their SARIF runs into the one
+`commit-secrets.sarif` file, each run tagged with its pass name, log options and exit code. Every
+pass always runs, so a failing night's evidence lists every pass's findings, and the scan fails
+with the first nonzero Gitleaks exit code:
+
+1. `--full-history --diff-merges=remerge <sha>`: every ordinary commit's own patch, plus, for each
+   two-parent merge, the difference between Git's automatic re-merge of its parents and the
+   recorded merge, which is the conflict resolution and any other hand edit made in the merge.
+2. `--full-history --min-parents=3 -m <sha>`: octopus merges against every parent, because
+   `remerge` shows nothing for them.
+3. `--full-history --min-parents=2 --diff-merges=first-parent --no-renames <sha>`: every merge
+   against its first parent, without rename detection.
+
+Every line a parent carries was introduced by some other reachable commit, which pass 1 scans on
+its own, so passes 1 and 2 cover the content `-m` covered, but not always under the same path.
+Codex review on #3957 showed the gap: one branch renames `allowed/c.json` to `moved/c.json`,
+the other adds a secret to `allowed/c.json`, and the merge is clean. The secret was only ever
+scanned under the allowlisted path, the rename shows no content, and `remerge` shows nothing for
+a clean merge, while `-m` showed the line under `moved/`. The owner chose pass 3 to close it: it
+shows every file a merge changed relative to its first parent in full at its merged path.
+`RenameAcrossAllowlistCoverageTests` reproduces the case with the rename on either side and
+checks that `-m` and pass 3 show the secret at `moved/c.json` and passes 1 and 2 do not. A
+rename in an ordinary (non-merge) commit is still shown without content, by `-m` as before.
+`ScanPassCoverageTests` builds a real
+repository with a secret added and removed on a merged branch, one written only in a conflict
+resolution, and one written only in an octopus merge, and checks that the passes show all three
+and that `remerge` alone would miss the octopus one. Gitleaks exits 1 when Git writes to stderr,
+so a Git without `--diff-merges=remerge` (before 2.36) fails the scan instead of passing it.
+
+The job timeout stays 10 minutes for the gitleaks action's own-commit scans (pull requests, main
+pushes, `workflow_dispatch`) and is 60 minutes for the events that run the full-history scanner,
+using the scanner step's own condition. A contract test keeps the two conditions identical.
+
+**What the complete scan now reports (owner decision needed).** The full-history scan has never
+completed on this history, so these were never reported. Pass 1 reports 79 findings, all inside
+merge commits, and pass 3 reports 1,400 (mostly the same evidence files seen through first-parent
+merge diffs: 1,120 in the BLAKE3 test vectors, 150 in a WAL receipt, the rest in documentation,
+design-system templates and tests). Pass 1:
+
+- 70 `generic-api-key` hits in
+  `docs/testing/evidence/wal-checksum-2026-10-07/components/native/blake3-1.8.2-test-vectors.json`,
+  which merge ea846ee8 (2026-10-07) added during the merge itself; pull-request scans never saw it.
+  The values are BLAKE3 test-vector hashes.
+- 9 hits in `Meridian Design System/_ds_bundle.js` (8 merges on 2026-11-11) and
+  `tests/Meridian.Tests/Ui/ProviderDataProjectionEndpointsTests.cs` (merge b75f303d), files that
+  `.gitleaks.toml` already allowlists. For a conflicted file, Git's `remerge CONFLICT` header line
+  makes Gitleaks' diff parser keep the `b/` prefix in the path, so anchored path allowlists do not
+  match. Content is still scanned; the error can only add findings, not hide them.
+
+**Owner decision (2026-12-06): cleared by exact fingerprint.** At the owner's request, every
+finding was verified as a non-credential and its exact `commit:path:rule:line` fingerprint was
+added to `.gitleaksignore` (1,409 fingerprints; 70 findings appear in both pass 1 and pass 3).
+The 1,120 BLAKE3 fingerprints were each checked against upstream `test_vectors/test_vectors.json`
+at BLAKE3 tag 1.8.2. The rest are SHA-256 file digests in evidence receipts, values
+`.gitleaks.toml` already allowlists but reported under the `b/` path, design-system key names,
+test placeholders, credential-attribute names and a code comment. No path allowlist was widened,
+so new commits that touch these files are still scanned. A local rerun of passes 1 and 3 with the
+updated ignore file at 72ae0a0b reported zero findings (pass 2 reports none either way).
+
+**Expected effect (estimate).** Nightly `Secret Scan` completes in roughly 29 to 31 minutes
+(10 min 12 s + 8 s + 17 min 40 s of scanning measured locally, plus about 1 minute of checkout),
+against 37 minutes for `-m`; hosted speed is not yet measured. Raw runner time per night rises
+from 10.3 cancelled minutes to about 30 completed ones.
+No required pull-request check changes.
+
+**Acceptance and rollback.** Accept after three consecutive nightly runs in which `Secret Scan`
+completes (success or findings) within 60 minutes and uploads `commit-secret-scan-*`. Revert if a
+hosted run times out at 60 minutes, if Gitleaks reports a partial scan, or if a reviewer shows
+content that `-m` reports and the three passes do not.
+
 ### Benchmark promotion criteria
 
 Hosted defaults remain two .NET test processes and eight browser files per batch; local .NET
@@ -389,6 +896,13 @@ Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `
 Decision artifacts include discovered-test digests, counts and test-only wall time. Failed or
 incomplete samples reject promotion. Vitest retains two workers and process recycling.
 
+The .NET candidate depends on roster shape as well as process count. A lane cannot finish
+before its longest shard, and `WorkstationEndpointsTests` ran as one serial process for about
+800 of the 867 test seconds in main run 43964213788, so four processes could not have met the
+15% rule there. The class now runs as three disjoint process shards (see the
+[workflow README](../../.github/workflows/README.md)); the hosted default stays at two until a
+paired benchmark on a commit that contains the split is reviewed.
+
 For local diagnostics, `benchmark-ci.py --local` records the actual checkout, local runner
 identity, worktree state and fresh per-variant evidence. Local measurements cannot authorize
 hosted-default promotion. Keep local failures and missing discovery/timing in the decision
@@ -397,7 +911,7 @@ artifacts; never substitute synthetic Actions IDs or call the local machine `ubu
 The workflow lane requires actionlint 1.7.12 on PATH and Python dependencies from
 `build/scripts/ci/requirements.txt`. Hosted installation verifies the actionlint archive digest.
 External actions use verified full commit SHAs with version comments; Dependabot maintains
-the pins. CodeQL keeps manual C# extraction and its measured cold-restore policy.
+the pins. CodeQL uses no-build C# extraction (December 7) and keeps its measured cold-restore policy.
 SVGs, the dashboard HTML input and generated workstation text assets use LF checkout line
 endings so embedded bytes, bundle hashes and freshness checks match on Windows and Linux.
 
@@ -437,6 +951,20 @@ five-pair concurrency adoption rule. Insufficient, incomplete or unmatched sampl
 unevaluated target, never a savings claim. Failed and cancelled final outcomes remain separately
 visible and cannot enter successful performance cohorts.
 
+## Unimplemented-surface register
+
+`build/scripts/ci/check-unimplemented-surfaces.py` runs in the workflows lane next to the test
+skip register. A route or task that refuses honestly because nothing implements it is an
+unimplemented surface. That covers `ApiProblemDetails.NotImplemented(...)`, a
+`BuildNotImplementedResult(...)` maintenance task, or a 501 whose title or detail says "not
+implemented". The source file of each one must be listed as `evidence.path` on a roadmap row in
+`docs/roadmap/data/roadmap-items.yml`. Otherwise it needs an entry with a reason in
+`build/scripts/ci/unimplemented-surface-baseline.json`.
+
+A 501 returned only because an optional service is not registered is a host configuration
+refusal and is out of scope. Baseline entries that stop matching, or that a roadmap row now
+covers, fail the gate. Removing an entry from the baseline needs a roadmap row first.
+
 ## Review sequence and rollback
 
 The initial consolidation was organized into baseline/ownership, duplicate-work removal,
@@ -460,7 +988,24 @@ then verify PR and merge-group events report all four contexts. Inspect classic 
 as an administrator as well as rulesets; the planning account received HTTP 403 for classic
 protection, so readable rulesets are not a complete inventory of existing requirements.
 
+For `main-protection`, pair the required `quality-gate` check with a merge queue or require
+branches to be up to date before merging. Confirm that new commits invalidate earlier results
+and that a PR with a missing or cancelled check cannot merge.
+
 ### Generated repair and maintenance activation
+
+The maintained producer catalog covers the workstation bundle (a CI artifact, not committed),
+generated UI contracts, source-derived schema-control contract/dependency manifests and database
+documentation, roadmap views, structured production readiness, and program-state summaries. PR authors edit source and
+registry fields; the configured repair bot batches deterministic output into one commit. The
+schema-control physical catalog and migration/policy snapshots still use their existing review
+and promotion workflow. Reviewed source-module hashes remain attestations, not a mechanical
+freshness timestamp. See [repair ownership and exceptions](generated-merge-recovery.md#hosted-pr-repair).
+
+Catalog and output-policy changes need human governance review before adoption. This change does
+not modify required checks, repository rules, bot credentials, or environment restrictions. A PR
+that changes a generator or its policy uses the contributor path until those changes are reviewed
+and available on the default branch. Same-commit drift checks still reject stale output.
 
 The local [repair command](generated-merge-recovery.md) works without a GitHub App and never writes
 to a remote. Hosted automatic writes require the reviewed workflows to be on the default branch
@@ -480,9 +1025,11 @@ administrator policy; the default-branch deployment restriction is required.
 Do not use a default `GITHUB_TOKEN` push as a fallback: its commits do not trigger the fresh checks
 required on repaired revisions. No App permission allows a workflow to bypass branch protections.
 
-`generated-repair.yml` accepts read-only requests on PR open, synchronize and reopen, including
-conflicted PRs. With the repository App variable configured, an eligible same-repository target
-event requests generation dispatched on the default branch. Forks and unconfigured requests
+`generated-repair.yml` accepts read-only requests from ready (non-draft) PRs labelled
+`generated-repair` on open, synchronize, reopen, ready-for-review and labelling, including
+conflicted PRs, and from completed Meridian CI PR runs whose `verify-docs` flagged stale generated
+files. With the repository App variable configured, an eligible same-repository request event
+requests generation dispatched on the default branch. Forks and unconfigured requests
 still produce artifact-only candidates. The publisher never publishes a target-event candidate.
 Only a default-branch dispatch whose server-owned execution SHA/repository/ref match the version 2
 run metadata and trusted workflow bytes can authorize publication. PR head/base inputs remain
@@ -502,11 +1049,15 @@ requeues. Repair commit markers suppress self-triggered loops only for an alread
 later base advances can repair the branch again. Publisher concurrency is scoped to each source
 run so an unrelated PR cannot evict pending repair work from a global group.
 
-On main pushes, daily at 05:23 UTC and on manual dispatch, the publisher also scans open
-same-repository PRs for a stale base. It dispatches at most ten new head/base pairs per run,
-deduplicates already requested pairs and reports the remaining backlog. Daily/manual scans continue
-remaining work. API pagination is bounded to 1,000 items and fails explicitly if that limit is
-reached. This is separate from each repair's two stale-ref retries.
+On PR merges into `main`, main pushes, daily at 05:23 UTC and on manual dispatch, the publisher
+scans all open same-repository PRs for a stale base, including drafts and conflicted PRs. Unmerged
+closures are excluded. Each scan reads the latest base, follows API pagination and dispatches every
+eligible head/base pair, pacing writes one second apart instead of leaving a daily backlog.
+Overlapping refresh jobs are serialized; pending scans can coalesce because each scans the latest
+base and all open PRs. Candidate publication retains independent per-source-run concurrency.
+Only active or successful trusted default-branch generation requests suppress duplicates; failed
+or cancelled requests remain eligible for a later scan. API failures are explicit. This discovery
+is separate from each repair's two stale-ref retries.
 
 Without App configuration, PR repair provides artifacts only. Forks, source/handwritten conflicts,
 uncertain reviewed module hashes, and changes to generators/dependencies/automation policy retain
@@ -555,6 +1106,12 @@ packaging jobs through the read-only Actions API. Historical runner assignment i
 recent capability, not a reservation or proof of current spare capacity. Missing, stale or
 inaccessible evidence is `unknown`, not a success.
 
+The same read-only job also reports release blockers that fail outside a tag run: the newest
+scheduled or manual `main` result of Production Certification (with its failed job names), of the
+nightly `verify-full` job in `ci.yml`, and of a signed coordinator rehearsal. A failure is
+`blocked`; certification older than 14 days or nightly verification older than 3 days is
+`unknown`. No completed rehearsal is a `warning`, because rehearsals are opt-in.
+
 Set `MDC_SIGNING_CERT_WARNING_DAYS` to a value from 1 to 365 to change the default 30-day renewal
 warning. Invalid, expired or missing signing evidence blocks readiness; an approaching-expiry
 warning remains visible without failing otherwise valid prerequisites. No private key or password
@@ -568,8 +1125,11 @@ diagnostic evidence, not a replacement for the existing promotion and package-di
 
 The release coordinator must bind CI, security, deterministic production certification and
 web-workstation/win-x64 installed-startup proof to the tag's exact commit. Publication depends
-on those checks plus packaging and native x64/ARM64 lifecycle evidence. Packages are promoted
-without rebuilding; family/runtime-qualified evidence names prevent release asset collisions.
+on those checks plus packaging and native x64/ARM64 lifecycle evidence. Signed MSIX and consumer
+packaging start once eligibility, secret scan, CodeQL, publish smoke and the Windows preflight
+pass; they do not wait for the coordinated Meridian CI run or production certification (including
+its owner recovery approval). Those packages stay run artifacts until `release`, which still needs
+every gate. Packages are promoted without rebuilding; family/runtime-qualified evidence names prevent release asset collisions.
 Evaluation prereleases remain separate and do not establish production certification.
 
 The coordinator is `desktop-installer-packaging.yml`. Same-repository reusable workflow
@@ -640,5 +1200,46 @@ static workflow tests cannot establish certificate availability or native instal
 The pinned Gitleaks action does not support merge-group events and may skip tag pushes with
 empty commit arrays. Those events use the same Gitleaks 8.25.1 scanner and repository config
 through `scan-commit-secrets.py`, with a verified download checksum. It verifies the checkout
-SHA and scans complete reachable history, including merge-resolution changes. Fresh SARIF
+SHA and scans complete reachable history, including merge resolutions, merges against their
+first parent and octopus
+merges (three gitleaks passes folded into one SARIF file; cicd-optimization-005). Fresh SARIF
 evidence is mandatory; unsupported events and empty webhook arrays cannot produce a false pass.
+
+## Runner-queue findings and docs-only CodeQL skip (2026-11-25)
+
+**Evidence.** The 60 most recent completed Meridian CI runs at the time of review were 52
+cancelled, 6 successful and 2 failed. The "has job failures" percentage in the Actions usage
+export counts cancellations, so its 55% figure for Meridian CI is mostly superseded pushes, not
+red builds. A representative successful PR run (45612764201) took about 95 minutes wall time for
+about 50 minutes of job execution: each job waited 8–32 minutes for a hosted runner, and the
+one-second `quality-gate` waited 17 minutes. Latency is dominated by runner queueing caused by
+per-push fan-out across workflows, not by test duration.
+
+**Changes.**
+
+- *CodeQL per-language skip.* Pull requests are classified per language by
+  `detect-codeql-languages.py`, which builds on the Meridian CI docs-only rule. Documentation
+  never requires analysis; dashboard-only changes skip C#; .NET source and project files skip
+  JavaScript/TypeScript. Unknown paths, workflows, scripts, Razor/cshtml and empty diffs analyze
+  both. The required `Analyze <language>` checks still run and report success; merge groups,
+  schedules, manual runs and the reusable release gate always analyze (since #4051 there is no
+  push trigger; `main` is analyzed by the daily schedule), so release
+  SARIF evidence is unchanged. The skip is step-level on purpose: a skipped matrix job reports an
+  unexpanded check name and would leave the required contexts pending.
+- *Meridian CI lane jobs.* `build-workstation`, `dotnet-shard (1/1)` and `browser-shard (1/1)`
+  were folded into `verify-dotnet` and `verify-browser`. Each lane job runs the lane and the same
+  roster verdict (`--expected-shards 1`) over its own summary and publishes the same evidence
+  names. `verify-dotnet` classifies the PR in-job instead of waiting for `changes`; on docs-only
+  PRs it reports success with its .NET steps skipped, and `quality-gate` fails unless its decision
+  matches `changes`. The .NET path to `quality-gate` went from five queued jobs to two; check
+  identities `verify-dotnet`, `verify-browser` and `quality-gate` are unchanged.
+- *Golden Path WPF.* `WPF W4 Acceptance` (Windows) now runs only on manual dispatch, and WPF-only
+  paths no longer trigger Golden Path. Windows Desktop Build's `full` slice already runs every
+  `Category=W4Acceptance` test. Its path filter was missing 13 projects in WPF's reference graph
+  (including `Meridian.Ledger`, `Meridian.Risk`, `Meridian.Domain` and `Meridian.ProviderSdk`);
+  they were added, and a test now walks the `ProjectReference` graph so the filter cannot drift.
+- Roadmap Source Docs' phase-scope checkout uses a blobless full-history clone; the gate only
+  compares changed path names.
+
+**Still open (owner decision).** Larger or self-hosted runners raise the concurrency ceiling
+directly. Re-introduce .NET sharding only when runner capacity, not queueing, is the limit.

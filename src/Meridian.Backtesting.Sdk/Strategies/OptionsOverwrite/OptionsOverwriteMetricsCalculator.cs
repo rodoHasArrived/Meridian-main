@@ -24,7 +24,14 @@ public static class OptionsOverwriteMetricsCalculator
     public static OptionsOverwriteMetrics Calculate(
         IReadOnlyList<OptionsOverwriteTradeRecord> trades,
         IReadOnlyList<(DateOnly Date, decimal StrategyEquity, decimal UnderlyingEquity)> equityCurve,
-        double riskFreeRate)
+        double riskFreeRate) => Calculate(trades, equityCurve, riskFreeRate, null, null);
+
+    internal static OptionsOverwriteMetrics Calculate(
+        IReadOnlyList<OptionsOverwriteTradeRecord> trades,
+        IReadOnlyList<(DateOnly Date, decimal StrategyEquity, decimal UnderlyingEquity)> equityCurve,
+        double riskFreeRate,
+        decimal? initialEquity,
+        DateOnly? startedOn)
     {
         var curve = equityCurve;
 
@@ -32,20 +39,21 @@ public static class OptionsOverwriteMetricsCalculator
         int total = trades.Count;
         int wins = trades.Count(t => t.IsWin);
         int assigned = trades.Count(t => t.WasAssigned);
-        decimal totalPremium = trades.Sum(t => t.TotalNetPnl > 0 ? t.EntryCredit * t.Contracts * t.Multiplier : 0m)
-                             + trades.Sum(t => t.TotalNetPnl <= 0 ? t.EntryCredit * t.Contracts * t.Multiplier : 0m);
-        totalPremium = trades.Sum(t => t.EntryCredit * t.Contracts * t.Multiplier);
+        decimal totalPremium = trades.Sum(t => t.EntryCredit * t.Contracts * t.Multiplier);
         decimal totalOptionPnl = trades.Sum(t => t.TotalNetPnl);
         double avgHolding = total > 0 ? trades.Average(t => (double)t.HoldingDays) : 0.0;
         double winRate = total > 0 ? (double)wins / total : 0.0;
         double assignmentRate = total > 0 ? (double)assigned / total : 0.0;
+
+        decimal startEquity = initialEquity ?? (curve.Count > 0 ? curve[0].StrategyEquity : 0m);
+        var (maxDrawdown, maxDd, recoveryDays) = Drawdown(curve, startEquity);
 
         // ---- Return metrics (require equity curve) ---------------------
         if (curve.Count < 2)
         {
             return new OptionsOverwriteMetrics(
                 Cagr: 0, AnnualizedVolatility: 0, SharpeRatio: 0, SortinoRatio: 0,
-                CalmarRatio: 0, MaxDrawdownPct: 0,
+                CalmarRatio: 0, MaxDrawdownPct: maxDd,
                 WinRate: winRate, AssignmentRate: assignmentRate,
                 AverageHoldingDays: avgHolding,
                 TotalOptionTrades: total, AssignedTrades: assigned,
@@ -54,33 +62,46 @@ public static class OptionsOverwriteMetricsCalculator
                 MonthlyVar1Pct: 0, MonthlyVar5Pct: 0, MonthlyCVar5Pct: 0,
                 ReturnSkewness: 0, ReturnKurtosis: 0,
                 AnnualizedTurnover: 0,
-                EquityCurve: curve);
+                EquityCurve: curve)
+            {
+                MaxDrawdown = maxDrawdown,
+                MaxDrawdownRecoveryDays = recoveryDays,
+                HasAnnualizedRisk = false
+            };
         }
 
-        decimal startEquity = curve[0].StrategyEquity;
         decimal endEquity = curve[^1].StrategyEquity;
 
         // CAGR
-        double calendarDays = (curve[^1].Date.DayNumber - curve[0].Date.DayNumber);
+        double calendarDays = curve[^1].Date.DayNumber - (startedOn ?? curve[0].Date).DayNumber;
         double years = Math.Max(calendarDays / 365.0, 1.0 / 365.0);
         double cagr = startEquity > 0
-            ? Math.Pow((double)(endEquity / startEquity), 1.0 / years) - 1.0
+            ? Math.Pow((double)endEquity / (double)startEquity, 1.0 / years) - 1.0
             : 0.0;
+        var hasAnnualizedRisk = startEquity > 0 && endEquity >= 0 &&
+            double.IsFinite(cagr) && cagr < (double)decimal.MaxValue;
+        if (!hasAnnualizedRisk)
+            cagr = 0.0;
 
         // Daily returns
-        double[] strategyReturns = DailyReturns(curve.Select(p => p.StrategyEquity).ToArray());
-        double[] underlyingReturns = DailyReturns(curve.Select(p => p.UnderlyingEquity).ToArray());
+        var strategyEquity = curve.Select(static p => p.StrategyEquity);
+        var underlyingEquity = curve.Select(static p => p.UnderlyingEquity);
+        if (initialEquity.HasValue)
+        {
+            strategyEquity = strategyEquity.Prepend(startEquity);
+            underlyingEquity = underlyingEquity.Prepend(startEquity);
+        }
+        double[] strategyReturns = DailyReturns(strategyEquity.ToArray());
+        double[] underlyingReturns = DailyReturns(underlyingEquity.ToArray());
 
         double annVol = AnnualizedVol(strategyReturns);
-        double sharpe = annVol > 0
+        double sharpe = hasAnnualizedRisk && annVol > 0
             ? (cagr - riskFreeRate) / annVol
             : 0.0;
 
         double sortino = SortinoRatio(strategyReturns, riskFreeRate);
 
-        double maxDd = MaxDrawdownPct(curve.Select(p => p.StrategyEquity).ToArray());
-
-        double calmar = maxDd > 0 ? cagr / maxDd : 0.0;
+        double calmar = hasAnnualizedRisk && maxDd > 0 ? cagr / maxDd : 0.0;
 
         // Up / down capture
         var (upCapture, downCapture) = UpDownCapture(strategyReturns, underlyingReturns);
@@ -122,7 +143,12 @@ public static class OptionsOverwriteMetricsCalculator
             ReturnSkewness: skew,
             ReturnKurtosis: kurt,
             AnnualizedTurnover: annualTurnover,
-            EquityCurve: curve);
+            EquityCurve: curve)
+        {
+            MaxDrawdown = maxDrawdown,
+            MaxDrawdownRecoveryDays = recoveryDays,
+            HasAnnualizedRisk = hasAnnualizedRisk
+        };
     }
 
     // ------------------------------------------------------------------ //
@@ -172,23 +198,36 @@ public static class OptionsOverwriteMetricsCalculator
         return downsideVol > 0 ? (meanExcess * TradingDaysPerYear) / downsideVol : 0.0;
     }
 
-    private static double MaxDrawdownPct(decimal[] equityArray)
+    private static (decimal Amount, double Fraction, int RecoveryDays) Drawdown(
+        IReadOnlyList<(DateOnly Date, decimal StrategyEquity, decimal UnderlyingEquity)> curve,
+        decimal initialEquity)
     {
-        if (equityArray.Length == 0)
-            return 0.0;
-
-        decimal peak = equityArray[0];
-        double maxDd = 0.0;
-
-        foreach (decimal e in equityArray)
+        var peak = initialEquity;
+        var maxAmount = 0m;
+        var maxFraction = 0m;
+        var peakAtTrough = peak;
+        DateOnly? trough = null;
+        var recoveryDays = 0;
+        foreach (var (date, equity, _) in curve)
         {
-            if (e > peak)
-                peak = e;
-            double dd = peak > 0 ? (double)((peak - e) / peak) : 0.0;
-            if (dd > maxDd)
-                maxDd = dd;
+            peak = Math.Max(peak, equity);
+            var amount = peak - equity;
+            maxAmount = Math.Max(maxAmount, amount);
+            var fraction = peak > 0m ? amount / peak : 0m;
+            if (fraction > maxFraction)
+            {
+                maxFraction = fraction;
+                trough = date;
+                peakAtTrough = peak;
+                recoveryDays = 0;
+            }
+            else if (trough is { } troughDate && recoveryDays == 0 && equity >= peakAtTrough)
+            {
+                recoveryDays = date.DayNumber - troughDate.DayNumber;
+            }
         }
-        return maxDd;
+
+        return (maxAmount, (double)maxFraction, recoveryDays);
     }
 
     private static (double up, double down) UpDownCapture(double[] stratReturns, double[] benchReturns)

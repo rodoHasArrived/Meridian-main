@@ -41,6 +41,14 @@ public sealed record ExecutionPosition(
     /// <summary>Contract multiplier; 1 for outright instruments, 100 for equity options.</summary>
     public decimal ContractMultiplier { get; init; } = 1m;
 
+    /// <inheritdoc cref="IPosition.MarkQuotation"/>
+    /// <remarks>
+    /// Not serialized, like <see cref="ExactQuantity"/>: the wire contract is unchanged, and the
+    /// in-process valuation readers (risk exposure and the workstation position rows) consume it.
+    /// </remarks>
+    [JsonIgnore]
+    public PositionPriceQuotation MarkQuotation { get; init; } = PositionPriceQuotation.PerUnit;
+
     private readonly decimal? _exactQuantity;
 
     /// <summary>
@@ -59,6 +67,12 @@ public sealed record ExecutionPosition(
         get => _exactQuantity ?? Quantity;
         init => _exactQuantity = value;
     }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? MarkObservedAtUtc { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MarkSource { get; init; }
 
     /// <summary>True when this is a short (negative) position.</summary>
     public bool IsShort => Quantity < 0;

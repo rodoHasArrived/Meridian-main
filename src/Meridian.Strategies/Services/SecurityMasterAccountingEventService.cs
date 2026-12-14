@@ -29,7 +29,11 @@ public sealed record SecurityMasterAccountingEventRequest(
     IReadOnlyList<SecurityMasterAccountingPosition> Positions,
     IReadOnlyList<SecurityFactorObservation>? FactorSchedule = null,
     IReadOnlyList<SecurityActualCashActivity>? ActualActivity = null,
-    decimal AmountTolerance = 0.01m);
+    decimal AmountTolerance = 0.01m)
+{
+    /// <summary>Retained input coverage failures, even when no safe position can be calculated.</summary>
+    public IReadOnlyList<SecurityMasterAccountingIssueDto> SourceCoverageIssues { get; init; } = [];
+}
 
 public sealed record SecurityMasterAccountingSecurity(
     Guid SecurityId,
@@ -37,7 +41,25 @@ public sealed record SecurityMasterAccountingSecurity(
     string AssetClass,
     string Currency,
     SecurityFixedIncomeTerms? FixedIncomeTerms = null,
-    SecurityAccountingRule? AccountingRule = null);
+    SecurityAccountingRule? AccountingRule = null)
+{
+    /// <summary>
+    /// ADR-034: the valid-time period of the terms this record was read from, when the source adapter
+    /// read period-correct terms. Null when the terms are the latest recorded ones.
+    /// </summary>
+    public SecurityAccountingTermsValidity? TermsValidity { get; init; }
+}
+
+/// <summary>
+/// Which valid-time terms an accrual used (ADR-034). The accrual reads the terms valid on the last day of
+/// the period (<c>PeriodEnd</c> is exclusive); <see cref="ChangedWithinPeriodAt"/> is set when different economics applied earlier in the
+/// same period, which the single-terms accrual does not split.
+/// </summary>
+public sealed record SecurityAccountingTermsValidity(
+    long StreamVersion,
+    DateTimeOffset ValidFrom,
+    DateTimeOffset? ValidTo,
+    DateTimeOffset? ChangedWithinPeriodAt);
 
 public sealed record SecurityFixedIncomeTerms(
     decimal? CouponRate,
@@ -53,7 +75,20 @@ public sealed record SecurityFixedIncomeTerms(
     decimal? CurrentFactor = null,
     decimal? OriginalFace = null,
     decimal? CurrentFace = null,
-    bool RequiresFactorSchedule = false);
+    bool RequiresFactorSchedule = false)
+{
+    /// <summary>
+    /// The unit the record itself declares for <see cref="CouponRate"/> (its
+    /// <c>scheduleConventions.couponRateUnit</c>), or <see langword="null"/> when it declares none.
+    /// </summary>
+    public RateUnit? CouponRateUnit { get; init; }
+
+    /// <summary>
+    /// The catalog asset class whose rate-field defaults (<see cref="SecurityRateFieldUnits"/>) apply to
+    /// <see cref="CouponRate"/>; <see langword="null"/> reads the security's accounting asset class.
+    /// </summary>
+    public string? TermsAssetClass { get; init; }
+}
 
 public sealed record SecurityAccountingRule(
     string AccountingClassification,
@@ -72,6 +107,10 @@ public sealed record SecurityMasterAccountingPosition(
     Guid? PositionId = null,
     long PositionVersion = 1)
 {
+    /// <summary>Source-native conventions when the adapter supplied quantity rather than explicit par.</summary>
+    public SecurityLotUnitKind? SourceQuantityUnit { get; init; }
+    public decimal? SourceQuantityMultiplier { get; init; }
+    public string? SourceQuantityCurrency { get; init; }
     /// <summary>
     /// The durable book position's ORIGINAL face, when it differs from the current outstanding
     /// balance. Factor paydowns are computed against original face (factors are relative to it),
@@ -138,22 +177,31 @@ public sealed record SecurityMasterAccountingEventResult(
     IReadOnlyList<SecurityMasterAccountingIssueDto> Issues);
 
 /// <summary>Indicates that no Security Master accounting-event request is available from the configured source.</summary>
-public sealed class NullSecurityMasterAccountingEventSourceAdapter : ISecurityMasterAccountingEventSourceAdapter
+/// <summary>
+/// Supplies the cash a provider, custodian or statement actually reported for held securities, so
+/// expected coupon and paydown events are judged against evidence instead of always reading as
+/// missing.
+/// </summary>
+public interface ISecurityActualCashActivitySource
 {
-    public Task<SecurityMasterAccountingEventRequest?> BuildRequestAsync(
-        StrategyRunDetail detail,
-        ReconciliationRunRequest request,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(detail);
-        ArgumentNullException.ThrowIfNull(request);
-        return Task.FromResult<SecurityMasterAccountingEventRequest?>(null);
-    }
+    /// <summary>
+    /// Returns income and principal cash reported for <paramref name="positions"/> with a pay date
+    /// inside <paramref name="periodStart"/>..<paramref name="periodEnd"/> (inclusive). Rows the
+    /// source cannot attribute to a held security and account are omitted, never guessed.
+    /// </summary>
+    Task<IReadOnlyList<SecurityActualCashActivity>> GetActualActivityAsync(
+        IReadOnlyList<SecurityMasterAccountingPosition> positions,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        CancellationToken ct = default);
 }
 
 /// <summary>Generates Security Master accounting projections and related validation issues for a reporting period.</summary>
 public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccountingEventService
 {
+    /// <summary>Issue code when a security's economics changed in valid time inside the accrual period.</summary>
+    public const string SecurityTermsChangedInPeriodCode = "SM_TERMS_CHANGED_IN_PERIOD";
+
     private readonly IFactorPaydownProjectionService _factorPaydownProjector;
 
     public SecurityMasterAccountingEventService(IFactorPaydownProjectionService? factorPaydownProjector = null)
@@ -178,7 +226,7 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         var events = new List<ExpectedAccountingEventDto>();
         var accruals = new List<AccrualCalculationResultDto>();
         var previews = new List<ExpectedJournalPreviewDto>();
-        var issues = new List<SecurityMasterAccountingIssueDto>();
+        var issues = new List<SecurityMasterAccountingIssueDto>(request.SourceCoverageIssues);
 
         foreach (var position in request.Positions)
         {
@@ -224,6 +272,17 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                 continue;
             }
 
+            if (position.SourceQuantityUnit is not null &&
+                (position.SourceQuantityUnit != SecurityLotUnitKind.FaceValue || position.SourceQuantityMultiplier != 1m
+                    || !string.Equals(position.SourceQuantityCurrency, security.Currency, StringComparison.OrdinalIgnoreCase)))
+            {
+                issues.Add(CreateIssue("SM_RECON_POSITION_QUANTITY_UNAVAILABLE", "reconciliation-position-coverage",
+                    position.Symbol, position.AccountId,
+                    "Fixed-income expectations require retained face-value units, multiplier one and matching currency; no source-unit or FX conversion was requested.",
+                    ReconciliationBreakSeverity.High));
+                continue;
+            }
+
             if (security.AccountingRule is null)
             {
                 issues.Add(CreateIssue(
@@ -243,6 +302,19 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             // retained factor evidence fully supports. The coverage issues still surface.
             var coverageIssues = ValidateFixedIncomeCoverage(security, position.AccountId);
             issues.AddRange(coverageIssues);
+            if (security.TermsValidity?.ChangedWithinPeriodAt is { } changedAt)
+            {
+                // ADR-034: the accrual reads the terms valid at period end. Different economics applied
+                // before the change, and this slice does not split one period across two sets of terms,
+                // so the reviewer is told rather than the earlier days being silently re-rated.
+                issues.Add(CreateIssue(
+                    SecurityTermsChangedInPeriodCode,
+                    "security-master",
+                    security.Symbol,
+                    position.AccountId,
+                    $"Security '{security.Symbol}' terms changed in valid time on {changedAt:yyyy-MM-dd}, inside the period {request.PeriodStart:yyyy-MM-dd}–{request.PeriodEnd:yyyy-MM-dd}; the accrual uses the terms valid at period end (version {security.TermsValidity.StreamVersion}) for the whole period.",
+                    ReconciliationBreakSeverity.Medium));
+            }
             if (!coverageIssues.Any(static issue => issue.Severity >= ReconciliationBreakSeverity.High))
             {
                 GenerateFixedCouponEvents(request, security, position, events, accruals, previews);
@@ -381,14 +453,51 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             issues.Add(CreateIssue("SM_COUPON_TERMS_MISSING", "security-master", security.Symbol, accountId, $"Security '{security.Symbol}' is missing coupon type.", ReconciliationBreakSeverity.High));
         }
 
-        if (terms.CouponType?.Equals("Floating", StringComparison.OrdinalIgnoreCase) == true)
+        // Review A3: the coupon structure dispatches through the declared disposition table. A
+        // structure the table blocks (Floating without resets, Step, InflationLinked, or one it does
+        // not list) raises its typed issue; none passes coverage and then generates a silent zero.
+        if (!string.IsNullOrWhiteSpace(terms.CouponType)
+            && SecurityEconomicDispositions.ForCouponStructure(SecurityEconomicDispositions.AccountingAccrual, terms.CouponType)
+                is { Kind: SecurityEconomicDispositionKind.Blocked } blocked)
         {
-            issues.Add(CreateIssue("SM_RATE_RESET_TERMS_MISSING", "security-master", security.Symbol, accountId, $"Security '{security.Symbol}' is floating-rate and requires reset terms before expected accruals can be generated.", ReconciliationBreakSeverity.High));
+            issues.Add(CreateIssue(
+                blocked.Code!,
+                "security-master",
+                security.Symbol,
+                accountId,
+                $"Security '{security.Symbol}' {blocked.Reason} No coupon accrual or receipt was generated.",
+                ReconciliationBreakSeverity.High));
         }
 
         if (terms.CouponRate is null && terms.CouponType?.Equals("ZeroCoupon", StringComparison.OrdinalIgnoreCase) != true)
         {
             issues.Add(CreateIssue("SM_COUPON_TERMS_MISSING", "security-master", security.Symbol, accountId, $"Security '{security.Symbol}' is missing coupon rate.", ReconciliationBreakSeverity.High));
+        }
+
+        // A fixed coupon posts only under a declared unit (review D10, slice 4): an undeclared legacy
+        // rate is refused with its reason instead of posting an amount guessed from its magnitude.
+        if (terms.CouponRate is { } couponRate
+            && terms.CouponType?.Equals("Fixed", StringComparison.OrdinalIgnoreCase) == true
+            && ResolveCouponRate(security, couponRate) is var (resolution, field)
+            && !resolution.TryGetFraction(out _))
+        {
+            issues.Add(CreateIssue(
+                resolution is RateUnitResolution.OutOfRange ? "SM_COUPON_RATE_OUT_OF_RANGE" : "SM_COUPON_RATE_UNIT_UNDECLARED",
+                "security-master",
+                security.Symbol,
+                accountId,
+                $"Security '{security.Symbol}': {RateUnitNormalizer.DescribeRefusal(resolution, terms.TermsAssetClass ?? security.AssetClass, field)} No coupon accrual or receipt was generated.",
+                ReconciliationBreakSeverity.High));
+        }
+
+        if (terms.CouponRate is { } signedCoupon
+            && terms.CouponType?.Equals("Fixed", StringComparison.OrdinalIgnoreCase) == true
+            && ResolveCouponRate(security, signedCoupon).Resolution.TryGetFraction(out var fraction)
+            && fraction < 0m)
+        {
+            issues.Add(CreateIssue(SecurityInterestSupport.NegativeInterestUnsupported, "security-master",
+                security.Symbol, accountId, SecurityInterestSupport.NegativeInterestReason,
+                ReconciliationBreakSeverity.High));
         }
 
         if (string.IsNullOrWhiteSpace(terms.DayCountConvention))
@@ -408,6 +517,9 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
 
         return issues;
     }
+
+    /// <summary>Issue code for a declared coupon structure that expected-accrual generation cannot handle.</summary>
+    public const string CouponStructureUnsupported = SecurityEconomicDispositions.CouponStructureUnsupported;
 
     private static void GenerateFixedCouponEvents(
         SecurityMasterAccountingEventRequest request,
@@ -433,7 +545,13 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         var convention = DayCountConventions.Parse(terms.DayCountConvention);
         var accrualDays = DayCountConventions.Days(convention, start, end);
         var fraction = DayCountConventions.Fraction(convention, start, end);
-        var accruedAmount = RoundMoney(position.ParAmount * NormalizeRate(terms.CouponRate!.Value) * fraction);
+        // The coverage gate refuses an unresolved unit before generation, so the rate resolves here.
+        if (!ResolveCouponRate(security, terms.CouponRate!.Value).Resolution.TryGetFraction(out var annualRate))
+        {
+            return;
+        }
+
+        var accruedAmount = RoundMoney(position.ParAmount * annualRate * fraction, security.Currency);
         if (accruedAmount <= 0m)
         {
             return;
@@ -476,7 +594,7 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             couponDate >= request.PeriodStart &&
             couponDate < request.PeriodEnd)
         {
-            var couponAmount = RoundMoney(position.ParAmount * NormalizeRate(terms.CouponRate.Value) / terms.PaymentFrequencyPerYear!.Value);
+            var couponAmount = RoundMoney(position.ParAmount * annualRate / terms.PaymentFrequencyPerYear!.Value, security.Currency);
             if (couponAmount > 0m)
             {
                 var couponSnapshot = CreateSnapshot(request, security, position, priorFactor: null, currentFactor: terms.CurrentFactor);
@@ -876,9 +994,24 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         decimal? actualAmount = null) =>
         new(code, source, symbol, accountId, reason, severity, "/workstation/data/security-master", expectedAmount, actualAmount);
 
-    private static decimal NormalizeRate(decimal rate) => rate > 1m ? rate / 100m : rate;
+    /// <summary>
+    /// Reads the coupon through <see cref="RateUnitNormalizer"/>: the record's declared unit, then the
+    /// coupon field's declared default for the terms' catalog class. Magnitude never selects a unit.
+    /// </summary>
+    private static (RateUnitResolution Resolution, string Field) ResolveCouponRate(SecurityMasterAccountingSecurity security, decimal couponRate)
+    {
+        var terms = security.FixedIncomeTerms!;
+        var assetClass = terms.TermsAssetClass ?? security.AssetClass;
+        var field = SecurityRateFieldUnits.CouponFieldKey(assetClass);
+        return (RateUnitNormalizer.Normalize(assetClass, field, couponRate, terms.CouponRateUnit), field);
+    }
 
-    private static decimal RoundMoney(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+    /// <summary>
+    /// Rounds an expected accrual or coupon to the security currency's minor unit, so a JPY coupon
+    /// is expected in whole yen (as the custodian pays it) rather than to a cent that can never
+    /// settle and would raise a spurious reconciliation break.
+    /// </summary>
+    private static decimal RoundMoney(decimal value, string? currency) => LedgerCurrencyRounding.RoundCurrency(value, currency ?? string.Empty);
 
     private static DateOnly Min(DateOnly left, DateOnly right) => left <= right ? left : right;
 

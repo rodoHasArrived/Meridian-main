@@ -242,6 +242,51 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task BookBoundPayment_ShouldRetainItsBindingAndNeverRebindOnReplay()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var (options, _) = await CreateServiceAsync("banking_book_binding", cts.Token);
+        var store = new PostgresBankingStore(options);
+        var book = Guid.NewGuid();
+        var pending = new PendingPaymentDto(Guid.NewGuid(), Guid.NewGuid(), 250m, new DateOnly(2026, 6, 1), null, null,
+            PaymentApprovalStatus.Pending, null, null, DateTimeOffset.UtcNow, null, "USD",
+            TenantId: "tenant-a", CompanyId: "company-a", LedgerBookId: book);
+
+        await store.UpsertPendingPaymentAsync(pending, cts.Token);
+        await store.UpsertPendingPaymentAsync(pending, cts.Token);
+        var rebind = () => store.UpsertPendingPaymentAsync(pending with { LedgerBookId = Guid.NewGuid() }, cts.Token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(rebind);
+        var retained = await store.GetPendingPaymentAsync(pending.PendingPaymentId, cts.Token);
+        (retained!.TenantId, retained.CompanyId, retained.LedgerBookId).Should().Be(("tenant-a", "company-a", book));
+    }
+
+    [BankingDatabaseFact]
+    public async Task ApproveTransition_ShouldRefuseTheInitiatorInsideTheStatement()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var (options, _) = await CreateServiceAsync("banking_initiator_separation", cts.Token);
+        var store = new PostgresBankingStore(options);
+        var pending = new PendingPaymentDto(Guid.NewGuid(), Guid.NewGuid(), 250m, new DateOnly(2026, 6, 1), null, null,
+            PaymentApprovalStatus.Pending, null, null, DateTimeOffset.UtcNow, null, "USD", InitiatedBy: "Maker");
+
+        await store.UpsertPendingPaymentAsync(pending, cts.Token);
+        (await store.GetPendingPaymentAsync(pending.PendingPaymentId, cts.Token))!.InitiatedBy.Should().Be("Maker");
+
+        // The store guards separation itself, so a caller that skips the service check still cannot
+        // approve its own payment; the comparison ignores case and surrounding space.
+        var self = await store.TryTransitionPendingPaymentAsync(pending.PendingPaymentId, PaymentApprovalStatus.Approved,
+            " maker ", "own approval", DateTimeOffset.UtcNow, cts.Token);
+        self.Should().BeNull();
+        (await store.GetPendingPaymentAsync(pending.PendingPaymentId, cts.Token))!.Status.Should().Be(PaymentApprovalStatus.Pending);
+
+        var checker = await store.TryTransitionPendingPaymentAsync(pending.PendingPaymentId, PaymentApprovalStatus.Approved,
+            "checker", "independent approval", DateTimeOffset.UtcNow, cts.Token);
+        checker!.Status.Should().Be(PaymentApprovalStatus.Approved);
+        checker.InitiatedBy.Should().Be("Maker");
+    }
+
+    [BankingDatabaseFact]
     public async Task RecordEvidence_ConcurrentReplayConflictAndRestart_ShouldRetainOneCanonicalResult()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -314,7 +359,7 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
             cts.Token);
         await service.ApprovePaymentAsync(
             pending.PendingPaymentId,
-            new ApprovePaymentRequest(null, "reviewer"),
+            new ApprovePaymentRequest("Approved for the test", "reviewer"),
             cts.Token);
         var store = new PostgresBankingStore(options);
 
@@ -364,7 +409,7 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
             overallCts.Token);
         await service.ApprovePaymentAsync(
             pending.PendingPaymentId,
-            new ApprovePaymentRequest(null, "reviewer"),
+            new ApprovePaymentRequest("Approved for the test", "reviewer"),
             overallCts.Token);
 
         await using var blockerConnection = new NpgsqlConnection(options.ConnectionString);
@@ -458,38 +503,15 @@ public sealed class BankingDatabaseFactAttribute : FactAttribute
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionStringVariable)))
+        if (!string.IsNullOrWhiteSpace(PostgresTestServer.ResolveExternalConnectionString(ConnectionStringVariable)))
         {
             return;
         }
 
-        if (!IsDockerAvailable())
+        if (!DockerAvailability.IsDockerAvailable())
         {
             Skip = "Banking PostgreSQL tests are skipped because Docker is unavailable. " +
                    $"Start Docker or set {ConnectionStringVariable} to an external PostgreSQL instance.";
-        }
-    }
-
-    private static bool IsDockerAvailable()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                using var pipe = new System.IO.Pipes.NamedPipeClientStream(
-                    ".",
-                    "docker_engine",
-                    System.IO.Pipes.PipeDirection.InOut,
-                    System.IO.Pipes.PipeOptions.Asynchronous);
-                pipe.Connect(250);
-                return pipe.IsConnected;
-            }
-
-            return File.Exists("/var/run/docker.sock");
-        }
-        catch
-        {
-            return false;
         }
     }
 }

@@ -1,6 +1,6 @@
 import { BACKTEST_EVIDENCE_BLOCKER } from "@/screens/strategy-designer-screen.copy";
 import { useCallback, useMemo, useState } from "react";
-import { formatPrefixedCurrency } from "@/lib/format";
+import { formatFixed, formatMoney, formatNumber, formatPercent, formatPnl, formatCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
 import { STRATEGY_DESIGNER_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 
 export type StrategyLegKind =
@@ -211,6 +211,7 @@ export interface StrategyBuilderCell {
   source: string;
   fieldRefs: string[];
   parameters?: Record<string, string>;
+  disabledReason?: string | null;
 }
 
 export interface StateCellParameters {
@@ -383,6 +384,10 @@ export interface StrategyBuilderDocument {
   cells: StrategyBuilderCell[];
   transitions: StrategyBuilderTransition[];
   updatedAt: string;
+  createdAt?: string;
+  metadata?: Record<string, string> | null;
+  revision?: string | null;
+  dirty?: boolean;
 }
 
 export interface StrategyBuilderTemplate {
@@ -514,6 +519,7 @@ export interface StrategyCanvasLegViewModel extends StrategyLeg {
 
 export interface StrategyDesignerViewModel {
   workbench: StrategyBuilderWorkbenchViewModel;
+  applyBuilderDocument: (document: StrategyBuilderDocument) => void;
   legs: StrategyLeg[];
   canvasLegs: StrategyCanvasLegViewModel[];
   palette: StrategyLegPaletteEntry[];
@@ -1389,7 +1395,9 @@ export function buildStrategyBuilderWorkbenchViewModel({
     ? `${errorCount} blocking issue${errorCount === 1 ? "" : "s"}`
     : validationMessages.length > 0
       ? `${validationMessages.length} advisory issue${validationMessages.length === 1 ? "" : "s"}`
-      : "Design valid; backtest execution not yet available";
+      : document.revision && !document.dirty
+        ? "Design valid and saved; run a backtest proof under Templates and backtest proof"
+        : "Design valid; save the draft before running a backtest proof";
 
   return {
     document,
@@ -1417,7 +1425,7 @@ export function buildStrategyBuilderWorkbenchViewModel({
       },
       {
         id: "builder-proof",
-        label: "Proof lane",
+        label: "Proof path",
         value: "Backtest",
         detail: "No live trading from builder v1",
         tone: "default"
@@ -1585,10 +1593,10 @@ export function buildPayoffChartViewModel(legs: StrategyLeg[], spotPrice: number
       spotLineX: null,
       spotPrice,
       axisLabels: {
-        minPrice: "—",
-        maxPrice: "—",
-        minPnl: "—",
-        maxPnl: "—"
+        minPrice: VALUE_STATE_LABELS.unavailable,
+        maxPrice: VALUE_STATE_LABELS.unavailable,
+        minPnl: VALUE_STATE_LABELS.unavailable,
+        maxPnl: VALUE_STATE_LABELS.unavailable
       },
       breakEvenPrices: [],
       maxProfit: 0,
@@ -1700,8 +1708,8 @@ export function buildParticipationViewModel(legs: StrategyLeg[], spotPrice: numb
       instrument: leg.instrument,
       notional,
       share,
-      sharePercent: `${(share * 100).toFixed(1)}%`,
-      barWidth: `${(share * 100).toFixed(2)}%`,
+      sharePercent: formatPercent(share * 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+      barWidth: `${formatFixed(share * 100, 2)}%`,
       tone: leg.direction === "Long" ? "long" : "short",
       detail: buildSliceDetail(leg)
     };
@@ -1709,7 +1717,7 @@ export function buildParticipationViewModel(legs: StrategyLeg[], spotPrice: numb
 
   return {
     totalNotional,
-    totalNotionalLabel: formatCurrency(totalNotional),
+    totalNotionalLabel: formatCurrencyAmount(totalNotional, null, { context: "summary" }),
     longNotional,
     shortNotional,
     netDirection,
@@ -1722,9 +1730,9 @@ export function buildParticipationViewModel(legs: StrategyLeg[], spotPrice: numb
 export function buildDesignerSummaryMetrics(payoff: PayoffChartViewModel, participation: ParticipationViewModel): DesignerSummaryMetric[] {
   if (payoff.isEmpty) {
     return [
-      { id: "max-profit", label: "Max profit", value: "—", detail: "Add legs to compute", tone: "default" },
-      { id: "max-loss", label: "Max loss", value: "—", detail: "Add legs to compute", tone: "default" },
-      { id: "net-debit", label: "Net debit", value: "—", detail: "Add legs to compute", tone: "default" },
+      { id: "max-profit", label: "Max profit", value: VALUE_STATE_LABELS.unavailable, detail: "Add legs to compute", tone: "default" },
+      { id: "max-loss", label: "Max loss", value: VALUE_STATE_LABELS.unavailable, detail: "Add legs to compute", tone: "default" },
+      { id: "net-debit", label: "Net debit", value: VALUE_STATE_LABELS.unavailable, detail: "Add legs to compute", tone: "default" },
       { id: "net-direction", label: "Net direction", value: "Flat", detail: "No exposure", tone: "default" }
     ];
   }
@@ -2016,12 +2024,18 @@ export function useStrategyDesignerViewModel(initialLegs: StrategyLeg[] = []): S
     setSelectedBuilderCellId(cellId);
   }, []);
 
-  const loadBuilderTemplate = useCallback((templateId: string) => {
-    const document = loadStrategyBuilderTemplate(templateId);
+  const applyBuilderDocument = useCallback((document: StrategyBuilderDocument) => {
     setBuilderDocument(document);
     setSelectedBuilderCellId(document.cells[0]?.cellId ?? null);
     setBuilderFieldSearch("");
   }, []);
+
+  const loadBuilderTemplate = useCallback((templateId: string) => {
+    applyBuilderDocument({
+      ...loadStrategyBuilderTemplate(templateId),
+      documentId: "strategy-design-" + crypto.randomUUID()
+    });
+  }, [applyBuilderDocument]);
 
   const workbench = useMemo(
     () =>
@@ -2057,6 +2071,7 @@ export function useStrategyDesignerViewModel(initialLegs: StrategyLeg[] = []): S
 
   return {
     workbench,
+    applyBuilderDocument,
     legs,
     canvasLegs,
     palette: PALETTE,
@@ -2181,7 +2196,7 @@ function buildStrategyBuilderTransitionViewModels(
     const to = cells.get(transition.toCellId) ?? transition.toCellId;
     return {
       ...transition,
-      label: `${from} -> ${to}`,
+      label: `${from} → ${to}`,
       status: hasError ? "blocked" : transition.kind === "loop" ? "warning" : "ready",
       statusLabel: hasError ? "Blocked" : transition.kind === "loop" ? "Guarded loop" : "Ready",
       detail: transition.kind === "loop"
@@ -2273,7 +2288,7 @@ function buildKindParameterFields(cell: StrategyBuilderCell): StrategyLegDetailF
       { id: "asset-class", label: "Asset class", value: p.assetClass, tone: "default" },
       { id: "include-rules", label: "Include rules", value: p.includeRules, tone: "default" },
       { id: "exclude-rules", label: "Exclude rules", value: p.excludeRules ?? "(none)", tone: p.excludeRules ? "default" : "muted" },
-      { id: "size-constraints", label: "Size constraints", value: `min ${p.minSize ?? "—"} / max ${p.maxSize ?? "—"}`, tone: "default" }
+      { id: "size-constraints", label: "Size constraints", value: `min ${p.minSize ?? VALUE_STATE_LABELS.unavailable} / max ${p.maxSize ?? VALUE_STATE_LABELS.unavailable}`, tone: "default" }
     ];
   }
   if (cell.kind === "trade") {
@@ -2284,7 +2299,7 @@ function buildKindParameterFields(cell: StrategyBuilderCell): StrategyLegDetailF
       { id: "direction", label: "Direction", value: p.direction, tone: p.direction === "Buy" || p.direction === "BuyToCover" ? "success" : "warning" },
       { id: "sizing-method", label: "Sizing method", value: p.sizingMethod, tone: "default" },
       { id: "price-constraint", label: "Price constraint", value: p.priceConstraint ?? "Market", tone: p.priceConstraint ? "default" : "muted" },
-      { id: "sizing-value", label: "Sizing value", value: p.sizingValue ?? "—", tone: "default" }
+      { id: "sizing-value", label: "Sizing value", value: p.sizingValue ?? VALUE_STATE_LABELS.unavailable, tone: "default" }
     ];
   }
   return [];
@@ -2350,30 +2365,17 @@ function buildSliceDetail(leg: StrategyLeg): string {
 
 function buildNetDirectionLabel(direction: "Long" | "Short" | "Flat", longNotional: number, shortNotional: number): string {
   if (direction === "Flat") return "Balanced long/short notional";
-  if (direction === "Long") return `Long-biased by ${formatCurrency(longNotional - shortNotional)} notional`;
-  return `Short-biased by ${formatCurrency(shortNotional - longNotional)} notional`;
+  if (direction === "Long") return `Long-biased by ${formatCurrencyAmount(longNotional - shortNotional, null, { context: "summary" })} notional`;
+  return `Short-biased by ${formatCurrencyAmount(shortNotional - longNotional, null, { context: "summary" })} notional`;
 }
 
 function formatPrice(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  return `$${value.toFixed(2)}`;
-}
-
-function formatPnl(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
-  return `${sign}$${Math.abs(value).toFixed(2)}`;
+  return formatMoney(value, { decimals: 2 });
 }
 
 function formatQuantity(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  return value.toLocaleString(undefined, {
-    maximumFractionDigits: 4
-  });
-}
-
-function formatCurrency(value: number): string {
-  return formatPrefixedCurrency(value, { maximumFractionDigits: 0 });
+  if (!Number.isFinite(value)) return VALUE_STATE_LABELS.unavailable;
+  return formatNumber(value, { maximumFractionDigits: 4 });
 }
 
 function slugifyId(value: string): string {
