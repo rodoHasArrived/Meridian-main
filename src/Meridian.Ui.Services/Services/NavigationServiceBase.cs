@@ -70,7 +70,13 @@ public abstract class NavigationServiceBase
     public bool NavigateTo(Type pageType, object? parameter = null)
     {
         var pageTag = ResolvePageTag(pageType);
-        return NavigateToPageCore(pageTag, pageType, parameter);
+        if (!NavigateToPageCore(pageTag, pageType, parameter))
+        {
+            return false;
+        }
+
+        _navigationHistory.Push(new NavigationEntry { PageTag = pageTag, Parameter = parameter, Timestamp = DateTime.UtcNow });
+        return true;
     }
 
     /// <summary>
@@ -92,14 +98,33 @@ public abstract class NavigationServiceBase
     /// Removes the breadcrumb for an entry pruned from the native back stack.
     /// The frame still displays the current page.
     /// </summary>
-    protected void DiscardPreviousBreadcrumb()
+    protected void DiscardPreviousBreadcrumb(string removedPageTag)
     {
         if (_navigationHistory.Count > 1)
         {
             var current = _navigationHistory.Pop();
-            _navigationHistory.Pop();
+            if (string.Equals(_navigationHistory.Peek().PageTag, removedPageTag, StringComparison.OrdinalIgnoreCase))
+            {
+                _navigationHistory.Pop();
+            }
+
             _navigationHistory.Push(current);
         }
+    }
+
+    /// <summary>Synchronizes a completed native history traversal with its actual destination.</summary>
+    protected void RecordRestoredPage(string pageTag, bool back)
+    {
+        if (back && _navigationHistory.Count > 0)
+        {
+            _navigationHistory.Pop();
+            if (string.Equals(GetCurrentPageTag(), pageTag, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        _navigationHistory.Push(new NavigationEntry { PageTag = pageTag, Timestamp = DateTime.UtcNow });
     }
 
     /// <summary>

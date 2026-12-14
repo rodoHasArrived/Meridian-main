@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using FrameNavigationMode = System.Windows.Navigation.NavigationMode;
 using System.Windows;
 using System.Windows.Controls;
 using Meridian.Contracts.Workstation;
@@ -51,6 +52,12 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
     internal static string? GetContentPageTag(object? content)
         => content is DependencyObject element ? element.GetValue(ContentPageTagProperty) as string : null;
 
+    // The original route is also needed for compatibility placeholders. The rendered
+    // content tag must remain null for these so they do not count as screenshot evidence.
+    private static readonly DependencyProperty JournalPageTagProperty = DependencyProperty.RegisterAttached(
+        "JournalPageTag", typeof(string), typeof(NavigationService), new PropertyMetadata(null));
+    private FrameNavigationMode _navigationMode;
+    private long _navigationVersion;
     private Frame? _frame;
     private IServiceProvider? _serviceProvider;
     private WorkspaceChromePresentationMode _presentationMode = WorkspaceChromePresentationMode.Standalone;
@@ -151,20 +158,60 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         if (_frame is not null)
         {
             _frame.Navigating -= OnFrameNavigating;
+            _frame.Navigated -= OnFrameNavigated;
+            _navigationVersion++;
         }
         _frame = frame;
         _frame.Navigating += OnFrameNavigating;
+        _frame.Navigated += OnFrameNavigated;
         _presentationMode = presentationMode;
     }
 
-    // The frame journal can differ from the breadcrumbs after type-based navigation
-    // or a refused page. Check the actual retained content on Back and Forward.
+    private static string? JournalPageTag(object? content)
+        => (content as DependencyObject)?.GetValue(JournalPageTagProperty) as string ?? GetContentPageTag(content);
+
     private void OnFrameNavigating(object sender, System.Windows.Navigation.NavigatingCancelEventArgs e)
     {
-        if (ReferenceEquals(e.Navigator, _frame) &&
-            IsHiddenHistoryPage(e.NavigationMode, GetContentPageTag(e.Content)))
+        if (_frame is not { } frame || !ReferenceEquals(e.Navigator, frame))
         {
-            e.Cancel = true;
+            return;
+        }
+
+        var version = ++_navigationVersion;
+        _navigationMode = e.NavigationMode;
+        var target = JournalPageTag(e.Content);
+        if (!IsHiddenHistoryPage(e.NavigationMode, target))
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        if (e.NavigationMode == FrameNavigationMode.Back)
+        {
+            // WPF restores the journal index when cancellation completes. Prune only
+            // the refused destination and only if no other navigation intervened.
+            var current = frame.Content;
+            frame.Dispatcher.InvokeAsync(() =>
+            {
+                if (_navigationVersion != version || !ReferenceEquals(frame, _frame) ||
+                    !ReferenceEquals(current, frame.Content) || !frame.CanGoBack || frame.RemoveBackEntry() is null)
+                {
+                    return;
+                }
+
+                DiscardPreviousBreadcrumb(target!);
+                GoBackCore();
+            });
+        }
+    }
+
+    private void OnFrameNavigated(object sender, System.Windows.Navigation.NavigationEventArgs e)
+    {
+        if (ReferenceEquals(e.Navigator, _frame) &&
+            _navigationMode is FrameNavigationMode.Back or FrameNavigationMode.Forward &&
+            JournalPageTag(e.Content) is { } pageTag)
+        {
+            RecordRestoredPage(pageTag, _navigationMode == FrameNavigationMode.Back);
         }
     }
 
@@ -181,6 +228,8 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         if (_frame is not null)
         {
             _frame.Navigating -= OnFrameNavigating;
+            _frame.Navigated -= OnFrameNavigated;
+            _navigationVersion++;
         }
         _frame = null;
         _serviceProvider = null;
@@ -351,6 +400,7 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
                 parameter,
                 _presentationMode,
                 _navigationScopeProvider.Value);
+            content.SetValue(JournalPageTagProperty, pageTag);
             var result = _frame.Navigate(content);
             if (!result && _serviceProvider is null)
             {
@@ -445,23 +495,9 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
 
     /// <inheritdoc />
     public override void GoBack()
-    {
-        // Prune disabled destinations in both journals before asking the base
-        // service to move. Navigating to a notice here would push a new entry.
-        while (_frame is { CanGoBack: true } frame && FindSwitchedOffBackTarget(GetBreadcrumbs()) is not null)
-        {
-            if (frame.RemoveBackEntry() is null)
-            {
-                return;
-            }
-
-            DiscardPreviousBreadcrumb();
-        }
-
-        // If only disabled entries remained, stay on the current page and keep
-        // its breadcrumb. Otherwise the base method pops it as the frame moves.
-        base.GoBack();
-    }
+        // Unlike the synchronous base implementation, wait for the frame to confirm
+        // navigation before changing breadcrumbs. Back can be cancelled.
+        => GoBackCore();
 
     /// <inheritdoc />
     protected override void GoBackCore()
@@ -470,19 +506,6 @@ public sealed class NavigationService : NavigationServiceBase, INavigationServic
         {
             _frame.GoBack();
         }
-    }
-
-    /// <summary>
-    /// Returns the switched-off capability that hides the page Back would restore, or null when
-    /// that page may open. <paramref name="history"/> is newest first: the current page, then the
-    /// page Back returns to.
-    /// </summary>
-    internal Meridian.Core.Config.FeatureCapabilityDescriptor? FindSwitchedOffBackTarget(IReadOnlyList<NavigationEntry> history)
-    {
-        ArgumentNullException.ThrowIfNull(history);
-        return history.Count > 1 && !string.IsNullOrWhiteSpace(history[1].PageTag)
-            ? FindSwitchedOffCapability(ShellNavigationCatalog.GetCanonicalPageTag(history[1].PageTag))
-            : null;
     }
 
     /// <inheritdoc />

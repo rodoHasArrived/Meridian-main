@@ -630,13 +630,6 @@ public sealed class NavigationServiceTests : IDisposable
 
             // Back restores page instances from the frame journal without opening them again, so
             // the page Back would return to is checked against the switches as they stand now.
-            static Meridian.Ui.Services.Contracts.NavigationEntry Entry(string tag) => new() { PageTag = tag };
-            service.FindSwitchedOffBackTarget([Entry("LiveData"), Entry("TradingHours")])!.CapabilityKey
-                .Should().Be(Meridian.Core.Config.FeatureCapabilityCatalog.TradingHoursKey,
-                    "a page switched off after it was visited must not come back through Back");
-            service.FindSwitchedOffBackTarget([Entry("TradingHours"), Entry("LiveData")]).Should().BeNull();
-            service.FindSwitchedOffBackTarget([Entry("LiveData")]).Should().BeNull("there is no page to go back to");
-
             service.IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode.Forward, "TradingHours")
                 .Should().BeTrue("the frame can restore content without a matching breadcrumb");
             service.IsHiddenHistoryPage(System.Windows.Navigation.NavigationMode.Back, "TradingHours").Should().BeTrue();
@@ -652,8 +645,10 @@ public sealed class NavigationServiceTests : IDisposable
         });
     }
 
-    [Fact]
-    public void GoBack_SkipsDisabledEntryWithoutAddingAnotherFrameOrLosingTheCurrentBreadcrumb()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GoBack_SkipsOnlyTheActualDisabledDestination(bool visitWatchlistByType)
     {
         WpfTestThread.Run(() =>
         {
@@ -665,8 +660,15 @@ public sealed class NavigationServiceTests : IDisposable
             var first = frame.Content;
             service.NavigateTo("TradingHours").Should().BeTrue();
             RunMatUiAutomationFacade.DrainDispatcher();
-            service.NavigateTo("Settings").Should().BeTrue();
+            service.NavigateTo("Symbols").Should().BeTrue();
             RunMatUiAutomationFacade.DrainDispatcher();
+            var symbols = frame.Content;
+            if (visitWatchlistByType)
+            {
+                service.NavigateTo(typeof(WatchlistPage)).Should().BeTrue();
+                RunMatUiAutomationFacade.DrainDispatcher();
+                service.GetCurrentPageTag().Should().Be("Watchlist");
+            }
 
             var gate = new StubFeatureCapabilityGate(Meridian.Core.Config.FeatureCapabilityCatalog.TradingHoursKey);
             using var provider = new ServiceCollection()
@@ -679,7 +681,14 @@ public sealed class NavigationServiceTests : IDisposable
             RunMatUiAutomationFacade.DrainDispatcher();
             frame.Content.Should().BeSameAs(current);
             frame.BackStack.Cast<object>().Count().Should().Be(journalCount);
-            service.GetCurrentPageTag().Should().Be("Settings");
+            if (visitWatchlistByType)
+            {
+                service.GoBack();
+                RunMatUiAutomationFacade.DrainDispatcher();
+                frame.Content.Should().BeSameAs(symbols);
+            }
+
+            service.GetCurrentPageTag().Should().Be("Symbols");
 
             service.GoBack();
             RunMatUiAutomationFacade.DrainDispatcher();
