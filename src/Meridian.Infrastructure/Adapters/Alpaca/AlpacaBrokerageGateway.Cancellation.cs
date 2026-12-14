@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Meridian.Execution.Sdk;
+using Meridian.Infrastructure.Http;
 using Microsoft.Extensions.Logging;
 using OrderSide = Meridian.Execution.Sdk.OrderSide;
 using OrderStatus = Meridian.Execution.Sdk.OrderStatus;
@@ -97,7 +98,7 @@ public sealed partial class AlpacaBrokerageGateway
 
         if (!deleteResponse.IsSuccessStatusCode)
         {
-            var errorBody = await deleteResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var errorBody = await deleteResponse.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             _logger.LogWarning("Alpaca cancel failed with status {StatusCode}: {Body}", deleteResponse.StatusCode, errorBody);
         }
 

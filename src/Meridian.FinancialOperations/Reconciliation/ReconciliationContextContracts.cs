@@ -70,6 +70,7 @@ public sealed record StatementRunWorkflowResult(
 {
     public ExecutedStatementTolerancePolicy? ExecutedTolerancePolicy { get; init; }
     public string? MatchArtifactSha256 { get; init; }
+    public int? AutoMatchedStatementCount { get; init; }
     public IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? CaseMatchEvidence { get; init; }
 }
 
@@ -78,6 +79,10 @@ public sealed record StatementRunWorkflowResult(
 /// </summary>
 public interface IStatementRunWorkflowService
 {
+    /// <summary>Recompute against current populations without replacing certified evidence or casework.</summary>
+    Task<StatementMatchingPreviewDto?> PreviewMatchingAsync(StatementRunWorkflowResult retained, CancellationToken ct = default)
+        => Task.FromResult<StatementMatchingPreviewDto?>(null);
+
     Task<IReadOnlyList<CanonicalStatementImport>> ListImportsAsync(CancellationToken cancellationToken = default);
     Task<StatementRunWorkflowResult> CreateAsync(StatementRunRequest request, CancellationToken cancellationToken = default);
     Task<StatementRunWorkflowResult?> GetAsync(string runId, CancellationToken cancellationToken = default);

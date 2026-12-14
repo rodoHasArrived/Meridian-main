@@ -15,6 +15,55 @@ namespace Meridian.Tests.Strategies;
 public sealed class ReconciliationBreakQueueRepositoryTests
 {
     [Fact]
+    public async Task Assign_handoff_retains_team_target_and_internal_comment_atomically_and_preserves_policy_SLA()
+    {
+        var repo = CreateRepository(out var root);
+        var seed = CreateItem(ReconciliationBreakQueueStatus.Open);
+        await repo.CreateIfMissingAsync(seed);
+        var before = (await repo.GetByIdAsync(seed.BreakId))!;
+        var target = new DateOnly(2027, 1, 20);
+        var command = Command(before, ReconciliationCaseworkAction.Assign) with
+        {
+            Assignee = "analyst",
+            Handoff = new(" Trading Ops ", target, "Verify the wire.")
+        };
+        var assigned = await repo.ApplyCaseworkCommandAsync(command);
+        assigned.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success);
+        assigned.Item!.Version.Should().Be(before.Version + 1);
+        assigned.Item.SlaDueAt.Should().Be(before.SlaDueAt);
+        assigned.Item.FollowUpDueDate.Should().Be(target);
+        assigned.Item.AssignedTo.Should().Be("analyst");
+
+        var restarted = new FileReconciliationBreakQueueRepository(root, NullLogger<FileReconciliationBreakQueueRepository>.Instance);
+        (await restarted.ApplyCaseworkCommandAsync(command)).Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success);
+        var retained = (await restarted.GetByIdAsync(seed.BreakId))!;
+        retained.Team.Should().Be("Trading Ops");
+        retained.FollowUpDueDate.Should().Be(target);
+        retained.CommentCount.Should().Be(1);
+        retained.Comments.Should().ContainSingle(comment => comment.AuthorId == command.Actor &&
+            comment.Body == "Verify the wire." && comment.Visibility == ReconciliationCaseCommentVisibility.Internal);
+        var stale = await restarted.ApplyCaseworkCommandAsync(Command(before, ReconciliationCaseworkAction.Assign) with
+        {
+            Handoff = new("Accounting", null, "Stale")
+        });
+        stale.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Conflict);
+        var missing = await restarted.ApplyCaseworkCommandAsync(Command(retained, ReconciliationCaseworkAction.Assign) with
+        {
+            Handoff = new("   ", target, "No owner")
+        });
+        missing.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.ValidationFailed);
+        var teamOnly = await restarted.ApplyCaseworkCommandAsync(Command(retained, ReconciliationCaseworkAction.Assign) with
+        {
+            Handoff = new("Accounting", null, null)
+        });
+        teamOnly.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success);
+        teamOnly.Item!.AssignedTo.Should().BeNull();
+        teamOnly.Item.Team.Should().Be("Accounting");
+        teamOnly.Item.FollowUpDueDate.Should().BeNull();
+        teamOnly.Item.CommentCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task StartReview_checks_supplied_versions_and_preserves_exact_replay_and_legacy_compatibility()
     {
         var repo = CreateRepository(out _);
@@ -918,6 +967,13 @@ public sealed class ReconciliationBreakQueueRepositoryTests
         var missingResolutionEvidence = await repo.ApplyCaseworkCommandAsync(Command(resolution.Item!, ReconciliationCaseworkAction.Resolve) with { Note = "Resolved with close packet." });
         missingResolutionEvidence.ErrorCode.Should().Be(ReconciliationBreakQueueTransitionErrorCode.MissingEvidence);
         missingResolutionEvidence.Validation!.MissingFields.Should().Contain("evidenceLinks");
+
+        var pastedJournal = await repo.ApplyCaseworkCommandAsync(Command(resolution.Item!, ReconciliationCaseworkAction.Resolve) with
+        {
+            Note = "An unverified journal:reference is not proof of a posting.",
+            EvidenceLinks = ["journal:reference", "manual-journal://fund/99999999-9999-9999-9999-999999999999"]
+        });
+        pastedJournal.ErrorCode.Should().Be(ReconciliationBreakQueueTransitionErrorCode.MissingEvidence);
 
         var automationResolve = await repo.ApplyCaseworkCommandAsync(Command(resolution.Item!, ReconciliationCaseworkAction.Resolve) with
         {

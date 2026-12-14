@@ -196,18 +196,20 @@ describe("validateStatementFetchDraft", () => {
   });
 });
 
+const accounts = [{ accountId: "FUND-ALPHA-BROKERAGE", accountCode: "Brokerage", institution: "Alpaca account activity" }];
+
 describe("StatementFetchPanel", () => {
   it("previews provider activity with canonical mapping confidence and stays accessible", async () => {
     const user = userEvent.setup();
     const services = makeServices();
     const { container } = renderWithRouter(
-      <StatementFetchPanel connectors={connectors} profiles={profiles} services={services} />,
+      <StatementFetchPanel accounts={accounts} connectors={connectors} profiles={profiles} services={services} />,
       { initialEntries: ["/accounting/statement-import"] }
     );
 
     await waitFor(() => expect(screen.getByRole("table", { name: "Statement fetch schedules" })).toBeInTheDocument());
     await user.type(screen.getByLabelText("External account"), "PA3ALPACA01");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-ALPHA-BROKERAGE");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-ALPHA-BROKERAGE");
     await user.click(screen.getByRole("button", { name: "Preview remote statement" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: `Preview: ${preview.fileName}` })).toBeInTheDocument());
@@ -229,7 +231,7 @@ describe("StatementFetchPanel", () => {
     const user = userEvent.setup();
     const services = makeServices();
     renderWithRouter(
-      <StatementFetchPanel connectors={connectors} profiles={profiles} services={services} />,
+      <StatementFetchPanel accounts={accounts} connectors={connectors} profiles={profiles} services={services} />,
       { initialEntries: ["/accounting/statement-import"] }
     );
 
@@ -277,7 +279,7 @@ describe("StatementFetchPanel", () => {
     const services = makeServices();
     services.listSchedules = vi.fn(async () => [schedule, secondSchedule]);
     renderWithRouter(
-      <StatementFetchPanel connectors={connectors} profiles={profiles} services={services} />,
+      <StatementFetchPanel accounts={accounts} connectors={connectors} profiles={profiles} services={services} />,
       { initialEntries: ["/accounting/statement-import"] }
     );
 
@@ -313,7 +315,7 @@ describe("StatementFetchPanel", () => {
       services.listSchedules = vi.fn(async () => [schedule, otherFund, unfiled]);
       return renderWithRouter(
         <FundScopeNarrowingProvider value={value}>
-          <StatementFetchPanel connectors={connectors} profiles={profiles} services={services} />
+          <StatementFetchPanel accounts={accounts} connectors={connectors} profiles={profiles} services={services} />
         </FundScopeNarrowingProvider>,
         { initialEntries: ["/accounting/statement-import"] }
       );

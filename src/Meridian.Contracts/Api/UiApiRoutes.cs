@@ -1034,12 +1034,14 @@ public static class UiApiRoutes
     public const string ReconciliationStatementRunById = "/api/workstation/reconciliation/statement-runs/{runId}";
     public const string ReconciliationStatementRunValidation = "/api/workstation/reconciliation/statement-runs/{runId}/validation";
     public const string ReconciliationStatementRunBreaks = "/api/workstation/reconciliation/statement-runs/{runId}/breaks";
+    public const string ReconciliationStatementRunManualMatch = "/api/workstation/reconciliation/statement-runs/{runId}/manual-match";
     public const string ReconciliationStatementRunReconcile = "/api/workstation/reconciliation/statement-runs/{runId}/reconcile";
     public const string ReconciliationStatementExceptions = "/api/workstation/reconciliation/statement-exceptions";
     public const string ReconciliationStatementBreaks = "/api/workstation/reconciliation/statement-breaks";
     public const string ReconciliationStatementConnectors = "/api/workstation/reconciliation/statement-connectors";
     public const string ReconciliationStatementMappingProfiles = "/api/workstation/reconciliation/statement-mapping-profiles";
     public const string ReconciliationStatementMappingProfileById = "/api/workstation/reconciliation/statement-mapping-profiles/{profileId}";
+    public const string ReconciliationStatementImportAccounts = "/api/workstation/reconciliation/statement-imports/accounts";
     public const string ReconciliationStatementImportPreview = "/api/workstation/reconciliation/statement-imports/preview";
     public const string ReconciliationStatementImportCommit = "/api/workstation/reconciliation/statement-imports/commit";
     public const string ReconciliationStatementImportLineage = "/api/workstation/reconciliation/statement-imports/lineage";
@@ -1210,6 +1212,7 @@ public static class UiApiRoutes
     public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
     public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
     public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
+    public const string FundCapitalSleeveRebalancePreview = "/api/fund-structure/sleeves/rebalance/preview";
     public const string FundCapitalDistributionPreview = "/api/ledger/fund-capital/distribution/preview";
     public const string FundCapitalInvestorStatementPreview = "/api/ledger/fund-capital/investor-statement/preview";
     public const string FundCapitalInvestorStatementRestatementPreview = "/api/ledger/fund-capital/investor-statement/restatement/preview";

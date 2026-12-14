@@ -95,7 +95,10 @@ This layer provides low-level reusable infrastructure. It must stay independent 
 
 - `ReferenceData/CurrencyCodeCatalog.cs` - the shared recognized-currency catalog for statement
   intake and accounting. Historical statement currencies remain recognized; the separate current
-  transaction list controls new payments. The Ledger compatibility surface delegates to this catalog.
+  transaction list controls new payments. It is the only accounting currency catalog: the former
+  `Meridian.Ledger.CurrencyCodeCatalog` forwarding wrapper was removed on 2026-12-14. Security Master
+  validation keeps its own case-sensitive `Iso4217Currencies` list in `Meridian.Contracts`, and
+  `CurrencyCodeCatalogAgreementTests` pins it to this catalog's current transaction codes.
   Current currency, fund, and bond-market units match [SIX ISO 4217 List One](https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml)
   published 2026-09-17, including USN, CHE/CHW, BOV, COU, MXV, UYW, XAD, and XBA–XBD.
   The no-currency and testing sentinels XXX and XTS remain excluded from monetary evidence.
@@ -170,6 +173,9 @@ and `Meridian.Core.Monitoring` / `Meridian.Core.Monitoring.Core` respectively.
 `Config/SensitiveValueMasker.cs` and `Diagnostics/RuntimeDiagnosticRedactor.cs` provide the shared
 redaction baseline for support bundles, endpoint payloads, and runtime logs so UI/shared and
 Application consumers do not carry local masking helpers.
+`LoggingSetup` applies `SensitiveDataEnricher` to structured properties, including nested
+objects and log context, before Serilog dispatches to sinks. Sanitize upstream error text
+before logging or including it in exceptions. Keep secrets out of message templates.
 `Services/IFlushable.cs` is the shared flush contract for buffered components and optional queue
 diagnostics. Storage sinks, Application pipeline components, and Platform runtime shutdown handlers
 consume these Core-owned contracts so durable persistence layers do not depend on Application

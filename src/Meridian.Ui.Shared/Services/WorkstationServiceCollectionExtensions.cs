@@ -1632,7 +1632,8 @@ public static partial class WorkstationServiceCollectionExtensions
             new ReconciliationApiService(
                 sp.GetRequiredService<IStatementRunWorkflowService>(),
                 sp.GetService<IAccountQueryService>(),
-                sp.GetService<IFundProfileTenancyRegistry>()));
+                sp.GetService<IFundProfileTenancyRegistry>(),
+                sp.GetService<IReconciliationBreakQueueRepository>()));
         services.TryAddSingleton<IStatementReconciliationIntakeAuthority>(sp =>
             new StatementReconciliationIntakeAuthority(
                 sp.GetService<IAccountQueryService>(),
@@ -1672,7 +1673,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.AddExtensibilityCatalog();
         services.AddEvidenceWorkflowFabric(isProductionComposition);
         services.TryAddSingleton<WorkstationWorkflowSummaryService>();
-        services.TryAddSingleton<Meridian.Ui.Shared.Contracts.Integrations.IOmsIntegrationApiHandler, OmsIntegrationService>();
+        services.TryAddSingleton<Meridian.Ui.Shared.Contracts.Integrations.IOmsIntegrationApiHandler, OmsIntegrationApiHandler>();
         services.AddCoveredCallBacktestServices();
 
         // Quote-stream fan-out. The broadcaster is registered as the IQuoteUpdateNotifier so the
