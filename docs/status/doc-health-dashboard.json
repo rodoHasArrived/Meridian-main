@@ -1,11 +1,11 @@
 {
-  "total_files": 1182,
+  "total_files": 1183,
   "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:7b3d6d475b117b683c9847e44d1c5e3ad84dcb8f42c827abd9c3b8d67c7b655c",
+  "signal_digest": "sha256:bc43fd7ac47e133055d477b20ce7c6182d1272856411f273ccabbe628485a47f",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -315,7 +315,7 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
-    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-13-institution-relationships.md",
+    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-14-brokerage-sync.md",
     "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
@@ -4536,6 +4536,13 @@
     },
     {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-14-brokerage-sync.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
