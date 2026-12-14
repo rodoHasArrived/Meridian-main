@@ -19,7 +19,10 @@ it("offers only other books of the same entity", () => {
 });
 
 it("shows both books' basis and the server bridge without computing figures itself", async () => {
-  const service = vi.fn().mockResolvedValue(measurementFixture());
+  const result = measurementFixture();
+  result.lines[1].symbol = "ABC";
+  result.lines[1].financialAccountId = "account-A";
+  const service = vi.fn().mockResolvedValue(result);
   render(<MemoryRouter><AccountingBasisReconciliation book={primary} books={[primary, gaap, otherEntity]} service={service} /></MemoryRouter>);
   fireEvent.click(screen.getByRole("button", { name: "Compare with another book" }));
   expect(service).not.toHaveBeenCalled();
@@ -28,6 +31,8 @@ it("shows both books' basis and the server bridge without computing figures itse
   const bridge = await screen.findByRole("table", { name: "Cross-basis statement bridge" });
   expect(service).toHaveBeenCalledWith({ bookId: "book-a", comparisonBookId: "book-b" }, expect.objectContaining({ allowDevelopmentFallback: false }));
   expect(bridge).toHaveTextContent("Primary to GAAP bridge · USD");
+  expect(screen.getByText(/regardless of the trial balance period/)).toBeVisible();
+  expect(screen.getByRole("table", { name: "Cross-basis account reconciliation" })).toHaveTextContent("Assets:Investments · ABC · account-A");
   const assets = within(bridge).getByRole("row", { name: /Assets/ });
   expect(assets).toHaveTextContent("10.00");
   expect(screen.getByText(/Postings made under: synthetic-policy v1 \(2 journals\)/)).toBeInTheDocument();

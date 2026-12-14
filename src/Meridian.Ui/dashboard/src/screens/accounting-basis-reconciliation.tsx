@@ -98,7 +98,8 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
       <Button variant="outline" size="sm" aria-pressed={show} onClick={() => setShow((value) => !value)}>Compare with another book</Button>
       {show ? <>
         <p className="text-xs text-muted-foreground">
-          Compares this book with another book of the same entity at the cutoff. Differences are attributed to the shared
+          This comparison uses all retained postings through the server read time, regardless of the trial balance period selected above.
+          Differences are attributed to the
           economic events both books retained; anything without an event identity stays an unexplained residual. The books
           are not expected to agree.
         </p>
@@ -149,12 +150,12 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
                 exportContext={{ "Ledger book": result.primary.ledgerBookId, "Comparison book": result.comparison.ledgerBookId,
                   Basis: result.primary.accountingBasis, "Comparison basis": result.comparison.accountingBasis, Currency: currency,
                   "As of": result.asOf, Methodology: result.methodology, "Content hash": result.contentHash ?? "" }}
-                completePopulation getSearchText={(line) => `${line.accountName} ${line.accountType} ${line.symbol ?? ""}`}
+                completePopulation getSearchText={(line) => `${accountLabel(line)} ${line.accountType}`}
                 ariaLabel="Cross-basis account reconciliation" rows={result.lines}
                 getRowId={(line) => [line.accountName, line.accountType, line.financialAccountId ?? "", line.securityId ?? "", line.symbol ?? ""].join("|")}
                 emptyText="Neither book has postings by the cutoff."
                 columns={[
-                  { id: "account", label: "Account", render: (line) => line.accountName, exportValue: (line) => line.accountName },
+                  { id: "account", label: "Account", render: accountLabel, exportValue: accountLabel },
                   { id: "type", label: "Type", render: (line) => line.accountType, exportValue: (line) => line.accountType },
                   { id: "primary", label: `This book · ${currency}`, align: "right", className: "tabular-nums", render: (line) => line.postedInPrimary ? amount(line.primaryBalance) : "Not posted", exportType: "decimal", exportValue: (line) => line.primaryBalance },
                   { id: "comparison", label: `Comparison · ${currency}`, align: "right", className: "tabular-nums", render: (line) => line.postedInComparison ? amount(line.comparisonBalance) : "Not posted", exportType: "decimal", exportValue: (line) => line.comparisonBalance },
@@ -168,11 +169,15 @@ export function AccountingBasisReconciliation({ book, books, enabled = true, ser
                   <div><dt>Methodology</dt><dd>{result.methodology}</dd></div>
                   <div><dt>Content hash</dt><dd className="break-all font-mono">{result.contentHash}</dd></div>
                   <div><dt>Journals read</dt><dd>{result.primary.journalCount} in this book · {result.comparison.journalCount} in the comparison book</dd></div>
-                  <div><dt>Shared economic events</dt><dd>{result.economicEvents?.length ?? 0}</dd></div>
+                  <div><dt>Shared economic events</dt><dd>{result.economicEvents?.filter(event => event.postedInPrimary && event.postedInComparison).length ?? 0}</dd></div>
                 </dl>
               </TechnicalDetails>
             </>}
       </> : null}
     </section>
   );
+}
+
+function accountLabel(line: LedgerBasisReconciliationLine) {
+  return [line.accountName, line.symbol, line.securityId, line.financialAccountId].filter(Boolean).join(" · ");
 }
