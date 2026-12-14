@@ -171,7 +171,7 @@ public sealed partial class WorkstationEndpointsTests
             });
 
             var harness = new ContinuityHoldHarness(app, drafts, calls, breakId);
-            var seeded = BuildBreakQueueItem(breakId, Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")) with
+            var seeded = BuildBankFeeBreak(breakId) with
             {
                 FundProfileId = "fund-alpha"
             };

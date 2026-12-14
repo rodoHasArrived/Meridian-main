@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.Tenancy;
+using Meridian.Strategies.Services;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
@@ -17,16 +18,19 @@ public class ReconciliationApiService : IReconciliationApiService
     private readonly IStatementRunWorkflowService _statementRunWorkflowService;
     private readonly IAccountQueryService? _accounts;
     private readonly IFundProfileTenancyRegistry? _tenancy;
+    private readonly IReconciliationBreakQueueRepository? _queue;
 
     public ReconciliationApiService(
         IStatementRunWorkflowService statementRunWorkflowService,
         IAccountQueryService? accounts = null,
-        IFundProfileTenancyRegistry? tenancy = null)
+        IFundProfileTenancyRegistry? tenancy = null,
+        IReconciliationBreakQueueRepository? queue = null)
     {
         _statementRunWorkflowService = statementRunWorkflowService
             ?? throw new ArgumentNullException(nameof(statementRunWorkflowService));
         _accounts = accounts;
         _tenancy = tenancy;
+        _queue = queue;
     }
 
     public async Task<IReadOnlyList<StatementImportSummaryDto>> ListImportsAsync(
@@ -99,8 +103,7 @@ public class ReconciliationApiService : IReconciliationApiService
         }
 
         var breakDtos = result.Breaks.Select(ToRunBreakDto).ToArray();
-        var status = breakDtos.Length == 0 ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired;
-        return ToRunDto(result, breakDtos, status, request.Notes);
+        return ToRunDto(result, breakDtos, request.Notes, await ManualCountAsync(result, accessScope, ct).ConfigureAwait(false));
     }
 
     public async Task<bool> OwnsStatementRunAsync(
@@ -137,8 +140,13 @@ public class ReconciliationApiService : IReconciliationApiService
         CancellationToken ct = default)
     {
         var result = await GetAuthorizedRunAsync(runId, accessScope, ct).ConfigureAwait(false);
-        if (result is null
-            || !Guid.TryParse(result.Import.FundAccountId, out var fundAccountId)
+        return result is null ? null : await AuthorizeRunAccountingScopeAsync(result, accessScope, ct).ConfigureAwait(false);
+    }
+
+    private async Task<StatementReconciliationRunAuthorization?> AuthorizeRunAccountingScopeAsync(
+        StatementRunWorkflowResult result, ReconciliationBreakQueueScope accessScope, CancellationToken ct)
+    {
+        if (!Guid.TryParse(result.Import.FundAccountId, out var fundAccountId)
             || fundAccountId == Guid.Empty
             || result.Import.AccountingScope is null
             || result.Import.StatementPeriodStart == default
@@ -192,9 +200,7 @@ public class ReconciliationApiService : IReconciliationApiService
         return ToRunDto(
             result,
             breaks,
-            breaks.Any(static item => string.Equals(item.Status, "Open", StringComparison.OrdinalIgnoreCase))
-                ? StatementRunStatus.ReviewRequired
-                : StatementRunStatus.Completed);
+            manualCount: await ManualCountAsync(result, accessScope, ct).ConfigureAwait(false));
     }
 
     public async Task<StatementRunValidationDto?> GetStatementRunValidationAsync(
@@ -228,16 +234,18 @@ public class ReconciliationApiService : IReconciliationApiService
     {
         ArgumentNullException.ThrowIfNull(request);
         var result = await GetAuthorizedRunAsync(runId, accessScope, ct).ConfigureAwait(false);
-        if (result is null)
+        if (result is null || await AuthorizeRunAccountingScopeAsync(result, accessScope, ct).ConfigureAwait(false) is null)
         {
             return null;
         }
 
+        var preview = await _statementRunWorkflowService.PreviewMatchingAsync(result, ct).ConfigureAwait(false);
         var breaks = result.Breaks.Select(ToRunBreakDto).ToArray();
         return ToRunDto(
             result,
             breaks,
-            breaks.Length == 0 ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired);
+            manualCount: await ManualCountAsync(result, accessScope, ct).ConfigureAwait(false)) with
+        { MatchingPreview = preview };
     }
 
     public async Task<IReadOnlyList<StatementRunExceptionDto>> ListOpenExceptionsAsync(
@@ -669,13 +677,31 @@ public class ReconciliationApiService : IReconciliationApiService
         IReadOnlyDictionary<string, int> openBreakCounts)
         => openBreakCounts.TryGetValue(import.ImportId, out var runCount) ? runCount : 0;
 
+    private async Task<int> ManualCountAsync(StatementRunWorkflowResult result,
+        ReconciliationBreakQueueScope scope, CancellationToken ct)
+    {
+        if (_queue is null || result.MatchArtifactSha256 is null)
+            return 0;
+        var rows = await _queue.GetAllAsync(scope, ct: ct).ConfigureAwait(false);
+        var completed = rows.Where(item => item.ManualMatchGroup is not null && StatementManualMatching.BelongsToRun(item, result)
+            && (item.LifecycleState is ReconciliationCaseLifecycleState.Resolved or ReconciliationCaseLifecycleState.SignedOff)
+            && !StatementCaseworkHandoffObligation.HasPending(item))
+            .ToDictionary(item => item.BreakId, item => item.ManualMatchGroup!);
+        return completed.Values.DistinctBy(group => group.MatchGroupId)
+            .Where(group => group.Members.All(member => completed.GetValueOrDefault(member.BreakId)?.MatchGroupId == group.MatchGroupId))
+            .Sum(group => group.Members.Count(row => row.IsStatement));
+    }
+
     private static StatementRunDto ToRunDto(
         StatementRunWorkflowResult result,
         IReadOnlyList<StatementRunBreakDto> breaks,
-        StatementRunStatus status,
-        string? notes = null)
+        string? notes = null,
+        int manualCount = 0)
     {
         var import = result.Import;
+        var reviewCount = breaks.Count(item => ReconciliationBreakQueueProjection.IsOpenStatementBreak(item.Status));
+        var status = reviewCount == 0 ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired;
+        var automatic = result.AutoMatchedStatementCount ?? Math.Max(0, import.NormalizedRowCount - breaks.Count - manualCount);
         var casesByBreakId = result.Cases
             .SelectMany(static reconciliationCase => ResolveCaseBreakIds(reconciliationCase)
                 .Select(breakId => new KeyValuePair<string, ReconciliationCase>(breakId, reconciliationCase)))
@@ -720,10 +746,10 @@ public class ReconciliationApiService : IReconciliationApiService
             Transactions: [],
             MatchSummary: new StatementMatchSummaryDto(
                 StatementItemCount: import.NormalizedRowCount,
-                MatchedItemCount: Math.Max(0, import.NormalizedRowCount - breaks.Count),
-                AutoMatchedItemCount: Math.Max(0, import.NormalizedRowCount - breaks.Count),
-                ManualMatchedItemCount: 0,
-                ReviewRequiredItemCount: breaks.Count,
+                MatchedItemCount: automatic + manualCount,
+                AutoMatchedItemCount: automatic,
+                ManualMatchedItemCount: manualCount,
+                ReviewRequiredItemCount: reviewCount,
                 BreakCount: breaks.Count,
                 PositionBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.PositionMarketValueMismatch or StatementBreakType.PositionQuantityMismatch),
                 CashBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.CashBalanceMismatch),
@@ -731,7 +757,7 @@ public class ReconciliationApiService : IReconciliationApiService
             Breaks: breaks.Select(item => ToStatementBreakDto(item, casesByBreakId)).ToList(),
             Cases: result.Cases.Select(ToStatementCaseDto).ToList(),
             ImportId: import.ImportId,
-            FundProfileId: import.FundAccountId,
+            FundProfileId: import.AccountingScope?.FundProfileId,
             FundAccountId: Guid.TryParse(import.FundAccountId, out var accountId) ? accountId : null,
             Notes: notes);
     }

@@ -226,6 +226,203 @@ public sealed class ExecutionJournalExecutionQualityTests
             .Should().BeEquivalentTo(new JournalExecutionQualityGroup(null, 0, 0, 0m, null, null, null, null));
     }
 
+    [Fact]
+    public async Task CostBudget_WeightsOnlyCompleteAttemptsAndIncludesEachIncrementOnce()
+    {
+        await using var journal = new ExecutionJournal(Root());
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 10m, 100m, "trend");
+        await FillAsync(journal, "buy", OrderSide.Buy, 4m, 100.50m, .40m, 1, final: false, fees: .01m, slippage: .09m);
+        await FillAsync(journal, "buy", OrderSide.Buy, 10m, 101m, .60m, 2, fees: .02m, slippage: .13m);
+        await DispatchAsync(journal, "sell", OrderSide.Sell, 10m, 200m, "trend", symbol: "ABC");
+        await FillAsync(journal, "sell", OrderSide.Sell, 2m, 201m, .20m, 4, final: false, symbol: "ABC", slippage: .05m);
+        await DispatchAsync(journal, "unknown", OrderSide.Buy, 1m, 100m, "trend");
+        await FillAsync(journal, "unknown", OrderSide.Buy, 1m, 150m, 1m, 5);
+        await DispatchAsync(journal, "unfilled", OrderSide.Buy, 80m, 100m, "trend");
+
+        var quality = await journal.ExecutionQualityAsync(Account, scope: Scope, budgetBasisPoints: 50m);
+
+        quality.Total.MeasuredOrders.Should().Be(3);
+        quality.Total.ReferenceValue.Should().Be(1_500m);
+        quality.Total.PriceShortfall.Should().Be(56m);
+        // Covered buys cost 8 + 1.25, sales save 2 less .25 in charges. The 8 unsold
+        // shares and the buy without reported slippage have no budget or cost assigned.
+        quality.Total.Cost.Should().BeEquivalentTo(new
+        {
+            CoveredOrders = 2,
+            ReferenceValue = 1_400m,
+            PriceShortfall = 6m,
+            Commissions = 1.20m,
+            Fees = .03m,
+            SlippageCost = .27m,
+            TotalCost = 7.50m,
+            TotalCostBasisPoints = 53.57m,
+            BudgetAmount = 7m,
+            ExcessCost = .50m
+        });
+        quality.ByStrategy.Single().Cost.Should().Be(quality.Total.Cost);
+        quality.BySymbol.Single(group => group.Key == "ABC").Cost!.ExcessCost.Should().Be(-3.75m);
+        quality.Orders.Single(row => row.OrderId == "buy").NetFillCashFlow.Should().Be(-1_009.25m);
+        quality.Orders.Single(row => row.OrderId == "sell").NetFillCashFlow.Should().Be(401.75m);
+        var unknown = quality.Orders.Single(row => row.OrderId == "unknown");
+        unknown.CostCoverage.Should().Be("charges-incomplete");
+        unknown.Cost.Should().BeNull();
+        unknown.NetFillCashFlow.Should().BeNull();
+        var unfilled = quality.Orders.Single(row => row.OrderId == "unfilled");
+        unfilled.Cost.Should().BeNull();
+        unfilled.NetFillCashFlow.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(30, true)]
+    [InlineData(31, false)]
+    public async Task DispatchQuote_UsesSameAgePolicyForFifoWindowAndBudgetButDoesNotChangeCash(int age, bool usable)
+    {
+        await using var journal = new ExecutionJournal(Root());
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 1m, 100m, "trend", referenceAgeSeconds: age);
+        await FillAsync(journal, "buy", OrderSide.Buy, 1m, 101m, 0m, 1, slippage: 0m);
+        var quality = await journal.ExecutionQualityAsync(Account, scope: Scope, budgetBasisPoints: 0m);
+        var summary = await journal.SummaryAsync(Account, scope: Scope);
+        summary.NetFillCashFlow.Should().Be(-101m);
+        summary.Slippage.Should().Be(usable ? 1m : null);
+        (quality.Total.Cost?.ExcessCost).Should().Be(usable ? 1m : null);
+        (quality.Total.Cost is not null).Should().Be(usable);
+        quality.Orders.Single().NetFillCashFlow.Should().Be(-101m);
+        summary.CashReconciliation.Should().BeNull("no opening checkpoint proves a flat book");
+    }
+
+    [Fact]
+    public async Task CumulativeRecovery_RestoresPriceWithoutInventingMissingCharges()
+    {
+        await using var journal = new ExecutionJournal(Root());
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 10m, 100m, "trend");
+        await FillAsync(journal, "buy", OrderSide.Buy, 4m, null, .40m, 1, final: false, slippage: .1m);
+        await FillAsync(journal, "buy", OrderSide.Buy, 10m, 101m, .60m, 2, cumulativeAverage: true, slippage: .2m);
+
+        var quality = await journal.ExecutionQualityAsync(Account, scope: Scope, budgetBasisPoints: 50m);
+        quality.Total.PriceShortfall.Should().Be(10m);
+        quality.Total.Cost.Should().BeNull("the last execution's charges do not cover all ten shares");
+        var summary = await journal.SummaryAsync(Account, scope: Scope);
+        summary.NetFillCashFlow.Should().BeNull();
+        summary.Commissions.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task NonDispatchQuote_DoesNotFillInMissingBenchmark()
+    {
+        await using var journal = new ExecutionJournal(Root());
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 1m, null, "trend");
+        await journal.AppendAsync(new(1, "later", Scope, Account, "buy", "Observation", At.AddSeconds(1),
+            Reference: new(1m, At, "late correction")));
+        await FillAsync(journal, "buy", OrderSide.Buy, 1m, 101m, 0m, 2, slippage: 0m);
+
+        var quality = await journal.ExecutionQualityAsync(Account, scope: Scope, budgetBasisPoints: 0m);
+        quality.Orders.Single().Coverage.Should().Be(JournalExecutionQualityCoverage.NoReference);
+        quality.Total.Cost.Should().BeNull();
+        (await journal.SummaryAsync(Account, scope: Scope)).Slippage.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UnsupportedMultipliers_DoNotCreateDollarCostsOrCash()
+    {
+        await using var journal = new ExecutionJournal(Root());
+        await DispatchAsync(journal, "future", OrderSide.Buy, 1m, 100m, "trend", assetClass: "FUTURE");
+        await FillAsync(journal, "future", OrderSide.Buy, 1m, 101m, 0m, 1, slippage: 0m);
+
+        var quality = await journal.ExecutionQualityAsync(Account, scope: Scope, budgetBasisPoints: 0m);
+        quality.Total.Cost.Should().BeNull();
+        quality.Orders.Single().NetFillCashFlow.Should().BeNull();
+        (await journal.SummaryAsync(Account, scope: Scope)).NetFillCashFlow.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SameInstantAcrossAttempts_FifoFollowsRetainedFillOrderInsteadOfDispatchOrder()
+    {
+        await using var journal = new ExecutionJournal(Root())
+        { OpeningEvidenceSource = (_, _) => new(true, true, At.AddSeconds(-1), "flat") };
+        await DispatchAsync(journal, "first", OrderSide.Buy, 1m, 100m, "first");
+        await DispatchAsync(journal, "second", OrderSide.Buy, 1m, 120m, "second");
+        await FillAsync(journal, "second", OrderSide.Buy, 1m, 120m, 0m, 1, slippage: 0m);
+        await FillAsync(journal, "first", OrderSide.Buy, 1m, 100m, 0m, 1, slippage: 0m);
+        await DispatchAsync(journal, "exit", OrderSide.Sell, 1m, 130m, "exit", seconds: 2);
+        await FillAsync(journal, "exit", OrderSide.Sell, 1m, 130m, 0m, 3, slippage: 0m);
+
+        var summary = await journal.SummaryAsync(Account, scope: Scope);
+        summary.NetRealizedPnl.Should().Be(10m);
+        summary.Attributions!.Single().StrategyId.Should().Be("second");
+        summary.CashReconciliation!.ClosingBasis.Should().Be(100m);
+        summary.CashReconciliation.Residual.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task SameInstantWithinAttempt_ReversedCumulativeReportsKeepBothChargesAndCorrectOpenBasis()
+    {
+        await using var journal = new ExecutionJournal(Root())
+        { OpeningEvidenceSource = (_, _) => new(true, true, At.AddSeconds(-1), "flat") };
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 10m, 100m, "trend");
+        await FillAsync(journal, "buy", OrderSide.Buy, 10m, 101m, .6m, 1, slippage: 0m);
+        await FillAsync(journal, "buy", OrderSide.Buy, 4m, 100.50m, .4m, 1, final: false, slippage: 0m);
+        var buy = (await journal.ExecutionQualityAsync(Account, scope: Scope)).Total;
+        buy.Cost!.TotalCost.Should().Be(9m);
+        buy.Cost.BudgetAmount.Should().BeNull();
+        buy.Cost.ExcessCost.Should().BeNull();
+        await DispatchAsync(journal, "exit", OrderSide.Sell, 4m, 102m, "exit", seconds: 2);
+        await FillAsync(journal, "exit", OrderSide.Sell, 4m, 102m, 0m, 3, slippage: 0m);
+        var summary = await journal.SummaryAsync(Account, scope: Scope);
+        summary.NetRealizedPnl.Should().Be(5.60m);
+        summary.CashReconciliation!.ClosingBasis.Should().Be(606m);
+    }
+
+    [Fact]
+    public async Task EmptyPeriod_HasNoMeasuredCostsOrClaimOfCoverage()
+    {
+        await using var journal = new ExecutionJournal(Root())
+        { OpeningEvidenceSource = (_, _) => new(true, true, At.AddSeconds(-1), "flat") };
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 1m, 100m, "trend");
+        await FillAsync(journal, "buy", OrderSide.Buy, 1m, 101m, 0m, 1, slippage: 0m);
+        var result = await journal.SummaryAsync(Account, scope: Scope, to: At.AddSeconds(1));
+        result.Fills.Should().Be(0);
+        result.Coverage.Should().Be("incomplete");
+        result.Commissions.Should().BeNull();
+        result.Fees.Should().BeNull();
+        result.Slippage.Should().BeNull();
+        result.NetRealizedPnl.Should().BeNull();
+        result.CashReconciliation.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("US_EQUITY")]
+    [InlineData("equity")]
+    public async Task EquityDispatch_RecognizedReportCodesPreserveThePriceAndCostBasis(string assetClass)
+    {
+        await using var journal = new ExecutionJournal(Root());
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 1m, 100m, "trend");
+        await FillAsync(journal, "buy", OrderSide.Buy, 1m, 101m, 0m, 1, slippage: .25m, assetClass: assetClass);
+        var row = (await journal.ExecutionQualityAsync(Account, scope: Scope)).Orders.Single();
+        row.Cost!.TotalCost.Should().Be(1.25m);
+        (await journal.SummaryAsync(Account, scope: Scope)).NetFillCashFlow.Should().Be(-101.25m);
+    }
+
+    [Theory]
+    [InlineData(100, "us_equity")]
+    [InlineData(1, "us_option")]
+    public async Task EquityDispatch_WithContradictoryBookedTerms_WithholdsBothMeasurements(int multiplier, string assetClass)
+    {
+        await using var journal = new ExecutionJournal(Root())
+        { OpeningEvidenceSource = (_, _) => new(true, true, At.AddSeconds(-1), "flat") };
+        await DispatchAsync(journal, "buy", OrderSide.Buy, 1m, 100m, "trend");
+        await FillAsync(journal, "buy", OrderSide.Buy, 1m, 101m, 0m, 1, slippage: 0m, multiplier: multiplier, assetClass: assetClass);
+        var row = (await journal.ExecutionQualityAsync(Account, scope: Scope)).Orders.Single();
+        row.Coverage.Should().Be(JournalExecutionQualityCoverage.UnsupportedInstrument);
+        row.Cost.Should().BeNull();
+        row.NetFillCashFlow.Should().BeNull();
+        var result = await journal.SummaryAsync(Account, scope: Scope);
+        result.NetFillCashFlow.Should().BeNull();
+        result.NetRealizedPnl.Should().BeNull();
+        result.CashReconciliation.Should().BeNull();
+    }
+
     private static OrderRequest Request(string id, OrderSide side, decimal quantity, string? strategy, string symbol) => new()
     { ClientOrderId = id, FundAccountId = Account, Symbol = symbol, Side = side, Type = OrderType.Market, Quantity = quantity, StrategyId = strategy };
 
@@ -238,7 +435,8 @@ public sealed class ExecutionJournalExecutionQualityTests
             ReportingAssetClass: assetClass));
 
     private static Task FillAsync(ExecutionJournal journal, string id, OrderSide side, decimal cumulative, decimal? price,
-        decimal commission, int seconds, bool final = true, string symbol = "SPY", bool cumulativeAverage = false) =>
+        decimal commission, int seconds, bool final = true, string symbol = "SPY", bool cumulativeAverage = false,
+        decimal? fees = 0m, decimal? slippage = null, decimal? multiplier = null, string? assetClass = null) =>
         journal.AppendAsync(new(1, $"fill:{id}:{cumulative}", Scope, Account, id, "Fill", At.AddSeconds(seconds), Report: new()
         {
             OrderId = id,
@@ -248,7 +446,10 @@ public sealed class ExecutionJournalExecutionQualityTests
             FillPrice = price,
             FillPriceIsCumulativeAverage = cumulativeAverage,
             Commission = commission,
-            Fees = 0m,
+            Fees = fees,
+            SlippageCost = slippage,
+            BookedMoneyMultiplier = multiplier,
+            AssetClass = assetClass,
             OrderStatus = final ? OrderStatus.Filled : OrderStatus.PartiallyFilled,
             ReportType = final ? ExecutionReportType.Fill : ExecutionReportType.PartialFill,
             Timestamp = At.AddSeconds(seconds)

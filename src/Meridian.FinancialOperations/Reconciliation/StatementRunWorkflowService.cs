@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Text.Json.Serialization.Metadata;
 using Meridian.Contracts.Integrity;
+using StatementMatchingPreviewDto = Meridian.Contracts.Workstation.StatementMatchingPreviewDto;
 using Meridian.Domain.Reconciliation;
 using Meridian.DataIntegration.Reconciliation;
 
@@ -220,8 +221,8 @@ public sealed class StatementRunWorkflowService(
         StatementRunMatchArtifact matchArtifact;
         if (checkpoint.Stage < StatementRunRecoveryStage.Matched)
         {
-            var expectedArtifact = await BuildMatchArtifactAsync(imported, request, toleranceProfile, ct)
-                .ConfigureAwait(false);
+            var populations = await ReadPopulationsAsync(imported.Import, ct).ConfigureAwait(false);
+            var expectedArtifact = BuildMatchArtifact(imported, request.ImportedBy, toleranceProfile, populations);
             var retainedArtifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false);
             if (retainedArtifact is not null)
             {
@@ -392,30 +393,58 @@ public sealed class StatementRunWorkflowService(
         {
             ExecutedTolerancePolicy = matchArtifact.ExecutedTolerancePolicy,
             MatchArtifactSha256 = checkpoint.MatchArtifact?.Sha256,
+            AutoMatchedStatementCount = matchArtifact.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
             CaseMatchEvidence = matchArtifact.CaseMatchEvidence
         };
     }
 
-    private async Task<StatementRunMatchArtifact> BuildMatchArtifactAsync(
+    public async Task<StatementMatchingPreviewDto?> PreviewMatchingAsync(
+        StatementRunWorkflowResult retained, CancellationToken ct = default)
+    {
+        var runId = retained.Import.ImportId;
+        if (retained.MatchArtifactSha256 is null)
+            return null;
+
+        var checkpoint = await _recoveryRepository.GetAsync(runId, ct).ConfigureAwait(false);
+        if (checkpoint is not { Stage: StatementRunRecoveryStage.Completed, Status: StatementRunRecoveryStatus.Completed }
+            || checkpoint.RunId != runId || checkpoint.ImportId != runId
+            || checkpoint.MatchArtifact?.Sha256 != retained.MatchArtifactSha256)
+            return null;
+
+        // Re-check the canonical payload before using its account to look up the current book.
+        var canonical = await importStore.GetImportAsync(runId, ct).ConfigureAwait(false);
+        if (canonical is null || canonical.Import != retained.Import)
+            return null;
+        VerifyStageArtifact(checkpoint.ImportArtifact, HashImportArtifact(canonical), canonical.Rows.Count, "import");
+
+        var tolerance = await ResolveToleranceProfileAsync(canonical.Import.ToleranceProfileId, ct).ConfigureAwait(false);
+        var populations = await ReadPopulationsAsync(canonical.Import, ct).ConfigureAwait(false);
+        // A provider outage also returns an empty book. Do not report an apparently fresh
+        // comparison when there is no independent evidence of any kind to compare against.
+        if (populations.Positions.Count == 0 && populations.CashBalances.Count == 0 && populations.LedgerTransactions.Count == 0)
+            return null;
+        var preview = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations);
+        return new StatementMatchingPreviewDto(preview.MatchCount, preview.Breaks.Count,
+            HashMatchArtifact(preview) == retained.MatchArtifactSha256);
+    }
+
+    private Task<InternalReconciliationPopulations> ReadPopulationsAsync(
+        CanonicalStatementImport import, CancellationToken ct)
+        => _populationProvider.GetPopulationsAsync(
+            new InternalReconciliationPopulationContext(
+                import.FundAccountId, import.ExternalAccountId, import.StatementPeriodStart,
+                import.StatementPeriodEnd, StatementRunMatcher.DefaultBaseCurrency)
+            {
+                AccountingScope = import.AccountingScope
+            }, ct);
+
+    private StatementRunMatchArtifact BuildMatchArtifact(
         BrokerStatementImportResult imported,
-        StatementRunRequest request,
+        string importedBy,
         StatementToleranceProfile toleranceProfile,
-        CancellationToken ct)
+        InternalReconciliationPopulations populations)
     {
         var baseCurrency = StatementRunMatcher.DefaultBaseCurrency;
-        var populations = await _populationProvider
-            .GetPopulationsAsync(
-                new InternalReconciliationPopulationContext(
-                    imported.Import.FundAccountId,
-                    imported.Import.ExternalAccountId,
-                    imported.Import.StatementPeriodStart,
-                    imported.Import.StatementPeriodEnd,
-                    baseCurrency)
-                {
-                    AccountingScope = imported.Import.AccountingScope
-                },
-                ct)
-            .ConfigureAwait(false);
         var matchResult = StatementRunMatcher.Match(
             imported.Import,
             imported.Rows,
@@ -431,7 +460,7 @@ public sealed class StatementRunWorkflowService(
             })
             .ToArray();
         var breaks = linkedBreaks.Select(static item => item.Record).ToArray();
-        var cases = BuildStatementCases(imported.Import, linkedBreaks, request.ImportedBy);
+        var cases = BuildStatementCases(imported.Import, linkedBreaks, importedBy);
         return StatementRunComparisonEvidence.Retain(new StatementRunMatchArtifact(
             imported.Import.ImportId,
             imported.Import.ImportId,
@@ -888,6 +917,7 @@ public sealed class StatementRunWorkflowService(
         {
             ExecutedTolerancePolicy = verifiedMatch?.ExecutedTolerancePolicy,
             MatchArtifactSha256 = verifiedMatch is null ? null : checkpoint?.MatchArtifact?.Sha256,
+            AutoMatchedStatementCount = verifiedMatch?.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
             CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence
         };
     }

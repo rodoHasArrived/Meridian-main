@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using Meridian.Core.Diagnostics;
 using Meridian.Core.Exceptions;
 using Meridian.Core.Config;
 using Meridian.Core.Logging;
@@ -201,7 +202,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         var connectedMsg = await ReadOneMessageAsync(ct).ConfigureAwait(false);
         if (connectedMsg != null)
         {
-            Log.Debug("Received Polygon connection message: {Message}", connectedMsg);
+            Log.Debug("Received Polygon connection message: {Message}", RuntimeDiagnosticRedactor.SanitizeText(connectedMsg));
             try
             {
                 using var doc = JsonDocument.Parse(connectedMsg);
@@ -235,7 +236,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         var authResponse = await ReadOneMessageAsync(ct).ConfigureAwait(false);
         if (authResponse != null)
         {
-            Log.Debug("Received Polygon auth response: {Response}", authResponse);
+            Log.Debug("Received Polygon auth response: {Response}", RuntimeDiagnosticRedactor.SanitizeText(authResponse));
             try
             {
                 using var doc = JsonDocument.Parse(authResponse);
@@ -258,7 +259,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                             else if (status == "auth_failed")
                             {
                                 throw new ConnectionException(
-                                    $"Polygon authentication failed: {message}",
+                                    $"Polygon authentication failed: {RuntimeDiagnosticRedactor.SanitizeText(message)}",
                                     provider: "Polygon");
                             }
                         }
@@ -921,7 +922,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
 
         if (status == "error" || status == "auth_failed")
         {
-            Log.Error("Polygon server error: {Status} - {Message}", status, message);
+            Log.Error("Polygon server error: {Status} - {Message}", status, RuntimeDiagnosticRedactor.SanitizeText(message));
             return;
         }
 

@@ -1,3 +1,5 @@
+using Meridian.Core.ReferenceData;
+
 namespace Meridian.Ledger;
 
 /// <summary>
