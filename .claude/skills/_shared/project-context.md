@@ -49,7 +49,7 @@ hashes. See `docs/engineering/generated-output-delivery.md` for the exact owners
 - `src/Meridian.Ui/dashboard/` remains an active browser-based workstation lane, with production
   assets built into `src/Meridian.Ui/wwwroot/workstation/`.
 - `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/` provide shared API/read-model layers
-  that should support the browser workstation and retained WPF compatibility without duplicating
+  that should support the browser workstation and the active WPF workstation without duplicating
   business logic.
 - **No mobile development lane:** do not create mobile applications, mobile-specific product
   surfaces, native iOS/Android clients, MAUI clients, React Native clients, Flutter clients, or
@@ -266,8 +266,8 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
 - `src/Meridian.Strategies/Interfaces/IStrategyLifecycle.cs`: strategy lifecycle contract
 - `src/Meridian.Strategies/Services/StrategyRunReadService.cs`: shared run read-model seam
 - `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs`: shared workstation surface
-- `src/Meridian.Wpf/Shell/`: retained WPF shell route, launch, session, refresh, and presentation seams
-- `src/Meridian.Wpf/ViewModels/MainPageViewModel.cs`: retained WPF desktop shell view model and
+- `src/Meridian.Wpf/Shell/`: WPF shell route, launch, session, refresh, and presentation seams
+- `src/Meridian.Wpf/ViewModels/MainPageViewModel.cs`: WPF desktop shell view model and
   workstation navigation anchor
 
 ---
