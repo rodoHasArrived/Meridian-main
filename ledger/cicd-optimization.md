@@ -127,8 +127,8 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   47600833993 serial companion tail 3:56 (37 s test time); integration-gate last in 56% of Dec PRs.
   Expected: −2.5 to −3.5 min integration-gate, −1.5 to −3 min all-checks median, same runner-min per
   full run (estimates from step timings). Local same-machine run: see run log. First raised
-  2026-12-06. Status: implemented on main (#3947, e340704d, merged 2026-12-06 05:37Z), awaiting
-  measurement. Approvals: CI governance
+  2026-12-06. Status: verified improvement (#3947, e340704d, merged 2026-12-06 05:37Z): integration
+  median 1,134s (206 PRs before) to 855s (249 after); no isolation regression. Approvals: CI governance
   human review; shared with Production Certification. Remaining measurement: ≥30 attempt-one
   full PR runs post-merge; accept if integration-gate median falls ≥1.5 min vs 19.2 baseline with
   no concurrency/isolation failures.
