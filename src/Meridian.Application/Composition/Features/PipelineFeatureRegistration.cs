@@ -10,6 +10,7 @@ using Meridian.Domain.Events;
 using Meridian.Platform.Tracing;
 using Meridian.Storage;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
@@ -121,7 +122,8 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 storageOptions,
                 policy,
                 JsonlBatchOptions.Default,
-                logger);
+                logger,
+                sp.GetService<MarketDataDispositionAssessor>());
         });
 
         // ParquetStorageSink - writes events to Parquet files (optional). Shares the same

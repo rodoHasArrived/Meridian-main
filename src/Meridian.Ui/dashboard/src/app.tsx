@@ -59,6 +59,7 @@ import { readRecordWorkspaceContext, withoutRecordWorkspaceContext } from "@/lib
 import { CompanionPaneWindow } from "@/components/meridian/companion-pane-window";
 import { LayoutSwitcher } from "@/components/meridian/layout-switcher";
 import { isCompanionPaneRoute, openCompanionPane } from "@/lib/companion-pane/pane-window";
+import { FEATURE_CAPABILITY_KEYS, isFeatureCapabilityEnabled } from "@/lib/feature-capabilities";
 import { setOpenCompanionPaneIds } from "@/lib/companion-pane/open-registry";
 import { broadcastCompanionState } from "@/lib/companion-pane/opener-broadcast";
 import { applySessionDensity } from "@/lib/density";
@@ -1205,7 +1206,7 @@ function AppShell({
                   <Route path="/accounting/security-master/detail" element={<AssetDetailScreen />} />
                   <Route path="/accounting/evidence/detail" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/accounting/evidence" element={<LegacyWorkspaceRedirect />} />
-                  <Route path="/accounting/*" element={<AccountingScreen data={accounting} multiAssetCoverage={portfolioMultiAssetCoverage} session={session} />} />
+                  <Route path="/accounting/*" element={<AccountingScreen data={accounting} multiAssetCoverage={portfolioMultiAssetCoverage} session={session} securityMasterReviewEnabled={isFeatureCapabilityEnabled(featureCapabilities, FEATURE_CAPABILITY_KEYS.securityMaster)} />} />
                   <Route path="/reporting/operations-record" element={<OperationsRecordReleaseScreen data={data} reporting={reporting} />} />
                   <Route path="/reporting/library" element={<ReportLibraryScreen data={reporting} />} />
                   <Route path="/reporting/run" element={<ReportRunParametersScreen data={reporting} accounting={accounting} />} />
@@ -1268,7 +1269,7 @@ function AppShell({
       <CommandPalette
         open={commandOpen}
         onOpenChange={setCommandOpen}
-        workflowLibrary={workflowLibrary}
+        workflowLibrary={isFeatureCapabilityEnabled(featureCapabilities, FEATURE_CAPABILITY_KEYS.workflowLibrary) ? workflowLibrary : null}
         workflowPresets={workflowPresets}
         workflowError={workflowError}
         operatorFocusItems={shell.workflowContinuity.operatorFocusCommandItems}
