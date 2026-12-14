@@ -517,6 +517,16 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   workstation services) reports each retained backtest run from the strategy-run history: its
   requested symbols, or the universe it actually read when it requested none, over `From..To`. An
   unfinished backtest has no retained scope yet and is reported as depending on all stored data.
+  `StrategyBuilderResearchMarketDataDependencySource` (registered by `AddMeridianStrategyBuilder`)
+  reports each retained Strategy Builder research record (backtest, walk-forward, cost, sweep and
+  source studies) under `strategies/builder-research/`, across every tenant and company: the
+  definition's instrument symbols over its assumptions' `From..To`. Those runs read the store
+  through the backtest engine but write no strategy-run history, so the retained-backtest source
+  does not see them. A record that cannot be read or fails its integrity check makes the source
+  unavailable. Governed report runs and reconciliation casework have no source because they do not
+  read stored market-data partitions: reports are built from the ledger, Security Master and
+  PostgreSQL, daily marks come from live provider APIs, and reconciliation compares custodian
+  statements with the ledger.
   Hosts that do not register the workstation services have no source, so their sweep preserves
   every candidate until one is registered.
 - **Time of check vs time of use.** The sweep hashes each eligible file, retains an `Intent`
