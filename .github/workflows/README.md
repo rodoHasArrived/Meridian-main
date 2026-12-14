@@ -192,6 +192,12 @@ requests and run on `ready_for_review`. A draft cannot merge, so the required `S
 `Secret Scan` as skipped and the CodeQL contexts as expected. Generated Repair also skips drafts
 (see its row below). Meridian CI still runs on drafts.
 
+The path-filtered specialist workflows Pipeline Budget Benchmark, Demo Smoke, Golden Path
+Validation, PostgreSQL Schema Control and the pull-request job of Web Screenshot Capture also skip
+drafts and run on `ready_for_review` (December 14, 2026). None is a required check; each still runs
+on every ready PR that matches its paths, and their nightly, scheduled and manual runs are
+unchanged. `tests/scripts/test_pr_draft_gating.py` holds the full list.
+
 The nightly `Secret Scan` uses the exact-commit scanner on `main`'s checked-out tip, so it scans
 only history reachable from `main`. The gitleaks action's schedule mode scans every fetched ref,
 which let an unmerged branch turn the nightly red. The scanner runs three gitleaks passes:
