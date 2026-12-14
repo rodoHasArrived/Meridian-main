@@ -387,13 +387,20 @@ interface WorkspaceProps {
 
 function OperatorWorkspace(props: WorkspaceProps) {
   const operator = useWorkstationOperator();
-  if (!operator.ready) return <WorkspaceRouteFallback title="Checking operator session" />;
+  if (!operator.ready && !operator.verificationFailed) return <WorkspaceRouteFallback title="Checking operator session" />;
   return (
-    <ActivityLogProvider key={operator.generation} storage={operator.storage}>
-      <OrderRecoveryProvider>
-        <AppShell {...props} operator={operator} />
-      </OrderRecoveryProvider>
-    </ActivityLogProvider>
+    <OrderRecoveryProvider key={operator.generation}>
+      {operator.verificationFailed ? (
+        <main className="grid gap-3 p-4">
+          <p role="alert">Operator verification failed. Trading and workspace actions are unavailable.</p>
+          <Button type="button" className="justify-self-start" onClick={() => { void operator.verify(); }}>Retry operator verification</Button>
+        </main>
+      ) : (
+        <ActivityLogProvider storage={operator.storage}>
+          <AppShell {...props} operator={operator} />
+        </ActivityLogProvider>
+      )}
+    </OrderRecoveryProvider>
   );
 }
 

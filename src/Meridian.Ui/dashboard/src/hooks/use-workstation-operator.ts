@@ -9,15 +9,28 @@ import type { StorageLike } from "@/lib/activity-log/storage";
  */
 export function useWorkstationOperator() {
   const [operator, setOperator] = useState<{ caller?: SignedInOperator | null; generation: number }>({ generation: 0 });
+  const [verificationFailed, setVerificationFailed] = useState(false);
   const prior = useRef<SignedInOperator | null | undefined>(undefined);
   const pending = useRef<AbortController | null>(null);
   const verify = useCallback(async () => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
-    const next = await getSignedInOperator({ signal: controller.signal }).catch(() => null);
+    let next: SignedInOperator | null;
+    try {
+      next = await getSignedInOperator({ signal: controller.signal });
+    } catch {
+      if (!controller.signal.aborted) {
+        pending.current = null;
+        // Hide the workspace until verified. A failed read cannot prove a change
+        // of operator and must not discard an outstanding order lookup.
+        setVerificationFailed(true);
+      }
+      return false;
+    }
     if (controller.signal.aborted) return false;
     pending.current = null;
+    setVerificationFailed(false);
     const changed = prior.current !== undefined && prior.current?.identity !== next?.identity;
     prior.current = next;
     setOperator(current => !changed && current.caller !== undefined ? current : {
@@ -48,5 +61,5 @@ export function useWorkstationOperator() {
     removeItem: key => { if (identity) window.sessionStorage.removeItem(`${key}:${identity}`); }
   }), [identity]);
 
-  return { ready: operator.caller !== undefined, username: operator.caller?.username ?? null, generation: operator.generation, storage, verify };
+  return { verificationFailed, ready: operator.caller !== undefined, username: operator.caller?.username ?? null, generation: operator.generation, storage, verify };
 }

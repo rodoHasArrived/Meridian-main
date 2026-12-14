@@ -998,6 +998,21 @@ describe("App", () => {
     expect(screen.getByRole("group", { name: /Signed in as bob/ })).toBeInTheDocument();
   });
 
+  it("blocks the shell after verification fails and retries under the same operator", async () => {
+    const caller = { username: "alice", identity: "company-a:alice" };
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce(caller)
+      .mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(caller);
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+    const session = mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Operator verification failed");
+    expect(screen.queryByRole("region", { name: "Operating scope bar" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry operator verification" }));
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+    expect(mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey).toBe(session);
+  });
+
   it("drops sensitive panel state when a different operator returns to the same desk", async () => {
     const user = userEvent.setup();
     vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "alice", identity: "company-a:alice" });
