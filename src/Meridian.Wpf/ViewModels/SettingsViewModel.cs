@@ -957,7 +957,7 @@ public sealed class FeatureCapabilityToggleViewModel : BindableBase
     /// configure it; the Setup Assistant says whether it can work here.
     /// </summary>
     public string? SetupDependency => Descriptor.SetupCapabilityId is { } setupId
-        ? $"Needs setup: {global::Meridian.Application.Setup.SetupAssistantPlanner.GetCapabilityLabel(setupId) ?? setupId}"
+        ? "Needs setup: " + (Meridian.Application.Setup.SetupAssistantPlanner.GetCapabilityLabel(setupId) ?? setupId)
         : null;
 
     public bool HasSetupDependency => SetupDependency is not null;
