@@ -41,7 +41,7 @@ import type {
 import { formatCount as formatCountValue, formatDecimal, formatNumber, formatRatioAsPercent as formatRatioAsPercentValue, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 import { buildStrategyEquityPathCompareItem, defaultGetRunEquityCurve } from "@/screens/strategy-screen.equity-paths.view-model";
 import {
-  buildComparisonEvidenceText, buildRunComparisonOverlay, buildSelectionText, buildStrategyCommandStates, describeLinkedComparison,
+  buildComparisonEvidenceText, buildRunComparisonOverlay, buildSelectionText, buildStrategyCommandStates, comparisonItems, describeLinkedComparison,
   describeRunSelectionRefusal, formatArtifactCompleteness, formatCompatibilityWarnings, parseLinkedComparisonRunIds, RUN_COMPARE_MAX,
   toggleRunSelection, type RunCurveInput
 } from "@/screens/strategy-screen.comparison.view-model";
@@ -88,6 +88,7 @@ export interface StrategyRunLibraryState {
   selectedPlotStudyDetail: StrategyPlotStudyDetailState | null;
   selectedIds: string[];
   selectedRuns: StrategyRunRecord[];
+  comparisonSelection: ReturnType<typeof comparisonItems>;
   selectedRunDetailPanelId: string;
   inspectedRunId: string | null;
   inspectedRunDetail: StrategyRunInlineDetailState | null;
@@ -910,18 +911,19 @@ export function useStrategyRunLibraryViewModel(
   }, [resetRunEvidence]);
 
   const toggleRun = useCallback((runId: string) => {
-    // A full selection refuses another run with a message; it never drops one silently.
-    const refusal = describeRunSelectionRefusal(selectedIds, runId, runs.find((run) => run.id === runId)?.strategyName ?? runId);
+    // Removing one linked run retains its companions. A new library pick starts a fresh comparison.
+    const keepingLink = linkedSelection.current && selectedIds.includes(runId);
+    const current = linkedSelection.current && !keepingLink ? [] : selectedIds;
+    const refusal = describeRunSelectionRefusal(current, runId, runs.find((run) => run.id === runId)?.strategyName ?? runId);
     if (refusal) {
       setSelectionNotice(refusal);
       return;
     }
     if (!resetSelectionState()) return;
     setInspectedRunId(runId);
-    // Choosing a run in the library starts a new selection instead of mixing with linked runs.
-    const fromLink = linkedSelection.current;
-    linkedSelection.current = false;
-    setSelectedIds((current) => toggleRunSelection(fromLink ? [] : current, runId));
+    const next = toggleRunSelection(current, runId);
+    linkedSelection.current = keepingLink && next.length > 0;
+    setSelectedIds(next);
   }, [runs, selectedIds, resetSelectionState]);
 
   const clearRunSelection = useCallback(() => {
@@ -1095,11 +1097,13 @@ export function useStrategyRunLibraryViewModel(
   // A `?compare=` link: same scoped compare read; the runs may be older than this library's recent runs.
   const compareLinkedRuns = useCallback(async (runIds: readonly string[]) => {
     const requested = parseLinkedComparisonRunIds(runIds);
+    if (!resetSelectionState()) return;
     if ("message" in requested) {
+      linkedSelection.current = false;
+      setSelectedIds([]);
       setActionError(requested.message);
       return;
     }
-    if (!resetSelectionState()) return;
     linkedSelection.current = true;
     setSelectedIds(requested.runIds);
     setInspectedRunId(null);
@@ -1397,8 +1401,9 @@ export function buildStrategyRunLibraryState({
   const selectedPlotStudy = resolvedPlotStudyId
     ? plotTool.studies.find((study) => study.id === resolvedPlotStudyId) ?? null
     : null;
+  const comparisonSelection = comparisonItems(selectedIds, selectedRuns, comparison);
   const commandStates = buildStrategyCommandStates({
-    selectedRuns,
+    selectedRuns: comparisonSelection,
     hasTwoRuns,
     hasOneBacktestRun,
     busy,
@@ -1420,6 +1425,7 @@ export function buildStrategyRunLibraryState({
     selectedPlotStudyDetail: selectedPlotStudy ? buildPlotStudyDetail(selectedPlotStudy) : null,
     selectedIds,
     selectedRuns,
+    comparisonSelection,
     selectedRunDetailPanelId: STRATEGY_RUN_DETAIL_PANEL_ID,
     inspectedRunId: resolvedInspectedRunId,
     inspectedRunDetail: inspectedRun ? buildInlineRunDetail(inspectedRun, STRATEGY_RUN_DETAIL_PANEL_ID) : null,
@@ -1469,7 +1475,7 @@ export function buildStrategyRunLibraryState({
     showPromotePanel: promoteState !== "idle",
     promoteError,
     promotionApprovalForm,
-    selectionText: buildSelectionText(selectedRuns),
+    selectionText: buildSelectionText(comparisonSelection),
     selectionDetail: hasTwoRuns
       ? "Ready to compare or diff the selected run pair."
       : canCompareSelection

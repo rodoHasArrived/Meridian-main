@@ -585,7 +585,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
         <CardContent className="space-y-4">
           {showRuns ? (
           <>
-          <RunCompareTray selectedRuns={vm.selectedRuns} notice={vm.selectionNotice} onRemove={vm.toggleRun} onClear={vm.clearRunSelection} />
+          <RunCompareTray selectedRuns={vm.comparisonSelection} notice={vm.selectionNotice} onRemove={vm.toggleRun} onClear={vm.clearRunSelection} />
           <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-secondary/25 px-4 py-3 md:flex-row md:items-center md:justify-between">
             <div>
               <div className="eyebrow-label">Selection</div>

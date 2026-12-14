@@ -678,6 +678,12 @@ describe("StrategyScreen", () => {
     expect(screen.getByText("Comparing 2 runs from a link. 1 of them is not among the recent runs listed here.")).toBeInTheDocument();
     const curves = await screen.findByRole("region", { name: "Compared run curves" });
     expect(curves).toHaveTextContent("Designer equity filter (designer-old-1)");
+    const tray = screen.getByRole("region", { name: "Runs selected for comparison" });
+    const user = userEvent.setup();
+    await user.click(within(tray).getByRole("button", { name: "Remove Designer equity filter (designer-old-1) from the comparison" }));
+    expect(tray).toHaveTextContent("1 of 4 selected");
+    await user.click(within(tray).getByRole("button", { name: "Clear selection" }));
+    expect(tray).not.toBeInTheDocument();
   });
 
   it("calls compareRuns API and renders a comparison table cell", async () => {

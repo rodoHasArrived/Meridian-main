@@ -1536,6 +1536,27 @@ describe("linked run comparison", () => {
       await result.current.diffSelectedRuns();
     });
     expect(services.diffRuns).toHaveBeenCalledWith("designer-old-1", "run-1");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenCalledTimes(2);
+    await act(async () => { await result.current.compareLinkedRuns(["bad"]); });
+    expect(result.current.showComparisonPanel).toBe(false);
+    expect(result.current.selectedIds).toEqual([]);
+  });
+
+  it("retains other linked runs on removal and allows a fresh pick even at the limit", async () => {
+    const ids = ["old-a", "old-b", "old-c", "old-d"];
+    const services = linkedServices(ids.map(olderRow));
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    expect(result.current.comparisonSelection.map((item) => item.id)).toEqual(ids);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+    act(() => { result.current.toggleRun("old-b"); });
+    expect(result.current.selectedIds).toEqual(["old-a", "old-c", "old-d"]);
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    act(() => { result.current.toggleRun("run-2"); });
+    expect(result.current.selectedIds).toEqual(["run-2"]);
   });
 
   it("explains an invalid link without calling the compare read", async () => {

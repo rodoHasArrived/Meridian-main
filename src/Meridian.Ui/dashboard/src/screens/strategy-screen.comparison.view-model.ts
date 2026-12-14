@@ -1,6 +1,7 @@
 // Strategy run comparison (UX Phase E). Split out of strategy-screen.view-model.ts as it was touched:
 // the selection rule for compare and diff, and the overlay model for the selected runs' equity and
 // drawdown. Pure functions only; the view model owns state and requests.
+import { buildStrategyEquityPathCompareItem } from "./strategy-screen.equity-paths.view-model";
 import { parseExactDecimal } from "@/lib/exact-decimal";
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
 import { formatText } from "@/screens/strategy-screen.formatters";
@@ -234,8 +235,21 @@ export function buildRunComparisonOverlay(inputs: readonly RunCurveInput[]): Run
   };
 }
 
+/** Comparison controls can name an older run without fabricating a promotable library record. */
+export function comparisonItems(ids: readonly string[], selectedRuns: StrategyRunRecord[], rows: RunComparisonRow[]) {
+  return ids.map((id) => {
+    const run = selectedRuns.find((item) => item.id === id);
+    if (run) {
+      return { id, strategyName: run.strategyName, title: buildStrategyEquityPathCompareItem(run, selectedRuns).title };
+    }
+    const name = rows.find((row) => row.runId === id)?.strategyName?.trim();
+    const title = name ? `${name} (${id})` : id;
+    return { id, strategyName: title, title };
+  });
+}
+
 /** The selection as the controls name it, e.g. "A vs B vs C". */
-export function buildSelectionText(selectedRuns: StrategyRunRecord[]): string {
+export function buildSelectionText(selectedRuns: Pick<StrategyRunRecord, "strategyName">[]): string {
   if (selectedRuns.length === 0) {
     return "No runs selected";
   }
@@ -257,7 +271,7 @@ export function buildStrategyCommandStates({
   promoteState,
   promoteBusy
 }: {
-  selectedRuns: StrategyRunRecord[];
+  selectedRuns: Pick<StrategyRunRecord, "strategyName">[];
   hasTwoRuns: boolean;
   hasOneBacktestRun: boolean;
   busy: boolean;
