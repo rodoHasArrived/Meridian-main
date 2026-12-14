@@ -745,8 +745,12 @@ fund or entity that exists but is not visible to the caller; they never carry it
 `Workstation/PerformanceReturnDtos.cs` defines `PerformanceReturnFigureDto`, the single labeled
 return figure (W10-PERF-001): convention, status (`Reported`, `ProForma`, `ReviewRequired`),
 period, currency, source and reasons, with a null `Value` whenever no single number may be shown.
-`BrokeragePortfolioPerformanceDto` carries it as the optional trailing `ReturnFigures` list rather
-than a parallel performance contract; `CashAdjustedReturn` keeps its original arithmetic.
+`BrokeragePortfolioPerformanceDto` carries `ReturnFigures` alongside cash-adjusted change. Both
+require comparable amounts within one currency. `BrokerageCashFlowSummaryDto.CurrencyTotals`
+carries signed components and decimal-string amounts by currency. Read the nullable legacy
+totals only when present. `FundAccountBrokerageBalanceSnapshotDto` distinguishes absent cash,
+equity and buying power from zero. See [brokerage sync](../../docs/operators/brokerage-account-sync.md)
+for link, discovery and activity coverage semantics.
 
 `Workstation/RecurringJournalDtos.cs` publishes one exact-scope occurrence projection for browser
 and WPF Accounting queues. It carries retained schedule/template versions, source evidence

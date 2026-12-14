@@ -18,7 +18,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class FundAccountEndpointAuthorizationTests
+public sealed partial class FundAccountEndpointAuthorizationTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -610,7 +610,8 @@ public sealed class FundAccountEndpointAuthorizationTests
         IReadOnlyList<CreateAccountRequest> accounts,
         IReadOnlyCollection<(AccessScopeKindDto Kind, Guid Id)> allowedScopes,
         UserPermission permissions = UserPermission.ManageDirectLending,
-        bool includeTenantScope = false)
+        bool includeTenantScope = false,
+        Action<IServiceCollection>? configureServices = null)
     {
         var accountService = new InMemoryFundAccountService();
         foreach (var account in accounts)
@@ -629,6 +630,7 @@ public sealed class FundAccountEndpointAuthorizationTests
         builder.Services.AddSingleton<IScopedAuthorizationService>(
             new TestScopedAuthorizationService(allowedScopes));
 
+        configureServices?.Invoke(builder.Services);
         var app = builder.Build();
         app.Use(async (context, next) =>
         {

@@ -18,9 +18,60 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var projection = await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false);
         var timeline = await GetBalanceHistoryAsync(fundAccountId, from, to, ct).ConfigureAwait(false);
-        var cashEntries = FilterCashTransactions(projection, from, to)
-            .Select(ToCashFlowEntry)
-            .ToArray();
+        var warnings = new List<string>();
+        if (projection is null && timeline.Count == 0)
+            warnings.Add("No current brokerage sync projection exists for this fund account.");
+        if (timeline.Count < 2)
+            warnings.Add("At least two balance snapshots are required for cash-adjusted performance.");
+
+        // An unbounded request must not subtract every historical deposit from the change between
+        // two recent valuations. Keep the existing inclusive cash-adjusted convention inside the
+        // actual snapshot window. The shared return kernel applies its own external-flow rules.
+        var (cashEntries, usable) = await ReadCashEntriesAsync(
+            projection,
+            timeline.Count == 0 ? from : timeline.Min(static point => point.AsOfDate),
+            timeline.Count == 0 ? to : timeline.Max(static point => point.AsOfDate),
+            warnings, ct).ConfigureAwait(false);
+
+        var currency = CashCurrency(timeline.FirstOrDefault()?.Currency);
+        var blocked = projection is not null && !usable;
+        if (projection is null && (File.Exists(BuildProjectionPath(fundAccountId)) || File.Exists(BuildCursorPath(fundAccountId))
+            || timeline.Any(row => HasDisjointBalanceComponents(row.Source))))
+        {
+            warnings.Add("A prior sync exists but current brokerage evidence is unavailable. Sync the active link before measuring performance.");
+            blocked = true;
+        }
+        if (projection is not null && (projection.Status.PortfolioReceived == false
+            || projection.Balance is not { Cash: not null, Equity: not null }))
+        {
+            warnings.Add("The latest sync did not supply both cash and equity. Refresh the portfolio before measuring performance.");
+            blocked = true;
+        }
+        if (await HasUnscopedBrokerBalancesAsync(fundAccountId, timeline, ct).ConfigureAwait(false))
+        {
+            warnings.Add("Balance history cannot be attributed to the current brokerage link. Select a narrower period.");
+            blocked = true;
+        }
+        if (timeline.Count > 0 && (currency is null
+            || timeline.Any(point => CashCurrency(point.Currency) != currency)
+            || cashEntries.Any(entry => CashCurrency(entry.Currency) != currency)
+            || (projection?.Balance is { } balance && CashCurrency(balance.Currency) != currency)))
+        {
+            warnings.Add("Performance requires one recognized currency across balances and cash activity. Review cash flow by currency.");
+            blocked = true;
+        }
+
+        if (blocked || currency is null)
+        {
+            return new BrokeragePortfolioPerformanceDto(
+                fundAccountId, projection?.Link.ProviderId, projection?.Link.ExternalAccountId,
+                projection?.Link.AccountKind ?? BrokerageAccountKindDto.Unknown, from, to,
+                HasSufficientHistory: false, BeginningEquity: null, EndingEquity: null, NetCashFlow: null,
+                CashAdjustedReturn: null, CashAdjustedReturnPercent: null, Points: [], Warnings: warnings,
+                ReturnFigures: [], SyncedAt: projection?.SyncedAt)
+            { LinkId = projection?.Link.LinkId };
+        }
+
         var cashByDate = cashEntries
             .GroupBy(static entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime))
             .ToDictionary(static group => group.Key, static group => group.Sum(entry => entry.Amount));
@@ -34,19 +85,9 @@ public sealed partial class BrokeragePortfolioSyncService
                 snapshot.AsOfDate,
                 Equity(snapshot),
                 snapshot.CashBalance,
-                cashByDate.GetValueOrDefault(snapshot.AsOfDate)))
+                cashByDate.GetValueOrDefault(snapshot.AsOfDate),
+                currency))
             .ToArray();
-
-        var warnings = new List<string>();
-        if (projection is null && points.Length == 0)
-        {
-            warnings.Add("No brokerage sync projection exists for this fund account.");
-        }
-
-        if (points.Length < 2)
-        {
-            warnings.Add("At least two balance snapshots are required for cash-adjusted performance.");
-        }
 
         var beginningEquity = points.Length >= 2 ? points[0].Equity : (decimal?)null;
         var endingEquity = points.Length >= 2 ? points[^1].Equity : (decimal?)null;
@@ -74,10 +115,11 @@ public sealed partial class BrokeragePortfolioSyncService
             Points: points,
             Warnings: warnings,
             ReturnFigures: PerformanceReturnFigures.MeasureBrokerage(
-                timeline.Select(static snapshot => (snapshot.AsOfDate, Equity(snapshot), snapshot.Currency)),
-                cashEntries,
-                projection?.Balance?.Currency
-                    ?? timeline.Select(static snapshot => snapshot.Currency).FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value))
-                    ?? "USD"));
+                points.Select(point => (point.Date, point.Equity, currency)),
+                cashEntries.Select(entry => entry with { Currency = currency }),
+                currency),
+            Currency: currency,
+            SyncedAt: projection?.SyncedAt)
+        { LinkId = projection?.Link.LinkId };
     }
 }

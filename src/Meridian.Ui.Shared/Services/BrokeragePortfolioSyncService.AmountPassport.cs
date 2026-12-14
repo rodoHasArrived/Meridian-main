@@ -30,6 +30,8 @@ public sealed partial class BrokeragePortfolioSyncService
         if (raw.PassportScope is not { AccountId: { } accountId } scope || raw.Portfolio is null)
         {
             var legacyPath = BuildRawSnapshotPath(raw.ProviderId, raw.ExternalAccountId, raw.CapturedAt);
+            if (raw.LinkId is not null || raw.Environment is not null || raw.ConnectionId is not null)
+                legacyPath = Path.ChangeExtension(legacyPath, $"{Sha256Digest.ComputeUtf8(json)}.json");
             await AtomicFileWriter.WriteAsync(legacyPath, json, ct).ConfigureAwait(false);
             return (legacyPath, null);
         }
@@ -178,7 +180,8 @@ public sealed partial class BrokeragePortfolioSyncService
         var successor = await ReadPassportSnapshotAsync(accountId, current.CapturedAt.UtcTicks, current.ContentHash, ct).ConfigureAwait(false);
         if (successor?.PassportScope != current.Scope || successor.CapturedAt != current.CapturedAt ||
             successor.Portfolio?.RetrievedAt != current.AsOf || successor.ProviderId != raw.ProviderId ||
-            successor.ExternalAccountId != raw.ExternalAccountId)
+            successor.ExternalAccountId != raw.ExternalAccountId || successor.ConnectionId != raw.ConnectionId ||
+            successor.LinkId != raw.LinkId || successor.Environment != raw.Environment)
             return history;
         var matches = successor.Portfolio.Positions.Select((item, index) => (item, index))
             .Where(candidate => !string.IsNullOrWhiteSpace(position.PositionId) && candidate.item.PositionId == position.PositionId)

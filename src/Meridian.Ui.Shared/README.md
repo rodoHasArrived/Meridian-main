@@ -385,7 +385,11 @@ and applicable input-specific entitlements. It reports identifier, terms, holdin
 inflation, factor, rating, curve and execution coverage separately. Connection verification never
 promotes a workflow to `LiveVerified`; deterministic imports and live provider evidence remain
 distinct. Brokerage position projections preserve accrued interest and cost-derived mark labels.
-New balance snapshots use `brokerage-sync:<provider>:disjoint-components-v2` and separate known
+Brokerage sync checks link identity, environment and connection before using retained projections,
+activity history and source evidence. A new explicit link has its own inbox and balance source
+segment. The legacy source `brokerage-sync:<provider>:disjoint-components-v2` gains the scope key
+after the provider for scoped reads. Only reported cash and equity can produce a shared balance.
+New balance snapshots separate known
 signed accruals in the balance currency from securities, preserving the provider equity total.
 Unknown accrual allocation stays in the full remainder. The explicit source version preserves
 legacy snapshot performance arithmetic without rewriting retained snapshots or raw positions.

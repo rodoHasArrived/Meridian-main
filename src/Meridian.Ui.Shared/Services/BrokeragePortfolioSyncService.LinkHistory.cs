@@ -30,7 +30,7 @@ public sealed partial class BrokeragePortfolioSyncService
     {
         var history = await EnsureLinkHistoryAsync(link.FundAccountId, ct).ConfigureAwait(false);
         var record = new BrokerageAccountLinkRecordDto(
-            LinkId: Guid.NewGuid(),
+            LinkId: link.LinkId!.Value,
             SchemaVersion: BrokerageAccountLinkRecordDto.CurrentSchemaVersion,
             FundAccountId: link.FundAccountId,
             ProviderId: link.ProviderId,
@@ -40,7 +40,8 @@ public sealed partial class BrokeragePortfolioSyncService
             AccountKind: link.AccountKind,
             EffectiveFrom: link.LinkedAt,
             LinkedBy: link.LinkedBy,
-            SupersedesLinkId: history.Count == 0 ? null : history[^1].LinkId);
+            SupersedesLinkId: history.Count == 0 ? null : history[^1].LinkId)
+        { Environment = link.Environment };
         await WriteLinkRecordAsync(record, ct).ConfigureAwait(false);
     }
 

@@ -26,7 +26,7 @@ namespace Meridian.Tests.Ui;
 /// Guards the fund-ops brokerage sync lane against account drift, credential outages, and
 /// operator-cancelled provider calls.
 /// </summary>
-public sealed class BrokeragePortfolioSyncServiceTests
+public sealed partial class BrokeragePortfolioSyncServiceTests
 {
     [Fact]
     public async Task AmountPassport_RetainsTheExactBrokerObservationAndItsSuccessor()
@@ -86,6 +86,14 @@ public sealed class BrokeragePortfolioSyncServiceTests
             {
                 Scope = valueAddress.Scope with { TenantId = "other-tenant" }
             }))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+            // The same provider, account and position identifiers may recur on a replacement link.
+            time.UtcNow = now.AddHours(2);
+            await service.LinkAccountAsync(accountId, new("alpaca", "PASSPORT-ACCOUNT"));
+            await service.RunSyncAsync(accountId, request, passportTenantId: "tenant", passportCompanyId: "company");
+            var historical = await client.GetFromJsonAsync<AmountPassportDto>(AmountPassportTestRoutes.PassportRoute(valueAddress));
+            historical!.ExactValue.Should().Be("18750.125");
+            historical.History.Should().ContainSingle().Which.Kind.Should().Be("original");
 
             async Task<BrokerageHouseholdPositionDto> GetPositionAsync() =>
                 (await service.GetHouseholdAsync("alpaca", (ids, _) => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet()),
@@ -659,14 +667,18 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 .Select(static cash => cash.TransactionId)
                 .Should().BeEquivalentTo(["cash-1", "cash-2", "cash-3"]);
 
+            var beforeRelink = (await service.GetActivityAsync(fundAccountId, cts.Token))!;
+            var retained = await File.ReadAllBytesAsync(beforeRelink.ProjectionPath, cts.Token);
+
             // After a relink the retained rows belong to the previous external account and must
             // not be served as the new account's activity.
             await service.LinkAccountAsync(fundAccountId,
                 new BrokerageAccountLinkRequestDto("alpaca", "PA-RELINKED", "Relinked account", "tests"), cts.Token);
             (await service.GetCashTransactionHistoryAsync(fundAccountId, cts.Token)).Should().BeEmpty();
             (await service.GetFillHistoryAsync(fundAccountId, cts.Token)).Should().BeEmpty();
-            // The projection still holds the previous account's snapshot until the next sync.
-            (await service.GetActivityAsync(fundAccountId, cts.Token)).Should().NotBeNull();
+            // The underlying snapshot survives, but neither current read may serve it for the new link.
+            (await File.ReadAllBytesAsync(beforeRelink.ProjectionPath, cts.Token)).Should().Equal(retained);
+            (await service.GetActivityAsync(fundAccountId, cts.Token)).Should().BeNull();
             (await service.GetActivityForActiveLinkAsync(fundAccountId, cts.Token)).Should().BeNull();
         }
         finally

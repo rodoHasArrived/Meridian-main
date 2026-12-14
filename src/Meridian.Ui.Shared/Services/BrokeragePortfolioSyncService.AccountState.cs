@@ -79,15 +79,6 @@ public sealed partial class BrokeragePortfolioSyncService
         return projection.AccountState;
     }
 
-    // A view synced for an account the fund account is no longer linked to says nothing about the
-    // account it is linked to now.
-    private async Task<bool> IsForActiveLinkAsync(FundAccountBrokerageSyncActivityDto projection, CancellationToken ct)
-    {
-        var link = await LoadLinkAsync(projection.FundAccountId, ct).ConfigureAwait(false);
-        return link is null
-            || (string.Equals(projection.Link.ProviderId, link.ProviderId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(projection.Link.ExternalAccountId, link.ExternalAccountId, StringComparison.Ordinal));
-    }
 }
 
 /// <summary>Maps a broker's portfolio snapshot to what it said about the account, and nothing more.</summary>
@@ -105,7 +96,8 @@ public static class BrokerReportedAccountState
             ReportedAt: null, Status: null, MarginRegime: null, TradingBlocked: null, AccountBlocked: null,
             TransfersBlocked: null, ShortingEnabled: null, OptionsApprovedLevel: null, OptionsTradingLevel: null,
             Restrictions: [], Currency: null, Cash: null, Equity: null, BuyingPower: null, MarginDebit: null,
-            MaintenanceMargin: null, ExcessLiquidity: null, IsComplete: false, CompletenessIssues: []);
+            MaintenanceMargin: null, ExcessLiquidity: null, IsComplete: false, CompletenessIssues: [])
+        { LinkId = link.LinkId };
 
     public static BrokerReportedAccountStateDto From(
         Guid fundAccountId,
@@ -120,7 +112,8 @@ public static class BrokerReportedAccountState
         var issues = portfolio.CompletenessIssues ?? [];
         // Evidence about another account says nothing about this one.
         if (portfolio.AccountSnapshot is not { } account
-            || !string.Equals(account.AccountId, link.ExternalAccountId, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(account.AccountId, link.ExternalAccountId, StringComparison.Ordinal)
+            || !string.Equals(account.ProviderId, link.ProviderId, StringComparison.OrdinalIgnoreCase))
         {
             return NotReported(fundAccountId, link, syncedAt) with
             {
@@ -129,31 +122,33 @@ public static class BrokerReportedAccountState
             };
         }
 
-        var blocksReported = account.SourceAttributes is null
-            || !account.SourceAttributes.TryGetValue(BlocksNotReportedAttribute, out var flag)
+        bool Reported(string name) => account.SourceAttributes is null
+            || !account.SourceAttributes.TryGetValue(name, out var flag)
             || !string.Equals(flag, "false", StringComparison.OrdinalIgnoreCase);
+        var blocksReported = Reported(BlocksNotReportedAttribute);
         return new BrokerReportedAccountStateDto(
             fundAccountId, link.ProviderId, link.ExternalAccountId, link.ConnectionId, syncedAt,
             ReportedAt: account.AsOf,
             Status: string.IsNullOrWhiteSpace(account.Status) ? null : account.Status,
             MarginRegime: account.MarginRegime is BrokerageMarginRegime.Unknown ? null : account.MarginRegime.ToString(),
             TradingBlocked: account.TradingBlocked,
-            AccountBlocked: blocksReported ? account.AccountBlocked : null,
-            TransfersBlocked: blocksReported ? account.TransfersBlocked : null,
+            AccountBlocked: blocksReported && Reported("accountBlockReported") ? account.AccountBlocked : null,
+            TransfersBlocked: blocksReported && Reported("transferBlockReported") ? account.TransfersBlocked : null,
             ShortingEnabled: account.ShortingEnabled,
             OptionsApprovedLevel: account.OptionsApprovedLevel,
             OptionsTradingLevel: account.OptionsTradingLevel,
             Restrictions: account.Restrictions ?? [],
-            Currency: string.IsNullOrWhiteSpace(account.Currency) ? null : account.Currency.Trim().ToUpperInvariant(),
-            Cash: account.Cash,
-            Equity: account.Equity,
-            BuyingPower: account.BuyingPower,
+            Currency: account.ReportedCurrency?.Trim().ToUpperInvariant(),
+            Cash: account.ReportedCash,
+            Equity: account.ReportedEquity,
+            BuyingPower: account.ReportedBuyingPower,
             // The gateway decides what its cash figure can show. Nothing is derived here: a broker
             // that reported no loan figure leaves the debit unknown.
             MarginDebit: account.MarginLoan,
             MaintenanceMargin: account.MaintenanceMargin,
             ExcessLiquidity: account.ExcessLiquidity,
             IsComplete: portfolio.IsComplete,
-            CompletenessIssues: issues);
+            CompletenessIssues: issues)
+        { LinkId = link.LinkId };
     }
 }
