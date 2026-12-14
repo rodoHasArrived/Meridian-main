@@ -1631,7 +1631,8 @@ public static partial class WorkstationServiceCollectionExtensions
             new ReconciliationApiService(
                 sp.GetRequiredService<IStatementRunWorkflowService>(),
                 sp.GetService<IAccountQueryService>(),
-                sp.GetService<IFundProfileTenancyRegistry>()));
+                sp.GetService<IFundProfileTenancyRegistry>(),
+                sp.GetService<IReconciliationBreakQueueRepository>()));
         services.TryAddSingleton(sp => new FileBrokerStatementCashStore(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton<IBrokerStatementCashSource>(sp => sp.GetRequiredService<BrokeragePortfolioSyncService>());
         services.TryAddSingleton<BrokerStatementCashService>();

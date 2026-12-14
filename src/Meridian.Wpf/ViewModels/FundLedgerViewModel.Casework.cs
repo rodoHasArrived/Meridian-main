@@ -90,7 +90,7 @@ public sealed partial class FundLedgerViewModel
         !string.IsNullOrWhiteSpace(ReconciliationOperatorText);
 
     public bool CanAssignSelectedBreak =>
-        CanSubmitCasework &&
+        CanSubmitCasework && SelectedBreakQueueItem?.Allows("Assign") == true &&
         IsSelectedCaseActive &&
         !string.IsNullOrWhiteSpace(CaseworkAssigneeText);
 
@@ -104,12 +104,12 @@ public sealed partial class FundLedgerViewModel
         !string.Equals(CaseworkApprovalActorText.Trim(), ReconciliationOperatorText.Trim(), StringComparison.OrdinalIgnoreCase);
 
     public bool CanWaiveSelectedBreak =>
-        CanSubmitCasework &&
+        CanSubmitCasework && SelectedBreakQueueItem?.Allows("Waive") == true &&
         IsSelectedCaseActive &&
         HasIndependentDispositionApproval;
 
     public bool CanSupersedeSelectedBreak =>
-        CanSubmitCasework &&
+        CanSubmitCasework && SelectedBreakQueueItem?.Allows("Supersede") == true &&
         IsSelectedCaseActive &&
         HasIndependentDispositionApproval &&
         !string.IsNullOrWhiteSpace(CaseworkSupersedingBreakIdText) &&
@@ -117,13 +117,13 @@ public sealed partial class FundLedgerViewModel
 
     // The resolver cannot sign off their own resolution unless privileged with a reason.
     public bool CanSignOffSelectedBreak =>
-        CanSubmitCasework &&
+        CanSubmitCasework && SelectedBreakQueueItem?.Allows("SignOff") == true &&
         SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.Resolved &&
         (!string.Equals(SelectedBreakQueueItem.ResolvedBy, ReconciliationOperatorText.Trim(), StringComparison.OrdinalIgnoreCase) ||
          (CaseworkPrivileged && !string.IsNullOrWhiteSpace(CaseworkReasonText)));
 
     public bool CanReopenSelectedBreak =>
-        CanSubmitCasework &&
+        CanSubmitCasework && SelectedBreakQueueItem?.Allows("Reopen") == true &&
         SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.SignedOff &&
         CaseworkPrivileged &&
         !string.IsNullOrWhiteSpace(CaseworkReasonText);
@@ -136,7 +136,8 @@ public sealed partial class FundLedgerViewModel
     {
         null => "Select a case to see the casework actions available for it.",
         ReconciliationCaseLifecycleState.Resolved =>
-            "Sign-off needs an operator other than the resolver, or privileged override with a reason.",
+            SelectedBreakQueueItem.PermittedCommands?.FirstOrDefault(item => item.Action == "SignOff")?.DisabledReason
+            ?? "Sign-off needs an operator other than the resolver, or privileged override with a reason.",
         ReconciliationCaseLifecycleState.SignedOff =>
             "Reopen is privileged and needs a reason.",
         _ when IsSelectedCaseActive =>

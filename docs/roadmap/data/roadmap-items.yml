@@ -4408,6 +4408,7 @@ items:
       - DEC-FOUNDATION-BOUND-001
     pr_references:
       - 4028
+      - 4275
     exit_criteria:
       - Arrangements are built only from declared templates; terms outside a template's supported set
         are refused with a capability assessment that names them.
@@ -4430,9 +4431,11 @@ items:
         path: src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs
       - type: test
         path: tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs
+      - type: test
+        path: tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs
       - type: reference
         path: docs/domain/financial-arrangement-builder.md
-    last_reviewed: 2026-12-08
+    last_reviewed: 2026-12-14
 
   - id: W1-DATA-OBS-001
     title: Provider historical observation integrity and source agreement

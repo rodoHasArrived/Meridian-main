@@ -1,42 +1,15 @@
+import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-types";
+
 export type OperatorFocusCandidateTone = "ready" | "review" | "blocked" | "pending";
 
-export interface OperatorFocusCandidate {
-  id: string;
-  label: string;
-  detail: string;
-  route: string;
-  workspaceLabel: string;
-  actionLabel: string;
-  signoffStatus?: string | null;
-  tone: OperatorFocusCandidateTone;
-  ariaLabel: string;
+export interface OperatorFocusCandidate extends AppShellOperatorFocusItem {
   sourcePriority: number;
   sourceIndex: number;
 }
 
-export function buildOperatorFocusCandidate({
-  id,
-  label,
-  detail,
-  route,
-  workspaceLabel,
-  actionLabel,
-  signoffStatus,
-  tone,
-  sourcePriority,
-  sourceIndex
-}: Omit<OperatorFocusCandidate, "ariaLabel">): OperatorFocusCandidate {
+export function buildOperatorFocusCandidate(item: Omit<OperatorFocusCandidate, "ariaLabel">): OperatorFocusCandidate {
   return {
-    id,
-    label,
-    detail,
-    route,
-    workspaceLabel,
-    actionLabel,
-    signoffStatus,
-    tone,
-    sourcePriority,
-    sourceIndex,
-    ariaLabel: `${workspaceLabel}: ${label}. ${detail} ${actionLabel}.`
+    ...item,
+    ariaLabel: `${item.workspaceLabel}: ${item.label}. ${item.detail} ${item.actionLabel}.`
   };
 }

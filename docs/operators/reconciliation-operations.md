@@ -101,6 +101,37 @@ are checked separately. For exact statement-to-report inputs, use the
    - command history and operator actions.
 5. Escalate for approval/reopen only when automated recovery would alter authoritative records.
 
+## Work an open break
+
+**Today** combines queue and inbox signals for the same run and break. Check the observation
+time and source details. An open break calls for review. Use the close cockpit for the actual
+gate outcome in the selected fund, book and period.
+
+- **Import statement** lets you commit valid CSV rows to intake when the connector can identify
+  every failed line and confirm its account. Keep the review ID. Repair the mapping and preview
+  the original document again. Previously accepted rows must be identical. The full comparison
+  starts after repair. See [quarantine and retry](statement-reconciliation-report-operations.md).
+- **Re-run matching** checks the verified canonical rows against the current book and tolerance
+  profile. Compare the new match and break counts with the retained result. This preview leaves
+  the original match artifact, open cases, journals and close gates unchanged.
+- **Match** lists eligible transaction records for the selected statement case. Select both
+  sides of a settlement, check the currency, instrument, amount and quantity, and give a
+  rationale. All selected cases must still have their reviewed versions. A confirmed group
+  records the operator and member allocations. Review the resulting cases for sign-off.
+- **Assign** the selected case to an eligible company operator, a team or both. Add a
+  rationale and, if needed, an internal handoff comment and a follow-up date in UTC.
+  Clearing the date removes the follow-up target. The policy SLA deadline stays unchanged.
+  A team is a routing label. Assignment sends no notification and grants no access.
+- **Export handoff CSV** includes the open and in-review cases matching the queue filters.
+  Choose **My open cases** under **Case status** to restrict it to your own assignments.
+  The file includes elapsed hours since detection, the service's SLA age band, both
+  deadlines and case identifiers even when those columns are hidden. Blank deadlines mean
+  no date was supplied. Check unknown SLA values before promising a deadline.
+- **Resolve** shows the account and retained residual. If a correction is needed, prepare a
+  linked draft from an eligible case. Review and post it through the journal workflow, then
+  reload the case. Verify the debit, credit and projected residual before resolving.
+  Resolution alone posts nothing. Ask another operator to sign off.
+
 ## Import Broker Or Custodian Statements
 
 1. Open `Accounting` -> `Import statement`.
@@ -115,7 +146,7 @@ are checked separately. For exact statement-to-report inputs, use the
 4. For a new CSV or OFX layout, clone or create a declarative mapping profile, edit its field aliases
    and activity codes, save it, and confirm that live preview is ready before commit. This does not
    require a Meridian release.
-5. For file import, enter the institution, Meridian fund account, external account, and statement
+5. For file import, select an authorized fund account and enter the institution, external account and statement
    period, then commit. For remote import, enter the same account scope, classify the statement as
    `Broker` or `Custodian`, preview the provider data, then save a cadence or select `Run now` on an
    existing schedule. Legacy schedules without this field remain classified as broker imports.
@@ -803,8 +834,20 @@ SLA posture is projected at read time for Open and In review cases: a quiet case
 Breached as time passes without a write, and its breach time is pinned to the policy due time. Stopped
 cases keep their stored posture, and the projection never changes the case version.
 
-A Waive is held, like a Resolve, while the case's adjusting journal is still pending: post it or
-reject it first. When a difference persists into a later run, the new run's case inherits the open
+Choose **Draft adjusting journal** on a case with a monetary difference and a retained fund
+and book. Check the accounting date, period, currency and amount. Choose the debit and credit
+accounts, enter a rationale and save the linked draft. The journal and case each link to the
+other. Open the journal for review, independent approval and posting. An outstanding draft
+holds **Resolve**, **Sign off** and **Waive** until it is posted or rejected.
+
+Reload the case and check the journal status and lines. The projected cash residual uses the
+signed statement difference and one identifiable cash leg in the same currency, period and
+date. If the projection is unavailable, verify the effect against the ledger. A projection never
+replaces a fresh comparison. For a ledger or accrual adjustment, the service checks the
+posted linked journal or a retained ledger event in the case's book and period. Pasting a
+journal reference in a note cannot establish a correction.
+
+When a difference persists into a later run, the new run's case inherits the open
 prior case's owner, team and root cause, and links to it as `reconciliation-break://{priorId}`
 evidence. The prior case stays open; an operator supersedes it. Case taxonomy version 2 adds the
 root-cause codes `DuplicateSourceRecord`, `FxRateSource`, `TradeBookingError`, `PricingSource` and

@@ -6,11 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { backToBreakQueue, expectNarrowWorkbenchViewport, inspectReconciliationBreak as inspectSelectedBreak } from "@/test/narrow-workbench";
 import { resetSinceLastVisitCache, type RecordSurfaceVisit, type SurfaceVisitServices } from "@/lib/since-last-visit";
 import { ReconciliationWorkbench } from "./accounting-screen.reconciliation-workbench";
+import { downloadCsv } from "@/lib/csv";
+import { openCaseHandoffCsv } from "./reconciliation-handoff-export";
 import { buildReconciliationBreakQueueState, useReconciliationResolveDialogViewModel } from "./accounting-screen.view-model";
 import type { BulkTriageServices } from "./reconciliation-bulk-triage-bar";
 import type { ReconciliationBreakQueueItem, ReconciliationBulkCaseworkRequest, ReconciliationBulkCaseworkResult } from "@/types";
 
 type WorkbenchProps = ComponentProps<typeof ReconciliationWorkbench>;
+vi.mock("@/lib/csv", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/csv")>(), downloadCsv: vi.fn(() => true) }));
 const breaks: ReconciliationBreakQueueItem[] = [
   { breakId: "cash-1", runId: "run-1", strategyName: "Cash review", category: "AmountMismatch", status: "Open", variance: 500, reason: "Cash variance over tolerance.", assignedTo: null, detectedAt: "2026-10-01T00:00:00Z", lastUpdatedAt: "2026-10-01T00:00:00Z", reviewedBy: null, reviewedAt: null, resolvedBy: null, resolvedAt: null, resolutionNote: null, version: 1 },
   { breakId: "fees-2", runId: "run-1", strategyName: "Fee review", category: "FeeMismatch", status: "Open", variance: 20, reason: "Review fee difference.", assignedTo: "ops", detectedAt: "2026-10-02T00:00:00Z", lastUpdatedAt: "2026-10-02T00:00:00Z", reviewedBy: null, reviewedAt: null, resolvedBy: null, resolvedAt: null, resolutionNote: null, version: 2 }
@@ -70,7 +73,7 @@ function renderWorkbench(
     const [queueSearch, setQueueSearch] = useState("");
     const [queueStatus, setQueueStatus] = useState("all");
     const [queueSort, setQueueSort] = useState("default");
-    const state = buildReconciliationBreakQueueState({ breakQueue: breaks, selectedBreakId, loading: false, loadError: null, action: null, actionError: null });
+    const state = buildReconciliationBreakQueueState({ breakQueue: extra.sourceRows ?? breaks, selectedBreakId, loading: false, loadError: null, action: null, actionError: null });
     const reconciliation = { ...state, selectBreak, assignBreak, beginBreakQueueUpdate: () => applyBreakQueueItems, detailActions: null, sourceRows: extra.sourceRows } as unknown as WorkbenchProps["reconciliation"];
     const dialog = useReconciliationResolveDialogViewModel(resolveBreak);
     return <ReconciliationWorkbench reconciliation={reconciliation} resolveDialog={dialog} runSelector={runSelector} bulkServices={bulkServices} visitServices={visitServices} {...extra.props} controls={{ queueSearch, queueStatus, queueSort, setQueueSearch, setQueueStatus, setQueueSort, clearQueueFilters: () => { setQueueSearch(""); setQueueStatus("all"); } }} />;
@@ -83,6 +86,48 @@ function breakTable() { return screen.getByRole("treegrid", { name: "Reconciliat
 function inspector() { return screen.getByRole("region", { name: /^Reconciliation break detail for / }); }
 function bulkBar() { return screen.getByRole("region", { name: "Bulk break actions" }); }
 function queueRows() { return within(breakTable()).getAllByRole("row").slice(1); }
+
+it("exports only my active cases with service-projected age, SLA and both deadlines", async () => {
+  const user = userEvent.setup();
+  const sourceRows: ReconciliationBreakQueueItem[] = [breaks[0], {
+    ...breaks[1], status: "InReview", ageBand: "8-24h", slaState: "Breached", slaDueAt: "2026-10-02T13:00:00Z",
+    team: "Trading Ops", followUpDueDate: "2026-10-03", varianceExact: "-1.00000000000000001"
+  }, { ...breaks[1], breakId: "resolved", status: "Resolved" }];
+  renderWorkbench(undefined, undefined, undefined, { sourceRows, props: { operatorId: "ops" } });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Case status" }), "Mine");
+  expect(queueRows()).toHaveLength(1);
+  expect(screen.getByLabelText("Filtered handoff summary")).toHaveTextContent("1 open or in review · 0 unassigned · 1 SLA breached");
+  await user.click(screen.getByLabelText("Reconciliation break queue table options"));
+  await user.click(screen.getByRole("button", { name: "Export CSV" }));
+  const csv = vi.mocked(downloadCsv).mock.lastCall?.[1] ?? "";
+  expect(csv.split("\n")).toHaveLength(2);
+  for (const value of ["SLA age band", "SLA due", "Follow-up due (UTC)", "fees-2", "Trading Ops", "8-24h", "Breached",
+    "2026-10-02T13:00:00Z", "2026-10-03", "-1.00000000000000001"]) expect(csv).toContain(value);
+  expect(csv).not.toContain("cash-1");
+  expect(csv).not.toContain("resolved");
+  await user.click(screen.getByRole("checkbox", { name: "SLA due" }));
+  await user.click(screen.getByRole("button", { name: "Export handoff CSV" }));
+  const csvHandoff = vi.mocked(downloadCsv).mock.lastCall?.[1] ?? "";
+  expect(csvHandoff.split("\n")).toHaveLength(2);
+  expect(csvHandoff).toContain("Elapsed age (hours)");
+  expect(csvHandoff).toContain("2026-10-02T13:00:00Z");
+  expect(csvHandoff).not.toContain("cash-1");
+});
+
+it("uses elapsed hours for open case handoff without treating absent SLA data as zero", () => {
+  const csv = openCaseHandoffCsv([
+    { ...breaks[0], team: "=Untrusted" },
+    { ...breaks[1], status: "Dismissed" }
+  ], new Date("2026-10-02T05:30:00Z"));
+  expect(csv).toContain("'=Untrusted,2026-10-01T00:00:00Z,29.5,,,,,500");
+  expect(csv).not.toContain("fees-2");
+});
+
+it("keeps handoff export disabled when only some rows have authorized source records", () => {
+  renderWorkbench();
+  expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+  expect(screen.queryByLabelText("Filtered handoff summary")).not.toBeInTheDocument();
+});
 
 // The test viewport is the constrained layout (see @/test/narrow-workbench): the break queue
 // and the inspector are shown one at a time.
