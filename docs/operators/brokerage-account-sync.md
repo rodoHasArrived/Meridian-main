@@ -179,14 +179,53 @@ access. A refused section stays unavailable without hiding the other authorized 
    Entries with unknown currencies stay in the API evidence and are excluded from totals.
 4. Read the warnings before interpreting returns. Cash-adjusted change deducts all net activity
    over the inclusive balance-date window. The separate return kernel treats only external flows
-   as capital. Known gaps, execution-only feeds, mixed units or superseded brokerage balances
-   can withhold performance. A provider that does not attest to coverage yields an explicit
-   warning. Use statements to check coverage before relying on the observed figures.
+   as capital. Unclassified cash is included in the all-cash change. Return conventions that
+   need a capital classification stay under review.
+5. If a household flags possible duplicate links, compare the fund mappings, environment and
+   broker statement. Two credentials can reach the same account. Alpaca can identify a single
+   account by number or UUID. The check considers only authorized rows in the requested scope.
+   An isolated account view cannot establish household uniqueness. Affected currency totals are
+   withheld. Cash and equity from paper and live environments also stay out of a combined total.
+   Individual account observations remain visible. No ownership or allocation is inferred.
 
-Both reads accept optional inclusive `from` and `to` dates. The new `currencyTotals` amounts are
-decimal strings. Legacy scalar totals can be null when a single supported total is unavailable.
-Existing SDK numeric zeros retained before field-level evidence was recorded cannot be
-retrospectively certified. Resync to collect the new evidence.
+### 5. Verify a historical window
+
+Choose **From** and **Through** in **Review sync and cash flow**, then run the review again.
+For the API, use the same dates on `/cash-flow` and `/performance`, for example
+`?from=2026-07-29&to=2026-07-31`. Supply each date once in `yyyy-MM-dd` format.
+Invalid dates, reversed bounds and a terminal date without a representable following day
+return HTTP 400. Both dates are inclusive in UTC. Read evidence includes the first instant
+of July 29 and excludes midnight on August 1. A sync during July 31 leaves part of that day open.
+
+| Activity read status | What to do |
+| --- | --- |
+| `Covered` | Inspect the provisional figure and broker statement. Check both balance dates and currency. |
+| `Gaps` | Review `missingIntervals`. Select an earlier covered period or rescan from the first missing instant. |
+| `Unverified` | Rows or a resume cursor alone cannot establish a period. Request a bounded read from a supporting adapter. |
+| `Incomplete` | Check for an absent, partial or failed read, damaged history or an interrupted sync. Restore evidence if necessary, then retry. |
+| `Unsupported` | The activity source does not attest cash transactions. Do not substitute an execution report. |
+| `NoWindow` | One or both dates are open. Check observed subtotals and select both dates to assess a complete period. |
+
+For an existing authorized Alpaca link, an operator with sync permission can post
+`{"since":"2026-07-29T00:00:00Z"}` to `/api/fund-accounts/{accountId}/brokerage-sync/run`.
+Refresh the household and review the period again. The upper bound is frozen before the
+first page. A new link, a legacy checkpoint or an initial unbounded read supplies no proven
+start. A later complete read can establish earlier coverage, even when no cash moved. An
+overlapping read that omits a previously observed posting fails. Preserve both sources and
+investigate corrections before relying on the history. Never delete the inbox to clear an error.
+
+Alpaca [filters by creation time](https://docs.alpaca.markets/reference/getaccountactivities).
+Its [non-trade activity date](https://docs.alpaca.markets/docs/account-activities) may reflect
+settlement. A covered read can miss late postings and does not establish independent reconciliation.
+The Robinhood bridge currently supplies no bounded proof. IB session and FIX drop-copy fills
+cannot prove zero cash. No provider entitlement or account permission changes during review.
+
+Performance checks the interval between actual balance snapshots. It needs two distinct
+dates, one valuation per observed day, and a snapshot at each explicitly requested endpoint.
+Gaps, incompatible currencies, superseded links and missing evidence suppress the result.
+The API still shows observed currency subtotals as decimal strings. A requested period with
+gaps has no certified scalar total. Existing numeric placeholders from older SDK versions
+cannot be certified retrospectively.
 
 ### In the desktop app
 
