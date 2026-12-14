@@ -114,9 +114,9 @@ describe("workspace metadata", () => {
     expect(legacyWorkspaceRedirect("/data-operations/backfills", "?provider=alpaca", "#queue")).toBe(
       "/data/operations?provider=alpaca#queue"
     );
-    expect(legacyWorkspaceRedirect("/data/backfills", "?provider=alpaca", "#queue")).toBe(
-      "/data/operations?provider=alpaca#queue"
-    );
+    // /data/backfills is the mounted Backfill queue view, not a legacy alias.
+    expect(legacyWorkspaceRedirect("/data/backfills", "?provider=alpaca", "#queue")).toBeNull();
+    expect(normalizeLocalWorkstationRoute("/data/backfills?provider=alpaca#queue")).toBe("/data/backfills?provider=alpaca#queue");
     expect(legacyWorkspaceRedirect("/data/security-master/identity", "?query=GS", "#conflicts")).toBe(
       "/accounting/security-master/identity?query=GS#conflicts"
     );
@@ -221,8 +221,8 @@ describe("workspace metadata", () => {
     expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"), "?view=options&symbol=XYZ"))
       .toBe("Options screening");
     expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"), "?view=watchlist"))
-      .toBe("Market Data");
-    expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"))).toBe("Market Data");
+      .toBe("Market data");
+    expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"))).toBe("Market data");
   });
 
   it("resolves route breadcrumb labels from the centralized workstation route registry", () => {
@@ -239,7 +239,7 @@ describe("workspace metadata", () => {
       .toBe("Configure");
     expect(resolveWorkstationRouteBreadcrumbLabel("/reporting/report-packs", workspaceForKey("reporting")))
       .toBe("Report Packs");
-    expect(resolveWorkstationRouteBreadcrumbLabel("/workstation/data/quotes", workspaceForKey("data"))).toBe("Market Data");
+    expect(resolveWorkstationRouteBreadcrumbLabel("/workstation/data/quotes", workspaceForKey("data"))).toBe("Market data");
     expect(resolveWorkstationRouteBreadcrumbLabel("/portfolio/custom-beta-route", workspaceForKey("portfolio"))).toBe(
       "Custom Beta Route"
     );

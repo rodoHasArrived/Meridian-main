@@ -309,6 +309,12 @@ describe("app shell view model", () => {
       fallbackElementId: "workbench-content"
     });
     expect(state.location).toEqual({ kind: "home" });
+    expect(state.routePresentation).toMatchObject({
+      workspaceKey: null,
+      workspaceLabel: null,
+      pageTitle: "Daily Control Tower",
+      isHome: true
+    });
     expect(state.workflowContinuity.contextValue).toBe("Today");
     expect(state.workflowContinuity.title).toBe("Daily Control Tower");
     expect(state.workflowContinuity.steps.map((step) => step.label)).toEqual([
@@ -685,8 +691,8 @@ describe("app shell view model", () => {
 
     expect(state.routeFocus).toMatchObject({
       routeKey: "/data/quotes?symbol=AAPL",
-      announcement: "Market Data, Data loaded.",
-      documentTitle: "Market Data - Data - Meridian",
+      announcement: "Market data, Data loaded.",
+      documentTitle: "Market data - Data - Meridian",
       targetElementId: null,
       fallbackElementId: "workbench-content"
     });

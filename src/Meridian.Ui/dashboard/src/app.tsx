@@ -131,13 +131,21 @@ import {
 } from "@/lib/route-error-telemetry";
 import {
   DATA_WORKSTATION_SCREEN_ROUTES,
+  PORTFOLIO_WORKSTATION_SCREEN_ROUTES,
   SETTINGS_PROVIDER_SCREEN_ROUTE_PATTERNS,
   SETTINGS_WORKSTATION_SCREEN_ROUTES,
+  STRATEGY_WORKSTATION_SCREEN_ROUTES,
+  TRADING_WORKSTATION_SCREEN_ROUTES,
   legacyWorkspaceRedirect,
-  resolveWorkstationRouteBreadcrumbLabel,
   workspacePath
 } from "@/lib/workspace";
-import type { WorkspaceKey, WorkspaceSummary } from "@/types";
+import {
+  DAILY_CONTROL_TOWER_DESCRIPTION,
+  DAILY_CONTROL_TOWER_LABEL,
+  resolveWorkstationRoutePresentation,
+  type WorkstationRoutePresentation
+} from "@/lib/workstation-route-presentation";
+import type { WorkspaceSummary } from "@/types";
 import { FirstRunScreen } from "@/features/first-run/first-run-screen";
 import type { FirstRunStatus } from "@/features/first-run/types";
 import { apiGetJson } from "@/lib/api";
@@ -431,7 +439,9 @@ function AppShell({
   const navigate = useNavigate();
   const location = useLocation();
   const { hash, pathname, search, key: locationKey } = location;
-  const activeWorkspace = resolveWorkspaceKeyFromPath(pathname);
+  // Data loading still needs a workspace lane; the Daily Control Tower (no workspace) keeps the
+  // Trading lane it has always loaded. Presentation reads shell.routePresentation instead.
+  const activeWorkspace = resolveWorkstationRoutePresentation(pathname).workspaceKey ?? "trading";
   const routeOperatingScope = useMemo(() => readOperatingScopeFromSearch(search, pathname), [search, pathname]);
   const recordWorkspaceContext = useMemo(() => readRecordWorkspaceContext(search), [search]);
   const recordScopedRoute = hasExplicitRecordScope(search) || recordWorkspaceContext !== null;
@@ -901,8 +911,8 @@ function AppShell({
   // Sidebar badges are per-workspace views of the one attention list Today's queue shows.
   const workspaceAttention = useMemo(() => countAttention(shell.attention.items), [shell.attention.items]);
   const breadcrumbItems = useMemo(
-    () => buildWorkspaceBreadcrumbItems(pathname, shell.activeWorkspace, navigate, scopedSearch),
-    [pathname, shell.activeWorkspace, navigate, scopedSearch]
+    () => buildWorkspaceBreadcrumbItems(shell.routePresentation, navigate),
+    [shell.routePresentation, navigate]
   );
   // Recent and pinned pages for the palette (UX Phase D): the page's own name and its query, so
   // reopening one restores its scope and filters.
@@ -929,8 +939,8 @@ function AppShell({
     [currentPageLabel, currentPagePinned, currentPageRoute]
   );
   const headerWorkspace = useMemo(
-    () => buildHeaderWorkspaceSummary(pathname, shell.activeWorkspace),
-    [pathname, shell.activeWorkspace]
+    () => buildHeaderWorkspaceSummary(shell.routePresentation, shell.activeWorkspace),
+    [shell.routePresentation, shell.activeWorkspace]
   );
   const routeErrorContext = useMemo<WorkstationRouteErrorContext>(() => {
     const diagnosticSearch = withoutRecordWorkspaceContext(search);
@@ -939,10 +949,10 @@ function AppShell({
       pathname,
       search: diagnosticSearch,
       hash,
-      workspaceLabel: shell.activeWorkspace.label,
-      routeLabel: resolveWorkstationRouteBreadcrumbLabel(pathname, shell.activeWorkspace, search)
+      workspaceLabel: shell.routePresentation.workspaceLabel ?? DAILY_CONTROL_TOWER_LABEL,
+      routeLabel: shell.routePresentation.pageTitle
     };
-  }, [hash, pathname, search, shell.activeWorkspace]);
+  }, [hash, pathname, search, shell.routePresentation]);
   const dataRouteElement = (
     <DataScreen
       data={data}
@@ -1154,7 +1164,7 @@ function AppShell({
             <WorkspaceSectionNav operatingContextScope={operatingScopeInput} />
             {shell.canRenderRoutes ? (
               <RouteErrorBoundary routeKey={routeErrorContext.routeKey} context={routeErrorContext}>
-                <Suspense fallback={<WorkspaceRouteFallback title={`Loading ${shell.activeWorkspace.label}`} />}>
+                <Suspense fallback={<WorkspaceRouteFallback title={`Loading ${shell.routePresentation.workspaceLabel ?? shell.routePresentation.pageTitle}`} />}>
                   <Routes location={scopedLocation}>
                   {["/", "/today"].map((route) => <Route key={route} path={route} element={(
                     <TodayScreen
@@ -1167,27 +1177,32 @@ function AppShell({
                   )} />)}
                   <Route path="/trading/readiness" element={<CloseWorkspaceRedirect />} />
                   <Route path="/records/instrument/:id" element={<InstrumentDossierScreen portfolio={portfolio} trading={trading} accounting={accounting} brokeragePortfolio={brokeragePortfolio} />} />
-                  <Route path="/trading/*" element={<TradingScreen
-                    key={`${operatingScopeInput.fundAccountId ?? ""}/${trading?.scopedPaperOrderIntentKey ?? ""}`}
-                    operatorRecovery={operator.orderRecovery} readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  {/* Exact route views only: an unknown child such as /trading/foo reaches NotFoundScreen. */}
+                  {TRADING_WORKSTATION_SCREEN_ROUTES.map((route) => (
+                    <Route key={route} path={route} element={<TradingScreen
+                      key={`${operatingScopeInput.fundAccountId ?? ""}/${trading?.scopedPaperOrderIntentKey ?? ""}`}
+                      operatorRecovery={operator.orderRecovery} readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  ))}
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/nav" element={<NavComparisonScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />
                   <Route path="/portfolio/cash-ladder" element={<CashLadderScreen fundAccountId={operatingScopeInput.fundAccountId ?? undefined} />} />
                   <Route path="/portfolio/asset-detail" element={<AssetDetailScreen />} />
-                  <Route path="/portfolio/*" element={(
-                    <PortfolioScreen
-                      key={JSON.stringify([operatingScopeInput.fundAccountId, operatingScopeInput.fundId, operatingScopeInput.entityId])}
-                      portfolio={portfolio}
-                      trading={trading}
-                      strategy={strategy}
-                      accounting={accounting}
-                      brokerageConnection={brokerageConnection}
-                      brokeragePortfolio={brokeragePortfolio}
-                      multiAssetCoverage={portfolioMultiAssetCoverage}
-                      refreshStatus={portfolioRefreshStatus}
-                    />
-                  )} />
+                  {PORTFOLIO_WORKSTATION_SCREEN_ROUTES.map((route) => (
+                    <Route key={route} path={route} element={(
+                      <PortfolioScreen
+                        key={JSON.stringify([operatingScopeInput.fundAccountId, operatingScopeInput.fundId, operatingScopeInput.entityId])}
+                        portfolio={portfolio}
+                        trading={trading}
+                        strategy={strategy}
+                        accounting={accounting}
+                        brokerageConnection={brokerageConnection}
+                        brokeragePortfolio={brokeragePortfolio}
+                        multiAssetCoverage={portfolioMultiAssetCoverage}
+                        refreshStatus={portfolioRefreshStatus}
+                      />
+                    )} />
+                  ))}
                   <Route path="/accounting/operations-continuity" element={<CloseWorkspaceRedirect />} />
                   <Route path="/accounting/close" element={<OperationsContinuityScreen closeHub />} />
                   <Route path="/accounting/entity-setup" element={<EntitySetupWizard />} />
@@ -1220,7 +1235,9 @@ function AppShell({
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
                   <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen onLedgerRead={setLedgerRead} />} />
-                  <Route path="/strategy/*" element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  {STRATEGY_WORKSTATION_SCREEN_ROUTES.map((route) => (
+                    <Route key={route} path={route} element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  ))}
                   <Route path="/data/import/start" element={<ImportStartScreen />} />
                   <Route path="/data/quotes" element={<MarketDataScreen />} />
                   <Route path="/data/watchlist" element={<LegacyWorkspaceRedirect />} />
@@ -1338,33 +1355,16 @@ function AppShell({
   );
 }
 
-function resolveWorkspaceKeyFromPath(pathname: string): WorkspaceKey {
-  const root = pathname.split("/").filter(Boolean)[0]?.toLowerCase();
-  switch (root) {
-    case "records":
-      return "portfolio";
-    case "portfolio":
-    case "accounting":
-    case "reporting":
-    case "strategy":
-    case "data":
-    case "settings":
-      return root;
-    case "trading":
-    default:
-      return "trading";
-  }
-}
-
-function buildHeaderWorkspaceSummary(pathname: string, workspace: WorkspaceSummary): WorkspaceSummary {
-  if (pathname !== "/" && pathname !== "/today") {
+function buildHeaderWorkspaceSummary(presentation: WorkstationRoutePresentation, workspace: WorkspaceSummary): WorkspaceSummary {
+  if (!presentation.isHome) {
     return workspace;
   }
 
+  // The Daily Control Tower is not a workspace: it carries no workspace key, label or maturity.
   return {
     ...workspace,
-    label: "Daily Control Tower",
-    description: "Ranked operator decisions across Trading, Portfolio, Accounting, Reporting, Strategy, Data, and Settings."
+    label: DAILY_CONTROL_TOWER_LABEL,
+    description: DAILY_CONTROL_TOWER_DESCRIPTION
   };
 }
 
@@ -1429,28 +1429,26 @@ function focusRouteTargetWhenReady(
 }
 
 function buildWorkspaceBreadcrumbItems(
-  pathname: string,
-  workspace: WorkspaceSummary,
-  navigate: ReturnType<typeof useNavigate>,
-  search = ""
+  presentation: WorkstationRoutePresentation,
+  navigate: ReturnType<typeof useNavigate>
 ): BreadcrumbItem[] {
   // The masthead already says "Meridian", so the trail starts at the workspace and ends in the
   // page name, which the header renders as the page heading.
-  if (pathname === "/" || pathname === "/today") {
+  if (presentation.workspaceKey === null || presentation.workspaceLabel === null) {
     // The Daily Control Tower is the workstation's front door, named "Today" in the sidebar.
-    return [{ label: "Today", current: true }];
+    return [{ label: presentation.navigationLabel, current: true }];
   }
 
-  const routeLabel = resolveWorkstationRouteBreadcrumbLabel(pathname, workspace, search);
-  const workspaceIsCurrent = routeLabel === workspace.label;
+  const workspaceKey = presentation.workspaceKey;
+  const workspaceIsCurrent = presentation.navigationLabel === presentation.workspaceLabel;
 
   return [
     {
-      label: workspace.label,
+      label: presentation.workspaceLabel,
       current: workspaceIsCurrent,
-      onClick: workspaceIsCurrent ? undefined : () => navigate(workspacePath(workspace.key))
+      onClick: workspaceIsCurrent ? undefined : () => navigate(workspacePath(workspaceKey))
     },
-    ...(workspaceIsCurrent ? [] : [{ label: routeLabel, current: true }])
+    ...(workspaceIsCurrent ? [] : [{ label: presentation.navigationLabel, current: true }])
   ];
 }
 
@@ -1487,7 +1485,9 @@ class RouteErrorBoundary extends Component<
       return (
         <RouteRecoveryPanel
           title="Workbench route failed"
-          detail={`Meridian could not render ${this.props.context.routeLabel} in ${this.props.context.workspaceLabel}. Return to the Daily Control Tower or retry after refreshing live data.`}
+          detail={`Meridian could not render ${this.props.context.routeLabel === this.props.context.workspaceLabel
+            ? this.props.context.routeLabel
+            : `${this.props.context.routeLabel} in ${this.props.context.workspaceLabel}`}. Return to the Daily Control Tower or retry after refreshing live data.`}
           actionLabel="Open Daily Control Tower"
           actionHref="/"
         />

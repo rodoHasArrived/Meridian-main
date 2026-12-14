@@ -159,7 +159,7 @@ export function relatedRecordWork(record: RecordIdentity, pathname: string) {
     fundAccountId && kind === "account" ? brokerWork : portfolioWork,
     (securityId || symbol) && (kind === "instrument" || !ledgerBookId) ? accountingSecurityWork : accountingLedgerWork,
     symbol
-      ? { label: "Data · Live quotes", route: workstationRouteWithQuery("dataQuotes", { symbol }) }
+      ? { label: "Data · Market data", route: workstationRouteWithQuery("dataQuotes", { symbol }) }
       : { label: "Data · Assurance", route: routes.dataAssurance },
     { label: "Trading · Positions", route: workstationRouteWithQuery("tradingPositions", { positionRef, fundAccountId: normalizeFundAccountGuid(fundAccountId) }) },
     { label: "Reporting · Report library", route: routes.reportingLibrary }

@@ -907,7 +907,11 @@ describe("App", () => {
 
   it.each([
     "/data/not-a-real-workstream",
-    "/settings/not-a-real-task"
+    "/settings/not-a-real-task",
+    "/trading/does-not-exist",
+    "/trading/does-not-exist/positions",
+    "/portfolio/not-a-real-view",
+    "/strategy/not-a-real-view"
   ])("rejects unknown workspace child route %s instead of rendering a root fallback", async (route) => {
     mockDailyControlTowerData();
 
@@ -1515,7 +1519,7 @@ describe("App", () => {
     await user.keyboard("{Control>}k{/Control}");
 
     expect(screen.getAllByText("Subject: MSFT").length).toBeGreaterThan(0);
-    expect(screen.getByRole("link", { name: "Open Live quotes route" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open Market data route" })).toHaveAttribute(
       "href",
       "/data/quotes?symbol=MSFT"
     );

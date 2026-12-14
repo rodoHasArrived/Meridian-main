@@ -225,7 +225,8 @@ export function buildWorkspaceNavViewModel(
   const currentRoute = items.find((item) => item.key === currentWorkspace.key)?.route
     ?? buildWorkspaceNavigationRoute(currentWorkspace.key, workspacePath(currentWorkspace.key), operatingScope, search);
 
-  const contextItems = buildContextItems(pathname, currentWorkspace.key, operatingScope, search);
+  // The Daily Control Tower belongs to no workspace, so it lists no workspace's context items.
+  const contextItems = isHome ? [] : buildContextItems(pathname, currentWorkspace.key, operatingScope, search);
 
   const todayAttentionCount = attentionCounts?.total ?? new Set(attentionItems.filter((item) => item.tone !== "ready").map((item) => item.id)).size;
   const todayRoute = appendOperatingScopeToRoute("/", operatingScope);

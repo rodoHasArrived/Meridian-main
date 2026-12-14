@@ -254,7 +254,7 @@ describe("command palette view model", () => {
           sourceLabel: "Symbol",
           statusLabel: "Active",
           commandLabel: "Open AAPL quotes",
-          ariaLabel: "Open symbol AAPL in Live quotes"
+          ariaLabel: "Open symbol AAPL in Market data"
         }
       ],
       entitySearchStatus: "ready"
