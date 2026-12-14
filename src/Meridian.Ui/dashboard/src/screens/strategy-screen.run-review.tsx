@@ -8,7 +8,7 @@ import { apiGetJson, apiPostJson } from "@/lib/api";
 import { formatTimestamp } from "@/lib/format";
 import { workstationRunReviewsEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import type { RecordStrategyRunReviewRequest, StrategyRunReview, StrategyRunReviewConclusion, StrategyRunReviewHistory, StrategyRunReviewResult, StrategyRunReviewStanding } from "@/types";
-import { behaviourReading } from "./strategy-screen.research-comparison.format";
+import { behaviourReading, formatBehaviourValue } from "./strategy-screen.research-comparison.format";
 
 export const RUN_REVIEW_CONCLUSIONS: Record<StrategyRunReviewConclusion, { label: string; severity: "ready" | "review" | "info" | "blocked" }> = {
   "supports-next-stage": { label: "Consistent with research", severity: "ready" },
@@ -137,6 +137,22 @@ export function StrategyRunReviewPanel({ runId }: { runId: string }) {
           : null}
 
         <form className="space-y-2 border-t border-border/60 pt-2" onSubmit={(event) => void submit(event)} aria-label="Record a review">
+          {/* The figures the fingerprint sent with this review covers. They are read with the
+              fingerprint, so what the reviewer sees here is what the review is recorded on, even
+              when the comparison panel above was loaded earlier. */}
+          <div className="space-y-1">
+            <p className="font-medium text-muted-foreground">Figures this review will be recorded on</p>
+            <p>{history.currentComparison.summary}</p>
+            {history.currentComparison.measures.length > 0 ? (
+              <ul aria-label="Figures this review will be recorded on" className="space-y-0.5">
+                {history.currentComparison.measures.map((measure) => (
+                  <li key={measure.code} className="tabular-nums">
+                    {measure.label}: backtest {formatBehaviourValue(measure.research, measure.unit)}, this run {formatBehaviourValue(measure.observed, measure.unit)} ({behaviourReading(measure.reading).label})
+                  </li>
+                ))}
+              </ul>
+            ) : <p>No measures could be read for this run.</p>}
+          </div>
           <div className="max-w-sm">
             <label htmlFor={`${id}-conclusion`} className="mb-1 block font-medium text-muted-foreground">Conclusion</label>
             <Select id={`${id}-conclusion`} value={conclusion} placeholder="Choose a conclusion"

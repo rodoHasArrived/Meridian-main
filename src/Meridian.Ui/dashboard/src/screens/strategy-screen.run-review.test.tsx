@@ -126,19 +126,27 @@ describe("StrategyRunReviewPanel", () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(json(history({ measuresToAcknowledge: [] })))
       .mockResolvedValueOnce(json({ status: "conflict", message: "The run's figures changed after they were read. Read them again before recording a review.", currentFingerprint: "fp-2" }, 409))
-      .mockResolvedValueOnce(json(history({ measuresToAcknowledge: [], currentFingerprint: "fp-2" })));
+      .mockResolvedValueOnce(json(history({
+        measuresToAcknowledge: [], currentFingerprint: "fp-2",
+        currentComparison: { ...history().currentComparison, measures: [measure({ observed: 9, reading: "above-range" })] }
+      })));
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
     render(<StrategyRunReviewPanel runId="paper-1" />);
 
     const panel = await screen.findByRole("region", { name: "Review of this run" });
-    await user.selectOptions(await within(panel).findByLabelText("Conclusion"), "continue-observing");
+    const figures = () => within(panel).getByRole("list", { name: "Figures this review will be recorded on" });
+    expect(await within(panel).findByText(/Fills per weekday: backtest 2\.00, this run 5\.00 \(Above range\)/)).toBeInTheDocument();
+    await user.selectOptions(within(panel).getByLabelText("Conclusion"), "continue-observing");
     await user.type(within(panel).getByLabelText("Reason"), "Too early.");
     await user.click(within(panel).getByRole("button", { name: /Record review/ }));
 
     expect(await within(panel).findByText(/figures changed after they were read/)).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(within(panel).getByLabelText("Reason")).toHaveValue("Too early.");
+    // The figures shown are the ones the new fingerprint covers, not the ones read before the conflict.
+    await waitFor(() => expect(figures()).toHaveTextContent("this run 9.00"));
+    expect(figures()).not.toHaveTextContent("this run 5.00");
   });
 
   it("says so when the reviews cannot be loaded", async () => {
