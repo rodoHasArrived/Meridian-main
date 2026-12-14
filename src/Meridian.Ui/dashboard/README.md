@@ -949,6 +949,14 @@ Portfolio defaults to Live holdings. The source selector reveals retained run re
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
 
+Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
+sleeve targets, holdings, prices, working orders and settled cash to
+`POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
+settled cash covers and the findings to read first. The browser parses text and does no sizing.
+Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
+equity rows and reported cash only, and says what it left out. The panel has no submit action;
+editing any input clears a prepared plan.
+
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
 mirrored by the shared catalog at `/api/workstation/kpi-definitions`. A strip states one shared
 population once ("Covers: …") and mixed populations under each figure, and publishes it as

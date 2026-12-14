@@ -230,6 +230,59 @@ public sealed class FundCapitalEndpointsTests
     }
 
     [Fact]
+    public async Task SleeveRebalancePreview_NetsSleevesAndScalesPurchasesToSettledCash()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+        var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.FundCapitalSleeveRebalancePreview, new
+        {
+            parentScopeId = "synthetic-account",
+            currency = "USD",
+            settledCash = 5_000m,
+            buyingPower = 40_000m,
+            sleeves = new[]
+            {
+                new { sleeveId = "momentum", capital = 60_000m, targets = new[] { new { symbol = "AAPL", weight = 0.5m } } },
+                new { sleeveId = "value", capital = 40_000m, targets = new[] { new { symbol = "AAPL", weight = 0.25m } } },
+            },
+            holdings = new[] { new { symbol = "AAPL", quantity = 100m } },
+            prices = new[] { new { symbol = "AAPL", price = 200m } },
+            workingOrders = new[] { new { orderId = "ord-1", symbol = "AAPL", side = "Buy", remainingQuantity = 10m, limitPrice = 100m } },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        // Momentum 30,000 / 200 = 150, value 10,000 / 200 = 50: target 200. Held 100 + working 10: buy 90 = 18,000.
+        var line = body.RootElement.GetProperty("lines")[0];
+        Assert.Equal("Proposed", line.GetProperty("status").GetString());
+        Assert.Equal("Buy", line.GetProperty("side").GetString());
+        Assert.Equal(200m, line.GetProperty("targetQuantity").GetDecimal());
+        Assert.Equal(90m, line.GetProperty("proposedQuantity").GetDecimal());
+        // Settled 5,000 less the working buy's 10 × 100 = 4,000 available: 4,000 / 18,000 of 90 = 20.
+        Assert.Equal(20m, line.GetProperty("fundedQuantity").GetDecimal());
+        var funding = body.RootElement.GetProperty("funding");
+        Assert.Equal("Shortfall", funding.GetProperty("status").GetString());
+        Assert.Equal(14_000m, funding.GetProperty("shortfall").GetDecimal());
+        Assert.Equal(40_000m, funding.GetProperty("buyingPower").GetDecimal());
+    }
+
+    [Fact]
+    public async Task SleeveRebalancePreview_RefusesWeightsThatNeedFinancing()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+        var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.FundCapitalSleeveRebalancePreview, new
+        {
+            parentScopeId = "synthetic-account",
+            currency = "USD",
+            settledCash = 5_000m,
+            sleeves = new[] { new { sleeveId = "momentum", capital = 60_000m, targets = new[] { new { symbol = "AAPL", weight = 1.5m } } } },
+            prices = new[] { new { symbol = "AAPL", price = 200m } },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("financing", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task OutOfRangeMagnitudes_AreABadRequestNotAServerError()
     {
         await using var app = await CreateAppAsync(UserPermission.ViewLedgerReports);
@@ -255,6 +308,7 @@ public sealed class FundCapitalEndpointsTests
     [InlineData(UiApiRoutes.FundCapitalAllocationPreview)]
     [InlineData(UiApiRoutes.FundCapitalDealingStrikePreview)]
     [InlineData(UiApiRoutes.FundCapitalSleeveReservationPreview)]
+    [InlineData(UiApiRoutes.FundCapitalSleeveRebalancePreview)]
     [InlineData(UiApiRoutes.FundCapitalDistributionPreview)]
     [InlineData(UiApiRoutes.FundCapitalInvestorStatementPreview)]
     [InlineData(UiApiRoutes.FundCapitalInvestorStatementRestatementPreview)]
