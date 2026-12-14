@@ -123,6 +123,7 @@ import {
   useOnboardingTour
 } from "@/components/meridian/onboarding-tour";
 import { ActivationHeaderProgress } from "@/features/first-run/activation-progress";
+import { WorkstationUtilities } from "@/components/meridian/workstation-utilities";
 import { countAttention } from "@/lib/attention-items";
 import { useOperatorTriageInbox } from "@/components/meridian/use-operator-triage-inbox";
 import { PriceAlertsProvider } from "@/lib/price-alerts/service";
@@ -418,6 +419,7 @@ function AppShell({
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
   const [globalRefreshSequence, setGlobalRefreshSequence] = useState(0);
   const openScopePicker = useCallback(() => setScopePickerOpen(true), []);
@@ -1099,8 +1101,14 @@ function AppShell({
         actions={(
           <>
             <ActivationHeaderProgress status={firstRunStatus} />
-            <ActivityCenter />
+            <ActivityCenter open={activityOpen} onOpenChange={setActivityOpen} />
             <NotificationCenter overview={overview} fundAccountId={operatingScopeInput.fundAccountId} />
+            <WorkstationUtilities
+              firstRunStatus={firstRunStatus}
+              session={session}
+              signedInUsername={signedInUsername}
+              onOpenActivity={() => setActivityOpen(true)}
+            />
           </>
         )}
       />

@@ -377,6 +377,20 @@ a.workstation-trust-item:focus-visible {
   min-width: 0;
 }
 
+/* Utilities disclosure: activity history moves into it on constrained layouts, so the primary
+   actions cluster keeps one icon less where the masthead stacks. */
+@media (min-width: 981px) {
+  .workstation-utilities__constrained-only {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .workstation-actions .workstation-activity-trigger {
+    display: none;
+  }
+}
+
 /* Attention pill — the masthead's one status signal: the worst open issue across
    the workstation, or "All clear". Always opens Today. */
 .masthead-status-pill {
