@@ -834,7 +834,9 @@ function createRefreshEntries(workflowSummaryScope: ReadScope["workflow"]): Refr
     },
     { key: "workflowLibrary", category: "workflow", start: (requestOptions) => getWorkflowLibrary(requestOptions) },
     { key: "workflowPresets", category: "workflow", start: (requestOptions) => getWorkflowPresets(requestOptions) },
-    { key: "featureCapabilities", category: "workspace", workspaceKeys: ["settings"], start: (requestOptions) => getFeatureCapabilities(requestOptions) }
+    // Loaded on every workspace: feature switches gate surfaces outside Settings (the command
+    // palette's workflows, Security Master review queues on Accounting).
+    { key: "featureCapabilities", category: "workflow", start: (requestOptions) => getFeatureCapabilities(requestOptions) }
   ];
 }
 

@@ -1939,7 +1939,9 @@ describe("buildSettingsScreenViewModel", () => {
             stateSource: "Override",
             isOverrideIgnored: false,
             enforcedBy: [],
-            enforcementGap: "No workstation surface reads this switch yet, so turning it off changes nothing."
+            enforcementGap: "No workstation surface reads this switch yet, so turning it off changes nothing.",
+            setupCapabilityId: "paper-execution",
+            setupCapabilityLabel: "Paper trading"
           },
           {
             capabilityKey: "desktop.settings.provider-connection-center-inline-management",
@@ -1984,12 +1986,14 @@ describe("buildSettingsScreenViewModel", () => {
       expect.objectContaining({
         capabilityKey: "desktop.trading.hours",
         enforcedByLabel: "None",
-        enforcementGapNote: expect.stringContaining("changes nothing")
+        enforcementGapNote: expect.stringContaining("changes nothing"),
+        setupDependencyLabel: "Paper trading"
       }),
       expect.objectContaining({
         capabilityKey: "desktop.settings.provider-connection-center-inline-management",
         enforcedByLabel: "Browser",
-        enforcementGapNote: expect.stringContaining("desktop workstation ignores it")
+        enforcementGapNote: expect.stringContaining("desktop workstation ignores it"),
+        setupDependencyLabel: null
       }),
       expect.objectContaining({
         capabilityKey: "desktop.settings.workspace",
