@@ -1,11 +1,11 @@
 {
-  "total_files": 1181,
+  "total_files": 1182,
   "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:eec76cdd0b7a0c0caf38817fd5cb84426de99a9d1c30a9de36969f6822e2b4ac",
+  "signal_digest": "sha256:7b3d6d475b117b683c9847e44d1c5e3ad84dcb8f42c827abd9c3b8d67c7b655c",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -6111,6 +6111,13 @@
     },
     {
       "path": "docs/testing/evidence/wal-checksum-2026-10-07/third-party-notices/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/testing/finnhub-corporate-action-coverage.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
