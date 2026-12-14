@@ -376,6 +376,18 @@ public static class LedgerEconomicEventCoverage
             Field(item.NotEvaluatedReason);
             foreach (var undeclared in item.UndeclaredBookIds)
                 Field(undeclared);
+            // Under the Policy source the required set comes from declarations, which are not hashed, so
+            // each event's book outcome is hashed directly: results that differ in which book is missing
+            // must not share a hash.
+            builder.Append("posted:");
+            foreach (var posted in item.PostedBookIds)
+                Field(posted);
+            builder.Append("missing:");
+            foreach (var missing in item.MissingRequiredBookIds)
+                Field(missing);
+            builder.Append("reversed:");
+            foreach (var reversed in item.ReversedBookIds)
+                Field(reversed);
             foreach (var posting in item.Postings)
             {
                 Field(posting.LedgerBookId);

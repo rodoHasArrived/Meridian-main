@@ -205,7 +205,8 @@ accounting-policy id and version, periods, close status and postings.
   authorizes every book of the entity before reading and refuses the whole entity if any is
   inaccessible. Required books outside the entity are refused, a population that changes between the
   bracketed reads is `Unavailable`, and each result carries a deterministic content hash
-  (methodology `ledger-economic-event-coverage-v3`).
+  (methodology `ledger-economic-event-coverage-v4`; each event's posted, missing and reversed books are
+  part of the hash, so results that differ only in which required book is missing never share one).
 - **Declared event recognition and the close gate.** Which source event types a book recognizes, and
   therefore must post, is declared once per book **and policy version**
   (`POST /api/ledger/books/{ledgerBookId}/event-recognition`, `AdminMaintenance`; read with `GET` on the

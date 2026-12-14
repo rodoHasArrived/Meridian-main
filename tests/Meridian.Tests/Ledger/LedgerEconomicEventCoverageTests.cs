@@ -431,6 +431,27 @@ public sealed class LedgerEconomicEventCoverageTests
             "under v2 the GAAP book no longer recognizes the fee, so only the Primary book is required");
     }
 
+    // Policy-derived requirements are not hashed as book flags, so the missing book must be.
+    [Fact]
+    public void PolicyRequirement_ResultsDifferingOnlyInTheMissingBook_HaveDifferentHashes()
+    {
+        var a = Book(AccountingBasisKindDto.Primary);
+        var b = Book(AccountingBasisKindDto.Gaap);
+        var c = Book(AccountingBasisKindDto.Tax);
+        var purchase = Guid.NewGuid();
+        (LedgerBookRecord, IReadOnlyList<LedgerJournalEntryRecord>)[] population =
+            [(a, [Posting(a, purchase, 10m, type: "synthetic.trade")]), (b, []), (c, [])];
+
+        var missingB = LedgerEconomicEventCoverage.Evaluate(Fund, Entity, population, [], AsOf,
+            policyRequirements: Requirements((a, ["synthetic.trade"]), (b, ["synthetic.trade"]), (c, [])));
+        var missingC = LedgerEconomicEventCoverage.Evaluate(Fund, Entity, population, [], AsOf,
+            policyRequirements: Requirements((a, ["synthetic.trade"]), (b, []), (c, ["synthetic.trade"])));
+
+        missingB.Events.Single().MissingRequiredBookIds.Should().Equal(b.LedgerBookId);
+        missingC.Events.Single().MissingRequiredBookIds.Should().Equal(c.LedgerBookId);
+        missingB.ContentHash.Should().NotBe(missingC.ContentHash);
+    }
+
     [Fact]
     public void CallerAndPolicyRequirements_CannotBeCombined()
     {
