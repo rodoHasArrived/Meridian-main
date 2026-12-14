@@ -126,7 +126,7 @@ export function buildWorkspaceNavViewModel(
   const visibleWorkspaces = canonicalizeWorkspaceSummaries(workspaces);
   const currentWorkspace =
     visibleWorkspaces.find((workspace) => isWorkspacePathActive(pathname, workspace.key)) ?? visibleWorkspaces[0];
-  const operatingScope = buildOperatingScopeFromSearch(search, operatingContextScope);
+  const operatingScope = buildOperatingScopeFromSearch(search, operatingContextScope, pathname);
 
   const items = visibleWorkspaces.map<WorkspaceNavItemViewModel>((workspace) => {
     const active = !isHome && isWorkspacePathActive(pathname, workspace.key);
@@ -450,7 +450,7 @@ export function buildAccountingSectionNav(
   operatingContextScope: AppShellOperatingScopeInput | null = null
 ): WorkspaceSectionNavViewModel | null {
   if (!isWorkspacePathActive(pathname, "accounting")) return null;
-  const operatingScope = buildOperatingScopeFromSearch(search, operatingContextScope);
+  const operatingScope = buildOperatingScopeFromSearch(search, operatingContextScope, pathname);
   for (const group of visibleWorkspaceSubrouteGroups("accounting")) {
     const items = group.items.map((page): WorkspaceNavSubItemViewModel => {
       const active = isAccountingNavigationItemActive(pathname, page);

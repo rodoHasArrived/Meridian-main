@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   compactOperatingScope,
   hasOperatingScopeValues,
+  hasExplicitlyClearedOperatingScope,
   mergeOperatingScopes,
   parseStoredOperatingScope
 } from "@/lib/operating-scope/persistence";
@@ -33,6 +34,13 @@ describe("operating-scope persistence", () => {
     expect(compactOperatingScope({ symbol: "", provider: "Alpaca", date: null })).toEqual({ provider: "Alpaca" });
   });
 
+  it("replaces all fields of a period instead of pairing an explicit date with the previous range", () => {
+    expect(mergeOperatingScopes({ symbol: "MSFT", from: "2026-01-01", to: "2026-01-31" }, { asOf: "2026-04-28" }))
+      .toEqual({ symbol: "MSFT", asOf: "2026-04-28" });
+    expect(mergeOperatingScopes({ to: "2026-01-31", date: "2025-12-31" }, { from: "2026-04-01" }))
+      .toEqual({ from: "2026-04-01" });
+  });
+
   it("stores, merges and compacts the entity and fund dimensions", () => {
     expect(parseStoredOperatingScope(JSON.stringify({ entityId: "entity-1", fundId: "fund-1", fundAccountId: "acct-1" })))
       .toEqual({ entityId: "entity-1", fundId: "fund-1", fundAccountId: "acct-1" });
@@ -58,7 +66,9 @@ describe("operating-scope persistence per tab (Phase 1)", () => {
   it("writes both stores, and a cleared tab stays cleared after another tab writes", async () => {
     const { readStoredOperatingScope, writeStoredOperatingScope } = await import("@/lib/operating-scope/persistence");
     window.localStorage.clear(); window.sessionStorage.clear();
+    expect(hasExplicitlyClearedOperatingScope()).toBe(false);
     writeStoredOperatingScope({ fundId: "fund-a" });
+    expect(hasExplicitlyClearedOperatingScope()).toBe(false);
     expect(JSON.parse(window.sessionStorage.getItem(key)!)).toEqual({ fundId: "fund-a" });
     expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual({ fundId: "fund-a" });
 
@@ -67,5 +77,6 @@ describe("operating-scope persistence per tab (Phase 1)", () => {
     // Another tab writes its own scope as the last used.
     window.localStorage.setItem(key, JSON.stringify({ fundId: "fund-b" }));
     expect(readStoredOperatingScope()).toEqual({});
+    expect(hasExplicitlyClearedOperatingScope()).toBe(true);
   });
 });

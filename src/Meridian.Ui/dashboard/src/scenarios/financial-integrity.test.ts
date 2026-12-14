@@ -66,8 +66,8 @@ describe("financial integrity scenarios through the workstation client", () => {
     installScenario({
       ...getScenario("integrity.orders"),
       responses: [
-        { method: "GET", path: pathA, response: { status: 200, body: integrityTrading, delayMs: 100 } },
-        { method: "GET", path: pathB, response: { status: 200, body: { ...integrityTrading, positions: [optionPosition] } } }
+        { method: "GET", path: pathA, response: { status: 200, body: { ...integrityTrading, fundAccountId: accountA }, delayMs: 100 } },
+        { method: "GET", path: pathB, response: { status: 200, body: { ...integrityTrading, fundAccountId: accountB, positions: [optionPosition] } } }
       ]
     }, { expectedRequests: [`GET ${pathA}`, `GET ${pathB}`] });
     const arrival: string[] = [];

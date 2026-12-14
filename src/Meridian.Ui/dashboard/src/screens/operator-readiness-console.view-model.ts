@@ -3,7 +3,8 @@ import { caseVarianceLabel } from "./reconciliation-case-values";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getOperatorInbox, getTradingReadiness, type ApiRequestOptions } from "@/lib/api";
 import { formatCurrency, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
-import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import { accountForRead } from "@/lib/fund-account-scope";
+import { matchesReadinessScope } from "@/lib/trading-book-availability";
 import { countPendingReportPackDistributions, getReportPackDistributions } from "@/lib/reporting-distributions";
 import {
   normalizeReportingWorkspace,
@@ -220,9 +221,6 @@ export interface BuildOperatorReadinessConsoleStateOptions {
 
 export interface OperatorReadinessConsoleServices {
   getOperatorInbox: (fundAccountId?: string, options?: ApiRequestOptions) => Promise<OperatorInbox>;
-  // Nullable to match both the API layer and the state this feeds: `tradingReadiness` is already
-  // declared and stored as `TradingOperatorReadiness | null | undefined`, and the selector below
-  // already folds null. Only this seam claimed the readiness is always present.
   getTradingReadiness?: (options?: ApiRequestOptions & { fundAccountId?: string }) => Promise<TradingOperatorReadiness | null>;
 }
 
@@ -244,7 +242,7 @@ export function useOperatorReadinessConsoleViewModel(
   const [operatorInbox, setOperatorInbox] = useState<OperatorInbox | null>(null);
   const [inboxLoading, setInboxLoading] = useState(true);
   const [inboxError, setInboxError] = useState<string | null>(null);
-  const [tradingReadiness, setTradingReadiness] = useState<TradingOperatorReadiness | null | undefined>(undefined);
+  const [tradingReadiness, setTradingReadiness] = useState<TradingOperatorReadiness | null>(null);
   const [readinessLoading, setReadinessLoading] = useState(true);
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [selectedWorkItemId, setSelectedWorkItemId] = useState<string | null>(null);
@@ -255,8 +253,10 @@ export function useOperatorReadinessConsoleViewModel(
   const inboxAbortRef = useRef<AbortController | null>(null);
   const readinessAbortRef = useRef<AbortController | null>(null);
 
-  const activeFundAccountId = normalizeFundAccountGuid(payload.fundAccountId)
-    ?? payload.trading?.readiness?.brokerageSync?.fundAccountId;
+  const activeFundAccountId = payload.fundAccountId === undefined
+    ? payload.trading?.fundAccountId ?? payload.trading?.readiness?.brokerageSync?.fundAccountId
+    : payload.fundAccountId;
+  const embeddedReadiness = services.getTradingReadiness ? null : payload.trading?.readiness;
   const selectWorkItem = useCallback((id: string) => {
     setSelectedWorkItemId(id);
   }, []);
@@ -294,11 +294,12 @@ export function useOperatorReadinessConsoleViewModel(
     setOperatorInbox(null);
 
     try {
-      const inbox = await services.getOperatorInbox(activeFundAccountId, { signal: controller.signal });
-      if (!mountedRef.current || refreshRevisionRef.current !== revision) {
-        return;
+      const account = accountForRead(activeFundAccountId);
+      const inbox = await services.getOperatorInbox(account, { signal: controller.signal, allowDevelopmentFallback: false });
+      if (!mountedRef.current || refreshRevisionRef.current !== revision) return;
+      if (account && inbox?.items.some(item => item.fundAccountId != null && item.fundAccountId.toLowerCase() !== account)) {
+        throw new Error("The operator inbox does not match the selected account.");
       }
-
       setOperatorInbox(inbox ?? null);
     } catch (err) {
       if (!mountedRef.current || refreshRevisionRef.current !== revision) {
@@ -326,12 +327,6 @@ export function useOperatorReadinessConsoleViewModel(
       return;
     }
 
-    const loadTradingReadiness = services.getTradingReadiness;
-    if (!loadTradingReadiness) {
-      setReadinessLoading(false);
-      return;
-    }
-
     const revision = readinessRevisionRef.current + 1;
     readinessRevisionRef.current = revision;
     readinessAbortRef.current?.abort();
@@ -339,17 +334,17 @@ export function useOperatorReadinessConsoleViewModel(
     readinessAbortRef.current = controller;
     setReadinessLoading(true);
     setReadinessError(null);
-    setTradingReadiness(undefined);
+    setTradingReadiness(null);
 
     try {
-      const readiness = await loadTradingReadiness({
-        signal: controller.signal,
-        fundAccountId: activeFundAccountId
-      });
-      if (!mountedRef.current || readinessRevisionRef.current !== revision) {
-        return;
+      const fundAccountId = accountForRead(activeFundAccountId);
+      const readiness = services.getTradingReadiness
+        ? await services.getTradingReadiness({ signal: controller.signal, fundAccountId, allowDevelopmentFallback: false })
+        : embeddedReadiness;
+      if (!mountedRef.current || readinessRevisionRef.current !== revision) return;
+      if (!matchesReadinessScope(readiness, fundAccountId)) {
+        throw new Error("Trading readiness does not match the selected account.");
       }
-
       setTradingReadiness(readiness ?? null);
     } catch (err) {
       if (!mountedRef.current || readinessRevisionRef.current !== revision) {
@@ -365,7 +360,7 @@ export function useOperatorReadinessConsoleViewModel(
         setReadinessLoading(false);
       }
     }
-  }, [activeFundAccountId, services]);
+  }, [activeFundAccountId, embeddedReadiness, services]);
 
   useEffect(() => {
     void refreshReadiness();
