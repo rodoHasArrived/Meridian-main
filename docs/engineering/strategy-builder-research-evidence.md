@@ -116,7 +116,7 @@ The review is computed on each read from the retained records. It stores nothing
 | Out of sample | Yes | A walk-forward study of the saved revision is retained and the rules added to the baseline out of sample (the net result, for a definition without trade rules) | Missing or stale, or review when any test lacks the required amount, baseline coverage is unverified or the combined result is zero or negative |
 | Cost sensitivity | Yes | A cost study is retained and the break-even slippage is above the slippage the backtest assumed, or the result stays positive across levels that reach that assumed slippage | Missing, stale, or review when the break-even is at or below the assumed slippage or the rules add nothing at the cheapest level |
 | Rule contribution | No | The latest backtest's rules added to the rules-off baseline after costs | Review; not applicable without trade rules |
-| Variants tried | No | A sweep is retained, the saved parameters are the ones it selected, and the trials-adjusted probability is at least 0.95 | Missing or review; not applicable without parameters |
+| Variants tried | No | A sweep is retained, the saved parameters are the ones it selected, and the trials-adjusted probability is at least 0.95. The detail also reports the sweep's split-half overfitting share when it was measured; that figure does not change the status | Missing or review; not applicable without parameters |
 | Data findings | No | The latest backtest's data-quality report listed no findings; the run's other warnings stay with the record | Review |
 | Assumptions | No | The latest backtest charged slippage or commission, capped orders by a share of volume, and credited no cash events supplied with the request | Review, naming each assumption |
 | Data sources | No | A source comparison of the saved revision is retained, within the age limit; at least two sources ran and none was left out or failed; every stored source was compared; the new equity and fill comparison has no finding when available, every pair made the same trade decisions (`Identical` or `SameTradesDifferentResult`), on at least one day both hold and at least one trade, and neither the net result nor what the rules added changes sign or is unknown | Missing; stale when an agreeing comparison is too old; review when fewer than two sources ran, a stored source was not compared, a source lacked an instrument or its run failed, a pair made different trades, a sign differs or the rules' sign is unknown, or the pair shares no day or made no trade. A comparison that needs review still needs it when it is old |
@@ -236,6 +236,34 @@ identify which, and says so.
 Builder has no path to paper or live execution; promotion remains the governed Strategy
 Designer and promotion-service path. A complete review is a statement about retained research
 for one revision, not about future returns.
+
+## Probability of backtest overfitting
+
+A sweep also reports `overfitting`, the probability of backtest overfitting by combinatorially
+symmetric cross-validation (Bailey, Borwein, López de Prado and Zhu, "The Probability of Backtest
+Overfitting", *Journal of Computational Finance*, 2017). It complements the deflated Sharpe
+ratio: the deflated figure assumes independent runs, while this check uses the runs' own
+weekday returns (on the same basis as their Sharpe ratios, over the rules-off baseline when
+there is one).
+
+- The returns are cut into the largest even number of consecutive blocks, at most 16, that
+  leaves every block at least 10 returns; the earliest returns that do not divide evenly are
+  left out. Fewer than 40 returns are not assessed.
+- Every choice of half the blocks is one split. On the chosen half, the run with the highest
+  Sharpe ratio (earliest on a tie) is picked; on the other half it is ranked among all runs,
+  tied ranks averaged. The reported probability is the share of splits in which that rank is
+  at or below the median (logit of the relative rank at or below zero).
+- Also reported: the share of splits in which the picked run's Sharpe ratio on the other half
+  was negative, the median logit, and the picked run's average annualized Sharpe ratio on both
+  halves.
+- Runs that failed are not trials. Runs whose returns are missing or cover other days or another
+  basis are left out and counted in `runsLeftOut`. A missing figure is never reported as zero.
+- The sweep warns at 0.5 or above. The figure is retained with a recorded sweep. It describes
+  this sample, is not a forecast, and grants no authority to trade.
+
+Code: `SelectionBiasStatistics.ProbabilityOfBacktestOverfitting`,
+`StrategyBuilderResearchService.AssessOverfitting`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderOverfittingTests.cs`.
 
 ## Limits
 

@@ -149,7 +149,7 @@ Find and reduce copy-pasted logic within the scope of the cleanup target.
 **Do not consolidate:**
 - Code that is superficially similar but has subtly different semantics.
 - Helper methods across project boundaries that would introduce a new dependency.
-- F# and C# implementations of the same logic — the F# version is intentional (ADR-009).
+- F# and C# implementations of the same logic — the F# version is intentional.
 
 ---
 

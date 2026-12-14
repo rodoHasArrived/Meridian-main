@@ -877,7 +877,7 @@ export interface BrokerageHouseholdAccount {
   linkId?: string | null;
   environment?: string | null;
   /** A potential duplicate in the authorized household still applies after narrowing the view. */
-  hasDuplicateLink?: boolean;
+  hasDuplicateLink: boolean;
   cashValue?: WorkstationFinancialValueDto | null;
   equityValue?: WorkstationFinancialValueDto | null;
   buyingPowerValue?: WorkstationFinancialValueDto | null;

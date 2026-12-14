@@ -40,7 +40,8 @@ export function buildRuntimeCapabilitySection(
       ? "Configuration turns this required capability off. That setting has no effect; remove it from the FeatureCapabilities overrides."
       : null,
     enforcedByLabel: runtimeCapabilityEnforcedByLabel(capability),
-    enforcementGapNote: capability.canToggle ? capability.enforcementGap ?? null : null
+    enforcementGapNote: capability.canToggle ? capability.enforcementGap ?? null : null,
+    setupDependencyLabel: capability.setupCapabilityLabel ?? capability.setupCapabilityId ?? null
   }));
   const disabled = toggles.filter((toggle) => !toggle.isEnabled).length;
   const permanent = toggles.filter((toggle) => !toggle.canToggle).length;

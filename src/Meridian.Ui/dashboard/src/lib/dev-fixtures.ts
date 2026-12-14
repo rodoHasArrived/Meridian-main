@@ -1134,6 +1134,7 @@ const fixtureAlpacaPortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 2,
+      hasDuplicateLink: false,
       cashTransactionCount: 4,
       warnings: []
     },
@@ -1150,6 +1151,7 @@ const fixtureAlpacaPortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 1,
+      hasDuplicateLink: false,
       cashTransactionCount: 2,
       warnings: []
     },
@@ -1166,6 +1168,7 @@ const fixtureAlpacaPortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T10:30:00Z",
       positionCount: 2,
+      hasDuplicateLink: false,
       cashTransactionCount: 5,
       warnings: ["Brokerage sync is stale."]
     }

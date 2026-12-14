@@ -314,12 +314,10 @@ public sealed record BrokerageHouseholdAccountDto(
     IReadOnlyList<string> Warnings,
     WorkstationFinancialValueDto? CashValue = null,
     WorkstationFinancialValueDto? EquityValue = null,
-    WorkstationFinancialValueDto? BuyingPowerValue = null)
-{
-    public Guid? LinkId { get; init; }
-    public string? Environment { get; init; }
-    public bool HasDuplicateLink { get; init; }
-}
+    WorkstationFinancialValueDto? BuyingPowerValue = null,
+    Guid? LinkId = null,
+    string? Environment = null,
+    bool HasDuplicateLink = false);
 
 public sealed record BrokerageHouseholdPositionDto(
     Guid FundAccountId,

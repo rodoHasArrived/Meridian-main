@@ -160,6 +160,7 @@ describe("narrowHouseholdPortfolioToFundScope", () => {
     currency: "USD",
     syncedAt: "2026-11-14T00:00:00Z",
     positionCount: 1,
+    hasDuplicateLink: false,
     cashTransactionCount: 0,
     warnings: []
   });

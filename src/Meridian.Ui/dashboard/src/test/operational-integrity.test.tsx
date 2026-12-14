@@ -41,8 +41,9 @@ describe("0.09 · Accounting outage with an unrelated Trading event", () => {
     expect(shell.evidenceTimelineItems[0].workspaceLabel).toBe("Trading");
   });
 
-  it.fails("does not attribute the Trading fill to the Accounting issue", () => {
-    expect(shell.decisionBrief.evidenceLabel ?? "").not.toContain("Trading");
+  it("does not attribute the Trading fill to the Accounting issue", () => {
+    expect(shell.decisionBrief.evidenceLabel).toBe("No evidence linked to this item");
+    expect(shell.operatorFocusItems[0].proof).toBeNull();
   });
 });
 

@@ -11,6 +11,10 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+Data → Storage assurance distinguishes age previews from automatic writer capacity enforcement.
+A capacity receipt displays the host byte limit. An unavailable dependency source blocks both
+host checks. See [market-data disposal](../../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+
 Use `isFinancialValue` and `formatFinancialValue` to consume optional workstation financial
 evidence. The caller specifies money or quantity. The formatter preserves the original decimal
 digits and never uses a legacy display label to recover an amount.
@@ -949,6 +953,14 @@ Portfolio defaults to Live holdings. The source selector reveals retained run re
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
 
+Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
+sleeve targets, holdings, prices, working orders and settled cash to
+`POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
+settled cash covers and the findings to read first. The browser parses text and does no sizing.
+Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
+equity rows and reported cash only, and says what it left out. The panel has no submit action;
+editing any input clears a prepared plan.
+
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
 mirrored by the shared catalog at `/api/workstation/kpi-definitions`. A strip states one shared
 population once ("Covers: …") and mixed populations under each figure, and publishes it as
@@ -1381,6 +1393,19 @@ and period choices in the header, including loading/empty/error recovery, instea
 readonly scope fields. Reconciliation run selection uses the same combobox before run details.
 Comboboxes support Arrow keys, Enter, Escape, Tab, linked labels, active-option announcements, and
 optional required, validation and help semantics. Choosing a scope never grants trading authority.
+
+The route can carry more context than its dataset uses. `operatingScopeApplicabilityForRoute`
+labels symbol and historical date as retained on Orders. An account becomes applied to Orders,
+Positions or Portfolio holdings only when the response confirms the requested account and the
+relevant data is available. A missing or mismatched account cannot fall back to the whole book.
+Clearing scope also clears its persisted selection.
+
+The shell rechecks the signed-in operator on tab focus, page restore and manual refresh. Changing
+operator, company or permissions resets the shell. Scoped reads discard superseded responses and
+withdraw old rows and confirmations when account ownership changes. A refresh timestamp describes
+request completion. Observation freshness comes from the page's own evidence. Today links proof to
+the selected issue. Data Assurance retries a failed dataset independently, and only a successful
+empty response establishes a zero count.
 
 Focused regression coverage includes `app.test.tsx`, `workspace-header.test.tsx`,
 `workspace-views-menu.test.tsx`, `workflow-context-disclosure.test.tsx`, `scope-picker.test.tsx`,
@@ -4068,6 +4093,7 @@ analytical read with no development fallback and no posting action. See
 <!-- source-roadmap-traceability:begin module=SRC-UI-DASHBOARD -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-TRD-001` | Paper trading cockpit reliability |

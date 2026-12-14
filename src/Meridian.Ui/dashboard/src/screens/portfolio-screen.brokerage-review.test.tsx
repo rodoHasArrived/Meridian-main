@@ -10,6 +10,7 @@ const identity = {
 };
 const account: BrokerageHouseholdAccount = {
   ...identity, displayName: "Operating account", accountKind: "TaxableBrokerage", health: "Degraded",
+  hasDuplicateLink: false,
   cash: 0, equity: null, buyingPower: 50, currency: "USD", positionCount: 1, cashTransactionCount: 3, warnings: []
 };
 const report = {
