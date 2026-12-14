@@ -69,10 +69,6 @@ public sealed partial class FileEvidenceArtifactStore
         string TargetKind,
         string TargetId);
 
-    private sealed record DocumentListCandidate(
-        EvidenceVaultIdentityDto Locator,
-        EvidenceDocumentDto IndexedDocument);
-
     private sealed record VerifiedDocumentCandidate(
         EvidenceVaultIdentityDto Identity,
         EvidenceDocumentDto Document,

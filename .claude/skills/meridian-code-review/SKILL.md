@@ -137,7 +137,7 @@ in current source; distinguish introduced defects from pre-existing issues.
 - **CRITICAL**: Direct UI element manipulation (`PublishedCount.Text = ...`)
 - **WARNING**: `DispatcherTimer` in code-behind — use `PeriodicTimer` in ViewModel
 - **WARNING**: `FindResource()` called on every update — cache as static field
-- **WARNING**: Timer interval hardcoded — should use `IOptionsMonitor<UiSettings>` (ADR-021)
+- **WARNING**: Timer interval hardcoded — bind it to an options class instead of a literal
 - **WARNING**: Click handlers containing business logic — convert to `RelayCommand`
 - Refactored ViewModels must inherit `BindableBase`, use `SetProperty`, expose `RelayCommand` instances.
 

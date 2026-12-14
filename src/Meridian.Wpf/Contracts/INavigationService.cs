@@ -43,6 +43,12 @@ public interface INavigationService
     /// <summary>Checks if a page tag is registered.</summary>
     bool IsPageRegistered(string pageTag);
 
+    /// <summary>
+    /// Checks whether a page can be opened now: it is registered and no feature switch that
+    /// controls it is off. Navigation lists use this so they never offer a page that would be refused.
+    /// </summary>
+    bool IsPageAvailable(string pageTag) => IsPageRegistered(pageTag);
+
     /// <summary>Event raised when navigation occurs.</summary>
     event EventHandler<NavigationEventArgs>? Navigated;
 }

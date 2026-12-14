@@ -81,6 +81,7 @@ export function SettingsRuntimeCapabilitiesSection({ vm, onFeatureCapabilityTogg
                   <SettingsChip label="Default" value={capability.defaultLabel} />
                   <SettingsChip label="Config" value={capability.overrideLabel} />
                   {capability.canToggle ? <SettingsChip label="Read by" value={capability.enforcedByLabel} /> : null}
+                  {capability.setupDependencyLabel ? <SettingsChip label="Needs setup" value={capability.setupDependencyLabel} /> : null}
                 </div>
                 {capability.enforcementGapNote ? (
                   <p className="mt-2 text-xs leading-5 text-muted-foreground" role="note">{capability.enforcementGapNote}</p>
