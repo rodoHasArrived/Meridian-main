@@ -149,7 +149,15 @@ accounting-policy id and version, periods, close status and postings.
   any required book has not posted by the cutoff is `Incomplete`, so a posting set that committed in
   one book and failed in another stays visible instead of passing. Coverage compares which books
   posted, never amounts, so books in different functional currencies are covered without
-  translation. Period-close `ClosingEntry` postings finalize one book's own period, so they are counted
+  translation. Only an *effective* posting counts (methodology `ledger-economic-event-coverage-v2`):
+  a reversal (a journal tagged `reversal.of`/`reversalOfJournalEntryId` naming a journal in the same
+  book's population) and the posting it fully reversed by the cutoff leave no effect, so a book whose
+  postings for an event were all reversed is listed in `ReversedBookIds` and is missing when
+  required; a later rebook or adjustment for the event restores coverage. The reversal is grouped
+  with its original's event even when stamped with its own source event, and each posting carries
+  `ReversalOfJournalEntryId`/`ReversedByJournalEntryId` so the chain stays visible. A reversal of a
+  journal outside the population is unattributed; two reversals of one journal are a source defect.
+  Period-close `ClosingEntry` postings finalize one book's own period, so they are counted
   per book and never reported as an event another book missed. Dedicated consolidation books on the
   node (`consolidation-v1`…`v4`) are left out and named in `ExcludedConsolidationBookIds`; the endpoint
   authorizes every book of the entity before reading and refuses the whole entity if any is
