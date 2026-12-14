@@ -19,9 +19,9 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 | Metric | Value |
 | -------- | ------- |
-| Total documentation files | 1175 |
+| Total documentation files | 1178 |
 | Orphaned files | 347 |
-| Files without headings | 231 |
+| Files without headings | 233 |
 | Stale files (>90 days) | 0 |
 | TODO/FIXME markers | 295 |
 | **Health score** | **84/100** |
@@ -61,7 +61,7 @@ These files lack a Markdown heading, making them harder to navigate:
 - `Meridian Design System/components/accounting/FxRevaluationTable.prompt.md`
 - `Meridian Design System/components/accounting/IncomeSchedule.prompt.md`
 - `Meridian Design System/components/accounting/JournalEntryForm.prompt.md`
-- ... and 216 more
+- ... and 218 more
 
 ### Orphaned Documentation
 
@@ -95,7 +95,7 @@ These files are not linked from any other Markdown file in the repository:
 
 | Date | Score | Files | Orphans | Stale |
 | ------ | ------- | ------- | --------- | ------- |
-| 1970-01-01 | 84 | 1175 | 347 | 0 |
+| 1970-01-01 | 84 | 1178 | 347 | 0 |
 
 ---
 
