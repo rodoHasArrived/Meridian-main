@@ -170,6 +170,9 @@ and `Meridian.Core.Monitoring` / `Meridian.Core.Monitoring.Core` respectively.
 `Config/SensitiveValueMasker.cs` and `Diagnostics/RuntimeDiagnosticRedactor.cs` provide the shared
 redaction baseline for support bundles, endpoint payloads, and runtime logs so UI/shared and
 Application consumers do not carry local masking helpers.
+`LoggingSetup` applies `SensitiveDataEnricher` to structured properties, including nested
+objects and log context, before Serilog dispatches to sinks. Sanitize upstream error text
+before logging or including it in exceptions. Keep secrets out of message templates.
 `Services/IFlushable.cs` is the shared flush contract for buffered components and optional queue
 diagnostics. Storage sinks, Application pipeline components, and Platform runtime shutdown handlers
 consume these Core-owned contracts so durable persistence layers do not depend on Application

@@ -13,6 +13,9 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 public sealed class ConfigStore
 {
+    // The host can allow legacy credential resolution, but the API must never publish
+    // plaintext, including a retained credential outside the edited section.
+    private static readonly ProviderCredentialOwnershipPolicy ApiWritePolicy = new(RequireExplicitOwnership: true);
     private readonly CoreConfigStore _core;
     private readonly ProviderCredentialOwnershipPolicy _ownershipPolicy;
     internal CoreConfigStore CoreStore => _core;
@@ -22,7 +25,7 @@ public sealed class ConfigStore
     public ConfigStore(string? configPath, ProviderCredentialOwnershipPolicy? ownershipPolicy = null)
     {
         _ownershipPolicy = ownershipPolicy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment();
-        _core = new CoreConfigStore(configPath, _ownershipPolicy);
+        _core = new CoreConfigStore(configPath, ApiWritePolicy);
     }
 
     public string ConfigPath => _core.ConfigPath;
@@ -41,7 +44,7 @@ public sealed class ConfigStore
         Meridian.Core.Config.AppConfig cfg,
         CancellationToken ct)
     {
-        var snapshot = ProviderConfigurationCredentialGuard.Prepare(cfg, _ownershipPolicy);
+        var snapshot = ProviderConfigurationCredentialGuard.Prepare(cfg, ApiWritePolicy);
         return _core.UpdateAsync(current =>
         {
             UiConfigurationSaveGuard.Validate(current, snapshot, confirmDataSemantics: false, wholeDocument: true);
