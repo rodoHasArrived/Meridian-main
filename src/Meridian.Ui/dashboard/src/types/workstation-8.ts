@@ -343,6 +343,7 @@ export interface StrategyDesignValidationResult {
 }
 
 export interface StrategyDesignDraftSummary {
+  retainedStrategyId?: string | null;
   documentId: string;
   name: string;
   version: string;

@@ -11,6 +11,14 @@ namespace Meridian.Core.Config;
 /// keeps the Settings toggle from reading as a working control. The declaration is checked against
 /// the surfaces' source by regression tests, so it cannot silently drift from what they read.
 /// </param>
+/// <param name="DesktopPageTags">
+/// Desktop shell page tags the switch hides when off. The desktop workstation refuses to open
+/// them (showing why instead) and leaves them out of navigation.
+/// </param>
+/// <param name="SetupCapabilityId">
+/// The Setup Assistant capability this feature depends on, when it has one. Switching a feature on
+/// does not configure it; the linked capability says whether it can actually work here.
+/// </param>
 public sealed record FeatureCapabilityDescriptor(
     string CapabilityKey,
     string DisplayName,
@@ -18,7 +26,9 @@ public sealed record FeatureCapabilityDescriptor(
     bool DefaultEnabled,
     bool IsPermanent,
     string? Workspace = null,
-    FeatureCapabilitySurfaces EnforcedBy = FeatureCapabilitySurfaces.None);
+    FeatureCapabilitySurfaces EnforcedBy = FeatureCapabilitySurfaces.None,
+    IReadOnlyList<string>? DesktopPageTags = null,
+    string? SetupCapabilityId = null);
 
 /// <summary>
 /// Application surfaces that can honour a feature capability switch.

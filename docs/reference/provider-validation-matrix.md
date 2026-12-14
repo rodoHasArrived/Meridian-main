@@ -12,6 +12,19 @@ This matrix is Meridian's active Wave 1 evidence gate. Every row must point to e
 
 For current per-family implementation state, owner, risk and next action, use the [adapter readiness registry](../source/data/adapter-readiness.yml) and its [generated matrix](../source/generated/adapter-readiness-matrix.md). [`provider-integration-status.md`](provider-integration-status.md) is an archived per-broker board kept for history.
 
+## Alpha Vantage intraday acquisition
+
+`AlphaVantageHistoricalDataProviderTests` exercises the [intraday endpoint](https://www.alphavantage.co/documentation/#intraday) with synthetic HTTP responses. Historical access depends on subscription and instrument coverage. Each month consumes a separately paced request from the shared credential budget.
+
+- Supply both inclusive instants to request the intersecting New York calendar months. The adapter accepts up to 12 months per call from January 2000. Split longer ranges at Eastern month boundaries. A single bound is rejected. Omit both for the provider's rolling full output.
+- `GetIntradayBarsAsync` retains fully adjusted prices and extended hours by default. Use `AcquireIntradayAsync` with `AlphaVantageIntradayPolicy` for raw prices or regular hours and retain its result with the dataset. The price basis records the request, since the response does not certify adjustments. Regular hours enforce 09:30 inclusive to 16:00 exclusive Eastern, without holiday or early-close validation. Volume is the reported nonnegative whole count, including explicit zero. No adjusted volume is inferred.
+- The adapter checks symbol, interval, full output and Eastern zone before interpreting wall times. It rejects ambiguous or nonexistent times, duplicate keys, wrong months, inconsistent OHLC, missing or unrepresentable volume and malformed collections. A present empty series is valid. Provider failures stop the acquisition without returning partial bars.
+- Window evidence includes the retrieval instant, source zone, received and retained counts and first and last retained UTC observations. Failure data includes `FailedWindow` and `ValidatedWindows` for decoded provider, JSON and HTTP request failures. Evidence is returned in memory. It cannot establish that every scheduled bar was published or that an adjustment was known at simulation time.
+
+### Downstream boundary
+
+The adapter returns SDK `IntradayBar` values. No production caller currently routes this method into historical backfill. `JsonlBackfillBarWriter` stores `HistoricalBar`, and `CrossSourceBackfillReconciliationService` indexes by session date. Mapping multiple intraday rows to that key would lose distinct timestamps. The composed strategy and backtest engine consume historical bar events. `BarMidpointFillModel` and `ParticipationBudget` also use `HistoricalBar`. This acquisition path therefore changes no persisted history, strategy inputs, fills or accounting. Future replay integration must preserve UTC bar identity, interval, policy and window evidence and establish when each bar became available before simulating execution.
+
 ## Legend
 
 - ✅ Closed with executable repo evidence
@@ -74,6 +87,16 @@ Artifacts and evidence anchors for this run date:
 
 - `tests/Meridian.Tests/Execution/TradierExecutionReconciliationTests.cs`
 - `docs/reference/provider-validation-matrix.md` (this update)
+
+## Finnhub stock candles
+
+`FinnhubHistoricalDataProviderTests` exercises [stock/candle](https://finnhub.io/docs/api/stock-candles) with synthetic responses. Live entitlements and venue coverage remain unverified. Candle authentication uses the existing `X-Finnhub-Token` header. The endpoint does not echo a native symbol, so the normalized request symbol is the only instrument identity available.
+
+- Daily requests retain the provider's split-adjusted prices and reported volume. No separate raw prices or adjusted volume are inferred. The daily methods use inclusive UTC dates and default to one year ending on the selected end date.
+- `GetIntradayBarsAsync` returns raw prices for 1, 5, 15, 30 or 60 minutes. Use the daily methods for daily observations. Weekly and monthly resolutions are unsupported by this intraday path. The default range is 30 days ending at the supplied end or now.
+- Request up to 12 UTC calendar months per call. Each intersecting month uses a separately paced request with inclusive Unix-second bounds. A fractional start rounds up and a fractional end rounds down. Adjacent requests have no overlapping seconds. `AcquireIntradayAsync` also returns the price basis, bounds, retained counts and explicit `no_data` windows. This in-memory evidence cannot prove every expected trade or bar was published.
+- An `ok` response requires nonempty, equal-length numeric timestamp, OHLC and volume arrays. Zero is a valid reported count. Missing, negative, fractional and overflowing volumes fail the acquisition. Whole counts written with trailing decimal zeros are accepted. Duplicate observations with matching values collapse, while conflicting timestamps or daily session values fail. A response containing only unrelated dates cannot establish no data.
+- Any failed month prevents release of earlier bars. Provider exceptions identify the failed window and previously validated windows. Cancellation stops traversal. The intraday results remain SDK bars. The daily storage and reconciliation path uses session dates and must not collapse raw intraday observations into that identity or compare them directly with split-adjusted prices.
 
 ## Primary Validation Command
 

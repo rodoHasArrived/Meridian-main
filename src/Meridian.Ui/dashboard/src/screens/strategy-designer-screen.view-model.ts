@@ -1395,7 +1395,9 @@ export function buildStrategyBuilderWorkbenchViewModel({
     ? `${errorCount} blocking issue${errorCount === 1 ? "" : "s"}`
     : validationMessages.length > 0
       ? `${validationMessages.length} advisory issue${validationMessages.length === 1 ? "" : "s"}`
-      : "Design valid; backtest execution not yet available";
+      : document.revision && !document.dirty
+        ? "Design valid and saved; run a backtest proof under Templates and backtest proof"
+        : "Design valid; save the draft before running a backtest proof";
 
   return {
     document,
