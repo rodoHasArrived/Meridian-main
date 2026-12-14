@@ -1289,5 +1289,15 @@ per-push fan-out across workflows, not by test duration.
 - Roadmap Source Docs' phase-scope checkout uses a blobless full-history clone; the gate only
   compares changed path names.
 
+- *Windows Desktop Build PR scope.* The PR path filter no longer lists every project in WPF's
+  reference graph. Runs were waiting a median of about 33 minutes for a `windows-latest` runner
+  because almost every PR booked the ~20-minute job. PRs now trigger on WPF-facing projects
+  (`Wpf`, `Ui.Services`, `Ui.Shared`, `Workstation.Abstractions`), the Windows-only test projects
+  and their own sources (`LifecycleSupervisor`, `Launcher`, `Setup`) and build inputs. The
+  nightly schedule builds and tests the whole graph. Trade-off: Linux CI compiles WPF only as a
+  stub, so a library change that breaks WPF compilation or a `Category=W4Acceptance` test is
+  caught by the nightly run, not on its PR; dispatch the workflow manually on a risky branch.
+  This supersedes the graph-complete filter described under *Golden Path WPF* above.
+
 **Still open (owner decision).** Larger or self-hosted runners raise the concurrency ceiling
 directly. Re-introduce .NET sharding only when runner capacity, not queueing, is the limit.
