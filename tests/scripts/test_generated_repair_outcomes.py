@@ -62,12 +62,23 @@ class RepairOutcomeTests(unittest.TestCase):
             self.assertEqual(result["status"], expected)
             api.request.assert_not_called()
 
-    def test_ci_signal_defers_to_the_label_and_skips_drafts(self):
-        for pr in (labelled(), pull(draft=True)):
-            api = ci_api([source_run(event="workflow_run", head_sha=BASE), pr], stale_heads={HEAD})
-            with self.subTest(pr=pr):
+    def test_ci_signal_skips_drafts(self):
+        api = ci_api([source_run(event="workflow_run", head_sha=BASE), pull(draft=True)], stale_heads={HEAD})
+        result = repair.inspect(Path("."), api, 99, 1, "main")
+        self.assertEqual(result["status"], "noop")
+        self.assertIn("ready for review", result["reason"])
+
+    def test_ci_signal_treats_a_labelled_pr_like_any_other(self):
+        # cicd-optimization-006: the label's own pull_request_target trigger is gone, so a
+        # labelled PR must not be left without its CI-signal repair.
+        for stale, expected in ((True, "retry"), (False, "noop")):
+            api = ci_api([source_run(event="workflow_run", head_sha=BASE), labelled()],
+                         stale_heads={HEAD} if stale else ())
+            with self.subTest(stale=stale), mock.patch.object(repair, "fetch_pr"), \
+                 mock.patch.object(repair, "loop_suppressed", return_value=False):
                 result = repair.inspect(Path("."), api, 99, 1, "main")
-            self.assertEqual(result["status"], "noop")
+            self.assertEqual(result["status"], expected)
+            api.request.assert_not_called()
 
     def test_ci_signal_prepare_rebinds_base_and_ignores_superseded_heads(self):
         moved = pull()

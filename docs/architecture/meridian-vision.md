@@ -210,8 +210,7 @@ Meridian should not drift into being primarily:
 - a payment processor or live bill-pay operation;
 - a broad self-service investor portal;
 - a generic no-code workflow builder;
-- an enterprise-risk or forecasting suite detached from operational records;
-- a research-data vendor or an investment-advice product;
+- a forecasting suite detached from operational records;
 - a marketplace that distributes third-party executable strategies;
 - an execution-management system or algorithmic execution venue;
 - a retail investing application. A self-directed principal is supported only through the
