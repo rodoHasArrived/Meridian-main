@@ -11,7 +11,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>
 /// The financial arrangement builder: list supported templates, preview a hypothetical arrangement,
-/// compare alternatives, preview an amendment and exchange complete calculation evidence. Every call
+/// compare alternatives (in total and by payment date), lay several arrangements on one obligation ladder,
+/// preview an amendment and exchange complete calculation evidence. Every call
 /// is a calculation only — no server record, security or loan is created, and no ledger, cash or order
 /// effect follows. The analyst can retain an exported packet as a file and reproduce its economics.
 /// </summary>
@@ -50,6 +51,30 @@ public static class FinancialArrangementEndpoints
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementComparison>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementPeriodComparison, async (FinancialArrangementComparisonRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Alternatives is null)
+                    return Results.BadRequest("Alternatives to compare are required.");
+                return Results.Json(await service.ComparePeriodsAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("CompareFinancialArrangementPeriods")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementPeriodComparison>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementObligationLadder, async (FinancialArrangementObligationLadderRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Arrangements is null)
+                    return Results.BadRequest("Arrangements to lay on the ladder are required.");
+                return Results.Json(await service.BuildObligationLadderAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("BuildFinancialArrangementObligationLadder")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementObligationLadder>().Produces(StatusCodes.Status400BadRequest);
 
         group.MapPost(UiApiRoutes.FinancialArrangementAmendmentPreview, (FinancialArrangementAmendmentRequest? request,
                 [FromServices] IFinancialArrangementWorkbenchService service) =>

@@ -178,6 +178,52 @@ public sealed class FinancialArrangementEndpointTests
         stressed.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest).Select(l => l.Amount).Should().Equal(1_500m, 1_516.66666667m);
     }
 
+    [Fact]
+    public async Task Period_comparison_and_obligation_ladder_routes_return_reconciled_hypothetical_reads()
+    {
+        await using (var app = await CreateApp(UserPermission.ViewSecurityMaster))
+        {
+            using var client = app.GetTestClient();
+            var definition = JsonSerializer.Deserialize<FinancialArrangementDefinition>(BulletJson, Json)!;
+
+            // 6.5% − 6% on 100,000 = 500 more interest on each of the two annual coupon dates; the 1,000 fee is common.
+            var periods = await client.PostAsJsonAsync("/api/financial-arrangements/compare/periods",
+                new FinancialArrangementComparisonRequest([definition, definition with { Name = "6.5%", FixedRate = 6.5m }]), Json);
+            periods.StatusCode.Should().Be(HttpStatusCode.OK);
+            var explained = await periods.Content.ReadFromJsonAsync<JsonElement>(Json);
+            explained.GetProperty("isComplete").GetBoolean().Should().BeTrue();
+            explained.GetProperty("isFairValue").GetBoolean().Should().BeFalse();
+            var rows = explained.GetProperty("periods");
+            rows.GetArrayLength().Should().Be(3, "start-date fee, 2027 coupon and 2028 coupon plus principal");
+            rows[1].GetProperty("deltas")[1].GetProperty("interest").GetDecimal().Should().Be(500m);
+            rows[2].GetProperty("cumulativeNetDelta")[1].GetDecimal().Should().Be(1_000m);
+            var reconciliation = explained.GetProperty("reconciliations")[0];
+            reconciliation.GetProperty("reconciles").GetBoolean().Should().BeTrue();
+            reconciliation.GetProperty("totalsPaymentsDelta").GetDecimal().Should().Be(1_000m);
+
+            // Lender as of the start: −100,000 advance + 1,000 fee in January 2026; +6,000 in 2027; +106,000 in 2028. Net 13,000.
+            var ladder = await client.PostAsJsonAsync("/api/financial-arrangements/obligation-ladder",
+                new FinancialArrangementObligationLadderRequest([definition], new DateOnly(2026, 1, 1), Bucket: ArrangementLadderBucket.Year), Json);
+            ladder.StatusCode.Should().Be(HttpStatusCode.OK);
+            var laid = await ladder.Content.ReadFromJsonAsync<JsonElement>(Json);
+            laid.GetProperty("isComplete").GetBoolean().Should().BeTrue();
+            laid.GetProperty("isSettledCash").GetBoolean().Should().BeFalse();
+            laid.GetProperty("grantsTransactionAuthority").GetBoolean().Should().BeFalse();
+            laid.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("net").GetDecimal()).Should().Equal(-99_000m, 6_000m, 106_000m);
+            laid.GetProperty("rows")[0].GetProperty("certainty").GetString().Should().Be("Contractual");
+            laid.GetProperty("currencyTotals")[0].GetProperty("net").GetDecimal().Should().Be(13_000m);
+
+            var missing = await client.PostAsJsonAsync("/api/financial-arrangements/obligation-ladder", new { asOfDate = "2026-01-01" }, Json);
+            missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        await using (var app = await CreateApp((UserPermission)0))
+        {
+            var denied = await app.GetTestClient().PostAsJsonAsync("/api/financial-arrangements/obligation-ladder",
+                new FinancialArrangementObligationLadderRequest([], new DateOnly(2026, 1, 1)), Json);
+            denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+    }
+
     private static async Task<WebApplication> CreateApp(UserPermission permissions)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });

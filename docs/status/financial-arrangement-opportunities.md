@@ -63,3 +63,44 @@ Scores are judgments on a 1–5 scale. Higher is better. The columns cover finan
 | 6 | Author explicit principal installments | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 4 | Unlocks an already modeled repayment structure after the draft workflow can retain all rows. |
 
 The selected increment uses existing comparison for candidate 8 and literal regression examples from candidate 23. A dedicated break-even solver remains an experimental idea. Revolving facilities, commitment fees and tranches require balance and event semantics beyond this increment. Treasury, servicing and accounting integrations require authoritative sources in their own domains before their outputs can influence actual cash, receivables or journals.
+
+## Run at baseline `47605037`: explain timing and lay obligations on one ladder
+
+**Decision.** Add a period-level comparison and a multi-arrangement obligation ladder. Both read the previews that already produce the summary totals, so neither adds a second calculation path.
+
+**Active work considered.** #4275 (open) adds hypothetical call scenarios and a fixing-requirement inventory. It touches the builder, models, templates and engine. This run therefore avoided those files, apart from additive routes and one panel mount. #4253 (asset-liability funding proposals) owns account-level treasury use. The ladder here stays a hypothetical, arrangement-only read and does not enter account forecasts.
+
+### Opportunities considered this run
+
+| # | Opportunity | Smallest useful increment | Reason to decline or defer |
+| --- | --- | --- | --- |
+| 1 | Explain comparison deltas by payment date | Per-date component amounts and deltas from the summary previews, reconciled to the total deltas | Selected |
+| 2 | Show when an alternative overtakes the baseline | Running net delta, first divergence date, sign changes, largest excess and shortfall | Selected with 1 |
+| 3 | Lay several arrangements on one obligation ladder | Native currency × month, quarter or year × certainty, with lender and borrower directions | Selected |
+| 4 | Distinguish curve-dependent from contractual interest | Classify from the builder's existing rate-basis provenance (`Fixing:` vs `ForwardCurve:`) | Selected with 3 |
+| 5 | Include the forward-start principal advance | One advance line on a start date on or after the as-of date | Selected with 3; the builder emits no disbursement line |
+| 6 | Treasury overlay on account cash forecasts | Hypothetical lines tagged by source in the treasury read model | Defer to #4253 and treasury ownership |
+| 7 | Call scenarios in evidence packets | Retain selected scenarios beside the base preview | Depends on #4275 |
+| 8 | Browser authoring of explicit principal installments | Dated repayment editor bound to builder validation | Touches the builder form that #4275 also edits |
+| 9 | Rate collar stress grid | Hypothetical reference shocks under the existing all-in floor and cap | Depends on #4275's fixing inventory |
+| 10 | Reporting-currency ladder | Dated FX pins and a stated conversion method | Needs an FX methodology owner; refused for now |
+| 11 | Maturity concentration over governed holdings | Bucket principal from portfolio projections | Needs portfolio lineage, not hypothetical definitions |
+| 12 | Break-even fee or rate solver | Solve one term equalizing two PVs | Experimental; analytical PV only |
+| 13 | Prepayment amendment preview | Partial prepayment through the engine's prepayment path | Needs a recast or preserve-payments election in the arrangement contract |
+| 14 | Amortizing maturity amendment | Recast remaining installments | Needs an explicit recast methodology |
+| 15 | Shared literal fixtures across clients | One JSON fixture read by C# and browser tests | Low value until a second client (WPF) consumes the routes |
+| 16 | WPF parity for arrangement analysis | Desktop view over the same endpoints | Windows-only validation; follow-up |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Explain comparison deltas by date (with 2) | 5 / 5 / 4 / 4 / 5 / 5 / 5 / 5 |
+| 2 | Multi-arrangement obligation ladder (with 4 and 5) | 5 / 5 / 4 / 5 / 5 / 4 / 4 / 5 |
+| 3 | Call scenarios in evidence packets | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 4 |
+| 4 | Explicit principal installment authoring | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 4 |
+| 5 | Treasury overlay | 4 / 5 / 4 / 5 / 4 / 3 / 3 / 3 |
+
+**Next batch:** call scenarios in evidence packets plus explicit-installment authoring, once #4275 lands. Then the treasury overlay, if #4253 establishes the account forecast seam.

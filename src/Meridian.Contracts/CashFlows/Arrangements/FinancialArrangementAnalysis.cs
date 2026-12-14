@@ -22,6 +22,14 @@ public static class FinancialArrangementAnalysis
 
     public static FinancialArrangementComparison Compare(FinancialArrangementComparisonRequest request,
         IBusinessDayCalendarSource? calendars = null, IReadOnlyList<CashFlowCurveSnapshot>? curves = null)
+        => CompareWithPreviews(request, calendars, curves).Comparison;
+
+    /// <summary>
+    /// The comparison together with the previews its rows were built from, so a period-level
+    /// explanation reads exactly the same cash lines as the totals it reconciles to.
+    /// </summary>
+    internal static (FinancialArrangementComparison Comparison, IReadOnlyList<FinancialArrangementPreview> Previews) CompareWithPreviews(
+        FinancialArrangementComparisonRequest request, IBusinessDayCalendarSource? calendars, IReadOnlyList<CashFlowCurveSnapshot>? curves)
     {
         ArgumentNullException.ThrowIfNull(request);
         var diagnostics = new List<ArrangementDiagnostic>();
@@ -29,7 +37,7 @@ public static class FinancialArrangementAnalysis
         if (alternatives.Count is < 2 or > 10 || alternatives.Any(a => a is null))
         {
             diagnostics.Add(new("AlternativesCount", ArrangementDiagnosticSeverity.Error, "alternatives", "Compare between two and ten arrangements."));
-            return Refused(diagnostics);
+            return (Refused(diagnostics), []);
         }
         var currencies = alternatives.Select(a => a.Currency?.ToUpperInvariant()).Distinct().ToArray();
         if (currencies.Length > 1)
@@ -48,7 +56,7 @@ public static class FinancialArrangementAnalysis
                 diagnostics.Add(new("DiscountRateOutOfRange", ArrangementDiagnosticSeverity.Error, "discountRate", "The analytical discount rate must lie between 0% and 100%."));
         }
         if (diagnostics.Count > 0)
-            return Refused(diagnostics);
+            return (Refused(diagnostics), []);
 
         var asOf = request.AsOfDate ?? alternatives.Min(a => a.StartDate);
         var previews = alternatives.Select(a => FinancialArrangementBuilder.Preview(
@@ -61,7 +69,7 @@ public static class FinancialArrangementAnalysis
         {
             diagnostics.Add(new("NegativeCouponComparisonUnsupported", ArrangementDiagnosticSeverity.Unsupported, "alternatives",
                 "Opening-balance fee comparisons require interest cash flows in the same direction as the loan payments."));
-            return Refused(diagnostics);
+            return (Refused(diagnostics), []);
         }
         var rows = new List<ArrangementComparisonRow>();
         ArrangementComparisonRow? baseline = null;
@@ -87,7 +95,7 @@ public static class FinancialArrangementAnalysis
         if (rows.Any(r => !r.Calculated))
             diagnostics.Add(new("AlternativeNotCalculated", ArrangementDiagnosticSeverity.Warning, "alternatives",
                 "At least one arrangement could not be calculated; its row carries the reasons and no deltas."));
-        return new(currencies[0], perspectives[0], asOf, discount, ComparisonMethodology, rows, diagnostics);
+        return (new(currencies[0], perspectives[0], asOf, discount, ComparisonMethodology, rows, diagnostics), previews);
     }
 
     /// <summary>Discounted magnitude of cash lines for callers without a perspective.</summary>

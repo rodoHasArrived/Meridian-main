@@ -201,6 +201,8 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `GET /api/financial-arrangements/templates`
 - `POST /api/financial-arrangements/preview` — `{ "definition": {...}, "asOfDate", "knowledgeCutoff", "rateScenario", "curvePins" }`
 - `POST /api/financial-arrangements/compare` — `{ "alternatives": [...], "discountRate", "discountRateUnit", ... }`
+- `POST /api/financial-arrangements/compare/periods` — the same request as compare; returns the summary comparison, payments by date, deltas from the first alternative, cumulative deltas and a per-alternative reconciliation to the total deltas.
+- `POST /api/financial-arrangements/obligation-ladder` — `{ "arrangements": [...], "asOfDate", "bucket": "Month" | "Quarter" | "Year", "knowledgeCutoff", "rateScenario", "curvePins" }`; one to 25 arrangements, `asOfDate` required.
 - `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate" } }`
 - `POST /api/financial-arrangements/evidence/export` — the same request as preview; returns the complete package as JSON bytes after successful calculation and reproduction.
 - `POST /api/financial-arrangements/evidence/replay` — `{ "packageJson": "<original file text>" }`; returns `verified`, `packet`, `replay` and diagnostics. Monetary operands in this response are exact strings.
@@ -210,6 +212,53 @@ calculated in the workbench. For a fee-bearing definition, retain the complete a
 definition and preview for replay. The Security Master and direct-lending override paths cannot
 reproduce those fee obligations from a base engine contract.
 Annual opening-balance fees require the complete preview. The portable evidence format does not yet support that fee version.
+
+## Period comparison and obligation ladder
+
+The summary comparison reports total differences. **Explain by period** shows when each
+difference arises. Each alternative's preview lines are summed by payment date on the
+comparison's common perspective, where a payment by the borrower is positive. This basis matches
+the summary totals. Capitalized interest is not cash and is excluded. Each delta is the
+alternative minus the first (baseline) alternative. The cumulative delta is the running sum of
+net deltas. For each alternative the result reports:
+
+- the first date on which its cash differs from the baseline;
+- the dates on which the running difference changes sign;
+- the largest amount by which it is ahead of, and behind, the baseline, with dates.
+
+The period deltas must add back exactly to the summary interest, principal, fee and
+total-payment deltas, or the explanation is reported incomplete. If any alternative cannot be
+calculated, no period rows are produced (`PeriodComparisonIncomplete`). A partial explanation could
+misstate timing. Currency, perspective and discount-rate checks are the summary comparison's checks.
+
+For a USD 100,000 two-year loan at 6% (30/360, annual), a bullet pays 6,000 and then 106,000. Equal
+principal repayment pays 56,000 and then 53,000. The amortizing loan pays 50,000 more in 2027 and
+53,000 less in 2028. Its running difference changes sign in 2028 and ends at the 3,000 interest saving.
+
+**Build obligation ladder** places one to 25 arrangements on a dated ladder from an explicit
+as-of date. The arrangements may be lender and borrower arrangements in different currencies.
+Amounts are signed for the holder:
+
+- Positive amounts are lender receipts and borrower proceeds.
+- Negative amounts are lender advances and borrower payments.
+- A start date on or after the as-of date adds the principal advance.
+
+Each line is labelled by how it is known:
+
+- **Contractual**: from terms or an observed fixing with provenance.
+- **Projected (forward curve)**: interest on a reset after the as-of date, which needs a pinned
+  forward curve. Each arrangement uses only the pinned curves in its own currency.
+
+Lines are grouped by native currency, calendar bucket (month, quarter or year) and that label.
+Currencies are never combined, so there is no reporting-currency total without a stated FX
+methodology. An arrangement that cannot be calculated is excluded with its reasons. Zero is never
+substituted for a missing fixing or curve, and the ladder is reported incomplete. Each included
+arrangement's lines, excluding the advance, must add back to its previewed total payments.
+Call rights are listed as excluded contingencies and never assumed exercised.
+
+The ladder is modeled obligations only. It is not settled cash, available liquidity, fair value or
+an instruction, and it reserves, posts or pays nothing. It complements the account-scoped
+asset-liability analysis below, which places one borrower arrangement against accepted holdings.
 
 ## Account asset-liability analysis
 
@@ -245,8 +294,9 @@ An explicitly selected zero-rate discount yields a USD 113,000 economic liabilit
 
 ## Not supported
 
-Fair value, option value or exercise optimization, risk and exposure, treasury cash-ladder
-inclusion, accounting accrual or fee amortization, drawdowns and revolving balances, commitment
+Fair value, option value or exercise optimization, risk and exposure, inclusion of the
+arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
+conversion of the ladder, accounting accrual or fee amortization, drawdowns and revolving balances, commitment
 fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
 drafts, document ingestion, and any
 transaction authority.
@@ -267,6 +317,13 @@ the workbench showed USD 9,000 interest, USD 1,500 fees and USD 110,500 total pa
 
 The [baseline capability matrix and scenario review](../status/financial-arrangement-economics-assessment.md)
 and [ranked opportunities](../status/financial-arrangement-opportunities.md) record the evidence behind this increment.
+`FinancialArrangementObligationTests` (`Meridian.Contracts.UnitTests`) adds hand-worked period
+comparisons and obligation ladders. The comparisons cover bullet versus amortizing, an upfront fee,
+the borrower basis and the refusal of currency mixing or partial explanations. The ladders cover
+mixed directions and currencies, curve-projected versus observed-fixing interest, own-currency
+curves, exclusion without a zero rate, past advances, unexercised calls and request bounds.
+`FinancialArrangementEndpointTests` covers both routes over HTTP, and
+`financial-arrangement-obligation-panel.test.tsx` covers the browser panel, including an accessibility check.
 `FinancialArrangementEvidenceTests` adds actual file round trips, fee-complete amortization,
 separate amendment files, retained calendar and forward-curve replay, exact decimals beyond
 JavaScript integer precision and malformed/tampered package refusal.
