@@ -192,7 +192,8 @@ class MaintenanceWorkflowTests(unittest.TestCase):
         workflow = self.workflow("generated-repair-publish.yml")
         events = workflow.get("on", workflow.get(True))
         self.assertIn("main", events["push"]["branches"])
-        # A merge is a main push; the retired pull_request_target (closed) trigger duplicated it.
+        # Every PR merge is a main push; pull_request_target is blocked by default in public
+        # repositories from 2026-12-02 (cicd-optimization-006).
         self.assertNotIn("pull_request_target", events)
         self.assertIn("schedule", events)
         self.assertIn("workflow_dispatch", events)

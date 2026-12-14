@@ -35,8 +35,10 @@ MAX_RETRIES = 2
 MAX_ARTIFACT = 64 * 1024 * 1024
 REPAIR_MARKER = "Meridian-Generated-Repair: true"
 # Runner demand (ci-health-013): a pull request event only relays a repair request when the
-# PR is ready for review and either carries this label or its latest Meridian CI run flagged
-# stale generated files. Both the generate job condition and the publisher apply this.
+# PR is ready for review and its latest Meridian CI run flagged stale generated files. Both the
+# generate job condition and the publisher apply this. The label applies only to a
+# pull_request_target source run, which the workflow no longer triggers (cicd-optimization-006);
+# the publisher keeps that rule so a stray or re-enabled target run still needs the label.
 REPAIR_LABEL = "generated-repair"
 CI_WORKFLOW = "meridian-ci.yml"
 # Meridian CI runs the docs lane in its shared verify-docs-workflows job (ci-health-013).
@@ -281,11 +283,12 @@ def relay_skip_reason(api: "GitHub", event: str, pr: dict) -> str | None:
     """Why a pull request event must not request generation, or None when it may."""
     if pr.get("draft"):
         return "Draft pull request: generated repair runs once it is marked ready for review"
+    labelled = REPAIR_LABEL in {label.get("name") for label in pr.get("labels", [])}
     if event == "pull_request_target":
-        # Retained for source runs created before the trigger was retired (2026-12-14); no
-        # workflow starts on pull_request_target now, so the CI signal is the only relay.
-        labelled = REPAIR_LABEL in {label.get("name") for label in pr.get("labels", [])}
         return None if labelled else f"Pull request updates request repair only with the {REPAIR_LABEL} label"
+    # Generated Repair no longer has a pull_request_target trigger (cicd-optimization-006:
+    # GitHub blocks it by default in public repositories), so the label path never runs and a
+    # labelled pull request follows the same stale-output signal as any other.
     if not ci_reports_stale(api, pr["head"]["sha"]):
         return "Meridian CI did not report stale generated files for the current head"
     return None

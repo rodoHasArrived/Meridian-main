@@ -17,7 +17,7 @@ authority. Consolidation removes duplicate execution, never a validation purpose
 | Legacy roadmap/source determinism | Meridian CI `verify-docs`; Roadmap Source Docs retains phase scope and diagram validation |
 | Secret Scan | CI on PR, main, merge group and standalone/reusable invocations |
 | Nightly full coverage/scenarios | CI nightly/manual main; retained filters and coverage evidence |
-| WPF desktop, dev-loop and both route filters | One automatic Windows build, separate named test results; manual wrappers retained |
+| WPF desktop, dev-loop and both route filters | One automatic Windows build; dev-loop and route filters are subsets of full WPF, so they run only when named; manual wrappers retained |
 | Lifecycle supervisor and installer setup tests | Automatic Windows validation; release preflight remains |
 | Golden Path, schema control, providers and deterministic integrations/recovery | Existing specialist owners; production certification also callable by releases |
 | Workflow syntax, hygiene, manifest, skips and script tests | Meridian CI `verify-workflows` |
@@ -444,6 +444,37 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Blocked `pull_request_target` triggers removed — December 14, 2026 (cicd-optimization-006)
+
+**Measured problem.** GitHub blocks `pull_request_target` by default in public repositories from
+2026-12-02 unless an Actions event policy allows it
+([changelog](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2)).
+Meridian has no such policy. Every `pull_request_target` run of Generated Repair and Generated
+Repair Publisher since 2026-12-03T04:03Z ended in `startup_failure` with no job and no run name;
+the last non-blocked run was 2026-12-02T20:22Z, and the five runs inside the 2026-11-16
+16:00–18:00Z brownout also ended in `startup_failure`. The API reported 1,305
+`pull_request_target` runs for 2026-12-08 to 2026-12-14, all `startup_failure`. Each attaches a failed `Generated Repair` check suite to the PR head
+commit, so every open PR showed a red, non-required check, and `ci-metrics.py` and
+`release-readiness.py` count `startup_failure` as a failure.
+
+Nothing was lost by the block: the `generated-repair` label that gated the Generated Repair path
+has never been applied to any PR, and the publisher's `closed` trigger duplicated its `push: main`
+trigger, which every merge produces.
+
+**Change.** Both workflows drop `pull_request_target`. Generated Repair keeps its CI-signal
+`workflow_run` and default-branch `workflow_dispatch` paths; the publisher's refresh runs on
+push, schedule and dispatch. Because the label path can no longer run, the trusted script no
+longer makes a labelled PR defer to it on the CI-signal path; a labelled PR now follows the same
+stale-output rule as any other. A stray `pull_request_target` source run still needs the label
+before the publisher relays it. No required check, permission, secret or environment changed.
+
+**Expected effect.** No more `startup_failure` runs or failed check suites from these triggers
+(about 186 a day over the last week). They used no runner minutes, so there are none to save.
+
+**Rollback.** Revert this change and allow `pull_request_target` for
+`.github/workflows/generated-repair.yml` and `.github/workflows/generated-repair-publish.yml` in
+an Actions event policy. The policy is a repository-owner settings change and is out of scope here.
+
 ### Docs/workflow lane: one fewer generation pass, four script-test processes — December 7, 2026
 
 `verify-docs-workflows` took 13–15 minutes in one job: docs generation 6.6 and the repository
@@ -463,25 +494,11 @@ script test suite 7.1 (run 47874446911).
 
 Expected job time is about 9 minutes; confirm on post-merge runs.
 
-### Retired pull_request_target triggers and test-free CodeQL — December 14, 2026
+### Test-free CodeQL and copilot-setup hardening — December 14, 2026
 
 Evidence from the 1,000 most recent workflow runs (14:47–20:11Z, December 14) and per-workflow
 history since December 1:
 
-- *Every `pull_request_target` delivery failed to start.* Generated Repair and Generated Repair
-  Publisher were the only `pull_request_target` workflows. From 2026-12-03 04:03Z every such run
-  ended in `startup_failure` (58 on December 12, 166 on December 13, 370 on December 14; the last
-  good run was 2026-12-02 21:18Z). Neither file changed and nothing merged to `main` in that window,
-  while the same files' `workflow_run` and `workflow_dispatch` events kept starting, so the cause is
-  outside the workflow text and is not visible through the API. Each PR head carried
-  `startup_failure` check suites, and CI metrics counted them as failures. The
-  `generated-repair` label path that the Generated Repair trigger served was never used (no PR has
-  carried the label), and the publisher's merge trigger duplicated its `push` trigger.
-  Both triggers are removed. Repairs now start from the Meridian CI stale-output signal, the
-  publisher's refresh of stale open PRs after `main` advances (which covers generated-file
-  conflicts, where pull request CI does not start), or a manual dispatch. The trusted script no
-  longer declines the CI signal for a labelled PR. Run metadata, provenance binding and
-  publication rules are unchanged.
 - *CodeQL no longer analyzes `tests/`.* `Analyze csharp` ran 46 times at a median 25.9 minutes
   (1,159 of 5,762 runner-minutes, about 20%); its analysis step alone took a median 25.0 minutes,
   and 43 of 44 runs analyzed. `tests/` holds 1.05M of 2.38M C# lines and ships in no product.
@@ -550,6 +567,54 @@ minutes. Three changes reduce demand without changing any check identity:
 Confirm with: a completed `quality-gate` for every merge to `main`, runner waits under five
 minutes, and successful-run wall-clock back in the 30–40 minute range. (Superseded by the
 November 26 target below.)
+
+### Specialist PR workflows skip drafts — December 14, 2026
+
+**Evidence.** At 20:45Z on December 14, 32 Meridian CI runs, 17 CodeQL, 17 Golden Path Validation,
+10 Pipeline Budget Benchmark, 10 PostgreSQL Schema Control, 8 Demo Smoke and 7 Web Screenshot
+Capture runs were queued for hosted runners. Across pull-request runs created December 11–14
+(matched to each PR's `ready_for_review`/`convert_to_draft` timeline), about 30% of the runs of
+five path-filtered specialist workflows came from draft PRs:
+
+| Workflow | Draft-PR runs | Ready-PR runs | Median job-minutes per run |
+|---|---:|---:|---:|
+| Pipeline Budget Benchmark | 20 | 45 | 11.4 |
+| Golden Path Validation | 21 | 46 | 6.5 (2–3 jobs) |
+| Demo Smoke | 19 | 41 | 6.0 |
+| Web Screenshot Capture | 13 | 38 | 4.7 |
+| PostgreSQL Schema Control | 18 | 42 | 1.3 |
+
+That is about 91 draft runs, roughly 110 jobs and 560 job-minutes, in under four days.
+
+**Change.** The five workflows join the existing draft skip (CodeQL, `Secret Scan`, Windows Desktop
+Build, Roadmap Source Docs). Each `pull_request` trigger lists
+`opened, synchronize, reopened, ready_for_review`, and the PR-run jobs carry the job-level draft
+guard. Golden Path's `Pilot Acceptance Evidence` gate becomes
+`always() && (<draft guard>)`, so it still reports any outcome of its inputs on ready PRs but does
+not run, and fail, when its inputs skip on a draft. Meridian CI (`quality-gate`,
+`integration-gate`) keeps running on drafts, so compile, test and integration feedback is
+unchanged while a PR is a draft.
+
+**Coverage.** Before: every PR update matching a workflow's paths ran it. After: every update to a
+ready PR matching those paths runs it, and marking a draft ready runs it once on the current head.
+Path filters on `pull_request` compare the whole PR against its base, so a ready-for-review run
+sees every file the draft changed. Nightly, scheduled and manual runs are unchanged. None of these
+workflows is a documented required check, and a draft cannot merge, so no merge can pass on a
+skipped run. Financial checks they hold (schema migration safety, pilot ledger/execution
+acceptance, demo reconciliation rendering, pipeline budgets) are deferred to the ready PR, not
+removed.
+
+**Not changed.** IB API Smoke Build (6 runs) and Dependency Lock Candidates (8 runs) had too few
+draft runs to justify it; Maintenance's Workflow Hygiene takes under a minute and gives early
+feedback on workflow edits.
+
+**Rollback.** Remove the job-level `if:` guards (restore `if: always()` on `Pilot Acceptance
+Evidence` and `github.event_name == 'pull_request'` on the Web Screenshot PR job) and the new
+entries in `tests/scripts/test_pr_draft_gating.py`. The added `ready_for_review` type is harmless
+on its own.
+
+Confirm with: no runs of these five workflows' PR jobs on draft heads, one run per workflow when a
+matching PR is marked ready, and lower queued-run counts during agent PR bursts.
 
 ### Fewer jobs per run, newest-only main verification — November 26, 2026 (ci-health-013)
 
@@ -1273,6 +1338,16 @@ per-push fan-out across workflows, not by test duration.
   they were added, and a test now walks the `ProjectReference` graph so the filter cannot drift.
 - Roadmap Source Docs' phase-scope checkout uses a blobless full-history clone; the gate only
   compares changed path names.
+
+- *Windows Desktop Build PR scope.* The PR path filter no longer lists every project in WPF's
+  reference graph. Runs were waiting a median of about 33 minutes for a `windows-latest` runner
+  because almost every PR booked the ~20-minute job. PRs now trigger on WPF-facing projects
+  (`Wpf`, `Ui.Services`, `Ui.Shared`, `Workstation.Abstractions`), the Windows-only test projects
+  and their own sources (`LifecycleSupervisor`, `Launcher`, `Setup`) and build inputs. The
+  nightly schedule builds and tests the whole graph. Trade-off: Linux CI compiles WPF only as a
+  stub, so a library change that breaks WPF compilation or a `Category=W4Acceptance` test is
+  caught by the nightly run, not on its PR; dispatch the workflow manually on a risky branch.
+  This supersedes the graph-complete filter described under *Golden Path WPF* above.
 
 **Still open (owner decision).** Larger or self-hosted runners raise the concurrency ceiling
 directly. Re-introduce .NET sharding only when runner capacity, not queueing, is the limit.

@@ -4,18 +4,17 @@ name: Generated Repair
 run-name: "generated-repair-v2 pr=${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || inputs.pr_number }} head=${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || inputs.head_sha }} base=${{ github.event.pull_request.base.sha || github.event.workflow_run.pull_requests[0].base.sha || inputs.base_sha }} attempt=${{ inputs.attempt || '0' }} root=${{ inputs.root_sha || github.event.pull_request.head.sha || github.event.workflow_run.head_sha || inputs.head_sha }} workflow_sha=${{ github.workflow_sha }} ref=${{ github.ref }}"
 
 # Runner demand (ci-health-013): a pull request update never starts a repair by itself.
-# A pull request is repaired when its Meridian CI run failed because the docs lane found
-# stale generated files (workflow_run; the verify-docs-workflows step "Flag stale generated
-# files for Generated Repair"), and never while it is a draft. Default-branch dispatches
-# (publisher retries, main-advance refresh, manual runs) are unchanged. The job condition
-# below is evaluated without a runner; the trusted publisher applies the same rules before
-# it requests any dispatch. This workflow never receives write permissions, environment
-# secrets, or an App key.
+# A pull request is repaired when its Meridian CI run failed because the docs lane found stale
+# generated files (workflow_run; the verify-docs-workflows step "Flag stale generated files for
+# Generated Repair"), and never while it is a draft. Default-branch dispatches (publisher
+# retries, main-advance refresh, manual runs) are unchanged. The job condition below is
+# evaluated without a runner; the trusted publisher applies the same rules before it requests
+# any dispatch.
 #
-# The former pull_request_target trigger (the generated-repair label path) was retired on
-# 2026-12-14: from 2026-12-03 every pull_request_target delivery of this workflow and of
-# Generated Repair Publisher ended in startup_failure (about 700 runs), no pull request ever
-# carried the label, and the trigger was the only pull_request_target use in the repository.
+# No pull_request_target trigger (cicd-optimization-006): GitHub blocks that event by default
+# in public repositories from 2026-12-02 unless an Actions event policy allows it. Every such
+# run here ended in startup_failure with no job, and left a failed check suite on each PR head.
+# This workflow never receives write permissions, environment secrets, or an App key.
 on:
   workflow_run:
     workflows: [Meridian CI]
@@ -58,7 +57,7 @@ jobs:
           && github.event.workflow_run.head_repository.full_name == github.repository
           && github.event.workflow_run.pull_requests[0].number != null)
     # Job-level, so a run whose job is skipped never cancels an in-flight repair. CI-signal
-    # runs keep their own group, separate from dispatched repairs of the same PR.
+    # runs keep their own group, apart from default-branch dispatches for the same PR.
     concurrency:
       group: generated-repair-${{ github.event_name == 'workflow_run' && 'ci-signal-' || '' }}${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || inputs.pr_number }}
       cancel-in-progress: true

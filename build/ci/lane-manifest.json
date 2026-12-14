@@ -136,7 +136,7 @@
         "artifacts/publish/desktop-smoke/"
       ],
       "timeoutMinutes": 55,
-      "pathTriggerNotes": "Path-filtered for WPF and dependency changes; smoke publish runs on main, manual request, or WPF/publish graph PR changes.",
+      "pathTriggerNotes": "PRs path-filtered to WPF-facing projects, Windows-only test sources and build inputs; deeper WPF dependencies are validated nightly; smoke publish runs nightly on main, on manual request, or on PR changes to WPF project files or the publish graph.",
       "requiredCheckRole": "evidence"
     },
     {

@@ -110,13 +110,13 @@ for untrusted code or a way to distinguish concurrent user edits.
 ## Separate generation from the privileged writer
 
 `generated-repair.yml` prepares evidence without a write credential or persisted checkout
-credentials. It starts from a failed Meridian CI pull request run that flagged stale generated
-files, or from a default-branch dispatch; the publisher's refresh dispatches stale open PR
-head/base pairs after `main` advances, which also covers PRs whose generated files conflict.
-The former `pull_request_target` (label) trigger was retired on 2026-12-14 after every delivery
-from 2026-12-03 ended in `startup_failure`. An eligible same-repository request with the repository App variable configured asks the publisher to dispatch
+credentials. It starts from a failed Meridian CI pull-request run (`workflow_run`) or a
+default-branch dispatch; the `pull_request_target` trigger was removed because GitHub blocks it
+by default in public repositories from 2026-12-02, and main-advance refresh dispatches every
+stale open PR, including conflicted ones. An eligible
+same-repository request with the repository App variable configured asks the publisher to dispatch
 generation on the default branch; forks and requests without that variable generate artifact-only
-candidates. The publisher never writes a candidate from a pull-request-triggered event. Version 2 run metadata records
+candidates. The publisher never writes a target-event candidate. Version 2 run metadata records
 the workflow execution SHA/ref separately from the PR head/base inputs. Publication requires a
 server-verified default-branch dispatch whose execution SHA matches both that metadata and the
 trusted workflow bytes. Checkout pins `github.workflow_sha`.

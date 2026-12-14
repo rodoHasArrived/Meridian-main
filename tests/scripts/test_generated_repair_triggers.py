@@ -1,4 +1,4 @@
-"""Generated Repair runs only on request: a label, a stale-output CI signal or a dispatch.
+"""Generated Repair runs only on request: a stale-output CI signal or a dispatch.
 
 ci-health-013: every pull request update used to start a Generated Repair run and, through
 the publisher, a second trusted generation, saturating the hosted runner limit. These tests
@@ -31,15 +31,19 @@ class GeneratedRepairTriggerTests(unittest.TestCase):
         cls.publisher = load("generated-repair-publish.yml")
         cls.ci = load("meridian-ci.yml")
 
-    def test_pull_request_updates_never_start_a_repair_directly(self):
-        # pull_request_target deliveries ended in startup_failure from 2026-12-03 and the
-        # label path was never used; repairs come from the CI signal or a dispatch.
-        for workflow in (self.repair, self.publisher):
-            self.assertNotIn("pull_request_target", workflow["on"])
-            self.assertNotIn("pull_request", workflow["on"])
+    def test_no_pull_request_target_trigger_and_dispatch_still_runs(self):
+        # cicd-optimization-006: GitHub blocks pull_request_target by default in public
+        # repositories from 2026-12-02; every such run ended in startup_failure with no job.
+        for name, workflow in (("generated-repair.yml", self.repair),
+                               ("generated-repair-publish.yml", self.publisher)):
+            with self.subTest(workflow=name):
+                self.assertNotIn("pull_request_target", workflow["on"])
+                for job in workflow["jobs"].values():
+                    self.assertNotIn("pull_request_target", job.get("if", ""))
+        self.assertEqual(set(self.repair["on"]), {"workflow_run", "workflow_dispatch"})
         condition = self.repair["jobs"]["generate"]["if"]
-        self.assertNotIn("labels", condition)
         self.assertIn("github.event_name == 'workflow_dispatch'", condition)
+        self.assertNotIn(repair.REPAIR_LABEL + "'", condition)
 
     def test_ci_signal_runs_only_for_failed_same_repository_pull_request_ci(self):
         signal = self.repair["on"]["workflow_run"]

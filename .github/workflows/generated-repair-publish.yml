@@ -1,10 +1,10 @@
 name: Generated Repair Publisher
 
 on:
-  # A merged pull request advances main, so the push trigger refreshes after merges and
-  # every other main advance. No pull-request checkout or code runs in this credentialed
-  # workflow. The former pull_request_target (closed) trigger was retired on 2026-12-14:
-  # from 2026-12-03 every delivery ended in startup_failure, and push already covered it.
+  # Every PR merge and every other main advance arrives as a push. No pull_request_target
+  # trigger (cicd-optimization-006): GitHub blocks it by default in public repositories from
+  # 2026-12-02, and its merge refresh duplicated the push refresh anyway.
+  # No pull-request checkout or code runs in this credentialed workflow.
   push:
     branches: [main]
   schedule:
@@ -108,7 +108,7 @@ jobs:
     name: Refresh stale open PR branches after main advances
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Merge and push deliveries may overlap. Coalescing pending refresh scans is
+    # Push, schedule and manual deliveries may overlap. Coalescing pending refresh scans is
     # safe: each scan reads the latest base and all open PRs, not event-local data.
     # Keep publication's independent per-source-run concurrency above.
     concurrency:
