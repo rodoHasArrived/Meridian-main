@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T06:07:43Z",
+  "generatedAt": "2026-12-14T07:03:36Z",
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -4498,6 +4498,14 @@
   ],
   "recentChanges": [
     {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T06:22:07+00:00",
+      "lastCommit": "1512c885",
+      "lastSummary": "Format retained proposal timestamps with the shared formatter",
+      "touches": 3
+    },
+    {
       "path": "src/Meridian.Ui/dashboard/src/types/asset-liability.types.ts",
       "subsystem": "Desktop and UI Workflows",
       "lastModified": "2026-12-14T05:37:05+00:00",
@@ -4538,20 +4546,12 @@
       "touches": 2
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:37:05+00:00",
-      "lastCommit": "a23f9220",
-      "lastSummary": "ALM dedication: bound new money so funding limits can be infeasible",
-      "touches": 2
-    },
-    {
       "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
       "subsystem": "Host and Composition",
       "lastModified": "2026-12-14T05:16:50+00:00",
       "lastCommit": "565b5b41",
       "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
-      "touches": 23
+      "touches": 24
     },
     {
       "path": "src/Meridian.Instruments/README.md",
@@ -4610,6 +4610,150 @@
       "touches": 2
     },
     {
+      "path": "src/Meridian.Ui/dashboard/src/screens/loan-book-screen.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T05:06:49+00:00",
+      "lastCommit": "500566f5",
+      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/loan-book-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T05:06:49+00:00",
+      "lastCommit": "500566f5",
+      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Application/DirectLending/LoanObligationAgendaReader.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-14T05:06:49+00:00",
+      "lastCommit": "500566f5",
+      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/loan-obligation-agenda-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T05:06:49+00:00",
+      "lastCommit": "500566f5",
+      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/loan-obligation-agenda-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T05:06:49+00:00",
+      "lastCommit": "500566f5",
+      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/loan-obligation-agenda.view-model.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T05:06:49+00:00",
+      "lastCommit": "500566f5",
+      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/loan-obligations-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T05:06:49+00:00",
+      "lastCommit": "500566f5",
+      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T04:57:09+00:00",
+      "lastCommit": "01c2202e",
+      "lastSummary": "Keep host risk values private without upgrading unexplained execution controls",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.AuditControlGate.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T04:57:09+00:00",
+      "lastCommit": "01c2202e",
+      "lastSummary": "Keep host risk values private without upgrading unexplained execution controls",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Contracts/Workstation/WorkstationBootstrapDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorInbox.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Trading.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/workstation-3.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.CrossScreenCounts.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/ExecutionAuditPublicProjection.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.AccountingHandoff.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-14T03:13:09+00:00",
+      "lastCommit": "bebeab9c",
+      "lastSummary": "Isolate Trading reads and report account book availability",
+      "touches": 2
+    },
+    {
       "path": "src/Meridian.Ui/dashboard/src/hooks/use-workstation-data.test.ts",
       "subsystem": "Desktop and UI Workflows",
       "lastModified": "2026-12-14T01:30:13+00:00",
@@ -4642,179 +4786,35 @@
       "touches": 3
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-builder-backtest.tsx",
+      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:07:42+00:00",
-      "lastCommit": "a253f2ed",
-      "lastSummary": "Report a data basis only for completed backtests and clarify in-place integrity checks",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-builder-screen.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:07:42+00:00",
-      "lastCommit": "a253f2ed",
-      "lastSummary": "Report a data basis only for completed backtests and clarify in-place integrity checks",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/data-operations-research-working-sets.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:07:42+00:00",
-      "lastCommit": "a253f2ed",
-      "lastSummary": "Report a data basis only for completed backtests and clarify in-place integrity checks",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-builder-working-set.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:07:42+00:00",
-      "lastCommit": "a253f2ed",
-      "lastSummary": "Report a data basis only for completed backtests and clarify in-place integrity checks",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-builder-working-set.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:07:42+00:00",
-      "lastCommit": "a253f2ed",
-      "lastSummary": "Report a data basis only for completed backtests and clarify in-place integrity checks",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Backtesting/README.md",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-14T01:05:34+00:00",
-      "lastCommit": "b9fb176c",
-      "lastSummary": "Keep the legacy sweep preimage and disclose observed net short financing",
-      "touches": 13
-    },
-    {
-      "path": "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-14T01:05:34+00:00",
-      "lastCommit": "b9fb176c",
-      "lastSummary": "Keep the legacy sweep preimage and disclose observed net short financing",
+      "lastModified": "2026-12-14T01:29:19+00:00",
+      "lastCommit": "ce1a20a3",
+      "lastSummary": "[Level 2] Direct lending: debt-service agenda across the loan book",
       "touches": 5
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/BacktestRequest.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-14T01:05:34+00:00",
-      "lastCommit": "b9fb176c",
-      "lastSummary": "Keep the legacy sweep preimage and disclose observed net short financing",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Contracts/Workstation/BrokerageSyncDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-14T01:05:28+00:00",
-      "lastCommit": "8eddaa5c",
-      "lastSummary": "Retain provider observation age for scheduled syncs and withhold unverified Robinhood position zeros",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.cs",
+      "path": "src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:05:28+00:00",
-      "lastCommit": "8eddaa5c",
-      "lastSummary": "Retain provider observation age for scheduled syncs and withhold unverified Robinhood position zeros",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.AmountPassport.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:05:28+00:00",
-      "lastCommit": "8eddaa5c",
-      "lastSummary": "Retain provider observation age for scheduled syncs and withhold unverified Robinhood position zeros",
+      "lastModified": "2026-12-14T01:29:19+00:00",
+      "lastCommit": "ce1a20a3",
+      "lastSummary": "[Level 2] Direct lending: debt-service agenda across the loan book",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.Household.cs",
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/direct-lending.api.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:05:28+00:00",
-      "lastCommit": "8eddaa5c",
-      "lastSummary": "Retain provider observation age for scheduled syncs and withhold unverified Robinhood position zeros",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/portfolio-screen.view-model.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:57:07+00:00",
-      "lastCommit": "4bf00bcd",
-      "lastSummary": "Remove unsupported share units from live position details and quantity changes",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/trading-screen.view-model.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:57:07+00:00",
-      "lastCommit": "4bf00bcd",
-      "lastSummary": "Remove unsupported share units from live position details and quantity changes",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/trading-screen.view-model.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:57:07+00:00",
-      "lastCommit": "4bf00bcd",
-      "lastSummary": "Remove unsupported share units from live position details and quantity changes",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/trading-screen.blotter-details.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:57:07+00:00",
-      "lastCommit": "4bf00bcd",
-      "lastSummary": "Remove unsupported share units from live position details and quantity changes",
+      "lastModified": "2026-12-14T01:29:19+00:00",
+      "lastCommit": "ce1a20a3",
+      "lastSummary": "[Level 2] Direct lending: debt-service agenda across the loan book",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PositionValuation.cs",
+      "path": "src/Meridian.Ui/dashboard/src/types/direct-lending.types.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:47:30+00:00",
-      "lastCommit": "6888322b",
-      "lastSummary": "Keep explicit whole-book links valid and reflect stale marks in summary telemetry",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:47:30+00:00",
-      "lastCommit": "6888322b",
-      "lastSummary": "Keep explicit whole-book links valid and reflect stale marks in summary telemetry",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/api/provider-management.api.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:47:30+00:00",
-      "lastCommit": "6888322b",
-      "lastSummary": "Keep explicit whole-book links valid and reflect stale marks in summary telemetry",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/api.trading.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:47:30+00:00",
-      "lastCommit": "6888322b",
-      "lastSummary": "Keep explicit whole-book links valid and reflect stale marks in summary telemetry",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/fund-account-scope.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:47:30+00:00",
-      "lastCommit": "6888322b",
-      "lastSummary": "Keep explicit whole-book links valid and reflect stale marks in summary telemetry",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PortfolioValuation.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T00:47:30+00:00",
-      "lastCommit": "6888322b",
-      "lastSummary": "Keep explicit whole-book links valid and reflect stale marks in summary telemetry",
+      "lastModified": "2026-12-14T01:29:19+00:00",
+      "lastCommit": "ce1a20a3",
+      "lastSummary": "[Level 2] Direct lending: debt-service agenda across the loan book",
       "touches": 2
     }
   ],

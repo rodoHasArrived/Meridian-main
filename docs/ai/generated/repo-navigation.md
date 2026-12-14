@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-14T06:07:43Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-14T07:03:36Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -255,13 +255,13 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
+| `src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.tsx` | Desktop and UI Workflows | `1512c885` (2026-12-14T06:22:07+00:00) | 3 |
 | `src/Meridian.Ui/dashboard/src/types/asset-liability.types.ts` | Desktop and UI Workflows | `a23f9220` (2026-12-14T05:37:05+00:00) | 6 |
 | `src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs` | Unmapped | `a23f9220` (2026-12-14T05:37:05+00:00) | 3 |
 | `src/Meridian.Contracts/FixedIncome/AssetLiabilityDedicationDtos.cs` | Host and Composition | `a23f9220` (2026-12-14T05:37:05+00:00) | 2 |
 | `src/Meridian.Instruments/FixedIncome/AssetLiabilityDedicationService.cs` | Instrument economics, reference data, and cash-flow projections | `a23f9220` (2026-12-14T05:37:05+00:00) | 2 |
 | `src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.test.tsx` | Desktop and UI Workflows | `a23f9220` (2026-12-14T05:37:05+00:00) | 2 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.tsx` | Desktop and UI Workflows | `a23f9220` (2026-12-14T05:37:05+00:00) | 2 |
-| `src/Meridian.Contracts/Api/UiApiRoutes.cs` | Host and Composition | `565b5b41` (2026-12-14T05:16:50+00:00) | 23 |
+| `src/Meridian.Contracts/Api/UiApiRoutes.cs` | Host and Composition | `565b5b41` (2026-12-14T05:16:50+00:00) | 24 |
 | `src/Meridian.Instruments/README.md` | Instrument economics, reference data, and cash-flow projections | `565b5b41` (2026-12-14T05:16:50+00:00) | 8 |
 | `src/Meridian.Optimization/README.md` | Unmapped | `565b5b41` (2026-12-14T05:16:50+00:00) | 4 |
 | `src/Meridian.Instruments/Meridian.Instruments.csproj` | Instrument economics, reference data, and cash-flow projections | `565b5b41` (2026-12-14T05:16:50+00:00) | 3 |
@@ -269,5 +269,5 @@ Recent source-file activity from the last 14 days.
 | `src/Meridian.Ui/dashboard/src/lib/api/asset-liability.api.ts` | Desktop and UI Workflows | `565b5b41` (2026-12-14T05:16:50+00:00) | 3 |
 | `src/Meridian.Ui.Shared/Services/BondWorkflowServiceRegistration.cs` | Desktop and UI Workflows | `565b5b41` (2026-12-14T05:16:50+00:00) | 2 |
 | `src/Meridian.Ui/dashboard/src/components/meridian/account-bond-planning-panel.tsx` | Desktop and UI Workflows | `565b5b41` (2026-12-14T05:16:50+00:00) | 2 |
-| `src/Meridian.Ui/dashboard/src/hooks/use-workstation-data.test.ts` | Desktop and UI Workflows | `0d8af594` (2026-12-14T01:30:13+00:00) | 5 |
+| `src/Meridian.Ui/dashboard/src/screens/loan-book-screen.test.tsx` | Desktop and UI Workflows | `500566f5` (2026-12-14T05:06:49+00:00) | 3 |
 
