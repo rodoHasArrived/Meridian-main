@@ -141,7 +141,11 @@ public sealed record StrategyDesignDraftSummary(
     int TransitionCount,
     DateTimeOffset UpdatedAt,
     string ValidationSummary,
-    string? Revision = null);
+    string? Revision = null)
+{
+    /// <summary>Server-derived strategy identifier for retained runs in the authenticated company.</summary>
+    public string? RetainedStrategyId { get; init; }
+}
 
 /// <summary>
 /// Request body for saving a strategy design draft.
