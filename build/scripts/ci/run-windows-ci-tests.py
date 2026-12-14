@@ -28,8 +28,11 @@ def selected_projects(slices: list[str], test_filter: str | None = None):
         raise ValueError(f"Unknown Windows slices: {sorted(set(slices) - names)}")
     if test_filter is not None and len(slices) != 1:
         raise ValueError("A filter override requires exactly one explicitly selected slice.")
+    # Slices marked "automatic": false are strict subsets of another slice in the same project
+    # (their tests already run there), so the default run skips them; name one to run it.
     return [runner.TestProject(row["name"], row["project"], test_filter or row["filter"])
-            for row in roster if not slices or row["name"] in slices]
+            for row in roster
+            if (row["name"] in slices if slices else row.get("automatic", True))]
 
 
 def class_outcomes(trx_files: list[str], expected_identities: list[str] | None = None) -> dict[str, dict[str, int]]:
@@ -85,6 +88,8 @@ def main() -> int:
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("--results-dir", type=Path, default=Path("artifacts/wpf-validation/windows-desktop-build"))
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--serial-build", action="store_true",
+                        help="Build one project at a time without the compiler server (the pre-parallel behaviour).")
     args = parser.parse_args()
     if platform.system() != "Windows" and not args.dry_run:
         parser.error("Windows validation requires a native Windows runner.")
@@ -98,9 +103,13 @@ def main() -> int:
     # One key and graph for all roots; do not override the distinct WPF/setup TFMs.
     properties = ["/p:EnableWindowsTargeting=true", "/p:EnableFullWpfBuild=true",
                   "/p:WindowsPackageType=None", f"/p:MeridianBuildIsolationKey=windows-ci-{uuid.uuid4().hex[:12]}",
-                  "/m:1", "/nr:false", "/p:UseSharedCompilation=false"]
+                  "/nr:false"]
+    # The unique isolation key gives this run its own obj/bin tree, so the graph builds in parallel
+    # with the compiler server. --serial-build restores one-project-at-a-time compilation if a
+    # WPF markup-compile race ever shows up.
+    build_flags = ["/m:1", "/p:UseSharedCompilation=false"] if args.serial_build else ["/m"]
     builds = []
-    for verb, extra in (("restore", []), ("build", ["-c", "Release", "--no-restore"])):
+    for verb, extra in (("restore", []), ("build", ["-c", "Release", "--no-restore", *build_flags])):
         command = ["dotnet", verb, str(slnf), *extra, *properties]
         log_path = output / f"{verb}.log"
         started = time.perf_counter()
@@ -111,6 +120,10 @@ def main() -> int:
         if code:
             runner.print_console_safe(log_path.read_text(encoding="utf-8", errors="replace")[-16384:], file=sys.stderr)
             break
+    if not args.serial_build and not args.dry_run:
+        # Release the compiler server so it holds no locks on this run's outputs (best effort).
+        subprocess.run(["dotnet", "build-server", "shutdown"], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=False)
     results = []
     if all(item.exit_code == 0 for item in builds) and not args.build_only:
         # A failure never short-circuits later slices. TRX prefixes/directories are unique.
