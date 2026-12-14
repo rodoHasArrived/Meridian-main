@@ -252,8 +252,7 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             ct);
     }
 
-    // The resolve request carries no evidence-link list; the server accepts a resolution-specific
-    // evidence reference (for example "journal:JE-1042") when it appears in the resolution note.
+    // Notes provide context. Only retained links can establish that the ledger was adjusted.
     internal static string AppendEvidence(string note, string? evidenceReference)
         => string.IsNullOrWhiteSpace(evidenceReference)
             ? note
@@ -516,7 +515,15 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
              EvidenceCount: item.EvidenceCount,
              LastActivityText: item.LastActivityAt.HasValue ? FormatTimestamp(item.LastActivityAt.Value) : FormatTimestamp(item.LastUpdatedAt),
              SignOffChecklist: BuildSignOffChecklist(item))
-        { Lineage = item.Lineage, Version = item.Version, LifecycleState = item.LifecycleState };
+        {
+            Lineage = item.Lineage,
+            Version = item.Version,
+            LifecycleState = item.LifecycleState,
+            PermittedCommands = item.PermittedCommands,
+            HasLinkedAdjustment = Meridian.Strategies.Services.ReconciliationBreakAdjustmentService.HasJournalLink(item)
+                || (item.EvidenceLinks ?? []).Any(link => link.StartsWith("ledger-event:", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(link["ledger-event:".Length..]))
+        };
     }
 
     internal static string FormatMonetaryTotal(decimal? amount, string? currency, string? unavailableReason)

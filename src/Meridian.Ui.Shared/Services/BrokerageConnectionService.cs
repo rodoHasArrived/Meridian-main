@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Workstation;
 using Meridian.Application.Composition;
+using Meridian.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Services;
@@ -125,7 +126,7 @@ public sealed class BrokerageConnectionService
             _logger.LogWarning(
                 "Robinhood read-only token exchange failed with status {StatusCode}: {Body}",
                 response.StatusCode,
-                body);
+                RuntimeDiagnosticRedactor.SanitizeText(body));
             return BuildStatus(null, $"Robinhood token exchange failed with status {(int)response.StatusCode}.");
         }
 

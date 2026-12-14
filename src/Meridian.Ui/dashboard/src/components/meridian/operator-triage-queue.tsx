@@ -183,10 +183,12 @@ export function triageStateExportValue(item: OperatorTriageItem): string {
 }
 
 /** The selected inbox item: assign / acknowledge / snooze, its route, and retained activity. */
-export function OperatorTriageDetailRail({ id, triage, item }: { id: string; triage: OperatorTriageInboxState; item: OperatorTriageItem }) {
+export function OperatorTriageDetailRail({ id, triage, item, route = routeForTriageItem(item), title = item.label, caseEvidence }: {
+  id: string; triage: OperatorTriageInboxState; item: OperatorTriageItem; route?: string | null; title?: string; caseEvidence?: string;
+}) {
   const { capability, openAction } = triage;
-  const route = routeForTriageItem(item);
-  return <DetailRail id={id} ariaLabel={`${item.label} triage detail`} title={item.label} fields={[{ label: "Workspace", value: item.workspace ?? "Unspecified" }, { label: "Owner", value: item.ownerId ?? "Unassigned" }, { label: "Observed", value: triageDateLabel(item.createdAt) }]}>
+  return <DetailRail id={id} ariaLabel={`${title} triage detail`} title={title} fields={[{ label: "Workspace", value: item.workspace ?? "Unspecified" }, { label: "Owner", value: item.ownerId ?? "Unassigned" }, { label: "Observed", value: triageDateLabel(item.createdAt) }]}>
+    {caseEvidence ? <p className="mt-2 text-sm">Case updated {caseEvidence}</p> : null}
     <p className="my-3 text-sm">{item.detail}</p>
     <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="outline" disabled={!capability(item, "canAssign")} onClick={() => openAction("Assign", item)}>Assign</Button>

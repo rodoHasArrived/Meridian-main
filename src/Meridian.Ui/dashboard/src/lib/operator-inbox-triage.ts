@@ -1,3 +1,4 @@
+import { reconciliationBreakHref } from "@/lib/reconciliation-break-links";
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { routeForOperatorWorkItem, withOperatorWorkItemScope } from "@/app-shell.workflow-routing";
 import { normalizeLocalWorkstationRoute } from "@/lib/workspace";
@@ -25,6 +26,8 @@ export interface OperatorTriageItem {
   createdAt: string;
   fundAccountId?: string | null;
   runId?: string | null;
+  /** Exact case id from the authorized queue. Work item ids are normalized and lossy. */
+  breakId?: string | null;
   scope?: string | null;
   ownerId: string | null;
   dueAt: string | null;
@@ -142,6 +145,9 @@ export function safeTriageRoute(route: string | null | undefined): string | null
 }
 
 export function routeForTriageItem(item: OperatorTriageItem): string | null {
+  if (item.kind === "ReconciliationBreak" && item.runId && item.breakId) {
+    return reconciliationBreakHref({ runId: item.runId, breakId: item.breakId, fundAccountId: item.fundAccountId });
+  }
   if (!item.kind) {
     const route = safeTriageRoute(item.targetRoute);
     return route ? withOperatorWorkItemScope(route, { fundAccountId: item.fundAccountId ?? null }) : null;

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Core.ReferenceData;
 using Meridian.Ledger;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging;
