@@ -1,11 +1,11 @@
 {
-  "total_files": 1210,
+  "total_files": 1211,
   "orphaned_count": 349,
   "no_heading_count": 244,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:e1356b484d2c5bf3bcf8543d97b200bb8d3fbc36c30f64253bf1e99b1296fb1a",
+  "signal_digest": "sha256:31e0daf587af4015c7e8693e379f31f5d0652718d12c18e011b189c00879e340",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -964,6 +964,13 @@
     },
     {
       "path": "benchmarks/BOTTLENECK_REPORT.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/CurveHistory/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
