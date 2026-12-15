@@ -86,5 +86,9 @@ are observations and do not affect the status. No cross-identifier crosswalk (ti
 
 ## Not covered
 
-Lot-level holdings, transaction history, multi-account files, FX conversion, non-equity openings,
+Lot-level holdings, multi-account files, FX conversion, non-equity openings,
 non-ticker instrument resolution, and spreadsheet workbook (`.xlsx`) input.
+
+Transaction history after an opening snapshot travels in the
+[account activity exchange](account-activity-exchange.md), whose roll-forward checks that an opening
+stage plus the supplied activity explains a closing stage.

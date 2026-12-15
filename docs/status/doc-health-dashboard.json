@@ -1,11 +1,11 @@
 {
-  "total_files": 1181,
+  "total_files": 1182,
   "orphaned_count": 349,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:41b105f3c1850ca306dd1084ad6d4e1f2557e1077b830e0d6e785c2072912840",
+  "signal_digest": "sha256:fffa306b8962709c6f9131f412c258771d5d812521131737cf304a11c2230de2",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4679,6 +4679,13 @@
       "path": "docs/README.md",
       "has_heading": true,
       "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/account-activity-exchange.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
