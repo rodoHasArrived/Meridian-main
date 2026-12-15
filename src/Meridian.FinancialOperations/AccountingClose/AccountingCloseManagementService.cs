@@ -867,7 +867,8 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
                                 new AccountingClosePostingCommand(
                                     resolvedActor,
                                     RequireText(request.Rationale, "Rationale"),
-                                    NormalizeEvidenceLinks(request.EvidenceLinks),
+                                    BindCoverage(request.EvidenceLinks,
+                                        workflow.ClosePackage?.EvidenceLinks.Select(link => link.EvidenceId) ?? []),
                                     request.ActionOrigin,
                                     Role: controllerRole!,
                                     CorrelationId: request.CorrelationId)
@@ -1003,11 +1004,16 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
             var operationsControls = OperationsChecklistControlEvidence.Collect(
                 workflow.CloseChecklist, workflow.Approvals, workflow.ApprovalState);
 
-            var sharedIssues = await ValidateSharedCloseReadinessAsync(request, plan, tenantId, companyId, ct).ConfigureAwait(false);
+            IReadOnlyList<string> coverage = [];
+            var sharedIssues = await ValidateSharedCloseReadinessAsync(request, plan, tenantId, companyId, ids => coverage = ids, ct).ConfigureAwait(false);
             if (sharedIssues.Count > 0)
             {
                 return new ClosePeriodLockResultDto(false, plan, null, sharedIssues);
             }
+            request = request with
+            {
+                EvidenceLinks = BindCoverage(request.EvidenceLinks, coverage)
+            };
 
             try
             {

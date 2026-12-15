@@ -15,7 +15,11 @@ public sealed record AlpacaStatementSnapshot(
     string AccountId,
     DateTimeOffset RetrievedAt,
     BrokerageActivitySnapshotDto? Activity,
-    BrokeragePortfolioSnapshotDto? Portfolio);
+    BrokeragePortfolioSnapshotDto? Portfolio)
+{
+    public DateTimeOffset? Since { get; init; }
+    public DateTimeOffset? UntilExclusive { get; init; }
+}
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(AlpacaStatementSnapshot))]

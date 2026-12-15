@@ -1604,6 +1604,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IAutomatedJournalScheduleStatusSource>(),
                 sp.GetService<IRecurringJournalQueueSource>(),
                 sp.GetService<IntercompanyBalanceScheduleService>()));
+        services.TryAddSingleton<StatementCoverageService>();
+        services.TryAddSingleton<ISourceCoverageReader>(sp => sp.GetRequiredService<StatementCoverageService>());
         services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();
         services.TryAddSingleton<IOperationsReportPackAuthority, OperationsReportPackAuthority>();
         services.TryAddSingleton<IClosePublicationReadinessGuard>(sp => new ClosePublicationReadinessGuard(
@@ -1621,7 +1623,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<ICloseReadinessSubjectSource>(),
                 sp.GetService<IIntercompanyCloseAdvisorySource>(),
                 () => sp.GetService<IBookOfRecordGuard>(),
-                sp.GetService<IIntercompanyConfirmationCloseGate>()));
+                sp.GetService<IIntercompanyConfirmationCloseGate>(),
+                sp.GetService<Meridian.FinancialOperations.Reconciliation.ISourceCoverageReader>()));
         services.TryAddSingleton<SecurityMasterExceptionSlaConfig>();
         services.TryAddSingleton<IReconciliationSlaPolicyProvider>(sp =>
             new SecurityMasterReconciliationSlaPolicyProvider(

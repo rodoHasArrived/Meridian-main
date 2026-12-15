@@ -94,7 +94,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
                 default, "Close book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         authority = new FinancialOperationsCommandCenterReadService(workflowService,
             new OperationsCloseCalendarService(workflowService), cockpitService, bookSource,
-            planSource, CreateSubjectSource());
+            planSource, CreateSubjectSource(), coverage: ReadyCoverage());
 
         var before = await authority.GetCommandCenterAsync(scope.FundProfileId, scope.LedgerBookId,
             scope.FundAccountId, scope.PeriodId, scope.EntityId, tenantId: "tenant-alpha", companyId: "company-alpha");
@@ -143,6 +143,8 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         repaired.Success.Should().BeTrue("repair must restore publication through the actual backend boundary");
         repaired.Workflow!.ClosePackage.Should().NotBeNull();
         repaired.Workflow.ClosePackage!.ChecklistControlApprovals.Should().BeEquivalentTo(approvals);
+        repaired.Workflow.ClosePackage.EvidenceLinks.Should().Contain(link => link.EvidenceId.StartsWith("coverage:"));
+        repaired.Workflow.ClosePackage.EvidenceLinks.Should().Contain(link => link.EvidenceId.StartsWith("coverage-disposition:"));
         (await repository.GetAsync(workflow.WorkflowId))!.IsClosed.Should().BeTrue();
         (await audit.GetTimelineAsync(workflow.WorkflowId)).Should().ContainSingle(entry => entry.EventType == "workflow-closed");
     }

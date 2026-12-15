@@ -156,7 +156,11 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         }
 
         var retrievedAt = activity?.RetrievedAt ?? portfolio?.RetrievedAt ?? DateTimeOffset.UtcNow;
-        var snapshot = new AlpacaStatementSnapshot(ProviderId, request.ExternalAccountId, retrievedAt, activity, portfolio);
+        var snapshot = new AlpacaStatementSnapshot(ProviderId, request.ExternalAccountId, retrievedAt, activity, portfolio)
+        {
+            Since = request.Since,
+            UntilExclusive = request.UntilExclusive
+        };
         var json = JsonSerializer.Serialize(snapshot, AlpacaStatementSnapshotJsonContext.Default.AlpacaStatementSnapshot);
         var fileName = string.Create(
             CultureInfo.InvariantCulture,
@@ -525,7 +529,12 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
             ActivityCursors: activityCursors,
             TaxLots: taxLots,
             BorrowPositions: borrowPositions)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile) };
+        {
+            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile),
+            ReportedStart = snapshot.Since is { } start ? DateOnly.FromDateTime(start.UtcDateTime) : null,
+            ReportedEnd = snapshot.UntilExclusive is { } end && end > DateTimeOffset.MinValue
+                ? DateOnly.FromDateTime(end.UtcDateTime.AddTicks(-1)) : null
+        };
     }
 
     private static StatementCanonicalRecord MapRichActivity(
