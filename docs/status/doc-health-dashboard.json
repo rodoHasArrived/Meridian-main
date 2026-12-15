@@ -1,11 +1,11 @@
 {
-  "total_files": 1185,
+  "total_files": 1186,
   "orphaned_count": 349,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:7e0a8495f09710464b87b528b602c0d6d69186f823d86fe5a2d6da5ef76c8af8",
+  "signal_digest": "sha256:99bb220c93e363f070dd1a626d8d71545dc78cc50f92cd7484a1f2e8655d8bc3",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3990,6 +3990,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/economic-scenarios.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/execution-evidence-review.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4068,13 +4075,6 @@
     },
     {
       "path": "docs/operators/operator-runbook.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operators/operator-worklists.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4707,6 +4707,13 @@
       "path": "docs/README.md",
       "has_heading": true,
       "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/account-activity-exchange.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

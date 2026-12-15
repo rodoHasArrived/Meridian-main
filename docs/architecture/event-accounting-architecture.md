@@ -163,6 +163,17 @@ accounting-policy id and version, periods, close status and postings.
   permanent non-recognition, so neither is assumed). Postings without an economic-event identity stay
   an explicit unexplained residual. The books are never forced to agree. Each result records the
   policy versions the included postings were made under and a deterministic content hash.
+  Each compared result also carries a statement-section `Bridge` (assets, liabilities, equity,
+  revenue, expenses and net assets = assets less liabilities): per section,
+  `primary + measurement + classification + recognition-or-timing + unexplained residual = comparison`,
+  exactly, summed from the same per-account attributions. It is derived from the account lines the
+  content hash already binds, so the hash and methodology version are unchanged; `Incompatible` and
+  `Unavailable` results carry no bridge. The browser Trial Balance screen offers **Compare with another
+  book** (`accounting-basis-reconciliation.tsx`), limited to other books of the same fund profile and
+  fund-structure node. It shows both books' basis, current policy and the policy versions the postings
+  were made under, the bridge and the account lines, and refuses (rather than redraws) a response whose
+  book ids, cutoff, exact-decimal amounts or bridge arithmetic do not check. The WPF workstation does
+  not yet have this panel; it consumes the same endpoint when added.
 - **Economic-event coverage across books.** `LedgerEconomicEventCoverage` and
   `LedgerEconomicEventCoverageService` (in `Meridian.Storage.Ledger`, served at
   `GET /api/ledger/economic-event-coverage?fundProfileId=&fundStructureNodeId=&asOf=&requiredBookId=…`)
