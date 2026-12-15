@@ -17,7 +17,7 @@ vi.mock("@/lib/api", () => api);
 const ownership = vi.hoisted(() => ({
   createOwnedProviderConnection: vi.fn(), bindProviderRuntimeCredential: vi.fn(), previewProviderCredentialMigration: vi.fn(), migrateProviderCredential: vi.fn(),
   rollbackProviderCredential: vi.fn(), getProviderRuntimeCredentialStatus: vi.fn(), applyProviderRuntimeCredential: vi.fn(), finalizeProviderCredentialMigration: vi.fn(),
-  getProviderConnectionCapabilities: vi.fn(), getBrokerReportedAccountStates: vi.fn(),
+  getProviderConnectionCapabilities: vi.fn(), getProviderConnectionEntitlements: vi.fn(), getBrokerReportedAccountStates: vi.fn(),
   getProviderInstitutionRelationships: vi.fn(), setProviderConnectionInstitution: vi.fn()
 }));
 vi.mock("@/lib/api/provider-ownership.api", () => ownership);

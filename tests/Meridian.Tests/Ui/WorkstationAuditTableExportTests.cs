@@ -197,6 +197,7 @@ public sealed class WorkstationAuditTableExportTests
             var now = DateTimeOffset.UtcNow;
             Book = new(BookId, "fund-a", AccountId, FundStructureNodeKindDto.Account, "Owned book", "USD", now, now);
             Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(Book);
+            Books.GetBookAsOfAsync(BookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(Book);
             Tenancy.ResolveAsync("fund-a", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("fund-a", tenant, company));
             var summary = new OperationsContinuityWorkflowSummaryDto(WorkflowId, AccountId, "period", null, "source", OperationsWorkflowStatusDto.ApprovalPending, 1, now, now, [], [], BookId);
             Operations.ListAsync(null, null, null, Arg.Any<CancellationToken>(), null).Returns([summary]);

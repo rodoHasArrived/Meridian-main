@@ -141,6 +141,38 @@ public sealed class ScriptRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_IsolatedWorker_OptimizesLotReliefWithHighs()
+    {
+        // The worker resolves the LotRelief namespace and returns a decimal-verified plan with the
+        // conventional comparison. Close 100: lot OLD (+60 long-term), lot NEW (−20 short-term).
+        var runner = BuildRunner(runTimeoutSeconds: 30);
+        const string source = """
+            var lots = new[]
+            {
+                new LotReliefCandidate("OLD", new DateOnly(2024, 1, 10), 100m, 40m, "USD"),
+                new LotReliefCandidate("NEW", new DateOnly(2026, 6, 1), 100m, 120m, "USD"),
+            };
+            var request = new LotReliefRequest("USD", new DateOnly(2026, 12, 14), 100m, 100m, lots)
+            {
+                ShortTermRate = 0.37m,
+                LongTermRate = 0.15m,
+            };
+            var result = OptimizeLotRelief(request);
+            Print($"status:{result.Status}");
+            Print($"tax:{result.Plan?.EstimatedTax:0.00}");
+            Print($"fifo:{result.Comparison.Single(p => p.Method == "FIFO").EstimatedTax:0.00}");
+            """;
+
+        var result = await runner.RunAsync(source, NoParams);
+
+        result.Success.Should().BeTrue("{0}", Describe(result));
+        result.ConsoleOutput.Should().Contain("status:Optimal");
+        // NEW: 100 × (100 − 120) × 0.37 = −740; FIFO relieves OLD: 100 × 60 × 0.15 = 900.
+        result.ConsoleOutput.Should().Contain("tax:-740.00");
+        result.ConsoleOutput.Should().Contain("fifo:900.00");
+    }
+
+    [Fact]
     public async Task RunAsync_PrintMetricCall_AppearsInMetrics()
     {
         var runner = BuildRunner();

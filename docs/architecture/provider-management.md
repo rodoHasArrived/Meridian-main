@@ -1,6 +1,6 @@
 # Provider Management Architecture
 
-**Version:** 3.8 (historical architecture description) | **Reviewed:** 2026-10-30
+**Version:** 3.9 (historical architecture description) | **Reviewed:** 2026-12-14
 
 This document describes provider management concepts and earlier architecture patterns. **Source authority warning:** the dated implementation inventories, location shortcuts, pricing/quota examples, and provider capability tables below are historical illustrations, not a current readiness, runtime-registration, or entitlement certification. For current shared-contract coverage, consult the [provider capability matrix](../reference/provider-capability-matrix.md), the [source-owned adapter readiness registry](../source/data/adapter-readiness.yml), and the [generated readiness matrix](../source/generated/adapter-readiness-matrix.md). For actual activation verify [`ProviderCapabilityDescriptorCatalog`](../../src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs), registration/factories, configuration, credentials, and hosted evidence. Distinguish the ProviderSdk compatibility `IDataSource`/`DataSourceRegistry` lane from the shared adapter-contract catalog; neither one implies production acceptance.
 
@@ -759,6 +759,7 @@ UI-side health monitoring service:
 | `/api/provider-routing/connections` | GET | Configured provider-routing connections with safe credential references and production-ready state |
 | `/api/provider-routing/connection-capabilities` | GET | For each owned connection, every capability it offers or is bound to, why it is taken to offer it, and whether configuration would let the router use it. Configuration only; no institution is contacted |
 | `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Configuration only; no institution is contacted |
+| `/api/provider-routing/connection-entitlements` | GET | For each owned connection and capability: what the adapter declares, what configuration would route, and what the institution last reported for the linked accounts (trading and account blocks, with times). Needs credential administration and trade viewing. Retained sync evidence only; it authorizes nothing and order admission does not read it |
 | `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
 | `/api/provider-routing/bindings` | GET | Capability bindings used by the routing engine |
 | `/api/provider-routing/trust-snapshots` | GET | Trust-score snapshots for configured routing connections |
@@ -980,3 +981,16 @@ export TIINGO__TOKEN=your-token
   `PingSender` callback concurrency, and timeout/cancellation handling that observes late faults.
 - Added coordinated synchronous/asynchronous disposal so cooperative probes are drained while
   non-cooperative provider callbacks cannot hold monitor shutdown open indefinitely.
+
+## Migration Notes (v3.8 -> v3.9)
+
+- Account capabilities (order execution, execution history, balances, positions, cash transactions,
+  bank statements, reconciliation feed) are declared by the adapter types in
+  `ProviderAccountCapabilityCatalog`. Brokerage families are read from the gateway and account-sync
+  types the adapter catalog names; Plaid and Interactive Brokers Flex are listed with the client or
+  connector that backs them. A family with a declaration offers exactly what it declares, bounded by
+  the connection's type; a family without one keeps the assumption from its connection type.
+- `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
+  report, the institution view and connection templates agree.
+- `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside
+  what the institution last reported for the linked accounts.
