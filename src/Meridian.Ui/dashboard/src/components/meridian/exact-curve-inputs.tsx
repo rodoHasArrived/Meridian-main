@@ -4,8 +4,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { FormGrid, FormRow } from "@/components/ui/form";
 import { describeApiError } from "@/lib/api-errors";
-import { listSecurityCurves, listSecurityCurveVersions } from "@/lib/api/security-curves.api";
-import type { ExactCurvePin, SecurityCurveDefinition, SecurityCurveVersion } from "@/types/security-curves.types";
+import { listSecurityCurves, listCurveVersionHeaders, type CurveVersionHeader } from "@/lib/api/security-curves.api";
+import type { ExactCurvePin, SecurityCurveDefinition } from "@/types/security-curves.types";
 
 export interface ExactCurveInputsProps {
   pins: ExactCurvePin[];
@@ -35,7 +35,7 @@ function CurvePinRow({ pin, index, roleLabel, onChange, onRemove }: {
 }) {
   const id = useId();
   const [definitions, setDefinitions] = useState<SecurityCurveDefinition[]>([]);
-  const [versions, setVersions] = useState<SecurityCurveVersion[]>([]);
+  const [versions, setVersions] = useState<CurveVersionHeader[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [reload, setReload] = useState(0);
@@ -54,7 +54,7 @@ function CurvePinRow({ pin, index, roleLabel, onChange, onRemove }: {
     if (!pin.curveId) return () => controller.abort();
     setLoading(true);
     setError(null);
-    listSecurityCurveVersions(pin.curveId, { signal: controller.signal }).then((rows) => {
+    listCurveVersionHeaders(pin.curveId, { signal: controller.signal }).then((rows) => {
       if (controller.signal.aborted) return;
       if (rows.some((row) => row.curveId !== pin.curveId)) throw new Error("Curve versions returned a different curve.");
       setVersions(rows);

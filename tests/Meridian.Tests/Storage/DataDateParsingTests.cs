@@ -74,7 +74,7 @@ public sealed class DataDateParsingTests
     [Theory]
     [InlineData("Asia/Tokyo")]
     [InlineData("America/New_York")]
-    public void ParquetTimestampConversion_PreservesDateOnlyAndUnspecifiedDateTimeAsUtc(string timeZone)
+    public void ExportTimestampParsing_PreservesDateOnlyAndUnspecifiedDateTimeAsUtc(string timeZone)
     {
         using var zone = new LocalTimeZoneScope(timeZone);
         var expected = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
@@ -86,14 +86,12 @@ public sealed class DataDateParsingTests
             expected.LocalDateTime,
             "2024-01-15T09:00:00+09:00"
         };
-        var convert = typeof(AnalysisExportService).GetMethod("ConvertToUtcDateTime",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
 
         foreach (var value in values)
         {
-            var timestamp = (DateTime?)convert.Invoke(null, [value]);
-            timestamp.Should().Be(expected.UtcDateTime);
-            timestamp!.Value.Kind.Should().Be(DateTimeKind.Utc);
+            AnalysisExportService.TryParseTimestamp(value, out var timestamp).Should().BeTrue();
+            timestamp.Should().Be(expected);
+            timestamp.Offset.Should().Be(TimeSpan.Zero);
         }
     }
 
