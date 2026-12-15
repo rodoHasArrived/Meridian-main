@@ -296,6 +296,31 @@ public sealed class PostgresSecurityCurveStore : ISecurityCurveStore
             "order by v.as_of desc, v.version desc limit 1").ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<SecurityCurveVersionHeaderDto>> ListVersionHeadersAsync(Guid curveId, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            $"""
+            select v.curve_version_id, v.curve_id, v.version, v.as_of, v.recorded_at, v.content_sha256
+            from {_options.Schema}.security_curve_versions v
+            join {_options.Schema}.security_curves c on c.curve_id = v.curve_id
+            where v.curve_id = @id
+            order by v.version;
+            """;
+        command.Parameters.AddWithValue("id", curveId);
+
+        var headers = new List<SecurityCurveVersionHeaderDto>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            headers.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2),
+                reader.GetFieldValue<DateOnly>(3), reader.GetFieldValue<DateTimeOffset>(4), reader.GetString(5).Trim()));
+        }
+
+        return headers;
+    }
+
     public async Task<IReadOnlyList<SecurityCurveVersionDto>> ListVersionsAsync(Guid curveId, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
