@@ -1,18 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { ServerOrderPreview } from "@/lib/api/execution-workflows.api";
+import { checkedTicket } from "@/test/order-ticket";
 import type { AuthorityDecisionSummary, OrderResult } from "@/types";
 import { formatAuthorityRefusal, manualOrderEntryDisabledReason, orderOriginLabel } from "./trading-screen.order-authority";
 import { buildTradingBlotterViewModel, useOrderTicketViewModel } from "./trading-screen.view-model";
 
 const account = "8c6b0029-9422-4961-ad61-a0ab6cbb242d";
 const liveReason = "Manual live orders are not available: they need a reviewed manual-intent authority contract.";
-
-function preview(): ServerOrderPreview {
-  return { fingerprint: "request-1", evaluatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 30_000).toISOString(),
-    canSubmit: true, requiresApproval: false, estimatedNotional: 100, estimatedFees: null,
-    checks: [{ code: "TEST", status: "passed", message: "Current account evidence checked." }] };
-}
 
 function refusal(overrides: Partial<AuthorityDecisionSummary> = {}): AuthorityDecisionSummary {
   return { origin: "OperatorTicket", isAuthorized: false, reasonCode: "ACCOUNT_GRANT_STALE",
@@ -52,7 +46,7 @@ describe("order authority presentation", () => {
 
 describe("order ticket under order authority", () => {
   it("disables submission with the server's reason on a live routing path", async () => {
-    const services = { submitOrder: vi.fn(), previewOrder: vi.fn().mockResolvedValue(preview()) };
+    const services = { submitOrder: vi.fn(), previewOrder: vi.fn(checkedTicket) };
     const manualOrderEntry = { available: false, reasonCode: "MANUAL_LIVE_INTENT_CONTRACT_NOT_REVIEWED", reason: liveReason };
     const { result } = renderHook(() => useOrderTicketViewModel({ services, fundAccountId: account, manualOrderEntry }));
     act(() => { result.current.openTicket(); result.current.updateField("symbol", "SPY"); result.current.updateField("quantity", "1"); });
@@ -67,7 +61,7 @@ describe("order ticket under order authority", () => {
   it("renders an authority refusal with its checkpoint and code", async () => {
     const refused: OrderResult = { success: false, orderId: "ticket-1", reason: null,
       errorMessage: "The execution account grant is older than the configured maximum age.", authorityDecision: refusal() };
-    const services = { submitOrder: vi.fn().mockResolvedValue(refused), previewOrder: vi.fn().mockResolvedValue(preview()) };
+    const services = { submitOrder: vi.fn().mockResolvedValue(refused), previewOrder: vi.fn(checkedTicket) };
     const { result } = renderHook(() => useOrderTicketViewModel({ services, fundAccountId: account }));
     act(() => { result.current.openTicket(); result.current.updateField("symbol", "SPY"); result.current.updateField("quantity", "1"); });
     await waitFor(() => expect(result.current.serverPreview?.canSubmit).toBe(true));

@@ -14,7 +14,7 @@ describe("OperatingScopeBar", () => {
     render(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("")} onEditOperatingScope={vi.fn()} />);
 
     const bar = screen.getByRole("button", { name: "Operating scope: All authorized scopes" });
-    expect(bar).toHaveTextContent(/^ScopeAll authorized scopes$/);
+    expect(bar).toHaveTextContent(/^Scope All authorized scopes$/);
     expect(within(bar).getByText("All authorized scopes").closest("[title]")).toHaveAttribute(
       "title",
       "Not narrowed: covers everything you are authorized to see, and each screen's default date range"
@@ -37,7 +37,7 @@ describe("OperatingScopeBar", () => {
       name: "Operating scope: Account fund-1, Subject MSFT, Provider Alpaca, Period 2026-05-01 to 2026-05-15"
     });
     // Only the fields that are set are listed.
-    expect(bar).toHaveTextContent(/^ScopeAccountfund-1›SubjectMSFT›ProviderAlpaca›Period2026-05-01 to 2026-05-15$/);
+    expect(bar).toHaveTextContent(/^Scope Account fund-1 › Subject MSFT › Provider Alpaca › Period 2026-05-01 to 2026-05-15$/);
 
     await user.click(bar);
     expect(onEdit).toHaveBeenCalledTimes(1);
@@ -52,7 +52,7 @@ describe("OperatingScopeBar", () => {
       />
     );
 
-    const bar = screen.getByRole("button", { name: /^Operating scope: Account fund-1, Subject MSFT/ });
+    const bar = screen.getByRole("button", { name: "Operating scope: Account fund-1 Retained, Subject MSFT" });
     expect(bar).toHaveAccessibleDescription("Applied on this screen: Subject MSFT. Retained for other screens: Account fund-1.");
     expect(within(bar).getByText("fund-1").closest("[title]")).toHaveAttribute("title", "Account: carried, but not applied on this screen");
     expect(within(bar).getByText("MSFT").closest("[title]")).toHaveAttribute("title", "Subject: applied here");
@@ -68,6 +68,7 @@ describe("OperatingScopeBar", () => {
     const bar = screen.getByRole("group", { name: /^Operating scope:/ });
     expect(within(bar).getAllByText("Retained")).toHaveLength(2);
     expect(within(bar).getByText("Not available")).toBeVisible();
+    expect(bar).toHaveAccessibleName("Operating scope: Account invalid-account Not available, Subject ZZTEST Retained, Period as of 2026-04-28 Retained");
     expect(bar).toHaveAccessibleDescription(/Retained for other screens: Subject ZZTEST, Period as of 2026-04-28. Scope unavailable: Account invalid-account/);
   });
 
@@ -89,7 +90,7 @@ describe("OperatingScopeBar", () => {
     );
 
     const bar = screen.getByRole("button", {
-      name: "Operating scope: Entity Meridian Holdings LP, Fund Growth Fund I, Period 2026-11-01 to 2026-11-14"
+      name: "Operating scope: Entity Meridian Holdings LP, Fund Growth Fund I Retained, Period 2026-11-01 to 2026-11-14"
     });
     expect(within(bar).getByText("Growth Fund I").closest("[title]")).toHaveAttribute("title", "Fund: carried, but not applied on this screen");
     expect(bar).toHaveAccessibleDescription(

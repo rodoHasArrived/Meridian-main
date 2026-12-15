@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import * as workstationApi from "@/lib/api";
+import { buildBackfillSubmissionNotice, validateBackfillSubmission } from "./data-screen.backfill-outcome";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import {
   DATA_BACKFILL_DETAIL_PANEL_ID,
@@ -723,6 +724,7 @@ describe("data-screen view model", () => {
 
     expect(readyWithPreview.canPreview).toBe(true);
     expect(readyWithPreview.canRun).toBe(true);
+    expect(readyWithPreview.dialogState.summaryItems.find(item => item.id === "range")?.value).toBe("2024-01-01 to 2024-01-31");
     expect(readyWithPreview.statusAnnouncement).toBe("Backfill preview ready for AAPL, MSFT.");
 
     const running = buildBackfillTriggerState({
@@ -808,6 +810,104 @@ describe("data-screen view model", () => {
     expect(buildBackfillProviderOptions("alpaca", [])).toEqual([]);
   });
 
+  it("discards old symbols, dates and provider choices when opening a coverage backfill", async () => {
+    const workspace = { metrics: [], providers, backfills: [], exports: [] };
+    const { result } = renderHook(() => useDataViewModel(workspace, "/data"));
+    act(() => {
+      result.current.updateBackfillForm("symbols", "AAPL MSFT");
+      result.current.updateBackfillForm("from", "2024-03-14");
+      result.current.updateBackfillForm("resumeFromCheckpoint", true);
+    });
+    act(() => result.current.openSymbolBackfill("GME", "unknown"));
+    expect(result.current.form).toEqual({ provider: "", symbols: "GME", from: "", to: "" });
+    expect(result.current.canPreview).toBe(false);
+    expect(result.current.canRun).toBe(false);
+    act(() => result.current.updateBackfillForm("provider", "polygon"));
+    expect(result.current.canPreview).toBe(true);
+    expect(result.current.canRun).toBe(false);
+  });
+
+  it.each([
+    { provider: "other" }, { symbols: [] }, { symbols: [preview.symbols[0]] },
+    { from: "2024-01-02" }, { to: "2024-02-01" }
+  ])("refuses a backfill preview with a changed scope %j", async (mismatch) => {
+    const workspace = { metrics: [], providers, backfills: [], exports: [] };
+    const run = vi.fn();
+    const services = { run, preview: async () => ({ ...preview, ...mismatch }), getProgress: async () => ({ isActive: false }) };
+    const { result } = renderHook(() => useDataViewModel(workspace, "/data", services));
+    act(() => {
+      result.current.updateBackfillForm("symbols", "AAPL MSFT");
+      result.current.updateBackfillForm("from", preview.from);
+      result.current.updateBackfillForm("to", preview.to);
+    });
+    await act(async () => result.current.previewBackfill());
+    expect(result.current.preview).toBeNull();
+    expect(result.current.canRun).toBe(false);
+    expect(result.current.error?.summary).toMatch(/preview must confirm/i);
+    await act(async () => result.current.runBackfill());
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, "Backfill permission denied.", "Access revoked."],
+    [409, "Backfill conflict.", "Job already running."]
+  ] as const)("preserves the server reason after a %s backfill rejection", async (status, message, reason) => {
+    const workspace = { metrics: [], providers, backfills: [], exports: [] };
+    const run = vi.fn().mockRejectedValue(createApiErrorFromResponseBody("/run", status, JSON.stringify({ detail: reason })));
+    const services = { run, preview: async () => preview, getProgress: async () => ({ isActive: false }) };
+    const { result } = renderHook(() => useDataViewModel(workspace, "/data", services));
+    act(() => result.current.updateBackfillForm("symbols", "AAPL MSFT"));
+    await act(async () => result.current.previewBackfill());
+    await act(async () => result.current.runBackfill());
+    expect(result.current.result).toBeNull();
+    expect(result.current.dialogState.formStatusLabel).toBe(`${message} ${reason}`);
+    expect(result.current.statusAnnouncement).toContain(`${message} ${reason}`);
+    expect(result.current.requestStatus.phase).toBe("failed");
+  });
+
+  it("does not announce an unknown execution state as accepted", () => {
+    expect(buildBackfillSubmissionNotice("Unexpected")).toEqual({
+      message: "Backfill outcome unknown. Check backfill history before retrying.", tone: "warning"
+    });
+  });
+
+  it("rejects an unsuccessful business result or mismatched receipt from the queue", () => {
+    const id = "00000000-0000-0000-0000-000000000042";
+    expect(() => validateBackfillSubmission(
+      { success: false, error: "Store unavailable.", httpStatus: 200 }, id, "polygon"
+    )).toThrow("Backfill unsuccessful. Store unavailable.");
+    const receipt = {
+      executionId: id.replaceAll("-", ""), status: "Completed", httpStatus: 202,
+      provider: "polygon", scheduledAt: "2024-01-31T10:00:00Z",
+      quota: {
+        expectedRequests: 1, requestsPerWindow: 5, windowSeconds: 60, observedRemainingRequests: 2,
+        observedAt: "2024-01-31T10:00:00Z", resetAt: null, backfillRequestsPerWindow: 4,
+        backfillRemainingRequests: 1, reservedHeadroomPercent: 20, maxConcurrentRequests: 1,
+        estimatedDurationSeconds: 65, exceedsBudget: false, uncertainty: "Pagination may affect usage."
+      }
+    };
+    expect(validateBackfillSubmission(receipt, id, "polygon").status).toBe("Accepted");
+    for (const mismatch of [{ executionId: "other" }, { provider: "stooq" }, { status: "" }]) {
+      expect(() => validateBackfillSubmission({ ...receipt, ...mismatch }, id, "polygon")).toThrow("outcome unknown");
+    }
+  });
+
+  it("treats a direct 202 as pending even if the body contains success and bars", () => {
+    const result = { ...completedBackfill, httpStatus: 202 };
+    const card = buildBackfillResultCardState(result, "result");
+    expect(card.title).toBe("Backfill accepted — polygon");
+    expect(card.statusLabel).toBe("Completion pending");
+    expect(card.tone).toBe("warning");
+    expect(card.rows.map(row => row.id)).toEqual(["provider", "symbols", "range"]);
+    const state = buildBackfillTriggerState({
+      form: { provider: "polygon", symbols: "AAPL MSFT", from: preview.from, to: preview.to },
+      busy: false, phase: "idle", error: null, preview, result, configuredProviders: providers
+    });
+    expect(state.canRun).toBe(false);
+    expect(state.statusAnnouncement).toMatch(/accepted.*pending/i);
+    expect(state.statusAnnouncement).not.toMatch(/completed|written/i);
+  });
+
   it("ignores stale backfill preview responses after a newer preview settles", async () => {
     const previewRequests: Array<{
       request: BackfillTriggerRequest;
@@ -838,7 +938,7 @@ describe("data-screen view model", () => {
     await waitFor(() => expect(result.current.form.provider).toBe("polygon"));
 
     act(() => {
-      result.current.updateBackfillForm("symbols", "AAPL MSFT");
+      result.current.updateBackfillForm("symbols", "MSFT");
     });
 
     let firstPreview!: Promise<void>;
@@ -942,8 +1042,8 @@ describe("data-screen view model", () => {
     const completedCard = buildBackfillResultCardState(completedBackfill, "result");
 
     expect(completedCard.title).toBe("Backfill complete — polygon");
-    expect(completedCard.statusLabel).toBe("Written");
-    expect(completedCard.tone).toBe("success");
+    expect(completedCard.statusLabel).toBe("Verification pending");
+    expect(completedCard.tone).toBe("warning");
   });
 
   it("derives exact provider fallback progress without hiding dropped notifications", () => {
@@ -1180,7 +1280,7 @@ describe("data-screen view model", () => {
 
     await waitFor(() => expect(result.current.form.provider).toBe("polygon"));
     await waitFor(() => expect(executionReads).toHaveBeenCalledTimes(1));
-    act(() => result.current.updateBackfillForm("symbols", "AAPL"));
+    act(() => result.current.updateBackfillForm("symbols", "AAPL MSFT"));
     await act(async () => result.current.previewBackfill());
 
     let runPromise!: Promise<void>;
@@ -1224,7 +1324,7 @@ describe("data-screen view model", () => {
       completedUtc: "not-a-date"
     }, "result");
 
-    expect(failedCard.title).toBe("Backfill failed — polygon");
+    expect(failedCard.title).toBe("Backfill unsuccessful — polygon");
     expect(failedCard.statusLabel).toBe("Failed");
     expect(failedCard.tone).toBe("danger");
     expect(failedCard.errorText).toBe("Provider rejected the requested range.");
@@ -1494,15 +1594,36 @@ describe("data-screen view model", () => {
     }
   });
 
+  it("rejects stale selections, untrusted destinations and unrelated routes", () => {
+    const connections = [{ ...polygonConnection, actionHref: "/settings#alpaca-provider-setup" }];
+    const stale = buildProviderSection(providers, "provider-row-disappeared", { providerConnections: connections });
+    expect(stale.selectedDetail).toBeNull();
+    expect(resolveSelectedProvider(providers, "provider-row-disappeared")).toBeNull();
+    expect(stale.commandActions.find(action => action.id === "settings")).toMatchObject({ disabled: true, href: null });
+    for (const actionHref of ["/settings#alpaca-provider-setup", "https://invalid.invalid/settings#provider-polygon"]) {
+      const section = buildProviderSection(providers, "polygon", {
+        providerConnections: [{ ...polygonConnection, actionHref }],
+        providerRoutingConnections: [{ ...polygonRoutingConnection, providerFamilyId: "polygon-plugin",
+          connectionId: "polygon-live", credentialEnvironment: "live", tenantId: "tenant-1", externalAccountId: "acct-01" }],
+        canManageCredentials: true
+      });
+      expect(section.commandActions.find(action => action.id === "settings")?.href).toBe("/settings/providers/polygon/setup");
+      expect(section.verification).toBeNull();
+    }
+  });
+
   it("surfaces verification command state without mutating provider rows", () => {
     const providerSection = buildProviderSection(
       providers,
       "provider-row-polygon",
-      { providerConnections: [polygonConnection] },
+      {
+        providerConnections: [polygonConnection], canManageCredentials: true,
+        providerRoutingConnections: [{ ...polygonRoutingConnection, externalAccountId: "acct-provider-01", tenantId: "tenant-a", credentialEnvironment: "paper" }]
+      },
       "diagnostics",
       {
-        label: "Run Verification",
-        ariaLabel: "Run provider credential verification for polygon",
+        label: "Verify credentials",
+        ariaLabel: "Verify credentials for polygon",
         busy: false,
         disabled: false,
         disabledReason: null,
@@ -1514,7 +1635,7 @@ describe("data-screen view model", () => {
 
     expect(providerSection.selectedDetail?.activeTab).toBe("diagnostics");
     expect(providerSection.selectedDetail?.verifyAction).toMatchObject({
-      label: "Run Verification",
+      label: "Verify credentials",
       statusLabel: "Verification passed.",
       statusTone: "success"
     });

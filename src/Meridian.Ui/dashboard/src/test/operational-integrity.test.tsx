@@ -14,14 +14,14 @@ import { DataScreen } from "@/screens/data-screen";
 import { useCellActions } from "@/screens/data-screen.cell-actions";
 import { buildBackfillResultCardState, buildBackfillTriggerState, buildProviderSection } from "@/screens/data-screen.view-model";
 import { ReportRunParametersScreen } from "@/screens/report-run-parameters-screen";
-import { pendingRemediation } from "@/test/financial-integrity-fixtures";
+import { buildPortfolioLedgerContinuityStatus } from "@/screens/portfolio-screen.workflow-continuity";
+import { buildPortfolioLinkedContextItem } from "@/screens/portfolio-screen.linked-context";
+import { integrityPortfolio, pendingRemediation } from "@/test/financial-integrity-fixtures";
 import { requirePresent } from "@/test/fixtures";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { installScenario } from "@/test/scenarios";
 import type { DataWorkspaceResponse, ProviderConnectionRow, SystemOverviewResponse } from "@/types";
 
-// Task 0.01 baseline. Keep fixture checks and interactions outside expected failures.
-// Remove .fails from each expectation when its owning task corrects the behavior.
 describe("0.09 · Accounting outage with an unrelated Trading event", () => {
   const overview = requirePresent(resolveDevFixture<SystemOverviewResponse>(WORKSTATION_API_ENDPOINTS.systemStatus), "overview");
   const shell = buildWorkflowContinuityViewModel("/", "", "", workspaceForPath("/"), {
@@ -48,16 +48,16 @@ describe("0.09 · Accounting outage with an unrelated Trading event", () => {
 });
 
 describe.each(["journals", "reconciliation"] as const)("0.14 · Unavailable %s during report setup", (missing) => {
-  let readinessClear: boolean;
+  let readiness: string | null;
   let presetActions: number;
   beforeAll(async () => {
-    const path = WORKSTATION_API_ENDPOINTS.manualJournalEntryWorkbench;
+    const path = `${WORKSTATION_API_ENDPOINTS.manualJournalEntryWorkbench}?fundProfileId=default-fund`;
     const scenario = installScenario({
       id: "integrity.reporting", previewPath: "/reporting/run", waitForTexts: [],
       responses: [{ method: "GET", path, response: missing === "journals"
         ? { status: 503, body: { title: "Journal service unavailable" } }
         : { status: 200, body: {
-            fundProfileId: "synthetic", loadedAtUtc: "2026-11-30T21:00:00Z",
+            fundProfileId: "default-fund", loadedAtUtc: "2026-11-30T21:00:00Z",
             ledgerBooks: [], chartOfAccounts: [], drafts: [], auditTrail: []
           } }
       }]
@@ -68,7 +68,9 @@ describe.each(["journals", "reconciliation"] as const)("0.14 · Unavailable %s d
     try {
       await waitForAsyncEffects();
       expect(screen.getByRole("combobox", { name: "Choose a report template to run" })).toBeInTheDocument();
-      readinessClear = Boolean(screen.queryByText("Readiness clear"));
+      expect(screen.getByText("Run not evaluated")).toBeInTheDocument();
+      const scan = screen.getByRole("region", { name: "Report run setup scan band" });
+      readiness = within(scan).getByRole("status").textContent;
       const presets = screen.queryByRole("region", { name: "Saved report run views" });
       presetActions = presets ? within(presets).queryAllByRole("button", { name: "Open" }).length : 0;
     } finally {
@@ -77,11 +79,11 @@ describe.each(["journals", "reconciliation"] as const)("0.14 · Unavailable %s d
     }
   });
 
-  it.fails("withholds all-clear advice when one source is missing", () => {
-    expect(readinessClear).toBe(false);
+  it("withholds all-clear advice when one source is missing", () => {
+    expect(readiness).toBe("Readiness information incomplete");
   });
 
-  it.fails("offers no Open actions without persisted configurations", () => {
+  it("offers no Open actions without persisted configurations", () => {
     expect(presetActions).toBe(0);
   });
 });
@@ -98,7 +100,7 @@ describe.each(["polygon", "databento"])("0.15 · Selected provider %s", (provide
     expect(section.selectedDetail?.providerId).toBe(providerId);
   });
 
-  it.fails("routes Settings to the selected connection", () => {
+  it("routes Settings to the selected connection", () => {
     expect(settings.href).toBe(connection.actionHref);
   });
 });
@@ -122,8 +124,9 @@ describe("0.15 · Inspecting provider diagnostics", () => {
     const view = renderWithRouter(<DataScreen data={data} providerConnections={connections} />,
       { initialEntries: ["/data/providers"] });
     try {
-      fireEvent.click(screen.getByRole("button", { name: /diagnostics for/i }));
+      fireEvent.click(screen.getByRole("button", { name: /View diagnostics for/i }));
       await waitForAsyncEffects();
+      expect(screen.getByRole("tab", { name: "Diagnostics" })).toHaveAttribute("aria-selected", "true");
       verificationCalls = verify.mock.calls.length;
     } finally {
       verify.mockRestore();
@@ -132,7 +135,7 @@ describe("0.15 · Inspecting provider diagnostics", () => {
     }
   });
 
-  it.fails("does not submit a credential verification", () => {
+  it("does not submit a credential verification", () => {
     expect(verificationCalls).toBe(0);
   });
 });
@@ -145,7 +148,7 @@ describe("0.15 · Accepted gap repair", () => {
       return "toast-id";
     };
     const toast = { success: notify, show: vi.fn(), dismiss: vi.fn(), warning: notify, info: notify, danger: notify };
-    const remediateQualityGap = vi.fn().mockResolvedValue(pendingRemediation);
+    const remediateQualityGap = vi.fn().mockResolvedValue({ ...pendingRemediation, httpStatus: 202 });
     const hook = renderHook(() => useCellActions({ toast, api: { remediateQualityGap } }));
     await act(async () => hook.result.current.run({
       ...pendingRemediation, kind: "quality-gap", eventType: "Trade", dashboardVersion: "rev-1",
@@ -156,8 +159,9 @@ describe("0.15 · Accepted gap repair", () => {
     expect(notices).toHaveLength(1);
   });
 
-  it.fails("does not announce a completed backfill on acceptance", () => {
-    expect(notices[0]).toMatch(/accepted|pending/i);
+  it("does not announce a completed backfill on acceptance", () => {
+    expect(notices[0]).toMatch(/accepted.*pending/i);
+    expect(notices[0]).not.toMatch(/completed|resolved/i);
   });
 });
 
@@ -175,7 +179,16 @@ describe("0.15 · Failed backfill in a successful HTTP response", () => {
     expect(buildBackfillResultCardState(result, "result").statusLabel).toBe("Failed");
   });
 
-  it.fails("announces the same business failure to screen readers", () => {
+  it("announces the same business failure to screen readers", () => {
     expect(state.statusAnnouncement).toMatch(/failed|unsuccessful/i);
+  });
+});
+
+it("withholds the ready state across linked workspaces when risk cannot be evaluated", () => {
+  const portfolio = integrityPortfolio();
+  portfolio.risk = { ...portfolio.risk, state: "Unavailable", summary: "Account risk cannot be evaluated." };
+  expect(buildPortfolioLedgerContinuityStatus(portfolio)).toEqual({ label: "Unavailable", tone: "review" });
+  expect(buildPortfolioLinkedContextItem(portfolio, "AAPL")).toMatchObject({
+    statusLabel: "Risk unavailable", detail: portfolio.risk.summary, tone: "review"
   });
 });

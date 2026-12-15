@@ -55,15 +55,34 @@ const reconciliationQueue: AccountingWorkspaceResponse["reconciliationQueue"] = 
 ];
 
 describe("buildReportRunReadinessGateViewState", () => {
-  it("is clear to run when there are no open breaks or unposted journals", () => {
+  it("reports no issues only in loaded evidence when all counts are zero", () => {
     const view = buildReportRunReadinessGateViewState({
       reconciliationQueue: [{ ...reconciliationQueue[0], openBreakCount: 0 }],
       manualDrafts: [buildDraft({ status: "Posted" })]
     });
 
     expect(view.isClear).toBe(true);
+    expect(view.statusLabel).toBe("No issues found in loaded evidence");
     expect(view.items.every((item) => item.tone === "success")).toBe(true);
     expect(view.items.every((item) => item.href === null)).toBe(true);
+  });
+
+  it("uses the server count when recent-run records are withheld", () => {
+    const view = buildReportRunReadinessGateViewState({ reconciliationQueue: [], workspaceOpenBreaks: 9, manualDrafts: [] });
+    expect(view.items[0].count).toBe(9);
+    expect(view.isClear).toBe(false);
+    expect(view.statusLabel).toBe("Review required");
+  });
+
+  it.each([
+    { reconciliationQueue: null, manualDrafts: [] },
+    { reconciliationQueue: [], manualDrafts: null },
+    { reconciliationQueue: null, manualDrafts: null }
+  ])("keeps missing sources distinct from empty sources", (inputs) => {
+    const view = buildReportRunReadinessGateViewState(inputs);
+    expect(view.statusLabel).toBe("Readiness information incomplete");
+    expect(view.isClear).toBe(false);
+    expect(view.items.map((item) => item.count)).toEqual([inputs.reconciliationQueue ? 0 : null, inputs.manualDrafts ? 0 : null]);
   });
 
   it("sums open breaks across the reconciliation queue and links to the reconciliation screen", () => {
@@ -286,7 +305,7 @@ describe("reporting P0 parameter and readiness view models", () => {
       evaluatedAtUtc: "2026-06-30T20:00:00Z",
       resolvedTemplate: { name: "trial-balance-pack", version: 1 },
       resolvedParameters: validateAndBuildReportingRunParameters(
-        buildDefaultReportRunParameterDraft({ fundProfileId: "fund-alpha", asOfDate: "2026-06-30" }),
+        { ...buildDefaultReportRunParameterDraft({ fundProfileId: "fund-alpha", asOfDate: "2026-06-30" }), presentationCurrency: "USD" },
         "2026-06-30"
       ).parameters!,
       status: "Blocked" as const,
@@ -307,7 +326,8 @@ describe("reporting P0 parameter and readiness view models", () => {
       evidenceHash: "a".repeat(64)
     };
 
-    expect(buildAuthoritativeReadinessGateViewState(readiness, "Draft").canRun).toBe(true);
+    expect(buildAuthoritativeReadinessGateViewState({ ...readiness, status: "Ready" }, "Draft").canRun).toBe(true);
+    expect(buildAuthoritativeReadinessGateViewState(readiness, "Draft").canRun).toBe(false);
     expect(buildAuthoritativeReadinessGateViewState(readiness, "Final")).toEqual(expect.objectContaining({
       canRun: false,
       statusLabel: "Final blocked",

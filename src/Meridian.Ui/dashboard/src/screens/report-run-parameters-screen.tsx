@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import type { WorkspaceReadStatus } from "@/hooks/use-workstation-data";
 import { describeApiError } from "@/lib/api-errors";
 import { assessReportingRunReadiness, getManualJournalEntryWorkbench, runReportingNow } from "@/lib/api";
 import { ACTIVATION_OUTCOME_KEYS, recordActivationOutcome } from "@/lib/first-run/activation";
@@ -38,47 +39,27 @@ import {
   buildAuthoritativeReadinessGateViewState,
   buildDefaultReportRunParameterDraft,
   buildReportRunReadinessGateViewState,
+  matchesReportingPreflight,
   validateAndBuildReportingRunParameters,
   type ReportRunParameterDraftField,
   type ReportRunParameterDraftState
 } from "@/screens/report-run-parameters-screen.view-model";
 import type {
+  AccountingReportingSummary,
   AccountingWorkspaceResponse,
   ManualJournalEntryDraft,
   ReportingRunReadiness,
-  ReportingRunRequest
+  ReportingRunRequest,
+  ReportingRunStatusProjection
 } from "@/types";
 import { TextArea } from "@/components/ui/text-area";
 
-import { VALUE_STATE_LABELS } from "@/lib/format";
 interface ReportRunParametersScreenProps {
   data: ReportingWorkspacePayload | null;
   accounting: AccountingWorkspaceResponse | null;
+  accountingReadStatus?: WorkspaceReadStatus;
+  reportingReadStatus?: WorkspaceReadStatus;
 }
-
-const reportRunSavedViews = [
-  {
-    id: "close-pack",
-    label: "Close pack",
-    title: "Monthly close package",
-    detail: "Investor statement, trial balance, evidence appendix",
-    cadence: "Month end"
-  },
-  {
-    id: "board-pack",
-    label: "Board",
-    title: "Board finance packet",
-    detail: "NAV bridge, exposure, exceptions, report-pack status",
-    cadence: "Weekly"
-  },
-  {
-    id: "operations",
-    label: "Ops",
-    title: "Operations evidence packet",
-    detail: "Break queue, provider health, retained support files",
-    cadence: "Daily"
-  }
-];
 
 type ReportingReadinessPreflightState =
   | { phase: "idle"; requestKey: null; readiness: null; error: null }
@@ -93,29 +74,75 @@ const idleReadinessPreflight: ReportingReadinessPreflightState = {
   error: null
 };
 
-export function ReportRunParametersScreen({ data, accounting }: ReportRunParametersScreenProps) {
+export function ReportRunParametersScreen(props: ReportRunParametersScreenProps) {
+  const [searchParams] = useSearchParams();
+  const reporting = normalizeReportingWorkspace(props.data);
+  const unavailable = props.reportingReadStatus && !["available", "loading"].includes(props.reportingReadStatus);
+  if (unavailable || !reporting) {
+    return (
+      <Card className="panel-surface" role="status" aria-busy={!unavailable} aria-labelledby="report-run-loading-title">
+        <CardHeader>
+          <CardTitle id="report-run-loading-title">{unavailable ? "Reporting unavailable" : "Loading report parameters"}</CardTitle>
+          <CardDescription>
+            {unavailable ? "Refresh the reporting workspace to verify template access." : "Waiting for reporting workspace data."}
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    );
+  }
+
+  const fundProfileId = reporting.selectedFundProfileId?.trim() || reporting.fundProfileId?.trim();
+  const cloneRunId = searchParams.get("cloneRunId") ?? "";
+  const clonedRun = cloneRunId ? reporting.recentRuns?.find((run) => run.runId === cloneRunId) : undefined;
+  // Hydrate a clone only after its retained data has loaded. Switching funds or clone targets
+  // discards the previous draft, journal evidence and preflight together.
+  return (
+    <ReportRunSetup
+      key={JSON.stringify([fundProfileId, cloneRunId, clonedRun?.runId])}
+      reporting={reporting}
+      fundProfileId={fundProfileId}
+      clonedRun={clonedRun}
+      accounting={props.accounting}
+      accountingReadStatus={props.accountingReadStatus}
+    />
+  );
+}
+
+function ReportRunSetup({
+  reporting, fundProfileId, clonedRun, accounting, accountingReadStatus
+}: Pick<ReportRunParametersScreenProps, "accounting" | "accountingReadStatus"> & {
+  reporting: AccountingReportingSummary;
+  fundProfileId?: string;
+  clonedRun?: ReportingRunStatusProjection;
+}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const reporting = normalizeReportingWorkspace(data);
-
-  const templates = useMemo(() => buildTemplateRows(reporting?.templates ?? []), [reporting?.templates]);
+  const templates = useMemo(() => buildTemplateRows(reporting.templates ?? []), [reporting.templates]);
   const runStatusRows = useMemo(
-    () => buildRunStatusRows(reporting?.recentRuns ?? [], reporting?.templates ?? []),
-    [reporting?.recentRuns, reporting?.templates]
+    () => buildRunStatusRows(reporting.recentRuns ?? [], reporting.templates ?? []),
+    [reporting.recentRuns, reporting.templates]
   );
-  const cloneRunId = searchParams.get("cloneRunId") ?? "";
-  const clonedRun = cloneRunId ? runStatusRows.find((run) => run.id === cloneRunId) ?? null : null;
-  const clonedTemplate = clonedRun
-    ? templates.find((template) => template.templateName === clonedRun.templateId || template.id === clonedRun.templateId) ?? null
-    : null;
-  const requestedTemplateId = searchParams.get("templateId") ?? clonedTemplate?.id ?? "";
+  const cloneRunId = searchParams.get("cloneRunId");
+  const retainedTemplate = clonedRun?.resolvedTemplate;
+  const cloneMatches = clonedRun ? templates.filter((template) => retainedTemplate
+    ? template.templateName === retainedTemplate.name && template.versionNumber === retainedTemplate.version
+    : template.templateName === clonedRun.templateId || template.id === clonedRun.templateId) : [];
+  const explicitTemplateId = searchParams.get("templateId");
+  // Never pick a version based on the order in which the catalogue arrived.
+  const requestedTemplateId = cloneRunId
+    ? cloneMatches.length === 1 ? cloneMatches[0].id : ""
+    : explicitTemplateId ?? "";
+  const selectedTemplate = cloneRunId && explicitTemplateId && explicitTemplateId !== requestedTemplateId
+    ? null
+    : templates.find((template) => template.id === requestedTemplateId) ?? null;
+  const asOfDate = clonedRun?.resolvedParameters?.asOfDate || clonedRun?.asOfDate || todayIsoDate();
 
   const [draft, setDraft] = useState<ExportsReportRunDraftState>(() => ({
     templateRowId: requestedTemplateId,
-    asOfDate: clonedRun?.restatementAsOfDate || todayIsoDate(),
+    asOfDate,
     maxRetries: "0",
     requestedBy: "browser-user",
-    datasetSourceId: clonedRun?.restatementDatasetSourceId ?? "",
+    datasetSourceId: clonedRun?.reportWriterDatasetSourceId ?? "",
     retryReason: "",
     restatementTargetRunId: "",
     restatementTemplateId: "",
@@ -123,89 +150,36 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
     restatementAsOfDate: "",
     restatementDatasetSourceId: ""
   }));
-  const hydratedRouteContextRef = useRef<string | null>(null);
-  const selectedTemplate = templates.find((template) => template.id === draft.templateRowId)
-    ?? templates.find((template) => template.id === requestedTemplateId)
-    ?? null;
   const [status, setStatus] = useState<ReportingCommandStatus | null>(null);
-  const [manualDrafts, setManualDrafts] = useState<ManualJournalEntryDraft[]>([]);
+  const [manualDrafts, setManualDrafts] = useState<ManualJournalEntryDraft[] | "loading" | null>("loading");
   const [standardDraft, setStandardDraft] = useState(() => buildDefaultReportRunParameterDraft({
-    fundProfileId: reporting?.selectedFundProfileId ?? reporting?.fundProfileId,
-    asOfDate: clonedRun?.restatementAsOfDate || todayIsoDate(),
-    parameters: reporting?.recentRuns?.find((run) => run.runId === cloneRunId)?.resolvedParameters
+    fundProfileId,
+    asOfDate,
+    parameters: clonedRun?.resolvedParameters
   }));
-  const [readinessPreflight, setReadinessPreflight] = useState<ReportingReadinessPreflightState>(idleReadinessPreflight);
+  const [preflight, setReadinessPreflight] = useState<ReportingReadinessPreflightState>(idleReadinessPreflight);
 
+  const showSetup = !requestedTemplateId && !cloneRunId;
   useEffect(() => {
-    const routeContextKey = cloneRunId
-      ? `clone:${cloneRunId}`
-      : requestedTemplateId
-        ? `template:${requestedTemplateId}`
-        : null;
-    if (!routeContextKey || hydratedRouteContextRef.current === routeContextKey) {
+    if (!showSetup) {
+      setManualDrafts("loading");
       return;
     }
 
-    if (cloneRunId) {
-      if (!clonedRun || !clonedTemplate) {
-        return;
-      }
-
-      setDraft((current) => ({
-        ...current,
-        templateRowId: clonedTemplate.id,
-        asOfDate: clonedRun.restatementAsOfDate || todayIsoDate(),
-        datasetSourceId: clonedRun.restatementDatasetSourceId ?? ""
-      }));
-    } else {
-      if (!templates.some((template) => template.id === requestedTemplateId)) {
-        return;
-      }
-
-      setDraft((current) => ({ ...current, templateRowId: requestedTemplateId }));
-    }
-
-    hydratedRouteContextRef.current = routeContextKey;
-  }, [cloneRunId, clonedRun, clonedTemplate, requestedTemplateId, templates]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    getManualJournalEntryWorkbench({})
+    const controller = new AbortController();
+    getManualJournalEntryWorkbench({ fundProfileId }, { signal: controller.signal, allowDevelopmentFallback: false })
       .then((workbench) => {
-        if (!cancelled) {
-          setManualDrafts(workbench.drafts);
+        if (!controller.signal.aborted) {
+          setManualDrafts((!fundProfileId || workbench.fundProfileId === fundProfileId)
+            && Array.isArray(workbench.drafts) ? workbench.drafts : null);
         }
       })
       .catch(() => {
-        if (!cancelled) {
-          setManualDrafts([]);
-        }
+        if (!controller.signal.aborted) setManualDrafts(null);
       });
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    const fundProfileId = reporting?.selectedFundProfileId?.trim() || reporting?.fundProfileId?.trim();
-    if (!fundProfileId) {
-      return;
-    }
-
-    setStandardDraft((current) => current.fundProfileId
-      ? current
-      : { ...current, fundProfileId });
-  }, [reporting?.fundProfileId, reporting?.selectedFundProfileId]);
-
-  const advisoryReadinessGate = useMemo(
-    () => buildReportRunReadinessGateViewState({
-      reconciliationQueue: accounting?.reconciliationQueue ?? [],
-      manualDrafts
-    }),
-    [accounting?.reconciliationQueue, manualDrafts]
-  );
+    return () => controller.abort();
+  }, [fundProfileId, showSetup]);
 
   const parameterValidation = useMemo(
     () => validateAndBuildReportingRunParameters(standardDraft, draft.asOfDate),
@@ -242,9 +216,19 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
       error: null
     });
 
-    assessReportingRunReadiness(JSON.parse(readinessRequestJson) as ReportingRunRequest, { signal: controller.signal })
+    const request = JSON.parse(readinessRequestJson) as ReportingRunRequest;
+    assessReportingRunReadiness(request, { signal: controller.signal, allowDevelopmentFallback: false })
       .then((readiness) => {
         if (!controller.signal.aborted) {
+          if (!matchesReportingPreflight(request, readiness)) {
+            setReadinessPreflight({
+              phase: "error",
+              requestKey: readinessRequestJson,
+              readiness: null,
+              error: "Server readiness did not match the requested template and parameters."
+            });
+            return;
+          }
           setReadinessPreflight({
             phase: "complete",
             requestKey: readinessRequestJson,
@@ -270,15 +254,17 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
     return () => controller.abort();
   }, [readinessRequestJson]);
 
+  // A render with new inputs precedes effect cleanup. Hide old checks and disable the command
+  // in that same render, even if the previous decision was a successful one.
+  const readinessPreflight = preflight.requestKey === readinessRequestJson ? preflight : idleReadinessPreflight;
   const authoritativeReadinessGate = readinessPreflight.phase === "complete"
     ? buildAuthoritativeReadinessGateViewState(readinessPreflight.readiness, standardDraft.finality)
     : null;
   const normalizedRunRequest = useMemo<ReportingRunRequest | null>(() => {
     if (
       !readinessRequest
-      || !readinessRequestJson
       || readinessPreflight.phase !== "complete"
-      || readinessPreflight.requestKey !== readinessRequestJson
+      || !authoritativeReadinessGate?.canRun
     ) {
       return null;
     }
@@ -289,7 +275,7 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
       template: readinessPreflight.readiness.resolvedTemplate,
       parameters: readinessPreflight.readiness.resolvedParameters
     };
-  }, [readinessPreflight, readinessRequest, readinessRequestJson]);
+  }, [authoritativeReadinessGate?.canRun, readinessPreflight, readinessRequest]);
   const runBlockedReason = draft.restatementTargetRunId
     ? "Restatements must use the restatement-request workflow."
     : parameterValidation.issues[0]
@@ -338,37 +324,25 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
   };
 
   const onRun = async () => {
-    if (runningTemplateRunId || runBlockedReason || !normalizedRunRequest) {
-      return;
-    }
-
-    // Restatement runs from the selected released run's identity, independent of the current
-    // template selection; an ordinary run still needs a runnable template.
-    const isRestating = draft.restatementTargetRunId.trim().length > 0;
-    const identity = isRestating
-      ? { id: draft.restatementTargetRunId, name: `Restatement of ${draft.restatementTargetRunId}` }
-      : selectedTemplate && selectedTemplate.canRunOnDemand
-        ? { id: selectedTemplate.id, name: selectedTemplate.name }
-        : null;
-    if (!identity) {
+    if (runningTemplateRunId || runBlockedReason || !normalizedRunRequest || !selectedTemplate?.canRunOnDemand) {
       return;
     }
 
     setStatus({
-      id: identity.id,
+      id: selectedTemplate.id,
       label: "Report run",
       state: "running",
-      message: `${identity.name} is running.`,
+      message: `${selectedTemplate.name} is running.`,
       details: []
     });
 
     try {
       const result = await runReportingNow(normalizedRunRequest);
       setStatus({
-        id: identity.id,
+        id: selectedTemplate.id,
         label: "Report run",
         state: "success",
-        message: `${identity.name} run created.`,
+        message: `${selectedTemplate.name} run created.`,
         details: buildReportRunResultDetails(result.run),
         technicalDetails: {
           label: "Run reference",
@@ -379,9 +353,9 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
       void recordActivationOutcome(ACTIVATION_OUTCOME_KEYS.reportRun);
       navigate(workstationRouteWithQuery("reportingRunDetail", { runId: result.run.runId }));
     } catch (error) {
-      const description = describeApiError(error, `${identity.name} run failed.`);
+      const description = describeApiError(error, `${selectedTemplate.name} run failed.`);
       setStatus({
-        id: identity.id,
+        id: selectedTemplate.id,
         label: "Report run",
         state: "error",
         message: description.summary,
@@ -390,34 +364,24 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
     }
   };
 
-  if (!data) {
-    return (
-      <Card
-        className="panel-surface"
-        role="status"
-        aria-busy="true"
-        aria-live="polite"
-        aria-labelledby="report-run-loading-title"
-      >
-        <CardHeader>
-          <CardTitle id="report-run-loading-title">Loading report parameters</CardTitle>
-          <CardDescription>Waiting for reporting workspace data.</CardDescription>
-        </CardHeader>
-      </Card>
-    );
-  }
-
-  if (!requestedTemplateId) {
+  if (showSetup) {
+    const advisoryReadinessGate = buildReportRunReadinessGateViewState({
+      reconciliationQueue: accountingReadStatus === "loading"
+        ? "loading"
+        : accountingReadStatus && accountingReadStatus !== "available" ? null : accounting?.reconciliationQueue ?? null,
+      workspaceOpenBreaks: accounting?.workspace?.openBreaks,
+      manualDrafts
+    });
+    const [breaks] = advisoryReadinessGate.items;
     const runnableTemplates = templates.filter((template) => template.canRunOnDemand);
     const recentRuns = runStatusRows.slice(0, 3);
-    const primaryTemplate = runnableTemplates[0] ?? templates[0] ?? null;
     const runSetupActions = [
       {
         id: "breaks",
         label: "Review breaks",
-        detail: `${advisoryReadinessGate.items.find((item) => item.id === "open-breaks")?.count ?? 0} open reconciliation break(s)`,
+        detail: breaks.count === null ? `Open reconciliation breaks · ${breaks.displayCount}` : `${breaks.count} open reconciliation break(s)`,
         href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
-        tone: advisoryReadinessGate.isClear ? ("success" as const) : ("warning" as const)
+        tone: breaks.tone
       },
       {
         id: "library",
@@ -442,9 +406,7 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
             <CardTitle>Report Parameters</CardTitle>
             <CardDescription>Choose a template, review readiness, then run or open one from the Report Library.</CardDescription>
           </div>
-          <Badge variant={advisoryReadinessGate.isClear ? "success" : "warning"}>
-            {advisoryReadinessGate.isClear ? "Readiness clear" : "Review readiness"}
-          </Badge>
+          <Badge variant="outline">Run not evaluated</Badge>
         </CardHeader>
         <CardContent className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
@@ -452,11 +414,11 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
               <div className="border border-border bg-secondary/20 px-3 py-2">
                 <div className="font-mono text-xs font-semibold text-muted-foreground">Templates</div>
                 <div className="mt-1 text-lg font-semibold text-foreground">{templates.length}</div>
-                <p className="text-xs text-muted-foreground">{runnableTemplates.length} ready for on-demand runs</p>
+                <p className="text-xs text-muted-foreground">{runnableTemplates.length} available for on-demand runs</p>
               </div>
               <div className="border border-border bg-secondary/20 px-3 py-2">
-                <div className="font-mono text-xs font-semibold text-muted-foreground">Readiness</div>
-                <div className="mt-1 text-lg font-semibold text-foreground">{advisoryReadinessGate.isClear ? "Clear" : "Review"}</div>
+                <div className="font-mono text-xs font-semibold text-muted-foreground">Advisory checks</div>
+                <div role="status" className="mt-1 text-lg font-semibold text-foreground">{advisoryReadinessGate.statusLabel}</div>
                 <p className="text-xs text-muted-foreground">{advisoryReadinessGate.disclaimer}</p>
               </div>
               <div className="border border-border bg-secondary/20 px-3 py-2">
@@ -474,7 +436,7 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
                   onChange={(event) => {
                     const nextTemplateId = event.target.value;
                     if (nextTemplateId) {
-                      setSearchParams({ templateId: nextTemplateId });
+                      onDraftChange("templateRowId", nextTemplateId);
                     }
                   }}
                   aria-label="Choose a report template to run"
@@ -510,7 +472,7 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={() => setSearchParams({ templateId: template.id })}
+                        onClick={() => onDraftChange("templateRowId", template.id)}
                       >
                         Configure
                       </Button>
@@ -522,38 +484,6 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
                   No runnable templates are available. Open the library to review approval status.
                 </p>
               )}
-            </section>
-
-            <section aria-label="Saved report run views" className="space-y-2">
-              <h3 className="text-sm font-semibold text-foreground">Saved run views</h3>
-              <div className="grid gap-2 lg:grid-cols-3">
-                {reportRunSavedViews.map((view) => (
-                  <div key={view.id} className="border border-border bg-background/50 px-3 py-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-semibold text-foreground">{view.title}</div>
-                      <Badge variant="outline">{view.label}</Badge>
-                    </div>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{view.detail}</p>
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs text-muted-foreground">{view.cadence}</span>
-                      {primaryTemplate ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setSearchParams({ templateId: primaryTemplate.id })}
-                        >
-                          Open
-                        </Button>
-                      ) : (
-                        <Button asChild variant="ghost" size="sm">
-                          <Link to={WORKSTATION_ROUTE_CATALOG.reportingLibrary}>Open</Link>
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
             </section>
           </div>
 
@@ -580,7 +510,7 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
                 {advisoryReadinessGate.items.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-3 border border-border bg-background/50 px-3 py-2">
                     <span className="text-xs text-muted-foreground">{item.label}</span>
-                    <Badge variant={item.tone === "success" ? "success" : "warning"}>{item.count}</Badge>
+                    <Badge variant={item.tone === "success" ? "success" : "warning"}>{item.displayCount}</Badge>
                   </li>
                 ))}
               </ul>
@@ -610,14 +540,19 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
     );
   }
 
-  if (!selectedTemplate) {
+  if (!selectedTemplate || !selectedTemplate.canRunOnDemand) {
     return (
       <Card className="panel-surface">
         <CardHeader>
-          <CardTitle>Template not found</CardTitle>
+          <CardTitle>{selectedTemplate ? "Template unavailable" : "Template not found"}</CardTitle>
           <CardDescription>
-            No report template matching "{presentReportingIdentifier(requestedTemplateId.split(":", 1)[0], "Requested report")}" was found.
+            {selectedTemplate
+              ? selectedTemplate.runDisabledReason ?? "This template is unavailable for on-demand runs."
+              : cloneRunId
+                ? "The retained run or its exact template version could not be identified."
+                : `No report template matching "${presentReportingIdentifier(requestedTemplateId.split(":", 1)[0], "Requested report")}" was found.`}
           </CardDescription>
+          <Link to={WORKSTATION_ROUTE_CATALOG.reportingLibrary}>Back to Report Library</Link>
         </CardHeader>
       </Card>
     );
@@ -808,7 +743,7 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
                 : readinessPreflight.phase === "complete"
                   ? authoritativeReadinessGate?.statusLabel
                   : readinessPreflight.phase === "error"
-                    ? VALUE_STATE_LABELS.unavailable
+                    ? "Readiness unavailable"
                     : "Parameters required"}
             </Badge>
           </CardHeader>
@@ -862,7 +797,7 @@ export function ReportRunParametersScreen({ data, accounting }: ReportRunParamet
         draft={draft}
         templates={templates}
         selectedTemplate={selectedTemplate}
-        datasetSources={reporting?.reportWriterDatasetSources ?? []}
+        datasetSources={reporting.reportWriterDatasetSources ?? []}
         recentRuns={runStatusRows}
         status={status}
         runningTemplateRunId={runningTemplateRunId}

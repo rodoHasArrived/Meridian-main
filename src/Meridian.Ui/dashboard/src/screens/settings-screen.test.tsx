@@ -635,6 +635,22 @@ describe("SettingsScreen", () => {
     expect(focusedGroup.parentElement).not.toHaveClass("xl:grid-cols-2");
   });
 
+  it("loads the named setup connection instead of the first provider-wide route", async () => {
+    const routes = ["Desk-A", "Desk B+2"].map(connectionId => ({
+      ...providerRoutingConnections[0], connectionId, tenantId: "tenant", externalAccountId: connectionId, credentialEnvironment: "paper"
+    }));
+    apiMocks.getProviderRoutingConnections.mockResolvedValue(routes);
+    apiMocks.getProviderConnections.mockResolvedValue([{ ...providerConnections[1], externalAccountId: "Desk B+2", environment: "paper" }]);
+    renderWithRouter(
+      <SettingsScreen session={session} overview={overview} providerConnections={providerConnections} providerRoutingConnections={routes} />,
+      { initialEntries: ["/settings/providers/polygon/setup?connectionId=Desk%20B%2B2"] }
+    );
+    await screen.findByText("Selected connection status loaded.");
+    expect(screen.getByLabelText("Polygon.io owned connection")).toHaveValue("Desk B+2");
+    expect(screen.queryByRole("link", { name: "Open advanced controls for Polygon.io" })).not.toBeInTheDocument();
+    expect(apiMocks.verifyProviderConnection).not.toHaveBeenCalled();
+  });
+
   it("shows the provider display name in focused provider routes", () => {
     renderWithRouter(
       <SettingsScreen

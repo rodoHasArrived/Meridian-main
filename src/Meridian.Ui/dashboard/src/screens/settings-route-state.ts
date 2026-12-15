@@ -19,6 +19,7 @@ export type SettingsRouteViewId =
 export interface SettingsRouteState {
   view: SettingsRouteViewId;
   providerId: string | null;
+  connectionId?: string;
   legacyAlias: boolean;
 }
 
@@ -92,10 +93,15 @@ export const SETTINGS_ROUTE_VIEW_COPY: Readonly<Record<SettingsRouteViewId, { ti
   }
 };
 
-export function resolveSettingsRouteState(pathname: string, hash = ""): SettingsRouteState | null {
+export function resolveSettingsRouteState(pathname: string, hash = "", search = pathname.split("?")[1] ?? ""): SettingsRouteState | null {
   const normalizedPath = normalizeSettingsPath(pathname);
   const providerRoute = matchProviderRoute(normalizedPath);
   if (providerRoute) {
+    const ids = new URLSearchParams(search).getAll("connectionId");
+    // Preserve malformed or duplicate targets as invalid. Never fall back to an unscoped editor.
+    if (providerRoute.view === "provider-setup" && ids.length) {
+      return { ...providerRoute, connectionId: ids.length === 1 ? ids[0] : "" };
+    }
     return providerRoute;
   }
 
@@ -149,7 +155,10 @@ export function resolveLegacySettingsHash(hash: string): SettingsRouteState | nu
     return routeState("provider-setup", "data", true);
   }
 
-  const providerConnectionMatch = normalizedHash.match(/^provider-(.+)-connection$/);
+  if (normalizedHash === "provider-connection-center") {
+    return routeState("providers", null, true);
+  }
+  const providerConnectionMatch = normalizedHash.match(/^provider-([a-z0-9._%-]+?)(?:-connection)?$/);
   if (providerConnectionMatch?.[1]) {
     return routeState("provider-setup", safeDecodeProviderId(providerConnectionMatch[1]), true);
   }
@@ -172,14 +181,10 @@ export function resolveLegacySettingsHash(hash: string): SettingsRouteState | nu
   if (normalizedHash === "fund-operations-control-center" || normalizedHash === "asset-profile-accounting") {
     return routeState("operations", null, true);
   }
-  if (normalizedHash === "provider-connection-center") {
-    return routeState("providers", null, true);
-  }
-
   return null;
 }
 
-export function canonicalSettingsRouteForState(state: Pick<SettingsRouteState, "view" | "providerId">): string {
+export function canonicalSettingsRouteForState(state: Pick<SettingsRouteState, "view" | "providerId" | "connectionId">): string {
   switch (state.view) {
     case "chooser":
       return WORKSTATION_ROUTE_CATALOG.settings;
@@ -194,7 +199,8 @@ export function canonicalSettingsRouteForState(state: Pick<SettingsRouteState, "
     case "providers":
       return WORKSTATION_ROUTE_CATALOG.settingsProviders;
     case "provider-setup":
-      return settingsProviderSetupRoute(state.providerId ?? "provider");
+      return settingsProviderSetupRoute(state.providerId ?? "provider") +
+        (state.connectionId === undefined ? "" : `?connectionId=${encodeURIComponent(state.connectionId)}`);
     case "provider-advanced":
       return settingsProviderAdvancedRoute(state.providerId ?? "provider");
     case "diagnostics":
