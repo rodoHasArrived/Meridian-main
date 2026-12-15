@@ -243,6 +243,8 @@ public sealed partial class WorkstationEndpointsTests
         var ownerId = Guid.NewGuid();
         books.GetBookAsync(lot.LedgerBookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(lot.LedgerBookId,
             "fund-alpha", ownerId, FundStructureNodeKindDto.Fund, "GAAP", "USD", now, now, AccountingBasis: AccountingBasisKindDto.Gaap, AccountingPolicyId: "amort-policy", AccountingPolicyVersion: "1"));
+        books.GetBookAsOfAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(call => books.GetBookAsync(call.ArgAt<Guid>(0), call.ArgAt<CancellationToken>(2)));
         periods.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(periodId, lot.LedgerBookId,
             inputs.AsOfDate.Year, inputs.AsOfDate.Month, "Amortization", inputs.AsOfDate.AddDays(-1), inputs.AsOfDate.AddMonths(1), "Open", now, null, 1));
         periods.GetTaxLotsByIdsAsync(lot.LedgerBookId, Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns([

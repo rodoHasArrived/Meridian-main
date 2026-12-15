@@ -26,6 +26,10 @@ public static class WorkflowServiceCollectionExtensions
         services.AddSingleton<IOperatorScopePreferenceStore>(sp => new FileOperatorScopePreferenceStore(
             ResolveDataRoot(sp),
             sp.GetRequiredService<ILogger<FileOperatorScopePreferenceStore>>()));
+        // Per-operator saved worklists over the operator inbox (filters only; never scope or authority).
+        services.AddSingleton<IOperatorWorklistStore>(sp => new FileOperatorWorklistStore(
+            ResolveDataRoot(sp),
+            sp.GetRequiredService<ILogger<FileOperatorWorklistStore>>()));
         // Per-operator presentation preferences (theme, density, time zone, descriptions, shortcuts).
         services.AddSingleton<IOperatorPreferenceStore>(sp => new FileOperatorPreferenceStore(
             ResolveDataRoot(sp),

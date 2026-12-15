@@ -9,6 +9,7 @@ import type {
   ProviderCredentialMigrationReceipt,
   ProviderCredentialMigrationRequest,
   ProviderConnectionCapabilityReport,
+  ProviderConnectionEntitlementReport,
   ProviderInstitutionRelationship,
   SetProviderConnectionInstitutionRequest,
   ProviderCredentialStoreStatus,
@@ -71,6 +72,14 @@ export function finalizeProviderCredentialMigration(connectionId: string, reques
 /** Per-capability configuration for every connection the authenticated tenant owns. Read-only. */
 export function getProviderConnectionCapabilities(options: ApiRequestOptions = {}) {
   return apiGetJson<ProviderConnectionCapabilityReport[]>(UI_API_ROUTES.ProviderRoutingConnectionCapabilities, strict(options));
+}
+
+/**
+ * Each owned connection's configuration beside what the institution last reported for its linked
+ * accounts. Needs both credential administration and trade viewing. Read-only.
+ */
+export function getProviderConnectionEntitlements(options: ApiRequestOptions = {}) {
+  return apiGetJson<ProviderConnectionEntitlementReport[]>(UI_API_ROUTES.ProviderRoutingConnectionEntitlements, strict(options));
 }
 
 /** What each linked broker last reported about its account, from retained sync views. Read-only. */

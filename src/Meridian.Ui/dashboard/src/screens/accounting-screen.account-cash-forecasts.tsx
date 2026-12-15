@@ -1,3 +1,4 @@
+import { NativeFunding } from "./accounting-screen.native-funding";
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -179,7 +180,7 @@ function ScopedCashForecastsPanel({ scope, context, onDirtyChange }: AccountCash
       {loading ? <p role="status" className="text-sm">Loading authoritative cash forecast history…</p> : null}
       {!loading && !error && history.length === 0 ? <p role="status" className="text-sm">No cash forecasts retained for this account and book.</p> : null}
       {busy === "detail" ? <p role="status" className="text-sm">Reading the selected immutable forecast…</p> : null}
-      {selected ? <ForecastSnapshot snapshot={selected} /> : null}
+      {selected ? <ForecastSnapshot key={selected.snapshotId} scope={scope} snapshot={selected} /> : null}
       {context.canWrite ? <section aria-label="Prepare account cash forecast" className="space-y-3">
         {!preparing ? <>
           <Button variant="outline" disabled={!selected || loading || !historyAvailable || busy !== null || pending !== null} onClick={() => { setPreparing(true); setError(null); setNotice(null); }}>Prepare from retained inputs</Button>
@@ -244,7 +245,7 @@ function handoffTemplate(scope: OversightScope) {
   };
 }
 
-function ForecastSnapshot({ snapshot }: { snapshot: AccountCashForecastSnapshot }) {
+function ForecastSnapshot({ snapshot, scope }: { snapshot: AccountCashForecastSnapshot; scope: OversightScope }) {
   const currency = snapshot.inputs.scope.baseCurrency;
   return <section aria-label="Retained cash forecast detail" className="space-y-4">
     <StatusBanner tone={snapshot.isCertified ? "success" : "warning"} title={<span className="text-foreground">{snapshot.isCertified ? "Cash reconciliation certified" : "Cash reconciliation blocked"}</span>} detail={`Retained ${snapshot.inputs.recordedAtUtc}. Financial projections remain subject to their retained source assumptions.`} />
@@ -258,6 +259,7 @@ function ForecastSnapshot({ snapshot }: { snapshot: AccountCashForecastSnapshot 
     {snapshot.blockers.length ? <ul className="list-disc space-y-1 pl-5 text-sm" aria-label="Cash certification blockers">{snapshot.blockers.map((issue, index) => <li key={`${issue.code}:${index}`}>{issue.message}{issue.inputId ? ` · Input ${issue.inputId}` : ""} <span className="font-mono text-xs">({issue.code})</span></li>)}</ul> : null}
     {snapshot.inputs.previousSnapshotId ? <p className="text-sm">Linked correction of {snapshot.inputs.previousSnapshotId}: {snapshot.inputs.correctionRationale}</p> : null}
     <CashInputs request={snapshot.inputs} />
+    {snapshot.currencyLadders && <NativeFunding snapshot={snapshot} scope={scope} />}
     <section aria-label="Expected cash ladder" className="space-y-2">
       <h3 className="text-sm font-semibold">Dated expected cash</h3>
       <p className="text-xs text-muted-foreground">Server-selected expectations and actual receipts, converted with the retained dated declarations. Expected cash does not establish an observed closing balance.</p>
