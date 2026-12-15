@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { previewFacility } from "@/lib/api/direct-lending.api";
-import { formatCurrencyWithCode } from "@/lib/format";
+import { formatCurrencyWithCode, formatUtcDate } from "@/lib/format";
 import type { FacilityDraft, FacilityPreview } from "@/types/direct-lending.types";
 
 export function FacilityEditor({ loanId }: { loanId: string }) {
@@ -81,7 +81,7 @@ export function FacilityEditor({ loanId }: { loanId: string }) {
       {result && (
         <div role="status" className="grid gap-2 border-t border-border pt-2">
           <p className="text-muted-foreground">
-            {result.draftReason ? `Draft · ${result.draftReason}` : "Recorded terms"} · {result.asOf} · {result.sourceEventIds.length} servicing events
+            {result.draftReason ? `Draft · ${result.draftReason}` : "Recorded terms"} · {formatUtcDate(new Date(result.asOf))} · {result.sourceEventIds.length} servicing events
           </p>
           <dl className="grid grid-cols-5 gap-2">
             {Object.entries({

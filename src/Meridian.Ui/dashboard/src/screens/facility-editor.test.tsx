@@ -23,6 +23,7 @@ it("loads on demand, invalidates stale results and pins the draft to the recorde
   fireEvent.change(screen.getByLabelText("As of"), { target: { value: result.asOf } });
   fireEvent.click(screen.getByText("Load facility"));
   expect(await screen.findByText("Funded principal")).toBeInTheDocument();
+  expect(screen.getByText(/Recorded terms · Jun 1, 2026/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Committed limit"), { target: { value: "900" } });
   expect(screen.queryByText("Funded principal")).toBeNull();
   fireEvent.change(screen.getByLabelText("Edit reason"), { target: { value: "Reduce limit" } });
