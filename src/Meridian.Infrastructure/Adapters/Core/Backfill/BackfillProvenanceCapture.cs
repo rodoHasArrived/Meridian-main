@@ -17,6 +17,7 @@ public sealed class BackfillProvenanceCapture
     private readonly bool _isComposite;
     public IReadOnlyList<HistoricalSourceDeclarationConfig>? SourceDeclarations { get; init; }
     private readonly bool _usesPolicy;
+    private readonly List<ProviderCrossValidationResult> _crossValidation = [];
     private bool _fallbackOccurred;
     private readonly System.Collections.Concurrent.ConcurrentQueue<HistoricalAcquisitionReceipt> _acquisitions = new();
 
@@ -96,6 +97,7 @@ public sealed class BackfillProvenanceCapture
                 ?? resolveStaleToleranceDays?.Invoke(candidate.Name)
                 ?? BackfillBarValidation.DefaultStaleToleranceDays
         }).ToImmutableArray();
+        var crossValidationPolicy = granularity.IsIntraday() ? null : composite?.CrossValidationPolicy;
         var connections = _candidates.Select(ProviderRuntimeProvenance.Find).OfType<ProviderRuntimeProvenance.Connection>().ToArray();
         Access = new(connections.Select(c => c.TenantId).OfType<string>().Distinct(StringComparer.Ordinal).ToImmutableArray(),
             connections.Where(c => c.Id is not null && c.RuntimeRevision is not null)
@@ -111,7 +113,9 @@ public sealed class BackfillProvenanceCapture
             RateLimitRotationThreshold: composite?.RotationThreshold,
             RateLimitRetries: composite?.RateLimitRetries,
             RateLimitRetryBudgetSeconds: composite?.RateLimitRetryBudgetSeconds,
-            FailureBackoffSeconds: composite?.FailureBackoffSeconds);
+            FailureBackoffSeconds: composite?.FailureBackoffSeconds,
+            CrossValidationCloseTolerancePercent: crossValidationPolicy?.BackfillCloseTolerancePercent,
+            CrossValidationBarsToCompare: crossValidationPolicy?.BackfillBarsToCompare);
     }
 
     public ImmutableArray<ProviderProvenanceSource> Sources { get; }
@@ -205,6 +209,14 @@ public sealed class BackfillProvenanceCapture
         }
     }
 
+    /// <summary>Retain one cross-provider comparison outcome for this run's receipt.</summary>
+    internal void RecordCrossValidation(ProviderCrossValidationResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        lock (_gate)
+            _crossValidation.Add(result);
+    }
+
     public async Task<IReadOnlyList<T>> ObserveDirectAsync<T>(IHistoricalDataProvider provider, Func<Task<IReadOnlyList<T>>> fetch)
     {
         Observe(provider, BackfillProviderObservation.Requested);
@@ -226,6 +238,7 @@ public sealed class BackfillProvenanceCapture
     {
         var providers = Sources.ToBuilder();
         bool fallbackOccurred;
+        ImmutableArray<ProviderCrossValidationResult>? crossValidation;
         lock (_gate)
         {
             for (var index = 0; index < _candidates.Length; index++)
@@ -243,6 +256,8 @@ public sealed class BackfillProvenanceCapture
                 };
             }
             fallbackOccurred = _fallbackOccurred;
+            // Null when nothing was compared, so receipts are unchanged unless validation ran.
+            crossValidation = _crossValidation.Count == 0 ? null : _crossValidation.ToImmutableArray();
         }
         var semantics = providers.Where(p => p.ResponsesWithData > 0 || p.StaleResponsesAccepted > 0)
             .Select(p => p.DataSemantics).Distinct(StringComparer.Ordinal).Take(2).ToArray();
@@ -251,7 +266,8 @@ public sealed class BackfillProvenanceCapture
             providers.ToImmutable(), _isComposite ? Sources.Select(p => p.ProviderId).ToImmutableArray() : [],
             fallbackOccurred, Validation, request, startedUtc, completedUtc,
             semantics.Length switch { 0 => "No provider data returned", 1 => semantics[0], _ => "Mixed historical data semantics" },
-            unavailableReason)
+            unavailableReason,
+            CrossValidationResults: crossValidation)
         {
             Acquisitions = _acquisitions.IsEmpty ? null : _acquisitions.ToArray()
         };

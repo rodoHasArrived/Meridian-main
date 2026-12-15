@@ -15292,6 +15292,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.ProviderProvenanceAccess"
     },
     {
@@ -57843,8 +57861,20 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Operations.ProviderProvenanceReceipt",
       "target": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Operations.ProviderProvenanceReceipt",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult"
     },
     {
       "kind": "contract-reference",
@@ -84041,7 +84071,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "407c17a61b5df09ee437b0fb7cf4c729ee75f8ab8e5e8d3734409fe0599b5268",
+  "fingerprint": "b92d2ec661a731ee6492acc9a3c2670e6591a9e612a5d9183f199a5f45f229de",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99381,6 +99411,24 @@
       "id": "contract:Meridian.Contracts.Operations.PreparerAttestationApprovalBoundary",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.PreparerAttestationApprovalBoundary"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.ProviderCrossValidationResult"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Operations.ProviderCrossValidationStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.ProviderCrossValidationStatus"
     },
     {
       "classification": "record",
@@ -123479,11 +123527,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5204,
-    "contract_set_memberships": 6902,
-    "edges": 13966,
+    "contract_references": 5206,
+    "contract_set_memberships": 6905,
+    "edges": 13971,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6837
+    "nodes": 6840
   }
 }

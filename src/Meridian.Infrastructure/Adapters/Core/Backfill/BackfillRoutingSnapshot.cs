@@ -43,6 +43,7 @@ public sealed class BackfillRoutingSnapshot
     public DateTimeOffset AppliedAtUtc { get; }
     public bool FallbackEnabled => _settings.EnableFallback;
     public bool RotationEnabled => _settings.EnableRateLimitRotation;
+    public bool CrossValidationEnabled => _settings.EnableCrossValidation;
 
     public IReadOnlyList<BackfillRoutingProvider> DefaultOrder => SelectProviders([]);
 
@@ -104,6 +105,7 @@ public sealed class BackfillRoutingSnapshot
         return new CompositeHistoricalDataProvider(
             candidates,
             _settings.EnableSymbolResolution ? symbolResolver : null,
+            enableCrossValidation: CrossValidationEnabled,
             enableRateLimitRotation: RotationEnabled,
             rateLimitRotationThreshold: _settings.RateLimitRotationThreshold,
             log: log,
@@ -199,6 +201,13 @@ public sealed class BackfillRoutingAdmission : IDisposable
             capture?.Invoke(new(symbol, provider.Name, rateLimit is not null || isHttpLimit ? "rate-limited" : "failed", 0, true));
             throw;
         }
+    }
+
+    /// <summary>Takes a slot only if one is free now. Used for secondary requests made while another slot is held.</summary>
+    internal IDisposable? TryAcquire(string providerName)
+    {
+        var semaphore = _slots.GetOrAdd(providerName, _ => new SemaphoreSlim(_perProvider));
+        return semaphore.Wait(0) ? new Slot(semaphore) : null;
     }
 
     internal async ValueTask<IDisposable> AcquireAsync(string providerName, CancellationToken ct)

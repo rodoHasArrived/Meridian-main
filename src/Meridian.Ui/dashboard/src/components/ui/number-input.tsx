@@ -1,8 +1,8 @@
-import { type ReactNode, useState } from "react";
+import { type AriaAttributes, type ReactNode, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
 
-export interface NumberInputProps {
+export interface NumberInputProps extends AriaAttributes {
   value?: number;
   defaultValue?: number;
   onChange?: (value: number) => void;
@@ -15,7 +15,6 @@ export interface NumberInputProps {
   error?: boolean;
   className?: string;
   id?: string;
-  "aria-label"?: string;
 }
 
 /**
@@ -36,8 +35,10 @@ export function NumberInput({
   error = false,
   className,
   id,
-  "aria-label": ariaLabel
+  ...ariaProps
 }: NumberInputProps) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
   const controlled = value !== undefined;
   const [internal, setInternal] = useState(defaultValue);
   const current = controlled ? value! : internal;
@@ -60,13 +61,13 @@ export function NumberInput({
   return (
     <div className={className}>
       {label ? (
-        <label htmlFor={id} className={cn("mb-1.5 block text-xs font-semibold text-muted-foreground", usesTrackedCaps(label) && "type-label--caps")}>
+        <label htmlFor={fieldId} className={cn("mb-1.5 block text-xs font-semibold text-muted-foreground", usesTrackedCaps(label) && "type-label--caps")}>
           {label}
         </label>
       ) : null}
       <div
         className={cn(
-          "flex h-9 items-center rounded-[var(--radius-button)] border bg-[var(--ws-surface-raised)]",
+          "financial-number-input flex h-9 items-center rounded-[var(--radius-button)] border bg-[var(--ws-surface-raised)]",
           "focus-within:border-[var(--interaction-focus)] focus-within:ring-2 focus-within:ring-[var(--interaction-focus)]",
           error ? "border-danger/60" : "border-border",
           disabled && "cursor-not-allowed opacity-55"
@@ -82,10 +83,11 @@ export function NumberInput({
           −
         </button>
         <input
-          id={id}
+          id={fieldId}
           type="number"
           inputMode="decimal"
-          aria-label={ariaLabel}
+          aria-invalid={error || undefined}
+          {...ariaProps}
           value={current}
           min={min}
           max={max}
