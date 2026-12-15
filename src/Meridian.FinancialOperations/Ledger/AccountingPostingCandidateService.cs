@@ -1230,7 +1230,11 @@ public sealed partial class AccountingPostingCandidateService :
         LedgerBookDto? book;
         try
         {
-            book = await _ledgerBookService.GetBookAsync(context.LedgerBookId, ct).ConfigureAwait(false);
+            // The book as it stands for this posting's accounting date (the UTC date storage validates),
+            // so a backdated posting is checked against the policy then in force, not the current one.
+            book = await _ledgerBookService
+                .GetBookAsOfAsync(context.LedgerBookId, DateOnly.FromDateTime(request.AccountingTimestamp.UtcDateTime), ct)
+                .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
