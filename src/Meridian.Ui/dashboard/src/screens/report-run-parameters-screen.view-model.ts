@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import type {
   AccountingWorkspaceResponse,
@@ -9,7 +10,8 @@ import type {
   ReportingFinality,
   ReportingOutputFormat,
   ReportingRunParameters,
-  ReportingRunReadiness
+  ReportingRunReadiness,
+  ReportingRunRequest
 } from "@/types";
 
 export type ReadinessGateTone = "success" | "warning";
@@ -17,7 +19,8 @@ export type ReadinessGateTone = "success" | "warning";
 export interface ReadinessGateItem {
   id: string;
   label: string;
-  count: number;
+  count: number | null;
+  displayCount: string;
   tone: ReadinessGateTone;
   href: string | null;
   linkLabel: string | null;
@@ -25,6 +28,7 @@ export interface ReadinessGateItem {
 
 export interface ReadinessGateViewState {
   items: ReadinessGateItem[];
+  statusLabel: string;
   isClear: boolean;
   disclaimer: string;
 }
@@ -81,7 +85,7 @@ export function buildDefaultReportRunParameterDraft({
     investorId: retained?.scope.investorId ?? "",
     periodId: retained?.periodId ?? asOfDate.slice(0, 7),
     ledgerBookId: retained?.ledgerBook.ledgerBookId ?? "",
-    ledgerBookCode: retained?.ledgerBook.ledgerBookCode ?? "Primary GL",
+    ledgerBookCode: retained ? retained.ledgerBook.ledgerBookCode ?? "" : "Primary GL",
     accountingBasis: retained?.accountingBasis ?? "Gaap",
     // No retained run means no chosen presentation currency; the draft validation requires one.
     presentationCurrency: retained?.presentationCurrency ?? "",
@@ -303,6 +307,52 @@ function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
+function sameParameters(left: Record<string, string>, right: Record<string, string>) {
+  return isPlainJsonObject(right) && Object.keys(left).length === Object.keys(right).length
+    && Object.entries(left).every(([key, value]) => right[key] === value);
+}
+
+/** Permit organization enrichment and normalized UUIDs, without accepting a different run. */
+export function matchesReportingPreflight(request: ReportingRunRequest, readiness: ReportingRunReadiness): boolean {
+  const requested = request.parameters;
+  const resolved = readiness?.resolvedParameters;
+  if (!requested || !request.template || !resolved?.scope || !resolved.ledgerBook
+    || !Array.isArray(readiness.checks) || !readiness.checks.length
+    || readiness.resolvedTemplate?.name !== request.template.name
+    || readiness.resolvedTemplate.version !== request.template.version) {
+    return false;
+  }
+
+  const dimensions = requested.scope.dimensions;
+  const retained = resolved.scope.dimensions;
+  return requested.periodId === resolved.periodId
+    && requested.asOfDate === resolved.asOfDate
+    && requested.finality === resolved.finality
+    && requested.accountingBasis === resolved.accountingBasis
+    && requested.presentationCurrency === resolved.presentationCurrency
+    && requested.consolidationLevel === resolved.consolidationLevel
+    && requested.outputFormat === resolved.outputFormat
+    && requested.includeSupportingSchedules === resolved.includeSupportingSchedules
+    && requested.includeEvidenceAppendix === resolved.includeEvidenceAppendix
+    && requested.scope.fundProfileId === resolved.scope.fundProfileId
+    && requested.scope.entityScopeKind === resolved.scope.entityScopeKind
+    && (requested.scope.entityId ?? null) === (resolved.scope.entityId ?? null)
+    && (requested.scope.portfolioId ?? null) === (resolved.scope.portfolioId ?? null)
+    && (requested.scope.investorId ?? null) === (resolved.scope.investorId ?? null)
+    && requested.ledgerBook.ledgerBookId?.toLowerCase() === resolved.ledgerBook.ledgerBookId?.toLowerCase()
+    && (requested.ledgerBook.ledgerBookCode ?? null) === (resolved.ledgerBook.ledgerBookCode ?? null)
+    && Object.entries(retained ?? {}).every(([key, value]) =>
+      value == null || key === "organizationId" || key === "externalGlDimensions" || Object.hasOwn(dimensions ?? {}, key))
+    && ledgerDimensionScalarKeys.every((key) => {
+      const expected = dimensions?.[key];
+      return !expected || (guidDimensionKeys.has(key)
+        ? expected.toLowerCase() === retained?.[key]?.toLowerCase()
+        : expected === retained?.[key]);
+    })
+    && sameParameters(dimensions?.externalGlDimensions ?? {}, retained?.externalGlDimensions ?? {})
+    && sameParameters(requested.templateParameters, resolved.templateParameters);
+}
+
 export function buildAuthoritativeReadinessGateViewState(
   readiness: ReportingRunReadiness,
   finality: ReportingFinality
@@ -312,7 +362,16 @@ export function buildAuthoritativeReadinessGateViewState(
     check.status !== "Ready" && (finality === "Final" ? check.blocksFinal : check.blocksDraft));
   const blockingReasons = relevantBlockingChecks.map((check) => check.summary);
 
-  if (canRun) {
+  if (!["Ready", "ReviewRequired", "Blocked"].includes(readiness.status)) {
+    return {
+      statusLabel: "Readiness unavailable",
+      summary: "The server could not verify readiness for this run.",
+      canRun: false,
+      blockingReasons
+    };
+  }
+
+  if (canRun === true && readiness.status === "Ready" && relevantBlockingChecks.length === 0) {
     return {
       statusLabel: finality === "Final" ? "Final ready" : "Draft ready",
       summary: finality === "Final"
@@ -339,38 +398,55 @@ export function buildAuthoritativeReadinessGateViewState(
  */
 export function buildReportRunReadinessGateViewState({
   reconciliationQueue,
+  workspaceOpenBreaks,
   manualDrafts
 }: {
-  reconciliationQueue: AccountingWorkspaceResponse["reconciliationQueue"];
-  manualDrafts: ManualJournalEntryDraft[];
+  reconciliationQueue: AccountingWorkspaceResponse["reconciliationQueue"] | "loading" | null;
+  workspaceOpenBreaks?: number;
+  manualDrafts: ManualJournalEntryDraft[] | "loading" | null;
 }): ReadinessGateViewState {
-  const openBreakCount = reconciliationQueue.reduce((sum, item) => sum + item.openBreakCount, 0);
-  const unpostedJournalCount = manualDrafts.filter(
-    (draft) => draft.status !== "Posted" && draft.status !== "Rejected" && draft.status !== "Reversed"
-  ).length;
-
+  // The workspace count includes records omitted from the recent-run queue. Older payloads
+  // only supply the queue, so a successful empty array and a missing queue must stay distinct.
+  const count = Array.isArray(reconciliationQueue)
+    ? workspaceOpenBreaks ?? reconciliationQueue.reduce((sum, item) => sum + (item?.openBreakCount ?? Number.NaN), 0)
+    : null;
+  const openBreakCount = count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null;
+  const unpostedJournalCount = Array.isArray(manualDrafts)
+    ? manualDrafts.filter(
+      (draft) => draft.status !== "Posted" && draft.status !== "Rejected" && draft.status !== "Reversed"
+    ).length
+    : null;
   const items: ReadinessGateItem[] = [
     {
       id: "open-breaks",
       label: "Open reconciliation breaks",
       count: openBreakCount,
-      tone: openBreakCount > 0 ? "warning" : "success",
-      href: openBreakCount > 0 ? WORKSTATION_ROUTE_CATALOG.accountingReconciliation : null,
-      linkLabel: openBreakCount > 0 ? "Review breaks" : null
+      displayCount: reconciliationQueue === "loading" ? "Checking" : openBreakCount?.toString() ?? VALUE_STATE_LABELS.unavailable,
+      tone: openBreakCount === 0 ? "success" : "warning",
+      href: openBreakCount ? WORKSTATION_ROUTE_CATALOG.accountingReconciliation : null,
+      linkLabel: openBreakCount ? "Review breaks" : null
     },
     {
       id: "unposted-journals",
       label: "Unposted journal entries",
       count: unpostedJournalCount,
-      tone: unpostedJournalCount > 0 ? "warning" : "success",
-      href: unpostedJournalCount > 0 ? WORKSTATION_ROUTE_CATALOG.accountingJournalEntries : null,
-      linkLabel: unpostedJournalCount > 0 ? "Review journal entries" : null
+      displayCount: manualDrafts === "loading" ? "Checking" : unpostedJournalCount?.toString() ?? VALUE_STATE_LABELS.unavailable,
+      tone: unpostedJournalCount === 0 ? "success" : "warning",
+      href: unpostedJournalCount ? WORKSTATION_ROUTE_CATALOG.accountingJournalEntries : null,
+      linkLabel: unpostedJournalCount ? "Review journal entries" : null
     }
   ];
+  const isClear = items.every((item) => item.count === 0);
+  const statusLabel = reconciliationQueue === "loading" || manualDrafts === "loading"
+    ? "Checking available evidence"
+    : items.some((item) => item.count === null)
+      ? "Readiness information incomplete"
+      : isClear ? "No issues found in loaded evidence" : "Review required";
 
   return {
     items,
-    isClear: items.every((item) => item.count === 0),
-    disclaimer: "Advisory only: this reflects accounting data already loaded in this workspace, not a fund/period-scoped compliance check. It does not block the run."
+    isClear,
+    statusLabel,
+    disclaimer: "Advisory only. These counts reflect loaded accounting data. The server checks the selected fund and period before generation."
   };
 }

@@ -115,7 +115,10 @@ describe("BrokerageRecoveryPanel", () => {
 
   it.each([
     ["live", "live"],
-    ["unknown", undefined],
+    ["unverified", "unknown"],
+    ["unrecognized", "preview"],
+    ["simulation", "simulation"],
+    ["missing", undefined],
     ["blank", "  "]
   ] as const)("keeps live trading blocked with no account when the environment is %s", (_, brokerageEnvironment) => {
     render(panel(null, { fundAccountId: undefined, brokerageEnvironment }));
@@ -214,7 +217,7 @@ describe("BrokerageRecoveryPanel", () => {
       );
     }
 
-    it("replaces the empty state with an account picker in a non-live environment", async () => {
+    it("replaces the empty state with an account picker in an explicit paper environment", async () => {
       const user = userEvent.setup();
       const select = vi.fn();
       const { container } = inShell(panel(null, { fundAccountId: undefined, brokerageEnvironment: "paper" }), select);

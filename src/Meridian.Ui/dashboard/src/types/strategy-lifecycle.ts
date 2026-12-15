@@ -193,85 +193,6 @@ export interface StrategyRevisionAssessment {
   authorityStatement: string;
 }
 
-export type StrategyRunReviewConclusion =
-  | "supports-next-stage"
-  | "continue-observing"
-  | "reassess-research"
-  | "do-not-proceed";
-
-export type StrategyRunReviewStanding = "none" | "current" | "superseded" | "stale";
-
-/** One measure as the comparison with research read it when a review was recorded. */
-export interface StrategyRunReviewMeasure {
-  code: string;
-  label: string;
-  unit: StrategyRunBehaviourUnit;
-  research: number | null;
-  observed: number | null;
-  reading: StrategyRunBehaviourReading;
-}
-
-/** A retained review of a paper or live run. Never edited; a later review is a new record. */
-export interface StrategyRunReview {
-  reviewId: string;
-  sequence: number;
-  runId: string;
-  runMode: string;
-  strategyId: string;
-  strategyArtifactId: string | null;
-  researchRunId: string | null;
-  researchStrategyArtifactId: string | null;
-  sameStrategyVersion: boolean | null;
-  conclusion: StrategyRunReviewConclusion;
-  rationale: string;
-  reviewedBy: string;
-  reviewedAt: string;
-  resultRecordedAt: string | null;
-  comparisonStatus: StrategyRunResearchComparisonStatus;
-  comparisonSummary: string;
-  measures: StrategyRunReviewMeasure[];
-  acknowledgedMeasures: string[];
-  fingerprint: string;
-}
-
-/** The reviews retained for a run and whether the latest still describes it. */
-export interface StrategyRunReviewHistory {
-  runId: string;
-  runMode: string;
-  standing: StrategyRunReviewStanding;
-  standingDetail: string;
-  /** Sent back when recording, so a review is never recorded on figures the reviewer did not read. */
-  currentFingerprint: string;
-  currentComparison: StrategyRunResearchComparison;
-  measuresToAcknowledge: string[];
-  canSupportNextStage: boolean;
-  supportBlockers: string[];
-  changedSinceReview: string[];
-  /** The reference a live promotion can cite; null unless the latest review supports and is current. */
-  promotionEvidenceReference: string | null;
-  holdsLivePromotion: boolean;
-  livePromotionHoldReason: string | null;
-  /** Stored records that cannot be read or no longer match their identifier. Any holds a live promotion. */
-  unreadableRecordCount: number;
-  reviews: StrategyRunReview[];
-  authorityStatement: string;
-}
-
-export interface RecordStrategyRunReviewRequest {
-  conclusion: StrategyRunReviewConclusion;
-  rationale: string;
-  researchRunId?: string | null;
-  acknowledgedMeasures?: string[];
-  expectedFingerprint?: string;
-}
-
-export interface StrategyRunReviewResult {
-  status: "recorded" | "refused" | "conflict";
-  message: string;
-  review: StrategyRunReview | null;
-  currentFingerprint: string | null;
-}
-
 export type StrategyRunPortfolioStudyStatus = "studied" | "result-unavailable" | "mixed-currency" | "no-common-window";
 
 export type StrategyRunPortfolioReading = "measured" | "small-sample" | "unavailable";
@@ -380,4 +301,83 @@ export interface StrategyRunPortfolioStudy {
   equity: StrategyRunPortfolioEquityPoint[];
   notes: string[];
   method: string;
+}
+
+export type StrategyRunReviewConclusion =
+  | "supports-next-stage"
+  | "continue-observing"
+  | "reassess-research"
+  | "do-not-proceed";
+
+export type StrategyRunReviewStanding = "none" | "current" | "superseded" | "stale";
+
+/** One measure as the comparison with research read it when a review was recorded. */
+export interface StrategyRunReviewMeasure {
+  code: string;
+  label: string;
+  unit: StrategyRunBehaviourUnit;
+  research: number | null;
+  observed: number | null;
+  reading: StrategyRunBehaviourReading;
+}
+
+/** A retained review of a paper or live run. Never edited; a later review is a new record. */
+export interface StrategyRunReview {
+  reviewId: string;
+  sequence: number;
+  runId: string;
+  runMode: string;
+  strategyId: string;
+  strategyArtifactId: string | null;
+  researchRunId: string | null;
+  researchStrategyArtifactId: string | null;
+  sameStrategyVersion: boolean | null;
+  conclusion: StrategyRunReviewConclusion;
+  rationale: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  resultRecordedAt: string | null;
+  comparisonStatus: StrategyRunResearchComparisonStatus;
+  comparisonSummary: string;
+  measures: StrategyRunReviewMeasure[];
+  acknowledgedMeasures: string[];
+  fingerprint: string;
+}
+
+/** The reviews retained for a run and whether the latest still describes it. */
+export interface StrategyRunReviewHistory {
+  runId: string;
+  runMode: string;
+  standing: StrategyRunReviewStanding;
+  standingDetail: string;
+  /** Sent back when recording, so a review is never recorded on figures the reviewer did not read. */
+  currentFingerprint: string;
+  currentComparison: StrategyRunResearchComparison;
+  measuresToAcknowledge: string[];
+  canSupportNextStage: boolean;
+  supportBlockers: string[];
+  changedSinceReview: string[];
+  /** The reference a live promotion can cite; null unless the latest review supports and is current. */
+  promotionEvidenceReference: string | null;
+  holdsLivePromotion: boolean;
+  livePromotionHoldReason: string | null;
+  /** Stored records that cannot be read or no longer match their identifier. Any holds a live promotion. */
+  unreadableRecordCount: number;
+  reviews: StrategyRunReview[];
+  authorityStatement: string;
+}
+
+export interface RecordStrategyRunReviewRequest {
+  conclusion: StrategyRunReviewConclusion;
+  rationale: string;
+  researchRunId?: string | null;
+  acknowledgedMeasures?: string[];
+  expectedFingerprint?: string;
+}
+
+export interface StrategyRunReviewResult {
+  status: "recorded" | "refused" | "conflict";
+  message: string;
+  review: StrategyRunReview | null;
+  currentFingerprint: string | null;
 }

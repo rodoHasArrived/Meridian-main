@@ -29,7 +29,8 @@ export const riskTone: Record<TradingWorkspaceResponse["risk"]["state"], string>
 export const wiringTone: Record<TradingWorkspaceResponse["brokerage"]["connection"], string> = {
   Connected: "text-success",
   Degraded: "text-warning",
-  Disconnected: "text-danger"
+  Disconnected: "text-danger",
+  Unknown: "text-muted-foreground"
 };
 
 export const promotionOutcomeTone: Record<PromotionOutcomeLevel, string> = {

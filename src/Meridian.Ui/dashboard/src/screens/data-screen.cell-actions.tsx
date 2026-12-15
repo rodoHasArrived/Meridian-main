@@ -29,13 +29,15 @@ import {
   DialogTitle
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { acknowledgeAnomaly, archiveSymbol, remediateQualityGap, triggerBackfill } from "@/lib/api";
+import { acknowledgeAnomaly, archiveSymbol, remediateQualityGap } from "@/lib/api";
 import { marketDataDeskPath } from "@/lib/workspace";
 import { useActivityLog } from "@/lib/activity-log/store";
 import type { ActivityEntryInput } from "@/lib/activity-log/types";
 import { describeApiError } from "@/lib/api-errors";
 import type { ToastApi } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import type { DataQualityPanelViewModel } from "./data-screen.data-quality.view-model";
+import { gapActionDisabledReason, gapBackfillRange, useGapRemediation, type GapNotice } from "./data-screen.gap-remediation";
 
 /**
  * Contextual actions on the data itself: right-click (or the hover-revealed "⋯" affordance) on a
@@ -90,6 +92,7 @@ export type CellActionId =
 export interface BuildCellActionsOptions {
   /** Disable mutating actions while another action for the same context is in flight. */
   busy?: boolean;
+  backfillDisabled?: boolean;
 }
 
 /**
@@ -102,6 +105,7 @@ export function buildCellActions(
   options: BuildCellActionsOptions = {}
 ): ContextMenuEntry[] {
   const busy = options.busy ?? false;
+  const backfillDisabled = busy || options.backfillDisabled;
   const item = (
     id: CellActionId,
     label: string,
@@ -119,7 +123,7 @@ export function buildCellActions(
 
   if (context.kind === "coverage-gap") {
     return [
-      item("backfill", "Backfill this range", <DatabaseZap className="h-4 w-4" aria-hidden="true" />, { disabled: busy }),
+      item("backfill", "Backfill symbol…", <DatabaseZap className="h-4 w-4" aria-hidden="true" />, { disabled: backfillDisabled }),
       item("master", "Master this symbol", <ShieldCheck className="h-4 w-4" aria-hidden="true" />, { disabled: busy }),
       { id: "coverage-divider", type: "divider" },
       item("open-capability-matrix", "Open provider capability matrix", <Table2 className="h-4 w-4" aria-hidden="true" />),
@@ -129,9 +133,10 @@ export function buildCellActions(
   }
 
   if (context.kind === "quality-gap") {
+    const range = gapBackfillRange(context);
     return [
-      item("backfill", "Backfill this exact gap", <DatabaseZap className="h-4 w-4" aria-hidden="true" />, {
-        disabled: busy || !context.canBackfill
+      item("backfill", range ? `Backfill ${range}` : "Backfill unavailable", <DatabaseZap className="h-4 w-4" aria-hidden="true" />, {
+        disabled: backfillDisabled || Boolean(gapActionDisabledReason(context))
       }),
       item("compare-providers", "Compare across providers", <Table2 className="h-4 w-4" aria-hidden="true" />),
       { id: "quality-gap-divider", type: "divider" },
@@ -141,7 +146,7 @@ export function buildCellActions(
 
   return [
     item("acknowledge", "Flag as acknowledged", <CheckCircle2 className="h-4 w-4" aria-hidden="true" />, { disabled: busy }),
-    item("backfill", "Backfill symbol", <DatabaseZap className="h-4 w-4" aria-hidden="true" />, { disabled: busy }),
+    item("backfill", "Backfill symbol…", <DatabaseZap className="h-4 w-4" aria-hidden="true" />, { disabled: backfillDisabled }),
     item("compare-providers", "Compare across providers", <Table2 className="h-4 w-4" aria-hidden="true" />),
     { id: "anomaly-divider", type: "divider" },
     item("open-capability-matrix", "Open provider capability matrix", <Table2 className="h-4 w-4" aria-hidden="true" />)
@@ -157,14 +162,12 @@ interface CellActionConfirmState {
 }
 
 export interface CellActionApi {
-  triggerBackfill: typeof triggerBackfill;
   remediateQualityGap: typeof remediateQualityGap;
   archiveSymbol: typeof archiveSymbol;
   acknowledgeAnomaly: typeof acknowledgeAnomaly;
 }
 
 const defaultCellActionApi: CellActionApi = {
-  triggerBackfill,
   remediateQualityGap,
   archiveSymbol,
   acknowledgeAnomaly
@@ -172,6 +175,8 @@ const defaultCellActionApi: CellActionApi = {
 
 export interface UseCellActionsOptions {
   toast: ToastApi;
+  onBackfillSymbol?: (symbol: string, provider?: string | null) => void;
+  qualityPanel?: DataQualityPanelViewModel;
   /** Reuse the coverage-gaps draft flow for "Master this symbol". */
   onMasterSymbol?: (symbol: string) => void;
   onCompare?: (context: QualityException) => void;
@@ -201,6 +206,7 @@ export interface UseCellActionsResult {
   resolveConfirm: (accept: boolean) => void;
   /** True while a mutating action is in flight. */
   running: boolean;
+  gapNotice: GapNotice | null;
   /** Execute a known action directly for an accessible inline affordance. */
   run: (context: CellActionContext, actionId: CellActionId) => void;
 }
@@ -211,14 +217,17 @@ export interface UseCellActionsResult {
  * endpoint layer, gates destructive actions behind a confirm dialog, and reports outcomes on toast.
  */
 export function useCellActions(options: UseCellActionsOptions): UseCellActionsResult {
-  const { toast, onMasterSymbol, onCompare, onOpenCapabilityMatrix, onAfterMutation } = options;
+  const { toast, onMasterSymbol, onCompare, onOpenCapabilityMatrix, onAfterMutation, onBackfillSymbol, qualityPanel } = options;
   const optionsApi = options.api;
   const api = useMemo<CellActionApi>(() => ({ ...defaultCellActionApi, ...optionsApi }), [optionsApi]);
   const activityLog = useActivityLog();
   const menu = useContextMenu();
   const opener = useRef<HTMLElement | null>(null);
   const [context, setContext] = useState<CellActionContext | null>(null);
-  const [running, setRunning] = useState(false);
+  const [actionRunning, setRunning] = useState(false);
+  const { run: remediate, notice: gapNotice, running: remediating } =
+    useGapRemediation(toast, api.remediateQualityGap, qualityPanel, onAfterMutation);
+  const running = actionRunning || remediating;
   const [confirm, setConfirm] = useState<CellActionConfirmState | null>(null);
 
   const openFor = useCallback(
@@ -277,29 +286,13 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
       const { symbol } = target;
       switch (actionId) {
         case "backfill":
+          if (running) return;
           if (target.kind === "quality-gap") {
-            void runAction(
-              `Backfilled the ${symbol} quality gap`,
-              `Could not backfill the selected gap for ${symbol}.`,
-              () => api.remediateQualityGap(symbol, {
-                gapId: target.gapId,
-                dashboardVersion: target.dashboardVersion
-              }),
-              {
-                kind: "quality.gap.remediate",
-                route: "/data",
-                routeLabel: "Data quality",
-                detail: `${target.provider ?? "Default provider"}: ${target.from} to ${target.to}.`
-              }
-            );
+            void remediate(target);
             return;
           }
-          void runAction(
-            `Backfill queued for ${symbol}`,
-            `Could not queue a backfill for ${symbol}.`,
-            () => api.triggerBackfill({ provider: null, symbols: [symbol], from: null, to: null }),
-            { kind: "data.backfill", route: "/data", routeLabel: "Data", detail: "Historical backfill requested." }
-          );
+          opener.current?.focus();
+          onBackfillSymbol?.(symbol, target.kind === "anomaly" ? target.provider : null);
           return;
         case "master":
           onMasterSymbol?.(symbol);
@@ -347,7 +340,7 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
           return;
       }
     },
-    [api, runAction, onMasterSymbol, onCompare, onOpenCapabilityMatrix]
+    [api, runAction, running, remediate, onBackfillSymbol, onMasterSymbol, onCompare, onOpenCapabilityMatrix]
   );
 
   const dispatch = useCallback(
@@ -372,7 +365,12 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
     [confirm]
   );
 
-  const items = context ? buildCellActions(context, dispatch, { busy: running }) : [];
+  const items = context ? buildCellActions(context, dispatch, {
+    busy: running,
+    backfillDisabled: context.kind === "quality-gap"
+      ? Boolean(gapActionDisabledReason(context, qualityPanel))
+      : !onBackfillSymbol
+  }) : [];
 
   return {
     openFor,
@@ -386,6 +384,7 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
     confirm,
     resolveConfirm,
     running,
+    gapNotice,
     run: runFor
   };
 }

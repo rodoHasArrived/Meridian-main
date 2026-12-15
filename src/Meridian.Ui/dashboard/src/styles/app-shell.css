@@ -787,6 +787,7 @@ button.operating-scope-chip:focus-visible { outline: 2px solid var(--interaction
 .operating-scope-bar-account { flex-shrink: 0; width: 13rem; max-width: 40vw; }
 /* "Choose account…" is a prompt, not data: body face so it does not read as a disabled field. */
 .operating-scope-bar-account input { font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif); }
+.operating-scope-bar-account input::placeholder { color: var(--ws-text-muted); opacity: 1; }
 .operating-scope-bar-button {
   display: inline-flex; align-items: center; gap: 0.5rem; max-width: min(40rem, 46vw); min-height: 1.75rem;
   padding: 0.125rem 0.625rem; border: 1px solid var(--ws-border); border-radius: var(--radius-sm);
@@ -845,7 +846,8 @@ button.operating-scope-bar-button:focus-visible { outline: 2px solid var(--inter
   .workstation-live-banner { padding-inline: var(--shell-content-inset); }
   .workstation-header-actions { grid-column: 2; grid-row: 1; }
   /* Stacked, the scope gets its own row with a floor (never a cap) so attention text can wrap. */
-  .workstation-header-scope { grid-column: 1 / -1; grid-row: 2; justify-self: start; display: grid; align-content: center; min-height: var(--shell-scope-min-height); }
+  .workstation-header-scope { grid-column: 1 / -1; grid-row: 2; justify-self: start; display: grid; align-content: center; min-height: var(--shell-scope-min-height); max-width: 100%; }
+  .operating-scope-bar { flex-wrap: wrap; }
   .operating-scope-chip { max-width: 100%; }
   .operating-scope-bar-button { max-width: 100%; }
 }

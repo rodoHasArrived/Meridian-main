@@ -33,7 +33,7 @@ async function open(kind: "gap" | "anomaly") {
     unacknowledgedAnomalies: [{ symbol: "ABC", id: "a1", timestamp: from, type: 1, description: "Unusual price" }] } as unknown as DataQualityPanelModel;
   const mutate = vi.fn();
   renderWithRouter(<ToastProvider><DataQualityRegion panel={{ model, error: null, loading: false, refresh: vi.fn() }}
-    actionApi={{ triggerBackfill: mutate, remediateQualityGap: mutate, acknowledgeAnomaly: mutate }} /></ToastProvider>);
+    onBackfillSymbol={mutate} actionApi={{ remediateQualityGap: mutate, acknowledgeAnomaly: mutate }} /></ToastProvider>);
   const user = userEvent.setup();
   if (kind === "gap") await user.click(screen.getByText("ABC", { selector: "summary span" }));
   const trigger = screen.getByRole("button", { name: kind === "gap" ? /ABC quality gap/ : /ABC anomaly/ });

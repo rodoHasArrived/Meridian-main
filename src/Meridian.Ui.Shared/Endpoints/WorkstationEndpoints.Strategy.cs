@@ -561,6 +561,42 @@ public static partial class WorkstationEndpoints
         .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
 
+        group.MapPost(WorkstationSubroute(UiApiRoutes.RunsPortfolioStudy), async (StrategyRunPortfolioStudyRequest? request, HttpContext context) =>
+        {
+            var repository = context.RequestServices.GetService<IStrategyRepository>();
+            var readService = context.RequestServices.GetService<StrategyRunReadService>();
+            if (repository is null || readService is null)
+            {
+                return Results.Problem("Strategy run service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            if (request is null)
+            {
+                return Results.BadRequest(new { error = "Name the runs to study." });
+            }
+
+            try
+            {
+                var study = await new StrategyRunPortfolioStudyService(repository, readService)
+                    .StudyAsync(request, ResolveStrategyRunReadScope(context), context.RequestAborted)
+                    .ConfigureAwait(false);
+                return study is null
+                    ? Results.NotFound(new { error = "One or more run IDs not found." })
+                    : Results.Json(study, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message.Split(" (Parameter", 2)[0] });
+            }
+        })
+        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through IStrategyRepository.GetRunByIdAsync and StrategyRunReadService.IsRunAccessibleAsync and writes nothing.")
+        .Produces<StrategyRunPortfolioStudyDto>(200)
+        .Produces(400)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies);
+
         // The reviews retained for a run and whether the latest still describes it. Writes nothing.
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunsReviews), async (string runId, int? maxAgeDays, HttpContext context) =>
         {
@@ -617,42 +653,6 @@ public static partial class WorkstationEndpoints
         .RequirePermission(UserPermission.ManageStrategies)
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
-
-        group.MapPost(WorkstationSubroute(UiApiRoutes.RunsPortfolioStudy), async (StrategyRunPortfolioStudyRequest? request, HttpContext context) =>
-        {
-            var repository = context.RequestServices.GetService<IStrategyRepository>();
-            var readService = context.RequestServices.GetService<StrategyRunReadService>();
-            if (repository is null || readService is null)
-            {
-                return Results.Problem("Strategy run service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
-            }
-
-            if (request is null)
-            {
-                return Results.BadRequest(new { error = "Name the runs to study." });
-            }
-
-            try
-            {
-                var study = await new StrategyRunPortfolioStudyService(repository, readService)
-                    .StudyAsync(request, ResolveStrategyRunReadScope(context), context.RequestAborted)
-                    .ConfigureAwait(false);
-                return study is null
-                    ? Results.NotFound(new { error = "One or more run IDs not found." })
-                    : Results.Json(study, jsonOptions);
-            }
-            catch (ArgumentException ex)
-            {
-                return Results.BadRequest(new { error = ex.Message.Split(" (Parameter", 2)[0] });
-            }
-        })
-        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through IStrategyRepository.GetRunByIdAsync and StrategyRunReadService.IsRunAccessibleAsync and writes nothing.")
-        .Produces<StrategyRunPortfolioStudyDto>(200)
-        .Produces(400)
-        .Produces(404)
-        .Produces(501)
-        .RequireWorkstationTenantCompanyScope()
-        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyEngineDefinitions), (HttpContext context) =>
         {

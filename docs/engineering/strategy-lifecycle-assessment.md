@@ -398,12 +398,14 @@ Every other check is unchanged: the promotion policy, trust evidence, walk-forwa
 5. **Next: builder definitions in the shared artifact identity**, so the revision assessment and the promotion checklist can read builder research and its thesis.
 6. **Later: bounds from research.** Derive the comparison's ranges from the backtest's own period-to-period variation. This needs a retained per-period series first.
 7. **Later: deployment draft.** Approval creates the target run and copies the source parameters; capital, schedule and data feed cannot be reviewed separately.
-8. **Later: WPF and MCP.** The review, the preview, the research comparison and the revision assessment have no desktop consumer, and the review has no MCP read tool.
+8. **Later: WPF and MCP.** The review, the preview, the research comparison, the revision assessment and the portfolio study have no desktop consumer, and the review has no MCP read tool.
 9. **Next: carry a plan line into the governed order ticket.** A funded line should open the existing order preview with its sleeve, target and plan inputs attached, and order admission should re-read cash and holdings rather than trust the plan. Sleeve targets should come from the strategy's own retained targets where it has them.
+10. **Next: bind the shared-cash reading to a reservation.** The portfolio study describes retained runs. `SleeveCapitalReservationPlanner` already grants or refuses reservations against settled cash, and the sleeve rebalance plan proposes trades without one. A deployment draft that names a sleeve budget per strategy and is checked by order admission would turn the reading into a control; it needs settlement, currency and concurrency rules first.
+11. **Later: one annualisation convention.** `BacktestMetricsEngine` annualises Sharpe and Sortino with √365 over the days it has snapshots for, `LiveRunMetricsTracker` with √252, and the Strategy Builder with 261 weekdays, so a backtest Sharpe and a paper Sharpe of the same strategy are not on one scale. Promotion thresholds read the backtest figure, so changing it is a policy decision, not a refactor.
 
 ## Remaining priorities before the run review (superseded)
 
-The list below is kept as written for the revision-assessment change. The sleeve rebalance item added since is carried into the list above as item 9.
+The list below is kept as written for the revision-assessment change. The sleeve rebalance item added since is carried into the list above as item 9, and the portfolio study's items 7 and 8 as items 10 and 11.
 
 1. **Next: act on the preview's lists.** A run-scoped cancel with per-order outcomes, and a run-scoped withdrawal of held orders for a pause or for entries from before a restart. Both change orders, so they need an authority for a run-scoped cancel (the order manager ignores the authority on a single cancel today) and a retained outcome per order.
 2. **Next: decision price on order intents**, so implementation shortfall can include the delay between a strategy's decision and dispatch. The order request is hashed into the journal event identifier and the approval fingerprint, so the field has to be added without changing those hashes.

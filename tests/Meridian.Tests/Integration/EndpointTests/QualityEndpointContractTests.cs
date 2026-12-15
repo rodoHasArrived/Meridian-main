@@ -86,6 +86,7 @@ public sealed class QualityEndpointContractTests
         dashboard.Composite.OpenGaps.Should().ContainSingle();
 
         var gap = dashboard.Composite.OpenGaps.Single();
+        gap.CanBackfill.Should().BeTrue();
         var route = UiApiRoutes.WithParam(UiApiRoutes.QualityGapsBySymbol, "symbol", gap.Symbol);
         var response = await client.PostAsJsonAsync(
             route,
@@ -96,6 +97,10 @@ public sealed class QualityEndpointContractTests
         payload.Should().NotBeNull();
         payload!.GapId.Should().Be(gap.GapId);
         payload.Status.Should().Be(nameof(AutoRemediationOutcome.Completed));
+        payload.Message.Should().Contain("requires verification");
+        payload.DashboardVersion.Should().Be(dashboard.Composite.Version);
+        payload.GapStart.Should().Be(gap.From);
+        payload.GapEnd.Should().Be(gap.To);
         payload.Provider.Should().Be("polygon");
         remediation.RequestedGap.Should().NotBeNull();
         remediation.RequestedGap!.GapStart.Should().Be(gap.From);
@@ -106,7 +111,68 @@ public sealed class QualityEndpointContractTests
             route,
             new QualityGapRemediationRequest(gap.GapId, "stale-version"));
         stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var conflict = await stale.Content.ReadFromJsonAsync<JsonElement>();
+        conflict.GetProperty("message").GetString().Should().Contain("Refresh");
         remediation.CallCount.Should().Be(1, "stale snapshots must not enqueue a backfill");
+    }
+
+    [Theory]
+    [InlineData(AutoRemediationOutcome.None, HttpStatusCode.Accepted, "accepted")]
+    [InlineData(AutoRemediationOutcome.Skipped, HttpStatusCode.Conflict, "not queued")]
+    [InlineData(AutoRemediationOutcome.FailedTransient, HttpStatusCode.BadGateway, "transient provider error")]
+    [InlineData(AutoRemediationOutcome.FailedPermanent, HttpStatusCode.BadGateway, "operator review")]
+    [InlineData(AutoRemediationOutcome.Cancelled, HttpStatusCode.BadGateway, "cancelled")]
+    public async Task ContextualRemediation_NonCompletedResultsPreserveEvidenceAndReason(
+        AutoRemediationOutcome outcome,
+        HttpStatusCode expectedStatus,
+        string detail)
+    {
+        var composite = StubCompositeQualityService.Create();
+        var gap = composite.Dashboard.OpenGaps.Single();
+        var context = await CreateHostAsync(composite, new StubGapRemediationService(outcome));
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(
+            UiApiRoutes.WithParam(UiApiRoutes.QualityGapsBySymbol, "symbol", gap.Symbol),
+            new QualityGapRemediationRequest(gap.GapId, composite.Dashboard.Version));
+
+        response.StatusCode.Should().Be(expectedStatus);
+        var payload = await response.Content.ReadFromJsonAsync<QualityGapRemediationResponse>(JsonOptions);
+        payload!.Status.Should().Be(outcome.ToString());
+        payload.Message.Should().Contain(detail).And.NotContain("completed");
+        payload.GapId.Should().Be(gap.GapId);
+        payload.Provider.Should().Be("polygon");
+        payload.DashboardVersion.Should().Be("quality-v1");
+        payload.GapStart.Should().Be(gap.From);
+        payload.GapEnd.Should().Be(gap.To);
+        payload.IdempotencyKey.Should().Be("AAPL|polygon|2026-07-10|2026-07-10");
+    }
+
+    [Fact]
+    public async Task ContextualRemediation_ReadOnlyUserCannotTriggerBackfill()
+    {
+        var composite = StubCompositeQualityService.Create();
+        var remediation = new StubGapRemediationService();
+        var context = await CreateHostAsync(composite, remediation, UserPermission.ViewHistoricalData);
+        await using var host = context.App;
+        using var client = host.GetTestClient();
+        using var read = await client.GetAsync(UiApiRoutes.QualityDashboard);
+        read.StatusCode.Should().Be(HttpStatusCode.OK);
+        read.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var dashboard = await read.Content.ReadFromJsonAsync<QualityDashboardResponse>(JsonOptions);
+        var gap = dashboard!.Composite!.OpenGaps.Single();
+        gap.CanBackfill.Should().BeFalse();
+        gap.DisabledReason.Should().Contain("permission");
+        dashboard.Composite.Symbols.Single().OpenGaps.Single().CanBackfill.Should().BeFalse();
+        composite.Dashboard.OpenGaps.Single().CanBackfill.Should().BeTrue("the source is shared between operators");
+
+        using var response = await client.PostAsJsonAsync(
+            UiApiRoutes.WithParam(UiApiRoutes.QualityGapsBySymbol, "symbol", gap.Symbol),
+            new QualityGapRemediationRequest(gap.GapId, composite.Dashboard.Version));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        remediation.CallCount.Should().Be(0);
     }
 
     [Fact]
@@ -652,7 +718,8 @@ public sealed class QualityEndpointContractTests
         }
     }
 
-    private sealed class StubGapRemediationService : IDataQualityGapRemediationService
+    private sealed class StubGapRemediationService(
+        AutoRemediationOutcome outcome = AutoRemediationOutcome.Completed) : IDataQualityGapRemediationService
     {
         public int CallCount { get; private set; }
         public DataGap? RequestedGap { get; private set; }
@@ -667,7 +734,7 @@ public sealed class QualityEndpointContractTests
             RequestedGap = gap;
             RequestedProvider = provider;
             return Task.FromResult(new AutoGapRemediationRequestResult(
-                AutoRemediationOutcome.Completed,
+                outcome,
                 provider ?? "stooq",
                 DateOnly.FromDateTime(gap.GapStart.UtcDateTime),
                 DateOnly.FromDateTime(gap.GapEnd.UtcDateTime),

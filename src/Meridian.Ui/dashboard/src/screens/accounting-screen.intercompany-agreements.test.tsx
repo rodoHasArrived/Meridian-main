@@ -41,7 +41,7 @@ describe("IntercompanyAgreementsPanel", () => {
     const { container } = render(<IntercompanyAgreementsPanel initialEntityId={draft.partyOneId} services={source} />);
     fireEvent.click(await screen.findByRole("button", { name: "IC-LOAN · Operating loan" }));
     const proposal = await screen.findByRole("region", { name: "Intercompany agreements" });
-    expect(within(proposal).getByText(/Base version Not provided/)).toBeInTheDocument();
+    expect(await within(proposal).findByText(/Base version Not provided/)).toBeInTheDocument();
     expect(screen.getAllByText(/artifact loan-pdf · SHA-256 source-hash/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Approve submitted terms" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Review decision rationale"), { target: { value: "Reviewed signed terms" } });

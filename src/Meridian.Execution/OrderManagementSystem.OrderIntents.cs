@@ -18,6 +18,22 @@ public sealed partial class OrderManagementSystem
     public Task<bool> HasRetainedPaperIntentForRunAsync(string runId, CancellationToken ct = default) =>
         _intentJournal?.HasIntentForRunAsync(runId, ct) ?? Task.FromResult(false);
 
+    /// <summary>
+    /// A retained intent goes through the normal journal replay path even after its preview expires.
+    /// The existing atomic claim and input hash still determine which outcome may be returned.
+    /// </summary>
+    public async Task<bool> HasRetainedPaperIntentAsync(OrderIntent intent, CancellationToken ct = default)
+    {
+        if (_intentJournal is null || ScopedPaperBook is not { } book ||
+            !book.CanAccess(intent.TenantId, intent.CompanyId, intent.FundAccountId))
+            return false;
+        return (await _intentJournal.ReadAsync(OrderIntentJournal.CaseId(intent), ct).ConfigureAwait(false)).Count > 0;
+    }
+
+    internal Services.PaperTradingPortfolio? PreviewBook(Guid? requestedAccount) =>
+        ScopedPaperBook is { } book && book.FundAccountId == requestedAccount
+            ? _portfolioState as Services.PaperTradingPortfolio : null;
+
     private Task<OrderResult> SubmitWithoutIntentAsync(
         OrderRequest request, OrderSubmissionAuthority? authority, CancellationToken ct)
     {

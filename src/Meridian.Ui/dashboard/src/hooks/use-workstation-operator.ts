@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSignedInOperator, type SignedInOperator } from "@/lib/api/auth.api";
-import type { OrderSubmissionIdentity } from "@/screens/trading-screen.view-model";
 import type { StorageLike } from "@/lib/activity-log/storage";
 
 /**
@@ -9,11 +8,7 @@ import type { StorageLike } from "@/lib/activity-log/storage";
  * including new request owners, selections, recovery dialogs and panel state.
  */
 export function useWorkstationOperator() {
-  const [operator, setOperator] = useState<{
-    caller?: SignedInOperator | null;
-    generation: number;
-    orderRecovery: Map<string, OrderSubmissionIdentity>;
-  }>(() => ({ generation: 0, orderRecovery: new Map() }));
+  const [operator, setOperator] = useState<{ caller?: SignedInOperator | null; generation: number }>({ generation: 0 });
   const [verificationFailed, setVerificationFailed] = useState(false);
   const prior = useRef<SignedInOperator | null | undefined>(undefined);
   const pending = useRef<AbortController | null>(null);
@@ -39,8 +34,7 @@ export function useWorkstationOperator() {
     const changed = prior.current !== undefined && prior.current?.identity !== next?.identity;
     prior.current = next;
     setOperator(current => !changed && current.caller !== undefined ? current : {
-      caller: next, generation: current.generation + (changed ? 1 : 0),
-      orderRecovery: changed ? new Map() : current.orderRecovery
+      caller: next, generation: current.generation + (changed ? 1 : 0)
     });
     // The remounted shell performs its own initial refresh.
     return !changed;
@@ -67,5 +61,5 @@ export function useWorkstationOperator() {
     removeItem: key => { if (identity) window.sessionStorage.removeItem(`${key}:${identity}`); }
   }), [identity]);
 
-  return { verificationFailed, orderRecovery: operator.orderRecovery, ready: operator.caller !== undefined, username: operator.caller?.username ?? null, generation: operator.generation, storage, verify };
+  return { verificationFailed, canManageCredentials: operator.caller?.canManageCredentials === true, ready: operator.caller !== undefined, username: operator.caller?.username ?? null, generation: operator.generation, storage, verify };
 }

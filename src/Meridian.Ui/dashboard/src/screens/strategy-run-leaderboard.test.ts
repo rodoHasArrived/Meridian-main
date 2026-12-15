@@ -5,7 +5,7 @@ import type { StrategyRunRecord } from "@/types";
 
 function run(id: string, sharpe: string, extra: Partial<StrategyRunRecord> = {}): StrategyRunRecord {
   return { id, strategyName: `Strategy ${id}`, engine: "Meridian", mode: "backtest", status: "Completed", dataset: "d", window: "w",
-    pnl: "$1,000", sharpe, lastUpdated: "today", notes: "", ...extra };
+    pnl: "$1,000", sharpe, sharpeMethodology: "Daily excess returns", lastUpdated: "today", notes: "", ...extra };
 }
 
 describe("buildRunLeaderboard", () => {
@@ -29,5 +29,20 @@ describe("buildRunLeaderboard", () => {
     ]).ranked;
     expect(first).toMatchObject({ maxDrawdown: -1200, trendValues: [1, 2, 3], href: "/strategy/promotions?runId=a" });
     expect(second).toMatchObject({ maxDrawdown: null, trendValues: null });
+  });
+
+  it("excludes legacy proxies and sorts verified zero above losses without rounding ties", () => {
+    const model = buildRunLeaderboard([
+      run("legacy", "99.0", { sharpeMethodology: null }), run("zero", "0.00"),
+      run("loss", "-0.001"), run("a", "1.00000000000000001"), run("b", "1.00000000000000002")
+    ]);
+    expect(model.ranked.map(row => row.id)).toEqual(["b", "a", "zero", "loss"]);
+    expect(model.unranked.map(row => row.id)).toEqual(["legacy"]);
+  });
+
+  it("shows incompatible methods without assigning an ordinal rank", () => {
+    const model = buildRunLeaderboard([run("a", "1.25"), run("b", "2.1", { sharpeMethodology: "Monthly excess returns" })]);
+    expect(model.ranked).toEqual([]);
+    expect(model.unranked.map(row => row.sharpeText)).toEqual(["1.25", "2.10"]);
   });
 });
