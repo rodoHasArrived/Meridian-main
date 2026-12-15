@@ -40,6 +40,21 @@ public sealed class InstrumentCapabilityAvailabilityTests
         bond.Summary.Should().Contain("4 unsupported");
     }
 
+    [Theory]
+    [InlineData(null, InstrumentWorkflowProviderStates.Disabled)]
+    [InlineData(false, InstrumentWorkflowProviderStates.Disabled)]
+    [InlineData(true, InstrumentWorkflowProviderStates.Ready)]
+    public void RobinhoodOptionsChainRequiresOptInEvenWithConfiguredCredentials(bool? enabled, string expected)
+    {
+        var matrix = Matrix(Row("robinhood", Cell("EquityOption") with { OptionsChain = true }));
+        var readiness = Readiness(Ready("robinhood", "Robinhood"));
+        var config = new AppConfig(Backfill: new BackfillConfig(Providers: new BackfillProvidersConfig(
+            Robinhood: enabled is { } value ? new RobinhoodConfig(Enabled: value) : null)));
+        var options = Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "EquityOption", AsOf, config));
+
+        Workflow(options, InstrumentWorkflowNames.OptionsChain).Providers.Should().ContainSingle().Which.State.Should().Be(expected);
+    }
+
     [Fact]
     public void ConnectedIbkrStream_ReflectsBuildSimulationMode()
     {

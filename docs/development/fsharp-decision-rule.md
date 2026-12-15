@@ -173,7 +173,7 @@ Why second:
 
 Current state:
 
-- Promotion already has an F# seam (`BacktestToLivePromoter` via `Interop.PromotionInterop`).
+- Promotion already has an F# seam (`PromotionService` via `Interop.PromotionInterop.EvaluatePromotionPolicy`).
 
 Next boundary:
 

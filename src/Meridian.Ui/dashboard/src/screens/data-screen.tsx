@@ -71,6 +71,7 @@ import { AlpacaFeedRegion } from "@/screens/data-screen.alpaca-feed";
 import { canTestProviderDraft } from "@/screens/data-screen.draft-verification";
 import { supportsProviderDraft } from "@/lib/provider-credential-scope";
 import { BackfillProviderEditorRegion } from "@/screens/data-screen.backfill-provider-editor";
+import { BackfillBudgetEditor } from "@/screens/data-screen.backfill-budget";
 import { BackfillBatchReceipts } from "@/screens/data-screen.backfill-batch-receipts";
 import { BackfillSchedulesRegion } from "@/screens/data-screen.backfill-schedules";
 import { ProviderActivationPanel } from "@/components/data/provider-activation-panel";
@@ -575,6 +576,7 @@ function DataScreenContent({
             <FailoverRegion />
             <AlpacaFeedRegion />
             <BackfillProviderEditorRegion />
+            <BackfillBudgetEditor example={vm.form} />
             <DataRoutingPreviewPanel />
             <DeclarativeSourceResolutionRegion />
             <RateLimitHistoryPanel />

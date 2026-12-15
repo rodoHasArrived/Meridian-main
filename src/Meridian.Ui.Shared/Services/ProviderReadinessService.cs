@@ -26,9 +26,13 @@ public sealed class ProviderReadinessService
     }
 
     public Task<ProviderReadinessSummaryDto> GetReadinessAsync(CancellationToken ct = default)
-        => GetReadinessAsync(null, ct);
+        => GetReadinessAsync(null, requireRuntimeConnection: false, ct);
 
-    internal async Task<ProviderReadinessSummaryDto> GetReadinessAsync(AppConfig? config, CancellationToken ct)
+    internal Task<ProviderReadinessSummaryDto> GetInstrumentAvailabilityReadinessAsync(AppConfig config, CancellationToken ct)
+        => GetReadinessAsync(config, requireRuntimeConnection: true, ct);
+
+    private async Task<ProviderReadinessSummaryDto> GetReadinessAsync(
+        AppConfig? config, bool requireRuntimeConnection, CancellationToken ct)
     {
         var asOf = DateTimeOffset.UtcNow;
         var connections = await GetConnectionRowsAsync(ct).ConfigureAwait(false);
@@ -96,7 +100,8 @@ public sealed class ProviderReadinessService
                 VerificationState: connection?.VerificationState ?? (descriptor?.RequiresCredentials == true ? ProviderVerificationStateDto.NotVerified : ProviderVerificationStateDto.NotRequired),
                 ConnectionHealth: connection?.Health ?? ResolveConnectionHealth(isEnabled, isConnected, fallbackActive),
                 IsEnabled: isEnabled,
-                IsConnected: isConnected,
+                // Family credential health can be healthy before a streaming session ever starts.
+                IsConnected: requireRuntimeConnection ? providerMetrics?.IsConnected == true : isConnected,
                 FallbackActive: fallbackActive,
                 DegradationScore: degradationScore,
                 LastVerifiedAt: connection?.LastVerifiedAt,

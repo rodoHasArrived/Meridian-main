@@ -8,32 +8,56 @@ public sealed partial class StrategyRunReadService
 {
     // Retained numbers and coverage vary by engine. The same evidence determines
     // every result shown in the workspace, briefings, comparisons and CSV export.
-    private readonly record struct RunPerformance(
+    internal readonly record struct RunPerformance(
         decimal? NetPnl, decimal? TotalReturn, decimal? FinalEquity, decimal? MaxDrawdown,
         double? SharpeRatio, string? Methodology);
 
     /// <summary>Returns monetary P&amp;L only when supported by retained run evidence.</summary>
     public static decimal? GetRetainedNetPnl(StrategyRunEntry run) => ReadPerformance(run).NetPnl;
 
+    /// <summary>
+    /// Decides the figures of a run whose retained metrics are not its own measurement: an
+    /// account-bound paper session (whole-account figures, all withheld) or a Lean import (only
+    /// what the report supplied). Returns false for every other run, whose metrics are read as
+    /// measured. Every read model that shows a run's return or drawdown applies this decision.
+    /// </summary>
+    internal static bool TryReadAccountOrImportedPerformance(StrategyRunEntry run, out RunPerformance performance)
+    {
+        performance = default;
+        if (run.Metrics is not { } result)
+            return false;
+
+        // Account-bound paper sessions use the entire account even if the session
+        // ends before its first snapshot or the adapter supplies no accounting rows.
+        if (IsLiveFeed(run, result) && run.RunType == RunType.Paper && run.FundAccountId.HasValue)
+            return true;
+
+        if (run.HasSummaryOnlyResult && result.CoveredCallPerformance is null &&
+            string.Equals(result.EngineMetadata?.EngineId, "Lean", StringComparison.OrdinalIgnoreCase))
+        {
+            performance = ReadLeanPerformance(result);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsLiveFeed(StrategyRunEntry run, BacktestResult result) =>
+        run.RunType is RunType.Live or RunType.Paper && result.Request.DataRoot == "live-feed";
+
     private static RunPerformance ReadPerformance(StrategyRunEntry run)
     {
         if (run.Metrics is not { } result)
             return default;
+        if (TryReadAccountOrImportedPerformance(run, out var decided))
+            return decided;
 
-        var live = run.RunType is RunType.Live or RunType.Paper && result.Request.DataRoot == "live-feed";
-        // Account-bound paper sessions use the entire account even if the session
-        // ends before its first snapshot or the adapter supplies no accounting rows.
-        if (live && run.RunType == RunType.Paper && run.FundAccountId.HasValue)
-            return default;
-
+        var live = IsLiveFeed(run, result);
         var overlay = result.CoveredCallPerformance;
         if (overlay is { EquityCurve.Count: 0 })
             return default;
         if (run.HasSummaryOnlyResult && overlay is null)
         {
-            if (string.Equals(result.EngineMetadata?.EngineId, "Lean", StringComparison.OrdinalIgnoreCase))
-                return ReadLeanPerformance(result);
-
             // Native paper accounting snapshots describe the whole account. A
             // strategy allocation is required to treat its trajectory as this run's.
             if (!live || result.Snapshots.Any(s => s.AccountingPositions is not null))

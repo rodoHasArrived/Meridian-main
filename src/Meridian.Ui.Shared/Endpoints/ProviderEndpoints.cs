@@ -449,7 +449,7 @@ public static class ProviderEndpoints
             // Catalog declarations only: tenant-scoped fixed-income connection evidence is not used here.
             var matrix = (matrixService ?? new ProviderInstrumentCapabilityMatrixService()).GetMatrix();
             var config = store.Load();
-            var readiness = await readinessService.GetReadinessAsync(config, ct).ConfigureAwait(false);
+            var readiness = await readinessService.GetInstrumentAvailabilityReadinessAsync(config, ct).ConfigureAwait(false);
             var report = InstrumentCapabilityAvailability.Compose(matrix, readiness, instrumentType, DateTimeOffset.UtcNow, config);
             if (report is null)
             {

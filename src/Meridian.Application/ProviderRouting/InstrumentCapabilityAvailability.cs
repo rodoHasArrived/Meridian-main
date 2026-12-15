@@ -183,6 +183,10 @@ public static class InstrumentCapabilityAvailability
         if (workflow == InstrumentWorkflowNames.SymbolSearch && config is not null && !SymbolSearchEnabled(providerId, config))
             return (InstrumentWorkflowProviderStates.Disabled, "Symbol search is disabled for this provider.");
 
+        if (workflow == InstrumentWorkflowNames.OptionsChain && providerId == "robinhood"
+            && config is not null && !BackfillEnabled(providerId, config))
+            return (InstrumentWorkflowProviderStates.Disabled, "Options chain is disabled for this provider.");
+
         if (IsIbHistoricalSimulation(providerId, workflow))
             return (InstrumentWorkflowProviderStates.Blocked, "Interactive Brokers backfill requires a build with the vendor API.");
 

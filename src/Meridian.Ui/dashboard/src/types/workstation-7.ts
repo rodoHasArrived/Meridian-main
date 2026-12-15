@@ -1321,6 +1321,7 @@ export interface BackfillPreviewSymbol {
 }
 
 export interface BackfillPreviewResult {
+  canManagePricing?: boolean;
   provider: string;
   providerDisplayName: string;
   from: string;

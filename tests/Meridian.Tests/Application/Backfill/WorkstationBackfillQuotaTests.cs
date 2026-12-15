@@ -318,7 +318,7 @@ public sealed class WorkstationBackfillQuotaTests : IDisposable
         public bool IsConfigured(string name) => false;
     }
 
-    private sealed class MeteredProvider(HttpClient? client = null, RateLimiter? quota = null) : BaseHistoricalDataProvider(client)
+    internal sealed class MeteredProvider(HttpClient? client = null, RateLimiter? quota = null) : BaseHistoricalDataProvider(client)
     {
         public override string Name => "quota-test";
         public override string DisplayName => "Quota test provider";

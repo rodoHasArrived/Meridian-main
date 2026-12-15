@@ -47,6 +47,41 @@ public sealed class ProviderReadinessEndpointTests
         detail.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Theory]
+    [InlineData(null, InstrumentWorkflowProviderStates.NotConnected)]
+    [InlineData(false, InstrumentWorkflowProviderStates.NotConnected)]
+    [InlineData(true, InstrumentWorkflowProviderStates.Ready)]
+    public async Task GetInstrumentAvailability_StreamingRequiresRuntimeConnectionEvidence(bool? connected, string expected)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        await using var app = await CreateAppAsync();
+        if (connected is { } isConnected)
+        {
+            var observedAt = DateTimeOffset.UtcNow;
+            var metrics = new ProviderMetricsStatus(observedAt,
+            [
+                new ProviderMetrics("synthetic", "Streaming", isConnected,
+                    TradesReceived: 0, DepthUpdatesReceived: 0, QuotesReceived: 0,
+                    ConnectionAttempts: 1, ConnectionFailures: 0, MessagesDropped: 0,
+                    ActiveSubscriptions: 0, AverageLatencyMs: 0, MinLatencyMs: 0, MaxLatencyMs: 0,
+                    DataQualityScore: 0, ConnectionSuccessRate: 0, Timestamp: observedAt)
+            ], TotalProviders: 1, HealthyProviders: isConnected ? 1 : 0);
+            var statusDirectory = Path.Combine(app.Services.GetRequiredService<ConfigStore>().GetDataRoot(), "_status");
+            Directory.CreateDirectory(statusDirectory);
+            await File.WriteAllTextAsync(Path.Combine(statusDirectory, "providers.json"),
+                System.Text.Json.JsonSerializer.Serialize(metrics, JsonOptions));
+        }
+
+        using var client = app.GetTestClient();
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(
+            UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=Equity", JsonOptions);
+
+        var streaming = report!.InstrumentTypes.Single().Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Streaming);
+        streaming.Providers.Should().ContainSingle(p => p.ProviderId == "synthetic").Which.State.Should().Be(expected);
+        streaming.Providers.Should().ContainSingle(p => p.ProviderId == "ibkr").Which.State
+            .Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+    }
+
     [Fact]
     public async Task GetInstrumentAvailability_JoinsTheMatrixWithReadiness_AndRejectsAnUnknownTypeWithTheKnownList()
     {
