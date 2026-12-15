@@ -69,13 +69,23 @@ internal sealed class ProviderRotationStrategy
     /// retry, honoring the overall <paramref name="retryDeadline"/> budget and adding jitter.
     /// Returns <see langword="null"/> when waiting is not worthwhile (no reset known, the reset
     /// is too far out, or the remaining budget is exhausted), signalling the caller to fail fast.
+    /// A provider whose limit reset after the caller skipped it needs no wait for the reset, so it
+    /// is retried after the jitter alone.
     /// </summary>
     public TimeSpan? ComputeRateLimitWait(IEnumerable<IHistoricalDataProvider> providers, DateTimeOffset retryDeadline)
     {
-        var shortestWait = providers
-            .Select(p => _rateLimitTracker.GetTimeUntilReset(p.Name))
-            .Where(w => w.HasValue)
-            .Min();
+        // Read each provider's status once. Reading "is limited" and "time until reset" separately
+        // lets the reset fall between the two reads, which looks like "no reset known".
+        var statuses = providers
+            .Select(p => _rateLimitTracker.GetStatus(p.Name))
+            .OfType<RateLimitStatus>()
+            .ToArray();
+        var shortestWait = statuses.Any(status => !status.IsRateLimited)
+            ? TimeSpan.Zero
+            : statuses
+                .Select(status => status.TimeUntilReset)
+                .Where(w => w.HasValue)
+                .Min();
 
         if (!shortestWait.HasValue || shortestWait.Value >= MaxSingleRateLimitWait)
             return null;
