@@ -732,11 +732,17 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             .Where(static item => item.EventKind is ExpectedAccountingEventKindDto.ReceiveCashInterest or ExpectedAccountingEventKindDto.RecognizePrincipalPaydown)
             .ToArray();
 
+        // Avoid building indexes for small scans. Repeated identical expectations can
+        // share the same ordered occurrences, even when their classifications differ.
+        var index = expectedCashEvents.Length >= 8 && actualRows.Count >= 16
+            ? new CashActivityIndex(actualRows)
+            : null;
+
         foreach (var expected in expectedCashEvents)
         {
-            var candidates = actualRows
-                .Where(actual => IsSameCashEvent(expected, actual))
-                .ToArray();
+            var candidates = index is null
+                ? actualRows.Where(actual => IsSameCashEvent(expected, actual)).ToArray()
+                : index.Match(expected);
             if (candidates.Length == 0)
             {
                 issues.Add(CreateIssue(
@@ -790,9 +796,11 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             }
         }
 
-        foreach (var actual in actualRows)
+        for (var i = 0; i < actualRows.Count; i++)
         {
-            var hasExpected = expectedCashEvents.Any(expected => IsSameCashEvent(expected, actual));
+            var actual = actualRows[i];
+            var hasExpected = index?.Matched[i] ??
+                expectedCashEvents.Any(expected => IsSameCashEvent(expected, actual));
             if (hasExpected)
             {
                 continue;
@@ -810,6 +818,109 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                 ReconciliationBreakSeverity.Medium,
                 expectedAmount: null,
                 actual.CashAmount));
+        }
+    }
+
+    private sealed class CashActivityIndex
+    {
+        private readonly IReadOnlyList<SecurityActualCashActivity> _rows;
+        private readonly Dictionary<DateOnly, Dictionary<string, Bucket>> _days = [];
+        private ExpectedAccountingEventDto? _previous;
+        private SecurityActualCashActivity[] _candidates = [];
+
+        private sealed class Bucket
+        {
+            public Dictionary<Guid, List<int>> ById { get; } = [];
+            public Dictionary<string, List<int>> BySymbol { get; } = new(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public bool[] Matched { get; }
+
+        public CashActivityIndex(IReadOnlyList<SecurityActualCashActivity> rows)
+        {
+            _rows = rows;
+            Matched = new bool[rows.Count];
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                if (!_days.TryGetValue(row.PayDate, out var day))
+                {
+                    _days[row.PayDate] = day = new(StringComparer.OrdinalIgnoreCase);
+                }
+
+                var account = row.AccountId ?? string.Empty;
+                if (!day.TryGetValue(account, out var bucket))
+                {
+                    day[account] = bucket = new Bucket();
+                }
+
+                if (row.SecurityId is Guid id)
+                {
+                    Add(bucket.ById, id, i);
+                }
+
+                if (!string.IsNullOrWhiteSpace(row.Symbol))
+                {
+                    Add(bucket.BySymbol, row.Symbol, i);
+                }
+            }
+        }
+
+        private static void Add<TKey>(Dictionary<TKey, List<int>> map, TKey key, int index) where TKey : notnull
+        {
+            if (!map.TryGetValue(key, out var positions))
+            {
+                map[key] = positions = [];
+            }
+
+            positions.Add(index);
+        }
+
+        public SecurityActualCashActivity[] Match(ExpectedAccountingEventDto expected)
+        {
+            if (_previous is { } last && last.SecurityId == expected.SecurityId &&
+                last.Symbol == expected.Symbol && last.AccountId == expected.AccountId &&
+                last.EventDate == expected.EventDate)
+            {
+                return _candidates;
+            }
+
+            if (!_days.TryGetValue(expected.EventDate, out var day) ||
+                !day.TryGetValue(expected.AccountId ?? string.Empty, out var bucket))
+            {
+                return [];
+            }
+
+            var ids = bucket.ById.GetValueOrDefault(expected.SecurityId);
+            var symbols = expected.Symbol is null ? null : bucket.BySymbol.GetValueOrDefault(expected.Symbol);
+            var matches = new List<SecurityActualCashActivity>();
+            // Both lists are in source order. Advance both on ties so only the
+            // same occurrence is deduplicated, never two equal financial records.
+            int i = 0, j = 0;
+            while (i < (ids?.Count ?? 0) || j < (symbols?.Count ?? 0))
+            {
+                var left = ids is not null && i < ids.Count ? ids[i] : int.MaxValue;
+                var right = symbols is not null && j < symbols.Count ? symbols[j] : int.MaxValue;
+                var position = Math.Min(left, right);
+                if (left == position)
+                {
+                    i++;
+                }
+
+                if (right == position)
+                {
+                    j++;
+                }
+
+                if (IsSameCashEvent(expected, _rows[position]))
+                {
+                    Matched[position] = true;
+                    matches.Add(_rows[position]);
+                }
+            }
+
+            _previous = expected;
+            return _candidates = matches.ToArray();
         }
     }
 
