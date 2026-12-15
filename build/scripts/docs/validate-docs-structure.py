@@ -82,8 +82,9 @@ SUPPORTING_TOP_LEVEL_DIRS = {
 }
 
 # Compatibility lanes that still have active tool, test, or strong-link consumers. They remain
-# allowed but warn so new durable guidance is not added there.
-TRANSITIONAL_TOP_LEVEL_DIRS = {"operations"}
+# allowed but warn so new durable guidance is not added there. Empty since docs/operations/ was
+# retired on 2026-12-14; a retired lane is an unexpected folder (an error) if it is recreated.
+TRANSITIONAL_TOP_LEVEL_DIRS: set[str] = set()
 
 # Directories that are exempt from README requirement (meta files at top level)
 README_EXEMPT_FILES = {"README.md", "HELP.md", "DEPENDENCIES.md", "toc.yml"}
@@ -103,7 +104,7 @@ ENCOURAGED_FIELDS = ["Status", "Owner", "Reviewed"]
 
 # Subdirectories that should NOT contain inline planning docs
 # (planning belongs in status/ or archived/)
-GOVERNANCE_ONLY_PLANNING = {"development", "architecture", "providers", "operations", "reference"}
+GOVERNANCE_ONLY_PLANNING = {"development", "architecture", "providers", "reference"}
 
 
 def parse_args() -> argparse.Namespace:

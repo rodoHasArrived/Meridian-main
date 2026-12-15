@@ -30,7 +30,7 @@ namespace Meridian.Core.Config;
 /// <param name="Coordination">Multi-instance coordination configuration.</param>
 /// <param name="Canonicalization">Canonicalization configuration for condition codes and venue MICs.</param>
 /// <param name="Validation">Configuration for the F# validation pipeline stage.</param>
-/// <param name="OfflineFirstMode">When true, enables air-gapped offline-first mode: backfill requests are queued and deferred until connectivity is restored. Default is false.</param>
+/// <param name="OfflineFirstMode">Deprecated and ignored. Accepted when reading existing files; the configuration pipeline warns when it is true. The connectivity probe it depended on was never registered in any host, so backfill never paused for connectivity, and the probe was retired on 2026-12-14.</param>
 /// <param name="PluginsPath">Optional directory path for loading external data source plugins. When set, plugins are loaded and registered dynamically.</param>
 /// <param name="CoLocationProfile">When true, activates exchange colocation profile: low-latency GC settings and network tuning. Default is false.</param>
 /// <param name="ProviderConnections">Relationship-aware provider operations configuration (connections, bindings, policies).</param>
