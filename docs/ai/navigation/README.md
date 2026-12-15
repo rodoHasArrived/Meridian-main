@@ -43,6 +43,8 @@ For host tracing configuration or disconnected pipeline/backfill spans, start wi
 `src/Meridian.Platform/Tracing/`, shared host composition under
 `src/Meridian.Application/Composition/`, and the pipeline/backfill owners in the source registry.
 
+For provider pricing, see [Modeled acquisition cost](../../operators/provider-backfill-operations.md#modeled-acquisition-cost) and `ProviderPricingSchedule` in `Meridian.Application/Backfill`.
+
 For workstation backfill quotas, start with [Provider Backfill Operations](../../operators/provider-backfill-operations.md#workstation-quota-and-receipts).
 `BackfillQuotaPlanner` and `WorkstationBackfillQueue` in `Meridian.Application/Backfill` own the
 estimate and admission. `BackfillExecutionContractProjection` exposes tenant-scoped execution

@@ -3,12 +3,15 @@ using Meridian.Application.Composition.Startup;
 namespace Meridian;
 
 /// <summary>
-/// Dispatches host startup and demo-workspace commands through the shared application bootstrapper.
+/// Dispatches offline studies and scenarios before workspace or host startup.
 /// </summary>
 public partial class Program
 {
     public static Task<int> Main(string[] args)
     {
+        if (args is ["--decision-study", ..])
+            return DecisionStudyCli.RunAsync(args, Console.Out, Console.Error);
+
         if (args is ["--economic-scenarios", ..])
             return Task.FromResult(EconomicScenarioCli.Run(args));
 

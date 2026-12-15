@@ -986,7 +986,7 @@ adapters:
     optional_sdk: None; implemented using the repository HTTP/WebSocket and shared .NET contracts.
   risks:
   - Historical local pacing defaults to 5 requests/minute; real-time/options availability is entitlement-dependent.
-  - Streaming supports equities/options; broader historical Forex/Crypto/Index coverage does not imply stream support.
+  - Historical aggregate admission covers US stocks. Intraday evidence is available through the direct adapter only.
   - Pacing values describe repository defaults; verify current provider terms and the configured account allowance
     before operation.
   degradation: Missing keys prevent credential-gated factory activation and direct history calls fail. Authentication/rate-limit
@@ -1004,6 +1004,9 @@ adapters:
   evidence:
   - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/CrossProviderSimulationTests.Closure.cs
     symbol: CrossProviderSimulationTests
+    kind: test
+  - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs
+    symbol: PolygonAggregateIntegrityTests
     kind: test
   - path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonOptionsChainProviderTests.WireMock.cs
     symbol: PolygonOptionsChainProviderTests

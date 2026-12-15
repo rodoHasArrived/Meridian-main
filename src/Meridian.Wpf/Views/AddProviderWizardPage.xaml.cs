@@ -89,8 +89,10 @@ public partial class AddProviderWizardPage : Page
 
     private async Task GoBackAsync()
     {
-        if (_templateBusy) return;
-        if (_reviewedTemplate is not null && !await DiscardTemplateAsync()) return;
+        if (_templateBusy)
+            return;
+        if (_reviewedTemplate is not null && !await DiscardTemplateAsync())
+            return;
         _navigationService.NavigateTo("Settings");
     }
 

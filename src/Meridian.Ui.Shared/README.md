@@ -23,6 +23,8 @@ apply before retrieving fills. The response separates quote coverage from comple
 coverage. The summary GET includes the FIFO cash reconciliation when supported.
 See [execution workflows](../../docs/engineering/execution-workflows.md#execution-quality).
 
+The [connected decision studies](../../docs/reference/decision-studies.md#connected-workstations) use linked portfolio observations and scoped run evidence. Only an explicitly confirmed short cover can reach the existing order manager.
+
 Retention diagnostics use the strategy-run store to enumerate retained backtests. A compatibility
 repository that cannot attest complete history can report known dependencies but cannot establish
 disposal eligibility. See [market-data disposal](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).

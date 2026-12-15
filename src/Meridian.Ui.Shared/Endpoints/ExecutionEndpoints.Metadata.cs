@@ -31,7 +31,9 @@ public static partial class ExecutionEndpoints
         OrderRequest request,
         JsonSerializerOptions jsonOptions)
     {
-        if (!ContainsServerOwnedExecutionMetadata(request.Metadata))
+        if (!ContainsServerOwnedExecutionMetadata(request.Metadata)
+            && request.Metadata?.Keys.Any(key => key.Equals("decisionStudy", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("studyReview", StringComparison.OrdinalIgnoreCase)) != true)
         {
             return null;
         }

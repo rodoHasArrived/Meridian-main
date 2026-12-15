@@ -15,6 +15,10 @@ The hosted Alpaca and Interactive Brokers sync wrappers expose the gateway's env
 to the scoped account reader. A registered wrapper provides no account entitlement. An IB
 sync requires a verified session before its environment can be established.
 
+Use [offline decision studies](../../docs/examples/decision-studies/README.md) to run
+`--decision-study <file.json>` without starting a workspace. The host validates JSON and
+delegates the calculations to Meridian.Strategies.
+
 The live market-event tap snapshots the cached data-quality assessment when updating each trade,
 quote or historical-bar observation used by paper matching. Provider/event identity, assessment
 window, calculation time and threshold follow that observation; posting never retrieves a newer

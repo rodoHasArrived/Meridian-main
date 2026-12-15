@@ -944,6 +944,8 @@ public static class UiApiRoutes
     public const string WorkstationTableExport = "/api/workstation/tables/{tableId}/export";
     public const string WorkstationTradingReadiness = "/api/workstation/trading/readiness";
 
+    public const string WorkstationDecisionStudy = "/api/workstation/trading/decision-study";
+    public const string WorkstationDecisionStudyConfirm = "/api/workstation/trading/decision-study/confirm";
     public const string WorkstationTradingBrokerageRecovery = "/api/workstation/trading/brokerage-recovery";
     public const string WorkstationOperatorInbox = "/api/workstation/operator/inbox";
 
@@ -1473,6 +1475,8 @@ public static class UiApiRoutes
 
     // Backfill cost estimation
     public const string BackfillCostEstimate = "/api/backfill/cost-estimate";
+    public const string BackfillPricing = "/api/backfill/pricing";
+    public const string BackfillPricingPreview = "/api/backfill/pricing/preview";
 
     // Retention compliance
     public const string RetentionComplianceReport = "/api/admin/retention/compliance-report";

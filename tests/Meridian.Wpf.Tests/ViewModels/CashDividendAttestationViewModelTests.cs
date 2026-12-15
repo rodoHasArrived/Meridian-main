@@ -160,7 +160,8 @@ public sealed class CashDividendAttestationViewModelTests
         fixture.Workspace = fixture.Workspace with
         {
             Case = fixture.Case with { Version = 9, State = CorporateActionCaseStates.Posted },
-            Posting = fixture.Posting, CanPostAttestedAccounting = false
+            Posting = fixture.Posting,
+            CanPostAttestedAccounting = false
         };
         await vm.RefreshWorkspaceAsync();
         fixture.PostResponse = ApiResponse<CorporateActionCashDividendPostingResultDto>.Ok(new(fixture.Workspace.Case, fixture.Posting, null!, true));
@@ -256,7 +257,8 @@ public sealed class CashDividendAttestationViewModelTests
     {
         var scope = new LedgerAmountScopeDto("tenant-a", "company-a", "fund-a", Guid.NewGuid(), Guid.NewGuid());
         var disclosure = new AccountingPreparerAttestationDisclosureDto(1, "PreparerAttestation", SinglePrincipalAttestationPolicy.Disclosure,
-            scope, [Guid.NewGuid()], []) { AttestationId = Guid.NewGuid(), CaseId = Guid.NewGuid(), Actor = "principal-a" };
+            scope, [Guid.NewGuid()], [])
+        { AttestationId = Guid.NewGuid(), CaseId = Guid.NewGuid(), Actor = "principal-a" };
         var proof = new LedgerAmountProofDto("amount-a", scope, 100m, "USD", EvidenceStatusDto.Ready, [], [])
         { AccountingPreparerAttestations = [disclosure], OrdinaryRecordedApprovalSatisfied = false };
         var details = AccountingPreparerAttestationPresentation.Describe(proof, out var summary);
@@ -276,12 +278,15 @@ public sealed class CashDividendAttestationViewModelTests
     {
         var fixture = new Fixture();
         fixture.PreparePostingWorkspace();
-        fixture.Workspace = fixture.Workspace with { Posting = defect switch
+        fixture.Workspace = fixture.Workspace with
         {
-            "unsupported-status" => fixture.Posting with { PostingStatus = "Pending" },
-            "foreign-scope" => fixture.Posting with { LedgerBookId = Guid.NewGuid() },
-            _ => fixture.Posting with { AttestationId = Guid.NewGuid() }
-        } };
+            Posting = defect switch
+            {
+                "unsupported-status" => fixture.Posting with { PostingStatus = "Pending" },
+                "foreign-scope" => fixture.Posting with { LedgerBookId = Guid.NewGuid() },
+                _ => fixture.Posting with { AttestationId = Guid.NewGuid() }
+            }
+        };
         using var vm = await fixture.OpenAsync();
         vm.PostingText.Should().Contain("classification unavailable").And.NotContain("Posted journal");
         fixture.Workspace = fixture.Workspace with { Posting = fixture.Posting };

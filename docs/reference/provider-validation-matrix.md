@@ -12,6 +12,42 @@ This matrix is Meridian's active Wave 1 evidence gate. Every row must point to e
 
 For current per-family implementation state, owner, risk and next action, use the [adapter readiness registry](../source/data/adapter-readiness.yml) and its [generated matrix](../source/generated/adapter-readiness-matrix.md). [`provider-integration-status.md`](provider-integration-status.md) is an archived per-broker board kept for history.
 
+## Polygon stock aggregates
+
+[Massive Custom Bars](https://massive.com/docs/rest/stocks/aggregates/custom-bars)
+defines inclusive Eastern dates, case-sensitive stock tickers, Unix millisecond window
+starts and split adjustment. The historical sample starts at midnight Eastern. From
+December 7, 2026, daily windows open at 21:00 Eastern on the preceding evening.
+Intraday classification uses the window start and Eastern clock boundaries at 04:00,
+09:30, 16:00, 20:00 and 21:00. Unclassified times remain unknown. Check early closes,
+holidays and missing sessions against the relevant exchange calendar separately.
+
+- Request the canonical symbol. Existing dated Polygon or Massive provider-symbol windows
+  take precedence over a current alias. Gaps or ambiguous mappings prevent acquisition.
+  With no mapping, the resolved alias or normalized ticker is the only available identity.
+- Require a matching ticker, OK or DELAYED status and affirmative split adjustment on
+  every page. Missing adjustment remains unknown and blocks admission. An explicit zero
+  result count can accompany an omitted array. The result count checks the array before
+  deduplication. The query count measures base minutes or days. An exhausted 50,000-input
+  page without continuation requires a smaller request.
+- A walk allows 64 pages, 16 MiB per page, 64 MiB total, 500,000 rows and 8,192 characters
+  per continuation. Split larger requests by session. A failed walk returns no prefix.
+  Invalid OHLC, absent or fractional volume and conflicting duplicates withhold the
+  acquisition. Explicit zero volume is valid. A missing interval can reflect no qualifying trades.
+- Use `AcquireDailyBarsAsync` and keep the receipt ID. The hosted store seals page metadata,
+  response digests and the admitted daily digest. Use `RequireAttestedComplete` when retention
+  is mandatory. Verify the receipt against stored bars before sealing a research working set.
+  The working-set replay gate checks partition integrity separately. Neither gate proves
+  point-in-time entitlement or execution-time availability.
+- Use `AcquireIntradayBarsAsync` to keep page evidence in memory. The interval comes from the
+  request path and checked start times. The response does not echo a duration. Preserve
+  `DELAYED` status. Do not use these prices as raw fills or as evidence of real-time access.
+  Composite intraday storage and execution simulation remain outside this adapter's contract.
+
+[Pagination tests](../../tests/Meridian.Tests/Infrastructure/Providers/PolygonHistoricalPaginationTests.cs)
+and [offline acquisition tests](../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs)
+exercise these rules with synthetic data. Live conformance remains unverified.
+
 ## Alpha Vantage intraday acquisition
 
 `AlphaVantageHistoricalDataProviderTests` exercises the [intraday endpoint](https://www.alphavantage.co/documentation/#intraday) with synthetic HTTP responses. Historical access depends on subscription and instrument coverage. Each month consumes a separately paced request from the shared credential budget.
