@@ -250,7 +250,11 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             securityMasterAccountingResult?.ExpectedEvents.Count > 0 ? securityMasterAccountingResult.ExpectedEvents : null,
             securityMasterAccountingResult?.AccrualCalculations.Count > 0 ? securityMasterAccountingResult.AccrualCalculations : null,
             securityMasterAccountingResult?.JournalPreviews.Count > 0 ? securityMasterAccountingResult.JournalPreviews : null,
-            securityMasterAccountingResult?.Issues.Count > 0 ? securityMasterAccountingResult.Issues : null);
+            securityMasterAccountingResult?.Issues.Count > 0 ? securityMasterAccountingResult.Issues : null)
+        {
+            AccrualComparisons = securityMasterAccountingResult?.AccrualComparisons is { Count: > 0 } comparisons
+                ? comparisons : null
+        };
         return await _repository.SaveWithFirstObservationContinuityAsync(detail, ct).ConfigureAwait(false);
     }
 

@@ -48,6 +48,8 @@ public sealed record SecurityMasterAccountingSecurity(
     /// read period-correct terms. Null when the terms are the latest recorded ones.
     /// </summary>
     public SecurityAccountingTermsValidity? TermsValidity { get; init; }
+
+    public AccountingTermsHistory? TermsHistory { get; init; }
 }
 
 /// <summary>
@@ -174,7 +176,10 @@ public sealed record SecurityMasterAccountingEventResult(
     IReadOnlyList<ExpectedAccountingEventDto> ExpectedEvents,
     IReadOnlyList<AccrualCalculationResultDto> AccrualCalculations,
     IReadOnlyList<ExpectedJournalPreviewDto> JournalPreviews,
-    IReadOnlyList<SecurityMasterAccountingIssueDto> Issues);
+    IReadOnlyList<SecurityMasterAccountingIssueDto> Issues)
+{
+    public IReadOnlyList<AccrualComparisonDto> AccrualComparisons { get; init; } = [];
+}
 
 /// <summary>Indicates that no Security Master accounting-event request is available from the configured source.</summary>
 /// <summary>
@@ -197,7 +202,7 @@ public interface ISecurityActualCashActivitySource
 }
 
 /// <summary>Generates Security Master accounting projections and related validation issues for a reporting period.</summary>
-public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccountingEventService
+public sealed partial class SecurityMasterAccountingEventService : ISecurityMasterAccountingEventService
 {
     /// <summary>Issue code when a security's economics changed in valid time inside the accrual period.</summary>
     public const string SecurityTermsChangedInPeriodCode = "SM_TERMS_CHANGED_IN_PERIOD";
@@ -225,6 +230,7 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
 
         var events = new List<ExpectedAccountingEventDto>();
         var accruals = new List<AccrualCalculationResultDto>();
+        var comparisons = new List<AccrualComparisonDto>();
         var previews = new List<ExpectedJournalPreviewDto>();
         var issues = new List<SecurityMasterAccountingIssueDto>(request.SourceCoverageIssues);
 
@@ -315,9 +321,20 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                     $"Security '{security.Symbol}' terms changed in valid time on {changedAt:yyyy-MM-dd}, inside the period {request.PeriodStart:yyyy-MM-dd}–{request.PeriodEnd:yyyy-MM-dd}; the accrual uses the terms valid at period end (version {security.TermsValidity.StreamVersion}) for the whole period.",
                     ReconciliationBreakSeverity.Medium));
             }
+            var previousCount = accruals.Count;
             if (!coverageIssues.Any(static issue => issue.Severity >= ReconciliationBreakSeverity.High))
             {
                 GenerateFixedCouponEvents(request, security, position, events, accruals, previews);
+            }
+
+            if (security.TermsHistory is { Change: not AccrualChangeKind.Unchanged } history)
+            {
+                var comparison = CompareAccrual(request, security, position, history,
+                    accruals.Count > previousCount ? accruals[^1] : null);
+                comparisons.Add(comparison);
+                if (comparison.ReviewReason is { } reason)
+                    issues.Add(CreateIssue("SM_ACCRUAL_COMPARISON_REVIEW", "security-master", security.Symbol,
+                        position.AccountId, reason, ReconciliationBreakSeverity.Medium));
             }
 
             if (RequiresFactorSchedule(security) &&
@@ -344,7 +361,8 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             previews,
             issues
                 .DistinctBy(static issue => $"{issue.Code}|{issue.Source}|{issue.Symbol}|{issue.AccountId}|{issue.Reason}", StringComparer.OrdinalIgnoreCase)
-                .ToArray());
+                .ToArray())
+        { AccrualComparisons = comparisons };
     }
 
     private static SecurityMasterAccountingSecurity? ResolveSecurity(
