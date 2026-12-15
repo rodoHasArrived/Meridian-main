@@ -6,10 +6,14 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Contracts
+
+The broker cash review in `Reconciliation/BrokerStatementCashDtos.cs` keeps signed decimal
+amounts as strings on the wire. Each row retains nullable statement and broker legs, independent
+dates and a nullable broker-minus-statement difference. Claiming a row preserves its classification.
 
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent

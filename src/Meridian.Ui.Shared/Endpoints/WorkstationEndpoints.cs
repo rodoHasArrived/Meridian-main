@@ -141,6 +141,7 @@ public static partial class WorkstationEndpoints
         MapDataOperationsAssuranceEndpoints(group);
         MapStatementConnectorEndpoints(group, jsonOptions);
         MapStatementLineageEndpoints(group, jsonOptions);
+        MapBrokerStatementCashEndpoints(group, jsonOptions);
         MapFinancingCostEndpoints(group, jsonOptions);
         MapMarginStressEndpoints(group, jsonOptions);
         MapCashTransferTraceEndpoints(group, jsonOptions);
