@@ -76,6 +76,55 @@ public sealed record DeclarativeBarAcquisition(
 
     /// <summary>Whether any row (or the response as a whole) was refused, as opposed to sessions only being unresolved.</summary>
     public bool HasRefusedRows => Rejections.Any(static r => r.Code != UnresolvedInstrumentCode);
+
+    /// <summary>Requested windows that were never requested because the instance has no provider identifier for them.</summary>
+    public IReadOnlyList<DeclarativeUnresolvedRange> UnresolvedRanges { get; init; } = [];
+
+    /// <summary>Whether this acquisition's receipt was retained. Set once retention has been attempted.</summary>
+    public HistoricalEvidenceRetention Evidence { get; init; } = HistoricalEvidenceRetention.NotRetained;
+
+    /// <summary>Identity of the sealed receipt retained for this acquisition, when retained.</summary>
+    public string? ReceiptId { get; init; }
+
+    /// <summary>
+    /// The provider-neutral evidence for this acquisition. <c>complete</c> and <c>partial</c> stay
+    /// distinct from session coverage: a session the provider never returned is not a refusal.
+    /// </summary>
+    public HistoricalAcquisitionAttestation ToAttestation()
+    {
+        var byCode = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var rejection in Rejections)
+            byCode[rejection.Code] = byCode.TryGetValue(rejection.Code, out var count) ? count + 1 : 1;
+
+        var gaps = new List<HistoricalAcquisitionGap>();
+        var unresolved = UnresolvedRanges.Count > 0
+            ? UnresolvedRanges.Select(static r => new HistoricalAcquisitionGap(r.From, r.To, UnresolvedInstrumentCode))
+            : Rejections.Where(static r => r.Code == UnresolvedInstrumentCode)
+                // Without the ranges, an unresolved window cannot be bounded: it may cover any session.
+                .Select(static r => new HistoricalAcquisitionGap(r.SessionDate, null, UnresolvedInstrumentCode, Dated: false));
+        gaps.AddRange(unresolved);
+        gaps.AddRange(Rejections.Where(static r => r.Code != UnresolvedInstrumentCode)
+            .Select(static r => new HistoricalAcquisitionGap(r.SessionDate, r.SessionDate, r.Code, r.SessionDate.HasValue)));
+
+        var completeness = Outcome switch
+        {
+            "complete" => HistoricalAcquisitionCompleteness.Complete,
+            "empty" => HistoricalAcquisitionCompleteness.Empty,
+            _ => HistoricalAcquisitionCompleteness.Partial
+        };
+        return new HistoricalAcquisitionAttestation(
+            Provenance.InstanceId,
+            completeness,
+            RowsReceived,
+            Bars.Count,
+            Rejections.Count(static r => r.RowIndex >= 0),
+            DuplicateRowsCollapsed,
+            byCode,
+            gaps.OrderBy(static g => g.From ?? DateOnly.MinValue).ToArray(),
+            Evidence,
+            ReceiptId,
+            Provenance.InstanceRevision);
+    }
 }
 
 /// <summary>Raised when a response cannot be admitted at all. Composite routing treats it as a provider failure.</summary>
@@ -107,7 +156,7 @@ public sealed class DeclarativeInstrumentUnresolvedException(string message, Dec
 /// Every request stays on the definition's host, follows no redirects and is bounded by the
 /// definition's timeout, response size, page count, request budget and shared concurrency gate.
 /// </remarks>
-public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvider
+public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDataProvider, IHistoricalAcquisitionEvidenceProvider
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private const int MaxAcquisitionPages = 1000;
@@ -212,7 +261,11 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
     /// <summary>Effective-dated instrument identity this instance presents to its provider.</summary>
     public DeclarativeInstrumentMap Instruments => _instruments;
 
-    /// <summary>The most recent acquisition evidence, including rejected rows.</summary>
+    /// <summary>
+    /// The most recent acquisition evidence, including rejected rows. Diagnostic only: concurrent
+    /// acquisitions overwrite it, so admission uses the evidence returned by
+    /// <see cref="AcquireAsync"/> or <see cref="AcquireDailyBarsAsync"/>.
+    /// </summary>
     public DeclarativeBarAcquisition? LastAcquisition => Volatile.Read(ref _lastAcquisition);
 
     /// <summary>Whether acquisitions are retained durably as receipts beside a retained configuration revision.</summary>
@@ -255,6 +308,14 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
         => (await AcquireAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    /// <inheritdoc />
+    public async Task<HistoricalDailyBarAcquisition> AcquireDailyBarsAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    {
+        var acquisition = await AcquireAsync(symbol, from, to, ct).ConfigureAwait(false);
+        return new(acquisition.Bars, acquisition.ToAttestation());
+    }
 
     /// <summary>Acquires daily bars and returns the full admission evidence.</summary>
     public async Task<DeclarativeBarAcquisition> AcquireAsync(
@@ -360,17 +421,22 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
             }
 
             var acquisition = Admit(symbol, providerSymbol, from, to, pages, rows, resolution.Unresolved);
-            Publish(acquisition);
             if (acquisition.Bars.Count == 0 && acquisition.HasRefusedRows)
+            {
+                Publish(acquisition);
                 throw new DeclarativeResponseRejectedException(
                     $"{Name} returned {acquisition.RowsReceived} rows for {symbol} and none could be admitted: " +
                     string.Join(", ", acquisition.Rejections.GroupBy(static r => r.Code).Select(static g => $"{g.Key} x{g.Count()}")),
                     acquisition);
+            }
 
             if (acquisition.Rejections.Count > 0)
                 Log.Warning("Declarative provider {Provider} admitted {Admitted} and rejected {Rejected} rows for {Symbol}",
                     Name, acquisition.Bars.Count, acquisition.Rejections.Count, LogSanitizer.Sanitize(symbol));
-            await RetainEvidenceAsync(acquisition, pageDigests).ConfigureAwait(false);
+            // Evidence is attached to this acquisition before anyone observes it, so the returned
+            // value states whether its own receipt was retained.
+            acquisition = await RetainEvidenceAsync(acquisition, pageDigests).ConfigureAwait(false);
+            Publish(acquisition);
             return acquisition;
         }
         catch (DeclarativeResponseRejectedException ex) when (ex.Acquisition is not null && _evidence is not null)
@@ -553,7 +619,10 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
         }
 
         return new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, pages, rows.Count, duplicates,
-            _clock.GetUtcNow(), bars, rejections.OrderBy(static r => r.RowIndex).ToArray());
+            _clock.GetUtcNow(), bars, rejections.OrderBy(static r => r.RowIndex).ToArray())
+        {
+            UnresolvedRanges = unresolved
+        };
     }
 
     private static bool SameObservation(HistoricalBar a, HistoricalBar b)
@@ -755,10 +824,19 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
         return new DeclarativeResponseRejectedException(message, acquisition);
     }
 
-    private Task RetainEvidenceAsync(DeclarativeBarAcquisition acquisition, IReadOnlyList<string> pageDigests)
-        => _evidence is null
-            ? Task.CompletedTask
-            : _evidence.RetainAsync(acquisition, pageDigests.Count == 0 ? null : DeclarativeConnectorEvidence.ComputeResponseDigest(pageDigests), Log);
+    /// <summary>The acquisition with the outcome of retaining its receipt attached.</summary>
+    private async Task<DeclarativeBarAcquisition> RetainEvidenceAsync(DeclarativeBarAcquisition acquisition, IReadOnlyList<string> pageDigests)
+    {
+        if (_evidence is null)
+            return acquisition;
+        var receipt = await _evidence.RetainReceiptAsync(acquisition,
+            pageDigests.Count == 0 ? null : DeclarativeConnectorEvidence.ComputeResponseDigest(pageDigests), Log).ConfigureAwait(false);
+        return acquisition with
+        {
+            Evidence = receipt is null ? HistoricalEvidenceRetention.Failed : HistoricalEvidenceRetention.Retained,
+            ReceiptId = receipt?.ReceiptId
+        };
+    }
 
     private void Publish(DeclarativeBarAcquisition acquisition)
     {

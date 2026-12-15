@@ -11,6 +11,7 @@ using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
+using Meridian.ProviderSdk;
 using Serilog;
 
 namespace Meridian.Infrastructure.Adapters.Core;
@@ -210,22 +211,48 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
     public Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
         => GetDailyBarsAsync(symbol, from, to, capture: null, ct);
 
+    /// <param name="symbol">Canonical symbol.</param>
+    /// <param name="from">First session, when bounded.</param>
+    /// <param name="to">Last session, when bounded.</param>
+    /// <param name="capture">Provenance capture for the run.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="captureAttempt">Routing attempt observer; replaces the composite's own for this call.</param>
+    /// <param name="observeAcquisition">
+    /// Receives the evidence of the acquisition whose bars were accepted, for this call only.
+    /// Providers without evidence capability are reported as unattested.
+    /// </param>
+    /// <remarks>
+    /// Routing here has no stated purpose, so an explicitly partial acquisition is still accepted
+    /// (as before), but it is reported as <c>completed-partial</c> with its refusals rather than
+    /// <c>completed</c>. Consumers that need complete acquisitions use a source policy.
+    /// </remarks>
     public async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to,
-        BackfillProvenanceCapture? capture, CancellationToken ct, Action<BackfillRoutingAttempt>? captureAttempt = null)
+        BackfillProvenanceCapture? capture, CancellationToken ct, Action<BackfillRoutingAttempt>? captureAttempt = null,
+        Action<HistoricalAcquisitionAttestation>? observeAcquisition = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (string.IsNullOrWhiteSpace(symbol))
             throw new ArgumentException("Symbol is required", nameof(symbol));
 
+        // Evidence is held per call and per provider, never on the provider instance.
+        var acquisitions = new System.Collections.Concurrent.ConcurrentDictionary<string, HistoricalAcquisitionAttestation>(StringComparer.OrdinalIgnoreCase);
         return await ExecuteWithFailoverAsync<HistoricalBar>(
             symbol,
             operationLabel: "bars",
             candidateSelector: GetOrderedProviders,
             fetchAsync: async (provider, resolved, token) =>
             {
-                var bars = await provider.GetDailyBarsAsync(resolved, from, to, token).ConfigureAwait(false);
-                return BindDailyBars(bars, symbol, resolved, provider.Name);
+                var acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
+                acquisitions[provider.Name] = acquired.Attestation;
+                return BindDailyBars(acquired.Bars, symbol, resolved, provider.Name);
+            },
+            describeAccepted: provider =>
+            {
+                if (!acquisitions.TryGetValue(provider.Name, out var attestation))
+                    return null;
+                observeAcquisition?.Invoke(attestation);
+                return attestation.Completeness == HistoricalAcquisitionCompleteness.Partial ? attestation.Describe() : null;
             },
             onSuccessAsync: _enableCrossValidation
                 ? (bars, provider, token) => _validator.ValidateAsync(bars, symbol, from, to, provider.Name, token)
@@ -340,7 +367,8 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         Func<IReadOnlyList<TResult>, string, StaleBarsVerdict?>? recencyEvaluator,
         BackfillProvenanceCapture? capture,
         CancellationToken ct,
-        Action<BackfillRoutingAttempt>? captureAttempt = null)
+        Action<BackfillRoutingAttempt>? captureAttempt = null,
+        Func<IHistoricalDataProvider, string?>? describeAccepted = null)
     {
         using var historyScope = _rotation.ObserveRequests();
         var requestStartedAt = DateTimeOffset.UtcNow;
@@ -501,9 +529,17 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                         }
 
                         WarnIfSimulated(provider, symbol, operationLabel);
-                        _log.Information("Successfully retrieved {Count} {Operation} from {Provider} for {Symbol}",
-                            results.Count, operationLabel, provider.Name, symbol);
-                        Report(provider.Name, "completed", results.Count);
+                        // A nonempty answer is not a complete one: an acquisition the provider
+                        // attests partial is accepted here but reported as partial.
+                        var partialDetail = describeAccepted?.Invoke(provider);
+                        var completedStatus = partialDetail is null ? "completed" : "completed-partial";
+                        if (partialDetail is null)
+                            _log.Information("Successfully retrieved {Count} {Operation} from {Provider} for {Symbol}",
+                                results.Count, operationLabel, provider.Name, symbol);
+                        else
+                            _log.Warning("Retrieved an explicitly partial acquisition of {Count} {Operation} from {Provider} for {Symbol}: {Detail}",
+                                results.Count, operationLabel, provider.Name, symbol, partialDetail);
+                        Report(provider.Name, completedStatus, results.Count, error: partialDetail);
 
                         // Optionally validate against other providers
                         if (onSuccessAsync is not null)
@@ -512,7 +548,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                         }
 
                         capture?.Observe(provider, BackfillProviderObservation.Data);
-                        Capture("completed", results.Count, attempted: true);
+                        Capture(completedStatus, results.Count, attempted: true);
                         return results;
                     }
 

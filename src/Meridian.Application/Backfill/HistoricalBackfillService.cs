@@ -12,6 +12,7 @@ using Meridian.Domain.Events;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Platform.Tracing;
+using Meridian.ProviderSdk;
 using Serilog;
 using Meridian.Contracts.Monitoring;
 using Meridian.Contracts.Backfill;
@@ -102,7 +103,12 @@ public sealed class HistoricalBackfillService : IDisposable
             : string.Equals(provider.Name, "composite", StringComparison.OrdinalIgnoreCase)
                 ? _providers.Values.Where(static p => !string.Equals(p.Name, "composite", StringComparison.OrdinalIgnoreCase)).ToList()
                 : [provider];
-        return new SourcePolicyHistoricalDataProvider(provider.Name, sources, policy, SourceDeclarations, _log);
+        return new SourcePolicyHistoricalDataProvider(provider.Name, sources, policy, SourceDeclarations, _log)
+        {
+            ResolveExpectedSessionsAsync = ResolveSessionsAsync is { } resolve
+                ? async (symbol, from, to, ct) => (await resolve(symbol, from, to, ct).ConfigureAwait(false))?.Sessions
+                : null
+        };
     }
 
     internal BackfillProvenanceCapture DescribeRoute(BackfillRequest request) => DescribeRoute(request, ResolveRunProvider(request));
@@ -318,6 +324,9 @@ public sealed class HistoricalBackfillService : IDisposable
                 var unknownIntradayCoverage = false;
                 var writtenRanges = new List<BackfillCoverageRange>();
                 var servedBy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                // Acquisitions their source attested partial on expected sessions. Bars stay
+                // published (coverage records only observed sessions), but the symbol never passes.
+                var partialAcquisitions = new ConcurrentQueue<HistoricalAcquisitionAttestation>();
 
                 foreach (var (rangeFrom, rangeTo) in fetchRanges)
                 {
@@ -413,6 +422,10 @@ public sealed class HistoricalBackfillService : IDisposable
                         FormatLogDate(lastBarDate), FormatLogDate(expectedThrough), staleDays);
                     validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo, staleReason));
                 }
+                else if (!partialAcquisitions.IsEmpty)
+                    validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo,
+                        "Provider acquisition was explicitly partial: " +
+                        string.Join("; ", partialAcquisitions.Select(static a => $"{a.SourceId} {a.Describe()}").Distinct())));
                 else if (coversRequestedRange)
                     validationSignals.Add(SymbolValidationSignal.Pass(symbol, symbolBars, effectiveFrom, lastBarDate));
                 else if (isIntraday)
@@ -428,8 +441,26 @@ public sealed class HistoricalBackfillService : IDisposable
                 Task<IReadOnlyList<HistoricalBar>> FetchDailyAsync(string eraSymbol, DateOnly? from, DateOnly? to) =>
                     composite is not null
                         ? composite.GetDailyBarsAsync(eraSymbol, from, to, provenance, ct,
-                            CaptureRoutingAttempt is { } capture ? attempt => capture(attempt with { Symbol = symbol }) : null)
-                        : FetchDirectAsync(token => provider.GetDailyBarsAsync(eraSymbol, from, to, token));
+                            CaptureRoutingAttempt is { } capture ? attempt => capture(attempt with { Symbol = symbol }) : null,
+                            attestation => ObserveAcquisition(attestation, from, to))
+                        : provider is IHistoricalAcquisitionEvidenceProvider evidence
+                            ? FetchDirectAsync(async token =>
+                            {
+                                var acquired = await evidence.AcquireDailyBarsAsync(eraSymbol, from, to, token).ConfigureAwait(false);
+                                ObserveAcquisition(acquired.Attestation, from, to);
+                                return acquired.Bars;
+                            })
+                            : FetchDirectAsync(token => provider.GetDailyBarsAsync(eraSymbol, from, to, token));
+
+                void ObserveAcquisition(HistoricalAcquisitionAttestation attestation, DateOnly? from, DateOnly? to)
+                {
+                    if (attestation.Completeness == HistoricalAcquisitionCompleteness.Partial &&
+                        (attestation.Gaps.Count == 0 ||
+                         HistoricalAcquisitionAdmission.AffectsExpectedSessions(attestation.Gaps, ExpectedSessions(schedule, from, to))))
+                    {
+                        partialAcquisitions.Enqueue(attestation);
+                    }
+                }
 
                 Task<IReadOnlyList<AggregateBar>> FetchAggregateAsync(DateOnly? from, DateOnly? to) =>
                     composite is not null

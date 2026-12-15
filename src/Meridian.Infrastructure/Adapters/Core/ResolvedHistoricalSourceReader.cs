@@ -10,28 +10,74 @@ namespace Meridian.Infrastructure.Adapters.Core;
 /// <summary>One source tried while serving a requirement.</summary>
 /// <param name="SourceId">Source asked.</param>
 /// <param name="Outcome">
-/// <c>served</c>, <c>empty</c> (answered with no bars), <c>failed</c> (error, throttle, timeout or
-/// refused response) or <c>refused-observations</c> (bars returned that contradict the requirement).
+/// <c>served</c>, <c>partial</c> (served, explicitly partial, under a requirement that allows it),
+/// <c>incomplete</c> (refused: the acquisition does not satisfy the completeness requirement),
+/// <c>empty</c> (answered with no bars), <c>failed</c> (error, throttle, timeout or refused
+/// response) or <c>refused-observations</c> (bars returned that contradict the requirement).
 /// </param>
 /// <param name="Detail">Explanation safe to show an operator.</param>
 /// <param name="BarsReturned">Bars the source returned, admitted or not.</param>
-public sealed record HistoricalSourceAttempt(string SourceId, string Outcome, string? Detail, int BarsReturned);
+/// <param name="AcquisitionStatus">
+/// What the acquisition itself was: <c>complete</c>, <c>partial</c>, <c>empty</c>,
+/// <c>unattested</c> (no completeness guarantee), <c>unavailable</c>, <c>invalid</c> (response
+/// refused), <c>rate-limited</c> or <c>evidence-retention-failed</c>; null when not acquired.
+/// </param>
+/// <param name="Acquisition">Evidence of exactly this acquisition, when the source answered.</param>
+public sealed record HistoricalSourceAttempt(
+    string SourceId,
+    string Outcome,
+    string? Detail,
+    int BarsReturned,
+    string? AcquisitionStatus = null,
+    HistoricalAcquisitionAttestation? Acquisition = null);
+
+/// <summary>Requested sessions compared with the sessions observed. Not an acquisition verdict.</summary>
+/// <param name="ExpectedSessions">Sessions the consumer's calendar expects in the window.</param>
+/// <param name="ObservedSessions">Expected sessions with an admitted observation.</param>
+/// <param name="MissingSessions">
+/// Expected sessions without an observation. A missing session may be legitimate (no trade, a
+/// provider-specific closure); it is reported, never treated as an acquisition defect by itself.
+/// </param>
+public sealed record HistoricalSessionCoverage(int ExpectedSessions, int ObservedSessions, IReadOnlyList<DateOnly> MissingSessions)
+{
+    /// <summary>Observed share of expected sessions, or null when no session was expected.</summary>
+    public double? Ratio => ExpectedSessions == 0 ? null : ObservedSessions / (double)ExpectedSessions;
+
+    /// <summary>Coverage of <paramref name="bars"/> against <paramref name="expected"/>.</summary>
+    public static HistoricalSessionCoverage Of(IReadOnlyCollection<DateOnly> expected, IEnumerable<HistoricalBar> bars)
+    {
+        var observed = bars.Select(static b => b.SessionDate).ToHashSet();
+        var missing = expected.Distinct().Where(d => !observed.Contains(d)).Order().ToArray();
+        var expectedCount = expected.Distinct().Count();
+        return new(expectedCount, expectedCount - missing.Length, missing);
+    }
+}
 
 /// <summary>Bars served for a requirement, with the decision and every attempt that explains them.</summary>
 /// <param name="Decision">Which sources were eligible and why others were excluded.</param>
 /// <param name="Status">
-/// <c>served</c>; <c>empty</c> when every eligible source answered with no bars; <c>unavailable</c>
-/// when no source was eligible or every eligible source failed.
+/// <c>served</c>; <c>partial</c> when the bars are an explicitly partial acquisition served under a
+/// requirement that allows it; <c>empty</c> when every eligible source answered with no bars;
+/// <c>incomplete</c> when sources answered but none satisfied the completeness requirement;
+/// <c>unavailable</c> when no source was eligible or every eligible source failed.
 /// </param>
 /// <param name="ServedBy">The single source the bars came from. Sources are never mixed in one answer.</param>
 /// <param name="Bars">Admitted bars, ordered by session.</param>
 /// <param name="Attempts">Sources tried, in order.</param>
+/// <param name="Acquisition">Evidence of the acquisition that was served, when any.</param>
+/// <param name="Coverage">Expected-session coverage of the served bars, when expected sessions were supplied.</param>
 public sealed record HistoricalSourceReadResult(
     HistoricalSourceDecision Decision,
     string Status,
     string? ServedBy,
     IReadOnlyList<HistoricalBar> Bars,
-    IReadOnlyList<HistoricalSourceAttempt> Attempts);
+    IReadOnlyList<HistoricalSourceAttempt> Attempts,
+    HistoricalAcquisitionAttestation? Acquisition = null,
+    HistoricalSessionCoverage? Coverage = null)
+{
+    /// <summary>Whether bars were served (complete, unattested or explicitly partial).</summary>
+    public bool HasBars => Status is "served" or "partial";
+}
 
 /// <summary>
 /// Serves daily bars for a <see cref="HistoricalSourceRequirement"/> from registered providers —
@@ -44,6 +90,14 @@ public sealed record HistoricalSourceReadResult(
 /// Bars are taken from one source per request; observations from different sources are never
 /// merged into one answer here. Each provider keeps its own rate limits, concurrency gates and
 /// evidence. Results are acquisition observations, never accounting records.
+/// <para>
+/// Completeness is judged from the evidence each acquisition carries
+/// (<see cref="IHistoricalAcquisitionEvidenceProvider"/>), never from shared provider state and
+/// never from the bars being nonempty. Under <see cref="HistoricalSourceRequirement.EffectiveCompleteness"/>
+/// an acquisition attested partial is refused and the next eligible source asked, or served and
+/// labelled <c>partial</c> when the requirement allows it. A source whose instrument identity covers
+/// only part of the window is not asked when the requirement needs completeness.
+/// </para>
 /// </remarks>
 public sealed class ResolvedHistoricalSourceReader
 {
@@ -201,21 +255,53 @@ public sealed class ResolvedHistoricalSourceReader
     }
 
     /// <summary>Resolves the requirement and asks eligible sources in order until one serves it.</summary>
-    public async Task<HistoricalSourceReadResult> ReadAsync(HistoricalSourceRequirement requirement, CancellationToken ct = default)
+    public Task<HistoricalSourceReadResult> ReadAsync(HistoricalSourceRequirement requirement, CancellationToken ct = default)
+        => ReadAsync(requirement, expectedSessions: null, ct);
+
+    /// <summary>
+    /// Resolves the requirement and asks eligible sources in order until one serves it under the
+    /// requirement's completeness rule.
+    /// </summary>
+    /// <param name="requirement">What the consumer needs.</param>
+    /// <param name="expectedSessions">
+    /// Sessions the consumer's calendar expects in the window, when known. Refusals that fall only on
+    /// other days (a provider-specific non-trading row) do not make an acquisition incomplete, and
+    /// served bars are reported against these sessions as coverage.
+    /// </param>
+    /// <param name="ct">Cancellation; propagates and is never recorded as a source outcome.</param>
+    public async Task<HistoricalSourceReadResult> ReadAsync(
+        HistoricalSourceRequirement requirement, IReadOnlyCollection<DateOnly>? expectedSessions, CancellationToken ct = default)
     {
         var decision = await ResolveAsync(requirement, ct).ConfigureAwait(false);
         var attempts = new List<HistoricalSourceAttempt>();
         if (!decision.IsResolved)
             return new(decision, "unavailable", null, [], attempts);
 
+        var completeness = requirement.EffectiveCompleteness;
         foreach (var sourceId in decision.EligibleInOrder)
         {
             ct.ThrowIfCancellationRequested();
             var provider = _providers[sourceId];
-            IReadOnlyList<HistoricalBar> bars;
+
+            // A source that can only answer part of the window is not asked when the whole window is needed.
+            var unresolved = decision.Evaluations.FirstOrDefault(e => string.Equals(e.SourceId, sourceId, StringComparison.OrdinalIgnoreCase))
+                ?.Instrument?.Unresolved ?? [];
+            if (completeness != HistoricalCompletenessRequirement.AllowPartial && unresolved.Count > 0 &&
+                HistoricalAcquisitionAdmission.AffectsExpectedSessions(
+                    unresolved.Select(static r => new HistoricalAcquisitionGap(r.From, r.To, DeclarativeBarAcquisition.UnresolvedInstrumentCode)),
+                    expectedSessions))
+            {
+                attempts.Add(new(sourceId, "incomplete",
+                    $"{sourceId} has no provider identifier for part of the requested sessions; a complete acquisition is required, so it was not asked.",
+                    0, "partial"));
+                continue;
+            }
+
+            HistoricalDailyBarAcquisition acquired;
             try
             {
-                bars = await provider.GetDailyBarsAsync(requirement.Symbol.Trim(), requirement.From, requirement.To, ct).ConfigureAwait(false);
+                acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, requirement.Symbol.Trim(), requirement.From, requirement.To, ct)
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -224,32 +310,80 @@ public sealed class ResolvedHistoricalSourceReader
             catch (Exception ex)
             {
                 _log.Warning("Historical source {Source} could not serve {Symbol}: {Reason}", sourceId, LogSanitizer.Sanitize(requirement.Symbol), ex.GetType().Name);
-                attempts.Add(new(sourceId, "failed", $"{ex.GetType().Name}: {ex.Message}", 0));
+                attempts.Add(new(sourceId, "failed", $"{ex.GetType().Name}: {ex.Message}", 0, ClassifyFailure(ex),
+                    (ex as DeclarativeResponseRejectedException)?.Acquisition?.ToAttestation()));
                 continue;
             }
 
+            var bars = acquired.Bars;
+            var attestation = acquired.Attestation;
             var refusal = Contradiction(requirement, bars);
             if (refusal is not null)
             {
                 _log.Warning("Historical source {Source} returned observations that contradict the requirement for {Symbol}: {Reason}",
                     sourceId, LogSanitizer.Sanitize(requirement.Symbol), LogSanitizer.Sanitize(refusal));
-                attempts.Add(new(sourceId, "refused-observations", refusal, bars.Count));
+                attempts.Add(new(sourceId, "refused-observations", refusal, bars.Count, Describe(attestation), attestation));
                 continue;
             }
 
             if (bars.Count == 0)
             {
-                attempts.Add(new(sourceId, "empty", "The source answered with no bars for the requested sessions.", 0));
+                // An empty answer for a window that was only partly requested is not evidence of absence.
+                var verdictEmpty = HistoricalAcquisitionAdmission.Evaluate(completeness, requirement.Use, attestation, expectedSessions);
+                if (attestation.Completeness == HistoricalAcquisitionCompleteness.Partial && !verdictEmpty.Admitted)
+                {
+                    attempts.Add(new(sourceId, "incomplete", verdictEmpty.Detail, 0, "partial", attestation));
+                    continue;
+                }
+
+                attempts.Add(new(sourceId, "empty", "The source answered with no bars for the requested sessions.", 0,
+                    attestation.IsAttested ? "empty" : "unattested", attestation));
                 continue;
             }
 
-            attempts.Add(new(sourceId, "served", null, bars.Count));
-            return new(decision, "served", sourceId, bars.OrderBy(static b => b.SessionDate).ToArray(), attempts);
+            var verdict = HistoricalAcquisitionAdmission.Evaluate(completeness, requirement.Use, attestation, expectedSessions);
+            if (!verdict.Admitted)
+            {
+                _log.Warning("Historical source {Source} acquisition for {Symbol} does not satisfy the {Completeness} requirement: {Reason}",
+                    sourceId, LogSanitizer.Sanitize(requirement.Symbol), HistoricalAcquisitionAdmission.Name(completeness),
+                    LogSanitizer.Sanitize(verdict.Detail ?? verdict.Status));
+                attempts.Add(new(sourceId, "incomplete", verdict.Detail, bars.Count, Describe(attestation), attestation));
+                continue;
+            }
+
+            var ordered = bars.OrderBy(static b => b.SessionDate).ToArray();
+            var coverage = expectedSessions is null ? null : HistoricalSessionCoverage.Of(expectedSessions, ordered);
+            var partial = verdict.Status == "partial";
+            attempts.Add(new(sourceId, partial ? "partial" : "served", verdict.Detail, bars.Count, Describe(attestation), attestation));
+            return new(decision, partial ? "partial" : "served", sourceId, ordered, attempts, attestation, coverage);
         }
 
-        var status = attempts.Count > 0 && attempts.All(static a => a.Outcome == "empty") ? "empty" : "unavailable";
+        var status = attempts.Count > 0 && attempts.All(static a => a.Outcome == "empty") ? "empty"
+            : attempts.Any(static a => a.Outcome == "incomplete") && attempts.All(static a => a.Outcome is "incomplete" or "empty")
+                ? "incomplete"
+                : "unavailable";
         return new(decision, status, null, [], attempts);
     }
+
+    private static string Describe(HistoricalAcquisitionAttestation attestation)
+        => attestation.Evidence == HistoricalEvidenceRetention.Failed
+            ? "evidence-retention-failed"
+            : attestation.Completeness switch
+            {
+                HistoricalAcquisitionCompleteness.Complete => "complete",
+                HistoricalAcquisitionCompleteness.Partial => "partial",
+                HistoricalAcquisitionCompleteness.Empty => "empty",
+                _ => "unattested"
+            };
+
+    /// <summary>Stable acquisition status for a source that did not answer with admissible observations.</summary>
+    internal static string ClassifyFailure(Exception ex) => ex switch
+    {
+        Meridian.Core.Exceptions.RateLimitException => "rate-limited",
+        DeclarativeInstrumentUnresolvedException => "unavailable",
+        DeclarativeResponseRejectedException => "invalid",
+        _ => "unavailable"
+    };
 
     private static string? Contradiction(HistoricalSourceRequirement requirement, IReadOnlyList<HistoricalBar> bars)
     {
@@ -288,7 +422,7 @@ public sealed class HistoricalSourceUnavailableException(string message, Histori
 /// merged for one symbol. Coverage is recorded under a feed that names the policy so it never
 /// mixes with coverage written without one.
 /// </remarks>
-public sealed class SourcePolicyHistoricalDataProvider : IHistoricalDataProvider
+public sealed class SourcePolicyHistoricalDataProvider : IHistoricalAcquisitionEvidenceProvider
 {
     private readonly ResolvedHistoricalSourceReader _reader;
     private readonly HistoricalSourcePolicy _policy;
@@ -342,10 +476,27 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalDataProvider
     /// <summary>Raised after every symbol request with the decision and attempts.</summary>
     public event Action<HistoricalSourceReadResult>? Resolved;
 
+    /// <summary>
+    /// Sessions the host's calendar expects for a symbol and window, when known. Used to tell
+    /// refusals on non-trading days from refusals that leave expected sessions unobserved.
+    /// </summary>
+    public Func<string, DateOnly, DateOnly, CancellationToken, Task<IReadOnlyCollection<DateOnly>?>>? ResolveExpectedSessionsAsync { get; init; }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+        => (await AcquireDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    /// <summary>
+    /// Serves bars under the policy with the evidence of the acquisition that served them. An
+    /// explicitly partial acquisition is served only when the policy's completeness allows it,
+    /// and then carries a partial attestation.
+    /// </summary>
+    public async Task<HistoricalDailyBarAcquisition> AcquireDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
-        var result = await _reader.ReadAsync(_policy.ToRequirement(symbol, from, to), ct).ConfigureAwait(false);
+        var expected = ResolveExpectedSessionsAsync is { } resolve && from is { } start && to is { } end
+            ? await resolve(symbol, start, end, ct).ConfigureAwait(false)
+            : null;
+        var result = await _reader.ReadAsync(_policy.ToRequirement(symbol, from, to), expected, ct).ConfigureAwait(false);
         try
         {
             Resolved?.Invoke(result);
@@ -360,9 +511,14 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalDataProvider
             case "served":
                 _log.Information("Source policy {Policy} served {Symbol} from {Source} ({Bars} bars)",
                     _policy.Describe(), LogSanitizer.Sanitize(symbol), result.ServedBy, result.Bars.Count);
-                return result.Bars;
+                return new(result.Bars, result.Acquisition ?? HistoricalAcquisitionAttestation.Unattested(result.ServedBy!, result.Bars.Count));
+            case "partial":
+                _log.Warning("Source policy {Policy} served an explicitly partial acquisition of {Symbol} from {Source}: {Detail}",
+                    _policy.Describe(), LogSanitizer.Sanitize(symbol), result.ServedBy, LogSanitizer.Sanitize(result.Acquisition?.Describe() ?? "partial"));
+                return new(result.Bars, result.Acquisition!);
             case "empty":
-                return [];
+                return new([], result.Attempts.LastOrDefault()?.Acquisition
+                    ?? HistoricalAcquisitionAttestation.Unattested(Name, 0) with { Completeness = HistoricalAcquisitionCompleteness.Empty });
             default:
                 throw new HistoricalSourceUnavailableException(Explain(symbol, result), result);
         }
@@ -377,7 +533,11 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalDataProvider
             return $"No source satisfies {_policy.Describe()} for {symbol}. Excluded: {string.Join("; ", reasons)}.";
         }
 
+        if (result.Status == "incomplete")
+            return $"No source eligible under {_policy.Describe()} delivered a complete acquisition of {symbol}; partial observations are not admitted: " +
+                   string.Join("; ", result.Attempts.Select(static a => $"{a.SourceId} {a.Outcome}{(a.Detail is null ? string.Empty : $" ({a.Detail})")}"));
+
         return $"Every source eligible under {_policy.Describe()} failed for {symbol}: " +
-               string.Join("; ", result.Attempts.Select(static a => $"{a.SourceId} {a.Outcome}"));
+               string.Join("; ", result.Attempts.Select(static a => $"{a.SourceId} {a.Outcome}{(a.AcquisitionStatus is null ? string.Empty : $" [{a.AcquisitionStatus}]")}"));
     }
 }

@@ -344,6 +344,12 @@ exact symbols and dates, and `--help backfill` for supported CLI options.
 - The **Served by** table counts rows in unique retained batch revisions by symbol and provider.
   It can include bars already present in storage. Inspect **Provider attempts** for rate limits,
   stale data, empty responses, or other reasons the run tried an alternate provider.
+- A provider attempt with reason `completed-partial`, or a validation signal that starts
+  `Provider acquisition was explicitly partial`, means the serving source refused some rows or could
+  not request some sessions. The admitted bars were written and only observed sessions count as
+  covered; the symbol is not a `Pass`. A source policy with `use` backtest, valuation or
+  redistribution (or `completeness: complete`) refuses such acquisitions and tries the next eligible
+  source instead. See [purpose-specific completeness](../development/declarative-connectors.md#purpose-specific-completeness).
 - Retain the result before a later run replaces the last-run file, then complete the quality
   checks below and the [mandatory evidence](#mandatory-evidence) packet.
 
