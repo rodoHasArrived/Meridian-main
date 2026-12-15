@@ -3,7 +3,7 @@ schema:
   version: 1.0.0
   minimum_renderer_version: 1.0.0
 registry:
-  reviewed: '2026-12-08'
+  reviewed: '2026-12-15'
   migration_snapshot: docs/product/history/production-readiness-2026-11-14.md
   baseline_commit: e0ecd952d24b1e8d09a8de282ed90c98cffe1bb3
   release_status: blocked
@@ -42,11 +42,12 @@ items:
   title: Eliminate plaintext provider credential persistence and unify credential ownership.
   status: in_progress
   release_status: open
-  remaining_gate: Finish browser and remaining WPF/setup/default-runtime credential ownership; prove legacy ownership/verification migration and rollback, then retain same-release-commit certification and operator evidence. Adapter-declared credential names (#4043) are not ownership.
+  remaining_gate: 'Finish browser and remaining WPF/setup/default-runtime credential ownership; prove legacy ownership/verification migration and rollback, then retain same-release-commit certification and operator evidence. #4043 credential names and #4230 API write/log/worker protections are not ownership.'
   decision_ids: []
   evidence_links: []
   pr_references:
   - 4043
+  - 4230
   detail_anchor: p0--release-blockers
 - id: PRD-003
   priority: P0
@@ -286,6 +287,7 @@ items:
   - docs/architecture/provider-integration-manifest-runtime.md#immutable-manifest-revisions-and-replay-provenance
   pr_references:
   - 3072
+  - 4057
   detail_anchor: p1--required-hardening-and-acceptance
 - id: PRD-103
   priority: P1
@@ -324,12 +326,13 @@ items:
   priority: P1
   owner: Backtesting + Strategy Analytics
   title: Unify and harden backtest orchestration.
-  status: open
+  status: in_progress
   release_status: open
-  remaining_gate: Unify browser/WPF orchestration with durable intent, bounded ordered batches, cancellation, terminal outbox/retry and crash/restart recovery.
+  remaining_gate: 'WPF and hosted runs share Backtesting-owned engine construction with forwarded cancellation and per-variant journal scopes (#4110). Still route browser and WPF through one orchestrator with durable intent, bounded ordered batches, terminal outbox/retry and crash/restart recovery.'
   decision_ids: []
   evidence_links: []
-  pr_references: []
+  pr_references:
+  - 4110
   detail_anchor: p1--required-hardening-and-acceptance
 - id: PRD-107
   priority: P1
@@ -483,12 +486,14 @@ items:
   priority: P2
   owner: Execution + Strategy
   title: Remove obsolete execution and strategy lifecycle surfaces
-  status: open
+  status: in_progress
   release_status: open
-  remaining_gate: After canonical execution/backtest orchestration, migrate all callers and prove contracts before removing lifecycle/gateway/promotion compatibility surfaces.
+  remaining_gate: 'Static WPF BacktestService singleton removed (#4110); translated IOrderGateway update stream, duplicate ExecutionMode/OrderStatus and PositionLotSelector removed (#4242). Remaining: orphan StrategyLifecycleManager, in-memory promotion scaffold and promotion compatibility surface.'
   decision_ids: []
   evidence_links: []
-  pr_references: []
+  pr_references:
+  - 4110
+  - 4242
   detail_anchor: p2--cleanup-after-critical-migrations
 - id: PRD-205
   priority: P2
@@ -502,6 +507,9 @@ items:
   pr_references: []
   detail_anchor: p2--cleanup-after-critical-migrations
 detail_sections:
+- heading: Merged-source follow-up (2026-12-15)
+  level: 3
+  anchor: merged-source-follow-up-2026-12-15
 - heading: Merged-source follow-up (2026-12-08)
   level: 3
   anchor: merged-source-follow-up-2026-12-08
