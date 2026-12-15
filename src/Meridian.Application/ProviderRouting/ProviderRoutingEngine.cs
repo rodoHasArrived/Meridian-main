@@ -132,7 +132,10 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             {
                 // A read-only connection is named as such; "does not support" would send the operator
                 // looking for a missing adapter when the connection's own mode is the refusal.
+                // A capability the family's declarations or the connection's type rule out carries its
+                // own reason too, so the operator sees which of the two refused it.
                 skipped.Add(support.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode
+                        or ProviderCapabilitySupportBasis.NotSupported
                     ? support.Reason!
                     : $"Provider family '{connection.ProviderFamilyId}' does not support capability '{context.Capability}'.");
                 continue;

@@ -19,7 +19,7 @@ public static partial class LedgerEndpoints
     private static void MapEconomicEventCoverageEndpoint(WebApplication app, JsonSerializerOptions jsonOptions)
     {
         app.MapGet("/api/ledger/economic-event-coverage", async (
-            string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, HttpContext context) =>
+            string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, string? requirementSource, HttpContext context) =>
         {
             if (!HasLedgerReadPermission(context))
                 return EndpointHelpers.Forbidden();
@@ -28,6 +28,11 @@ public static partial class LedgerEndpoints
                 return EndpointHelpers.Forbidden();
             if (string.IsNullOrWhiteSpace(fundProfileId) || fundStructureNodeId is not { } node || node == Guid.Empty)
                 return Results.BadRequest(new { error = "Supply the fundProfileId and fundStructureNodeId of one reporting entity." });
+
+            var source = LedgerEconomicEventRequirementSourceDto.Caller;
+            if (!string.IsNullOrWhiteSpace(requirementSource)
+                && (!Enum.TryParse(requirementSource, ignoreCase: true, out source) || !Enum.IsDefined(source)))
+                return Results.BadRequest(new { error = "requirementSource must be Caller or Policy." });
 
             var required = new List<Guid>();
             foreach (var raw in context.Request.Query["requiredBookId"])
@@ -56,7 +61,7 @@ public static partial class LedgerEndpoints
                 }
 
                 var result = await service.GetAsync(tenant.TenantId!, tenant.CompanyId!, fundProfileId, node,
-                    asOf ?? DateTimeOffset.UtcNow, required, context.RequestAborted).ConfigureAwait(false);
+                    asOf ?? DateTimeOffset.UtcNow, required, context.RequestAborted, source).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
             catch (UnauthorizedAccessException) { return EndpointHelpers.Forbidden(); }

@@ -274,6 +274,86 @@ public sealed class LedgerBasisReconciliationTests
         act.Should().Throw<InvalidDataException>().WithMessage("*read twice*");
     }
 
+    // Fixture F, statement level — the same known differences bridge each section exactly.
+    [Fact]
+    public void StatementBridge_SumsAttributionsBySectionAndReconcilesExactly()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var valuation = Guid.NewGuid();
+        var accrual = Guid.NewGuid();
+        var aRecords = new[]
+        {
+            Posting(bookA, Trade, purchase, (Investments, 100m), (Cash, -100m)),
+            Posting(bookA, Mark, valuation, (Investments, 2m), (InterestIncome, -2m)),
+            Posting(bookA, Mark, accrual, (InterestReceivable, 3m), (InterestIncome, -3m))
+        };
+        var bRecords = new[]
+        {
+            Posting(bookB, Trade, purchase, (Investments, 100m), (Cash, -100m)),
+            Posting(bookB, Mark, valuation, (Investments, 10m), (UnrealizedGain, -10m)),
+            Posting(bookB, Mark, null, (Investments, 1m), (OtherIncome, -1m))
+        };
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, aRecords, bookB, bRecords, AsOf);
+
+        // Pencil-and-paper: assets A = 102 - 100 + 3 = 5; B = 111 - 100 = 11.
+        // Bridge: +8 measurement (valuation on Investments), -3 recognition/timing (accrual only in A),
+        // +1 unattributed manual adjustment.
+        result.Bridge.Select(section => section.Section).Should().Equal(
+            LedgerBasisBridgeSectionKindDto.Assets, LedgerBasisBridgeSectionKindDto.Revenue, LedgerBasisBridgeSectionKindDto.NetAssets);
+        result.Bridge.Single(s => s.Section == LedgerBasisBridgeSectionKindDto.Assets).Should().Be(
+            new LedgerBasisBridgeSectionDto(LedgerBasisBridgeSectionKindDto.Assets, 3, 5m, 8m, 0m, -3m, 1m, 11m));
+        // Revenue A = 2 + 3 = 5; B = 10 + 1 = 11. The valuation moved from interest (-2) to unrealized (+10):
+        // a classification step of +8 at section level.
+        result.Bridge.Single(s => s.Section == LedgerBasisBridgeSectionKindDto.Revenue).Should().Be(
+            new LedgerBasisBridgeSectionDto(LedgerBasisBridgeSectionKindDto.Revenue, 3, 5m, 0m, 8m, -3m, 1m, 11m));
+        result.Bridge.Single(s => s.Section == LedgerBasisBridgeSectionKindDto.NetAssets).Difference.Should().Be(6m);
+        result.Bridge.Should().OnlyContain(section => section.PrimaryTotal + section.Measurement + section.Classification
+            + section.RecognitionOrTiming + section.UnexplainedResidual == section.ComparisonTotal);
+    }
+
+    [Fact]
+    public void StatementBridge_NetAssetsSubtractsLiabilitiesRecognizedInOnlyOneBook()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Statutory);
+        var purchase = Guid.NewGuid();
+        var feeAccrual = Guid.NewGuid();
+        var fees = new LedgerAccount("Expenses:AdministrationFees", LedgerAccountType.Expense);
+        var feesPayable = new LedgerAccount("Liabilities:FeesPayable", LedgerAccountType.Liability);
+        var aRecords = new[] { Posting(bookA, Trade, purchase, (Investments, 100m), (Cash, -100m)) };
+        var bRecords = new[]
+        {
+            Posting(bookB, Trade, purchase, (Investments, 100m), (Cash, -100m)),
+            // Hypothetical book B treatment: accrue a 4 administration fee by the cutoff.
+            Posting(bookB, Mark, feeAccrual, (fees, 4m), (feesPayable, -4m))
+        };
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, aRecords, bookB, bRecords, AsOf);
+
+        result.Bridge.Single(s => s.Section == LedgerBasisBridgeSectionKindDto.Liabilities).Should().Be(
+            new LedgerBasisBridgeSectionDto(LedgerBasisBridgeSectionKindDto.Liabilities, 1, 0m, 0m, 0m, 4m, 0m, 4m));
+        result.Bridge.Single(s => s.Section == LedgerBasisBridgeSectionKindDto.Expenses).RecognitionOrTiming.Should().Be(4m);
+        result.Bridge.Single(s => s.Section == LedgerBasisBridgeSectionKindDto.NetAssets).Should().Be(
+            new LedgerBasisBridgeSectionDto(LedgerBasisBridgeSectionKindDto.NetAssets, 3, 0m, 0m, 0m, -4m, 0m, -4m),
+            "net assets are assets (0) less liabilities (4 recognized only in book B)");
+        result.Status.Should().Be(LedgerBasisReconciliationStatusDto.Explained);
+    }
+
+    [Fact]
+    public void IncompatibleBooks_CarryNoBridge()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var euro = Book(AccountingBasisKindDto.Gaap) with { BaseCurrency = "EUR" };
+
+        var result = LedgerBasisReconciliation.Reconcile(primary, [], euro, [], AsOf);
+
+        result.Status.Should().Be(LedgerBasisReconciliationStatusDto.Incompatible);
+        result.Bridge.Should().BeEmpty("no amounts are compared across currencies without a translation policy");
+    }
+
     private static LedgerBasisReconciliationLineDto Line(LedgerBasisReconciliationDto result, LedgerAccount account)
         => result.Lines.Single(line => line.AccountName == account.Name);
 

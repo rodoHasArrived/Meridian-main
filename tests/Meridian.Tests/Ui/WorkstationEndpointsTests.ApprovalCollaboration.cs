@@ -127,6 +127,7 @@ public sealed class OperationsApprovalCollaborationEndpointTests
     {
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(bookId, "test-fund-profile", accountId, FundStructureNodeKindDto.Account, "Primary", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+        books.GetBookAsOfAsync(bookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(bookId, "test-fund-profile", accountId, FundStructureNodeKindDto.Account, "Primary", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         services.AddSingleton(books);
     }
 
