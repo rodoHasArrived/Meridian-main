@@ -1,11 +1,11 @@
 {
-  "total_files": 1185,
+  "total_files": 1183,
   "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
-  "todo_count": 295,
+  "todo_count": 300,
   "health_score": 84,
-  "signal_digest": "sha256:f596f06663e8fac49d6904333331c83101243f0e08aacf0d1091de222c3c2657",
+  "signal_digest": "sha256:fee7c3b3d493421fa4f041561dc7cc744c5b6d9b00757c6139e91b81478e3bed",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -307,9 +307,9 @@
     "docs/docfx/api/index.md",
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
+    "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
     "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
-    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2787,7 +2787,7 @@
     {
       "path": "docs/engineering/dead-code-inventory.md",
       "has_heading": true,
-      "todo_count": 3,
+      "todo_count": 8,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2834,7 +2834,7 @@
       "stale": false
     },
     {
-      "path": "docs/engineering/documentation-review-2026-12-14.md",
+      "path": "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3178,13 +3178,6 @@
     },
     {
       "path": "docs/engineering/plans/ui-shared-decomposition-plan.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4059,6 +4052,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/market-data-retention.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/operator-runbook.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4843,13 +4843,6 @@
       "stale": false
     },
     {
-      "path": "docs/reference/ledger-posting-close-api-authorization.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/reference/lifecycle-control-plane.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4872,13 +4865,6 @@
     },
     {
       "path": "docs/reference/open-source-references.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/reference/provider-acquisition-api-authorization.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
