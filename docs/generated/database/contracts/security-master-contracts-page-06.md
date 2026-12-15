@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 674. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 675. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -277,6 +277,14 @@ classDiagram
         +DateTimeOffset? SourcedAt
         +long Version
     }
+    class Meridian_Contracts_SecurityMaster_SecurityCurveVersionHeaderDto["SecurityCurveVersionHeaderDto"] {
+        +DateOnly AsOf
+        +string ContentSha256
+        +Guid CurveId
+        +Guid CurveVersionId
+        +DateTimeOffset RecordedAt
+        +long Version
+    }
     class Meridian_Contracts_SecurityMaster_SecurityCurvesJsonContext["SecurityCurvesJsonContext"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityDeclaredConventionsRead["SecurityDeclaredConventionsRead"] {
@@ -424,18 +432,6 @@ classDiagram
         +string? UpdatedBy
     }
     class Meridian_Contracts_SecurityMaster_SecurityFieldProvenanceOrigins["SecurityFieldProvenanceOrigins"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityFieldProvenanceRecord["SecurityFieldProvenanceRecord"] {
-        +DateTimeOffset? AsOf
-        +decimal? Confidence
-        +string FieldPath
-        +string Origin
-        +string? OriginReference
-        +DateTimeOffset RecordedAt
-        +Guid SecurityId
-        +string SourceSystem
-        +long? SourceVersion
-        +string? UpdatedBy
     }
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto --> Meridian_Contracts_SecurityMaster_SecurityEvidenceLinkDto
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
