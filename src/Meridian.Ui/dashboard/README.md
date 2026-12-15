@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+`BrokerStatementCash` loads only for the active statement run's Cash tab. Operators can
+filter unresolved differences, inspect native amounts and source identifiers, compare again
+and reopen earlier investigations. Read-only users see retained reviews. Accounting case
+shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
 The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
 uses scoped case commands for assignment, review and sign-off. The Match page records settlement
 groups separately from the original statement evidence. Re-running the automatic matcher returns
@@ -1061,6 +1066,18 @@ Rendering (UX Phase F):
   `formatAccountingDate`. NAV's prior date and the journal-entry date use `DatePicker`.
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
+- The screenshot harness and `scripts/smoke-workstation.mjs` measure shell geometry (masthead
+  height, `#workbench-content` top, workbench scroll-region top and document horizontal overflow)
+  against the shared budget in `scripts/shell-geometry.mjs` (unit tests in
+  `scripts/shell-geometry.test.mjs`). The budget is report-only until it has been calibrated against a
+  browser run (`SHELL_GEOMETRY_BUDGET_ENFORCED`): breaches are recorded in the manifests as
+  `budgetBreaches`. Once enforced, a breach is the `shell-geometry` capture issue kind and fails
+  the smoke (the smoke can opt in early with `--enforce-shell-geometry`). Misses against the
+  routine target (scroll region at or above 180px) are measured only at 1366x768, recorded as
+  `targetMisses` and never fail a run. The smoke measures every viewport in
+  `SHELL_GEOMETRY_VIEWPORTS`. A capture can override the budget with a `shellGeometry` object in
+  `web-screenshot-routes.json`; a page without the shell sets the masthead and workbench limits
+  to null.
 
 The holdings table, headline figures and holding detail panel read `lib/holdings-model.ts`.
 The portfolio source supplies the signed exact market value with quotation and multiplier

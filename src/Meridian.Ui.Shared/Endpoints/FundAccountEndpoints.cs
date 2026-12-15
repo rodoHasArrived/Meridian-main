@@ -318,6 +318,39 @@ public static partial class FundAccountEndpoints
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
 
+        app.MapGet(Meridian.Contracts.Api.UiApiRoutes.ProviderRoutingConnectionEntitlements, async (HttpContext context) =>
+        {
+            // The report joins connection configuration with broker-reported account state, so the
+            // caller needs the permission for each and sees only the fund accounts it may see.
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ManageCredentials) || !HasBrokerageSyncAccess(context))
+                return EndpointHelpers.Forbidden();
+
+            var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (!tenant.HasTenantScope)
+                return EndpointHelpers.Forbidden();
+
+            var capabilities = context.RequestServices
+                .GetService<Meridian.Application.ProviderRouting.ProviderConnectionCapabilityService>();
+            var sync = ResolveBrokerageSyncService(context);
+            if (capabilities is null || sync is null)
+                return BrokerageSyncUnavailable();
+
+            var reports = await capabilities.GetReportsForTenantAsync(tenant.TenantId!, context.RequestAborted).ConfigureAwait(false);
+            var states = await sync.GetReportedAccountStatesAsync(
+                    (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var result = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder.Build(
+                reports, states, clock.GetUtcNow());
+            return Results.Json(result, jsonOptions);
+        })
+        .WithName("GetProviderRoutingConnectionEntitlements").RequirePermission(UserPermission.ManageCredentials)
+        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions). Retained evidence only; no institution is contacted and nothing is authorized.")
+        .Produces<Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto[]>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status501NotImplemented)
+        .RequireWorkstationTenantCompanyScope();
+
         app.MapGet("/api/fund-accounts/{accountId:guid}/brokerage-sync/status", async (Guid accountId, HttpContext context) =>
         {
             if (!await CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))

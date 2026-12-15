@@ -271,3 +271,113 @@ export interface StrategyRunReviewResult {
   review: StrategyRunReview | null;
   currentFingerprint: string | null;
 }
+
+export type StrategyRunPortfolioStudyStatus = "studied" | "result-unavailable" | "mixed-currency" | "no-common-window";
+
+export type StrategyRunPortfolioReading = "measured" | "small-sample" | "unavailable";
+
+export interface StrategyRunPortfolioStudyRequest {
+  runIds: string[];
+  /** Capital to assume for a run in place of the capital it ran with. */
+  allocations?: { runId: string; capital: number }[];
+  /** Cash the runs would share, in the runs' currency. */
+  sharedCash?: number | null;
+}
+
+export interface StrategyRunPortfolioMember {
+  runId: string;
+  strategyId: string;
+  strategyName: string;
+  runMode: string;
+  strategyArtifactId: string | null;
+  usable: boolean;
+  detail: string;
+  retainedFrom: string | null;
+  retainedTo: string | null;
+  retainedCapital: number | null;
+  studyCapital: number | null;
+  scale: number | null;
+  ownDates: number;
+  carriedDates: number;
+  startValue: number | null;
+  endValue: number | null;
+  /** Fraction of the run's value on the first shared date. */
+  return: number | null;
+  maxDrawdownAmount: number | null;
+  maxDrawdownFraction: number | null;
+  dailyVolatility: number | null;
+  startWeight: number | null;
+  riskShare: number | null;
+  peakCashDrawn: number | null;
+  peakCashDrawnDate: string | null;
+}
+
+export interface StrategyRunPortfolioCombined {
+  startValue: number;
+  endValue: number;
+  netChange: number;
+  return: number | null;
+  maxDrawdownAmount: number;
+  maxDrawdownFraction: number;
+  sumOfRunMaxDrawdowns: number;
+  dailyVolatility: number | null;
+  worstDate: string | null;
+  worstDateChange: number | null;
+}
+
+export interface StrategyRunPortfolioPair {
+  firstRunId: string;
+  secondRunId: string;
+  sharedReturns: number;
+  correlation: number | null;
+  datesBothFell: number;
+  reading: StrategyRunPortfolioReading;
+}
+
+export interface StrategyRunPortfolioCash {
+  reading: StrategyRunPortfolioReading;
+  detail: string;
+  totalStudyCapital: number;
+  peakCombinedCashDrawn: number | null;
+  peakDate: string | null;
+  sumOfRunPeaks: number | null;
+  sharedCash: number | null;
+  /** Null when no shared cash was given, which is not the same as none exceeded. */
+  datesOverSharedCash: number | null;
+  firstDateOverSharedCash: string | null;
+  largestShortfall: number | null;
+}
+
+export interface StrategyRunPortfolioSymbolOverlap {
+  symbol: string;
+  runIds: string[];
+  datesHeldTogether: number;
+  datesOpposed: number;
+  firstDate: string;
+  lastDate: string;
+}
+
+export interface StrategyRunPortfolioEquityPoint {
+  date: string;
+  combined: number;
+  /** Each run's value on the date, in the order of the study's runs. */
+  runValues: number[];
+}
+
+export interface StrategyRunPortfolioStudy {
+  status: StrategyRunPortfolioStudyStatus;
+  summary: string;
+  currency: string | null;
+  from: string | null;
+  to: string | null;
+  commonDates: number;
+  runs: StrategyRunPortfolioMember[];
+  combined: StrategyRunPortfolioCombined | null;
+  pairs: StrategyRunPortfolioPair[];
+  cash: StrategyRunPortfolioCash | null;
+  symbolOverlapCount: number;
+  symbolOverlaps: StrategyRunPortfolioSymbolOverlap[];
+  equity: StrategyRunPortfolioEquityPoint[];
+  notes: string[];
+  method: string;
+}

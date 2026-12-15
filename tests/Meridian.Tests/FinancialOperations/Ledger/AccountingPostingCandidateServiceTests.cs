@@ -508,6 +508,30 @@ public sealed partial class AccountingPostingCandidateServiceTests
         result.PostingCommand.RulePackReference.Should().Be(harness.Request.RulePackReference);
     }
 
+    // A posting dated before a later policy revision is checked against the policy in force on its date.
+    [Fact]
+    public async Task BuildCandidateAsync_BackdatedAfterAPolicyRevision_UsesThePolicyInForceOnItsDate()
+    {
+        var harness = await CreateTypedCandidateHarnessAsync(currentPolicyVersionAfterRevision: "revised-v2");
+
+        var result = await harness.Service.BuildCandidateAsync(harness.Request);
+
+        result.Issues.Should().NotContain(issue => issue.Code == "posting-candidate.book-context-authoritative-policy-mismatch");
+        result.HasBlockingIssues.Should().BeFalse();
+    }
+
+    // Without revision history the current policy is all there is, so the same request is refused as before.
+    [Fact]
+    public async Task BuildCandidateAsync_BackdatedAfterAPolicyRevision_WithoutRevisionHistory_IsRefused()
+    {
+        var harness = await CreateTypedCandidateHarnessAsync(
+            currentPolicyVersionAfterRevision: "revised-v2", bookServiceResolvesAsOfDate: false);
+
+        var result = await harness.Service.BuildCandidateAsync(harness.Request);
+
+        result.Issues.Should().Contain(issue => issue.Code == "posting-candidate.book-context-authoritative-policy-mismatch");
+    }
+
     [Fact]
     public async Task BuildCandidateAsync_TypedAssertionsMismatch_BlocksCandidateWithSpecificIssues()
     {
@@ -1505,7 +1529,9 @@ public sealed partial class AccountingPostingCandidateServiceTests
     private static async Task<TypedCandidateHarness> CreateTypedCandidateHarnessAsync(
         string? generatedLineFundId = null,
         Guid? generatedLineBookId = null,
-        Guid? authoritativePeriodLedgerBookId = null)
+        Guid? authoritativePeriodLedgerBookId = null,
+        string? currentPolicyVersionAfterRevision = null,
+        bool bookServiceResolvesAsOfDate = true)
     {
         var ledgerBookId = Guid.NewGuid();
         var periodId = Guid.NewGuid();
@@ -1660,7 +1686,9 @@ public sealed partial class AccountingPostingCandidateServiceTests
                 ledgerBook,
                 authoritativePeriodLedgerBookId.HasValue
                     ? period with { LedgerBookId = authoritativePeriodLedgerBookId.Value }
-                    : period),
+                    : period,
+                currentPolicyVersionAfterRevision,
+                bookServiceResolvesAsOfDate),
             policyService);
 
         return new TypedCandidateHarness(service, configurationService, draftService, request);
@@ -2199,15 +2227,31 @@ public sealed partial class AccountingPostingCandidateServiceTests
         }
     }
 
+    /// <param name="currentPolicyVersionAfterRevision">
+    /// When set, the book's current policy was revised to this version after the posting date: the current
+    /// book reports it, while the book as of the posting date keeps the original version.
+    /// </param>
+    /// <param name="resolvesAsOfDate">False models a service without revision history (the interface default).</param>
     private sealed class StaticLedgerBookService(
         LedgerBookDto book,
-        LedgerPeriodDto period) : ILedgerBookService
+        LedgerPeriodDto period,
+        string? currentPolicyVersionAfterRevision = null,
+        bool resolvesAsOfDate = true) : ILedgerBookService
     {
+        private LedgerBookDto Current => currentPolicyVersionAfterRevision is { } revised
+            ? book with { AccountingPolicyVersion = revised }
+            : book;
+
         public Task<LedgerBookDto> CreateBookAsync(CreateLedgerBookRequest request, CancellationToken ct = default)
             => Task.FromException<LedgerBookDto>(new NotSupportedException());
 
         public Task<LedgerBookDto?> GetBookAsync(Guid ledgerBookId, CancellationToken ct = default)
-            => Task.FromResult<LedgerBookDto?>(ledgerBookId == book.LedgerBookId ? book : null);
+            => Task.FromResult<LedgerBookDto?>(ledgerBookId == book.LedgerBookId ? Current : null);
+
+        public Task<LedgerBookDto?> GetBookAsOfAsync(Guid ledgerBookId, DateOnly accountingDate, CancellationToken ct = default)
+            => resolvesAsOfDate
+                ? Task.FromResult<LedgerBookDto?>(ledgerBookId == book.LedgerBookId ? book : null)
+                : GetBookAsync(ledgerBookId, ct);
 
         public Task<IReadOnlyList<LedgerBookDto>> ListBooksAsync(LedgerBookQuery query, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<LedgerBookDto>>([book]);

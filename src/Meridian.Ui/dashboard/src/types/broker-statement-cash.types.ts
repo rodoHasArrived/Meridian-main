@@ -1,0 +1,54 @@
+/** Exact wire values from BrokerStatementCashDtos. Never parse statement amounts as JS numbers. */
+export interface BrokerStatementCashLeg {
+  transactionId?: string | null;
+  activityType: string;
+  currency: string;
+  amount: string;
+  date: string;
+  symbol?: string | null;
+  sourceRow?: number | null;
+  settlementDate?: string | null;
+  feesCommission?: string | null;
+  postedAt?: string | null;
+}
+
+export interface BrokerStatementCashRow {
+  rowId: string;
+  classification: string;
+  matchBasis: string;
+  statement?: BrokerStatementCashLeg | null;
+  broker?: BrokerStatementCashLeg | null;
+  brokerMinusStatement?: string | null;
+  nextAction: string;
+  investigator?: string | null;
+  claimedAtUtc?: string | null;
+}
+
+export interface BrokerStatementCashSummary {
+  reviewId: string;
+  createdAtUtc: string;
+  brokerRetrievedAt: string;
+  matchedCount: number;
+  openCount: number;
+}
+
+export interface BrokerStatementCashReview {
+  summary: BrokerStatementCashSummary;
+  providerId: string;
+  linkId: string;
+  statementHash: string;
+  brokerHash: string;
+  brokerCapturedAt: string;
+  warnings: string[];
+  rows: BrokerStatementCashRow[];
+}
+
+export interface BrokerStatementCashQueue {
+  runId: string;
+  fundAccountId: string;
+  periodStart: string;
+  periodEnd: string;
+  reviews: BrokerStatementCashSummary[];
+  selected?: BrokerStatementCashReview | null;
+  canInvestigate: boolean;
+}

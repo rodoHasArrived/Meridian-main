@@ -63,7 +63,8 @@ public static class LedgerEconomicEventCoverage
         IReadOnlyList<(LedgerBookRecord Book, IReadOnlyList<LedgerJournalEntryRecord> Records)> books,
         IReadOnlyCollection<Guid> requiredBookIds,
         DateTimeOffset asOf,
-        IReadOnlyCollection<Guid>? excludedConsolidationBookIds = null)
+        IReadOnlyCollection<Guid>? excludedConsolidationBookIds = null,
+        LedgerEventRecognitionRequirements? policyRequirements = null)
     {
         if (string.IsNullOrWhiteSpace(fundProfileId))
             throw new ArgumentException("A fund profile is required.", nameof(fundProfileId));
@@ -71,6 +72,11 @@ public static class LedgerEconomicEventCoverage
             throw new ArgumentException("A fund-structure node is required.", nameof(fundStructureNodeId));
         ArgumentNullException.ThrowIfNull(books);
         ArgumentNullException.ThrowIfNull(requiredBookIds);
+        if (policyRequirements is not null && requiredBookIds.Count > 0)
+        {
+            throw new ArgumentException(
+                "Required books come either from the caller or from the books' declarations, not both.", nameof(requiredBookIds));
+        }
 
         var profile = fundProfileId.Trim();
         var seen = new HashSet<Guid>();
@@ -112,6 +118,8 @@ public static class LedgerEconomicEventCoverage
 
         var bookDtos = new List<LedgerEconomicEventCoverageBookDto>(books.Count);
         var events = new Dictionary<string, List<LedgerEconomicEventBookPostingDto>>(StringComparer.Ordinal);
+        var eventTypes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var eventDates = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
         foreach (var (book, records) in books.OrderBy(static pair => pair.Book.LedgerBookId))
         {
             var journals = new HashSet<Guid>();
@@ -180,7 +188,18 @@ public static class LedgerEconomicEventCoverage
 
                 var key = string.Concat(resolved.Kind.ToString(), ":", resolved.Value);
                 if (!events.TryGetValue(key, out var postings))
+                {
                     events[key] = postings = [];
+                    eventTypes[key] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                }
+                if (record.Entry.Metadata.Tags?.TryGetValue(SourceEventTypeTag, out var type) == true && !string.IsNullOrWhiteSpace(type))
+                    eventTypes[key].Add(type.Trim());
+                if (!isReversal)
+                {
+                    // The event's accounting date is its earliest original posting in any book.
+                    var date = DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime);
+                    eventDates[key] = eventDates.TryGetValue(key, out var earlier) && earlier < date ? earlier : date;
+                }
                 postings.Add(new LedgerEconomicEventBookPostingDto(book.LedgerBookId, book.AccountingBasis,
                     id, record.SourceEventId, record.PostingKind,
                     record.AccountingPolicyId.Trim(), record.AccountingPolicyVersion.Trim())
@@ -197,6 +216,7 @@ public static class LedgerEconomicEventCoverage
         }
 
         var requiredOrdered = required.Order().ToArray();
+        var orderedBooks = books.Select(static pair => pair.Book).OrderBy(static book => book.LedgerBookId).ToArray();
         var eventDtos = events
             .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
             .Select(pair =>
@@ -213,26 +233,63 @@ public static class LedgerEconomicEventCoverage
                     .Select(static posting => posting.LedgerBookId).Distinct().Order().ToArray();
                 var reversed = postings.Select(static posting => posting.LedgerBookId).Distinct()
                     .Where(id => !posted.Contains(id)).Order().ToArray();
-                var missing = requiredOrdered.Where(id => !posted.Contains(id)).ToArray();
-                var status = requiredOrdered.Length == 0
+                var types = eventTypes[pair.Key].Order(StringComparer.OrdinalIgnoreCase).ToArray();
+                var eventType = types.Length == 1 ? types[0] : null;
+
+                Guid[] eventRequired = requiredOrdered;
+                Guid[] undeclared = [];
+                string? notEvaluated = null;
+                if (policyRequirements is not null)
+                {
+                    eventRequired = [];
+                    if (types.Length == 0)
+                        notEvaluated = "No source event type was retained on the event's postings, so no declaration can apply to it.";
+                    else if (types.Length > 1)
+                        notEvaluated = $"The event's postings retained conflicting source event types ({string.Join(", ", types)}).";
+                    else if (!eventDates.TryGetValue(pair.Key, out var eventDate))
+                        notEvaluated = "The event has no original posting by the cutoff, only reversals.";
+                    else
+                    {
+                        var decisions = orderedBooks
+                            .Select(book => (book.LedgerBookId, Decision: policyRequirements.Decide(book, eventType!, eventDate)))
+                            .ToArray();
+                        eventRequired = decisions.Where(static d => d.Decision == LedgerEventRequirementDecision.Required)
+                            .Select(static d => d.LedgerBookId).ToArray();
+                        undeclared = decisions.Where(static d => d.Decision == LedgerEventRequirementDecision.Undeclared)
+                            .Select(static d => d.LedgerBookId).ToArray();
+                        if (eventRequired.Length == 0)
+                            notEvaluated = $"No book's declaration for the policy in force on {eventDate:yyyy-MM-dd} names event type '{eventType}'.";
+                    }
+                }
+
+                var missing = eventRequired.Where(id => !posted.Contains(id)).ToArray();
+                var status = eventRequired.Length == 0
                     ? LedgerEconomicEventCoverageStatusDto.NotEvaluated
                     : missing.Length == 0
                         ? LedgerEconomicEventCoverageStatusDto.Complete
                         : LedgerEconomicEventCoverageStatusDto.Incomplete;
                 return new LedgerEconomicEventCoverageEventDto(kind, pair.Key[(separator + 1)..], status, posted, missing, postings)
                 {
-                    ReversedBookIds = reversed
+                    ReversedBookIds = reversed,
+                    AccountingDate = eventDates.TryGetValue(pair.Key, out var accountingDate) ? accountingDate : null,
+                    EventType = eventType,
+                    UndeclaredBookIds = undeclared,
+                    NotEvaluatedReason = notEvaluated
                 };
             })
             .ToArray();
 
-        var overall = requiredOrdered.Length == 0
-            ? LedgerEconomicEventCoverageStatusDto.NotEvaluated
-            : eventDtos.Any(static item => item.Status == LedgerEconomicEventCoverageStatusDto.Incomplete)
-                ? LedgerEconomicEventCoverageStatusDto.Incomplete
-                : LedgerEconomicEventCoverageStatusDto.Complete;
+        var overall = eventDtos.Any(static item => item.Status == LedgerEconomicEventCoverageStatusDto.Incomplete)
+            ? LedgerEconomicEventCoverageStatusDto.Incomplete
+            : eventDtos.Any(static item => item.Status == LedgerEconomicEventCoverageStatusDto.Complete)
+                ? LedgerEconomicEventCoverageStatusDto.Complete
+                : policyRequirements is null && requiredOrdered.Length > 0
+                    ? LedgerEconomicEventCoverageStatusDto.Complete
+                    : LedgerEconomicEventCoverageStatusDto.NotEvaluated;
         var reason = overall switch
         {
+            LedgerEconomicEventCoverageStatusDto.NotEvaluated when policyRequirements is not null =>
+                "No event was required of any book by the books' event-recognition declarations.",
             LedgerEconomicEventCoverageStatusDto.NotEvaluated =>
                 "No required books were declared, so a book without a posting for an event is not treated as missing.",
             LedgerEconomicEventCoverageStatusDto.Incomplete =>
@@ -243,7 +300,10 @@ public static class LedgerEconomicEventCoverage
         var result = new LedgerEconomicEventCoverageDto(overall, reason, profile, fundStructureNodeId, asOf,
             bookDtos, eventDtos, null)
         {
-            ExcludedConsolidationBookIds = (excludedConsolidationBookIds ?? []).Distinct().Order().ToArray()
+            ExcludedConsolidationBookIds = (excludedConsolidationBookIds ?? []).Distinct().Order().ToArray(),
+            RequirementSource = policyRequirements is null
+                ? LedgerEconomicEventRequirementSourceDto.Caller
+                : LedgerEconomicEventRequirementSourceDto.Policy
         };
         return result with { ContentHash = ComputeContentHash(result) };
     }
@@ -262,6 +322,9 @@ public static class LedgerEconomicEventCoverage
 
         return null;
     }
+
+    /// <summary>The tag governed postings retain with the source event type they were posted for.</summary>
+    public const string SourceEventTypeTag = "sourceEventType";
 
     private static readonly string[] ReversalTags = [LedgerJournalReversal.ReversalOfTag, "reversalOfJournalEntryId"];
 
@@ -285,6 +348,7 @@ public static class LedgerEconomicEventCoverage
         Field(result.FundProfileId);
         Field(result.FundStructureNodeId);
         Field(result.AsOf);
+        Field(result.RequirementSource);
         foreach (var excluded in result.ExcludedConsolidationBookIds)
             Field(excluded);
         builder.Append('\n');
@@ -307,6 +371,23 @@ public static class LedgerEconomicEventCoverage
             Field(item.EventKeyKind);
             Field(item.EventKey);
             Field(item.Status);
+            Field(item.AccountingDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            Field(item.EventType);
+            Field(item.NotEvaluatedReason);
+            foreach (var undeclared in item.UndeclaredBookIds)
+                Field(undeclared);
+            // Under the Policy source the required set comes from declarations, which are not hashed, so
+            // each event's book outcome is hashed directly: results that differ in which book is missing
+            // must not share a hash.
+            builder.Append("posted:");
+            foreach (var posted in item.PostedBookIds)
+                Field(posted);
+            builder.Append("missing:");
+            foreach (var missing in item.MissingRequiredBookIds)
+                Field(missing);
+            builder.Append("reversed:");
+            foreach (var reversed in item.ReversedBookIds)
+                Field(reversed);
             foreach (var posting in item.Postings)
             {
                 Field(posting.LedgerBookId);

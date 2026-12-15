@@ -206,7 +206,8 @@ public sealed class RoslynScriptCompiler : IQuantScriptCompiler
                 "Meridian.Contracts.Domain.Models",
                 "Meridian.Optimization",
                 "Meridian.Optimization.Portfolio",
-                "Meridian.Optimization.CashFlowMatching");
+                "Meridian.Optimization.CashFlowMatching",
+                "Meridian.Optimization.LotRelief");
 
         if (!_options.Value.EnableUnsafeScripts)
         {

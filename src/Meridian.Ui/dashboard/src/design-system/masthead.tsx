@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Menu, Search } from "lucide-react";
+import { Link } from "react-router-dom";
 import { DesignSystemTrustStrip, trustStripProvenance } from "@/design-system/trust-strip";
 import type { AppShellAttentionState, AppShellTrustStripState, AppShellWorkflowContinuityViewModel } from "@/app-shell.view-model";
 import type { DataProvenanceKind } from "@/app-shell.data-provenance-badge";
@@ -16,6 +17,8 @@ export interface DesignSystemMastheadCommandTrigger {
 
 export interface DesignSystemMastheadProps {
   brandMarkSrc: string;
+  /** The Daily Control Tower route the brand links to, with the operating scope it carries. */
+  homeRoute?: string;
   workspaceLabel: string;
   navOpen: boolean;
   onOpenNavigation: () => void;
@@ -41,6 +44,7 @@ export interface DesignSystemMastheadProps {
  */
 export function DesignSystemMasthead({
   brandMarkSrc,
+  homeRoute = "/",
   workspaceLabel,
   navOpen,
   onOpenNavigation,
@@ -75,15 +79,15 @@ export function DesignSystemMasthead({
         >
           <Menu className="h-4 w-4" aria-hidden="true" />
         </button>
-        <div className="workstation-brand mds-masthead__brand">
+        <MastheadHomeLink route={homeRoute}>
           <img src={brandMarkSrc} alt="" aria-hidden="true" />
-          <div className="workstation-brand-copy min-w-0">
-            <div className="name ws-brand__name">Meridian</div>
-            {/* The workspace is named once, visibly, by the header breadcrumb below; the
-                masthead only announces it so the banner landmark still states the location. */}
-            <span className="sr-only">Current workspace: {workspaceLabel}</span>
-          </div>
-        </div>
+          <span className="workstation-brand-copy min-w-0">
+            <span className="name ws-brand__name">Meridian</span>
+          </span>
+        </MastheadHomeLink>
+        {/* The workspace is named once, visibly, by the header breadcrumb below; the
+            masthead only announces it so the banner landmark still states the location. */}
+        <span className="sr-only">Current workspace: {workspaceLabel}</span>
       </div>
 
       <button
@@ -137,5 +141,17 @@ export function DesignSystemMasthead({
         )}
       </div>
     </header>
+  );
+}
+
+const MASTHEAD_HOME_LINK_CLASS =
+  "workstation-brand mds-masthead__brand rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--interaction-focus)]";
+
+/** The brand returns to the Daily Control Tower, the workstation's front door. */
+function MastheadHomeLink({ route, children }: { route: string; children: ReactNode }) {
+  return (
+    <Link to={route} className={MASTHEAD_HOME_LINK_CLASS} aria-label="Meridian home, Daily Control Tower">
+      {children}
+    </Link>
   );
 }

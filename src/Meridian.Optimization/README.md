@@ -57,6 +57,18 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
   money and the objective is minimum new money, with purchase cost as a 10⁻⁶ tie-break. Each limit is
   re-verified in decimal.
 
+- `LotRelief/LotReliefOptimizer` — tax-aware lot relief for a pending disposal: chooses whole
+  quantity increments per open lot (HiGHS MIP) to minimise estimated tax (explicit short- and
+  long-term rates) or net realized gain, with optional short-term gain, net gain ceiling and floor
+  limits, restricted lots, and lots of unknown cost never selected. The published plan is
+  recomputed in decimal, re-checked against every limit, and must not be worse than any complete
+  FIFO/LIFO/HIFO plan that meets the limits (dominance check); otherwise it is withheld as
+  `VerificationFailed`. `LotReliefResult.Comparison` always lists FIFO, LIFO and HIFO with
+  `Complete`, `Incomplete` (unknown cost, figures null rather than zero), `InsufficientQuantity`
+  or `ViolatesLimits`. Decision support, not tax advice; wash-sale disallowance, loss-netting
+  order, carryforwards and fees are not modelled, and relief is applied only through the governed
+  `SpecificId` selector in `Meridian.Execution`.
+
 ## Important workflows
 
 ### Optional native runtime
@@ -67,7 +79,7 @@ win-x86). When it cannot be loaded, `OptimizationEngine.Probe()` and every solve
 
 ### Entry points
 
-- QuantScript: `MinimumVariance(...)`, `MatchCashFlows(...)`, `OptimizerAvailability()` globals
+- QuantScript: `MinimumVariance(...)`, `MatchCashFlows(...)`, `OptimizeLotRelief(...)`, `OptimizerAvailability()` globals
   and `PortfolioBuilder.MinimumVariance(...)`.
 - Account ALM: `Meridian.Instruments` `AssetLiabilityDedicationService` (dedicated funding proposals).
   `Meridian.Instruments` references this project; this project still references no Meridian project.
