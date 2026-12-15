@@ -517,22 +517,30 @@ internal sealed class LiveStrategyRunSession
             return;
         }
 
-        switch (evt.Payload)
+        _context.BeginMarketEvent(evt.Symbol, evt.Timestamp, evt.Payload);
+        try
         {
-            case Trade trade:
-                _strategy.OnTrade(trade, _context);
-                break;
-            case BboQuotePayload quote:
-                _strategy.OnQuote(quote, _context);
-                break;
-            case HistoricalBar bar:
-                _strategy.OnBar(bar, _context);
-                break;
-            case LOBSnapshot orderBook:
-                _strategy.OnOrderBook(orderBook, _context);
-                break;
-            default:
-                return;
+            switch (evt.Payload)
+            {
+                case Trade trade:
+                    _strategy.OnTrade(trade, _context);
+                    break;
+                case BboQuotePayload quote:
+                    _strategy.OnQuote(quote, _context);
+                    break;
+                case HistoricalBar bar:
+                    _strategy.OnBar(bar, _context);
+                    break;
+                case LOBSnapshot orderBook:
+                    _strategy.OnOrderBook(orderBook, _context);
+                    break;
+                default:
+                    return;
+            }
+        }
+        finally
+        {
+            _context.EndMarketEvent();
         }
 
         await RouteQueuedOrdersAsync(ct).ConfigureAwait(false);
@@ -1130,7 +1138,8 @@ internal sealed class LiveStrategyRunSession
             ["actor"] = ActorId,
             ["runId"] = _run.RunId,
             ["correlationId"] = _run.RunId
-        }
+        },
+        DecisionReference = _context.TakeDecisionReference(order.OrderId)
     };
 
     private async Task<VerifiedOperationOutcome?> FinishAsync(Exception? faulted)
