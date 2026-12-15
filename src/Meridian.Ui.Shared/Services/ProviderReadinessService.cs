@@ -6,6 +6,7 @@ using Meridian.DataIntegration.Monitoring;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Plaid;
+using Meridian.Infrastructure.Adapters.Core;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Services;
@@ -26,13 +27,13 @@ public sealed class ProviderReadinessService
     }
 
     public Task<ProviderReadinessSummaryDto> GetReadinessAsync(CancellationToken ct = default)
-        => GetReadinessAsync(null, requireRuntimeConnection: false, ct);
+        => GetReadinessAsync(null, instrumentAvailability: false, ct);
 
     internal Task<ProviderReadinessSummaryDto> GetInstrumentAvailabilityReadinessAsync(AppConfig config, CancellationToken ct)
-        => GetReadinessAsync(config, requireRuntimeConnection: true, ct);
+        => GetReadinessAsync(config, instrumentAvailability: true, ct);
 
     private async Task<ProviderReadinessSummaryDto> GetReadinessAsync(
-        AppConfig? config, bool requireRuntimeConnection, CancellationToken ct)
+        AppConfig? config, bool instrumentAvailability, CancellationToken ct)
     {
         var asOf = DateTimeOffset.UtcNow;
         var connections = await GetConnectionRowsAsync(ct).ConfigureAwait(false);
@@ -50,6 +51,14 @@ public sealed class ProviderReadinessService
             providerIds.Add(ProviderCredentialCatalog.NormalizeProviderId(entry.ProviderId));
         }
 
+        // EDGAR's anonymous search has a factory and no credential lifecycle entry. Other
+        // absent families can use credentials outside that catalog, as NYSE streaming does.
+        var publicSearch = instrumentAvailability
+            ? ProviderCapabilityDescriptorCatalog.Descriptors.FirstOrDefault(provider => provider.ProviderId == "edgar" && provider.SearchFactory is not null)
+            : null;
+        if (publicSearch is not null)
+            providerIds.Add(publicSearch.ProviderId);
+
         foreach (var source in configuredProviders)
         {
             // Source IDs identify configured connections, not provider families. A named
@@ -65,6 +74,7 @@ public sealed class ProviderReadinessService
         foreach (var providerId in providerIds)
         {
             var descriptor = ProviderCredentialCatalog.Find(providerId);
+            var hasPublicSearch = providerId == publicSearch?.ProviderId;
             var connection = FindConnection(connections, providerId);
             var source = FindSource(configuredProviders, providerId);
             var providerMetrics = ProviderMetricsLookup.Find(metrics, configuredProviders, providerId);
@@ -75,7 +85,7 @@ public sealed class ProviderReadinessService
                 string.Equals(ProviderCredentialCatalog.NormalizeProviderId(module.Key), familyId, StringComparison.Ordinal)) == true;
             // A family-wide module disable wins over source settings and retained healthy
             // connection evidence, matching the application's factory registration gate.
-            var isEnabled = !moduleDisabled && (source?.Enabled ?? (connection is not null || descriptor is not null));
+            var isEnabled = !moduleDisabled && (source?.Enabled ?? (connection is not null || descriptor is not null || hasPublicSearch));
             var isConnected = providerMetrics is not null
                 ? providerMetrics.IsConnected
                 : connection?.Health is ProviderContinuityHealthDto.Healthy;
@@ -92,7 +102,7 @@ public sealed class ProviderReadinessService
 
             rows.Add(new ProviderReadinessRowDto(
                 ProviderId: descriptor?.ProviderId ?? providerId,
-                DisplayName: connection?.DisplayName ?? descriptor?.DisplayName ?? source?.Name ?? providerId,
+                DisplayName: connection?.DisplayName ?? descriptor?.DisplayName ?? source?.Name ?? (hasPublicSearch ? "EDGAR" : providerId),
                 Capability: connection?.Capability ?? descriptor?.Capability ?? ProviderConnectionCapabilityDto.Data,
                 Status: status,
                 CredentialState: connection?.CredentialState ?? (descriptor?.RequiresCredentials == true ? ProviderCredentialStateDto.Missing : ProviderCredentialStateDto.NotRequired),
@@ -101,7 +111,7 @@ public sealed class ProviderReadinessService
                 ConnectionHealth: connection?.Health ?? ResolveConnectionHealth(isEnabled, isConnected, fallbackActive),
                 IsEnabled: isEnabled,
                 // Family credential health can be healthy before a streaming session ever starts.
-                IsConnected: requireRuntimeConnection ? providerMetrics?.IsConnected == true : isConnected,
+                IsConnected: instrumentAvailability ? providerMetrics?.IsConnected == true : isConnected,
                 FallbackActive: fallbackActive,
                 DegradationScore: degradationScore,
                 LastVerifiedAt: connection?.LastVerifiedAt,

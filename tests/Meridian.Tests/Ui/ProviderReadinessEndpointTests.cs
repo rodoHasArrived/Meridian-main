@@ -109,6 +109,39 @@ public sealed class ProviderReadinessEndpointTests
     }
 
     [Theory]
+    [InlineData(false, InstrumentWorkflowAvailabilityStates.Available, InstrumentWorkflowProviderStates.Ready)]
+    [InlineData(true, InstrumentWorkflowAvailabilityStates.NotConfigured, InstrumentWorkflowProviderStates.Disabled)]
+    public async Task GetInstrumentAvailability_ReportsPublicEdgarSearchAndHonorsModuleDisable(
+        bool disableModule, string expectedWorkflow, string expectedProvider)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        await using var app = await CreateAppAsync();
+        if (disableModule)
+        {
+            var store = app.Services.GetRequiredService<ConfigStore>();
+            await store.SaveAsync(store.Load() with
+            {
+                ProviderModules = new ProviderModulesConfig(new() { ["edgar"] = new(Enabled: false) })
+            });
+        }
+
+        using var client = app.GetTestClient();
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(
+            UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=Equity", JsonOptions);
+        var equity = report!.InstrumentTypes.Single();
+        var search = equity.Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.SymbolSearch);
+        search.State.Should().Be(expectedWorkflow);
+        search.SyntheticOnly.Should().BeFalse();
+        search.Providers.Should().ContainSingle(p => p.ProviderId == "edgar").Which.State.Should().Be(expectedProvider);
+
+        var streaming = equity.Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Streaming);
+        streaming.Providers.Should().ContainSingle(p => p.ProviderId == "nyse").Which.State
+            .Should().Be(InstrumentWorkflowProviderStates.NotReported);
+        var readiness = await client.GetFromJsonAsync<ProviderReadinessSummaryDto>(UiApiRoutes.ProviderReadiness, JsonOptions);
+        readiness!.Providers.Should().NotContain(provider => provider.ProviderId == "edgar");
+    }
+
+    [Theory]
     [InlineData("interactive-brokers", "")]
     [InlineData("interactive-brokers", "Streaming")]
     [InlineData("named-gateway", " IB ")]
