@@ -50,6 +50,7 @@ public partial class RetentionAssurancePage : Page
 
     private async System.Threading.Tasks.Task OnPageLoadedCoreAsync()
     {
+        await _retentionService.InitialSettings;
         LoadConfiguration();
         LoadAuditReports();
         await RefreshLegalHoldsAsync();
@@ -301,10 +302,14 @@ public partial class RetentionAssurancePage : Page
             return await _retentionService.PerformDryRunAsync(policy, dataRoot, ct);
         }
 
-        public Task<RetentionAuditReport> ExecuteRetentionCleanupAsync(
+        public async Task<RetentionAuditReport> ExecuteRetentionCleanupAsync(
             RetentionDryRunResult dryRun,
             bool verifyChecksums,
-            CancellationToken ct = default) =>
-            _retentionService.ExecuteRetentionCleanupAsync(dryRun, verifyChecksums, ct);
+            CancellationToken ct = default)
+        {
+            var config = await WpfServices.ConfigService.Instance.LoadConfigAsync();
+            var root = WpfServices.ConfigService.Instance.ResolveDataRoot(config);
+            return await _retentionService.ExecuteRetentionCleanupAsync(dryRun, verifyChecksums, ct, root);
+        }
     }
 }

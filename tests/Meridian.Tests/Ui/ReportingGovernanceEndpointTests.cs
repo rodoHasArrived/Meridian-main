@@ -296,6 +296,47 @@ public sealed class ReportingGovernanceEndpointTests
     }
 
     [Fact]
+    public async Task VerifyPackage_UsesSessionScopeAndReturnsOnlyVerificationEvidence()
+    {
+        var coordinator = new RecordingCoordinator();
+        await using var app = await CreateAppAsync(coordinator, UserPermission.DeliverReporting);
+
+        using var response = await app.GetTestClient().PostAsync(
+            "/api/fund-structure/reporting/runs/run-001/verify-package?tenantId=other", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        coordinator.LastOperation.Should().Be("verify-package");
+        coordinator.LastCaller!.TenantId.Should().Be("tenant-a");
+        coordinator.LastCaller.ActorId.Should().Be("server-operator");
+        using var payload = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+        var row = payload.RootElement;
+        row.GetProperty("runId").GetString().Should().Be("run-001");
+        row.GetProperty("verified").GetBoolean().Should().BeFalse();
+        row.GetProperty("affectedArtifactIds")[0].GetString().Should().Be("run-001-primary-pdf");
+        row.GetProperty("providerLicensing").GetString().Should().Be("NotAssessed");
+        row.GetProperty("financialReconstruction").GetString().Should().Be("NotAssessed");
+        row.EnumerateObject().Select(static property => property.Name).Should().BeEquivalentTo(
+            "runId", "revision", "outcome", "releasedArtifactCount", "verifiedLogicalBytes",
+            "affectedArtifactIds", "verified", "providerLicensing", "financialReconstruction");
+    }
+
+    [Theory]
+    [InlineData(UserPermission.ViewReporting)]
+    [InlineData(UserPermission.ManageReporting)]
+    [InlineData(UserPermission.ApproveReporting)]
+    public async Task VerifyPackage_RequiresReleasedByteAccessBeforeCoordinator(UserPermission permission)
+    {
+        var coordinator = new RecordingCoordinator();
+        await using var app = await CreateAppAsync(coordinator, permission);
+
+        using var response = await app.GetTestClient().PostAsync(
+            "/api/fund-structure/reporting/runs/run-001/verify-package", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        coordinator.LastOperation.Should().BeNull();
+    }
+
+    [Fact]
     public void ArtifactRouteToken_RoundTripsGridUriWithoutPathSeparators()
     {
         const string artifactId = "report-writer://run-001/grids/sector-pivot";
@@ -514,6 +555,13 @@ public sealed class ReportingGovernanceEndpointTests
                 null,
                 caller,
                 [SeedArtifactDescriptor()]);
+
+        public Task<ReportingPackageVerification> VerifyReleasedPackageAsync(
+            string runId,
+            ReportingGovernanceCallerContext caller,
+            CancellationToken cancellationToken = default) =>
+            Run("verify-package", null, caller,
+                new ReportingPackageVerification(runId, 1, "MissingContent", 3, null, ["run-001-primary-pdf"]));
 
         public Task<ReportingGovernedArtifactDownload> DownloadRetainedArtifactAsync(
             string runId,

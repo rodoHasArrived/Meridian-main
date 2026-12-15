@@ -497,6 +497,19 @@ scope fails before any provider rows are read.
 
 ## Important workflows
 
+**Retention Assurance** scans the configured desktop root for a local selection. Offline results
+are for planning only. Cleanup requires a signed-in operator with Manage storage permission on a
+loopback host using that same root. Desktop age thresholds, the per-batch file ceiling and legacy
+holds can narrow the selection. Encoded or ambiguous symbol paths stay in place. The compression
+option selects existing gzip partitions. The trading-hours preference is informational.
+
+Review the exact files before confirming. The desktop never removes them directly. The
+[host retention workflow](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented)
+checks its configured policy, holds, dependencies and file contents. If a response is lost or the
+host reports incomplete evidence, inspect the host disposition receipts before a new dry run.
+A desktop audit copy includes the host receipt ID when returned. Native workflow tests live in
+`RetentionAssuranceServiceTests` and `RetentionAssuranceViewModelTests` and require Windows.
+
 Time Series Alignment compares selected providers or discovers providers in the stored archive.
 Operators choose symbols, dates, frequency, archived record type, calendar, price basis, gaps and
 fields. Preview shows coverage and observed close differences. Run uses that preview's content
@@ -1442,6 +1455,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-WPF -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `W4-RECON-001` | Portfolio ledger reconciliation readiness |

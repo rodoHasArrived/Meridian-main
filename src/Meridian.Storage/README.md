@@ -12,7 +12,8 @@ last_reviewed: 2026-11-25
 # src/Meridian.Storage
 
 [Guarded retention](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented)
-uses a shared sweep for the host writer and scheduled maintenance. A standalone JSONL sink
+uses a shared sweep for scoped desktop requests, the writer and scheduled maintenance.
+Preserve root-level continuity checkpoints with their owner files and receipt logs. A standalone JSONL sink
 without the assessor keeps data even under capacity pressure. The byte target is best effort.
 See `HostRetentionCoverageTests`, `MarketDataDispositionTests` and `JsonlAppendStreamTests`.
 
@@ -670,8 +671,8 @@ the source had one, so health checks detect a later truncated or corrupted archi
 that finds both equal representations left by a crash between publication and source deletion
 first completes that cleanup (`JsonlArchiveFiles.TryRetireEqualSourceAsync`, under the write fence
 and archive append lease) and then extends the archive; unequal representations fail closed.
-Sink retention removes a data file's checksum sidecar with it (sidecar first) and counts sidecar
-bytes in the `MaxTotalBytes` budget, so no checksum outlives the archive it covers. Unhealthy sources,
+Sink retention counts sidecars in `MaxTotalBytes` and unlinks the partition before removing
+its checksum. Investigate a leftover sidecar against the retained intent before reusing its path. Unhealthy sources,
 failed backups, destination collisions and incomplete transformations remain explicit failures;
 their recovery copies are retained in execution history. `FileMaintenanceService.Compression.cs`
 owns this operation and the backup helper shared with repair.
