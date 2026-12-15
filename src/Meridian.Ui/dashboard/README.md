@@ -2348,7 +2348,8 @@ tombstones under `archive/code/src/Meridian.Ui/dashboard/src/screens/` until the
 In a `TableWorkbench`, open **Columns** (or **Table options** in a compact queue).
 Use the arrows to move a field with its values and totals. Checkboxes control optional
 fields. The width list sets a minimum in pixels. Drag a header divider for a custom size,
-or focus it and press Left or Right to adjust by eight pixels. Shift changes the step to
+or enable **Tab through column dividers**, focus a divider and press Left or Right to
+adjust by eight pixels. Shift changes the step to
 32 pixels. Escape cancels a drag. Home or a double-click restores automatic sizing.
 A wider financial value can still expand its column. Explicit sizes favor horizontal
 scrolling over hiding lower-priority fields. The first column unpins when it would

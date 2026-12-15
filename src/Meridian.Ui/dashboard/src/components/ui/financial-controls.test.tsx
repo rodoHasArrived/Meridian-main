@@ -19,12 +19,13 @@ afterEach(() => {
 it("connects labels and feedback while preserving an existing description", () => {
   render(<>
     <span id="units">USD</span>
-    <FormRow label="Cash" error="Check value"><Input aria-describedby="units" /></FormRow>
+    <FormRow label="Cash" error="Check value"><Input required aria-describedby="units" /></FormRow>
     <FormRow label="Book" hint="Reporting basis"><Select /></FormRow>
     <FormRow label="Quantity" disabledReason="Period closed"><NumberInput disabled /></FormRow>
     <FormRow label="As of" hint="Use trade date"><DatePicker /></FormRow>
     <TextArea label="Explanation" error="Enter a reason" />
   </>);
+  expect(screen.getByLabelText("Cash")).toBeRequired();
   expect(screen.getByLabelText("Cash")).toHaveAccessibleDescription("USD Check value");
   expect(screen.getByLabelText("Cash")).toHaveAttribute("aria-invalid", "true");
   expect(screen.getByLabelText("Book")).toHaveAccessibleDescription("Reporting basis");

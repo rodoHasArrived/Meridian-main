@@ -6,11 +6,12 @@ const clamp = (value: number) => Math.max(MIN, Math.min(MAX, Math.round(value)))
 
 export interface ColumnSizing {
   width?: number;
+  tabbable?: boolean;
   onResize: (width: number | undefined) => void;
 }
 
 /** The browser can grow past the requested width to keep the full financial value readable. */
-export function TableColumnResize({ label, width, onResize }: ColumnSizing & { label: string }) {
+export function TableColumnResize({ label, width, tabbable, onResize }: ColumnSizing & { label: string }) {
   const drag = useRef<{ pointer: number; x: number; start: number } | null>(null);
   const [preview, setPreview] = useState<{ size: number; delta: number }>();
   const value = preview?.size ?? width;
@@ -22,7 +23,7 @@ export function TableColumnResize({ label, width, onResize }: ColumnSizing & { l
     <span
       className="table-column-resize"
       role="separator"
-      tabIndex={0}
+      tabIndex={tabbable ? 0 : -1}
       aria-label={`Resize ${label}`}
       aria-orientation="vertical"
       aria-valuemin={0}

@@ -126,6 +126,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
   const density = useGlobalTableDensity();
   // How many priority tiers (see DROP_ORDER) are currently dropped to keep the table inside its frame.
   const [widths, setWidths] = useState(() => new Map<string, number>());
+  const [tabDividers, setTabDividers] = useState(false);
   const [pinFirst, setPinFirst] = useState(true);
   const [dropLevel, setDropLevel] = useState(0);
   const droppedAtWidth = useRef<number[]>([]);
@@ -168,7 +169,10 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     previousSchema.current = { workbenchId, columnIds };
     setWidths(new Map());
     setDropLevel(0);
-    if (previous.workbenchId !== workbenchId) setPinFirst(true);
+    if (previous.workbenchId !== workbenchId) {
+      setPinFirst(true);
+      setTabDividers(false);
+    }
     setVisibleIds(current => {
       if (previous.workbenchId !== workbenchId) return defaults.length ? defaults : columnIds;
       // Preserve hidden columns and saved-view order for surviving fields, but show
@@ -229,6 +233,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     numeric: column.numeric ?? (column.exportType === "decimal" || column.align === "right"),
     sizing: column.label || column.srLabel ? {
       width: widths.get(column.id),
+      tabbable: tabDividers,
       onResize: (value: number | undefined) => resizeColumn(column.id, value)
     } : undefined,
     className: column.wrap ? cn(column.className, "table-workbench-cell--wrap") : column.className,
@@ -413,11 +418,13 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
         </>}
       </div>;
     })}
+    <label><input type="checkbox" checked={tabDividers} onChange={event => setTabDividers(event.target.checked)} />Tab through column dividers</label>
     <label><input type="checkbox" checked={pinFirst} onChange={event => setPinFirst(event.target.checked)} />Pin first column when it fits</label>
     <Button size="sm" variant="outline" onClick={() => {
       setWidths(new Map());
       setDropLevel(0);
       setPinFirst(true);
+      setTabDividers(false);
       const defaults = columns.filter(column => !column.defaultHidden);
       changeVisibleIds((defaults.length ? defaults : columns).map(column => column.id));
     }}>Reset columns</Button>

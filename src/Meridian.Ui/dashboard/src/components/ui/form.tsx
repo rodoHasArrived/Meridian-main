@@ -66,11 +66,17 @@ export function FormRow({
         children.type === "input" || children.type === "select" || children.type === "textarea")
     ? children : null;
   const targetId = single?.props.id ?? labelFor ?? uid;
+  // A caller may already point at a named hint or error inside the support paragraph.
+  const linked = (node: ReactNode, suffix: string) => {
+    if (!node) return null;
+    const id = isValidElement<{ id?: string }>(node) ? node.props.id : null;
+    return id && single?.props["aria-describedby"]?.split(/\s+/).includes(id) ? null : uid + suffix;
+  };
   const field = single ? cloneElement(single, {
     id: targetId,
     ...(error ? { "aria-invalid": true } : {}),
-    "aria-describedby": joinDescribedByIds(single.props["aria-describedby"], support ? uid + "-support" : null,
-      disabledReason ? uid + "-reason" : null)
+    "aria-describedby": joinDescribedByIds(single.props["aria-describedby"], linked(support, "-support"),
+      linked(disabledReason, "-reason"))
   }) : children;
   return (
     <div
@@ -84,7 +90,7 @@ export function FormRow({
     >
       {label ? (
         <label htmlFor={single ? targetId : labelFor} className={cn("type-label pt-1 text-muted-foreground", usesTrackedCaps(label) && "type-label--caps")}>
-          {label}{single?.props.required && <span aria-hidden="true"> *</span>}
+          {label}{single?.props.required && <span className="financial-field-required" aria-hidden="true" />}
         </label>
       ) : null}
       <div className="min-w-0">

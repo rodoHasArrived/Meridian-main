@@ -448,6 +448,11 @@ describe("financial column layout", () => {
       onToggleSort={onToggleSort} rows={longRows} getRowId={row => row.id} ariaLabel="Balances"
       sourceDescription="Snapshot" emptyText="No balances" />);
     const handle = screen.getByRole("separator", { name: "Resize Amount" });
+    expect(handle).toHaveAttribute("tabindex", "-1");
+    await user.click(screen.getByText("Columns", { selector: "summary" }));
+    await user.click(screen.getByLabelText("Tab through column dividers"));
+    await user.keyboard("{Escape}");
+    expect(handle).toHaveAttribute("tabindex", "0");
     handle.focus();
     await user.keyboard("{End}{ArrowRight}");
     expect(handle).toHaveAttribute("aria-valuenow", "720");
