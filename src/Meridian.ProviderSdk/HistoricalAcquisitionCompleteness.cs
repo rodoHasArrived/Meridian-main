@@ -74,6 +74,12 @@ public enum HistoricalCompletenessRequirement
     RequireAttestedComplete
 }
 
+/// <summary>Native page evidence. QueryCount counts inputs, ResultsCount counts outputs.</summary>
+public sealed record HistoricalAggregatePage(
+    string NativeTicker, string? RequestId, string Status, bool? Adjusted, int? QueryCount,
+    int? ResultsCount, string RequestedInterval, string Window, DateOnly? From, DateOnly? To,
+    string ResponseDigest);
+
 /// <summary>A part of the requested window an acquisition does not stand for.</summary>
 /// <param name="From">First session affected; null when undated or unbounded.</param>
 /// <param name="To">Last session affected; null when undated or unbounded.</param>
@@ -112,6 +118,9 @@ public sealed record HistoricalAcquisitionAttestation(
     string? ReceiptId = null,
     string? Revision = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<HistoricalAggregatePage>? AggregatePages { get; init; }
+
     /// <summary>
     /// Share of received rows that were not refused, or null when nothing was received. This is a
     /// response admission rate, not session coverage: rows outside the window and collapsed

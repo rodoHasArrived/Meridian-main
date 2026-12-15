@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Meridian.Contracts.Operations;
 using Meridian.ProviderSdk;
 using Meridian.Core.Config;
-using Meridian.Infrastructure.Adapters.Declarative;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.NasdaqDataLink;
 
@@ -50,9 +49,9 @@ public sealed class BackfillProvenanceCapture
 
     public void RecordFailure(IHistoricalDataProvider provider, string symbol, DateOnly? from, DateOnly? to, Exception error)
     {
-        var failed = DeclarativeResponseRejectedException.EvidenceFor(error);
+        var failed = ResolvedHistoricalSourceReader.FailureEvidence(error);
         RecordAcquisition(ResolvedHistoricalSourceReader.Describe(provider), symbol, from, to,
-            failed?.ToAttestation(), "failed");
+            failed, "failed");
     }
 
     public void RecordAcquisition(HistoricalSourceCandidate source, string symbol, DateOnly? from, DateOnly? to,

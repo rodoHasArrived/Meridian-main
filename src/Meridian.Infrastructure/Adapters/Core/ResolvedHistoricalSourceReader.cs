@@ -328,7 +328,7 @@ public sealed class ResolvedHistoricalSourceReader
             {
                 _log.Warning("Historical source {Source} could not serve {Symbol}: {Reason}", sourceId, LogSanitizer.Sanitize(requirement.Symbol), ex.GetType().Name);
                 attempts.Add(new(sourceId, "failed", "The source request failed. Check provider status and retry.", 0, ClassifyFailure(ex),
-                    DeclarativeResponseRejectedException.EvidenceFor(ex)?.ToAttestation()));
+                    FailureEvidence(ex)));
                 continue;
             }
 
@@ -398,12 +398,17 @@ public sealed class ResolvedHistoricalSourceReader
                 _ => "unattested"
             };
 
+    internal static HistoricalAcquisitionAttestation? FailureEvidence(Exception error) =>
+        DeclarativeResponseRejectedException.EvidenceFor(error)?.ToAttestation()
+        ?? (error as Polygon.PolygonRejectedException)?.Attestation;
+
     /// <summary>Stable acquisition status for a source that did not answer with admissible observations.</summary>
     internal static string ClassifyFailure(Exception ex) => ex switch
     {
         Meridian.Core.Exceptions.RateLimitException => "rate-limited",
         DeclarativeInstrumentUnresolvedException => "unavailable",
         DeclarativeResponseRejectedException => "invalid",
+        Polygon.PolygonRejectedException rejected => rejected.Status,
         _ => "unavailable"
     };
 

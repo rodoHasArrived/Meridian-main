@@ -109,8 +109,14 @@ public sealed class StrategyRunDetailViewModel : BindableBase
     internal static IReadOnlyList<ReplayDataQualityWarningRow> BuildReplayQualityWarnings(
         IReadOnlyList<Meridian.Contracts.Operations.MarketDataQualityWarningDto>? warnings) =>
         warnings?.Select(warning => new ReplayDataQualityWarningRow(
-            warning.Kind switch { "Repaired" => "Repaired data", "GapFilled" => "Gap-filled data",
-                "LowQuality" => "Low-quality data", "Unknown" => "Unknown source quality", _ => warning.Kind },
+            warning.Kind switch
+            {
+                "Repaired" => "Repaired data",
+                "GapFilled" => "Gap-filled data",
+                "LowQuality" => "Low-quality data",
+                "Unknown" => "Unknown source quality",
+                _ => warning.Kind
+            },
             $"{warning.Message} Affected fills: {warning.AffectedFillCount}.",
             string.Join(Environment.NewLine, warning.Evidence.Select(DescribeReplayInput)))).ToArray() ?? [];
 

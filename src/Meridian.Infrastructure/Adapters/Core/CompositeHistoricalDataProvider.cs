@@ -252,7 +252,9 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                 HistoricalDailyBarAcquisition acquired;
                 try
                 {
-                    acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
+                    acquired = provider is Polygon.PolygonHistoricalDataProvider polygon
+                        ? await polygon.AcquireResolvedDailyAsync(symbol, resolved, from, to, token).ConfigureAwait(false)
+                        : await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {
@@ -395,7 +397,8 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         return bars.Select(bar => new HistoricalBar(
             NeedsSymbol(bar.Symbol, symbol, resolved) ? symbol : bar.Symbol,
             bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume,
-            NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)).ToArray();
+            NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)
+        { AggregateWindow = bar.AggregateWindow }).ToArray();
     }
 
     private static IReadOnlyList<AggregateBar> BindAggregateBars(
@@ -854,7 +857,9 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             symbol,
             operationLabel: "adjusted daily bars",
             candidateSelector: () => GetOrderedProviders().Where(CanServeAdjusted),
-            fetchAsync: (provider, resolved, token) => provider.GetAdjustedDailyBarsAsync(resolved, from, to, token),
+            fetchAsync: (provider, resolved, token) => provider is Polygon.PolygonHistoricalDataProvider polygon
+                ? polygon.GetResolvedAdjustedDailyAsync(symbol, resolved, from, to, token)
+                : provider.GetAdjustedDailyBarsAsync(resolved, from, to, token),
             onSuccessAsync: null,
             allFailedMessageFactory: summary => $"Adjusted history is unavailable for {symbol}; raw bars were not substituted: {summary}",
             rangeStart: from,

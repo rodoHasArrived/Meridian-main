@@ -357,8 +357,9 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
     /// <param name="symbol">Symbol for logging context.</param>
     /// <param name="dataType">Data type for logging context (e.g., "bars", "quotes").</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="maxResponseBytes">Optional per-attempt body limit, enforced inside the network timeout.</param>
     /// <returns>The HTTP response message.</returns>
-    protected async Task<HttpResponseMessage> ExecuteGetAsync(string url, string symbol, string dataType, CancellationToken ct)
+    protected async Task<HttpResponseMessage> ExecuteGetAsync(string url, string symbol, string dataType, CancellationToken ct, int? maxResponseBytes = null)
     {
         ThrowIfDisposed();
         var observation = HistoricalBackfillRequestScope.Current;
@@ -379,7 +380,20 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
                 async sendToken =>
                 {
                     observation?.RequestStarted(Name);
-                    return await Http.SendAsync(request, sendToken).ConfigureAwait(false);
+                    if (maxResponseBytes is not { } limit)
+                        return await Http.SendAsync(request, sendToken).ConfigureAwait(false);
+
+                    var bounded = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
+                    try
+                    {
+                        await bounded.Content.LoadIntoBufferAsync(limit, sendToken).ConfigureAwait(false);
+                        return bounded;
+                    }
+                    catch
+                    {
+                        bounded.Dispose();
+                        throw;
+                    }
                 },
                 token).ConfigureAwait(false);
             var retryAfter = HttpResiliencePolicy.ExtractRetryAfter(response, _timeProvider);
