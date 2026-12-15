@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isTopOverlay, useOverlayStackEntry } from "@/components/ui/overlay-stack";
 import { cn } from "@/lib/utils";
 
 type PopoverPosition = "top" | "bottom" | "left" | "right";
@@ -36,6 +37,7 @@ export function Popover({
 }: PopoverProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [style, setStyle] = useState<CSSProperties>({});
+  const overlayToken = useOverlayStackEntry(open, "popover", false);
 
   useLayoutEffect(() => {
     if (!open || !anchorEl || !panelRef.current || typeof window === "undefined") {
@@ -89,13 +91,15 @@ export function Popover({
       return undefined;
     }
     const handleKey = (event: KeyboardEvent) => {
-      if (closeOnEsc && event.key === "Escape") {
+      // A control inside the panel (an open combobox, a menu) or a nested overlay already
+      // handled this Escape; only the innermost open overlay closes.
+      if (closeOnEsc && event.key === "Escape" && !event.defaultPrevented && isTopOverlay(overlayToken)) {
         onClose?.();
       }
     };
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
-  }, [open, closeOnEsc, onClose]);
+  }, [open, closeOnEsc, onClose, overlayToken]);
 
   if (!open) {
     return null;

@@ -450,6 +450,7 @@ export function AssetDetailPanel({ securityId, embedded = false }: { securityId:
   return (
     <ScreenLayout
       title={overview.displayName}
+      titleLevel={embedded ? 3 : 2}
       scope={`${overview.symbol} · ${entry.classification.assetClass} · ${entry.economicDefinition.currency}`}
       actions={
         <>

@@ -3,6 +3,7 @@ import { useSavedPages } from "@/lib/recent-pages";
 import { Link, useLocation } from "react-router-dom";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isTopModalOverlay, isTopOverlay, useOverlayStackEntry } from "@/components/ui/overlay-stack";
 import { useToast } from "@/components/ui/toast";
 import { useCommandPaletteEntitySearch } from "@/components/meridian/command-palette.entity-search";
 import type { CommandPaletteEntitySearchServices } from "@/components/meridian/command-palette.entity-search";
@@ -81,6 +82,7 @@ export function CommandPalette({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const initialCommandRef = useRef<HTMLAnchorElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const overlayToken = useOverlayStackEntry(open, "command-palette");
   const toast = useToast();
   const scopeKey = JSON.stringify([search, operatingScope, operatingContextSymbol]);
   const entitySearch = useCommandPaletteEntitySearch({ open, query, scopeKey, services: entitySearchServices });
@@ -101,6 +103,14 @@ export function CommandPalette({
     searchInputRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      // A dialog opened over the palette owns the keyboard, and an Escape already handled by
+      // an inner control or overlay must not also close the palette.
+      if (event.key === "Escape"
+        ? event.defaultPrevented || !isTopOverlay(overlayToken)
+        : !isTopModalOverlay(overlayToken)) {
+        return;
+      }
+
       const command = resolveCommandPaletteKeyCommand({
         key: event.key,
         shiftKey: event.shiftKey,
@@ -141,7 +151,7 @@ export function CommandPalette({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onOpenChange, open]);
+  }, [onOpenChange, open, overlayToken]);
 
   const closePalette = () => {
     onOpenChange(false);

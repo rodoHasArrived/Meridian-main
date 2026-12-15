@@ -1,6 +1,7 @@
 import { type CSSProperties, type HTMLAttributes, type ReactNode, useCallback, useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { resolveDialogTabTarget, resolveInitialDialogFocus } from "@/components/ui/dialog.view-model";
+import { isTopModalOverlay, isTopOverlay, useOverlayStackEntry } from "@/components/ui/overlay-stack";
 import { cn } from "@/lib/utils";
 
 type DrawerSide = "left" | "right";
@@ -53,6 +54,8 @@ export function Drawer({
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const generatedTitleId = useId();
 
+  const overlayToken = useOverlayStackEntry(open, "drawer", modal);
+
   const requestClose = useCallback(() => onClose?.(), [onClose]);
 
   useEffect(() => {
@@ -61,6 +64,8 @@ export function Drawer({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Only the innermost open overlay handles Escape; a nested modal takes the Tab trap.
+      if (event.key === "Escape" ? !isTopOverlay(overlayToken) : !isTopModalOverlay(overlayToken)) return;
       if (!modal && !panelRef.current?.contains(getActiveElement())) return;
       if (closeOnEsc && event.key === "Escape") {
         event.preventDefault();
@@ -79,7 +84,7 @@ export function Drawer({
 
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [open, closeOnEsc, modal, requestClose]);
+  }, [open, closeOnEsc, modal, overlayToken, requestClose]);
 
   useEffect(() => {
     if (!open) {
