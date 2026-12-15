@@ -214,6 +214,46 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task FundingStresses_AreReturnedRetainedWithTheirDefinitionAndInvalidStressesAreRefusedBeforeRetention()
+    {
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure, currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserTenantId: fixture.Scope.TenantId, currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        var client = app.GetTestClient();
+        var profile = new AlmLiabilityProfileDto("synthetic-withdrawals", "Synthetic withdrawals", "v1", "synthetic projection file",
+            ["Synthetic withdrawal assumption"],
+            [new("w1", fixture.Date.AddMonths(6), "USD", 100m, AlmLiabilityBasis.Projected, "Expected withdrawal")]);
+        var request = new AssetLiabilityAnalysisRequest(fixture.Context, profile, [new("USD", 120m, "synthetic statement")],
+            null, fixture.Date.AddYears(1), AlmBucketFrequency.Quarterly)
+        {
+            RunId = "alm-stress-1",
+            FundingStresses = [new("withdrawal surge", ProjectedLiabilityIncreasePercent: 50m)]
+        };
+
+        using var analyzed = await client.PostAsJsonAsync(fixture.Route + "/asset-liability", request, BondWorkflowEndpointsTests.Transport);
+        analyzed.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = JsonDocument.Parse(await analyzed.Content.ReadAsStringAsync()))
+        {
+            var stress = json.RootElement.GetProperty("fundingStresses")[0];
+            stress.GetProperty("methodologyVersion").GetString().Should().Be("alm-funding-stress-v1");
+            stress.GetProperty("definition").GetProperty("name").GetString().Should().Be("withdrawal surge");
+            var usd = stress.GetProperty("currencies").EnumerateArray().Single(c => c.GetProperty("currency").GetString() == "USD");
+            usd.GetProperty("liabilityFlowsStressed").GetInt32().Should().Be(1);
+            // 120 settled cash against a projected 100 surged by 50% to 150 leaves a 30 gap the base does not have.
+            decimal.Parse(usd.GetProperty("largestShortfall").GetString()!, System.Globalization.CultureInfo.InvariantCulture).Should().Be(30m);
+        }
+
+        using var retained = JsonDocument.Parse(await client.GetStringAsync(fixture.Route + "/asset-liability/alm-stress-1"));
+        retained.RootElement.GetProperty("request").GetProperty("fundingStresses")[0].GetProperty("projectedLiabilityIncreasePercent")
+            .GetString().Should().Be("50", "the retained request keeps the exact stress definition");
+
+        using var refused = await client.PostAsJsonAsync(fixture.Route + "/asset-liability", request with
+        { RunId = "alm-stress-2", FundingStresses = [new("noop")] }, BondWorkflowEndpointsTests.Transport);
+        refused.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await client.GetAsync(fixture.Route + "/asset-liability/alm-stress-2")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task AssetLiabilityAnalysisRequiresLedgerReadPermission()
     {
         using var fixture = await BondEndpointFixture.CreateAsync();

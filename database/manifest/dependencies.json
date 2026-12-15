@@ -7978,6 +7978,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmImmunizationCheckDto"
     },
     {
@@ -49179,6 +49197,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressResultDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmImmunizationCheckDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmCheckStatus"
     },
@@ -49211,6 +49241,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmBucketFrequency"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisRequest",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressDto"
     },
     {
       "kind": "contract-reference",
@@ -49283,6 +49319,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisResult",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmEconomicPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AssetLiabilityAnalysisResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressResultDto"
     },
     {
       "kind": "contract-reference",
@@ -84149,7 +84191,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "6bc915d751b3c4f26d394cd0307422100dd1b1c25e0d6aedc5830ef877a3958e",
+  "fingerprint": "6b4b2c7a9041efe45ecc28640d903e30a9165446376837f7a3d839ecc1903b19",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92175,6 +92217,24 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmEconomicPositionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmEconomicPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmFundingStressCurrencyDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmFundingStressDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmFundingStressResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmFundingStressResultDto"
     },
     {
       "classification": "dto",
@@ -123635,11 +123695,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5214,
-    "contract_set_memberships": 6910,
-    "edges": 13984,
+    "contract_references": 5218,
+    "contract_set_memberships": 6913,
+    "edges": 13991,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6845
+    "nodes": 6848
   }
 }

@@ -193,6 +193,11 @@ export function BackfillReceiptEvidence({ receipt }: { receipt: BackfillQuotaRec
   return (
     <div className="space-y-3">
       <EvidenceFields fields={[
+        ["Budget at submission", [
+          `${receipt.estimate.reservedHeadroomPercent}% reserved`,
+          receipt.estimate.maxConcurrentRequests == null ? "no concurrency cap" : `cap of ${receipt.estimate.maxConcurrentRequests}`,
+          receipt.estimate.queuedCommitment?.enforced ? "daily allowance enforced" : null
+        ].filter(Boolean).join(" · ")],
         ["Observed providers", receipt.observedProviders.join(", ") || "None observed"],
         ...(receipt.providersThatReturnedBars == null ? [] : [["Providers that returned bars", receipt.providersThatReturnedBars.join(", ") || "None"] as const]),
         ["Requests (at submission / actual)", `${formatCount(receipt.estimate.expectedRequests, { fallback: VALUE_STATE_LABELS.unavailable })} / ${formatCount(receipt.actualRequests, { fallback: VALUE_STATE_LABELS.unavailable })}`],
