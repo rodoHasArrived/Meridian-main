@@ -67,7 +67,9 @@ can be compared) and `X-Meridian-Exchange-Omitted-Fields` headers, plus `X-Merid
 | 2 (`columns`) | What each column means. |
 | 3 (`about`) | Schema and version, canonical content hash, row count and every omitted field. |
 
-The same export always produces the same bytes.
+The same export always produces the same bytes. If a value holds a control character that XML cannot
+carry (legal in CSV), the workbook export is refused with `409` rather than altering an identifier; use
+the CSV export for that data.
 
 ## Spreadsheet round trip
 

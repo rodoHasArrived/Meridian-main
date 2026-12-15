@@ -323,6 +323,21 @@ public sealed class ExchangeWorkbookTests : IDisposable
         reimported.Rows.Should().ContainSingle().Which.SourceTransactionId.Should().Be("TX\n123");
     }
 
+    [Fact]
+    public void IdentifiersXmlCannotCarry_RefuseTheWorkbookExportInsteadOfChangingIdentity()
+    {
+        // U+0001 is legal in the canonical CSV but not in XML. Replacing it would export a different
+        // transaction identity, so the workbook export is refused and the CSV export stays exact.
+        var stage = AccountActivityStager.Stage(Csv(ActivityHeader, "1,deposit,ACCT-001,2026-12-02,,,,,,,,10,USD,TX\u0001123,1"), "a.csv",
+            AccountActivityProfiles.CanonicalRecord, AccountActivityRegisterSnapshot.Empty, Tenant, Company, "operator-a", DateTimeOffset.UnixEpoch);
+        stage.Rows.Single().SourceTransactionId.Should().Be("TX\u0001123");
+        var export = AccountActivityCsvWriter.FromStage(stage);
+
+        FluentActions.Invoking(() => ExchangeWorkbookWriter.FromCanonicalCsv(export, AccountActivitySchema.WorkbookLayout))
+            .Should().Throw<InvalidOperationException>().WithMessage("*source_transaction_id*Export this data as CSV*");
+        export.Csv.Should().Contain("TX\u0001123");
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');

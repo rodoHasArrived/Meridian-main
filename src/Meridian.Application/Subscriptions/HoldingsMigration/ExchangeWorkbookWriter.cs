@@ -54,6 +54,17 @@ public static class ExchangeWorkbookWriter
         var rows = lines.Skip(1).Select(line => CsvLineSplitter.Split(line)).ToArray();
         if (rows.Any(row => row.Count != header.Count))
             throw new InvalidOperationException("The canonical export is not rectangular.");
+        // XML cannot carry some control characters. Replacing one would silently change a financial
+        // identity, so such data is refused for workbooks; the CSV export carries it unchanged.
+        for (var r = 0; r < rows.Length; r++)
+        {
+            for (var c = 0; c < header.Count; c++)
+            {
+                if (!IsXmlRepresentable(rows[r][c]))
+                    throw new InvalidOperationException(
+                        $"Row {r + 2}, column '{header[c]}' holds a control character a workbook cannot carry. Export this data as CSV instead.");
+            }
+        }
 
         var columns = header.Select(name => (string[])[name, layout.ColumnDescriptions.TryGetValue(name, out var description) ? description : string.Empty]).ToArray();
         var about = new List<string[]>
@@ -333,7 +344,22 @@ public static class ExchangeWorkbookWriter
         return safe.Length == 0 ? "data" : safe.Length > 31 ? safe[..31] : safe;
     }
 
-    /// <summary>Characters XML cannot carry become U+FFFD; valid surrogate pairs are kept.</summary>
+    public static bool IsXmlRepresentable(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                i++;
+            else if (!XmlConvert.IsXmlChar(value[i]))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// For descriptive sheets only (column meanings, omitted-field notes): characters XML cannot carry
+    /// become U+FFFD. Data cells are checked by <see cref="IsXmlRepresentable"/> and never altered.
+    /// </summary>
     private static string XmlSafe(string value)
     {
         var builder = new StringBuilder(value.Length);
