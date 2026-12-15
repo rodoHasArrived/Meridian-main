@@ -16,6 +16,11 @@ namespace Meridian.Tests.Storage;
 
 public sealed class JsonlMarketDataStoreSymbolPathTests : TempDirectoryTestBase
 {
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public JsonlMarketDataStoreSymbolPathTests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
+
+
     [Theory]
     [InlineData("BTC/USD")]
     [InlineData("BTC:USD")]
@@ -215,5 +220,77 @@ public sealed class JsonlMarketDataStoreSymbolPathTests : TempDirectoryTestBase
             sequence);
 
         return MarketEvent.Trade(timestamp, symbol, trade, source, sequence);
+    }
+
+    [Fact]
+    public async Task RangeQuery_RechecksSameLengthReplacementsAndLateGzipEvents()
+    {
+        var benchmark = Environment.GetEnvironmentVariable("MERIDIAN_RUNTIME_BENCH") == "1";
+        var count = benchmark ? 1826 : 4;
+        var trade = CreateTrade("TEST", 1);
+        var query = new MarketDataQuery(From: trade.Timestamp, To: trade.Timestamp.AddDays(1));
+        var store = new JsonlMarketDataStore(TestDataRoot);
+        Directory.CreateDirectory(TestDataRoot);
+        string Encode(int day) => System.Text.Json.JsonSerializer.Serialize(trade with
+        {
+            Timestamp = trade.Timestamp.AddDays(day)
+        }, Meridian.Core.Serialization.MarketDataJsonContext.HighPerformanceOptions) + "\n";
+        for (int i = 0; i < count; i++)
+        {
+            var line = Encode(i);
+            await File.WriteAllTextAsync(Path.Combine(TestDataRoot, $"{i}.jsonl"),
+                string.Concat(Enumerable.Repeat(line, benchmark ? 32 : 1)));
+        }
+
+        async Task<int> ReadAsync()
+        {
+            var matches = 0;
+            await foreach (var row in store.QueryAsync(query))
+            {
+                row.Source.Should().Be("TEST");
+                row.Timestamp.Should().Be(trade.Timestamp);
+                matches++;
+            }
+            return matches;
+        }
+
+        for (int round = 0; round < (benchmark ? 24 : 2); round++)
+        {
+            if (benchmark)
+            {
+                var warm = store;
+                store = new JsonlMarketDataStore(TestDataRoot);
+                var cold = System.Diagnostics.Stopwatch.StartNew();
+                var coldCount = await ReadAsync();
+                cold.Stop();
+                coldCount.Should().Be(32);
+                if (round >= 3)
+                    _output.WriteLine($"archive-first {cold.Elapsed.TotalMilliseconds:F4}");
+                store = warm;
+            }
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var matches = await ReadAsync();
+            timer.Stop();
+            matches.Should().Be(benchmark ? 32 : 1);
+            if (benchmark && round >= 3)
+                _output.WriteLine($"archive {timer.Elapsed.TotalMilliseconds:F4}");
+        }
+
+        var path = Path.Combine(TestDataRoot, "1.jsonl");
+        var stamp = File.GetLastWriteTimeUtc(path);
+        await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat(Encode(0), benchmark ? 32 : 1)));
+        File.SetLastWriteTimeUtc(path, stamp);
+        (await ReadAsync()).Should().Be(benchmark ? 64 : 2);
+        var gzip = Path.Combine(TestDataRoot, "late.jsonl.gz");
+        async Task AppendAsync(int day)
+        {
+            await using var file = File.Open(gzip, FileMode.Append);
+            await using var stream = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Fastest);
+            await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(Encode(day)));
+        }
+        await AppendAsync(2);
+        (await ReadAsync()).Should().Be(benchmark ? 64 : 2);
+        await AppendAsync(0);
+        (await ReadAsync()).Should().Be(benchmark ? 65 : 3);
     }
 }
