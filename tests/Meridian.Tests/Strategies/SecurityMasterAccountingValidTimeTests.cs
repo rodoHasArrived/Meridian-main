@@ -23,6 +23,26 @@ public sealed class SecurityMasterAccountingValidTimeTests
     private const decimal SixPercentJanuary = 5_000.00m;
     private const decimal SevenPercentJanuary = 5_833.33m;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConflictingDefinitionId_KeepsPositionForReview(bool fromTimeline)
+    {
+        var id = Guid.NewGuid();
+        var wrong = Definition(Guid.NewGuid(), 1, couponRate: 5m);
+        var query = QueryReturning(id, fromTimeline ? Definition(id, 2, couponRate: 6m) : wrong);
+        var reader = fromTimeline ? new FakeValidTimeReader([Segments((IssueInstant, wrong))[0] with { SecurityId = id }]) : null;
+        var adapter = new SecurityMasterAccountingEventSourceAdapter(query, validTime: reader);
+
+        var request = await adapter.BuildRequestAsync(Detail(id), new ReconciliationRunRequest("vt-run"));
+
+        request!.Positions.Should().ContainSingle().Which.SecurityId.Should().Be(id);
+        request.Securities.Should().BeEmpty();
+        var result = new SecurityMasterAccountingEventService().Generate(request);
+        result.ExpectedEvents.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue => issue.Code == "SECURITY_ACCOUNTING_RULE_MISSING");
+    }
+
     [Fact]
     public async Task NoReader_ReadsTheLatestProjectionDefinition_WithoutValidity()
     {

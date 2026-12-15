@@ -11,6 +11,113 @@ public sealed class SecurityMasterAccountingEventServiceTests
     private static readonly Guid BondSecurityId = Guid.Parse("aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb");
     private static readonly Guid BondPositionId = Guid.Parse("bbbbbbbb-2222-4222-8222-cccccccccccc");
 
+    [Fact]
+    public void Generate_AmbiguousUnidentifiedPosition_DoesNotBorrowTerms()
+    {
+        var request = CreateRequest();
+        var first = request.Securities.Single();
+        var result = new SecurityMasterAccountingEventService().Generate(request with
+        {
+            Securities = [first, first with { SecurityId = Guid.NewGuid() }],
+            Positions = [request.Positions.Single() with { SecurityId = null }]
+        });
+
+        result.ExpectedEvents.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue => issue.Code == "SECURITY_ACCOUNTING_RULE_MISSING");
+    }
+
+    [Fact]
+    public void Generate_SharedTicker_PreservesEachUnresolvedOccurrenceAndScopesEligibilityByAccount()
+    {
+        var request = CreateRequest();
+        var first = request.Securities.Single();
+        var second = first with { SecurityId = Guid.NewGuid() };
+        var position = request.Positions.Single();
+        var cash = new SecurityActualCashActivity("broker", null, position.AccountId, null,
+            "bond1", 3000m, 0m, 3000m, request.PeriodEnd.AddDays(-1), "Income", "snapshot-1");
+        var result = new SecurityMasterAccountingEventService().Generate(request with
+        {
+            Securities = [first, second],
+            Positions =
+            [
+                position,
+                position with { SecurityId = second.SecurityId, PositionId = Guid.NewGuid() },
+                position with { AccountId = "other" }
+            ],
+            ActualActivity =
+            [
+                cash,
+                cash with { CashAmount = 25m, IncomeAmount = 25m, EvidenceLink = "snapshot-2" },
+                cash with { AccountId = "OTHER" }
+            ]
+        });
+
+        result.Issues.Select(issue => issue.Code).Should().Equal(
+            "ACCRUAL_ACTUAL_EVENT_MISSING", "ACCRUAL_ACTUAL_EVENT_MISSING",
+            "ACCRUAL_EXPECTED_EVENT_MISSING", "ACCRUAL_EXPECTED_EVENT_MISSING");
+        result.Issues.Should().OnlyContain(issue => issue.AccountId == position.AccountId);
+        result.Issues[0].Reason.Should().Contain(first.SecurityId.ToString());
+        result.Issues[1].Reason.Should().Contain(second.SecurityId.ToString());
+        result.Issues.Skip(2).Select(issue => issue.EvidenceLink).Should().Equal("snapshot-1", "snapshot-2");
+        result.Issues.Skip(2).Select(issue => issue.ActualAmount).Should().Equal(3000m, 25m);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Generate_SharedTicker_ResolvesOnlyUniqueAccountDayAndKeepsRejectedEvidence(int accounts)
+    {
+        var request = CreateRequest();
+        var first = request.Securities.Single();
+        var second = first with { SecurityId = Guid.Parse("cccccccc-2222-4222-8222-cccccccccccc") };
+        var positions = new List<SecurityMasterAccountingPosition>();
+        var rows = new List<SecurityActualCashActivity>();
+        var january = request.PeriodEnd.AddDays(-1);
+        var february = request.PeriodEnd;
+        for (var i = 0; i < accounts; i++)
+        {
+            var position = request.Positions.Single() with { AccountId = $"acct-{i}" };
+            positions.Add(position);
+            positions.Add(position with { SecurityId = second.SecurityId, PositionId = Guid.NewGuid() });
+            var cash = new SecurityActualCashActivity("broker", "first", $"ACCT-{i}", first.SecurityId,
+                "bond1", 3000m, 0m, 3000m, january, "Income", "snapshot");
+            rows.Add(cash);
+            rows.Add(cash with { ExternalTransactionId = "second", SecurityId = second.SecurityId });
+            rows.Add(cash with { ExternalTransactionId = "ambiguous", SecurityId = null });
+            rows.Add(cash with { ExternalTransactionId = "wrong", SecurityId = BondPositionId });
+            rows.Add(cash with { ExternalTransactionId = "unique", SecurityId = null, PayDate = february });
+            rows.Add(cash with { ExternalTransactionId = "other-day", SecurityId = null, PayDate = february.AddDays(1) });
+            rows.Add(cash with { ExternalTransactionId = "wrong-day", SecurityId = second.SecurityId, PayDate = february });
+            rows.Add(cash with { ExternalTransactionId = "unknown", SecurityId = BondPositionId, PayDate = february });
+        }
+
+        var service = new SecurityMasterAccountingEventService();
+        request = request with { Securities = [first, second], Positions = positions, ActualActivity = rows };
+        var jan = service.Generate(request);
+        var feb = service.Generate(request with
+        {
+            PeriodStart = february,
+            PeriodEnd = february.AddMonths(1),
+            Securities =
+            [
+                first with { FixedIncomeTerms = first.FixedIncomeTerms! with { NextCouponDate = february } },
+                second with { FixedIncomeTerms = second.FixedIncomeTerms! with { NextCouponDate = february.AddDays(1) } }
+            ]
+        });
+
+        foreach (var result in new[] { jan, feb })
+        {
+            result.Issues.Should().HaveCount(2 * accounts).And.OnlyContain(issue =>
+                issue.Code == "ACCRUAL_EXPECTED_EVENT_MISSING" && issue.EvidenceLink == "snapshot" &&
+                issue.ActualAmount == 3000m);
+        }
+
+        jan.Issues[0].Reason.Should().Contain("ambiguous");
+        jan.Issues[1].Reason.Should().Contain("wrong");
+        feb.Issues[0].Reason.Should().Contain("wrong-day");
+        feb.Issues[1].Reason.Should().Contain("unknown");
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(8)]
@@ -29,13 +136,12 @@ public sealed class SecurityMasterAccountingEventServiceTests
                 "bond1", 1_000m, 0m, 1_000m, date, "Income");
             var occurrence = position == positions[0] ? payment with { Symbol = null } : payment;
             rows.Add(occurrence);
-            // Characterize the current symbol fallback even with a contradictory ID.
-            rows.Add(payment with { SecurityId = BondPositionId });
+            rows.Add(payment with { SecurityId = null });
             rows.Add(occurrence);
         }
 
         rows.Insert(1, rows[0] with { AccountId = "other", CashAmount = 40m });
-        rows.Add(rows[0] with { PayDate = date.AddDays(1), CashAmount = 50m });
+        rows.Add(rows[0] with { PayDate = date.AddDays(-1), CashAmount = 50m });
 
         var result = new SecurityMasterAccountingEventService().Generate(
             request with { Positions = [positions[0], .. positions], ActualActivity = rows });

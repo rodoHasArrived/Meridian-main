@@ -21,6 +21,7 @@ public interface ISecurityMasterAccountingEventSourceAdapter
         CancellationToken ct = default);
 }
 
+/// <summary>Accounting window [PeriodStart, PeriodEnd), including cash evidence.</summary>
 public sealed record SecurityMasterAccountingEventRequest(
     string RunId,
     DateOnly PeriodStart,
@@ -186,8 +187,8 @@ public interface ISecurityActualCashActivitySource
 {
     /// <summary>
     /// Returns income and principal cash reported for <paramref name="positions"/> with a pay date
-    /// inside <paramref name="periodStart"/>..<paramref name="periodEnd"/> (inclusive). Rows the
-    /// source cannot attribute to a held security and account are omitted, never guessed.
+    /// from <paramref name="periodStart"/> inclusive to <paramref name="periodEnd"/> exclusive.
+    /// Keep symbol-only evidence unidentified until the account and pay date can be checked.
     /// </summary>
     Task<IReadOnlyList<SecurityActualCashActivity>> GetActualActivityAsync(
         IReadOnlyList<SecurityMasterAccountingPosition> positions,
@@ -221,7 +222,8 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         var securitiesBySymbol = request.Securities
             .Where(static security => !string.IsNullOrWhiteSpace(security.Symbol))
             .GroupBy(static security => security.Symbol.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.OrdinalIgnoreCase);
+            .Where(static group => group.Count() == 1)
+            .ToDictionary(static group => group.Key, static group => group.Single(), StringComparer.OrdinalIgnoreCase);
 
         var events = new List<ExpectedAccountingEventDto>();
         var accruals = new List<AccrualCalculationResultDto>();
@@ -336,15 +338,14 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             GenerateFactorPaydownEvents(request, security, position, events, previews, issues);
         }
 
-        ReconcileActualActivity(request, events, issues);
+        // Coverage failures can repeat across positions. Cash breaks, however, represent
+        // individual expected events and provider occurrences, even without a transaction ID.
+        var resultIssues = issues
+            .DistinctBy(static issue => $"{issue.Code}|{issue.Source}|{issue.Symbol}|{issue.AccountId}|{issue.Reason}", StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        ReconcileActualActivity(request, events, resultIssues);
 
-        return new SecurityMasterAccountingEventResult(
-            events,
-            accruals,
-            previews,
-            issues
-                .DistinctBy(static issue => $"{issue.Code}|{issue.Source}|{issue.Symbol}|{issue.AccountId}|{issue.Reason}", StringComparer.OrdinalIgnoreCase)
-                .ToArray());
+        return new SecurityMasterAccountingEventResult(events, accruals, previews, resultIssues);
     }
 
     private static SecurityMasterAccountingSecurity? ResolveSecurity(
@@ -361,7 +362,7 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             return securities.TryGetValue(securityId, out var securityById) ? securityById : null;
         }
 
-        return securitiesBySymbol.TryGetValue(position.Symbol, out var securityBySymbol) ? securityBySymbol : null;
+        return securitiesBySymbol.TryGetValue(position.Symbol.Trim(), out var securityBySymbol) ? securityBySymbol : null;
     }
 
     /// <summary>
@@ -727,30 +728,61 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         IReadOnlyList<ExpectedAccountingEventDto> expectedEvents,
         List<SecurityMasterAccountingIssueDto> issues)
     {
-        var actualRows = request.ActualActivity ?? Array.Empty<SecurityActualCashActivity>();
+        var actualRows = (request.ActualActivity ?? [])
+            .Where(row => row.PayDate >= request.PeriodStart && row.PayDate < request.PeriodEnd)
+            .ToArray();
         var expectedCashEvents = expectedEvents
             .Where(static item => item.EventKind is ExpectedAccountingEventKindDto.ReceiveCashInterest or ExpectedAccountingEventKindDto.RecognizePrincipalPaydown)
             .ToArray();
 
-        // Avoid building indexes for small scans. Repeated identical expectations can
-        // share the same ordered occurrences, even when their classifications differ.
-        var index = expectedCashEvents.Length >= 8 && actualRows.Count >= 16
-            ? new CashActivityIndex(actualRows)
-            : null;
-
-        foreach (var expected in expectedCashEvents)
+        // Resolve once for both paths. Eligibility comes from cash due on this account/day,
+        // not the first holding with the ticker. Repeated events for one ID remain unambiguous.
+        var bySymbol = new Dictionary<(DateOnly, string, string), Guid?>();
+        if (actualRows.Any(static row => row.SecurityId is null))
         {
+            foreach (var expected in expectedCashEvents)
+            {
+                var key = SymbolKey(expected.EventDate, expected.AccountId, expected.Symbol);
+                if (!bySymbol.TryAdd(key, expected.SecurityId) && bySymbol[key] != expected.SecurityId)
+                {
+                    bySymbol[key] = null;
+                }
+            }
+        }
+
+        CashKey ActualKey(SecurityActualCashActivity row)
+        {
+            var id = row.SecurityId;
+            if (id is null && !string.IsNullOrWhiteSpace(row.Symbol) && !string.IsNullOrWhiteSpace(row.AccountId))
+            {
+                id = bySymbol.GetValueOrDefault(SymbolKey(row.PayDate, row.AccountId, row.Symbol));
+            }
+
+            return new(row.PayDate, row.AccountId.ToUpperInvariant(), id);
+        }
+
+        var actualKeys = actualRows.Select(ActualKey).ToArray();
+        var index = expectedCashEvents.Length >= 8 && actualRows.Length >= 16
+            ? Enumerable.Range(0, actualRows.Length).ToLookup(i => actualKeys[i], i => actualRows[i])
+            : null;
+        var keys = expectedCashEvents.Select(ExpectedKey).ToArray();
+        var expectedKeys = index is null ? null : keys.ToHashSet();
+
+        for (var eventIndex = 0; eventIndex < expectedCashEvents.Length; eventIndex++)
+        {
+            var expected = expectedCashEvents[eventIndex];
+            var key = keys[eventIndex];
             var candidates = index is null
-                ? actualRows.Where(actual => IsSameCashEvent(expected, actual)).ToArray()
-                : index.Match(expected);
-            if (candidates.Length == 0)
+                ? actualRows.Where((_, i) => actualKeys[i] == key).ToArray()
+                : index[key];
+            if (!candidates.Any())
             {
                 issues.Add(CreateIssue(
                     expected.EventKind == ExpectedAccountingEventKindDto.RecognizePrincipalPaydown ? "FACTOR_PAYDOWN_EXTERNAL_CASH_MISSING" : "ACCRUAL_ACTUAL_EVENT_MISSING",
                     "actual-activity",
                     expected.Symbol,
                     expected.AccountId,
-                    $"Expected {expected.EventKind} for '{expected.Symbol}' has no matching provider, custodian, bank, statement, or ledger activity.",
+                    $"Expected {expected.EventKind} for '{expected.Symbol}' ({expected.SecurityId}, {expected.EventDate:yyyy-MM-dd}) has no matching provider, custodian, bank, statement, or ledger activity.",
                     ReconciliationBreakSeverity.High,
                     expected.ExpectedAmount,
                     actualAmount: null));
@@ -773,8 +805,8 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                     expected.Symbol,
                     expected.AccountId,
                     expected.PrincipalAmount > 0m
-                        ? $"Factor paydown for '{expected.Symbol}' is expected as principal at par, but actual activity classifies cash as income."
-                        : $"Coupon cash for '{expected.Symbol}' is expected as income, but actual activity classifies cash as principal.",
+                        ? $"Factor paydown for '{expected.Symbol}' ({expected.SecurityId}, {expected.EventDate:yyyy-MM-dd}) is expected as principal at par, but actual activity classifies cash as income."
+                        : $"Coupon cash for '{expected.Symbol}' ({expected.SecurityId}, {expected.EventDate:yyyy-MM-dd}) is expected as income, but actual activity classifies cash as principal.",
                     ReconciliationBreakSeverity.High,
                     expectedAmount,
                     candidates.Sum(static actual => actual.CashAmount)));
@@ -789,18 +821,18 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                     "actual-activity",
                     expected.Symbol,
                     expected.AccountId,
-                    $"Actual activity for '{expected.Symbol}' differs from the Security Master expected amount.",
+                    $"Actual activity for '{expected.Symbol}' ({expected.SecurityId}, {expected.EventDate:yyyy-MM-dd}) differs from the Security Master expected amount.",
                     ReconciliationBreakSeverity.High,
                     expectedAmount,
                     actualAmount));
             }
         }
 
-        for (var i = 0; i < actualRows.Count; i++)
+        for (var i = 0; i < actualRows.Length; i++)
         {
             var actual = actualRows[i];
-            var hasExpected = index?.Matched[i] ??
-                expectedCashEvents.Any(expected => IsSameCashEvent(expected, actual));
+            var hasExpected = expectedKeys?.Contains(actualKeys[i]) ??
+                keys.Contains(actualKeys[i]);
             if (hasExpected)
             {
                 continue;
@@ -809,136 +841,29 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             var code = actual.PrincipalAmount > 0m
                 ? "FACTOR_REDUCTION_UNRECONCILED"
                 : "ACCRUAL_EXPECTED_EVENT_MISSING";
+            var reason = actual.SecurityId is Guid supplied
+                ? $"no expected cash for supplied security ID {supplied}"
+                : "the symbol does not identify exactly one expected security";
             issues.Add(CreateIssue(
                 code,
                 actual.SourceName,
                 actual.Symbol ?? actual.SecurityId?.ToString("N") ?? "unknown",
                 actual.AccountId,
-                $"Actual activity '{actual.ExternalTransactionId ?? actual.SourceName}' has no Security Master expected accounting event.",
+                $"Actual activity '{actual.ExternalTransactionId ?? actual.SourceName}' on {actual.PayDate:yyyy-MM-dd} is unresolved because {reason}.",
                 ReconciliationBreakSeverity.Medium,
                 expectedAmount: null,
-                actual.CashAmount));
+                actual.CashAmount,
+                actual.EvidenceLink));
         }
     }
 
-    private sealed class CashActivityIndex
-    {
-        private readonly IReadOnlyList<SecurityActualCashActivity> _rows;
-        private readonly Dictionary<DateOnly, Dictionary<string, Bucket>> _days = [];
-        private ExpectedAccountingEventDto? _previous;
-        private SecurityActualCashActivity[] _candidates = [];
+    private readonly record struct CashKey(DateOnly Date, string Account, Guid? SecurityId);
 
-        private sealed class Bucket
-        {
-            public Dictionary<Guid, List<int>> ById { get; } = [];
-            public Dictionary<string, List<int>> BySymbol { get; } = new(StringComparer.OrdinalIgnoreCase);
-        }
+    private static CashKey ExpectedKey(ExpectedAccountingEventDto expected)
+        => new(expected.EventDate, expected.AccountId.ToUpperInvariant(), expected.SecurityId);
 
-        public bool[] Matched { get; }
-
-        public CashActivityIndex(IReadOnlyList<SecurityActualCashActivity> rows)
-        {
-            _rows = rows;
-            Matched = new bool[rows.Count];
-            for (var i = 0; i < rows.Count; i++)
-            {
-                var row = rows[i];
-                if (!_days.TryGetValue(row.PayDate, out var day))
-                {
-                    _days[row.PayDate] = day = new(StringComparer.OrdinalIgnoreCase);
-                }
-
-                var account = row.AccountId ?? string.Empty;
-                if (!day.TryGetValue(account, out var bucket))
-                {
-                    day[account] = bucket = new Bucket();
-                }
-
-                if (row.SecurityId is Guid id)
-                {
-                    Add(bucket.ById, id, i);
-                }
-
-                if (!string.IsNullOrWhiteSpace(row.Symbol))
-                {
-                    Add(bucket.BySymbol, row.Symbol, i);
-                }
-            }
-        }
-
-        private static void Add<TKey>(Dictionary<TKey, List<int>> map, TKey key, int index) where TKey : notnull
-        {
-            if (!map.TryGetValue(key, out var positions))
-            {
-                map[key] = positions = [];
-            }
-
-            positions.Add(index);
-        }
-
-        public SecurityActualCashActivity[] Match(ExpectedAccountingEventDto expected)
-        {
-            if (_previous is { } last && last.SecurityId == expected.SecurityId &&
-                last.Symbol == expected.Symbol && last.AccountId == expected.AccountId &&
-                last.EventDate == expected.EventDate)
-            {
-                return _candidates;
-            }
-
-            if (!_days.TryGetValue(expected.EventDate, out var day) ||
-                !day.TryGetValue(expected.AccountId ?? string.Empty, out var bucket))
-            {
-                return [];
-            }
-
-            var ids = bucket.ById.GetValueOrDefault(expected.SecurityId);
-            var symbols = expected.Symbol is null ? null : bucket.BySymbol.GetValueOrDefault(expected.Symbol);
-            var matches = new List<SecurityActualCashActivity>();
-            // Both lists are in source order. Advance both on ties so only the
-            // same occurrence is deduplicated, never two equal financial records.
-            int i = 0, j = 0;
-            while (i < (ids?.Count ?? 0) || j < (symbols?.Count ?? 0))
-            {
-                var left = ids is not null && i < ids.Count ? ids[i] : int.MaxValue;
-                var right = symbols is not null && j < symbols.Count ? symbols[j] : int.MaxValue;
-                var position = Math.Min(left, right);
-                if (left == position)
-                {
-                    i++;
-                }
-
-                if (right == position)
-                {
-                    j++;
-                }
-
-                if (IsSameCashEvent(expected, _rows[position]))
-                {
-                    Matched[position] = true;
-                    matches.Add(_rows[position]);
-                }
-            }
-
-            _previous = expected;
-            return _candidates = matches.ToArray();
-        }
-    }
-
-    private static bool IsSameSecurity(ExpectedAccountingEventDto expected, SecurityActualCashActivity actual)
-    {
-        if (actual.SecurityId is Guid securityId && securityId == expected.SecurityId)
-        {
-            return true;
-        }
-
-        return !string.IsNullOrWhiteSpace(actual.Symbol) &&
-            string.Equals(actual.Symbol, expected.Symbol, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsSameCashEvent(ExpectedAccountingEventDto expected, SecurityActualCashActivity actual)
-        => IsSameSecurity(expected, actual)
-           && string.Equals(expected.AccountId, actual.AccountId, StringComparison.OrdinalIgnoreCase)
-           && actual.PayDate == expected.EventDate;
+    private static (DateOnly, string, string) SymbolKey(DateOnly date, string account, string symbol)
+        => (date, account.ToUpperInvariant(), symbol.Trim().ToUpperInvariant());
 
     private static bool MatchesExpectedKind(ExpectedAccountingEventDto expected, SecurityActualCashActivity actual)
         => expected.PrincipalAmount > 0m
@@ -1102,8 +1027,9 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         string reason,
         ReconciliationBreakSeverity severity,
         decimal? expectedAmount = null,
-        decimal? actualAmount = null) =>
-        new(code, source, symbol, accountId, reason, severity, "/workstation/data/security-master", expectedAmount, actualAmount);
+        decimal? actualAmount = null,
+        string? evidenceLink = null) =>
+        new(code, source, symbol, accountId, reason, severity, evidenceLink ?? "/workstation/data/security-master", expectedAmount, actualAmount);
 
     /// <summary>
     /// Reads the coupon through <see cref="RateUnitNormalizer"/>: the record's declared unit, then the

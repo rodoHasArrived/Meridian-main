@@ -10,7 +10,22 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
     private static readonly Guid FundAccountId = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly Guid BondSecurityId = Guid.Parse("44444444-4444-4444-4444-444444444444");
     private static readonly DateOnly PeriodStart = new(2026, 6, 1);
-    private static readonly DateOnly PeriodEnd = new(2026, 6, 30);
+    private static readonly DateOnly PeriodEnd = new(2026, 7, 1);
+
+    [Fact]
+    public async Task GetActualActivityAsync_SharedTicker_KeepsBoundaryPaymentOnceWithoutInventingAnId()
+    {
+        var source = CreateSource(Projection(false,
+            Cash("june", "INT", 10m, "2026-06-30", "UST10"),
+            Cash("july", "INT", 20m, "2026-07-01", "ust10")));
+        var positions = new[] { Position(), Position() with { SecurityId = Guid.NewGuid() } };
+        var june = await source.GetActualActivityAsync(positions, PeriodStart, PeriodEnd);
+        var july = await source.GetActualActivityAsync(positions, PeriodEnd, PeriodEnd.AddMonths(1));
+
+        june.Should().ContainSingle().Which.ExternalTransactionId.Should().Be("june");
+        july.Should().ContainSingle().Which.ExternalTransactionId.Should().Be("july");
+        june.Concat(july).Should().OnlyContain(row => row.SecurityId == null);
+    }
 
     [Fact]
     public async Task GetActualActivityAsync_ReturnsClassifiedCashForHeldSecuritiesInsideThePeriod()
@@ -33,7 +48,7 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
                 ("paydown-1", "Principal", 0m, 1_000m, new DateOnly(2026, 6, 20)),
                 ("alpaca-interest", "Income", 40m, 0m, new DateOnly(2026, 6, 16)));
         rows.Should().OnlyContain(row =>
-            row.SecurityId == BondSecurityId &&
+            row.SecurityId == null &&
             row.Symbol == "UST10" &&
             row.AccountId == FundAccountId.ToString("D") &&
             row.SourceName == BrokerageSyncActualCashActivitySource.SourceName);

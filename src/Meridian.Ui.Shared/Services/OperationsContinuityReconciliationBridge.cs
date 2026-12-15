@@ -389,18 +389,26 @@ public sealed class OperationsContinuityReconciliationBridge : IOperationsContin
                         ReconciliationCaseId: breakId));
             });
 
+        // Preserve the legacy case ID for the first issue. Additional occurrences within
+        // the same retained run need distinct IDs to survive the final case deduplication.
+        var accountingOccurrences = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var securityAccountingBreaks = (detail.SecurityMasterAccountingIssues ?? Array.Empty<SecurityMasterAccountingIssueDto>())
             .Select(issue =>
             {
                 var breakId = BuildIssueBreakId(detail.Summary.ReconciliationRunId, "security-accounting", issue.Source, issue.Symbol, issue.Code);
+                var occurrence = accountingOccurrences.GetValueOrDefault(breakId) + 1;
+                accountingOccurrences[breakId] = occurrence;
+                if (occurrence > 1)
+                {
+                    breakId = $"{breakId}:{occurrence}";
+                }
+
                 decimal? variance = issue.ExpectedAmount.HasValue && issue.ActualAmount.HasValue
                     ? issue.ActualAmount.Value - issue.ExpectedAmount.Value
                     : null;
-                var queueItem = FindBreakQueueItem(
-                    breakQueueItems,
-                    breakId,
-                    issue.Code,
-                    issue.Symbol);
+                var queueItem = occurrence == 1
+                    ? FindBreakQueueItem(breakQueueItems, breakId, issue.Code, issue.Symbol)
+                    : FindBreakQueueItem(breakQueueItems, breakId);
                 return BuildBreakCase(
                     breakId,
                     issue.Code,

@@ -72,20 +72,18 @@ public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashA
 
             var cashTransactions = history.Count > 0 ? history : projection.CashTransactions;
 
-            var securityBySymbol = accountPositions
-                .GroupBy(static position => position.Symbol, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(
-                    static group => group.Key,
-                    static group => group.First().SecurityId,
-                    StringComparer.OrdinalIgnoreCase);
+            // Brokerage cash carries a ticker, not an authoritative Security Master ID.
+            // Keep even ambiguous held symbols for account/day resolution and review.
+            var heldSymbols = accountPositions.Select(static position => position.Symbol.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             foreach (var cash in cashTransactions)
             {
                 var payDate = DateOnly.FromDateTime(cash.PostedAt.UtcDateTime);
                 if (string.IsNullOrWhiteSpace(cash.Symbol)
                     || payDate < periodStart
-                    || payDate > periodEnd
-                    || !securityBySymbol.TryGetValue(cash.Symbol.Trim(), out var securityId)
+                    || payDate >= periodEnd
+                    || !heldSymbols.Contains(cash.Symbol.Trim())
                     || Classify(cash.TransactionType) is not { } classification)
                 {
                     continue;
@@ -98,7 +96,7 @@ public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashA
                     SourceName,
                     cash.TransactionId,
                     accountPositions.Key,
-                    securityId,
+                    SecurityId: null,
                     cash.Symbol.Trim().ToUpperInvariant(),
                     CashAmount: amount,
                     PrincipalAmount: classification == "Principal" ? amount : 0m,

@@ -57,7 +57,16 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         foreach (var securityId in positions.Select(static position => position.SecurityId!.Value).Distinct())
         {
             ct.ThrowIfCancellationRequested();
-            var periodCorrect = await ReadPeriodCorrectTermsAsync(securityId, periodStart, periodEnd, ct).ConfigureAwait(false);
+            IReadOnlyList<SecurityTermsValidTimeSegment> timeline = _validTime is null
+                ? []
+                : await _validTime.GetTimelineAsync(securityId, knownAt: null, ct).ConfigureAwait(false);
+            if (timeline.Any(segment => segment.SecurityId != securityId || segment.Definition.SecurityId != securityId))
+            {
+                // Retain the position as uncovered. A conflicting history cannot establish its terms.
+                continue;
+            }
+
+            var periodCorrect = ResolvePeriodCorrectTerms(timeline, periodStart, periodEnd);
             if (periodCorrect is { } valid)
             {
                 validities[securityId] = valid.Validity;
@@ -71,7 +80,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             var definition = await _securityMasterQueryService
                 .GetEconomicDefinitionByIdAsync(securityId, ct)
                 .ConfigureAwait(false);
-            if (definition is not null)
+            if (definition is not null && definition.SecurityId == securityId)
             {
                 definitions[securityId] = definition;
             }
@@ -156,16 +165,11 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
     /// definition is null when the period-end economics equal the latest recorded economics: the caller
     /// then reads the projection row exactly as before and only records the validity.
     /// </summary>
-    private async Task<(SecurityEconomicDefinitionRecord? Definition, SecurityAccountingTermsValidity Validity)?> ReadPeriodCorrectTermsAsync(
-        Guid securityId,
+    private static (SecurityEconomicDefinitionRecord? Definition, SecurityAccountingTermsValidity Validity)? ResolvePeriodCorrectTerms(
+        IReadOnlyList<SecurityTermsValidTimeSegment> timeline,
         DateOnly periodStart,
-        DateOnly periodEnd,
-        CancellationToken ct)
+        DateOnly periodEnd)
     {
-        if (_validTime is null)
-            return null;
-
-        var timeline = await _validTime.GetTimelineAsync(securityId, knownAt: null, ct).ConfigureAwait(false);
         // The period is [PeriodStart, PeriodEnd): ResolvePeriod and the event service treat PeriodEnd as
         // exclusive, so terms first valid at PeriodEnd never applied to any day of this period.
         var startOfPeriod = new DateTimeOffset(periodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
@@ -714,8 +718,8 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         var asOf = detail.Portfolio?.AsOf ?? detail.Ledger?.AsOf ?? detail.Summary.CompletedAt ?? detail.Summary.StartedAt;
         var date = DateOnly.FromDateTime(asOf.UtcDateTime);
         var start = new DateOnly(date.Year, date.Month, 1);
-        var end = start.AddMonths(1);
-        return (start, end);
+        // Pass the same half-open UTC month to terms, factors and actual cash sources.
+        return (start, start.AddMonths(1));
     }
 
     private static string ResolveSymbol(SecurityEconomicDefinitionRecord definition)
