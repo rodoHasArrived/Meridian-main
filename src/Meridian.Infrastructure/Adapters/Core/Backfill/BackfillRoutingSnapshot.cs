@@ -39,6 +39,14 @@ public sealed class BackfillRoutingSnapshot
             _defaultProviderId = ProviderIdentity.NormalizeId(settings.Provider);
     }
 
+    public BackfillBudgetEdit GetBudget(string provider) => BackfillBudgetEdit.Read(_settings, provider);
+
+    // A saved configuration can be ahead of a failed or deferred runtime apply.
+    public AppConfig WithActiveBudgets(AppConfig config) => config with
+    {
+        Backfill = (config.Backfill ?? new()) with { OperationalBudgets = _settings.OperationalBudgets }
+    };
+
     public IReadOnlyList<BackfillRoutingProvider> Providers { get; }
     public DateTimeOffset AppliedAtUtc { get; }
     public bool FallbackEnabled => _settings.EnableFallback;

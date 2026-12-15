@@ -311,8 +311,10 @@ public sealed partial class BackfillCoordinator : IDisposable
             ArgumentNullException.ThrowIfNull(cfg);
             using var historyScope = ProviderRateLimitHistory.ForDataRoot(dataRoot, new AtomicFileWriterAdapter()).BeginScope();
             var attempts = new ConcurrentQueue<BackfillRoutingAttempt>();
-            using var service = await CreateOperationServiceAsync(cfg, tenantId, ct, statusStore, tracker,
+            var operation = await CreateOperationServiceAsync(cfg, tenantId, ct, statusStore, tracker,
                 publishCheckpointStatus: !queued, captureAttempt: attempts.Enqueue).ConfigureAwait(false);
+            using var service = operation.Service;
+            cfg = operation.Config;
             if (source is not null)
             {
                 var (plan, cloneRequest) = await AssessCloneAsync(source, cfg, service, ct).ConfigureAwait(false);
@@ -443,7 +445,9 @@ public sealed partial class BackfillCoordinator : IDisposable
         ct.ThrowIfCancellationRequested();
         var cfg = LoadOperationConfig();
         var dataRoot = _store.GetDataRoot(cfg);
-        using var service = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
+        var operation = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
+        using var service = operation.Service;
+        cfg = operation.Config;
         var now = DateTimeOffset.UtcNow;
         var plan = PlanSubmission(request, null, cfg.Backfill, service, new BackfillStatusStore(dataRoot), now);
         var provider = plan.Provider;
@@ -460,13 +464,33 @@ public sealed partial class BackfillCoordinator : IDisposable
         IReadOnlyCollection<BackfillExecutionLog>? outstanding = null, DateTimeOffset? runAt = null)
     {
         var cfg = LoadOperationConfig();
-        using var service = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
+        var operation = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
+        using var service = operation.Service;
+        cfg = operation.Config;
         var now = clock.GetUtcNow();
         var plan = PlanSubmission(request, alternativeFor, cfg.Backfill, service,
             new BackfillStatusStore(_store.GetDataRoot(cfg)), now);
         var quota = outstanding is null ? plan.Quota : BackfillQuotaCommitments.Apply(plan.Quota, plan.Provider.Name, tenantId,
             outstanding, runAt, now, BackfillQuotaPlanner.GetPolicy(cfg.Backfill, plan.Provider.Name));
         return (plan.Request, quota, now);
+    }
+
+    internal async Task<(BackfillQuotaEstimate Active, BackfillQuotaEstimate Draft)> PreviewBudgetAsync(
+        BackfillRequest request, string tenantId, BackfillBudgetEdit draft, IReadOnlyCollection<BackfillExecutionLog> outstanding,
+        TimeProvider clock, CancellationToken ct)
+    {
+        var operation = await CreateOperationServiceAsync(LoadOperationConfig(), tenantId, ct).ConfigureAwait(false);
+        using var service = operation.Service;
+        var config = operation.Config.Backfill;
+        var status = new BackfillStatusStore(_store.GetDataRoot(operation.Config));
+        var now = clock.GetUtcNow();
+        var plan = PlanSubmission(request, null, config, service, status, now);
+        var id = plan.Provider.Name;
+        var proposed = draft.Apply(config, id);
+        var estimate = BackfillQuotaPlanner.Estimate(plan.Request, plan.Provider, proposed, status, now);
+        BackfillQuotaEstimate Evaluate(BackfillQuotaEstimate quota, BackfillConfig? settings) =>
+            BackfillQuotaCommitments.Apply(quota, id, tenantId, outstanding, null, now, BackfillQuotaPlanner.GetPolicy(settings, id));
+        return (Evaluate(plan.Quota, config), Evaluate(estimate, proposed));
     }
 
     private AppConfig LoadOperationConfig()
@@ -684,7 +708,7 @@ public sealed partial class BackfillCoordinator : IDisposable
         };
     }
 
-    private async Task<HistoricalBackfillService> CreateOperationServiceAsync(
+    private async Task<(HistoricalBackfillService Service, AppConfig Config)> CreateOperationServiceAsync(
         AppConfig cfg, string? tenantId, CancellationToken ct, BackfillStatusStore? checkpointStore = null,
         BackfillProgressTracker? tracker = null, bool publishCheckpointStatus = true,
         Action<BackfillRoutingAttempt>? captureAttempt = null)
@@ -692,7 +716,8 @@ public sealed partial class BackfillCoordinator : IDisposable
         ct.ThrowIfCancellationRequested();
         var routing = _routingRuntime?.Current?.ForTenant(tenantId);
         var providers = routing is null ? await CreateProvidersAsync(ct).ConfigureAwait(false) : null;
-        return CreateService(checkpointStore, cfg, tenantId, providers, tracker, publishCheckpointStatus, routing, captureAttempt);
+        cfg = routing?.WithActiveBudgets(cfg) ?? cfg;
+        return (CreateService(checkpointStore, cfg, tenantId, providers, tracker, publishCheckpointStatus, routing, captureAttempt), cfg);
     }
 
     private static string[] GetSupportedGranularityValues(IHistoricalDataProvider provider)

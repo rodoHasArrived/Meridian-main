@@ -48,6 +48,53 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
     }
 
     [Fact]
+    public async Task BudgetChangeLeavesRunningOperationAloneAndDeferredApplyKeepsLastActivePolicy()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var provider = new RecordingProvider("stooq", _ =>
+        {
+            entered.TrySetResult();
+            release.Wait(TimeSpan.FromSeconds(15)).Should().BeTrue();
+            return [Bar("stooq")];
+        });
+        var config = new AppConfig(DataRoot: _directory, Backfill: new(Providers: new(Tiingo: new(Enabled: false))));
+        await using var host = await CreateHostAsync(config, provider);
+        var runtime = host.GetRequiredService<BackfillRoutingRuntime>();
+        var store = host.GetRequiredService<ConfigStore>();
+        await runtime.StartAsync(CancellationToken.None);
+        using var coordinator = new BackfillCoordinator(store, host.GetRequiredService<ProviderRegistry>(),
+            symbolResolver: new AliasResolver(), routingRuntime: runtime);
+        var request = new BackfillRequest("stooq", ["SPY"], Date, Date);
+        var running = Task.Run(() => coordinator.RunAsync(request));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await store.UpdateAsync(current => current with
+            {
+                Backfill = new BackfillBudgetEdit(30, 1, true).Apply(current.Backfill, "stooq")
+            });
+        }
+        finally
+        {
+            release.Set();
+        }
+        (await running).QuotaReceipt!.Estimate.ReservedHeadroomPercent.Should().Be(0);
+        (await coordinator.RunAsync(request)).QuotaReceipt!.Estimate.ReservedHeadroomPercent.Should().Be(30);
+        var active = runtime.Current;
+        await store.UpdateAsync(current => current with
+        {
+            Backfill = new BackfillBudgetEdit(80, null, false).Apply(current.Backfill, "stooq") with
+            {
+                Providers = new(Tiingo: new(Enabled: true))
+            }
+        });
+        runtime.Current.Should().BeSameAs(active);
+        store.Load().Backfill!.OperationalBudgets!["stooq"].ReserveHeadroomPercent.Should().Be(80);
+        (await coordinator.PreviewAsync(request)).Quota.ReservedHeadroomPercent.Should().Be(30);
+    }
+
+    [Fact]
     public async Task EnablingAnUnbuiltProviderRetainsThePriorSnapshot()
     {
         var config = new AppConfig(DataRoot: _directory, Backfill: new(Providers: new(Tiingo: new(Enabled: false))));
