@@ -32,6 +32,9 @@ export interface ProviderProvenanceValidation {
   corporateActionsApplied?: boolean | null;
   failOnUnknownSymbols?: boolean | null;
   optionsStrikeRange?: number | null;
+  crossValidationCloseTolerancePercent?: number | null;
+  /** Bar limit used when cross-validation ran; null with a recorded tolerance means every bar. */
+  crossValidationBarsToCompare?: number | null;
 }
 
 export interface ProviderProvenanceRequest {
@@ -51,6 +54,36 @@ export interface ProviderProvenanceRequest {
   fillGapsOnly?: boolean | null;
 }
 
+export type ProviderCrossValidationStatus =
+  | "Agreed"
+  | "Discrepant"
+  | "NoComparisonProvider"
+  | "ComparisonEmpty"
+  | "ComparisonFailed"
+  | "NotCompared"
+  | "ComparisonSkipped";
+
+export interface ProviderCrossValidationDiscrepancy {
+  sessionDate: string;
+  sourceClose: number;
+  comparisonClose: number;
+  /** Absolute close difference in basis points against the midpoint of both closes. */
+  differenceBps: number;
+}
+
+export interface ProviderCrossValidationResult {
+  symbol: string;
+  sourceProviderId: string;
+  comparisonProviderId?: string | null;
+  status: ProviderCrossValidationStatus;
+  barsCompared: number;
+  discrepancies: number;
+  tolerancePercent: number;
+  barsToCompare?: number | null;
+  /** Bounded sample of out-of-tolerance sessions; `discrepancies` is the full count. */
+  samples: readonly ProviderCrossValidationDiscrepancy[];
+}
+
 export interface ProviderProvenanceReceipt {
   schemaVersion: number;
   receiptId: string;
@@ -66,6 +99,7 @@ export interface ProviderProvenanceReceipt {
   dataSemantics: string;
   reproductionUnavailableReason?: string | null;
   routingHistoryComplete?: boolean;
+  crossValidationResults?: readonly ProviderCrossValidationResult[] | null;
 }
 
 export interface BackfillClonePlan {

@@ -648,7 +648,7 @@ public sealed partial class BackfillCoordinator : IDisposable
             composite = new CompositeHistoricalDataProvider(
                 providers,
                 backfillCfg?.EnableSymbolResolution ?? true ? _symbolResolver : null,
-                enableCrossValidation: false,
+                enableCrossValidation: backfillCfg?.EnableCrossValidation ?? false,
                 enableRateLimitRotation: backfillCfg?.EnableRateLimitRotation ?? true,
                 rateLimitRotationThreshold: backfillCfg?.RateLimitRotationThreshold ?? 0.8,
                 log: _log,
