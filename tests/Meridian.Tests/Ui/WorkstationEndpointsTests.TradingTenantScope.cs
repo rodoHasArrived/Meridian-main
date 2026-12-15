@@ -86,6 +86,81 @@ public sealed partial class WorkstationEndpointsTests
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Theory]
+    [InlineData(Sdk.ExecutionMode.Live, true, "live", false)]
+    [InlineData(Sdk.ExecutionMode.Paper, false, "paper", true)]
+    [InlineData(Sdk.ExecutionMode.Simulation, true, "simulation", true)]
+    [InlineData(null, false, "unknown", null)]
+    public async Task TradingAndPortfolio_OnlyTheExecutionGatewayEstablishesModeAndConnection(
+        Sdk.ExecutionMode? declaredMode, bool connected, string expectedEnvironment, bool? manualEntry)
+    {
+        var oms = Substitute.For<Sdk.IOrderManager>();
+        oms.GetOpenOrders().Returns(Array.Empty<Sdk.OrderState>());
+        oms.GetCompletedOrders(Arg.Any<int>()).Returns(new[]
+        {
+            TradingScopeOrder("retained", null) with { Status = Sdk.OrderStatus.Filled, FilledQuantity = 1 }
+        });
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterRunReadServices(services);
+            services.AddSingleton(oms);
+            services.AddSingleton<Meridian.Execution.Models.IPortfolioState>(new LiveMarkTestPortfolioState());
+            services.AddSingleton(new Sdk.BrokerageConfiguration { Gateway = "paper" });
+            if (declaredMode is { } mode)
+            {
+                var gateway = Substitute.For<Sdk.IExecutionGateway, Sdk.IExecutionGatewayModeProvider>();
+                gateway.GatewayId.Returns("sandbox");
+                gateway.IsConnected.Returns(connected);
+                ((Sdk.IExecutionGatewayModeProvider)gateway).ExecutionMode.Returns(mode);
+                services.AddSingleton(gateway);
+            }
+        }, currentUserPermissions: UserPermission.ViewTrades);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        await store.RecordRunAsync(BuildRun("older-paper", "paper-strategy", "Paper Strategy",
+            RunType.Paper, new DateTimeOffset(2026, 3, 21, 16, 0, 0, TimeSpan.Zero)));
+
+        using var client = app.GetTestClient();
+        var trading = await client.GetFromJsonAsync<WorkstationTradingPayload>(UiApiRoutes.WorkstationTrading, ServerJsonOptions);
+        var portfolio = await client.GetFromJsonAsync<WorkstationPortfolioPayload>(UiApiRoutes.WorkstationPortfolio, ServerJsonOptions);
+        (trading!.ManualOrderEntry?.Available).Should().Be(manualEntry);
+        trading.Fills.Should().ContainSingle().Which.Venue.Should().Be("—", "retained OMS orders have no fill venue");
+        foreach (var brokerage in new[] { trading.Brokerage, portfolio!.Brokerage })
+        {
+            brokerage.Environment.Should().Be(expectedEnvironment);
+            brokerage.Connection.Should().Be(declaredMode is null ? "Unknown" : connected ? "Connected" : "Disconnected");
+            brokerage.Provider.Should().Be(declaredMode is null ? "Paper trading" : "sandbox");
+            brokerage.Account.Should().Be("—", "a strategy portfolio ID does not identify the execution account");
+            brokerage.LastHeartbeat.Should().Be("—");
+            brokerage.OrderIngress.Should().Be("—");
+            brokerage.FillFeed.Should().Be("—");
+        }
+    }
+
+    [Fact]
+    public async Task Trading_PreservesSubCentOrderAndFillPricesAlongsideWholeAndMissingPrices()
+    {
+        var oms = Substitute.For<Sdk.IOrderManager>();
+        oms.GetOpenOrders().Returns(new[]
+        {
+            TradingScopeOrder("limit", null) with { Type = Sdk.OrderType.Limit, LimitPrice = 0.004m },
+            TradingScopeOrder("market", null)
+        });
+        var filled = TradingScopeOrder("filled", null) with { Status = Sdk.OrderStatus.Filled, FilledQuantity = 1 };
+        oms.GetCompletedOrders(Arg.Any<int>()).Returns(new[]
+        {
+            filled with { OrderId = "precise", AverageFillPrice = 0.0039999999999999999999999999m },
+            filled with { OrderId = "whole", AverageFillPrice = 102m },
+            filled with { OrderId = "missing" }
+        });
+        await using var app = await CreateAppAsync(services => services.AddSingleton(oms),
+            currentUserPermissions: UserPermission.ViewTrades);
+        using var client = app.GetTestClient();
+        var trading = await client.GetFromJsonAsync<WorkstationTradingPayload>(UiApiRoutes.WorkstationTrading, ServerJsonOptions);
+
+        trading!.OpenOrders.Select(order => order.LimitPrice).Should().Equal("0.004", "—");
+        trading.Fills.Select(fill => fill.Price).Should().Equal("0.0039999999999999999999999999", "102.00", "—");
+    }
+
     [Fact]
     public async Task Trading_UsesTheAuthorizedAccountForOrdersFillsCountsAndLinkedRuns_WithoutAssumingFlatPositions()
     {

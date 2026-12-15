@@ -2,13 +2,14 @@
 // submission lifecycle, and the staged-review view models. Split from
 // live-quotes-screen.view-model.ts (ADR-017 no-new-god-file ratchet); that
 // module re-exports this one, so existing import paths keep working.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useOrderRecovery } from "@/hooks/order-recovery";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
-import { describeApiError } from "@/lib/api-errors";
+import { describeApiError, readOrderSubmissionRefusal } from "@/lib/api-errors";
 import { workflowTargetPath } from "@/lib/workspace";
 import type { OrderResult, OrderSubmitRequest } from "@/types";
-import { formatNumber } from "@/lib/format";
-import { parsePositiveDecimal } from "@/lib/positive-decimal";
+import { exactDecimalText, parseExactDecimal } from "@/lib/exact-financial-value";
+import { isPositiveOrderDecimal, isWholeOrderQuantity } from "@/lib/order-request";
 import type { ServerOrderPreview } from "@/lib/api/execution-workflows.api";
 import { useQuickTradePreview, type QuickTradePreviewOrder, type QuickTradePreviewState } from "./live-quotes-screen.quick-trade-preview";
 
@@ -30,6 +31,7 @@ export interface QuickTicketState extends QuickTicketForm {
   acknowledged: boolean;
   /** Fingerprint of the preview the operator acknowledged; a newer preview needs a new review. */
   acknowledgedPreview?: string | null;
+  acknowledgedRevision?: string | null;
   /** What the server recorded for the last submission. */
   receipt?: QuickTicketReceipt | null;
   /** The reason for the order, recorded with it. Not part of the preview. */
@@ -47,7 +49,8 @@ export interface QuickTicketReceipt {
   orderId: string | null;
   escalationId: string | null;
   previewFingerprint: string;
-  estimatedNotional: number | null;
+  estimatedNotional: string | null;
+  currency: string | null;
   rationale: string;
   /** This browser's clock when the server answered; the server's own times are on the order. */
   answeredAt: string;
@@ -57,9 +60,9 @@ export interface QuickTicketReceipt {
 export interface QuickTicketConsequenceViewModel {
   state: "unavailable" | "loading" | "ready" | "blocked" | "expired" | "failed";
   message: string;
-  estimatedNotional: number | null;
-  estimatedFees: number | null;
-  reference: ServerOrderPreview["reference"];
+  estimatedNotional: string | null;
+  currency: string | null;
+  impact: ServerOrderPreview["impact"];
   requiresApproval: boolean;
   checks: ServerOrderPreview["checks"];
   expiresAt: string | null;
@@ -202,23 +205,27 @@ export function useQuickTradeTicket(
 ): QuickTradeTicketViewModel {
   const [ticket, setTicket] = useState<QuickTicketState>(initialQuickTicketState);
   const formValidation = validateQuickTicket(ticket);
-  const previewRequest = activeSymbol && fundAccountId && !formValidation
+  const { unconfirmed, retain, clear } = useOrderRecovery(fundAccountId);
+  const recovery = ticket.phase !== "submitting" && unconfirmed
+    ? `Submission ${unconfirmed.id} is unconfirmed. Open Trading for this account and run checks again to inspect the journal. Do not resubmit.`
+    : null;
+  const previewRequest = activeSymbol && fundAccountId && !formValidation && !recovery
     ? buildOrderRequest(activeSymbol, ticket, fundAccountId)
     : null;
   const preview = useQuickTradePreview({
     request: previewRequest,
     requestKey: previewRequest ? JSON.stringify(previewRequest) : `none:${activeSymbol ?? ""}:${fundAccountId ?? ""}`,
-    missingReason: !activeSymbol
+    missingReason: recovery ?? (!activeSymbol
       ? "Select a symbol before submitting an order."
       : !fundAccountId
         ? QUICK_TICKET_NO_ACCOUNT_REASON
-        : formValidation,
+        : formValidation),
     previewOrder: api.previewOrder
   });
   const previewRef = useRef(preview);
   previewRef.current = preview;
   const activeSymbolRef = useRef(activeSymbol);
-  const submitLifecycle = useRequestLifecycle({
+  const { start, succeed, fail, finish, invalidate, status: requestStatus } = useRequestLifecycle({
     operation: "quick trade order submission",
     runningMessage: "Submitting quick trade order.",
     successMessage: "Quick trade order submitted.",
@@ -230,14 +237,14 @@ export function useQuickTradeTicket(
   activeSymbolRef.current = activeSymbol;
 
   const resetTicket = useCallback(() => {
-    submitLifecycle.invalidate();
+    invalidate();
     setTicket(initialQuickTicketState);
-  }, [submitLifecycle.invalidate]);
+  }, [invalidate]);
 
-  useEffect(() => {
-    submitLifecycle.invalidate();
+  useLayoutEffect(() => {
+    invalidate();
     setTicket(initialQuickTicketState);
-  }, [activeSymbol, fundAccountId, submitLifecycle.invalidate]);
+  }, [activeSymbol, fundAccountId, invalidate]);
 
   const seedTicket = useCallback((side: "Buy" | "Sell", price: number) => {
     const priceLabel = formatTicketPrice(price);
@@ -260,6 +267,7 @@ export function useQuickTradeTicket(
     setTicket((current) => ({
       ...current,
       [field]: value,
+      ...(field === "type" && value === "Market" ? { limitPrice: "" } : {}),
       phase: resetQuickTicketFeedbackPhase(current.phase),
       message: shouldClearQuickTicketFeedbackMessage(current.phase) ? null : current.message,
       details: shouldClearQuickTicketFeedbackMessage(current.phase) ? [] : current.details,
@@ -274,6 +282,7 @@ export function useQuickTradeTicket(
       ...current,
       acknowledged: value,
       acknowledgedPreview: value ? fingerprint : null,
+      acknowledgedRevision: value ? previewRef.current.preview?.impact?.revision : null,
       phase: value ? "idle" : resetQuickTicketFeedbackPhase(current.phase),
       message: value || shouldClearQuickTicketFeedbackMessage(current.phase) ? null : current.message,
       details: value || shouldClearQuickTicketFeedbackMessage(current.phase) ? [] : current.details
@@ -288,7 +297,7 @@ export function useQuickTradeTicket(
   const submitTicket = useCallback(async (event: FormEvent) => {
     event.preventDefault();
     const submitSymbol = activeSymbol;
-    if (!submitSymbol) {
+    if (!submitSymbol || previewRef.current.clientOrderId !== preview.clientOrderId || activeSymbolRef.current !== submitSymbol) {
       return;
     }
 
@@ -319,7 +328,8 @@ export function useQuickTradeTicket(
 
     const reviewed = preview.preview;
     const clientOrderId = preview.clientOrderId;
-    if (!fundAccountId || !reviewed || !clientOrderId || preview.blockedReason) {
+    if (!fundAccountId || !reviewed?.impact?.revision || !clientOrderId || preview.blockedReason
+      || !(Date.parse(reviewed.expiresAt) > Date.now())) {
       setTicket((current) => ({
         ...current,
         phase: "error" as const,
@@ -343,6 +353,7 @@ export function useQuickTradeTicket(
       ...buildOrderRequest(submitSymbol, ticket, fundAccountId),
       sessionIntent: "RegularOnly",
       clientOrderId,
+      previewRevision: reviewed.impact.revision,
       metadata: { operatorRationale: rationale }
     };
     const receiptFor = (outcome: QuickTicketReceipt["outcome"], result: OrderResult): QuickTicketReceipt => ({
@@ -353,11 +364,12 @@ export function useQuickTradeTicket(
       orderId: result.orderId ?? null,
       escalationId: result.escalationId ?? null,
       previewFingerprint: reviewed.fingerprint,
-      estimatedNotional: reviewed.estimatedNotional ?? null,
+      estimatedNotional: reviewed.impact?.estimatedNotional ?? null,
+      currency: reviewed.impact?.currency ?? null,
       rationale,
       answeredAt: new Date().toISOString()
     });
-    const token = submitLifecycle.start();
+    const token = start({ busyMode: "drop" });
     if (!token) {
       return;
     }
@@ -368,8 +380,14 @@ export function useQuickTradeTicket(
     };
 
     token.safeSetState(setTicket, (current) => ({ ...current, phase: "submitting" as const, message: null, details: [], orderId: null }));
+    retain(clientOrderId);
     try {
       const result = await api.submitOrder(request);
+      if (typeof result?.success !== "boolean" || result.requiresOrderReconciliation) {
+        throw new Error("Submission outcome is unconfirmed. Inspect the journal before retrying.");
+      }
+      clear(clientOrderId);
+      if (!token.isCurrent()) return;
       if (result.success) {
         applyCurrentSubmission((current) => ({
           ...current,
@@ -388,7 +406,7 @@ export function useQuickTradeTicket(
         }));
         // The client order id is spent; the next order on this ticket previews under a new one.
         previewRef.current.renew();
-        submitLifecycle.succeed(token);
+        succeed(token);
       } else if (result.requiresApproval) {
         // Parked, not rejected. Showing this as an error invites a retry, and every retry
         // gets a fresh server-generated client order id — so one intended order becomes
@@ -408,7 +426,7 @@ export function useQuickTradeTicket(
           rationale: ""
         }));
         previewRef.current.renew();
-        submitLifecycle.succeed(token);
+        succeed(token);
       } else {
         applyCurrentSubmission((current) => ({
           ...current,
@@ -421,10 +439,14 @@ export function useQuickTradeTicket(
           acknowledgedPreview: null
         }));
         previewRef.current.renew();
-        submitLifecycle.fail(token, result.reason ?? "Order rejected.", { fallback: "Order rejected." });
+        fail(token, result.reason ?? "Order rejected.", { fallback: "Order rejected." });
       }
     } catch (error) {
+      const refusal = readOrderSubmissionRefusal(error);
+      if (refusal) clear(clientOrderId);
+      if (!token.isCurrent()) return;
       const display = describeApiError(error, "Order submission failed.");
+      if (refusal) previewRef.current.renew();
       applyCurrentSubmission((current) => ({
         ...current,
         phase: "error" as const,
@@ -434,17 +456,18 @@ export function useQuickTradeTicket(
         validationVisible: false,
         acknowledged: false
       }));
-      submitLifecycle.fail(token, error, { fallback: "Order submission failed." });
+      fail(token, error, { fallback: "Order submission failed." });
     } finally {
-      submitLifecycle.finish(token);
+      finish(token);
     }
-  }, [activeSymbol, api, fundAccountId, preview, submitLifecycle.fail, submitLifecycle.finish, submitLifecycle.start, submitLifecycle.succeed, ticket]);
+  }, [activeSymbol, api, fundAccountId, preview, clear, retain, fail, finish, start, succeed, ticket]);
 
   return useMemo(
     () => buildQuickTradeTicketViewModel({
       activeSymbol,
       fundAccountId,
       preview,
+      recovery,
       ticket,
       seedTicket,
       updateField,
@@ -453,9 +476,9 @@ export function useQuickTradeTicket(
       rerunChecks: preview.renew,
       submitTicket,
       resetTicket,
-      requestStatus: submitLifecycle.status
+      requestStatus
     }),
-    [activeSymbol, fundAccountId, preview, resetTicket, seedTicket, setRationale, setReviewAcknowledged, submitLifecycle.status, submitTicket, ticket, updateField]
+    [activeSymbol, fundAccountId, preview, recovery, resetTicket, seedTicket, setRationale, setReviewAcknowledged, requestStatus, submitTicket, ticket, updateField]
   );
 }
 
@@ -463,6 +486,7 @@ export function buildQuickTradeTicketViewModel({
   activeSymbol,
   fundAccountId = null,
   preview = null,
+  recovery = null,
   ticket,
   seedTicket,
   updateField,
@@ -477,6 +501,7 @@ export function buildQuickTradeTicketViewModel({
   fundAccountId?: string | null;
   /** The server preview; null (tests of the form alone) means no consequence is available. */
   preview?: QuickTradePreviewState | null;
+  recovery?: string | null;
   ticket: QuickTicketState;
   seedTicket: QuickTradeTicketViewModel["seedTicket"];
   updateField: QuickTradeTicketViewModel["updateField"];
@@ -523,7 +548,9 @@ export function buildQuickTradeTicketViewModel({
       submitting,
       previewBlockedReason
     }),
-    consequence: buildQuickTicketConsequence(preview, fundAccountId ?? null),
+    consequence: recovery
+      ? { ...buildQuickTicketConsequence(null, fundAccountId), state: "blocked", message: recovery }
+      : buildQuickTicketConsequence(preview, fundAccountId),
     rationale: {
       id: "quick-ticket-rationale",
       label: "Reason for this order",
@@ -613,7 +640,7 @@ export function buildQuickTicketFields(
       describedBy: statusId,
       inputMode: "decimal",
       min: 0,
-      step: "0.01",
+      step: "any",
       disabled: submitting || ticket.type === "Market",
       disabledReason: submittingReason ?? (ticket.type === "Market"
         ? "Market orders route at the best available price."
@@ -632,14 +659,13 @@ export function validateQuickTicketRationale(value: string): string | null {
 }
 
 export function validateQuickTicket(state: QuickTicketForm): string | null {
-  const qty = parsePositiveDecimal(state.quantity);
-  if (qty === null) {
+  if (!isPositiveOrderDecimal(state.quantity)) {
     return "Enter a quantity greater than zero.";
   }
-  if (!Number.isInteger(qty)) {
+  if (!isWholeOrderQuantity(state.quantity)) {
     return "Quantity must be a whole number of shares.";
   }
-  if (state.type === "Limit" && parsePositiveDecimal(state.limitPrice) === null) {
+  if (state.type === "Limit" && !isPositiveOrderDecimal(state.limitPrice)) {
     return "Enter a limit price greater than zero.";
   }
   return null;
@@ -650,8 +676,8 @@ export function buildOrderRequest(symbol: string, ticket: QuickTicketForm, fundA
     symbol,
     side: ticket.side,
     type: ticket.type,
-    quantity: Number(ticket.quantity),
-    limitPrice: ticket.type === "Market" ? null : Number(ticket.limitPrice),
+    quantity: ticket.quantity,
+    ...(ticket.type === "Limit" ? { limitPrice: ticket.limitPrice } : {}),
     ...(fundAccountId ? { fundAccountId } : {})
   };
 }
@@ -663,7 +689,9 @@ export function buildOrderRequest(symbol: string, ticket: QuickTicketForm, fundA
 function isAcknowledgedForPreview(ticket: QuickTicketState, preview: QuickTradePreviewState | null | undefined): boolean {
   if (!ticket.acknowledged) return false;
   if (!preview) return true;
-  return preview.preview !== null && ticket.acknowledgedPreview === preview.preview.fingerprint;
+  return !!preview.preview?.impact?.revision && !preview.blockedReason
+    && ticket.acknowledgedPreview === preview.preview.fingerprint
+    && ticket.acknowledgedRevision === preview.preview.impact?.revision;
 }
 
 function describeQuickTicketOrder(ticket: QuickTicketForm, symbol: string): string {
@@ -676,9 +704,9 @@ export function buildQuickTicketConsequence(
 ): QuickTicketConsequenceViewModel {
   const result = preview?.preview ?? null;
   const base = {
-    estimatedNotional: result?.estimatedNotional ?? null,
-    estimatedFees: result?.estimatedFees ?? null,
-    reference: result?.reference ?? null,
+    estimatedNotional: result?.impact?.estimatedNotional ?? null,
+    currency: result?.impact?.currency ?? null,
+    impact: result?.impact,
     requiresApproval: result?.requiresApproval ?? false,
     checks: result?.checks ?? [],
     expiresAt: result?.expiresAt ?? null,
@@ -709,7 +737,7 @@ export function buildQuickTicketConsequence(
     state: "ready",
     message: result.requiresApproval
       ? "This order would park for a risk approval by a different operator."
-      : "Execution controls would accept this order."
+      : "Preview checks passed. Submission will recheck the order."
   };
 }
 
@@ -748,7 +776,10 @@ function buildQuickTicketReviewAcknowledgement({
 
 export function formatTicketPrice(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "";
-  return formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false });
+  const parsed = parseExactDecimal(value);
+  if (!parsed) return "";
+  const [whole, fraction = ""] = exactDecimalText(parsed).split(".");
+  return whole + "." + fraction.padEnd(2, "0");
 }
 
 function buildSubmitLabel(ticket: QuickTicketState, symbol: string): string {

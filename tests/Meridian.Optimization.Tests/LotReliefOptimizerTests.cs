@@ -196,6 +196,38 @@ public sealed class LotReliefOptimizerTests
     }
 
     [Fact]
+    public void NearLimitConventionalPlan_WithinToleranceButOverTheLimit_DoesNotDominateTheOptimum()
+    {
+        // Close 1 unit at 200 with net gain capped at 100. The older long-term lot realises 100.001
+        // (tax 15.00015) and is over the cap; only the newer short-term lot (gain 100, tax 37) is
+        // feasible in the model. FIFO picks the long-term lot, which is within the default 0.005
+        // tolerance and so labelled Complete, but it must not be treated as a dominating alternative.
+        IReadOnlyList<LotReliefCandidate> lots =
+        [
+            new("LT", new DateOnly(2024, 1, 10), 1m, 99.999m, "USD"),
+            new("ST", new DateOnly(2026, 6, 1), 1m, 100m, "USD"),
+        ];
+        var request = new LotReliefRequest("USD", Disposal, 1m, 200m, lots)
+        {
+            ShortTermRate = 0.37m,
+            LongTermRate = 0.15m,
+            MaxNetRealizedGain = 100m,
+        };
+
+        var result = Optimizer.Optimize(request);
+
+        result.Status.Should().Be(OptimizationStatus.Optimal, Why(result));
+        Relieved(result.Plan!, "ST").Should().Be(1m);
+        Relieved(result.Plan!, "LT").Should().Be(0m);
+        result.Plan!.NetRealizedGain.Should().Be(100m);
+        result.Plan.EstimatedTax.Should().Be(37m);
+        var fifo = result.Comparison.Single(p => p.Method == "FIFO");
+        fifo.Status.Should().Be(LotReliefPlanStatus.Complete);
+        fifo.NetRealizedGain.Should().Be(100.001m);
+        fifo.EstimatedTax.Should().Be(15.00015m);
+    }
+
+    [Fact]
     public void LargeNotional_IsVerifiedWithoutLosingCents()
     {
         IReadOnlyList<LotReliefCandidate> lots =

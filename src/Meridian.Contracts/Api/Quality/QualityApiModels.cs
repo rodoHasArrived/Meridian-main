@@ -122,7 +122,10 @@ public sealed record QualityGapRemediationResponse(
     DateOnly From,
     DateOnly To,
     string IdempotencyKey,
-    string Message);
+    string Message,
+    string? DashboardVersion = null,
+    DateTimeOffset? GapStart = null,
+    DateTimeOffset? GapEnd = null);
 
 /// <summary>
 /// Real-time quality metrics payload.

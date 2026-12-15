@@ -270,19 +270,11 @@ public sealed class WorkstationPositionValuationTests
     [InlineData("-2000.01", "100000", "Observe")]
     [InlineData("-5000", "100000", "Observe")]       // exactly -5%: not past the threshold
     [InlineData("-5000.01", "100000", "Constrained")]
-    [InlineData("-999999", "0", "Healthy")]          // no positive book value: not banded
-    [InlineData("-999999", "-1", "Healthy")]
+    [InlineData("-999999", "0", "Unavailable")]          // no positive book value: not banded
+    [InlineData("-999999", "-1", "Unavailable")]
     [InlineData("50000", "100000", "Healthy")]
     public void ClassifyFilledBookRisk_UsesStrictThresholdsOnPnlOverBookValue(string pnl, string value, string expected)
         => WorkstationEndpoints.ClassifyFilledBookRisk(D(pnl), D(value)).ToString().Should().Be(expected);
-
-    [Theory]
-    [InlineData("20000", "100000", "+20.0%")]
-    [InlineData("-2500", "100000", "-2.5%")]
-    [InlineData("1", "0", "—")]
-    [InlineData("1", "-5", "—")]
-    public void FormatRatioOrDash_ShowsADashWhenTheDenominatorIsNotPositive(string numerator, string denominator, string expected)
-        => WorkstationEndpoints.FormatRatioOrDash(D(numerator), D(denominator)).Should().Be(expected);
 
     private static decimal D(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
 }

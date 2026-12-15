@@ -1,7 +1,4 @@
-import { formatCount as formatCountValue, formatDecimal, type SignableNumberFormatOptions, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
-
-/** Signed two-decimal percent for `formatRatioAsPercent` (fraction units), e.g. 0.425 -> "+42.50%". */
-export const STRATEGY_SIGNED_RETURN: SignableNumberFormatOptions = { signed: true, minimumFractionDigits: 2, maximumFractionDigits: 2, fallback: VALUE_STATE_LABELS.unavailable };
+import { formatCount as formatCountValue, formatDecimal, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 
 export function formatText(value: string | null | undefined): string {
   const trimmed = value?.trim();

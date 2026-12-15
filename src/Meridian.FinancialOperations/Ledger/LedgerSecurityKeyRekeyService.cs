@@ -375,6 +375,14 @@ public sealed class LedgerSecurityKeyRekeyService
         ArgumentNullException.ThrowIfNull(proposal);
         var book = await _store.GetLedgerBookAsync(proposal.LedgerBookId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The re-key ledger book does not exist.");
+        // Stamp the policy in force on the re-key's accounting date (the UTC date storage validates),
+        // so a re-key dated before a governed policy revision posts under the prior policy.
+        if (_store is ILedgerBookIdentityHistory history)
+        {
+            var revisions = await history.ListLedgerBookIdentityRevisionsAsync(book.LedgerBookId, ct).ConfigureAwait(false);
+            book = LedgerBookPolicyRevisionRules.InForceBook(book, revisions, DateOnly.FromDateTime(proposal.EffectiveAt.UtcDateTime));
+        }
+
         var command = BuildCommand(proposal, approval, book);
         return await _atomicStore.AppendAssetPostingAsync(command, ct).ConfigureAwait(false);
     }

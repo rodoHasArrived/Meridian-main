@@ -206,7 +206,6 @@
     "src/screens/settings-screen.diagnostics-section.tsx": 2,
     "src/screens/strategy-screen.equity-paths.tsx": 1,
     "src/screens/strategy-screen.tsx": 1,
-    "src/screens/trading-screen.cancel-preview.ts": 1,
     "src/screens/trading-screen.tsx": 2
   },
   "monospaceCapsLabels": {
