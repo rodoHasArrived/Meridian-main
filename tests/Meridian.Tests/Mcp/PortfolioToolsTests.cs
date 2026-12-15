@@ -64,11 +64,27 @@ public sealed class PortfolioToolsTests
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetCashLadderAsync(scenario: "base\n"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetTradingReadinessAsync(Guid.Empty.ToString()));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolExposureAsync(" "));
-        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolExposureAsync("AAPL MSFT"));
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolExposureAsync("AAPL\tMSFT"));
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolExposureAsync("AAPL\u2003MSFT"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolExposureAsync("../exposure"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolExposureAsync(new string('A', 65)));
 
         handler.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetSymbolExposure_AcceptsPaddedOccOptionSymbol()
+    {
+        // OptionContractSpec.ToOccSymbol pads the root to six characters with spaces, and
+        // portfolio positions return option symbols in that form, so an assistant must be able to
+        // ask for the exposure of a symbol it just read.
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = CreateTools(handler);
+
+        await tools.GetSymbolExposureAsync("AAPL  260620C00210000");
+
+        handler.Requests.Should().ContainSingle()
+            .Which.Uri.AbsolutePath.Should().Be("/api/portfolio/symbols/AAPL%20%20260620C00210000/exposure");
     }
 
     [Theory]

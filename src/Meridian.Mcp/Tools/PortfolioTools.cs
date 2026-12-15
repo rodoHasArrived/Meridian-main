@@ -92,8 +92,10 @@ public sealed class PortfolioTools(LedgerApiClient api)
         var trimmed = symbol?.Trim();
         if (string.IsNullOrEmpty(trimmed))
             throw new ArgumentException("A symbol is required.", nameof(symbol));
-        if (trimmed.Length > 64 || trimmed.Any(char.IsControl) || trimmed.Any(char.IsWhiteSpace))
-            throw new ArgumentException("A symbol must be at most 64 characters without spaces or control characters.", nameof(symbol));
+        // Padded OCC option symbols ("AAPL  260620C00210000") carry embedded ASCII spaces, so only
+        // other whitespace is refused; path separators are refused when the route value is bound.
+        if (trimmed.Length > 64 || trimmed.Any(char.IsControl) || trimmed.Any(c => char.IsWhiteSpace(c) && c != ' '))
+            throw new ArgumentException("A symbol must be at most 64 characters without control characters or whitespace other than spaces.", nameof(symbol));
         return trimmed;
     }
 
