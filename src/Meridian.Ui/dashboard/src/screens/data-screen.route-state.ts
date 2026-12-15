@@ -41,11 +41,11 @@ export const DATA_ROUTE_VIEW_COPY: Record<DataOperationsWorkstream, { title: str
     description: "Check that data providers are healthy and that data is arriving."
   },
   providers: {
-    title: "Provider catalog",
+    title: "Providers",
     description: "Check each provider's health and credentials, and fix the ones that need it."
   },
   import: {
-    title: "Data import",
+    title: "Import data",
     description: "Preview and validate a file before importing it."
   },
   backfills: {
@@ -61,7 +61,7 @@ export const DATA_ROUTE_VIEW_COPY: Record<DataOperationsWorkstream, { title: str
     description: "Check storage health and run maintenance after previewing its effect."
   },
   exports: {
-    title: "Export packages",
+    title: "Exports",
     description: "Review export runs and where each one was delivered."
   },
   query: {

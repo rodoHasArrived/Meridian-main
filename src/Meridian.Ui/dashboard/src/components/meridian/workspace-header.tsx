@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { AlertTriangle, ChevronRight, RefreshCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,8 +15,9 @@ import { usesTrackedCaps } from "@/design-system/label-case";
 /**
  * Single-row workspace header rendered above every route.
  *
- * Left: the breadcrumb, whose last crumb is the page name and the page heading
- * (`Trading > Orders`). Centre: the permanent operating-scope bar. Right: Refresh, the shell actions
+ * Left: the breadcrumb, whose last crumb is the page name and the page's single `<h1>`
+ * (`Today > Trading > Orders`). Preview and Setup maturity sit beside the heading; Available
+ * maturity is stated only in About. Centre: the permanent operating-scope bar. Right: Refresh, the shell actions
  * (Views) and an overflow menu holding Copy link and the About text. The route body carries the
  * task title ("Orders blotter"); the header never repeats the workspace name as a second heading.
  *
@@ -73,6 +75,7 @@ export function WorkspaceHeader({
   const currentCrumb = breadcrumbItems.at(-1);
   const ancestors = breadcrumbItems.slice(0, -1);
   const signedInUsername = useSignedInUsername();
+  const inRouter = useInRouterContext();
   const viewModel = buildWorkspaceHeaderViewModel({
     workspace,
     session,
@@ -87,7 +90,7 @@ export function WorkspaceHeader({
     <header className="border-b border-border bg-card" aria-busy={viewModel.ariaBusy}>
       {viewModel.liveBanner ? (
         <div
-          className="flex items-center gap-3 border-b px-4 py-2 lg:px-6"
+          className="workstation-live-banner flex items-center gap-3 border-b py-2"
           style={{
             backgroundColor: "var(--state-live-bg)",
             borderColor: "var(--state-live-bd)",
@@ -107,12 +110,17 @@ export function WorkspaceHeader({
       {/* One row, in visual and focus order: breadcrumb ending in the page heading, the scope
           bar, then the actions. */}
       <div className="workspace-header-shell workstation-header-row">
+        <div className="workstation-header-title">
         <nav aria-label="Breadcrumb" className="workstation-header-crumbs">
           <ol>
             {ancestors.map((item, index) => (
               <li key={`${index}-${String(item.label)}`}>
                 {item.href ? (
-                  <a className="workstation-header-crumb" href={item.href}>{item.label}</a>
+                  inRouter ? (
+                    <Link className="workstation-header-crumb" to={item.href}>{item.label}</Link>
+                  ) : (
+                    <a className="workstation-header-crumb" href={item.href}>{item.label}</a>
+                  )
                 ) : (
                   <button type="button" className="workstation-header-crumb" onClick={item.onClick} disabled={!item.onClick}>
                     {item.label}
@@ -123,14 +131,16 @@ export function WorkspaceHeader({
             ))}
             <li>
               <h1 className="type-page-title text-foreground" aria-current="page">{currentCrumb?.label ?? viewModel.title}</h1>
-              {viewModel.badges.map((badge) => (
-                <Badge key={badge.id} variant={badge.variant} aria-label={badge.ariaLabel}>
-                  {badge.label}
-                </Badge>
-              ))}
             </li>
           </ol>
         </nav>
+        {/* Maturity sits beside the heading but outside the breadcrumb, so it is not read as a trail step. */}
+        {viewModel.badges.map((badge) => (
+          <Badge key={badge.id} variant={badge.variant} aria-label={badge.ariaLabel}>
+            {badge.label}
+          </Badge>
+        ))}
+        </div>
         {context || scope ? <div className="workstation-header-scope">{context ?? scope}</div> : null}
         <div className="workstation-header-actions">
           {viewModel.refreshAction && onRefresh ? (

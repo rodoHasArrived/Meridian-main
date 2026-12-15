@@ -371,8 +371,9 @@ export function summarizeOperatingScopeForRoute(
 /**
  * The scope bar's labelled dimensions, in the order the bar prints them:
  * `Entity › Fund › Account › [Subject › Run › Provider ›] Period`. Entity, Fund, Account and Period
- * are always present; an unset Entity, Fund or Account reads "All authorized" and an unset Period
- * reads "All periods". Subject, Run and Provider appear only when set. `dimensionsInEffect` marks
+ * are always returned; an unset Entity, Fund or Account reads "All authorized" and an unset Period
+ * reads "All periods" (the bar itself prints only the set ones). Subject, Run and Provider are
+ * returned only when set. `dimensionsInEffect` marks
  * set dimensions the current screen does not filter by; `valueLabels` replaces an id with the
  * display name a loaded read model supplied for it.
  */
@@ -640,6 +641,85 @@ export function operatingScopeApplicabilityForRoute(
     status.runId = { status: "unavailable", dataset: "Run detail" };
   }
   return status;
+}
+
+const SCOPE_DIMENSION_LABELS: Record<AppShellOperatingScopeQueryKey, string> = {
+  entityId: "Entity",
+  fundId: "Fund",
+  fundAccountId: "Account",
+  symbol: "Subject",
+  runId: "Run",
+  provider: "Provider",
+  window: "Period"
+};
+
+/** A scope problem the bar states in words, outside the picker: a missing or unusable dimension. */
+export interface OperatingScopeAttentionItem {
+  id: AppShellOperatingScopeQueryKey;
+  kind: "required" | "unavailable";
+  /** Visible text, e.g. `Run required for Run ledger` or `Selected account unavailable`. */
+  label: string;
+  /** The fix, e.g. `Choose run`, `Select account` or `Review scope`. */
+  actionLabel: string;
+  detail: string;
+  /**
+   * The on-screen control where the fix is made, when the scope picker cannot make it. A run is
+   * chosen in the Run ledger's own run selector; the picker only retains or clears a run.
+   */
+  focusTargetId?: string;
+}
+
+/** The Run ledger screen's in-screen run selector, the one place a run is chosen. */
+export const STRATEGY_RUN_LEDGER_RUN_SELECT_ID = "strategy-run-ledger-run-select";
+
+/**
+ * The required and unavailable scope states for the current screen, in bar order. A required
+ * dimension is unset by definition, so the bar's segments never show it; an unavailable one is
+ * set but cannot be read here. `accountRequiredTo` names what a workspace needs one account for
+ * ("trade"), for workspaces that require an account without route applicability saying so.
+ */
+export function buildOperatingScopeAttention(
+  applicability: OperatingScopeApplicability | undefined,
+  {
+    fundAccountId,
+    accountRequiredTo
+  }: { fundAccountId?: string | null; accountRequiredTo?: string | null } = {}
+): OperatingScopeAttentionItem[] {
+  const items: OperatingScopeAttentionItem[] = [];
+  for (const id of Object.keys(SCOPE_DIMENSION_LABELS) as AppShellOperatingScopeQueryKey[]) {
+    const evidence = applicability?.[id];
+    const label = SCOPE_DIMENSION_LABELS[id];
+    if (evidence?.status === "required" && id === "runId") {
+      const dataset = evidence.dataset ?? "this screen";
+      items.push({
+        id, kind: "required", label: `${label} required for ${dataset}`,
+        actionLabel: "Choose run", detail: `Choose a run in the Strategy run field to view ${dataset}.`,
+        focusTargetId: STRATEGY_RUN_LEDGER_RUN_SELECT_ID
+      });
+    } else if (evidence?.status === "required") {
+      const dataset = evidence.dataset ?? "this screen";
+      items.push({
+        id, kind: "required", label: `${label} required for ${dataset}`,
+        actionLabel: `Select ${label.toLowerCase()}`, detail: `Select a ${label.toLowerCase()} to view ${dataset}.`
+      });
+    } else if (evidence?.status === "unavailable") {
+      const dataset = evidence.dataset ?? "this screen";
+      items.push({
+        id, kind: "unavailable", label: `Selected ${label.toLowerCase()} unavailable`,
+        actionLabel: "Review scope", detail: `${label} scope unavailable for ${dataset}.`
+      });
+    }
+  }
+  const requiredTo = accountRequiredTo?.trim();
+  // `all` spans every account, so it does not satisfy a need for one account.
+  const account = fundAccountId?.trim();
+  if (requiredTo && (!account || account.toLowerCase() === "all") && !items.some((item) => item.id === "fundAccountId")) {
+    items.unshift({
+      id: "fundAccountId", kind: "required", label: `Account required to ${requiredTo}`,
+      actionLabel: "Select account", detail: `Select one fund account to ${requiredTo}.`
+    });
+  }
+  return items;
 }
 
 function operatingScopeKeysForRoute(

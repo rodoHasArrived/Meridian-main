@@ -133,6 +133,8 @@
     pre-restyle mint, yellow and pink. */
     --chrome-ok: #65A983;
     --chrome-warn: #C69B4D;
+    /* Seeded/simulated/sample qualifier text on the masthead; AA on --ws-masthead-bg. */
+    --topbar-text-warn: #E0B36B;
     --chrome-err: #D97A70;
     /* Type faces as tokens. Thirteen call sites name these and the workstation declared
     none of them, so every one resolved to nothing and inherited instead. Values mirror
@@ -520,6 +522,8 @@
     pre-restyle mint, yellow and pink. */
     --chrome-ok: #65A983;
     --chrome-warn: #C69B4D;
+    /* Seeded/simulated/sample qualifier text on the masthead; AA on --ws-masthead-bg. */
+    --topbar-text-warn: #E0B36B;
     --chrome-err: #D97A70;
     /* Type faces as tokens. Thirteen call sites name these and the workstation declared
     none of them, so every one resolved to nothing and inherited instead. Values mirror
@@ -864,6 +868,8 @@
       pre-restyle mint, yellow and pink. */
       --chrome-ok: #65A983;
       --chrome-warn: #C69B4D;
+      /* Seeded/simulated/sample qualifier text on the masthead; AA on --ws-masthead-bg. */
+      --topbar-text-warn: #E0B36B;
       --chrome-err: #D97A70;
       /* Type faces as tokens. Thirteen call sites name these and the workstation declared
       none of them, so every one resolved to nothing and inherited instead. Values mirror
@@ -1083,6 +1089,8 @@
     pre-restyle mint, yellow and pink. */
     --chrome-ok: #65A983;
     --chrome-warn: #C69B4D;
+    /* Seeded/simulated/sample qualifier text on the masthead; AA on --ws-masthead-bg. */
+    --topbar-text-warn: #E0B36B;
     --chrome-err: #D97A70;
     /* Type faces as tokens. Thirteen call sites name these and the workstation declared
     none of them, so every one resolved to nothing and inherited instead. Values mirror
@@ -1304,6 +1312,8 @@
     pre-restyle mint, yellow and pink. */
     --chrome-ok: #65A983;
     --chrome-warn: #C69B4D;
+    /* Seeded/simulated/sample qualifier text on the masthead; AA on --ws-masthead-bg. */
+    --topbar-text-warn: #E0B36B;
     --chrome-err: #D97A70;
     /* Type faces as tokens. Thirteen call sites name these and the workstation declared
     none of them, so every one resolved to nothing and inherited instead. Values mirror

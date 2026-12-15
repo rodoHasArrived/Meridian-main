@@ -31,7 +31,7 @@ describe("Operating scope and workflow context route modes", () => {
     expect(screen.getByRole("button", { name: "Operating scope: All authorized scopes" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Settings task workflow steps" })).toBeNull();
 
-    await user.click(screen.getByText("Workflow context"));
+    await user.click(screen.getByText("Workflow", { selector: ".workflow-continuity-flow-label" }));
 
     expect(screen.queryByRole("navigation", { name: "Settings task workflow steps" })).toBeNull();
     expect(screen.getByText("Choose a task", { selector: "span" })).toBeInTheDocument();
@@ -52,6 +52,6 @@ describe("Operating scope and workflow context route modes", () => {
     // The scope still carries on an unknown route, so the bar stays; the workflow detail does not.
     expect(container.childElementCount).toBe(1);
     expect(screen.getByRole("region", { name: "Operating scope bar" })).toBeInTheDocument();
-    expect(screen.queryByText("Workflow context")).toBeNull();
+    expect(screen.queryByText("Workflow", { selector: ".workflow-continuity-flow-label" })).toBeNull();
   });
 });

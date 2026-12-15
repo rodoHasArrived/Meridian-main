@@ -13,7 +13,10 @@ const trustToneRank = { ready: 0, pending: 1, review: 2, blocked: 3 } as const;
  * One masthead disclosure for environment, persistent data provenance and the worst workstation
  * issue. Its attention headline uses the same state as Today, page status rows and the footer;
  * source details and recovery links remain inspectable without repeating separate chrome.
- * A LIVE badge is shown only when real provenance agrees with the live session.
+ * The execution-environment badge (LIVE, PAPER, RESEARCH, UNKNOWN) is always in the summary, never
+ * only inside the collapsed details, and the provenance chip beside it qualifies the data: a LIVE
+ * session showing seeded, simulated, sample or unknown data keeps both visible. This section is
+ * the one live region for both, so the chip inside it does not announce separately.
  */
 /** Preserve the optional adapter API without promoting a session environment to data evidence. */
 export function trustStripProvenance(viewModel: AppShellTrustStripState): DataProvenanceKind {
@@ -64,7 +67,6 @@ export function DesignSystemTrustStrip({
     : `${mode} · ${source}`;
   const headline = attention && !attention.clear ? attention.title : decisionBrief && decisionBrief.statusTone !== "ready" ? decisionBrief.title : summaryValue;
   const statusLabel = attention?.statusLabel ?? decisionBrief?.statusLabel;
-  const showEnvironment = viewModel.environment.variant !== "live" || provenance === "real";
   const summaryAriaLabel = `Environment, provenance, and provider health. ${attention?.ariaLabel ?? ""} ${badge.ariaLabel} ${decisionBrief ? `${decisionBrief.statusLabel}: ${decisionBrief.title}. ` : ""}${viewModel.items.map((item) => item.ariaLabel).join(" ")}`;
 
   return (
@@ -91,7 +93,7 @@ export function DesignSystemTrustStrip({
           )}
           aria-describedby={summaryDescriptionId}
         >
-          {showEnvironment ? <DesignSystemBadge className="workstation-trust-environment" variant={viewModel.environment.variant} dot data-environment={viewModel.environment.variant}>{viewModel.environment.label}</DesignSystemBadge> : null}
+          <DesignSystemBadge className="workstation-trust-environment" variant={viewModel.environment.variant} dot data-environment={viewModel.environment.variant}>{viewModel.environment.label}</DesignSystemBadge>
           <DataProvenanceBanner provenance={provenance} compact />
           {statusLabel ? <span className="workstation-trust-blocker">{statusLabel}</span> : null}
           <span className="workstation-trust-value" title={headline}>
