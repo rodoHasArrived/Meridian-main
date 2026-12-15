@@ -722,15 +722,52 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         }
     }
 
+    private static IReadOnlyList<SecurityActualCashActivity> ResolvePeriodCash(
+        SecurityMasterAccountingEventRequest request,
+        IReadOnlyList<ExpectedAccountingEventDto> expectedCashEvents)
+    {
+        var rows = (request.ActualActivity ?? [])
+            .Where(row => row.PayDate >= request.PeriodStart && row.PayDate < request.PeriodEnd)
+            .ToArray();
+        if (!rows.Any(static row => row.SecurityId is null))
+        {
+            return rows;
+        }
+
+        // Count securities, not events. Repeated expectations for one security are unambiguous.
+        // Leave unresolved occurrences in source order for the unmatched-activity review.
+        var identities = new Dictionary<(DateOnly Date, string Account, string Symbol), Guid?>();
+        foreach (var expected in expectedCashEvents)
+        {
+            var key = (expected.EventDate, expected.AccountId.ToUpperInvariant(), expected.Symbol.ToUpperInvariant());
+            if (!identities.TryAdd(key, expected.SecurityId) && identities[key] != expected.SecurityId)
+            {
+                identities[key] = null;
+            }
+        }
+
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var row = rows[i];
+            if (row.SecurityId is null && !string.IsNullOrWhiteSpace(row.Symbol) &&
+                identities.GetValueOrDefault((row.PayDate, row.AccountId.ToUpperInvariant(), row.Symbol.ToUpperInvariant())) is Guid id)
+            {
+                rows[i] = row with { SecurityId = id };
+            }
+        }
+
+        return rows;
+    }
+
     private static void ReconcileActualActivity(
         SecurityMasterAccountingEventRequest request,
         IReadOnlyList<ExpectedAccountingEventDto> expectedEvents,
         List<SecurityMasterAccountingIssueDto> issues)
     {
-        var actualRows = request.ActualActivity ?? Array.Empty<SecurityActualCashActivity>();
         var expectedCashEvents = expectedEvents
             .Where(static item => item.EventKind is ExpectedAccountingEventKindDto.ReceiveCashInterest or ExpectedAccountingEventKindDto.RecognizePrincipalPaydown)
             .ToArray();
+        var actualRows = ResolvePeriodCash(request, expectedCashEvents);
 
         // Avoid building indexes for small scans. Repeated identical expectations can
         // share the same ordered occurrences, even when their classifications differ.
@@ -925,15 +962,7 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
     }
 
     private static bool IsSameSecurity(ExpectedAccountingEventDto expected, SecurityActualCashActivity actual)
-    {
-        if (actual.SecurityId is Guid securityId && securityId == expected.SecurityId)
-        {
-            return true;
-        }
-
-        return !string.IsNullOrWhiteSpace(actual.Symbol) &&
-            string.Equals(actual.Symbol, expected.Symbol, StringComparison.OrdinalIgnoreCase);
-    }
+        => actual.SecurityId == expected.SecurityId;
 
     private static bool IsSameCashEvent(ExpectedAccountingEventDto expected, SecurityActualCashActivity actual)
         => IsSameSecurity(expected, actual)

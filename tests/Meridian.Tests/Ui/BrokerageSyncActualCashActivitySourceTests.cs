@@ -99,6 +99,25 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
         loads.Should().Be(0);
     }
 
+    [Fact]
+    public async Task GetActualActivityAsync_InclusiveWindowsRetainSharedTickerEvidenceWithoutGuessing()
+    {
+        var source = CreateSource(Projection(false,
+            Cash("jan", "INT", 125m, "2026-01-31", "ust10"),
+            Cash("feb", "INT", -125m, "2026-02-01", "UST10")));
+        var position = Position();
+        var other = position with { SecurityId = Guid.Parse("55555555-5555-5555-5555-555555555555") };
+        var january = await source.GetActualActivityAsync([position, other],
+            new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31));
+        var february = await source.GetActualActivityAsync([position, position],
+            new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28));
+
+        january.Should().ContainSingle().Which.Should().Match<SecurityActualCashActivity>(row =>
+            row.ExternalTransactionId == "jan" && row.SecurityId == null && row.Symbol == "UST10" && row.IncomeAmount == 125m);
+        february.Should().ContainSingle().Which.Should().Match<SecurityActualCashActivity>(row =>
+            row.ExternalTransactionId == "feb" && row.SecurityId == BondSecurityId && row.IncomeAmount == -125m);
+    }
+
     private static BrokerageSyncActualCashActivitySource CreateSource(FundAccountBrokerageSyncActivityDto projection) =>
         new((fundAccountId, _) => Task.FromResult(fundAccountId == FundAccountId ? projection : null));
 

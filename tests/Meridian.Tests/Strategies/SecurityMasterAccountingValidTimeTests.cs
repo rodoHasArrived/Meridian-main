@@ -24,6 +24,21 @@ public sealed class SecurityMasterAccountingValidTimeTests
     private const decimal SevenPercentJanuary = 5_833.33m;
 
     [Fact]
+    public async Task BuildRequest_AdaptsExclusiveEndToInclusiveCashSource()
+    {
+        var id = Guid.NewGuid();
+        var source = Substitute.For<ISecurityActualCashActivitySource>();
+        var adapter = new SecurityMasterAccountingEventSourceAdapter(
+            QueryReturning(id, Definition(id, 2, couponRate: 6m)), actualCashActivitySource: source);
+
+        var request = await adapter.BuildRequestAsync(Detail(id), new ReconciliationRunRequest("vt-run"));
+
+        request!.PeriodEnd.Should().Be(new DateOnly(2041, 2, 1));
+        await source.Received(1).GetActualActivityAsync(request.Positions,
+            new DateOnly(2041, 1, 1), new DateOnly(2041, 1, 31), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task NoReader_ReadsTheLatestProjectionDefinition_WithoutValidity()
     {
         var id = Guid.NewGuid();
