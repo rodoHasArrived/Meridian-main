@@ -3,7 +3,7 @@ import { SeverityBadge } from "@/components/operations";
 import { useKpi } from "@/lib/kpi-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DensityToggle } from "@/components/ui/density-toggle";
+import { DensityPreference } from "@/components/ui/density-toggle";
 import { useSectionDescriptionsHidden } from "@/components/ui/section-description";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -190,7 +190,7 @@ export function SettingsAppearanceSection() {
         </div>
         <div className="grid gap-2">
           <div className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Density</div>
-          <DensityToggle persist="meridian.workstation.density.v1" fullWidth />
+          <DensityPreference />
         </div>
         <SettingsTimeZonePreference />
         <PageDescriptionsPreference />

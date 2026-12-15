@@ -131,11 +131,12 @@ public sealed partial class WorkstationEndpointsTests
                 app.MapFundAccountEndpoints(ServerJsonOptions);
                 app.MapSetupAssistantEndpoints();
                 app.MapProviderModuleEndpoints(ServerJsonOptions);
+                app.MapPortfolioCashLadderEndpoints(ServerJsonOptions);
             });
         var getRoutes = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
             .Where(endpoint => endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") == true)
-            .Select(endpoint => NormalizeRoute(endpoint.RoutePattern.RawText!))
+            .Select(endpoint => NormalizeRoute(endpoint.RoutePattern.RawText!).TrimEnd('/'))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         LedgerApiClient.OperationsReadRoutes.Select(route => "/" + route)

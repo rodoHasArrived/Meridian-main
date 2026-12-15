@@ -50,6 +50,22 @@ policy blocks it) when they disagree, and `Medium` when no second source answers
 appended to the evidence reference after `&crossCheck=`; `ValuationMarkCorrectionService` compares
 references with that suffix stripped. Focused coverage: `CrossCheckedMarkPriceSourceTests`.
 
+Historical backfill can apply the same idea to research bars. `Backfill.EnableCrossValidation`
+(off by default) compares fresh daily composite results with another configured provider under
+`CrossProviderTolerancePolicy`. Comparisons require matching instrument identity and a known common
+price basis. Observed and simulated bars are compared only within the same evidence type. Stale
+fallbacks carry their existing routing status. `CrossProviderValidator` returns a typed
+`ProviderCrossValidationResult` (`Agreed`, `Discrepant`, `NoComparisonProvider`, `ComparisonEmpty`,
+`ComparisonFailed`, `NotCompared`, `ComparisonSkipped`) with bounded per-session samples measured in
+basis points against the midpoint. A missing or failed comparison is never recorded as agreement.
+Comparison requests obey the same failure backoff, shared rate-limit state, unmetered quota and
+admission slots as serving requests; they take only a free slot (never wait, which could deadlock two
+jobs) and are recorded as `ComparisonSkipped` otherwise. The validation profile records the tolerance
+and bar limit in effect, so a clone is refused once either has changed. The results are kept on
+`ProviderProvenanceReceipt.CrossValidationResults` (null when validation did not run) and shown in
+the workstation provenance panel and its exports. Focused coverage: `CrossProviderValidatorTests`,
+`CompositeHistoricalDataProviderTests`, `BackfillRoutingRuntimeTests`.
+
 `CorporateActionLotPlanProposer` generates an unreviewed lot successor plan for an accepted split,
 reverse split, stock merger or spin-off case (states `TermsConfirmed`, `AllocationPending`,
 `AccountingReview`) from the book's open canonical lots the day before the ex-date, and attaches it
