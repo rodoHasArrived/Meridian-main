@@ -188,6 +188,60 @@ describe("ExecutionQualityPanel", () => {
   });
 });
 
+describe("ExecutionQualityPanel decision prices", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("splits a strategy order's cost at dispatch and says which orders the split leaves out", async () => {
+    // Decided at 100.00, dispatch quote 100.20, filled at 100.50 on 10 shares: 2.00 + 3.00 = 5.00, 50 bp of 1,000.
+    const decision = { measuredOrders: 1, decisionValue: 1000, decisionToDispatchCost: 2, dispatchToFillCost: 3, decisionShortfall: 5, decisionShortfallBasisPoints: 50 };
+    vi.mocked(getJournalExecutionQuality).mockResolvedValue({
+      ...quality,
+      orders: [
+        order({
+          orderId: "decided", averageFillPrice: 100.5, referencePrice: 100.2, priceShortfall: 3, priceShortfallBasisPoints: 29.94, decisionCoverage: "measured",
+          decision: { price: 100, observedAt: "2026-11-10T14:59:48Z", source: "strategy-event:bar-close", secondsToDispatch: 12, decisionValue: 1000,
+            decisionToDispatchCost: 2, decisionToDispatchBasisPoints: 20, decisionShortfall: 5, decisionShortfallBasisPoints: 50 }
+        }),
+        order({ orderId: "ticket", strategyId: null, decisionCoverage: "no-decision-price" })
+      ],
+      total: { ...quality.total, filledOrders: 2, measuredOrders: 2, decision },
+      byStrategy: [{ ...quality.byStrategy[1], filledOrders: 1, measuredOrders: 1, decision }]
+    });
+    renderPanel();
+
+    const totals = await screen.findByTestId("execution-quality-decision");
+    expect(totals).toHaveTextContent("Value at decision prices$1,000.00");
+    expect(totals).toHaveTextContent("Decision to dispatch quote+$2.00");
+    expect(totals).toHaveTextContent("Dispatch quote to fills+$3.00");
+    expect(totals).toHaveTextContent("Fills against decision prices+$5.00 · +50.00 bp");
+    const section = screen.getByRole("region", { name: "Cost from decision to fill" });
+    expect(section).toHaveTextContent("1 of 2 measured orders retain the price the strategy run was acting on.");
+    expect(section).toHaveTextContent("Quantity left unfilled is not priced.");
+
+    const byStrategy = screen.getByRole("table", { name: "Execution quality by strategy" });
+    expect(within(byStrategy).getByRole("row", { name: /trend .* 1 of 1 \+\$2\.00 \+50\.00 bp/ })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: /decided · inspect attempt a1/ }));
+    const evidence = within(screen.getByRole("dialog", { name: "Order cost evidence" })).getByTestId("order-decision-evidence");
+    expect(evidence).toHaveTextContent("Decision price100.0000 · close of the bar the strategy was handling");
+    expect(evidence).toHaveTextContent("12.0 s before dispatch");
+    expect(evidence).toHaveTextContent("Decision to dispatch quote+$2.00 · +20.00 bp");
+    expect(evidence).toHaveTextContent("Fills against the decision price+$5.00 · +50.00 bp");
+
+    fireEvent.click(screen.getByRole("button", { name: /ticket · inspect attempt a1/ }));
+    expect(within(screen.getByRole("dialog")).getByTestId("order-decision-evidence"))
+      .toHaveTextContent("No decision price was retained. Operator tickets, and orders placed outside a market event in their own symbol, carry none.");
+  });
+
+  it("says so when no measured order retains a decision price, and shows no figure", async () => {
+    vi.mocked(getJournalExecutionQuality).mockResolvedValue(quality);
+    renderPanel();
+
+    expect(await screen.findByTestId("execution-quality-no-decision")).toHaveTextContent("No measured order in this selection retains a decision price.");
+    expect(screen.queryByTestId("execution-quality-decision")).not.toBeInTheDocument();
+  });
+});
+
 describe("ExecutionJournalSection", () => {
   it("asks for nothing until an account is selected", () => {
     vi.clearAllMocks();

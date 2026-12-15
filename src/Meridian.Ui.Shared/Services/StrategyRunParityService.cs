@@ -2,6 +2,7 @@ using System.Globalization;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
@@ -14,12 +15,55 @@ public sealed record StrategyRunParityReport(string RunId, string? BaselineRunId
 {
     public WorkstationFinancialValueDto BaselineNetPnlValue => WorkstationFinancialValueDto.FromDecimal(BaselineNetPnl, "NetPnl");
     public WorkstationFinancialValueDto ObservedNetPnlValue => WorkstationFinancialValueDto.FromDecimal(ObservedNetPnl, "NetPnl");
+
+    /// <summary>Present when the execution journal was read and a slippage assumption is retained for the run.</summary>
+    public StrategyRunCostComparison? Cost { get; init; }
 }
+
+/// <summary>How <see cref="StrategyRunCostComparison"/> reads.</summary>
+public static class StrategyRunCostComparisonStatus
+{
+    /// <summary>No order of the run is measured from a decision price, so nothing is compared.</summary>
+    public const string NoObservedCost = "no-observed-cost";
+    public const string WithinAssumption = "within-assumption";
+    public const string AboveAssumption = "above-assumption";
+}
+
+/// <summary>
+/// The flat slippage a run's research assumed, beside what its retained orders cost in price.
+/// Both are basis points of traded value and exclude commissions and fees. The comparison is
+/// evidence for review: it changes no assumption, limit, approval or order.
+/// </summary>
+/// <param name="AssumptionRunId">The run whose retained execution assumptions are quoted.</param>
+/// <param name="AssumptionSource"><c>parent-run</c> or <c>run</c>.</param>
+/// <param name="AssumedSlippageBasisPoints">Flat slippage the backtest applied to each fill off its bar price.</param>
+/// <param name="AssumedMarketImpactCoefficient">Non-zero when the backtest also modelled size-dependent impact, which the flat figure leaves out.</param>
+/// <param name="FilledOrders">The run's retained orders with a fill.</param>
+/// <param name="MeasuredOrders">Of those, orders measured against their dispatch quote.</param>
+/// <param name="DispatchToFillBasisPoints">Their price shortfall against dispatch quotes. It leaves out the move from decision to dispatch, so it is context and is not compared.</param>
+/// <param name="DecisionMeasuredOrders">Orders also measured from the price the strategy was acting on.</param>
+/// <param name="FromDecisionBasisPoints">
+/// Their fills against their decision prices, plus slippage charged to them as separate cash
+/// when <paramref name="ExplicitSlippageIncluded"/>: the figure compared with the assumption.
+/// </param>
+/// <param name="ExplicitSlippageIncluded">False when any of those orders does not report a separate slippage charge, so none is added.</param>
+/// <param name="FromDecisionLessAssumedBasisPoints">Positive when the observed cost is above the assumption.</param>
+/// <param name="Status">One of <see cref="StrategyRunCostComparisonStatus"/>.</param>
+public sealed record StrategyRunCostComparison(
+    string AssumptionRunId, string AssumptionSource, decimal AssumedSlippageBasisPoints, decimal AssumedMarketImpactCoefficient,
+    int FilledOrders, int MeasuredOrders, decimal? DispatchToFillBasisPoints,
+    int DecisionMeasuredOrders, decimal? FromDecisionBasisPoints, decimal? FromDecisionLessAssumedBasisPoints, string Status,
+    bool ExplicitSlippageIncluded = false);
 
 /// <summary>Compares retained operands/results; agreement never grants promotion or live authority.</summary>
 public sealed class StrategyRunParityService(IStrategyRepository repository)
 {
-    public async Task<StrategyRunParityReport?> GetAsync(Guid account, string runId, CancellationToken ct = default)
+    /// <summary>
+    /// When <paramref name="journal"/> is supplied, the report also sets the retained slippage
+    /// assumption beside the run's observed price cost in <paramref name="journalScope"/>.
+    /// </summary>
+    public async Task<StrategyRunParityReport?> GetAsync(Guid account, string runId, CancellationToken ct = default,
+        ExecutionJournal? journal = null, string? journalScope = null)
     {
         var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
         if (run?.FundAccountId != account)
@@ -56,10 +100,62 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
             !comparable ? "Evidence is incomplete or represents different inputs; no parity claim is available."
                 : matched ? "Retained normalized fills and net P&L agree within one cent."
                 : "Observed fills or net P&L differ. Inspect the run assumptions and journal evidence."));
+        var cost = journal is null ? null : await CompareCostAsync(journal, journalScope, account, run, baseline, checks, ct).ConfigureAwait(false);
         return new(runId, baseline?.RunId, !comparable ? "not-comparable" : matched ? "controlled-evidence-agrees" : "observed-differences",
             run.ParameterSet?.GetValueOrDefault("inputMode") ?? "legacy/unspecified",
             baselineNetPnl, observedNetPnl, RetainedFills(baseline), RetainedFills(run),
-            checks, $"/trading/orders?fundAccountId={account:D}&runId={Uri.EscapeDataString(runId)}");
+            checks, $"/trading/orders?fundAccountId={account:D}&runId={Uri.EscapeDataString(runId)}")
+        { Cost = cost };
+    }
+
+    // A backtest applies its flat slippage to each fill off the bar price the strategy saw, so the
+    // observed figure it can be set beside is fills against decision prices, never dispatch quotes.
+    private static async Task<StrategyRunCostComparison?> CompareCostAsync(ExecutionJournal journal, string? scope, Guid account,
+        StrategyRunEntry run, StrategyRunEntry? baseline, List<OrderCheck> checks, CancellationToken ct)
+    {
+        var (assumptionRun, source) = baseline?.ExecutionRealism is not null ? (baseline, "parent-run") : (run, "run");
+        if (assumptionRun.ExecutionRealism is not { } realism)
+        {
+            checks.Add(new("COST_ASSUMPTION", "unassessed", "No execution assumptions are retained for this run or its parent, so there is no slippage assumption to compare."));
+            return null;
+        }
+
+        JournalExecutionQualityGroup total;
+        try
+        {
+            total = (await journal.ExecutionQualityAsync(account, ct, scope: scope, runId: run.RunId).ConfigureAwait(false)).Total;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The comparison is additional evidence. An unreadable journal must not take the parity report with it.
+            checks.Add(new("COST_ASSUMPTION", "unassessed", "The execution journal could not be read, so no observed cost is set beside the slippage assumption."));
+            return null;
+        }
+
+        // The paper engine charges slippage as separate cash and leaves fill prices untouched, so
+        // a price-only figure would understate what the run paid for the same thing the research assumed.
+        var decision = total.Decision;
+        var explicitIncluded = decision?.ExplicitSlippageCost is not null;
+        decimal? observed = decision is null ? null
+            : Math.Round((decision.DecisionShortfall + (decision.ExplicitSlippageCost ?? 0m)) / decision.DecisionValue * 10_000m, 2);
+        var excess = observed - realism.SlippageBasisPoints;
+        var status = excess is not { } difference ? StrategyRunCostComparisonStatus.NoObservedCost
+            : difference > 0m ? StrategyRunCostComparisonStatus.AboveAssumption
+            : StrategyRunCostComparisonStatus.WithinAssumption;
+        var decided = decision?.MeasuredOrders ?? 0;
+        var assumed = realism.SlippageBasisPoints.ToString("0.##", CultureInfo.InvariantCulture);
+        var opening = $"The retained execution assumptions of {(source == "parent-run" ? "the parent run" : "this run")} give {assumed} bp of slippage.";
+        var impact = realism.MarketImpactCoefficient != 0m ? " They also model size-dependent impact, which this flat figure leaves out." : "";
+        var charges = explicitIncluded
+            ? " The observed figure includes slippage charged as separate cash."
+            : " Not every one of those orders reports a separate slippage charge, so none is added to the observed figure.";
+        checks.Add(excess is not { } gap
+            ? new("COST_ASSUMPTION", "unassessed",
+                $"{opening} None of the run's {total.FilledOrders} filled orders is measured from a decision price, so no observed cost is set beside it.{impact}")
+            : new("COST_ASSUMPTION", gap > 0m ? "warning" : "passed", string.Create(CultureInfo.InvariantCulture,
+                $"{opening} {decided} of {total.FilledOrders} filled orders are measured from their decision prices and cost {observed:0.##} bp, {Math.Abs(gap):0.##} bp {(gap > 0m ? "above" : gap < 0m ? "below" : "from")} the assumption.{charges} Commissions and fees are in neither figure.{impact}")));
+        return new(assumptionRun.RunId, source, realism.SlippageBasisPoints, realism.MarketImpactCoefficient,
+            total.FilledOrders, total.MeasuredOrders, total.PriceShortfallBasisPoints, decided, observed, excess, status, explicitIncluded);
     }
     // A research run is size-bounded before retention: its Metrics.Fills is empty and the true count
     // lives in OutputMetadata. Report that count; the fill-by-fill comparison above still requires
