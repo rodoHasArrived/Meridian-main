@@ -624,10 +624,19 @@ public sealed class HistoricalBackfillService : IDisposable
                                 retainedBatches.Add(receipt);
                                 // An explicit refresh may replace prices for previously covered
                                 // dates. Retain its revision but count those dates only once.
-                                var coverage = BackfillCoverageMath.Missing(from, to, coveredRanges)
-                                    .SelectMany(range => BackfillCoverageMath.ObservedRanges(range.From, range.To, verified,
-                                        ExpectedSessions(schedule, range.From, range.To)))
-                                    .ToArray();
+                                // Sessions on which an explicitly partial acquisition refused rows are
+                                // not recorded as covered, so resuming reacquires them and reports
+                                // the refusal again instead of skipping the symbol as passed.
+                                var (withheldSessions, withholdAll) = WithheldSessions(partialAcquisitions, from, to);
+                                var coverable = withheldSessions.Count == 0
+                                    ? verified
+                                    : verified.Where(pair => !withheldSessions.Contains(pair.Key)).ToDictionary();
+                                var coverage = withholdAll
+                                    ? []
+                                    : BackfillCoverageMath.Missing(from, to, coveredRanges)
+                                        .SelectMany(range => BackfillCoverageMath.ObservedRanges(range.From, range.To, coverable,
+                                            ExpectedSessions(schedule, range.From, range.To)))
+                                        .ToArray();
                                 await _checkpointStore!.WriteSymbolCoverageAsync(request.Granularity, provider.Name, checkpointFeed,
                                     [new BackfillCoverageUpdate(symbol, coverage, servingProvider is null ? [] : [servingProvider])], ct)
                                     .ConfigureAwait(false);
@@ -746,6 +755,39 @@ public sealed class HistoricalBackfillService : IDisposable
 
     private static IReadOnlyList<DateOnly>? ExpectedSessions(HistoricalSessionSchedule? schedule, DateOnly? from, DateOnly? to)
         => schedule?.Sessions.Where(date => (from is null || date >= from) && (to is null || date <= to)).ToArray();
+
+    /// <summary>
+    /// Dates in a batch window that explicitly partial acquisitions refused rows on. A partial
+    /// acquisition that names no dated refusal (or none bounded by the window) withholds the whole
+    /// window, because which sessions it affects cannot be told.
+    /// </summary>
+    internal static (IReadOnlySet<DateOnly> Dates, bool All) WithheldSessions(
+        IEnumerable<HistoricalAcquisitionAttestation> partialAcquisitions, DateOnly? from, DateOnly? to)
+    {
+        var dates = new HashSet<DateOnly>();
+        foreach (var attestation in partialAcquisitions)
+        {
+            if (attestation.Gaps.Count == 0)
+                return (dates, true);
+            foreach (var gap in attestation.Gaps)
+            {
+                if (!gap.Dated)
+                    return (dates, true);
+                var start = gap.From ?? from;
+                var end = gap.To ?? to;
+                if (start is null || end is null)
+                    return (dates, true);
+                if (from is { } lower && start < lower)
+                    start = lower;
+                if (to is { } upper && end > upper)
+                    end = upper;
+                for (var day = start.Value.DayNumber; day <= end.Value.DayNumber; day++)
+                    dates.Add(DateOnly.FromDayNumber(day));
+            }
+        }
+
+        return (dates, false);
+    }
 
     /// <summary>
     /// Resolves the era-correct ticker for a chunk starting at <paramref name="chunkStart"/>.

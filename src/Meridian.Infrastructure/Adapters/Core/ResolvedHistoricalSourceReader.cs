@@ -283,9 +283,14 @@ public sealed class ResolvedHistoricalSourceReader
             ct.ThrowIfCancellationRequested();
             var provider = _providers[sourceId];
 
-            // A source that can only answer part of the window is not asked when the whole window is needed.
-            var unresolved = decision.Evaluations.FirstOrDefault(e => string.Equals(e.SourceId, sourceId, StringComparison.OrdinalIgnoreCase))
-                ?.Instrument?.Unresolved ?? [];
+            // A source that can only answer part of the window is not asked when the whole window is
+            // needed. Configured windows are the whole map only when the instance loads no external
+            // windows; otherwise the acquisition resolves the combined map and its attestation
+            // reports any sessions still unresolved.
+            var unresolved = provider is DeclarativeHistoricalDataProvider { LoadsExternalInstrumentWindows: true }
+                ? []
+                : decision.Evaluations.FirstOrDefault(e => string.Equals(e.SourceId, sourceId, StringComparison.OrdinalIgnoreCase))
+                    ?.Instrument?.Unresolved ?? [];
             if (completeness != HistoricalCompletenessRequirement.AllowPartial && unresolved.Count > 0 &&
                 HistoricalAcquisitionAdmission.AffectsExpectedSessions(
                     unresolved.Select(static r => new HistoricalAcquisitionGap(r.From, r.To, DeclarativeBarAcquisition.UnresolvedInstrumentCode)),

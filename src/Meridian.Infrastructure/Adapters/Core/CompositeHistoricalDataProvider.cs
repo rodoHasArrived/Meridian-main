@@ -235,8 +235,10 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         if (string.IsNullOrWhiteSpace(symbol))
             throw new ArgumentException("Symbol is required", nameof(symbol));
 
-        // Evidence is held per call and per provider, never on the provider instance.
-        var acquisitions = new System.Collections.Concurrent.ConcurrentDictionary<string, HistoricalAcquisitionAttestation>(StringComparer.OrdinalIgnoreCase);
+        // Evidence is held per call and per returned result, never on the provider instance, so a
+        // retried provider cannot overwrite the evidence of a result held back as stale.
+        var acquisitions = new System.Collections.Concurrent.ConcurrentDictionary<IReadOnlyList<HistoricalBar>, HistoricalAcquisitionAttestation>(
+            ReferenceEqualityComparer.Instance);
         return await ExecuteWithFailoverAsync<HistoricalBar>(
             symbol,
             operationLabel: "bars",
@@ -244,12 +246,13 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             fetchAsync: async (provider, resolved, token) =>
             {
                 var acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
-                acquisitions[provider.Name] = acquired.Attestation;
-                return BindDailyBars(acquired.Bars, symbol, resolved, provider.Name);
+                var bound = BindDailyBars(acquired.Bars, symbol, resolved, provider.Name);
+                acquisitions[bound] = acquired.Attestation;
+                return bound;
             },
-            describeAccepted: provider =>
+            describeAccepted: (_, accepted) =>
             {
-                if (!acquisitions.TryGetValue(provider.Name, out var attestation))
+                if (!acquisitions.TryGetValue(accepted, out var attestation))
                     return null;
                 observeAcquisition?.Invoke(attestation);
                 return attestation.Completeness == HistoricalAcquisitionCompleteness.Partial ? attestation.Describe() : null;
@@ -368,7 +371,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         BackfillProvenanceCapture? capture,
         CancellationToken ct,
         Action<BackfillRoutingAttempt>? captureAttempt = null,
-        Func<IHistoricalDataProvider, string?>? describeAccepted = null)
+        Func<IHistoricalDataProvider, IReadOnlyList<TResult>, string?>? describeAccepted = null)
     {
         using var historyScope = _rotation.ObserveRequests();
         var requestStartedAt = DateTimeOffset.UtcNow;
@@ -531,7 +534,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                         WarnIfSimulated(provider, symbol, operationLabel);
                         // A nonempty answer is not a complete one: an acquisition the provider
                         // attests partial is accepted here but reported as partial.
-                        var partialDetail = describeAccepted?.Invoke(provider);
+                        var partialDetail = describeAccepted?.Invoke(provider, results);
                         var completedStatus = partialDetail is null ? "completed" : "completed-partial";
                         if (partialDetail is null)
                             _log.Information("Successfully retrieved {Count} {Operation} from {Provider} for {Symbol}",
@@ -624,7 +627,13 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                 _log.Error(
                     "All providers returned stale {Operation} for {Symbol}; accepting freshest stale result from {Provider} ({StaleReason})",
                     operationLabel, symbol, freshestStaleProvider.Name, freshestStaleVerdict!.Description);
-                Report(freshestStaleProvider.Name, "stale-data-accepted", freshestStaleResult.Count, error: freshestStaleVerdict.Description);
+                // The held result is the one returned, so its acquisition evidence is reported too.
+                var stalePartialDetail = describeAccepted?.Invoke(freshestStaleProvider, freshestStaleResult);
+                if (stalePartialDetail is not null)
+                    _log.Warning("The accepted stale {Operation} for {Symbol} from {Provider} was also an explicitly partial acquisition: {Detail}",
+                        operationLabel, symbol, freshestStaleProvider.Name, stalePartialDetail);
+                Report(freshestStaleProvider.Name, "stale-data-accepted", freshestStaleResult.Count,
+                    error: stalePartialDetail is null ? freshestStaleVerdict.Description : $"{freshestStaleVerdict.Description}; {stalePartialDetail}");
                 capture?.Observe(freshestStaleProvider, BackfillProviderObservation.StaleAccepted);
                 captureRouting?.Invoke(new BackfillRoutingAttempt(symbol, freshestStaleProvider.Name,
                     "stale-data-accepted", freshestStaleResult.Count, false));

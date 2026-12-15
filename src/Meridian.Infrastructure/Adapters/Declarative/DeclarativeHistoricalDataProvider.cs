@@ -262,6 +262,13 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
     public DeclarativeInstrumentMap Instruments => _instruments;
 
     /// <summary>
+    /// True when each acquisition also loads instrument windows from an external source (for
+    /// example Security Master), so <see cref="Instruments"/> alone does not describe every
+    /// identifier the instance can present.
+    /// </summary>
+    public bool LoadsExternalInstrumentWindows => _windowSource is not null;
+
+    /// <summary>
     /// The most recent acquisition evidence, including rejected rows. Diagnostic only: concurrent
     /// acquisitions overwrite it, so admission uses the evidence returned by
     /// <see cref="AcquireAsync"/> or <see cref="AcquireDailyBarsAsync"/>.

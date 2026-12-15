@@ -219,6 +219,31 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ExternallySourcedInstrumentWindows_AreResolvedByTheAcquisition_NotRejectedBeforeContact()
+    {
+        // Configured windows cover only Wednesday onward; Security Master supplies Monday and Tuesday.
+        var handler = StubHandler.Json(Page(null, Weekdays.Select(d => MetaRow(Iso(d))).ToArray()));
+        var runtime = CreateRuntime(handler, null, new FixedWindowSource(
+            new DeclarativeInstrumentWindow("META", "META", Monday, new DateOnly(2026, 1, 6), "security-master")));
+        _disposables.Add(runtime);
+        var providers = Activate(runtime, Instance("acme-us", "acme-api-key") with
+        {
+            InstrumentMap = [new("META", "META", "2026-01-07", null)],
+            InstrumentSource = "securityMaster",
+            UnmappedInstruments = "refuse"
+        });
+        _disposables.AddRange(providers);
+        var reader = new ResolvedHistoricalSourceReader(providers, observeHealth: false);
+
+        var backtest = await reader.ReadAsync(Requirement("META", HistoricalDataUse.Backtest));
+
+        backtest.Status.Should().Be("served", "the combined map resolves every requested session");
+        backtest.ServedBy.Should().Be("acme-us");
+        backtest.Bars.Select(b => b.SessionDate).Should().Equal(Weekdays);
+        backtest.Acquisition!.Completeness.Should().Be(HistoricalAcquisitionCompleteness.Complete);
+    }
+
+    [Fact]
     public async Task CompleteDataRequirement_NeverFallsBackToAnIncompatibleSource_OrCombinesObservations()
     {
         var handler = ByHost(new()
@@ -393,6 +418,24 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Composite_AcceptingStaleFallback_StillReportsItsAcquisitionEvidence()
+    {
+        var partial = ActivateOne(StubHandler.Json(PartialPage), Instance("acme-us", "acme-api-key", priority: 1));
+        using var composite = new CompositeHistoricalDataProvider([partial], ownsProviders: false);
+        var attempts = new List<BackfillRoutingAttempt>();
+        var observed = new List<HistoricalAcquisitionAttestation>();
+
+        // The newest bar (Friday 9 January) is months short of the requested end, so only stale data exists.
+        var bars = await composite.GetDailyBarsAsync("AAPL", Monday, new DateOnly(2026, 4, 30), capture: null, CancellationToken.None,
+            attempts.Add, observed.Add);
+
+        bars.Should().HaveCount(2);
+        attempts.Should().Contain(a => a.Reason == "stale-data-accepted");
+        observed.Should().ContainSingle("the evidence of the bars actually returned is reported")
+            .Which.Completeness.Should().Be(HistoricalAcquisitionCompleteness.Partial);
+    }
+
+    [Fact]
     public async Task Backfill_ResearchPolicyKeepsLabelledPartialBars_BacktestPolicyRefusesThem_AndNoPolicyNeverPasses()
     {
         var partial = ActivateOne(StubHandler.Json(PartialPage), Instance("acme-us", "acme-api-key"));
@@ -444,6 +487,41 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
         _sink.StoredEvents.Should().ContainSingle(e => e.Source == "acme-us");
     }
 
+    [Fact]
+    public async Task Backfill_ResumingFromCheckpoint_DoesNotPromoteAPartialAcquisitionToPass()
+    {
+        // Every weekday has an admitted bar, and Wednesday also has a refused duplicate row.
+        var body = Page(null,
+            Row("2026-01-05", 100m, 102m, 99m, 101m, 1_000),
+            Row("2026-01-06", 100m, 102m, 99m, 101m, 1_000),
+            Row("2026-01-07", 100m, 102m, 99m, 101m, 1_000),
+            Row("2026-01-07", 100m, 102m, 99m, null!, 1_000),
+            Row("2026-01-08", 100m, 102m, 99m, 101m, 1_000),
+            Row("2026-01-09", 100m, 102m, 99m, 101m, 1_000));
+        var provider = ActivateOne(StubHandler.Json(body), Instance("acme-us", "acme-api-key"));
+        var checkpoint = new Meridian.Storage.Backfill.BackfillStatusStore(Path.Combine(_root, "checkpoints"));
+        using var service = new HistoricalBackfillService([provider], checkpointStore: checkpoint)
+        {
+            ResolveSessionsAsync = (_, from, to, _) => Task.FromResult<HistoricalSessionSchedule?>(
+                new HistoricalSessionSchedule("synthetic-weekdays", Weekdays.Where(d => d >= from && d <= to).ToArray()))
+        };
+        var request = new AppBackfillRequest("acme-us", ["AAPL"], Monday, Friday);
+
+        var first = await service.RunAsync(request, _pipeline);
+        var resumed = await service.RunAsync(request with { ResumeFromCheckpoint = true }, _pipeline);
+
+        foreach (var run in new[] { first, resumed })
+        {
+            run.Success.Should().BeTrue(run.Error);
+            run.SymbolValidationSignals.Should().ContainSingle().Which.Should().Match<SymbolValidationSignal>(s =>
+                s.Status == "Warn" && s.Reason!.Contains("explicitly partial"));
+        }
+
+        checkpoint.TryReadSymbolCoverage(Meridian.Infrastructure.Adapters.Core.DataGranularity.Daily, provider.Name, ((IHistoricalDataProvider)provider).CoverageFeed)!["AAPL"]
+            .Should().NotContain(r => r.From <= new DateOnly(2026, 1, 7) && r.To >= new DateOnly(2026, 1, 7),
+                "a session with refused rows is not recorded as covered");
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
 
     /// <summary>Monday and Friday admitted, Wednesday refused: the admitted bars span the whole window.</summary>
@@ -464,9 +542,10 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
             ? StubHandler.Ok(page)
             : new HttpResponseMessage(HttpStatusCode.NotFound));
 
-    private DeclarativeConnectorRuntime CreateRuntime(StubHandler handler, IDeclarativeConnectorEvidenceStore? store)
+    private DeclarativeConnectorRuntime CreateRuntime(
+        StubHandler handler, IDeclarativeConnectorEvidenceStore? store, IDeclarativeInstrumentWindowSource? instrumentWindows = null)
         => new(new DictionarySecretResolver(new Dictionary<string, string> { ["acme-api-key"] = "synthetic-key" }), _ => handler,
-            timeProvider: _clock, enableResilience: false, evidence: store);
+            timeProvider: _clock, enableResilience: false, evidence: store, instrumentWindows: instrumentWindows);
 
     private static IReadOnlyList<DeclarativeHistoricalDataProvider> Activate(DeclarativeConnectorRuntime runtime, params DeclarativeConnectorInstanceConfig[] instances)
         => Activate(runtime, Definitions(("acme.json", AcmeDefinition)), instances);
@@ -510,6 +589,16 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
         public Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<HistoricalBar>>(
                 [new HistoricalBar(symbol, Monday, 100m, 101m, 99m, 100.5m, 1_000, Source: name, PriceBasis: HistoricalPriceBasis.Raw)]);
+    }
+
+    private sealed class FixedWindowSource(params DeclarativeInstrumentWindow[] windows) : IDeclarativeInstrumentWindowSource
+    {
+        public string Name => "security-master";
+
+        public Task<IReadOnlyList<DeclarativeInstrumentWindow>> GetWindowsAsync(
+            string canonicalSymbol, IReadOnlyCollection<string> providerKeys, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<DeclarativeInstrumentWindow>>(
+                windows.Where(w => string.Equals(w.CanonicalSymbol, canonicalSymbol, StringComparison.OrdinalIgnoreCase)).ToArray());
     }
 
     private sealed class FailingStore : IDeclarativeConnectorEvidenceStore

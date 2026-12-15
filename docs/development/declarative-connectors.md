@@ -351,7 +351,9 @@ is refused (`evidence-retention-failed`); for exploratory uses it is served with
 Observations from different sources are never combined, and an incompatible source is never asked
 because the compatible ones were partial: when no eligible source is complete the read status is
 `incomplete` and a source-policy backfill fails the symbol. Under `complete` or `attested`, a source
-whose instrument map covers only part of the window is not asked at all.
+whose configured instrument map covers only part of the window is not asked at all. An instance with
+`InstrumentSource: securityMaster` is still asked, because its external windows are combined only at
+acquisition; any sessions still unresolved then make its attestation partial.
 
 `ReadAsync(requirement, expectedSessions)` accepts the sessions the consumer's calendar expects.
 Refusals that fall only on other days (a placeholder row a vendor publishes for an exchange holiday)
@@ -407,9 +409,13 @@ Policies apply to daily bars only.
 Without a policy, routing is unchanged, but backfill no longer reports a symbol as `Pass` when the
 acquisition that served it was attested partial on expected sessions: the validation signal is a
 warning naming the source and its refusals (`Provider acquisition was explicitly partial: ...`).
-Admitted bars are still written, and coverage records only observed sessions. Composite routing
-reports such an acceptance as `completed-partial` (progress status and routing-attempt reason)
-instead of `completed`.
+Admitted bars are still written, and coverage records only observed sessions, never a session on
+which the acquisition refused rows (or none of the window when a refusal carries no date), so
+resuming from a checkpoint reacquires those sessions and repeats the warning rather than skipping
+the symbol as passed. Composite routing reports such an acceptance as `completed-partial`
+(progress status and routing-attempt reason) instead of `completed`; when every source is stale and
+the freshest stale result is accepted, its acquisition evidence is reported the same way and the
+refusals are appended to the `stale-data-accepted` detail.
 
 ### Compiled providers: declared basis and operator declarations
 
