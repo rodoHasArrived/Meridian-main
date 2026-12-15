@@ -495,7 +495,9 @@ public sealed partial class TradingBrokerageRecoveryEndpointTests
                 .Returns(Task.FromResult(snapshot with
                 {
                     Account = snapshot.Account with { ProviderId = linkedProvider },
-                    AccountSnapshot = snapshot.AccountSnapshot! with { ProviderId = linkedProvider }
+                    // The read-only adapter has no session environment. Do not inherit
+                    // the execution gateway's paper-session evidence.
+                    AccountSnapshot = snapshot.AccountSnapshot! with { ProviderId = linkedProvider, SourceAttributes = null }
                 }));
             var oms = Substitute.For<IOrderManager>();
             oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
