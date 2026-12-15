@@ -36,6 +36,10 @@ public sealed record DeclarativeHealthSignal(string Code, string Severity, strin
 /// <param name="RejectionsByCode">Refusal counts per reason code across the window.</param>
 /// <param name="Signals">Conditions needing attention, most severe first.</param>
 /// <param name="UnverifiableEntries">Retained entries that failed their integrity check and were not considered.</param>
+/// <param name="PartialAcquisitions">
+/// Acquisitions in the window that admitted bars but were explicitly partial (some rows refused or
+/// some sessions never requested). Reported for diagnostics; it does not change the status.
+/// </param>
 public sealed record DeclarativeInstanceHealthAssessment(
     string InstanceId,
     string Status,
@@ -50,7 +54,8 @@ public sealed record DeclarativeInstanceHealthAssessment(
     string? LastOutcome,
     IReadOnlyDictionary<string, int> RejectionsByCode,
     IReadOnlyList<DeclarativeHealthSignal> Signals,
-    int UnverifiableEntries = 0);
+    int UnverifiableEntries = 0,
+    int PartialAcquisitions = 0);
 
 /// <summary>Thresholds for <see cref="DeclarativeInstanceHealth.Assess"/>.</summary>
 /// <param name="Window">Newest receipts considered.</param>
@@ -164,7 +169,8 @@ public static class DeclarativeInstanceHealth
             .ToArray();
         return new(instanceId, status, window.Length, consecutive, received, admitted, refused, refusalRate,
             latest.ReceivedAtUtc, lastAdmitting?.ReceivedAtUtc, latest.Outcome,
-            new Dictionary<string, int>(byCode, StringComparer.Ordinal), ordered, unverifiableEntries);
+            new Dictionary<string, int>(byCode, StringComparer.Ordinal), ordered, unverifiableEntries,
+            window.Count(static r => r.Outcome == "partial"));
     }
 
     /// <summary>
