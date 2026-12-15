@@ -5,12 +5,12 @@
 | Field | Value |
 | --- | --- |
 | Upstream repository | https://github.com/ERGO-Code/HiGHS |
-| Package | `Highs.Native` 1.16.0 on nuget.org, published 2026-11-11 by ERGO-Code (package is repository-signed by nuget.org) |
-| Upstream commit (from the package nuspec) | `f3f113d230429a8c0014b12ab0dd1a3847e58c55` |
-| Package SHA-512 (NuGet cache) | `fWVYZGNTZ6RUtAYcTpY+Y3wqHiBCmPB5tQi82mDmvcXswWJs0+YbfqH2nqrTnVbXi55axARl0zufPB4wHhbR2Q==` |
+| Package | `Highs.Native` 1.16.1 on nuget.org, published 2026-12-02 by ERGO-Code (package is repository-signed by nuget.org) |
+| Upstream commit (from the package nuspec) | `ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da` |
+| Package SHA-512 (NuGet cache) | `4zLSRI0PLIKpg6C9qbDVEuSoF/BCJeH8X6pH2RK6QKwJxsEeuKXzOtfaZuYlXyyy9OtJ2bpkPGK6p+8GXE86Nw==` |
 | License | MIT (`LICENSE.txt` at the commit above; nuspec license expression `MIT`) |
 | Copyright | Copyright (c) 2026 HiGHS |
-| Contents used | `lib/netstandard2.0/Highs.Native.dll` (managed wrapper generated from `highs/interfaces/highs_csharp_api.cs`) and `runtimes/<rid>/native/highs.{dll,so,dylib}` for win-x64/x86/arm64, linux-x64/arm64, osx-x64/arm64 |
+| Contents used | `lib/netstandard2.0/Highs.Native.dll` (managed wrapper generated from `highs/interfaces/highs_csharp_api.cs`) and `runtimes/<rid>/native/highs.{dll,so,dylib}` for win-x64/x86/arm64, linux-x64/arm64/arm, osx-x64/arm64 |
 | Transitive dependencies | None declared (netstandard2.0 group is empty) |
 | Integration mechanism | Native .NET package dependency, consumed only by `Solvers/HighsOptimizationBackend.cs` |
 | Modification status | Unmodified. Meridian adds four `DllImport`s against the documented HiGHS C API (`Highs_versionMajor/Minor/Patch`, `Highs_githash`) to record the loaded runtime version |

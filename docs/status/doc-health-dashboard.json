@@ -1,11 +1,11 @@
 {
-  "total_files": 1189,
+  "total_files": 1185,
   "orphaned_count": 349,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:5f3895b6e5c7a7966812594d8963069a3d630a86c8a1a80198bc36dca1f78d49",
+  "signal_digest": "sha256:7b389fd04fca0a728224bdd608da6e5ca1e9da7312ca20c11935b0921d32592d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4662,41 +4662,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/reviews/trigger-hour/data.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/reviews/trigger-hour/experience.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/reviews/trigger-hour/finance.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/reviews/trigger-hour/investments.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/reviews/trigger-hour/README.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/reviews/value-proposition-review-2026-11-01.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4735,6 +4700,13 @@
       "path": "docs/README.md",
       "has_heading": true,
       "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/account-activity-exchange.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
