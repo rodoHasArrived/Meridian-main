@@ -129,6 +129,78 @@ export interface ProviderConnectionCapabilityRow {
   requiresExplicitBinding: boolean;
   requiresProductionReady: boolean;
   policyIsDefault: boolean;
+  /** The adapter type and contract behind a declared account capability; absent or null otherwise. */
+  declaredBy?: string | null;
+}
+
+/**
+ * What the institution last reported for a capability, kept apart from configuration.
+ * `NotReported` and `NoAccountObserved` are never permission.
+ */
+export type ProviderCapabilityEntitlement =
+  | "NotApplicable"
+  | "NoAccountObserved"
+  | "NotReported"
+  | "ReportedAllowed"
+  | "ReportedBlocked"
+  | "ReportedMixed";
+
+export interface ProviderConnectionCapabilityEntitlement {
+  capability: string;
+  support: ProviderCapabilitySupport;
+  declaredBy: string | null;
+  configurationState: ProviderCapabilityConfigurationState;
+  sendsInstructions: boolean;
+  entitlement: ProviderCapabilityEntitlement;
+  entitlementReason: string;
+  /** Latest time an institution answered an account read through the connection; null when none is retained. */
+  lastAnsweredAt: string | null;
+  /** Configuration would route the capability here while the institution reports it blocked. */
+  conflict: boolean;
+}
+
+export interface ProviderConnectionAccountEntitlement {
+  fundAccountId: string;
+  externalAccountId: string;
+  syncedAt: string;
+  reportedAt: string | null;
+  status: string | null;
+  marginRegime: string | null;
+  tradingBlocked: boolean | null;
+  accountBlocked: boolean | null;
+  transfersBlocked: boolean | null;
+  shortingEnabled: boolean | null;
+  optionsApprovedLevel: number | null;
+  optionsTradingLevel: number | null;
+  restrictions: string[];
+  /** False when the institution's read was not certified complete; its "not blocked" flags are then not relied on. */
+  readComplete: boolean;
+}
+
+export interface ProviderConnectionUnmatchedAccount {
+  fundAccountId: string;
+  providerId: string;
+  externalAccountId: string;
+  reason: string;
+}
+
+/**
+ * One connection's configuration beside what the institution last reported for the accounts reached
+ * through it. Retained evidence only; it authorizes nothing.
+ */
+export interface ProviderConnectionEntitlementReport {
+  connectionId: string;
+  displayName: string;
+  providerFamilyId: string;
+  connectionType: string;
+  connectionMode: string;
+  enabled: boolean;
+  externalAccountId: string | null;
+  generatedAt: string;
+  accounts: ProviderConnectionAccountEntitlement[];
+  unmatchedAccounts: ProviderConnectionUnmatchedAccount[];
+  capabilities: ProviderConnectionCapabilityEntitlement[];
+  notes: string[];
 }
 
 export interface ProviderConnectionCertificationSummary {
