@@ -47,7 +47,7 @@ public static class ExchangeWorkbookWriter
     {
         ArgumentNullException.ThrowIfNull(export);
         ArgumentNullException.ThrowIfNull(layout);
-        var lines = export.Csv.Split('\n').Where(line => line.Length > 0).ToArray();
+        var lines = Records(export.Csv);
         if (lines.Length == 0)
             throw new InvalidOperationException("The canonical export has no header row.");
         var header = CsvLineSplitter.Split(lines[0]);
@@ -106,6 +106,31 @@ public static class ExchangeWorkbookWriter
             Part(archive, "xl/worksheets/sheet3.xml", w => Sheet(w, ["field", "value"], about, null));
         }
         return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// Splits CSV text into records on newlines outside quotes, so a quoted field that contains a
+    /// newline stays one cell.
+    /// </summary>
+    private static string[] Records(string csv)
+    {
+        var records = new List<string>();
+        var start = 0;
+        var quoted = false;
+        for (var i = 0; i < csv.Length; i++)
+        {
+            if (csv[i] == '"')
+                quoted = !quoted;
+            else if (csv[i] == '\n' && !quoted)
+            {
+                if (i > start)
+                    records.Add(csv[start..i]);
+                start = i + 1;
+            }
+        }
+        if (start < csv.Length)
+            records.Add(csv[start..]);
+        return records.ToArray();
     }
 
     private enum Kind { Text, Number, Date }

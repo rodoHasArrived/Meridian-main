@@ -22,7 +22,7 @@ recognises a workbook from its content, not its file name.
 
 | Rule | Behaviour |
 | --- | --- |
-| Sheet | The first visible worksheet is read. The stage records which sheet was read and which were not (`WorkbookSource` warning). |
+| Sheet | The first visible worksheet is read; chart sheets are skipped. The stage records which sheet was read and which were not (`WorkbookSource` warning). |
 | Header | The first non-empty row is the header. Its cells must be plain text. Formatted but empty cells after the last named column are not columns. |
 | Row numbers | Diagnostics use the worksheet's own row numbers. Empty rows are skipped. |
 | Text cells | Read exactly, so leading zeros are kept. |
@@ -43,7 +43,7 @@ rejection export.
 | --- | --- |
 | Macros, external links | Never read or run. Their presence is noted on the stage. |
 | Entity expansion, external entities | Document type definitions are prohibited; no external resource is resolved. |
-| Decompression bombs | Each part is limited to 64 MiB and the whole workbook to 160 MiB of decompressed bytes, counted as they are read rather than taken from the archive's own size fields. The compressed upload limit (16 MiB) and the 200,000-row limit still apply. |
+| Decompression bombs | Decompressed bytes are counted as they are read, never taken from the archive's own size fields. The worksheet is streamed and limited to 512 MiB (well above the largest supported export); every other part is limited to 64 MiB, and all buffered parts together to 160 MiB. The compressed upload limit (16 MiB) and the 200,000-row limit still apply. |
 | Oversized content | At most 512 archive parts, 1,024 columns, 2,000,000 shared strings, 32,767 characters per cell and 10,000,000 cells across all data rows (sparse rows count at the header's width). |
 | Non-workbook archives | A ZIP without `xl/workbook.xml` is refused with `UnsupportedWorkbook`. |
 

@@ -203,8 +203,8 @@ public sealed class ExchangeWorkbookTests : IDisposable
         var dtd = SheetOnly(Header(ActivityColumns)).Replace("<worksheet ", "<!DOCTYPE worksheet [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><worksheet ");
         Diagnose(Zip(PartsOf(dtd))).Should().Be("UnreadableWorkbook");
 
-        // A sheet that decompresses beyond the per-part limit is refused by counting real bytes.
-        Diagnose(Bomb()).Should().Be("WorkbookLimitExceeded");
+        // A buffered part that decompresses beyond the per-part limit is refused by counting real bytes.
+        Diagnose(Padded("xl/sharedStrings.xml", "</sst>", 65)).Should().Be("WorkbookLimitExceeded");
     }
 
     [Fact]
@@ -275,6 +275,54 @@ public sealed class ExchangeWorkbookTests : IDisposable
         Diagnose(Xlsx(header, rows)).Should().Be("WorkbookLimitExceeded");
     }
 
+    [Fact]
+    public void WorksheetsLargerThanTheBufferedPartLimit_AreStreamedAndRead()
+    {
+        // 65 MiB of whitespace inside sheetData: above the 64 MiB limit for buffered parts, below the
+        // streamed worksheet limit, so a large but valid export (≈96 MB of XML for 200,000 rows) reimports.
+        var header = Header(ActivityColumns);
+        var sheet = SheetXml(header, [Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+            Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("D-1"), N("1"))], out var strings);
+
+        var stage = StageActivity(Padded("xl/worksheets/sheet1.xml", "</sheetData>", 65, PartsOf(sheet, strings)));
+
+        stage.Status.Should().Be(ActivityStageStatus.Ready);
+        stage.Rows.Single().NetCashAmount.Should().Be(10m);
+    }
+
+    [Fact]
+    public void AVisibleChartSheetBeforeTheData_IsSkippedForTheFirstWorksheet()
+    {
+        var sheet = SheetXml(Header(ActivityColumns), [Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+            Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("D-1"), N("1"))], out var strings);
+        var parts = PartsOf(sheet, strings).Select(part => part.Name switch
+        {
+            "xl/workbook.xml" => (part.Name, part.Content.Replace("<sheets>", "<sheets><sheet name=\"Chart1\" sheetId=\"2\" r:id=\"rId2\"/>")),
+            "xl/_rels/workbook.xml.rels" => (part.Name, part.Content.Replace("</Relationships>",
+                "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet\" Target=\"chartsheets/sheet1.xml\"/></Relationships>")),
+            _ => part
+        }).Append(("xl/chartsheets/sheet1.xml", $"<?xml version=\"1.0\"?><chartsheet xmlns=\"{Main}\"/>")).ToArray();
+
+        var stage = StageActivity(Zip(parts));
+
+        stage.Status.Should().Be(ActivityStageStatus.Ready);
+        stage.Diagnostics.Single(d => d.Code == "WorkbookSource").Message.Should().Contain("'data'").And.Contain("Chart1");
+    }
+
+    [Fact]
+    public void IdentifiersWithEmbeddedNewlines_ExportAsOneCellAndReimportUnchanged()
+    {
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("TX\n123"), N("1"))));
+        stage.Rows.Single().SourceTransactionId.Should().Be("TX\n123");
+
+        var workbook = ExchangeWorkbookWriter.FromCanonicalCsv(AccountActivityCsvWriter.FromStage(stage), AccountActivitySchema.WorkbookLayout);
+        var reimported = StageActivity(workbook);
+
+        reimported.Rows.Should().ContainSingle().Which.SourceTransactionId.Should().Be("TX\n123");
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');
@@ -319,7 +367,7 @@ public sealed class ExchangeWorkbookTests : IDisposable
                         index = shared.Count - 1;
                     }
                     return index.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                });
+                }, RegexOptions.Singleline);
                 builder.Append($"<c r=\"{ExchangeWorkbookReader.ColumnName(i)}{rowNumber}\" ").Append(xml).Append("</c>");
             }
             return builder.Append("</row>").ToString();
@@ -364,26 +412,29 @@ public sealed class ExchangeWorkbookTests : IDisposable
         return buffer.ToArray();
     }
 
-    /// <summary>A valid workbook whose sheet is padded with ~65 MiB of whitespace: tiny compressed, huge expanded.</summary>
-    private static byte[] Bomb()
+    /// <summary>
+    /// A valid workbook with <paramref name="mebibytes"/> MiB of whitespace inserted before
+    /// <paramref name="marker"/> in one part: tiny compressed, large expanded.
+    /// </summary>
+    private static byte[] Padded(string partName, string marker, int mebibytes, (string Name, string Content)[]? parts = null)
     {
-        var parts = PartsOf(SheetOnly(Header(ActivityColumns)));
+        parts ??= PartsOf(SheetOnly(Header(ActivityColumns)));
         using var buffer = new MemoryStream();
         using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
             foreach (var (name, content) in parts)
             {
                 using var stream = archive.CreateEntry(name, CompressionLevel.SmallestSize).Open();
-                if (name != "xl/worksheets/sheet1.xml")
+                if (name != partName)
                 {
                     stream.Write(Encoding.UTF8.GetBytes(content));
                     continue;
                 }
-                var split = content.IndexOf("<sheetData>", StringComparison.Ordinal);
+                var split = content.LastIndexOf(marker, StringComparison.Ordinal);
                 stream.Write(Encoding.UTF8.GetBytes(content[..split]));
                 var padding = new byte[1024 * 1024];
                 Array.Fill(padding, (byte)' ');
-                for (var i = 0; i < 65; i++)
+                for (var i = 0; i < mebibytes; i++)
                     stream.Write(padding);
                 stream.Write(Encoding.UTF8.GetBytes(content[split..]));
             }

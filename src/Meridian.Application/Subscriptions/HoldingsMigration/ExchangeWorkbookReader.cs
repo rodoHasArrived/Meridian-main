@@ -25,6 +25,13 @@ public static class ExchangeWorkbookReader
     public const int MaxEntries = 512;
     public const long MaxPartBytes = 64L * 1024 * 1024;
     public const long MaxTotalBytes = 160L * 1024 * 1024;
+
+    /// <summary>
+    /// The worksheet is streamed, not buffered, so its decompressed size bounds parsing time rather
+    /// than memory (memory is bounded by <see cref="MaxMaterializedCells"/>). It is set well above what
+    /// the largest supported export (200,000 rows) produces, so every export can be reimported.
+    /// </summary>
+    public const long MaxWorksheetBytes = 512L * 1024 * 1024;
     public const int MaxSharedStrings = 2_000_000;
     public const int MaxColumns = 1_024;
     public const int MaxCellLength = 32_767;
@@ -96,13 +103,11 @@ public static class ExchangeWorkbookReader
 
         var (sheets, date1904) = ReadWorkbook(Load(workbookEntry, budget));
         var relationships = parts.TryGetValue("xl/_rels/workbook.xml.rels", out var relsEntry)
-            ? ReadRelationships(Load(relsEntry, budget)) : new Dictionary<string, string>(StringComparer.Ordinal);
-        var visible = sheets.Where(s => s.Visible).ToArray();
-        if (visible.Length == 0)
-            throw new WorkbookRejectedException("NoWorksheet", "The workbook has no visible worksheet.");
-        var sheet = visible[0];
-        if (!relationships.TryGetValue(sheet.RelationshipId, out var target))
-            throw new WorkbookRejectedException("UnreadableWorkbook", $"Worksheet '{sheet.Name}' has no part in the workbook archive.");
+            ? ReadRelationships(Load(relsEntry, budget)) : new Dictionary<string, (string Target, string Type)>(StringComparer.Ordinal);
+        // Chart sheets and dialog sheets are also <sheet> entries; only a worksheet holds cells.
+        var sheet = sheets.FirstOrDefault(s => s.Visible && relationships.TryGetValue(s.RelationshipId, out var rel) && IsWorksheet(rel.Type))
+            ?? throw new WorkbookRejectedException("NoWorksheet", "The workbook has no visible worksheet.");
+        var target = relationships[sheet.RelationshipId].Target;
         var sheetPath = target.StartsWith('/') ? target[1..] : "xl/" + target;
         if (sheetPath.Contains("..", StringComparison.Ordinal) || !parts.TryGetValue(sheetPath, out var sheetEntry))
             throw new WorkbookRejectedException("UnreadableWorkbook", $"Worksheet '{sheet.Name}' has no part in the workbook archive.");
@@ -116,10 +121,14 @@ public static class ExchangeWorkbookReader
             ? ReadDateStyles(Load(stylesEntry, budget)) : [];
 
         var context = new CellContext(sharedStrings, dateStyles, date1904, conventions);
-        return ReadSheet(Load(sheetEntry, budget), context, maxRows, notes);
+        using var sheetStream = new BoundedReadStream(sheetEntry.Open(), MaxWorksheetBytes);
+        return ReadSheet(sheetStream, context, maxRows, notes);
     }
 
-    private static ExchangeTable ReadSheet(byte[] xml, CellContext context, int maxRows, List<ExchangeTableIssue> notes)
+    private static bool IsWorksheet(string relationshipType)
+        => relationshipType.EndsWith("worksheet", StringComparison.OrdinalIgnoreCase);
+
+    private static ExchangeTable ReadSheet(Stream xml, CellContext context, int maxRows, List<ExchangeTableIssue> notes)
     {
         ExchangeTableRow? header = null;
         var headerCount = 0;
@@ -127,7 +136,7 @@ public static class ExchangeWorkbookReader
         int? limitRow = null;
         var lastRow = 0;
         long materialized = 0;
-        using var reader = XmlReader.Create(new MemoryStream(xml, writable: false), XmlSettings);
+        using var reader = XmlReader.Create(xml, XmlSettings);
         while (reader.Read())
         {
             if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "row")
@@ -407,16 +416,16 @@ public static class ExchangeWorkbookReader
         return (sheets.ToArray(), date1904);
     }
 
-    private static Dictionary<string, string> ReadRelationships(byte[] xml)
+    private static Dictionary<string, (string Target, string Type)> ReadRelationships(byte[] xml)
     {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var map = new Dictionary<string, (string Target, string Type)>(StringComparer.Ordinal);
         using var reader = XmlReader.Create(new MemoryStream(xml, writable: false), XmlSettings);
         while (reader.Read())
         {
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "Relationship"
                 && reader.GetAttribute("TargetMode") is not "External"
                 && reader.GetAttribute("Id") is { } id && reader.GetAttribute("Target") is { } target)
-                map[id] = target;
+                map[id] = (target, reader.GetAttribute("Type") ?? string.Empty);
         }
         return map;
     }
@@ -548,6 +557,39 @@ public static class ExchangeWorkbookReader
             buffer.Write(chunk, 0, read);
         }
         return buffer.ToArray();
+    }
+
+    /// <summary>Counts decompressed bytes as they are read and refuses to read past the limit.</summary>
+    private sealed class BoundedReadStream(Stream inner, long limit) : Stream
+    {
+        private long _read;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = inner.Read(buffer, offset, count);
+            _read += read;
+            if (_read > limit)
+                throw new WorkbookRejectedException("WorkbookLimitExceeded",
+                    $"The worksheet decompresses beyond the import limit ({limit / (1024 * 1024)} MiB). Split the file.");
+            return read;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _read; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                inner.Dispose();
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class PartBudget
