@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -283,6 +284,7 @@ public sealed class PolygonHistoricalPaginationTests
         using var http = new HttpClient(handler);
         using var provider = new PolygonHistoricalDataProvider(ApiKey, http);
         var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", date, date);
+        handler.Requests.Single().AbsolutePath.Should().EndWith($"/{day}/{day}");
         bars.Single().SessionDate.Should().Be(date);
         bars.Single().AggregateWindow!.StartUtc.Should().Be(start);
     }
@@ -347,7 +349,7 @@ public sealed class PolygonHistoricalPaginationTests
                 results = new[] { new { o = 24, h = 26, l = 23, c = 25, v = 0.00m, t = Timestamp(1) } }
             })), Page([Aggregate(Timestamp(2))]));
         using var http = new HttpClient(handler);
-        using var provider = new PolygonHistoricalDataProvider(ApiKey, http, timeProvider: clock, windowSource: new Windows());
+        using var provider = new PolygonHistoricalDataProvider(ApiKey, http, timeProvider: clock, windowSource: new Windows(From));
         var resolver = Substitute.For<ISymbolResolver>();
         resolver.MapSymbolAsync("AAPL", "input", "polygon", Arg.Any<CancellationToken>()).Returns("CURRENT");
         using var composite = new CompositeHistoricalDataProvider([provider], resolver, ownsProviders: false);
@@ -360,13 +362,57 @@ public sealed class PolygonHistoricalPaginationTests
         handler.Requests[0].AbsolutePath.Should().Contain("/OLD/range/1/day/2026-01-02/2026-01-02");
     }
 
-    private sealed class Windows : IDeclarativeInstrumentWindowSource
+    [Fact]
+    public async Task IntradayTickerChange_IncludesEachPriorEveningAndExcludesNextSession()
+    {
+        var first = new DateOnly(2026, 12, 7);
+        var second = first.AddDays(1);
+        var clock = new AdvancingClock();
+        using var handler = new EasternDateHandler(clock);
+        using var http = new HttpClient(handler);
+        using var provider = new PolygonHistoricalDataProvider(ApiKey, http, timeProvider: clock, windowSource: new Windows(first));
+
+        var result = await provider.AcquireIntradayBarsAsync("AAPL", "5m", first, second);
+
+        handler.Paths.Should().Equal(
+            "/v2/aggs/ticker/OLD/range/5/minute/2026-12-06/2026-12-07",
+            "/v2/aggs/ticker/AAPL/range/5/minute/2026-12-07/2026-12-08");
+        result.Bars.Select(b => b.SessionDate).Should().Equal(first, second);
+        result.Bars.Select(b => b.AggregateWindow!.StartUtc).Should().Equal(
+            new DateTimeOffset(2026, 12, 7, 2, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 8, 2, 0, 0, TimeSpan.Zero));
+        result.Attestation.AggregatePages!.Select(p => p.From).Should().Equal(first, second);
+        result.Attestation.Completeness.Should().Be(HistoricalAcquisitionCompleteness.Complete);
+    }
+
+    private sealed class EasternDateHandler(AdvancingClock clock) : HttpMessageHandler
+    {
+        public List<string> Paths { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = request.RequestUri!.AbsolutePath;
+            Paths.Add(path);
+            var parts = path.Split('/');
+            var from = DateOnly.ParseExact(parts[^2], "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var to = DateOnly.ParseExact(parts[^1], "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            // One 21:00 EST observation per calendar day in the inclusive wire range.
+            var results = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1)
+                .Select(i => new DateTimeOffset(from.AddDays(i).ToDateTime(new TimeOnly(21, 0)), TimeSpan.FromHours(-5)))
+                .Select(t => Aggregate(t.ToUnixTimeMilliseconds())).ToArray();
+            clock.Advance();
+            return Task.FromResult(Page(results, ticker: parts[4]));
+        }
+    }
+
+    private sealed class Windows(DateOnly lastOldSession) : IDeclarativeInstrumentWindowSource
     {
         public string Name => "security-master";
         public Task<IReadOnlyList<DeclarativeInstrumentWindow>> GetWindowsAsync(
             string canonicalSymbol, IReadOnlyCollection<string> providerKeys, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<DeclarativeInstrumentWindow>>(
-                [new("AAPL", "OLD", null, From), new("AAPL", "AAPL", From.AddDays(1), null)]);
+                [new("AAPL", "OLD", null, lastOldSession), new("AAPL", "AAPL", lastOldSession.AddDays(1), null)]);
     }
 
     [Theory]
@@ -472,8 +518,8 @@ public sealed class PolygonHistoricalPaginationTests
     private static long Timestamp(int day)
         => new DateTimeOffset(From.AddDays(day - 1).ToDateTime(new TimeOnly(5, 0)), TimeSpan.Zero).ToUnixTimeMilliseconds();
 
-    private static HttpResponseMessage Page(object[] results, string? next = null, bool? adjusted = true)
-        => Response(JsonSerializer.Serialize(new { ticker = "AAPL", status = "OK", queryCount = results.Length, resultsCount = results.Length, results, next_url = next, adjusted }));
+    private static HttpResponseMessage Page(object[] results, string? next = null, bool? adjusted = true, string ticker = "AAPL")
+        => Response(JsonSerializer.Serialize(new { ticker, status = "OK", queryCount = results.Length, resultsCount = results.Length, results, next_url = next, adjusted }));
 
     private static HttpResponseMessage Response(string json, HttpStatusCode status = HttpStatusCode.OK)
         => new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };

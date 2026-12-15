@@ -101,7 +101,11 @@ public sealed partial class PolygonHistoricalDataProvider
                 if (native is "." or ".." || native.Contains(':') || native.Length > 128)
                     throw new PolygonRejectedException("invalid-instrument", canonical);
                 var path = FormattableString.Invariant($"{window.Size}/{window.Unit}");
-                var url = FormattableString.Invariant($"{BaseUrl}/v2/aggs/ticker/{Uri.EscapeDataString(native)}/range/{path}/{segment.From:yyyy-MM-dd}/{segment.To:yyyy-MM-dd}?adjusted=true&sort=asc&limit=50000");
+                // Intraday date bounds are Eastern calendar days. Each ticker's first
+                // overnight session opens the evening before its logical start date.
+                var wireFrom = !daily && segment.From is { } first && first >= OvernightStart
+                    ? first.AddDays(-1) : segment.From;
+                var url = FormattableString.Invariant($"{BaseUrl}/v2/aggs/ticker/{Uri.EscapeDataString(native)}/range/{path}/{wireFrom:yyyy-MM-dd}/{segment.To:yyyy-MM-dd}?adjusted=true&sort=asc&limit=50000");
                 var rows = await GetAllPagesAsync<PolygonAggregate>(url, canonical, "bars", ct, budget, (page, digest) =>
                 {
                     if (!SafeField(page.RequestId) || !SafeField(page.Ticker) || !SafeField(page.Status))
