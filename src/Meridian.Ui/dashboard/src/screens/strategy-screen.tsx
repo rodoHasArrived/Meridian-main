@@ -299,7 +299,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       label: "Strategy",
       exportValue: run => run.strategyName,
       render: (run) => <EntityLink record={{ kind: "run", id: run.id, label: run.strategyName,
-        workspaceHref: `/strategy/runs?runId=${encodeURIComponent(run.id)}`,
+        workspaceHref: `/strategy/promotions?runId=${encodeURIComponent(run.id)}`,
         summary: [{ label: "Mode", value: run.modeLabel }, { label: "Status", value: run.statusText },
           { label: "P&L", value: run.pnlText }, { label: "Return", value: run.returnText }, { label: "Sharpe", value: run.sharpeText }] }} />
     },

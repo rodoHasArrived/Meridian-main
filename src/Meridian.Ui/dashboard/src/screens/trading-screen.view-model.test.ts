@@ -3556,7 +3556,7 @@ describe("trading readiness blocker taxonomy parity", () => {
     expect(byId.get("provider-trust-degraded")?.action?.href).toBe("/data/providers");
 
     expect(byId.get("brokerage-sync-incomplete")?.tone).toBe("danger");
-    expect(byId.get("brokerage-sync-incomplete")?.action?.href).toBe("/portfolio/accounts/fund-1");
+    expect(byId.get("brokerage-sync-incomplete")?.action?.href).toBe("/portfolio/brokerage-sync?fundAccountId=fund-1");
   });
 });
 

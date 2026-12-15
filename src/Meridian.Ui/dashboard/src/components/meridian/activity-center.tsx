@@ -28,8 +28,19 @@ const TONE_DOT: Record<ActivityTone, string> = {
  * actions taken this session — sibling to the notification center. Reversible
  * actions carry an Undo; irreversible ones link to their compensating context.
  */
-export function ActivityCenter() {
-  const [open, setOpen] = useState(false);
+export interface ActivityCenterProps {
+  /** Controlled drawer state, so the masthead Utilities disclosure can open it on narrow layouts. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
+
+export function ActivityCenter({ open: controlledOpen, onOpenChange }: ActivityCenterProps = {}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
   const log = useActivityLog();
   const { entries, unseenCount } = log;
 
@@ -49,7 +60,7 @@ export function ActivityCenter() {
         aria-label={buttonLabel}
         title={buttonLabel}
         onClick={openDrawer}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-border/60 bg-transparent text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="workstation-activity-trigger relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-border/60 bg-transparent text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
       >
         <History className="h-4 w-4" aria-hidden="true" />
         {unseenCount > 0 ? (

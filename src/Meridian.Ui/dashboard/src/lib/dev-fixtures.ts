@@ -5467,7 +5467,7 @@ const fixturePrivateCapitalCloseCockpit: PrivateCapitalCloseCockpit = {
         {
           evidenceId: "fixture-nav-support-evidence",
           label: "Fixture NAV support evidence",
-          route: "/workstation/portfolio/nav/support-package",
+          route: "/workstation/portfolio/nav",
           source: "development-fixture",
           capturedAtUtc: "2026-05-10T18:10:00Z"
         }

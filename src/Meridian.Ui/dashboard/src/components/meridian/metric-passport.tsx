@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { NumberPassport } from "@/components/meridian/number-passport";
 import { AmountPassportTrigger } from "@/components/meridian/amount-passport";
+import { useOverlayStackEntry } from "@/components/ui/overlay-stack";
 import { hasExactRetainedSource, isCurrentRetainedEvidence } from "@/components/meridian/ledger-amount-proof-validation";
 import { apiGetJson } from "@/lib/api";
 import { workstationEvidencePacketEndpoint } from "@/lib/workstation-endpoints";
@@ -61,6 +62,8 @@ export function MetricPassport({ metric }: { metric: MetricSnapshot }) {
   const id = useId();
   const container = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
+  // Registered (non-modal) while the context panel shows, so an enclosing Dialog or Sheet defers Escape to it.
+  useOverlayStackEntry(open && !metric.amountPassport, "metric-passport", false);
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: KeyboardEvent) => {

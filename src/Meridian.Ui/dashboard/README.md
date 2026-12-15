@@ -1085,6 +1085,18 @@ Rendering (UX Phase F):
   `formatAccountingDate`. NAV's prior date and the journal-entry date use `DatePicker`.
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
+- The screenshot harness and `scripts/smoke-workstation.mjs` measure shell geometry (masthead
+  height, `#workbench-content` top, workbench scroll-region top and document horizontal overflow)
+  against the shared budget in `scripts/shell-geometry.mjs` (unit tests in
+  `scripts/shell-geometry.test.mjs`). The budget is report-only until it has been calibrated against a
+  browser run (`SHELL_GEOMETRY_BUDGET_ENFORCED`): breaches are recorded in the manifests as
+  `budgetBreaches`. Once enforced, a breach is the `shell-geometry` capture issue kind and fails
+  the smoke (the smoke can opt in early with `--enforce-shell-geometry`). Misses against the
+  routine target (scroll region at or above 180px) are measured only at 1366x768, recorded as
+  `targetMisses` and never fail a run. The smoke measures every viewport in
+  `SHELL_GEOMETRY_VIEWPORTS`. A capture can override the budget with a `shellGeometry` object in
+  `web-screenshot-routes.json`; a page without the shell sets the masthead and workbench limits
+  to null.
 
 The holdings table, headline figures and holding detail panel read `lib/holdings-model.ts`.
 The portfolio source supplies the signed exact market value with quotation and multiplier

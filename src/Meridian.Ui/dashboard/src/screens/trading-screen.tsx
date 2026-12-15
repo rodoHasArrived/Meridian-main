@@ -127,20 +127,10 @@ const TRADING_QUOTE_PRICE_BASIS = "Prices are as quoted by the source; no curren
  * renders the acceptance/session overview. The sidebar is the only sub-route navigation.
  */
 export function resolveTradingRouteView(pathname: string): TradingRouteViewId {
-  const segments = pathname.split("/").filter(Boolean);
-  if (segments.includes("positions")) {
-    return "positions";
-  }
-
-  if (segments.includes("risk")) {
-    return "risk";
-  }
-
-  if (segments.includes("orders")) {
-    return "orders";
-  }
-
-  return "overview";
+  // Match the segment right after /trading, like the Portfolio and Strategy resolvers, so a
+  // deeper segment can never select a view. app.tsx mounts only the exact Trading routes.
+  const view = pathname.split("/").filter(Boolean)[1];
+  return view === "positions" || view === "risk" || view === "orders" ? view : "overview";
 }
 
 const tradingRouteViewCopy: Record<TradingRouteViewId, { title: string; description: string }> = {

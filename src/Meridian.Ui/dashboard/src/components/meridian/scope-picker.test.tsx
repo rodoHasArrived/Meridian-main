@@ -139,6 +139,29 @@ describe("ScopePicker", () => {
     expect(screen.getByLabelText("Fund account")).toHaveAccessibleDescription("Applied on this screen");
   });
 
+  it("clears the retained run on its own and leaves the period untouched", () => {
+    const { onApply } = renderPicker({ scope: { symbol: "AAPL", runId: "run-9", asOf: "2026-01-16" } });
+    const retained = screen.getByRole("region", { name: "Retained scope" });
+
+    fireEvent.click(within(retained).getByRole("button", { name: "Clear run run-9" }));
+    expect(within(retained).getByText("Cleared")).toBeInTheDocument();
+    expect(within(retained).getByText(/^Pending change\. Apply scope to save/)).toBeInTheDocument();
+    expect(screen.queryByText(/Scope reset staged/)).not.toBeInTheDocument();
+    expect(onApply).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply scope" }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ symbol: "AAPL", runId: null, asOf: "2026-01-16" }));
+  });
+
+  it("keeps a run the operator cleared and then restored", () => {
+    const { onApply } = renderPicker({ scope: { runId: "run-9" } });
+    const retained = screen.getByRole("region", { name: "Retained scope" });
+    fireEvent.click(within(retained).getByRole("button", { name: "Clear run run-9" }));
+    fireEvent.click(within(retained).getByRole("button", { name: "Keep run run-9" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply scope" }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ runId: "run-9" }));
+  });
+
   it("cancels a staged reset without changing the current scope", () => {
     const onApply = vi.fn();
     const scope = { symbol: "AAPL", runId: "run-9", asOf: "2026-01-16" };
@@ -409,6 +432,16 @@ describe("ScopePicker entity, fund and period", () => {
     expect(within(screen.getByRole("group", { name: "Period" })).getByText("All periods", { selector: "span" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Apply scope" }));
     expect(onApply).toHaveBeenCalledWith({});
+  });
+
+  it("resets the period on its own and keeps the retained run", () => {
+    const now = new Date(2026, 10, 14, 9, 0);
+    const { onApply } = renderPicker({ now, scope: { runId: "run-9", from: "2026-10-01", to: "2026-11-14" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "All periods" }));
+    expect(screen.getByRole("region", { name: "Retained scope" })).toHaveTextContent("run-9");
+    fireEvent.click(screen.getByRole("button", { name: "Apply scope" }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ runId: "run-9", from: null, to: null }));
   });
 
   it("opens the shared date-range picker for a custom range and an as-of date field", () => {
