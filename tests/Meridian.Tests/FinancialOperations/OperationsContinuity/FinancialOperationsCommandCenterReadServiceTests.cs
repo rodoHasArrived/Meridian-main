@@ -978,6 +978,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     {
         var mock = Substitute.For<ILedgerBookService>();
         mock.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(BookId, "fund-alpha", Guid.NewGuid(), default, "Book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+        mock.GetBookAsOfAsync(BookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(BookId, "fund-alpha", Guid.NewGuid(), default, "Book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         return mock;
     }
 

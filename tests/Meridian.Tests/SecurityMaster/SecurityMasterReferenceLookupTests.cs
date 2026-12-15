@@ -574,6 +574,33 @@ public sealed class SecurityMasterReferenceLookupTests
     // Helpers
     // -----------------------------------------------------------------------
 
+    [Fact]
+    public async Task PreparedLookup_ValidatesEachRequestAndFallsBackWithoutRepeatingMisses()
+    {
+        var id = Guid.NewGuid();
+        var missing = Guid.NewGuid();
+        var detail = BuildDetail(id, "Equity",
+            [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "ABC", true, DateTimeOffset.UnixEpoch, null, "XNAS")]);
+        var fallback = detail with { SecurityId = Guid.NewGuid() };
+        var query = Substitute.For<ISecurityMasterQueryService, ICurrentSecurityBatchReader>();
+        ((ICurrentSecurityBatchReader)query).GetCurrentDetailsAsync(Arg.Any<IReadOnlyCollection<Guid>>(), default)
+            .Returns(new Dictionary<Guid, SecurityDetailDto> { [id] = detail });
+        query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "ABC", "XNYS", default).Returns(fallback);
+        var lookup = new SecurityMasterSecurityReferenceLookup(query);
+        var prepared = await lookup.PrepareAsync([id, missing, id], default);
+        var request = new SecurityReferenceLookupRequest(id, "Ticker", "ABC", "ABC", "XNAS");
+
+        (await prepared.GetByCanonicalAsync(request))!.SecurityId.Should().Be(id);
+        (await prepared.GetByCanonicalAsync(request with { Symbol = "XYZ", IdentifierValue = "XYZ" })).Should().BeNull();
+        (await prepared.GetByCanonicalAsync(request with { Venue = "XNYS" }))!.SecurityId.Should().Be(fallback.SecurityId);
+        (await prepared.GetByCanonicalAsync(request with { SecurityId = missing, Venue = "XNYS" }))!
+            .LookupPath.Should().Be("identifier+venue");
+        await query.DidNotReceive().GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+
+        await lookup.GetByCanonicalAsync(request);
+        await query.Received(1).GetByIdAsync(id, default);
+    }
+
     private static SecurityDetailDto BuildDetail(
         Guid securityId,
         string assetClass,

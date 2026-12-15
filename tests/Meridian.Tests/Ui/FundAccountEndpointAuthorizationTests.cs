@@ -295,6 +295,44 @@ public sealed class FundAccountEndpointAuthorizationTests
             "brokerage discovery must not expose provider accounts without server-resolved tenant and company scope");
     }
 
+    // The entitlement report joins connection configuration with broker-reported account state, so
+    // it needs the permission for each, and tenant and company scope.
+    [Theory]
+    [InlineData(UserPermission.ViewTrades)]
+    [InlineData(UserPermission.ManageCredentials)]
+    [InlineData(UserPermission.ManageDirectLending)]
+    public async Task ConnectionEntitlementsRoute_ShouldRequireBothCredentialAdministrationAndTradeViewing(UserPermission permissions)
+    {
+        await using var app = await CreateAppAsync([], [], permissions, includeTenantScope: true);
+
+        var response = await app.GetTestClient().GetAsync(Meridian.Contracts.Api.UiApiRoutes.ProviderRoutingConnectionEntitlements);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ConnectionEntitlementsRoute_ShouldRequireTenantAndCompanyScope()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ManageCredentials | UserPermission.ViewTrades);
+
+        var response = await app.GetTestClient().GetAsync(Meridian.Contracts.Api.UiApiRoutes.ProviderRoutingConnectionEntitlements);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ConnectionEntitlementsRoute_WithBothPermissionsAndScope_ReachesTheHandler()
+    {
+        await using var app = await CreateAppAsync(
+            [], [], UserPermission.ManageCredentials | UserPermission.ViewTrades, includeTenantScope: true);
+
+        var response = await app.GetTestClient().GetAsync(Meridian.Contracts.Api.UiApiRoutes.ProviderRoutingConnectionEntitlements);
+
+        response.StatusCode.Should().Be(
+            HttpStatusCode.NotImplemented,
+            "this host registers no brokerage sync, and the handler says so instead of returning an empty report");
+    }
+
     [Fact]
     public async Task BrokerageHouseholdRoute_ShouldRequireTenantAndCompanyScope()
     {

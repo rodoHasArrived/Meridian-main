@@ -587,6 +587,15 @@ public interface ILedgerBookService
 
     Task<LedgerBookDto?> GetBookAsync(Guid ledgerBookId, CancellationToken ct = default);
 
+    /// <summary>
+    /// The book as it stands for postings dated <paramref name="accountingDate"/>: identical to
+    /// <see cref="GetBookAsync"/> except that the accounting policy id and version are those in force
+    /// on that date under the book's effective-dated policy revisions. A service without revision
+    /// history returns the current book.
+    /// </summary>
+    Task<LedgerBookDto?> GetBookAsOfAsync(Guid ledgerBookId, DateOnly accountingDate, CancellationToken ct = default)
+        => GetBookAsync(ledgerBookId, ct);
+
     Task<IReadOnlyList<LedgerBookDto>> ListBooksAsync(LedgerBookQuery query, CancellationToken ct = default);
 
     Task<LedgerBookRolloutAssessmentDto> AssessRolloutAsync(
