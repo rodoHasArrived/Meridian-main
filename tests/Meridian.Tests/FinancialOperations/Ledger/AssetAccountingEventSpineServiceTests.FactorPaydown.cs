@@ -247,6 +247,7 @@ public sealed partial class AssetAccountingEventSpineServiceTests
             .Returns(call => recordedSecurityAt?.Invoke(fixture.Security, call.ArgAt<DateTimeOffset>(1)) ?? fixture.Security);
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(lot.LedgerBookId, Arg.Any<CancellationToken>()).Returns(fixture.Book);
+        books.GetBookAsOfAsync(lot.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(fixture.Book);
         books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns([fixture.Period]);
         var policies = Substitute.For<IAccountingPolicyService>();
         policies.ResolvePolicyAsync(Arg.Any<AccountingPolicyQuery>(), Arg.Any<CancellationToken>()).Returns(BuildPolicy());

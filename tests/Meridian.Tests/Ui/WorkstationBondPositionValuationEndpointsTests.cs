@@ -307,6 +307,7 @@ public sealed partial class WorkstationEndpointsTests
             _evidence = evidence ?? new FileEvidenceArtifactStore(_root, NullLogger<FileEvidenceArtifactStore>.Instance);
             _income = income;
             Books.GetBookAsync(AssetBondValuationFixture.BookId, Arg.Any<CancellationToken>()).Returns(Bond.Book);
+            Books.GetBookAsOfAsync(AssetBondValuationFixture.BookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(Bond.Book);
             _ownership.ResolveAsync(AssetBondValuationFixture.FundId, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(
                 AssetBondValuationFixture.FundId,
                 refusal == "foreign-tenant" ? "foreign-tenant" : AssetBondValuationFixture.Tenant,

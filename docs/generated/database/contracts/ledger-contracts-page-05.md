@@ -2,11 +2,17 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 685. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 689. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_DeclareLedgerBookEventRecognitionRequestDto["DeclareLedgerBookEventRecognitionRequestDto"] {
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string Reason
+        +IReadOnlyList~string~ SourceEventTypes
+    }
     class Meridian_Contracts_Ledger_DimensionMappingProfileDto["DimensionMappingProfileDto"] {
         +AccountingCertificationStateDto CertificationState
         +string DisplayName
@@ -440,20 +446,6 @@ classDiagram
         +bool IsTracked
         +DateTimeOffset? LastObservedAtUtc
     }
-    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto["IntercompanyAgreementWorkItemHistoryDto"] {
-        +string Action
-        +string Actor
-        +Guid CommandId
-        +IReadOnlyList~string~ EvidenceReferences
-        +string? Note
-        +DateOnly ObservedAsOf
-        +string? Owner
-        +string Reason
-        +DateTimeOffset RecordedAtUtc
-        +string RecordHash
-        +string SourceFingerprint
-        +IReadOnlyList~IntercompanyObligationSourceVersionDto~ SourceVersions
-    }
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
@@ -482,5 +474,4 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAgreementOverviewDto --> Meridian_Contracts_Ledger_IntercompanyAgreementOverviewBookDto
     Meridian_Contracts_Ledger_IntercompanyAgreementOverviewDto --> Meridian_Contracts_Ledger_IntercompanyAgreementOverviewHeaderDto
     Meridian_Contracts_Ledger_IntercompanyAgreementProposalChangesDto --> Meridian_Contracts_Ledger_IntercompanyAgreementFieldChangeDto
-    Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto
 ```

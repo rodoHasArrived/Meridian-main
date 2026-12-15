@@ -133,7 +133,7 @@ public sealed record PortfolioCashLadderDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.SecurityMaster.SecurityCashFlowBlockerDto? Blocker { get; init; }
 
-    /// <summary>Absent on blocked, mixed-currency, legacy and retained account ladders.</summary>
+    /// <summary>Absent on blocked, illustrative mixed-currency and historical v1–v3 account ladders.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PortfolioCashLiquidityDto? Liquidity { get; init; }
 }

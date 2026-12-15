@@ -78,9 +78,10 @@ public sealed class MultiBookLedgerPostgresTests
         await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, remeasurement, 10m, Fixture.UnrealizedGain));
 
         // An authorized synthetic policy revision applies to later postings only.
-        var revised = await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingPolicyVersion = "synthetic-v2", UpdatedAt = DateTimeOffset.UtcNow });
-        var stale = () => fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 1m));
-        await stale.Should().ThrowAsync<LedgerValidationException>().WithMessage("*policy*");
+        var revised = await fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 1));
+        // A June posting stays under version 1; stamping it with version 2 is refused.
+        var misattributed = () => fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 1m, policyVersion: "synthetic-v2"));
+        await misattributed.Should().ThrowAsync<LedgerValidationException>().WithMessage("*synthetic-v1*in force on 2026-06-15*");
 
         var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
         var service = new LedgerBasisReconciliationService(restarted, fixture.Tenancy);
@@ -158,7 +159,7 @@ public sealed class MultiBookLedgerPostgresTests
         var purchase = Guid.NewGuid();
         await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, purchase, 100m));
 
-        await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingPolicyVersion = "synthetic-v2", UpdatedAt = DateTimeOffset.UtcNow });
+        await fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 1));
 
         var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
         var history = await restarted.ListLedgerBookIdentityRevisionsAsync(fixture.Gaap.LedgerBookId);
@@ -169,7 +170,9 @@ public sealed class MultiBookLedgerPostgresTests
         history[1].Should().Match<LedgerBookIdentityRevisionRecord>(r =>
             r.ChangeKind == LedgerBookIdentityChangeKind.PolicyRevised && r.AccountingPolicyVersion == "synthetic-v2"
             && r.PriorAccountingPolicyId == "synthetic-fair-value" && r.PriorAccountingPolicyVersion == "synthetic-v1"
-            && r.RetainedJournalCount == 1 && r.AccountingBasis == AccountingBasisKindDto.Gaap);
+            && r.RetainedJournalCount == 1 && r.AccountingBasis == AccountingBasisKindDto.Gaap
+            && r.EffectiveFrom == new DateOnly(2026, 7, 1) && r.RevisedBy == "synthetic-controller"
+            && r.Reason == "Synthetic methodology change");
         (await restarted.GetByPeriodAsync(fixture.GaapPeriod.PeriodId)).Should().ContainSingle()
             .Which.AccountingPolicyVersion.Should().Be("synthetic-v1", "a policy revision never restamps a retained posting");
         (await restarted.ListLedgerBookIdentityRevisionsAsync(fixture.Primary.LedgerBookId)).Should().ContainSingle()
@@ -247,7 +250,7 @@ public sealed class MultiBookLedgerPostgresTests
         await refused.Should().ThrowAsync<LedgerValidationException>();
 
         // A later, authorized synthetic policy revision does not re-attribute the retained Primary postings.
-        await fixture.Store.SaveLedgerBookAsync(fixture.Primary with { AccountingPolicyVersion = "synthetic-v2", UpdatedAt = DateTimeOffset.UtcNow });
+        await fixture.Revise(fixture.Primary, "synthetic-v2", new DateOnly(2026, 7, 1));
 
         var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
         var service = new LedgerEconomicEventCoverageService(restarted, fixture.Tenancy);
@@ -265,6 +268,236 @@ public sealed class MultiBookLedgerPostgresTests
         first.Books.Single(b => b.LedgerBookId == fixture.Primary.LedgerBookId).AccountingPolicyVersion.Should().Be("synthetic-v2");
         (await restarted.GetPeriodAsync(fixture.PrimaryPeriod.PeriodId))!.Status.Should().Be("Open", "closing the GAAP period left the Primary book open");
         second.ContentHash.Should().Be(first.ContentHash, "the same retained population reproduces the same result");
+    }
+
+    // Fixture E, effective-dated: after a v1 -> v2 revision effective 1 July, a late June posting stays
+    // under v1 and a July posting is under v2, in this book only, and the rule survives a restart.
+    [LedgerDatabaseFact]
+    public async Task GovernedRevision_PostingsResolveToTheVersionInForceOnTheirDate_AfterRestart()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 100m));
+        var july = await fixture.Store.SavePeriodAsync(new(Guid.NewGuid(), fixture.Gaap.LedgerBookId, 2026, 7, "July",
+            new(2026, 7, 1), new(2026, 7, 31), "Open", DateTimeOffset.UtcNow, null, 0), 0);
+        var revised = await fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 1));
+        revised.AccountingPolicyVersion.Should().Be("synthetic-v2");
+
+        var store = fixture.Store;
+        var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
+        var lateJune = new DateTimeOffset(2026, 6, 28, 0, 0, 0, TimeSpan.Zero);
+        var midJuly = new DateTimeOffset(2026, 7, 15, 0, 0, 0, TimeSpan.Zero);
+        await store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 5m, at: lateJune));
+        await store.AppendAsync(fixture.Write(fixture.Gaap, july, Guid.NewGuid(), 7m, policyVersion: "synthetic-v2", at: midJuly));
+        var juneUnderV2 = () => store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 1m, policyVersion: "synthetic-v2", at: lateJune));
+        var julyUnderV1 = () => store.AppendAsync(fixture.Write(fixture.Gaap, july, Guid.NewGuid(), 1m, at: midJuly));
+        await juneUnderV2.Should().ThrowAsync<LedgerValidationException>().WithMessage("*synthetic-v1*in force on 2026-06-28*");
+        await julyUnderV1.Should().ThrowAsync<LedgerValidationException>().WithMessage("*synthetic-v2*in force on 2026-07-15*");
+
+        var gaapJournals = (await restarted.GetByPeriodAsync(fixture.GaapPeriod.PeriodId))
+            .Concat(await restarted.GetByPeriodAsync(july.PeriodId)).ToArray();
+        (await restarted.ListLedgerBookIdentityRevisionsAsync(fixture.Gaap.LedgerBookId)).Last()
+            .EffectiveFrom.Should().Be(new DateOnly(2026, 7, 1));
+        gaapJournals.Select(j => (DateOnly.FromDateTime(j.Entry.Timestamp.UtcDateTime), j.AccountingPolicyVersion))
+            .Should().BeEquivalentTo(new[]
+            {
+                (new DateOnly(2026, 6, 15), "synthetic-v1"),
+                (new DateOnly(2026, 6, 28), "synthetic-v1"),
+                (new DateOnly(2026, 7, 15), "synthetic-v2")
+            });
+        // The Primary book has no governed revision and keeps accepting its current version.
+        await store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, Guid.NewGuid(), 3m, at: lateJune));
+    }
+
+    // A plain save that changes the policy together with a frozen field must not bypass governed history.
+    [LedgerDatabaseFact]
+    public async Task PlainSave_ChangingPolicyAndCurrencyOnABookWithGovernedHistory_IsRefused()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var unposted = await fixture.Store.SaveLedgerBookAsync(fixture.Gaap with
+        {
+            LedgerBookId = Guid.NewGuid(),
+            FundStructureNodeId = Guid.NewGuid(),
+            DisplayName = "Synthetic unposted book"
+        });
+        await fixture.Revise(unposted, "synthetic-v2", new DateOnly(2026, 7, 1));
+        var current = (await fixture.Store.GetLedgerBookAsync(unposted.LedgerBookId))!;
+
+        var both = () => fixture.Store.SaveLedgerBookAsync(current with { AccountingPolicyVersion = "synthetic-v3", BaseCurrency = "EUR" });
+
+        await both.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.GovernedCode}*");
+        (await fixture.Store.GetLedgerBookAsync(unposted.LedgerBookId))!.AccountingPolicyVersion.Should().Be("synthetic-v2");
+    }
+
+    // Producers (posting candidates, asset spine) load the book as of the posting date, and periods report
+    // the policy in force at their start, so a late June posting after a 1 July revision sees v1.
+    [LedgerDatabaseFact]
+    public async Task BookAsOfDate_AndPeriods_ReportThePolicyInForce_AfterARevision()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 100m));
+        await fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 1));
+        var service = new PostgresLedgerBookService(new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant()));
+
+        (await service.GetBookAsync(fixture.Gaap.LedgerBookId))!.AccountingPolicyVersion.Should().Be("synthetic-v2");
+        (await service.GetBookAsOfAsync(fixture.Gaap.LedgerBookId, new DateOnly(2026, 6, 28)))!.AccountingPolicyVersion.Should().Be("synthetic-v1");
+        (await service.GetBookAsOfAsync(fixture.Gaap.LedgerBookId, new DateOnly(2026, 7, 15)))!.AccountingPolicyVersion.Should().Be("synthetic-v2");
+        var periods = await service.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: fixture.Gaap.LedgerBookId));
+        periods.Single(p => p.PeriodNo == 6).AccountingPolicyVersion.Should().Be("synthetic-v1");
+        periods.Single(p => p.PeriodNo == 7).AccountingPolicyVersion.Should().Be("synthetic-v2");
+        // The Primary book has no governed revision and is unchanged on any date.
+        (await service.GetBookAsOfAsync(fixture.Primary.LedgerBookId, new DateOnly(2020, 1, 1)))!.AccountingPolicyVersion.Should().Be("synthetic-v1");
+    }
+
+    // A period is governed by one policy version: a revision cannot land inside an overlapping longer
+    // period, and a period cannot later be created across a revision date.
+    [LedgerDatabaseFact]
+    public async Task RevisionAndPeriods_CannotStraddleEachOther()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        static LedgerAccountingPeriod Period(Guid book, int no, string label, DateOnly start, DateOnly end)
+            => new(Guid.NewGuid(), book, 2026, no, label, start, end, "Open", DateTimeOffset.UtcNow, null, 0);
+        await fixture.Store.SavePeriodAsync(Period(fixture.Gaap.LedgerBookId, 13, "Q3", new(2026, 7, 1), new(2026, 9, 30)), 0);
+        await fixture.Store.SavePeriodAsync(Period(fixture.Gaap.LedgerBookId, 8, "August", new(2026, 8, 1), new(2026, 8, 31)), 0);
+
+        var insideQ3 = () => fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 8, 1));
+        await insideQ3.Should().ThrowAsync<LedgerBookValidationException>()
+            .WithMessage($"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}*2026-07-01 to 2026-09-30*");
+
+        await fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 1));
+        var acrossRevision = () => fixture.Store.SavePeriodAsync(
+            Period(fixture.Gaap.LedgerBookId, 14, "June-July", new(2026, 6, 15), new(2026, 7, 15)), 0);
+        await acrossRevision.Should().ThrowAsync<LedgerValidationException>()
+            .WithMessage($"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}*2026-07-01*");
+        await fixture.Store.SavePeriodAsync(Period(fixture.Gaap.LedgerBookId, 15, "Q4", new(2026, 10, 1), new(2026, 12, 31)), 0);
+    }
+
+    [LedgerDatabaseFact]
+    public async Task GovernedRevision_IsRefused_WhenBackdatedStaleIncompleteOrUngoverned_AndNothingIsRetained()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 100m));
+        var before = await fixture.Store.ListLedgerBookIdentityRevisionsAsync(fixture.Gaap.LedgerBookId);
+
+        // 1 June starts the open June period, but the book already holds a posting dated 15 June.
+        var onAPostedDate = () => fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 6, 1));
+        var stale = () => fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 1), expectedVersion: "synthetic-v0");
+        var noReason = () => fixture.Store.ReviseLedgerBookPolicyAsync(new LedgerBookPolicyRevisionRequest(fixture.Gaap.LedgerBookId,
+            fixture.Gaap.AccountingPolicyId, "synthetic-v1", fixture.Gaap.AccountingPolicyId, "synthetic-v2", new DateOnly(2026, 7, 1),
+            "synthetic-controller", " "));
+        var plainSave = () => fixture.Store.SaveLedgerBookAsync(fixture.Gaap with { AccountingPolicyVersion = "synthetic-v2", UpdatedAt = DateTimeOffset.UtcNow });
+        var future = () => fixture.Revise(fixture.Gaap, "synthetic-v2", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1));
+        await onAPostedDate.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.BackdatedCode}*2026-06-15*");
+        await stale.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.StaleCode}*");
+        await noReason.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.RequestInvalidCode}*reason*");
+        await plainSave.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.GovernedCode}*");
+        await future.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.FutureDatedCode}*");
+
+        var now = DateTimeOffset.UtcNow;
+        await fixture.Store.SavePeriodAsync(fixture.GaapPeriod with { Status = "SoftClosed", ClosedAt = now }, fixture.GaapPeriod.Version,
+            new(Guid.NewGuid(), fixture.GaapPeriod.PeriodId, "Open", "SoftClosed", "synthetic-controller", "Synthetic close evidence", now));
+        // Once June is closed, 1 June is no longer the start of an open period, and mid-month never was.
+        var insideClosed = () => fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 6, 1));
+        var midPeriod = () => fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 15));
+        await insideClosed.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}*");
+        await midPeriod.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}*");
+
+        (await fixture.Store.GetLedgerBookAsync(fixture.Gaap.LedgerBookId))!.AccountingPolicyVersion.Should().Be("synthetic-v1");
+        (await fixture.Store.ListLedgerBookIdentityRevisionsAsync(fixture.Gaap.LedgerBookId)).Should().HaveCount(before.Count);
+        (await fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 1))).AccountingPolicyVersion.Should().Be("synthetic-v2");
+        var earlierThanLast = () => fixture.Revise(fixture.Gaap, "synthetic-v3", new DateOnly(2026, 7, 1), expectedVersion: "synthetic-v2");
+        await earlierThanLast.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.BackdatedCode}*");
+    }
+
+    // A book's own posting that it fully reversed, with no other book posting the event, is a
+    // cancellation and must not block that book's close.
+    [LedgerDatabaseFact]
+    public async Task Close_IsNotBlockedByABooksOwnFullyReversedEvent()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Declare(fixture.Primary, "synthetic.purchase");
+        await fixture.Declare(fixture.Gaap, "synthetic.purchase");
+        var original = fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 50m, type: "synthetic.purchase");
+        await fixture.Store.AppendAsync(original);
+        var reversalEntry = LedgerJournalReversal.Reverse(original.Entry, Guid.NewGuid(),
+            original.Entry.Timestamp.AddDays(1), "synthetic cancellation");
+        await fixture.Store.AppendAsync(new LedgerJournalEntryWrite(reversalEntry, fixture.Gaap.LedgerBookId, fixture.GaapPeriod.PeriodId,
+            AccountingBasis: fixture.Gaap.AccountingBasis, AccountingPolicyId: fixture.Gaap.AccountingPolicyId,
+            AccountingPolicyVersion: "synthetic-v1", SourceEventId: Guid.NewGuid(),
+            SourceJournalEntryId: original.Entry.JournalEntryId, PostingKind: LedgerPostingKindDto.Adjustment,
+            LedgerBookId: fixture.Gaap.LedgerBookId));
+        var service = new PostgresLedgerBookService(fixture.Store);
+
+        var closed = await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId,
+            new CloseLedgerPeriodRequest(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller"));
+
+        closed.Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+    }
+
+    // Declared requirements gate close: the GAAP book cannot close June while missing a purchase its
+    // own declaration requires and the Primary book posted; the Primary book closes independently.
+    [LedgerDatabaseFact]
+    public async Task Close_IsRefusedForTheBookMissingADeclaredEvent_AndAllowedOnceItPosts()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Declare(fixture.Primary, "synthetic.purchase");
+        await fixture.Declare(fixture.Gaap, "synthetic.purchase");
+        var purchase = Guid.NewGuid();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, purchase, 100m, type: "synthetic.purchase"));
+        var service = new PostgresLedgerBookService(fixture.Store);
+        var close = new CloseLedgerPeriodRequest(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller");
+
+        var gaapClose = () => service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, close);
+        await gaapClose.Should().ThrowAsync<LedgerBookValidationException>()
+            .WithMessage($"{LedgerPeriodRequiredEventGate.MissingCode}*synthetic.purchase*{purchase:D}*");
+        (await fixture.Store.GetPeriodAsync(fixture.GaapPeriod.PeriodId))!.Status.Should().Be("Open");
+
+        var coverage = await new LedgerEconomicEventCoverageService(fixture.Store, fixture.Tenancy).GetAsync("tenant-a", "company-a",
+            "multibook-fixture", fixture.EntityId, new DateTimeOffset(2026, 6, 30, 23, 59, 59, TimeSpan.Zero),
+            requirementSource: LedgerEconomicEventRequirementSourceDto.Policy);
+        coverage.Events.Single().MissingRequiredBookIds.Should().Equal(fixture.Gaap.LedgerBookId);
+
+        (await service.ClosePeriodAsync(fixture.PrimaryPeriod.PeriodId, close)).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed,
+            "the Primary book is not missing anything; the GAAP book's gap is the GAAP book's close question");
+
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, purchase, 110m, type: "synthetic.purchase"));
+        (await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, close)).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+    }
+
+    [LedgerDatabaseFact]
+    public async Task Declarations_AreImmutablePerPolicyVersion_AndAnEntityWithoutThemClosesAsBefore()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var service = new PostgresLedgerBookService(fixture.Store);
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, Guid.NewGuid(), 10m, type: "synthetic.purchase"));
+        (await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, new(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller")))
+            .Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed, "no book has declared anything, so nothing is required");
+
+        var first = await fixture.Declare(fixture.Primary, "synthetic.purchase", "synthetic.fee");
+        var replay = await fixture.Declare(fixture.Primary, "synthetic.fee", "synthetic.purchase");
+        var different = () => fixture.Declare(fixture.Primary, "synthetic.purchase");
+        var unknownPolicy = () => fixture.Store.DeclareEventRecognitionAsync(new LedgerBookEventRecognitionDeclarationRequest(
+            fixture.Primary.LedgerBookId, "synthetic-cost", "synthetic-v9", ["synthetic.purchase"], "synthetic-controller", "Synthetic declaration"));
+
+        replay.SourceEventTypes.Should().Equal(first.SourceEventTypes);
+        await different.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerEventRecognitionRequirements.DeclarationConflictCode}*");
+        await unknownPolicy.Should().ThrowAsync<LedgerBookValidationException>().WithMessage("*never been a policy*");
+        var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
+        (await restarted.ListEventRecognitionDeclarationsAsync(fixture.Primary.LedgerBookId)).Should().ContainSingle()
+            .Which.SourceEventTypes.Should().Equal("synthetic.fee", "synthetic.purchase");
+
+        await using var connection = new Npgsql.NpgsqlConnection(fixture.Database.Options.ConnectionString);
+        await connection.OpenAsync();
+        foreach (var sql in new[]
+        {
+            $"update \"{fixture.Database.Options.SchemaName}\".ledger_book_event_recognition_declarations set reason = 'rewritten'",
+            $"delete from \"{fixture.Database.Options.SchemaName}\".ledger_book_event_recognition_declarations",
+            $"truncate table \"{fixture.Database.Options.SchemaName}\".ledger_book_event_recognition_declarations",
+        })
+        {
+            await using var command = new Npgsql.NpgsqlCommand(sql, connection);
+            var mutate = () => command.ExecuteNonQueryAsync();
+            await mutate.Should().ThrowAsync<Npgsql.PostgresException>().WithMessage("*immutable*");
+        }
     }
 
     // Read-only duplicate audit: one source event posted under two aggregates in one book is reported;
@@ -379,23 +612,52 @@ public sealed class MultiBookLedgerPostgresTests
 
         /// <summary>A book-specific posting: the book is its own aggregate, so idempotency is book-scoped.</summary>
         public LedgerJournalEntryWrite Write(LedgerBookRecord book, LedgerAccountingPeriod period, Guid sourceEvent,
-            decimal amount, LedgerAccount? credit = null, string? idempotencySuffix = null)
+            decimal amount, LedgerAccount? credit = null, string policyVersion = "synthetic-v1", DateTimeOffset? at = null,
+            string? type = null, string? idempotencySuffix = null)
         {
+            var effective = at ?? Effective;
             var id = Guid.NewGuid();
             var dimensions = new LedgerLineDimensionSet(EntityId: EntityId.ToString("D"), BookId: book.LedgerBookId.ToString("D"));
             const string description = "Synthetic multi-book posting";
-            var journal = new JournalEntry(id, Effective, description,
-                [new(Guid.NewGuid(), id, Effective, Investments, amount, 0m, description, dimensions),
-                 new(Guid.NewGuid(), id, Effective, credit ?? Cash, 0m, amount, description, dimensions)],
+            var journal = new JournalEntry(id, effective, description,
+                [new(Guid.NewGuid(), id, effective, Investments, amount, 0m, description, dimensions),
+                 new(Guid.NewGuid(), id, effective, credit ?? Cash, 0m, amount, description, dimensions)],
                 new JournalEntryMetadata
                 {
-                    EffectiveDate = new(2026, 6, 15),
-                    IdempotencyKey = $"multibook:{book.LedgerBookId:D}:{sourceEvent:D}{idempotencySuffix}"
+                    EffectiveDate = DateOnly.FromDateTime(effective.UtcDateTime),
+                    IdempotencyKey = $"multibook:{book.LedgerBookId:D}:{sourceEvent:D}{idempotencySuffix}",
+                    Tags = type is null ? null : new Dictionary<string, string> { [LedgerEconomicEventCoverage.SourceEventTypeTag] = type }
                 });
             return new(journal, book.LedgerBookId, period.PeriodId, AccountingBasis: book.AccountingBasis,
-                AccountingPolicyId: book.AccountingPolicyId, AccountingPolicyVersion: "synthetic-v1",
+                AccountingPolicyId: book.AccountingPolicyId, AccountingPolicyVersion: policyVersion,
                 SourceEventId: sourceEvent, LedgerBookId: book.LedgerBookId);
         }
+
+        /// <summary>An authorized synthetic, forward-only policy revision.</summary>
+        /// <remarks>
+        /// A revision takes effect at the start of an open period. When the effective date is a month start
+        /// the book has no period for yet, the matching monthly period is opened first (mid-month dates are
+        /// passed through unchanged, so refusals can be tested).
+        /// </remarks>
+        public async Task<LedgerBookRecord> Revise(LedgerBookRecord book, string version, DateOnly effectiveFrom, string? expectedVersion = null)
+        {
+            var periods = await Store.ListPeriodsAsync(ledgerBookId: book.LedgerBookId);
+            if (effectiveFrom.Day == 1 && !periods.Any(p => p.StartDate <= effectiveFrom && effectiveFrom <= p.EndDate))
+            {
+                await Store.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, effectiveFrom.Year, effectiveFrom.Month,
+                    effectiveFrom.ToString("MMMM", System.Globalization.CultureInfo.InvariantCulture), effectiveFrom,
+                    effectiveFrom.AddMonths(1).AddDays(-1), "Open", DateTimeOffset.UtcNow, null, 0), 0);
+            }
+
+            return await Store.ReviseLedgerBookPolicyAsync(new LedgerBookPolicyRevisionRequest(book.LedgerBookId, book.AccountingPolicyId,
+                expectedVersion ?? "synthetic-v1", book.AccountingPolicyId, version, effectiveFrom, "synthetic-controller",
+                "Synthetic methodology change"));
+        }
+
+        /// <summary>A synthetic declaration of the event types a book recognizes under its current policy.</summary>
+        public Task<LedgerBookEventRecognitionDeclarationRecord> Declare(LedgerBookRecord book, params string[] types)
+            => Store.DeclareEventRecognitionAsync(new LedgerBookEventRecognitionDeclarationRequest(book.LedgerBookId,
+                book.AccountingPolicyId, book.AccountingPolicyVersion, types, "synthetic-controller", "Synthetic declaration"));
 
         public ValueTask DisposeAsync() => Database.DisposeAsync();
     }

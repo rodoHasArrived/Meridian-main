@@ -2,26 +2,33 @@ import { useEffect, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
-import { getProviderConnectionCapabilities } from "@/lib/api/provider-ownership.api";
+import { getProviderConnectionCapabilities, getProviderConnectionEntitlements } from "@/lib/api/provider-ownership.api";
 import type { ProviderRoutingConnection } from "@/types";
 import { BrokerReportedAccounts } from "./settings-broker-reported-accounts";
 import type { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
 import type {
   ProviderCapabilityConfigurationState,
+  ProviderCapabilityEntitlement,
   ProviderCapabilitySupport,
+  ProviderConnectionCapabilityEntitlement,
   ProviderConnectionCapabilityReport,
-  ProviderConnectionCapabilityRow
+  ProviderConnectionCapabilityRow,
+  ProviderConnectionEntitlementReport
 } from "@/types/provider-ownership.types";
 
 export interface ConnectionCapabilitiesPanelProps {
   displayName: string;
   /** The owned connection selected in the credential editor; null until the operator selects one. */
   connection: ProviderRoutingConnection | null;
-  api?: { load?: typeof getProviderConnectionCapabilities; loadBrokerReports?: typeof getBrokerReportedAccountStates };
+  api?: {
+    load?: typeof getProviderConnectionCapabilities;
+    loadBrokerReports?: typeof getBrokerReportedAccountStates;
+    loadEntitlements?: typeof getProviderConnectionEntitlements;
+  };
 }
 
 const supportLabel: Record<ProviderCapabilitySupport, string> = {
-  DeclaredByAdapter: "Registered by the provider adapter",
+  DeclaredByAdapter: "Declared by the provider adapter",
   AssumedFromConnectionType: "Assumed from the connection type",
   NotSupported: "Not offered",
   NotRequestedByTemplate: "Not requested by the template",
@@ -37,6 +44,18 @@ export const stateLabel: Record<ProviderCapabilityConfigurationState, string> = 
   ConnectionDisabled: "Connection disabled",
   BoundButNotSupported: "Binding skipped"
 };
+
+export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
+  NotApplicable: "No permission reported for this capability",
+  NoAccountObserved: "No linked account observed",
+  NotReported: "Not reported",
+  ReportedAllowed: "Reported not blocked",
+  ReportedBlocked: "Reported blocked",
+  ReportedMixed: "Reported blocked on some accounts"
+};
+
+/** Why the institution column has nothing to show, when the entitlement report is not on screen. */
+type EntitlementLoad = "loading" | "loaded" | "unavailable";
 
 /** Capability names arrive as PascalCase kinds; the operator reads them as words. */
 export function capabilityLabel(capability: string): string {
@@ -60,7 +79,22 @@ function certificationLabel(report: ProviderConnectionCapabilityReport): string 
   return expiry ? `${certification.status}, expires ${expiry}` : certification.status;
 }
 
-const columns: DenseDataTableColumn<ProviderConnectionCapabilityRow>[] = [
+function institutionCell(row: ProviderConnectionCapabilityRow, entitlements: ProviderConnectionEntitlementReport | null, load: EntitlementLoad) {
+  if (load === "loading") return <span className="text-muted-foreground">Loading…</span>;
+  if (load === "unavailable" || !entitlements) return <span className="text-muted-foreground">Not available</span>;
+  const match: ProviderConnectionCapabilityEntitlement | undefined =
+    entitlements.capabilities.find(candidate => candidate.capability === row.capability);
+  if (!match) return <span className="text-muted-foreground">Not available</span>;
+  return <>
+    <span className="font-medium">{entitlementLabel[match.entitlement] ?? match.entitlement}</span>
+    <span className="block text-muted-foreground">{match.entitlementReason}</span>
+  </>;
+}
+
+const buildColumns = (
+  entitlements: ProviderConnectionEntitlementReport | null,
+  load: EntitlementLoad
+): DenseDataTableColumn<ProviderConnectionCapabilityRow>[] => [
   { id: "capability", label: "Capability", rowHeader: true, render: row => <>
     {capabilityLabel(row.capability)}
     {row.sendsInstructions ? <span className="block font-normal text-muted-foreground">Sends instructions to the institution</span> : null}
@@ -69,7 +103,11 @@ const columns: DenseDataTableColumn<ProviderConnectionCapabilityRow>[] = [
     <span className="font-medium">{stateLabel[row.state] ?? row.state}</span>
     <span className="block text-muted-foreground">{row.reason}</span>
   </> },
-  { id: "basis", label: "Offered because", render: row => supportLabel[row.support] ?? row.support },
+  { id: "basis", label: "Offered because", render: row => <>
+    {supportLabel[row.support] ?? row.support}
+    {row.declaredBy ? <span className="block text-muted-foreground">{row.declaredBy}</span> : null}
+  </> },
+  { id: "institution", label: "Institution last reported", render: row => institutionCell(row, entitlements, load) },
   { id: "bindings", label: "Bindings", render: row => bindingsLabel(row) },
   { id: "policy", label: "Policy", render: row => <>
     {row.safetyMode}{row.policyIsDefault ? " (default)" : ""}
@@ -84,21 +122,39 @@ const columns: DenseDataTableColumn<ProviderConnectionCapabilityRow>[] = [
  */
 export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} }: ConnectionCapabilitiesPanelProps) {
   const load = api.load ?? getProviderConnectionCapabilities;
+  const loadEntitlements = api.loadEntitlements ?? getProviderConnectionEntitlements;
   const connectionId = connection?.connectionId ?? "";
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState<ProviderConnectionCapabilityReport | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "loaded" | "missing" | "failed">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [entitlements, setEntitlements] = useState<ProviderConnectionEntitlementReport | null>(null);
+  const [entitlementLoad, setEntitlementLoad] = useState<EntitlementLoad>("loading");
 
   useEffect(() => {
     setReport(null);
     setError(null);
+    setEntitlements(null);
+    setEntitlementLoad("loading");
     if (!open || !connectionId) {
       setState("idle");
       return;
     }
     const controller = new AbortController();
     setState("loading");
+    // The institution's side needs trade viewing as well as credential administration, and a host
+    // with brokerage sync. When it does not load, the configuration table still shows and the
+    // column says the reports are not available.
+    loadEntitlements({ signal: controller.signal })
+      .then(reports => {
+        if (controller.signal.aborted) return;
+        setEntitlements(reports.find(candidate => candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null);
+        setEntitlementLoad("loaded");
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setEntitlementLoad("unavailable");
+      });
     load({ signal: controller.signal })
       .then(reports => {
         if (controller.signal.aborted) return;
@@ -113,7 +169,9 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
         setState("failed");
       });
     return () => controller.abort();
-  }, [open, connectionId, load]);
+  }, [open, connectionId, load, loadEntitlements]);
+
+  const conflicts = entitlements?.capabilities.filter(capability => capability.conflict) ?? [];
 
   return (
     <details className="rounded-md border p-3 text-xs" onToggle={event => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
@@ -131,6 +189,18 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
             <div><dt className="text-muted-foreground">Production ready</dt><dd>{report.productionReady ? "Yes" : "No"}</dd></div>
             <div><dt className="text-muted-foreground">Certification</dt><dd>{certificationLabel(report)}</dd></div>
           </dl>
+          {conflicts.map(conflict => (
+            <StatusBanner key={conflict.capability} tone="danger" role="alert"
+              title={`${capabilityLabel(conflict.capability)} is set up here, but the institution reports it blocked`}
+              detail={`${conflict.entitlementReason} The configuration is unchanged; this is the institution's last retained report.`} />
+          ))}
+          {entitlementLoad === "unavailable"
+            ? <p className="text-muted-foreground">What the institution reported could not be loaded for this view. It needs trade viewing as well as credential administration, and a host with brokerage sync.</p>
+            : null}
+          {entitlements?.unmatchedAccounts.map(account => (
+            <StatusBanner key={account.fundAccountId} tone="warning" role="status"
+              title={`A linked account names this connection but is not used as evidence for it`} detail={account.reason} />
+          ))}
           {report.capabilities.length === 0
             ? <p className="text-muted-foreground">This connection offers no capability and nothing is bound to it.</p>
             : <DenseDataTable<ProviderConnectionCapabilityRow>
@@ -139,7 +209,7 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
               rows={report.capabilities}
               getRowId={row => row.capability}
               getRowAriaLabel={row => capabilityLabel(row.capability)}
-              columns={columns} />}
+              columns={buildColumns(entitlements, entitlementLoad)} />}
           <ul className="grid gap-1 text-muted-foreground" aria-label={`${displayName} capability notes`}>
             {report.notes.map(note => <li key={note}>{note}</li>)}
           </ul>
