@@ -1090,6 +1090,13 @@ Rendering (UX Phase F):
   `formatAccountingDate`. NAV's prior date and the journal-entry date use `DatePicker`.
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
+- For the dedicated synthetic shell matrix, start `npm run dev` and run
+  `npm run verify:shell -- /tmp/meridian-shell` in another terminal. Set `PORT` to match a
+  nonstandard Vite port and `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` for system Chromium.
+  This separate check enforces at most 180 px to content including padding and at least 560 px
+  of working height for routine 1366 × 768 views. It writes screenshots and `geometry.json`.
+  Smaller CSS viewports approximate zoom. Native Windows zoom, scaling and assistive technology
+  still need platform testing.
 - The screenshot harness and `scripts/smoke-workstation.mjs` measure shell geometry (masthead
   height, `#workbench-content` top, workbench scroll-region top and document horizontal overflow)
   against the shared budget in `scripts/shell-geometry.mjs` (unit tests in
@@ -1989,7 +1996,12 @@ not been recorded.
   and `data-trust-tone` attributes `StatusRow` puts on each named issue.
 - **Operating scope.** Copy link appends every scope dimension the current route did not write
   into its URL (`buildShareableLink`), so a link from any screen restores the sender's scope in a
-  fresh browser. The scope picker offers the last five applied scopes (per browser) and the
+  fresh browser. New links mark the full selection with `scopeMode=complete`. Missing values stay
+  empty for this visit without changing the recipient's stored preferences. Applying a new scope
+  clears the marker. Existing links still merge with preferences and record handoffs keep their own
+  scope rules. Copy link rejects ambiguous parameters, sensitive keys and oversized links.
+  Share links only with appropriate recipients because they can include financial identifiers.
+  The scope picker offers the last five applied scopes (per browser) and the
   operator's default scope from `/api/workstation/operator/scope-preference`; choosing either only
   loads the draft, and Apply stays the one action that changes scope. The default is applied only
   when a session opens with no scope in its link or browser. The header `OperatingScopeBar` shows
