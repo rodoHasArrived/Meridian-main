@@ -201,6 +201,16 @@ try {
         assert.equal(params.get("asOf"), "2026-11-30");
     }
     assert.equal(await recipient.evaluate(key => localStorage.getItem(key), key), preference);
+    await recipient.goto(base + "trading/positions?scopeMode=complete&symbol=AAPL");
+    await measureShell(recipient);
+    await recipient.getByRole("link", { name: "Compare with Portfolio holdings" }).click();
+    await recipient.waitForURL(url => url.pathname.endsWith("/portfolio") && url.searchParams.has("scopeMode"));
+    await measureShell(recipient);
+    const comparison = new URL(recipient.url());
+    assert.equal(comparison.hash, "#compare-sources");
+    assert.equal(comparison.searchParams.get("symbol"), "AAPL");
+    assert.equal(comparison.searchParams.get("fundAccountId"), null);
+    assert.equal(await recipient.evaluate(key => localStorage.getItem(key), key), preference);
     await recipient.close();
     assert.deepEqual(errors, []);
 } finally {
