@@ -138,6 +138,9 @@ XLSX, Parquet or Arrow. It owns format IO, formula-safe spreadsheet escaping and
 interpreting accounting records. Ledger-backed `ExportLedgerAsync` projections are extension methods
 compiled by `Meridian.Storage.Accounting`, keeping the primitives assembly independent of Ledger.
 
+The [exact Parquet operator guide](../../docs/operators/research-working-sets.md#exact-parquet-market-data-exports) describes event-specific
+artifacts, the DECIMAL(38) admission limit and the manifest-bound Python loader.
+
 The `arrow-feather` analysis profile preserves signed Int64 values and exactly admitted CLR
 decimals through Apache.Arrow 23.0.0 Decimal128/Decimal256 arrays. Numeric precision and scale
 are inferred from the complete column; a later unknown column or incompatible type fails the
@@ -501,6 +504,8 @@ that cannot fsync a directory at all (`EINVAL`, `EBADF`, `ENOTSUP`) are counted 
 torn final line first; `JsonlStorageSink` uses the same torn-tail repair for its day files. Use it
 for logs that grow with every event. `AtomicFileWriter.AppendLinesAsync` still copies the whole
 destination per call and remains for small, low-frequency artifacts.
+
+The read-only `meridian_recipes` view supplies [decimal recipes](../../docs/operators/research-working-sets.md#decimal-recipes-in-the-sql-workbench) for unit cost, simple average price and VWAP.
 
 Workstation SQL queries retain a completed result once for export. `DataQuery.MaxRows` limits
 the preview; SQL-authored limits remain part of the result. Retention defaults are 250,000 rows,
