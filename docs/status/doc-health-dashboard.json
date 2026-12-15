@@ -1,11 +1,11 @@
 {
-  "total_files": 1187,
+  "total_files": 1188,
   "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 300,
   "health_score": 84,
-  "signal_digest": "sha256:e7f0d2d03f6841be89bd91e02f421d1e2e81ed06b2277a0e864593e0ac029330",
+  "signal_digest": "sha256:fd9d5c13efcce2aa0002042f5996cc2be817203971b23dbcb413963ce999842a",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4067,6 +4067,13 @@
     },
     {
       "path": "docs/operators/operator-runbook.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/operator-worklists.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
