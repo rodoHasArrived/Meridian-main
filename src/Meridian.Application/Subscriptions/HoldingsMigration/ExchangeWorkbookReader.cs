@@ -346,15 +346,23 @@ public static partial class ExchangeWorkbookReader
 
     private static CellValue FormatDate(string cellRef, DateOnly date, CellContext context)
     {
+        string text;
         try
         {
-            return new(date.ToString(context.Conventions.DateFormat, CultureInfo.InvariantCulture), null);
+            text = date.ToString(context.Conventions.DateFormat, CultureInfo.InvariantCulture);
         }
         catch (FormatException)
         {
             return new(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Issue(cellRef, "InvalidDate",
                 $"Cell {cellRef} holds a date, but the profile date format '{context.Conventions.DateFormat}' cannot express a date."));
         }
+        // The profile reparses this text. A lossy format (a two-digit year) could turn the cell's
+        // 2070-01-01 into 1970-01-01, so a date that does not survive the round trip is refused.
+        if (!DateOnly.TryParseExact(text, context.Conventions.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var reparsed)
+            || reparsed != date)
+            return new(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Issue(cellRef, "InvalidDate",
+                $"Cell {cellRef} holds {date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}, which the profile date format '{context.Conventions.DateFormat}' would read back as a different date. Use a format with a four-digit year."));
+        return new(text, null);
     }
 
     /// <summary>

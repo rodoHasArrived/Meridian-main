@@ -448,6 +448,23 @@ public sealed class ExchangeWorkbookTests : IDisposable
         Diagnose(buffer.ToArray()).Should().Be("WorkbookLimitExceeded");
     }
 
+    [Fact]
+    public void TypedDatesThatALossyProfileFormatWouldChange_AreRefused()
+    {
+        // 2070-01-01 is 1900-system serial 62,094 (2026-01-01 = 46,023, plus 16,071 days to 2070).
+        // Under "dd/MM/yy" it would be written 01/01/70 and read back as 1970-01-01.
+        var profile = AccountActivityProfiles.Canonical with { ProfileId = "two-digit-year", DateFormat = "dd/MM/yy" };
+        var record = new AccountActivityProfileRecord(profile, 1, AccountActivityProfiles.Hash(profile), "t", DateTimeOffset.UnixEpoch);
+        var workbook = Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D("62094"), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("D-1"), N("1")),
+            Row(3, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), N("20"), S("USD"), S("D-2"), N("1")));
+
+        var stage = AccountActivityStager.Stage(workbook, "a.xlsx", record, AccountActivityRegisterSnapshot.Empty, Tenant, Company, "operator-a", DateTimeOffset.UnixEpoch);
+
+        stage.Diagnostics.Should().Contain(d => d.RowNumber == 2 && d.Code == "InvalidDate" && d.Message.Contains("2070-01-01"));
+        stage.Rows.Single(r => r.Disposition == ActivityRowDisposition.Accepted).TradeDate.Should().Be(new DateOnly(2026, 12, 2));
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');
