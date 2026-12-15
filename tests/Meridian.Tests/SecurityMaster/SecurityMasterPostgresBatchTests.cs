@@ -37,8 +37,8 @@ public sealed class SecurityMasterPostgresBatchTests(SecurityMasterDatabaseFixtu
             await using (var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(fixture.Options, default))
             {
                 await using var command = lease.Connection.CreateCommand();
-                command.CommandText = $"update {fixture.Options.Schema}.securities set version = 7 where security_id = @id";
-                command.Parameters.AddWithValue("id", ids[0]);
+                command.CommandText = $"update {fixture.Options.Schema}.securities set version = 7 where security_id = any(@ids)";
+                command.Parameters.AddWithValue("ids", ids[..2]);
                 await command.ExecuteNonQueryAsync();
             }
             var current = await store.GetCurrentDetailsAsync(ids);
@@ -89,6 +89,83 @@ public sealed class SecurityMasterPostgresBatchTests(SecurityMasterDatabaseFixtu
             }
         }
         activities.Count(activity => activity.GetTagItem("db.query.text") is string).Should().Be(48);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task CurrentDetails_AmendmentBetweenQueriesCannotSplitADetail()
+    {
+        var store = new PostgresSecurityMasterStore(fixture.Options);
+        foreach (var (table, local) in new[] { ("securities", false), ("security_identifiers", false),
+            ("security_alias_revisions", false), ("security_identifiers", true) })
+        {
+            var id = (await SeedAsync(1)).Single();
+            var before = await store.GetDetailAsync(id);
+            await using var writer = new NpgsqlConnection(fixture.Options.ConnectionString);
+            await writer.OpenAsync();
+            await using var amendment = await writer.BeginTransactionAsync();
+            var schema = fixture.Options.Schema;
+            await using var command = writer.CreateCommand();
+            command.Transaction = amendment;
+            command.CommandText = $$"""
+                update {{schema}}.securities set version = @version, common_terms = '{"countryOfRisk":"CA"}',
+                    asset_specific_terms = '{"termsFormat":"flat","shareClass":"B"}',
+                    primary_identifier_value = @ticker, normalized_primary_identifier_value = upper(@ticker)
+                where security_id = @id;
+                update {{schema}}.security_identifiers set identifier_value = @ticker,
+                    normalized_identifier_value = upper(@ticker) where security_id = @id;
+                update {{schema}}.security_aliases set alias_value = 'NEW', normalized_alias_value = 'NEW'
+                where security_id = @id;
+                insert into {{schema}}.security_alias_revisions (
+                    alias_id, revision, security_id, alias_kind, alias_value, normalized_alias_value,
+                    scope, valid_from, is_enabled, recorded_by, recorded_at)
+                select alias_id, 3, security_id, alias_kind, alias_value, normalized_alias_value,
+                    scope, valid_from, is_enabled, 'test', now()
+                from {{schema}}.security_aliases where security_id = @id;
+                """;
+            command.Parameters.AddWithValue("id", id);
+            // Same-version projection replacement must also invalidate a mutation-local read.
+            command.Parameters.AddWithValue("version", local ? 1L : 2L);
+            var ticker = Guid.NewGuid().ToString("N");
+            command.Parameters.AddWithValue("ticker", ticker);
+            (await command.ExecuteNonQueryAsync()).Should().Be(4);
+
+            // Npgsql stops the command activity inline as the reader closes. Commit on a
+            // separate connection before the batch can issue its next SELECT.
+            using var scope = new Activity("SecurityMaster.Amendment").Start();
+            var committed = false;
+            using var listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == "Npgsql",
+                Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
+                    options.Parent.SpanId == scope.SpanId ? ActivitySamplingResult.AllData : ActivitySamplingResult.None,
+                ActivityStopped = activity =>
+                {
+                    if (!committed && activity.Parent == scope && activity.GetTagItem("db.query.text") is string sql
+                        && sql.Contains($"from {schema}.{table}", StringComparison.Ordinal))
+                    {
+                        amendment.Commit();
+                        committed = true;
+                    }
+                }
+            };
+            ActivitySource.AddActivityListener(listener);
+            var batch = local
+                ? await PostgresSecurityMasterMutation.ExecuteCanonicalAsync(fixture.Options, id,
+                    () => store.GetCurrentDetailsAsync([id]))
+                : await store.GetCurrentDetailsAsync([id]);
+            var detail = batch[id];
+            committed.Should().BeTrue("the amendment must commit after reading {0}", table);
+            var after = (await store.GetCurrentDetailsAsync([id]))[id];
+            after.Version.Should().Be(local ? 1 : 2);
+            after.CommonTerms.GetProperty("countryOfRisk").GetString().Should().Be("CA");
+            after.AssetSpecificTerms.GetProperty("shareClass").GetString().Should().Be("B");
+            after.Identifiers.Single().Value.Should().Be(ticker);
+            after.Aliases.Single().AliasValue.Should().Be("NEW");
+            after.Aliases.Should().BeOfType<SecurityAliasSnapshot>().Which.RevisionStamp.Should().Be(3);
+            JsonSerializer.Serialize(detail).Should().Be(JsonSerializer.Serialize(local ? after : before),
+                "the amendment committed after {0} (mutation-local = {1})", table, local);
+            detail.Aliases.Should().BeOfType<SecurityAliasSnapshot>().Which.RevisionStamp.Should().Be(local ? 3 : 2);
+        }
     }
 
     private async Task<Guid[]> SeedAsync(int count)
