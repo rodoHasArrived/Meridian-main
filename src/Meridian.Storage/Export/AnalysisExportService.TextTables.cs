@@ -73,10 +73,7 @@ public sealed partial class AnalysisExportService
                 await WriteTextWorkbookAsync(path, names, orderedRows, ct).ConfigureAwait(false);
                 break;
             case ExportFormat.Parquet:
-                if (orderedRows.Count == 0)
-                    await WriteEmptyTextParquetAsync(path, names, ct).ConfigureAwait(false);
-                else
-                    await WriteParquetFileAsync(path, orderedRows, ct).ConfigureAwait(false);
+                await WriteTextParquetAsync(path, names, orderedRows, ct).ConfigureAwait(false);
                 break;
             case ExportFormat.Arrow:
                 if (orderedRows.Count == 0)
@@ -96,14 +93,15 @@ public sealed partial class AnalysisExportService
         };
     }
 
-    private static async Task WriteEmptyTextParquetAsync(string path, string[] columns, CancellationToken ct)
+    private static async Task WriteTextParquetAsync(string path, string[] columns,
+        List<Dictionary<string, object?>> rows, CancellationToken ct)
     {
         var fields = columns.Select(column => new Parquet.Schema.DataField<string>(column)).ToArray();
         using var stream = File.Create(path);
         await using var writer = await Parquet.ParquetWriter.CreateAsync(new Parquet.Schema.ParquetSchema(fields), stream, cancellationToken: ct);
         using var group = writer.CreateRowGroup();
         foreach (var field in fields)
-            await group.WriteColumnAsync(new ParquetDataColumn(field, Array.Empty<string>()), ct);
+            await group.WriteColumnAsync(new ParquetDataColumn(field, rows.Select(row => (string?)row[field.Name] ?? string.Empty).ToArray()), ct);
     }
 
     private static async Task WriteEmptyTextArrowAsync(string path, string[] columns, CancellationToken ct)

@@ -430,6 +430,24 @@ describe("DataScreen", () => {
     exported.mockRestore();
   });
 
+  it("loads a synthetic decimal recipe for review without executing it", async () => {
+    const user = userEvent.setup();
+    const lookup = vi.spyOn(api, "runDataQuery").mockResolvedValueOnce({
+      success: true, error: null, columns: ["recipe", "policy", "example_sql"],
+      columnTypes: ["VARCHAR", "VARCHAR", "VARCHAR"],
+      rows: [["vwap", "Volume-weighted price", "SELECT 100.005 AS vwap"]],
+      rowCount: 1, truncated: false, elapsedMs: 1
+    });
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/query"] });
+    await user.click(screen.getByText("Query library"));
+    await user.click(screen.getByRole("button", { name: "Browse decimal recipes" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Decimal recipe" }), "vwap");
+    expect(screen.getByRole("textbox", { name: "SQL statement" })).toHaveValue("SELECT 100.005 AS vwap");
+    expect(lookup).toHaveBeenCalledWith({ sql: expect.stringContaining("FROM meridian_recipes") });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    lookup.mockRestore();
+  });
+
   it("keeps the SQL query library secondary until requested", async () => {
     const user = userEvent.setup();
     renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/query"] });

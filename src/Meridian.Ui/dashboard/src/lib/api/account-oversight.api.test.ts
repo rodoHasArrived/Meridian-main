@@ -345,3 +345,33 @@ describe("account oversight handoff imports", () => {
     expect(() => api.parseCashComparisonImport(" ".repeat(1024 * 1024 + 1), scope)).toThrow("1 MiB");
   });
 });
+
+describe("funding preview evidence", () => {
+  const receipt = { expectedFlowId: "receipt", paymentDate: "2026-10-15" };
+  const bill = { expectedFlowId: "bill", paymentDate: "2026-10-16" };
+  const preview = { snapshotId: "forecast", assumptions: [bill, receipt], currencyLadders: [], residuals: [], blockers: [] };
+  const run = () => api.previewAccountFunding(scope, preview.snapshotId, [receipt, bill]);
+
+  it("accepts canonical ordering without changing the submitted dates", async () => {
+    post.mockResolvedValueOnce(preview);
+    await expect(run()).resolves.toEqual(preview);
+    expect(post.mock.calls.at(-1)?.[1]).toEqual([receipt, bill]);
+  });
+
+  it.each([
+    ["missing payment", [bill]],
+    ["unexpected identity", [bill, { ...receipt, expectedFlowId: "other" }]],
+    ["duplicate identity", [bill, bill]],
+    ["changed date", [bill, { ...receipt, paymentDate: bill.paymentDate }]],
+    ["extra payment", [bill, receipt, { ...receipt, expectedFlowId: "extra" }]],
+  ] as const)("rejects a %s on the correct snapshot", async (_, assumptions) => {
+    post.mockResolvedValueOnce({ ...preview, assumptions });
+    await expect(run()).rejects.toThrow(/hypothetical payment/i);
+  });
+
+  it("rejects duplicate requests before posting", async () => {
+    post.mockClear();
+    await expect(api.previewAccountFunding(scope, preview.snapshotId, [bill, bill])).rejects.toThrow(/duplicate/i);
+    expect(post).not.toHaveBeenCalled();
+  });
+});

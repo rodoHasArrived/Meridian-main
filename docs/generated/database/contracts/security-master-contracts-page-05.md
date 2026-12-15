@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 672. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 674. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -254,6 +254,15 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityAccountingInstrumentClasses["SecurityAccountingInstrumentClasses"] {
     }
+    class Meridian_Contracts_SecurityMaster_SecurityAccountingTermsCoverage["SecurityAccountingTermsCoverage"] {
+        +DateTimeOffset? ChangedWithinPeriodAt
+        +SecurityTermsHistoryStatus History
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +Guid SecurityId
+        +long? SourceVersion
+        +bool UsedCompatibilityFallback
+    }
     class Meridian_Contracts_SecurityMaster_SecurityAliasDto["SecurityAliasDto"] {
         +Guid AliasId
         +string AliasKind
@@ -477,15 +486,6 @@ classDiagram
         +SecurityAssetProfilePromotionSignalSeverityDto Severity
     }
     class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto["SecurityAssetProfilePromotionSignalSeverityDto"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileRollbackRequestDto["SecurityAssetProfileRollbackRequestDto"] {
-        +string ApprovalReference
-        +string? CorrelationId
-        +DateOnly EffectiveFrom
-        +string ProfileId
-        +string Rationale
-        +string? RequestedBy
-        +int TargetVersion
     }
     Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnit
     Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnitResolution

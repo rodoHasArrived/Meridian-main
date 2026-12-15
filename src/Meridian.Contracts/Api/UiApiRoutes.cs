@@ -1476,6 +1476,8 @@ public static class UiApiRoutes
 
     // Backfill cost estimation
     public const string BackfillCostEstimate = "/api/backfill/cost-estimate";
+    public const string BackfillPricing = "/api/backfill/pricing";
+    public const string BackfillPricingPreview = "/api/backfill/pricing/preview";
 
     // Retention compliance
     public const string RetentionComplianceReport = "/api/admin/retention/compliance-report";
